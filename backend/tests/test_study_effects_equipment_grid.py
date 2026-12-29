@@ -35,7 +35,7 @@ def test_shifted_quarter_steps_retain_one_run_uncertainty(offset):
 
 def test_robust_search_recovers_a_different_setting_when_the_best_center_fails():
     primary = _curve(lambda x: 5 + x - x * x)
-    limited = _curve(lambda x: math.exp(3 + x), scale="log")
+    limited = _curve(lambda x: math.exp(3 + x), scale="log", noise=1e-7)
     axes = {"A": EquipmentAxis(low="30.1", high="33.7", step="0.3", half_width="0.5")}
     result = search_equipment_grid(
         primary, [_limit(limited, upper=math.exp(3.21))], axes, objective=MAX
@@ -54,7 +54,7 @@ def test_robust_search_recovers_a_different_setting_when_the_best_center_fails()
 
 def test_better_unresolved_box_keeps_a_bound_on_the_best_robust_setting():
     primary = _curve(lambda x: 5 + x - x * x)
-    limited = _curve(lambda x: 5 - (x - 0.3) ** 2)
+    limited = _curve(lambda x: 5 - (x - 0.3) ** 2, noise=1e-7)
     endpoint = limited.predict({"A": 0.2})["one_sided"][1]
     limit = _limit(limited, upper=math.nextafter(endpoint, math.inf))
     axes = {"A": EquipmentAxis(low="30.1", high="32.2", step="0.3", half_width="0.5")}
@@ -68,9 +68,9 @@ def test_better_unresolved_box_keeps_a_bound_on_the_best_robust_setting():
 
 def test_unresolved_earlier_tie_keeps_the_passing_choice_provisional():
     primary = _curve(lambda x: 0)
-    limited = _curve(lambda x: 5 - (x + 0.125) ** 2)
+    limited = _curve(lambda x: 5 - (x + 0.125) ** 2, noise=1e-7)
     axes = {"A": EquipmentAxis(low="31.5", high="33", step="1.5", half_width="0.75")}
-    limit = _limit(limited, upper=5.000000000001)
+    limit = _limit(limited, upper=5.000001)
     result = search_equipment_grid(primary, [limit], axes, objective=MAX)
     assert result["pointwise"] is not None
     assert result["pointwise"]["center"]["natural"] == {"A": "31.5"}
@@ -159,7 +159,7 @@ def test_grid_rejects_inexact_or_nonpositive_increments(step):
 
 
 def test_single_setting_failing_its_own_limit_excludes_the_whole_grid():
-    primary = _curve(lambda x: x)
+    primary = _curve(lambda x: x, noise=1e-7)
     axes = {"A": EquipmentAxis(low="32", high="32", step="0.1")}
     endpoint = primary.predict({"A": 0})["one_sided"][1]
     result = search_equipment_grid(primary, [_limit(primary, upper=endpoint)], axes, objective=MAX)

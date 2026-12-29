@@ -118,11 +118,15 @@ def test_excluded_square_explains_both_fitted_squares_on_box_behnken_edges(
     fit = read.responses[0].fit
     assert isinstance(fit, EffectsFit)
     assert fit.model == "full_quadratic"
-    assert [term.factors for term in fit.terms if term.resolved] == [["A", "A"], ["B", "B"]]
+    assert [term.factors for term in fit.terms if term.sum_of_squares > 0] == [
+        ["A", "A"],
+        ["B", "B"],
+    ]
+    assert all(term.resolved is None for term in fit.terms)
     point = predictors[response.id].predict({"A": "0", "B": "0", "C": "0"})
     assert point["estimate"] == pytest.approx(2)
-    assert point["confidence"] == pytest.approx((2, 2))
-    assert point["prediction"] == pytest.approx((2, 2))
+    assert point["confidence"] is None
+    assert point["prediction"] is None
     [square] = fit.omitted_squares
     assert square.factors == ["C", "C"]
     [projection] = square.projections

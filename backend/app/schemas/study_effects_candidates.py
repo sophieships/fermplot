@@ -45,7 +45,7 @@ class EffectsPointPrediction(ClosedStrict):
     """Fitted mean and support on the reported response scale."""
 
     estimate: FiniteFloat
-    confidence: Annotated[Bounds, NotAChoice("Reports the interval for the fitted mean.")]
+    confidence: Annotated[Bounds | None, NotAChoice("Reports the interval for the fitted mean.")]
     support: EffectsPredictionSupport
     runs_per_unit: Annotated[
         RunsPerUnit | None, NotAChoice("Minimum and maximum runs contributing to a fitted unit.")
@@ -56,8 +56,8 @@ class EffectsPointPrediction(ClosedStrict):
 class EffectsCandidatePrediction(EffectsPointPrediction):
     """Prediction and bounds for a candidate in its execution block."""
 
-    prediction: Bounds
-    one_sided: Bounds
+    prediction: Bounds | None
+    one_sided: Bounds | None
     runs: Annotated[Literal[1], NotAChoice("Evaluates one new independent unit.")]
     block: Annotated[str | None, NotAChoice("Names the execution block for a blocked fit.")]
 

@@ -1,11 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { EffectsView } from '../components/results-effects';
-import { TermsTable } from '../components/results-effects-terms';
 
 vi.mock('@/hooks/use-analysis-choices', () => ({
   useAnalysisChoices: () => ({ data: undefined }),
@@ -23,42 +22,54 @@ async function renderEffects(effects = effectsPayload) {
 }
 
 describe('Effects fit checks', () => {
-  it('marks only terms affected by level rounding in saved results', () => {
+  it('shows collinearity warning naming collinear factors', async () => {
     const { effects, fit } = fittedResponse();
-    fit.terms[1].level_sensitive = true;
-    const response = EffectsEvidenceSchema.parse(effects.responses[0]);
-    if (!response.fit || 'kind' in response.fit) throw new Error('Expected term tests');
-    render(<TermsTable fit={response.fit} label="Titer" />);
-    const table = within(screen.getByRole('region', { name: 'Terms for Titer' }));
-    const warning = table.getByText(/depends on rounding the entered levels/);
-    expect(warning).toBeVisible();
-    expect(warning.closest('th')).toHaveTextContent(/^Temperature/);
-  });
-
-  it('separates sensitivity of the fit and the test without the named unit', async () => {
-    const { effects, fit } = fittedResponse();
-    if (fit.outlier_test.kind !== 'tested') throw new Error('Expected an outlier test');
-    fit.level_sensitivity_checked = false;
-    fit.residual_level_sensitive = true;
-    fit.outlier_test.level_sensitive = true;
+    fit.warnings = ['collinear_design'];
+    fit.collinear_factors = ['Temperature', 'IPTG'];
     const response = EffectsEvidenceSchema.parse(effects.responses[0]);
     if (!response.fit || 'kind' in response.fit) throw new Error('Expected a fitted response');
     effects.responses[0].fit = response.fit;
     await renderEffects(effects);
     const panel = within(screen.getByRole('region', { name: 'Effects of Titer' }));
-    expect(panel.getByText(/^Residual variance falls to zero/)).toBeVisible();
-    expect(panel.getByText(/^Without Flask 15, residual variance falls to zero/)).toBeVisible();
-    expect(panel.getByText(/could not be checked for level rounding/)).toBeVisible();
+    expect(
+      panel.getByText('Collinear design (Temperature, IPTG). Standard errors may be inflated.')
+    ).toBeVisible();
   });
 
-  it('shows an incomplete deletion check even when all terms were checked', async () => {
+  it('shows withheld tests and intervals when there is no measurable residual variation', async () => {
     const { effects, fit } = fittedResponse();
-    if (fit.outlier_test.kind !== 'tested') throw new Error('Expected an outlier test');
-    fit.level_sensitivity_checked = true;
-    delete fit.outlier_test.level_sensitive;
+    fit.residual_sd = 0;
+    fit.residual_sum_of_squares = 0;
+    fit.warnings = ['no_measurable_residual_variation'];
+    fit.terms = fit.terms.map((term) => ({
+      ...term,
+      f_statistic: null,
+      p_value: null,
+      resolved: null,
+    }));
+    fit.effects = fit.effects.map((effect) => ({
+      ...effect,
+      low: null,
+      high: null,
+      resolution_threshold: null,
+      detectable_effect: null,
+      resolved: null,
+    }));
+    fit.cells = fit.cells.map((cell) => ({ ...cell, low: null, high: null }));
+    fit.outlier_test = { kind: 'unavailable', reason: 'zero_residual_sum_of_squares' };
+    const response = EffectsEvidenceSchema.parse(effects.responses[0]);
+    if (!response.fit || 'kind' in response.fit) throw new Error('Expected a fitted response');
+    effects.responses[0].fit = response.fit;
     await renderEffects(effects);
-    const warning = screen.getByText(/Could not check whether level rounding affects the outlier/);
-    expect(warning).toHaveTextContent(fit.outlier_test.unit_name);
+    const panel = within(screen.getByRole('region', { name: 'Effects of Titer' }));
+    expect(
+      panel.getByText(/No measurable residual variation\. Hypothesis tests and intervals/)
+    ).toBeVisible();
+    expect(
+      panel.getByText(/Outlier test unavailable: no measurable residual variation/)
+    ).toBeVisible();
+    const terms = within(panel.getByRole('region', { name: 'Terms for Titer' }));
+    expect(terms.getAllByText('Withheld').length).toBeGreaterThan(0);
   });
 
   it('shows pure error, both F tests, and both fit warnings', async () => {

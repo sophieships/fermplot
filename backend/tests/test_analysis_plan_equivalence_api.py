@@ -6,7 +6,7 @@ import pytest
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from tests.analysis_plan_fixtures import add_other_response
+from tests.analysis_plan_fixtures import add_other_response, refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _design_edit
@@ -47,7 +47,7 @@ def test_targets_round_trip_in_history_and_fit_the_declared_reference(study):
         {"path": "/document/equivalence_targets", "before": None, "after": [target]}
     ]
     assert not plan["after_results"]
-    study.refresh(study.run_ids)
+    refresh_effects_values(study, (2.9, 3.1, 3.1, 2.9))
     fit = study.effects()["fit"]
     [entry] = fit["equivalence"]
     [effect] = fit["effects"]

@@ -45,9 +45,9 @@ def summarize(result: StudyEffects | EffectsScreeningFit | Refusal) -> Summary:
     analysis = math.log if result.scale is Scale.LOG else float
     effects = []
     for effect in result.effects:
-        if effect.detectable_effect is None:
+        if effect.detectable_effect is None or effect.low is None or effect.high is None:
             raise ValueError(
-                f"Interval calibration requires detectable_effect for {effect.factor!r}"
+                f"Interval calibration requires bounds and detectable_effect for {effect.factor!r}"
             )
         effects.append(
             [

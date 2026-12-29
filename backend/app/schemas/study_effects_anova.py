@@ -24,14 +24,13 @@ class EffectsTerm(ClosedStrict):
     ]
     f_statistic: Annotated[
         FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
-    ] = Field(description="Null when the error sum of squares is exactly zero.")
+    ] = Field(description="Null when the error stratum has no measurable residual variation.")
     p_value: Annotated[
-        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
+        FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
     ]
-    resolved: Annotated[bool, NotAChoice("Reports a value or identifier from the fitted model.")]
-    level_sensitive: Annotated[
-        bool, NotAChoice("Identifies a result sensitive to rounding the entered levels.")
-    ] = Field(default=False, exclude_if=lambda value: not value)
+    resolved: Annotated[
+        bool | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
     error_stratum: Annotated[
         FactorStratum | None, NotAChoice("Names the term's denominator stratum.")
     ] = Field(default=None, exclude_if=lambda value: value is None)

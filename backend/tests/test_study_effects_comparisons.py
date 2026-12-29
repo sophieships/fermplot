@@ -46,7 +46,11 @@ def test_unbalanced_dunnett_matches_high_precision_multivariate_t():
     )
 
     assert isinstance(result, StudyEffects)
-    criticals = [(row.high - row.estimate) / row.standard_error for row in result.effects]
+    criticals = [
+        (row.high - row.estimate) / row.standard_error
+        for row in result.effects
+        if row.high is not None and row.standard_error is not None
+    ]
     # Reference uses the one-way variances 1/n and averages four seeded CDFs at 10⁶ points each.
     assert criticals == pytest.approx([2.74316981] * 7, abs=1e-4)
 
@@ -200,7 +204,7 @@ def test_hsu_with_a_nearly_confounded_covariate_keeps_the_middle_level_in_conten
     assert isinstance(fit, StudyEffects)
     middle = next(e for e in fit.effects if e.factor == "A" and e.level == "1")
     assert middle.high == pytest.approx(145.85817950193, abs=1e-8)
-    assert middle.low < 0
+    assert middle.low is not None and middle.low < 0
     assert middle.best_call == "could_be_best" and not middle.resolved
 
 
@@ -232,7 +236,7 @@ def test_quadratic_hsu_calls_match_the_planar_integral_for_the_second_factor(
 
     assert isinstance(fit, StudyEffects)
     effect = next(e for e in fit.effects if e.factor == "B" and e.level == "0")
-    assert effect.low < 0
+    assert effect.low is not None and effect.low < 0
     assert effect.high == pytest.approx(upper, abs=1e-8)
     assert effect.best_call == call
     assert effect.resolved == (call == "not_best")
@@ -564,6 +568,7 @@ def test_balanced_hsu_separates_the_best_when_tukey_kramer_does_not(
     tukey = fit_study_effects(units, ("A",), Scale.RAW, test_level=0.05, power=0.8)
     assert isinstance(tukey, StudyEffects)
     runner_up = next(e for e in tukey.effects if (e.level, e.reference) == ("d", "c"))
+    assert runner_up.low is not None and runner_up.high is not None
     assert runner_up.low < 0 < runner_up.high
     assert not runner_up.resolved
 
@@ -625,16 +630,23 @@ def test_single_contrast_and_exact_fit_intervals_are_pointwise(controls, exact):
         comparisons=ComparisonPlan(controls, None if exact else ResponseObjective.MAXIMIZE),
     )
     assert isinstance(result, StudyEffects)
-    assert all(effect.adjustment == "pointwise" for effect in result.effects)
     if exact:
-        assert all(effect.low == effect.estimate == effect.high for effect in result.effects)
+        assert "no_measurable_residual_variation" in result.warnings
+        assert all(
+            effect.adjustment is None
+            and effect.low is None
+            and effect.high is None
+            and effect.resolved is None
+            for effect in result.effects
+        )
     else:
+        assert all(effect.adjustment == "pointwise" for effect in result.effects)
         (effect,) = result.effects
         assert (effect.level, effect.reference, effect.best_vs_runner_up) == ("b", "a", True)
         assert (effect.low, effect.high) == pytest.approx((-4.08486984, 8.08486984))
 
 
-def test_exact_tied_best_levels_keep_the_neutral_endpoint():
+def test_exact_tied_best_levels_withhold_hsu_intervals():
     units = [
         _unit(f"{level}{i}", {"A": level}, value)
         for level, value in zip("abc", (1, 2, 2), strict=True)
@@ -649,10 +661,16 @@ def test_exact_tied_best_levels_keep_the_neutral_endpoint():
         comparisons=ComparisonPlan(objective=ResponseObjective.MAXIMIZE),
     )
     assert isinstance(fit, StudyEffects)
-    assert {e.level: (round(e.low, 8), e.high, e.best_call) for e in fit.effects} == {
-        "a": (-1, 0, "not_best"),
-        "b": (0, 0, "could_be_best"),
-        "c": (0, 0, "could_be_best"),
+    assert "no_measurable_residual_variation" in fit.warnings
+    assert {e.level: (e.low, e.high, e.best_call) for e in fit.effects} == {
+        "a": (None, None, None),
+        "b": (None, None, None),
+        "c": (None, None, None),
+    }
+    assert {e.level: e.estimate for e in fit.effects} == {
+        "a": pytest.approx(-1.0, abs=1e-12),
+        "b": pytest.approx(0.0, abs=1e-12),
+        "c": pytest.approx(0.0, abs=1e-12),
     }
 
 
@@ -728,7 +746,9 @@ def test_central_composite_dunnett_critical_value_matches_the_exact_integral():
     fit = _central_composite_fit(ComparisonPlan(controls={"A": "1.95"}))
 
     critical = [
-        (e.high - e.estimate) / e.standard_error for e in fit.effects if e.adjustment == "dunnett"
+        (e.high - e.estimate) / e.standard_error
+        for e in fit.effects
+        if e.adjustment == "dunnett" and e.high is not None and e.standard_error is not None
     ]
     assert len(critical) == 4
     assert critical == pytest.approx([2.868369896444] * 4, abs=1e-10)
@@ -764,6 +784,8 @@ def test_an_ill_conditioned_full_rank_family_keeps_the_integrated_critical_value
     assert isinstance(fit, StudyEffects)
 
     critical = [
-        (e.high - e.estimate) / e.standard_error for e in fit.effects if e.adjustment == "dunnett"
+        (e.high - e.estimate) / e.standard_error
+        for e in fit.effects
+        if e.adjustment == "dunnett" and e.high is not None and e.standard_error is not None
     ]
     assert critical == pytest.approx([2.22817728] * 2, abs=1e-5)

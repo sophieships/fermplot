@@ -17,12 +17,10 @@ from app.services.effects.fit.canonical import (
     is_ridge,
     quadratic_coefficients,
     stationary_point,
-    surface_coefficients,
     surface_scale,
 )
 from app.services.effects.fit.design import EffectsDesign, Level, coded_value, natural_value
 from app.services.effects.fit.ols import EffectsOLS
-from app.services.effects.fit.ols_certify import supports_binary64_search
 from app.services.effects.fit.predictions import (
     TOLERANCE,
     EffectsPredictor,
@@ -31,17 +29,8 @@ from app.services.effects.fit.predictions import (
     SettingSupport,
     limit_verdict,
 )
+from app.services.effects.fit.tolerances import OBJECTIVE_TIE_TOLERANCE, SETTING_TOLERANCE
 
-__all__ = [
-    "ResponseConstraint",
-    "SettingOptimum",
-    "finite_prediction",
-    "search_optima",
-    "supports_optimum_search",
-]
-
-OBJECTIVE_TIE_TOLERANCE = 1e-9
-SETTING_TOLERANCE = 1e-6
 type Setting = Mapping[str, str | float]
 
 
@@ -56,9 +45,9 @@ def finite_prediction(
         return None
     numbers = (
         prediction["estimate"],
-        *prediction["confidence"],
-        *prediction["prediction"],
-        *prediction["one_sided"],
+        *(prediction["confidence"] or ()),
+        *(prediction["prediction"] or ()),
+        *(prediction["one_sided"] or ()),
         prediction["support"]["leverage"],
         prediction["support"]["max_leverage"],
     )
@@ -86,23 +75,12 @@ class ResponseConstraint:
     def interval_too_wide(self) -> bool:
         """Refuse only ranges narrower than a conservative one-unit width."""
         low, high = self.bounds
-        if not math.isfinite(low) or not math.isfinite(high):
-            return False
         fit = self.predictor.fit
-        # The first QR coordinate of every prediction is 1/R₁₁. Use the
-        # smaller of its represented magnitude and the exact intercept bound.
+        if fit.zero_variance or not (math.isfinite(low) and math.isfinite(high)):
+            return False
         intercept = min(abs(float(fit.r_inv[0, 0])), 1 / math.sqrt(len(fit.y)))
-        error = math.nextafter(fit.sd * math.nextafter(intercept, 0.0), 0.0)
-        width = math.nextafter(fit.critical * math.hypot(error, fit.sd), 0.0)
-        if fit.log_scale:
-            # Allow for the rounding of both exp endpoints in the reported verdict.
-            assert self.limit.lower is not None and self.limit.upper is not None
-            lower = math.nextafter(self.limit.lower, 0.0)
-            if lower == 0:
-                return False
-            low = math.nextafter(math.log(lower), -math.inf)
-            high = math.nextafter(math.log(math.nextafter(self.limit.upper, math.inf)), math.inf)
-        return math.nextafter(high - low, math.inf) < 2 * width
+        width = fit.critical * math.hypot(fit.sd * intercept, fit.sd)
+        return (high - low) * (1 + 1e-12) < 2 * width
 
     @cached_property
     def scale(self) -> float:
@@ -124,16 +102,15 @@ class ResponseConstraint:
         slacks = [support["max_leverage"] - support["leverage"]]
         width = evaluated.prediction_half_width(self.critical)
         origin = evaluated.fit.origin
-
-        def slack(distance: float, bound: float) -> float:
-            # Allow for rounding the fitted mean and the endpoint after a large shift.
-            return (distance - width) / self.scale - max(1e-9, 2 * math.ulp(bound) / self.scale)
-
         low, high = self.bounds
-        if math.isfinite(low):
-            slacks.append(slack(origin - low + evaluated.centered, low))
-        if math.isfinite(high):
-            slacks.append(slack(high - origin - evaluated.centered, high))
+        for distance, bound in (
+            (origin - low + evaluated.centered, low),
+            (high - origin - evaluated.centered, high),
+        ):
+            if math.isfinite(bound):
+                slacks.append(
+                    (distance - width) / self.scale - max(1e-9, 2 * math.ulp(bound) / self.scale)
+                )
         return slacks
 
     def verdict(self, setting: Setting, block: Level) -> EffectLimitVerdict:
@@ -206,10 +183,9 @@ def _search(
         return values
 
     def feasible(point: tuple[float, ...]) -> bool:
-        if not region.contains(point, region.leverage(row_at(point))):
-            return False
-        setting = coded_setting(point)
-        return all(limit.passes(setting, block) for limit in limits)
+        return region.contains(point, region.leverage(row_at(point))) and all(
+            limit.passes(coded_setting(point), block) for limit in limits
+        )
 
     center = tuple((low + high) / 2 for low, high in bounds)
     starts = {*fitted, center}
@@ -220,15 +196,10 @@ def _search(
             return point
         if region.contains(point, region.leverage(row_at(point))):
             starts.add(point)
-
     if limits:
-        # A prediction bound can be flat at the center and turn back near a face.
         for axis, edges in enumerate(bounds):
             for edge in edges:
-                start = list(center)
-                start[axis] = (center[axis] + edge) / 2
-                starts.add(tuple(start))
-
+                starts.add((*center[:axis], (center[axis] + edge) / 2, *center[axis + 1 :]))
     candidates = starts.copy()
     for start in sorted(starts):
         result = minimize(
@@ -240,7 +211,6 @@ def _search(
             method="SLSQP",
             options={"ftol": 1e-14},
         )
-        # SLSQP can report a line-search failure at a feasible boundary optimum.
         candidates.add(tuple(map(float, result.x)))
     supported = [point for point in candidates if feasible(point)]
     return _pick(np.array(supported), scaled_linear, scaled_quadratic, sign) if supported else None
@@ -285,12 +255,12 @@ def search_optima(
     predictor = EffectsPredictor(design, fit, fitted_settings)
     if block is not None and not predictor.has_execution_block(block):
         raise ValueError(f"Unknown block {block!r}")
-    if any(not predictor.shares_block(limit.predictor, block) for limit in limits):
+    predictors = [predictor, *(limit.predictor for limit in limits)]
+    if any(not predictor.shares_block(limit.predictor, block) for limit in limits) or any(
+        not item.fit.well_conditioned() for item in predictors
+    ):
         return {}
     region = predictor.region
-    predictors = [predictor, *(limit.predictor for limit in limits)]
-    if any(not supports_binary64_search(item.fit) for item in predictors):
-        return {}
     bounds = []
     endpoints = {}
     for axis in region.numeric:
@@ -308,9 +278,7 @@ def search_optima(
     categories = tuple(
         key for key in region.points if all(key in item.region.points for item in predictors)
     )
-    quadratic, slopes = quadratic_coefficients(
-        design, surface_coefficients(design, fit), categories
-    )
+    quadratic, slopes = quadratic_coefficients(design, fit.beta, categories)
     optima: dict[tuple[str, ...], SettingOptimum | None] = {}
     for category, linear in zip(categories, slopes, strict=True):
         fixed = dict(zip(design.categorical, category, strict=True))
@@ -344,12 +312,12 @@ def search_optima(
         coded = coded_setting(best)
         natural: dict[str, str | Decimal] = {}
         for name, value in coded.items():
-            coding = design.coding[name]
             if isinstance(value, str):
                 natural[name] = value
             elif value in endpoints[name]:
                 natural[name] = endpoints[name][value]
             else:
+                coding = design.coding[name]
                 assert isinstance(coding, EffectsNumericCoding)
                 natural[name] = natural_value(coding, value)
         prediction = finite_prediction(predictor, coded, block)

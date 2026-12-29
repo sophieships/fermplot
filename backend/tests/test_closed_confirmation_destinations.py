@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import SourceFileBatchFile
+from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -18,7 +19,7 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def closed_destination(study, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    study.refresh(study.run_ids)
+    refresh_effects_values(study, (2.9, 3.1, 3.1, 2.9))
     _, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
     run_id = _draft(study)

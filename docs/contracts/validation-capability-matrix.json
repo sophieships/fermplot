@@ -189,18 +189,18 @@
       "scope_boundary": "Verifies decision certificates; does not validate laboratory raw inputs.",
       "code_evidence": ["verification/support/Closure.lean", "verification/support/Joint.lean", "verification/support/Deletion.lean", "verification/support/replay_closure.py"],
       "contract_evidence": ["docs/scientific-methods.md", "docs/statistical-methods.md"],
-      "test_evidence": ["backend/tests/test_reactor_stoichiometric_closure.py", "backend/tests/test_study_effects_deletion_sensitivity.py"],
+      "test_evidence": ["backend/tests/test_reactor_stoichiometric_closure.py", "backend/tests/test_design_planner_metrics.py"],
       "cfr_21_part_11": ["11.10(a) — Verification of critical decision logic"],
       "pics_pi_041_1": ["Section 9.1 — Independent verification of decision boundaries"]
     },
     {
       "id": "SCI-04",
       "domain": "Scientific & Statistical Reproducibility",
-      "capability": "Experiment Effects OLS, Type II ANOVA, and covariance bounds vs. NIST StRD datasets.",
+      "capability": "Experiment Effects column-scaled QR OLS, Type II ANOVA, and conditioning/zero-variance guards vs. NIST StRD datasets.",
       "scope_boundary": "Rank-deficient, saturated, or ill-conditioned designs withhold estimates.",
-      "code_evidence": ["backend/app/services/effects/fit/ols.py", "backend/app/services/effects/fit/ols_certify.py", "backend/app/services/effects/fit/term_tests.py"],
+      "code_evidence": ["backend/app/services/effects/fit/ols.py", "backend/app/services/design_conditioning.py", "backend/app/services/effects/fit/term_tests.py"],
       "contract_evidence": ["docs/statistical-methods.md"],
-      "test_evidence": ["backend/tests/test_study_effects_nist.py", "backend/tests/test_ols_certify.py", "backend/tests/test_study_effects_reference.py"],
+      "test_evidence": ["backend/tests/test_study_effects_nist.py", "backend/tests/test_study_effects_conditioning_and_zero_variance.py", "backend/tests/test_study_effects_reference.py"],
       "cfr_21_part_11": ["11.10(a) — Validation against statistical reference standards"],
       "pics_pi_041_1": ["Section 9.1 — Qualification of statistical analysis engines"]
     },

@@ -15,7 +15,7 @@ from app.schemas.study_effects_screening import (
 )
 from app.services.effects.fit.design import EffectsDesign, Level
 from app.services.effects.fit.matrix import design_matrix
-from app.services.effects.fit.ols import ROUNDING
+from app.services.effects.fit.tolerances import PROJECTION_ZERO_TOLERANCE as ROUNDING
 
 
 def screening_basis(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> np.ndarray | None:
@@ -24,25 +24,23 @@ def screening_basis(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> np
     if (
         len(cells) != design.ends[-1]
         or len(terms) < 7
-        or any(len(levels) != 2 for levels in design.levels)
-        or any(len(set(term)) != len(term) for term in terms)
+        or any(len(lv) != 2 for lv in design.levels)
+        or any(len(set(t)) != len(t) for t in terms)
     ):
         return None
-
     levels = np.array(
         [
             [
-                1.0 if level == planned[1] else -1.0
-                for level, planned in zip(cell[design.offset :], design.levels, strict=True)
+                1.0 if lv == p[1] else -1.0
+                for lv, p in zip(c[design.offset :], design.levels, strict=True)
             ]
-            for cell in cells
+            for c in cells
         ]
     )
     contrasts = np.column_stack(
-        [np.prod(levels[:, np.array(term) - design.offset], axis=1) for term in terms]
+        [np.prod(levels[:, np.array(t) - design.offset], axis=1) for t in terms]
     )
-    block = design_matrix(design, cells, through=design.offset)
-    q, _ = np.linalg.qr(block)
+    q, _ = np.linalg.qr(design_matrix(design, cells, through=design.offset))
     adjusted = contrasts - q @ (q.T @ contrasts)
     gram = adjusted.T @ adjusted
     length = gram[0, 0]

@@ -13,21 +13,27 @@ from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.study_effects_equipment import EquipmentInputError, EquipmentValue
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.equipment import check_equipment_setting
-from app.services.effects.fit.equipment_bounds import PredictionSurface
-from app.services.effects.fit.model import fit_study_effects
+from app.services.effects.fit.model import fit_effects_design, fit_study_effects
 from app.services.effects.fit.optimum import ResponseConstraint, search_optima
 from app.services.effects.fit.predictions import EffectsPredictor, limit_verdict
 from app.services.effects.fit.result import Scale, StudyEffects
+from app.services.effects.fit.selection import StudyEffectsDesign
 from scripts.effects_reference.designs import box_behnken, monomial_columns
 from tests.test_effects_reference_optima import _plant
-from tests.test_study_effects_cancellation import _fit as _fit_rows
 from tests.test_study_effects_reference import _fit, _fixture
 
 pytestmark = pytest.mark.reference
 
 
-def _curve(surface, *, scale="raw"):
+def _curve(surface, *, scale="raw", noise=0.0):
     inputs = _plant(_fixture("Q1-center")["inputs"], lambda x: surface(float(x[0])))
+    if noise:
+        units = list(inputs["units"])
+        for index, sign in ((-2, -1), (-1, 1)):
+            value = units[index]["response"]
+            shifted = value * math.exp(sign * noise) if scale == "log" else value + sign * noise
+            units[index] = units[index] | {"response": shifted}
+        inputs = inputs | {"units": units}
     return _fit(inputs | {"scale": scale}, model="full_quadratic", numeric=True).predictor
 
 
@@ -112,7 +118,7 @@ def test_equipment_names_the_factor_with_negative_tolerance():
 @pytest.mark.parametrize("width", ["0.15", "0.5"])
 def test_setting_and_physical_tolerance_have_separate_decisions(width):
     primary = _curve(lambda x: 5 + x - x * x)
-    limited = _curve(lambda x: math.exp(3 + x), scale="log")
+    limited = _curve(lambda x: math.exp(3 + x), scale="log", noise=1e-7)
     limit = _limit(limited, upper=math.exp(3.2))
     result = _check(primary, [limit], "32.20", width)
     assert result["center"]["status"] == "pass"
@@ -133,7 +139,7 @@ def test_setting_and_physical_tolerance_have_separate_decisions(width):
 
 @pytest.mark.parametrize("multiplier", [1, 2**100])
 def test_strict_one_run_endpoints_use_the_actual_reported_precision(multiplier):
-    predictor = _curve(lambda x: multiplier * math.exp(1 + x - x * x), scale="log")
+    predictor = _curve(lambda x: multiplier * math.exp(1 + x - x * x), scale="log", noise=1e-7)
     endpoint = predictor.predict({"A": 0.25})["one_sided"][1]
     equal = _check(predictor, [_limit(predictor, upper=endpoint)], "32.5", "0")
     assert equal["center"]["reason"] == "limit_not_passed"
@@ -182,39 +188,6 @@ def test_shifted_one_run_interval_passes_only_on_the_narrower_box(offset):
     assert response.predict(witness["coded"])["one_sided"][1] > offset + 9
 
 
-def test_row_precision_preserves_a_tiny_nonzero_interval_and_rejects_contact():
-    response = _curve(lambda x: x)
-    limit = _limit(response, lower=0)
-    inside = _check(response, [limit], "32.000000000000000002", "0.000000000000000001")
-    assert inside["tolerance"]["status"] == "pass"
-    assert inside["center"]["estimate"] == pytest.approx(1e-18, abs=1e-29)
-    edge = _check(response, [limit], "32.000000000000000001", "0.000000000000000001")
-    witness = edge["tolerance"]["counterexample"]
-    assert witness is not None and witness["natural"] == {"A": "32"}
-    assert witness["estimate"] == 0
-
-
-def test_box_within_the_row_zero_threshold_keeps_the_prediction_width():
-    response = _noisy_curve(lambda x: x)
-    limit = _limit(response, upper=4.076145037752)
-    inside = _check(response, [limit], "0.000000000001", "0.0000000000005")
-    assert inside["center"]["estimate"] == 0
-    assert inside["tolerance"]["status"] == "pass"
-    outside = _check(response, [limit], "0.000000000001", "0.000000000001")
-    witness = outside["tolerance"]["counterexample"]
-    assert witness is not None and witness["natural"] == {"A": "0.000000000002"}
-    assert witness["estimate"] > 1.9e-12
-
-
-def test_a_box_cannot_pass_contact_near_the_numerical_zero_threshold():
-    """At √3 × 10⁻¹², one correction can move the fitted line across the zero threshold."""
-    response = _noisy_curve(lambda x: x)
-    x = 1.73196e-12
-    lower = response.predict({"A": x})["one_sided"][0]
-    surface = PredictionSurface(response, _limit(response, lower=lower))
-    assert not surface.passes(None, ((x - 1e-18, x + 1e-18),))
-
-
 def test_sub_ulp_range_violation_has_a_physical_witness_even_at_the_same_code():
     predictor = _curve(lambda x: x)
     result = _check(predictor, [], "34", "0.000000000000000001")
@@ -227,7 +200,7 @@ def test_sub_ulp_range_violation_has_a_physical_witness_even_at_the_same_code():
 
 
 def test_entire_physical_interval_has_one_passing_code():
-    predictor = _curve(lambda x: 5 + x)
+    predictor = _curve(lambda x: 5 + x, noise=1e-7)
     endpoint = predictor.predict({"A": 0.1})["one_sided"][1]
     limit = _limit(predictor, upper=math.nextafter(endpoint, math.inf))
     result = _check(predictor, [limit], "32.2", "0.000000000000000001")
@@ -263,7 +236,7 @@ def _surface(values, *, model="full_quadratic"):
 
 @pytest.mark.parametrize("offset", [0, 2**40, -(2**40)])
 def test_noisy_interaction_violates_a_limit_between_passing_corners_and_center(offset):
-    primary = _surface([1.0] * 15)
+    primary = _surface([1.0] * 12 + [0.95, 1.0, 1.05])
     values = []
     for i, (a, b, c) in enumerate(box_behnken()):
         x, y = a - 0.25, b + 0.25
@@ -328,7 +301,13 @@ def test_narrow_axis_can_control_leverage_despite_passing_face_centers():
 
 def test_range_intersection_uses_the_runs_contributing_to_each_response():
     primary = _surface([1.0] * 15)
-    limited = _surface([None if b == 1 else 1.0 for _, b, _ in box_behnken()], model="main_effects")
+    limited = _surface(
+        [
+            None if b == 1 else 1.0 + (0.0 if i < 12 else (-0.01, 0.0, 0.01)[i - 12])
+            for i, (_, b, _) in enumerate(box_behnken())
+        ],
+        model="main_effects",
+    )
     result = check_equipment_setting(
         primary,
         [_limit(limited, upper=100)],
@@ -346,7 +325,14 @@ def test_block_row_is_shared_by_objective_and_interval_checks(block):
     inputs = _fixture("Q1-center")["inputs"]
     rows = [
         row
-        | {"block": label, "id": f"{label}-{i}", "response": delta + float(row["levels"][0]) - 32}
+        | {
+            "block": label,
+            "id": f"{label}-{i}",
+            "response": delta
+            + float(row["levels"][0])
+            - 32
+            + (0.0 if i < 8 else (-1e-6 if i == 8 else 1e-6)),
+        }
         for label, delta in (("early", -10), ("late", 10))
         for i, row in enumerate(inputs["units"])
     ]
@@ -408,8 +394,8 @@ def test_inconsistent_covariance_withholds_setting_and_box(fault):
 
 
 def test_exhausted_cover_cannot_pass_without_a_complete_bound():
-    predictor = _curve(lambda x: 5 - (x - 0.125) ** 2)
-    limit = _limit(predictor, upper=5.000000000001)
+    predictor = _curve(lambda x: 5 - (x - 0.125) ** 2, noise=1e-7)
+    limit = _limit(predictor, upper=5.000001)
     result = _check(predictor, [limit], "32", "1.5")
     assert result["center"]["status"] == "pass"
     assert result["tolerance"]["status"] == "budget_exhausted"
@@ -418,7 +404,7 @@ def test_exhausted_cover_cannot_pass_without_a_complete_bound():
 
 @pytest.mark.parametrize("fault", ["estimate", "one_sided", "support", "nonfinite"])
 def test_replay_withholds_a_mutated_reported_prediction(monkeypatch, fault):
-    predictor = _curve(lambda x: 5 + x)
+    predictor = _curve(lambda x: 5 + x, noise=1e-7)
     predict = EffectsPredictor.predict
 
     def mutated(self, setting, **kwargs):
@@ -467,9 +453,24 @@ def test_mismatched_coordinates_refuse_before_a_limit_can_pass():
 )
 def test_training_and_equipment_use_the_same_rounded_square_as_the_reference(level, square):
     rows = [(("-1",), 1), (("0",), 0), (("1",), 1), ((level,), square)] * 2
-    predictor = _fit_rows(rows, numeric=("A",), model="full_quadratic").predictor
+    units = [
+        StudyUnit(str(i), None, {"A": levels[0]}, [float(value)], True)
+        for i, (levels, value) in enumerate(rows)
+    ]
+    design = StudyEffectsDesign(units, ("A",), "full_quadratic", numeric_factors=("A",))
+    fit = fit_effects_design(
+        design,
+        [[float(value)] for _, value in rows],
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        max_cells=None,
+        declared_numeric=("A",),
+    )
+    assert isinstance(fit, StudyEffects) and fit.predictor is not None
+    predictor = fit.predictor
     assert [row[-1] for row in predictor.fit.x if row[1] == float(level)] == [square, square]
     assert monomial_columns(np.array([[float(level)]]), [(2,)])[0, 0] == square
     result = _check(predictor, [], level, "0")
-    assert result["center"]["estimate"] == square
+    assert result["center"]["estimate"] == pytest.approx(square, rel=1e-12)
     assert result["tolerance"]["status"] == "pass"

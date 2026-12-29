@@ -31,6 +31,10 @@ pytestmark = pytest.mark.integration
 PATH = "/effects/confirmations"
 
 
+def _seed_noisy(study, values=(2.9, 3.1, 3.1, 2.9)):
+    refresh_effects_values(study, values)
+
+
 def _review(study, *, block=None, **values):
     effects = study.client.get(study.root + "/effects").json()
     query = {
@@ -143,14 +147,15 @@ def test_model_changes_before_the_result_and_only_the_original_interval_governs(
         "/analysis-plan",
         {"document": {"schema_version": 1, "effects_model": "two_factor_interactions"}},
     )
-    refresh_effects_values(study, [10, 2, 2, 10, 10, 2, 2, 10])
+    refresh_effects_values(study, [10.1, 2.1, 1.9, 9.9, 9.9, 1.9, 2.1, 10.1])
     original, body, headers = _review(study, Dose="2", Feed="2")
     item = _commit(study, body, headers)
     assert item["status"] == "awaiting_result"
     assert item["run_id"] is item["observed"] is item["inside"] is None
     assert item["original"] == original
     assert original["prediction"]["estimate"] == pytest.approx(10)
-    assert original["prediction"]["prediction"] == pytest.approx([10, 10])
+    low, high = original["prediction"]["prediction"]
+    assert 6 < low < 10 < high
     assert original["confirmation"]["confidence_level"] == 0.95
     run_id = _draft(study)
     _bind(study, item["unit_id"], run_id)
@@ -193,7 +198,7 @@ def test_model_changes_before_the_result_and_only_the_original_interval_governs(
 @pytest.mark.core
 @pytest.mark.parametrize("study", ["mixed"], indirect=True)
 def test_exact_setting_reserved_once_and_sealed_to_the_plan_and_response(study, migrated_engine):
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     study.write(
         "PUT",
         "/design-units",
@@ -293,7 +298,7 @@ def test_block_average_and_substitutions_cannot_be_committed(study):
 
 @pytest.mark.core
 def test_stale_inputs_before_and_during_commit_leave_no_unit(study, monkeypatch):
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     before = study.client.get(study.root + "/design-units").json()
     prepare = experiment_effects.prepare_confirmation
@@ -320,7 +325,7 @@ def test_stale_inputs_before_and_during_commit_leave_no_unit(study, monkeypatch)
 def test_commit_requires_scientist_visibility_key_and_review_etag(
     study, api_client, principal_factory
 ):
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     path = study.root + PATH
     assert (
@@ -373,7 +378,7 @@ def test_binding_and_move_reject_prior_runs_and_replacement_after_unassignment(
     study, scalar_fixture
 ):
     old = _draft(study)
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     unit_id = item["unit_id"]
@@ -411,7 +416,7 @@ def test_binding_and_move_reject_prior_runs_and_replacement_after_unassignment(
 def test_recorded_deviation_or_replaced_response_never_judges_the_saved_prediction(
     study, scalar_fixture
 ):
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     original, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     run = _draft(study)
@@ -445,7 +450,7 @@ def test_recorded_deviation_or_replaced_response_never_judges_the_saved_predicti
 
 
 def test_prediction_must_be_exactly_storable_in_the_active_factor_units(study):
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     path = study.root + PATH
     for dose in ("6.0000000000000000001", "6"):
         read, body, headers = _review(study, Dose=dose)
@@ -480,7 +485,7 @@ def test_prediction_must_be_exactly_storable_in_the_active_factor_units(study):
 def test_log_prediction_retains_reporting_units_and_withholds_a_nonpositive_result(
     study, scalar_fixture
 ):
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     read, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     review = item["original"]["confirmation"]
@@ -490,7 +495,8 @@ def test_log_prediction_retains_reporting_units_and_withholds_a_nonpositive_resu
         review["spec_version_id"]
         == _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["id"]
     )
-    assert read["prediction"]["prediction"] == pytest.approx([3, 3])
+    low, high = read["prediction"]["prediction"]
+    assert 0 < low < read["prediction"]["estimate"] < high
     run = _draft(study)
     _bind(study, item["unit_id"], run)
     _publish(study, scalar_fixture.root, run, 0)
@@ -501,7 +507,7 @@ def test_log_prediction_retains_reporting_units_and_withholds_a_nonpositive_resu
 
 def test_upload_to_a_committed_unit_compares_the_published_result(study, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     original, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     queued = _destination_upload(
@@ -521,3 +527,17 @@ def test_upload_to_a_committed_unit_compares_the_published_result(study, monkeyp
     assert check["original"] == original
     assert check["status"] == "compared"
     assert check["observed"] == 2
+
+
+def test_zero_variance_fit_withholds_confirmation_and_returns_409(study):
+    study.refresh(study.run_ids)
+    read, body, headers = _review(study, Dose="6")
+    assert read["prediction"]["prediction"] is None
+    assert read["confirmation"] is None
+    assert read["confirmation_reason"] == "no_measurable_residual_variation"
+    refused = study.client.post(study.root + PATH, json=body, headers=headers)
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == {
+        "code": "confirmation_unavailable",
+        "reason": "no_measurable_residual_variation",
+    }

@@ -59,6 +59,7 @@ EffectsRefusalReason = Literal[
     "empty_cell",
     "no_residual_degrees_of_freedom",
     "rank_deficient",
+    "collinear_design",
     "omitted_factor_confounded",
     "interaction_not_estimable",
     "comparison_family_too_large",
@@ -101,8 +102,12 @@ class EffectsCell(ClosedStrict):
     estimate: Annotated[
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
     ]
-    low: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
-    high: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
+    low: Annotated[
+        FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    high: Annotated[
+        FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
 
 
 class EffectsMargin(ClosedStrict):
@@ -115,8 +120,12 @@ class EffectsMargin(ClosedStrict):
     estimate: Annotated[
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
     ]
-    low: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
-    high: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
+    low: Annotated[
+        FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
+    high: Annotated[
+        FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
+    ]
 
 
 class EffectsInteractionMeans(ClosedStrict):
@@ -135,14 +144,16 @@ class EffectsEffect(ClosedStrict):
     level: Annotated[str | None, _COMPARISON_VALUE]
     reference: Annotated[str | None, _COMPARISON_VALUE]
     estimate: Annotated[FiniteFloat, _COMPARISON_VALUE]
-    low: Annotated[FiniteFloat, _COMPARISON_VALUE]
-    high: Annotated[FiniteFloat, _COMPARISON_VALUE]
+    low: Annotated[FiniteFloat | None, _COMPARISON_VALUE]
+    high: Annotated[FiniteFloat | None, _COMPARISON_VALUE]
     standard_error: Annotated[FiniteFloat | None, _COMPARISON_VALUE] = Field(
         default=None, exclude_if=lambda value: value is None
     )
     resolution_threshold: FiniteFloat | None
     detectable_effect: FiniteFloat | None
-    resolved: Annotated[bool, NotAChoice("Reports the significance decision for this contrast.")]
+    resolved: Annotated[
+        bool | None, NotAChoice("Reports the significance decision for this contrast.")
+    ]
     adjustment: EffectAdjustment | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -225,7 +236,13 @@ FitCheckReason = Literal[
     "curvature_not_estimable",
     "split_plot",
 ]
-FitWarning = Literal["lack_of_fit_resolved", "curvature_resolved", "blocks_differ"]
+FitWarning = Literal[
+    "lack_of_fit_resolved",
+    "curvature_resolved",
+    "blocks_differ",
+    "collinear_design",
+    "no_measurable_residual_variation",
+]
 
 _FIT_CHECK_OUTPUT = NotAChoice("Reports a fit check result on the fitted units.")
 
@@ -308,15 +325,6 @@ class EffectsFit(ClosedStrict):
     residual_sum_of_squares: Annotated[
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
     ]
-    residual_level_sensitive: Annotated[
-        bool | None, NotAChoice("Reports whether level rounding explains the residual variance.")
-    ] = Field(default=None, exclude_if=lambda value: value is None)
-    level_sensitivity_checked: Annotated[
-        bool | None,
-        NotAChoice(
-            "Reports whether all term tests and comparisons were checked for level rounding."
-        ),
-    ] = Field(default=None, exclude_if=lambda value: value is None)
     whole_plot_error: Annotated[
         EffectsWholePlotError | None, NotAChoice("Reports the whole-plot error stratum.")
     ] = Field(default=None, exclude_if=lambda value: value is None)
@@ -344,6 +352,9 @@ class EffectsFit(ClosedStrict):
         default=None, exclude_if=lambda value: value is None
     )
     warnings: Annotated[list[FitWarning], NotAChoice("Reports fit and prediction warnings.")]
+    collinear_factors: Annotated[
+        list[str], NotAChoice("Names factors participating in collinear design directions.")
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
     supported_region: EffectsSupportedRegion | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

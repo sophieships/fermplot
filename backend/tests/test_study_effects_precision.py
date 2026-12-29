@@ -212,6 +212,7 @@ def test_factorial_detectable_effect_inverts_r_power_with_and_without_a_lost_run
     )
     assert isinstance(result, StudyEffects), result
     effect = next(item for item in result.effects if item.factor == "A")
+    assert effect.standard_error is not None
     assert effect.standard_error / result.residual_sd == pytest.approx(2 * se, abs=1e-12)
     assert effect.detectable_effect is not None
     assert effect.detectable_effect / result.residual_sd == pytest.approx(2, abs=1e-9)

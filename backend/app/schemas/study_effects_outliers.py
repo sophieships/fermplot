@@ -2,8 +2,6 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field
-
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import ClosedStrict, FiniteFloat
 
@@ -28,10 +26,6 @@ class EffectsOutlierTest(ClosedStrict):
     ]
     significance_level: Annotated[FiniteFloat, NotAChoice("Echoes the fit's test level.")]
     flagged: Annotated[bool, NotAChoice("Reports a value or identifier from the fitted model.")]
-    level_sensitive: Annotated[
-        bool | None,
-        NotAChoice("Reports whether level rounding changes the deleted fit's zero check."),
-    ] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class EffectsOutlierUnavailable(ClosedStrict):

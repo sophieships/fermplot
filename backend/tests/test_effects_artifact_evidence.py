@@ -182,14 +182,18 @@ def replaced(design):
     return replace_result
 
 
+NOISY_ONE = [1.0] * 12 + [0.95, 1.0, 1.05]
+NOISY_THREE = [3.0] * 12 + [2.95, 3.0, 3.05]
+
+
 @pytest.mark.parametrize(
     ("values", "options", "reason"),
     [
-        ([3.0] * UNITS, {}, "no_feasible_setting"),
+        (NOISY_THREE, {}, "no_feasible_setting"),
         ([1.0, 9.0] * 7 + [1.0], {}, "prediction_interval_too_wide"),
-        ([UNCOMPUTED] + [1.0] * (UNITS - 1), {}, "limited_response_not_fitted"),
-        ([None] * 8 + [1.0] * (UNITS - 8), {}, "limited_response_not_fitted"),
-        ([3.0] * UNITS, {"constrain": False}, None),
+        ([UNCOMPUTED] + NOISY_ONE[1:], {}, "limited_response_not_fitted"),
+        ([None] * 8 + NOISY_ONE[8:], {}, "limited_response_not_fitted"),
+        (NOISY_THREE, {"constrain": False}, None),
     ],
     ids=["infeasible", "too-wide", "outstanding", "refused-fit", "unconstrained"],
 )
@@ -200,7 +204,7 @@ def test_a_search_uses_the_limited_results_that_can_change_it(surface, values, o
     assert saved.limits_pinned
     assert len(saved.uncomputed) == values.count(UNCOMPUTED)
 
-    changed = surface.save(surface.limits([1.0] * UNITS), **options)
+    changed = surface.save(surface.limits(NOISY_ONE), **options)
     [candidate] = changed.fit["candidates"]
     assert candidate["limits"][0]["verdict"] == "pass"
     assert changed.limits_pinned
@@ -237,7 +241,7 @@ def test_archiving_the_run_without_a_limited_result_changes_the_saved_refusal(de
     quadratic = design.build(
         [(level,) for level in (-1, -1, 0, 0, 1, 1)], [12.0, 14.0, 14.0, 16.0, 12.0, 14.0]
     )
-    limits = quadratic.limits([1.0] * 5 + [UNCOMPUTED])
+    limits = quadratic.limits([0.95, 1.05, 0.95, 1.05, 1.0, UNCOMPUTED])
     saved = quadratic.save(limits)
     assert saved.fit["candidate_refusal"]["reason"] == "limited_response_not_fitted"
     assert saved.archived == []

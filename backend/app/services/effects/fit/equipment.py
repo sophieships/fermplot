@@ -4,7 +4,6 @@ import math
 from collections import deque
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation, localcontext
-from fractions import Fraction
 from itertools import islice, product
 from operator import itemgetter
 
@@ -28,12 +27,8 @@ from app.schemas.study_effects_equipment import (
 )
 from app.services.effects.fit.design import coded_value
 from app.services.effects.fit.equipment_bounds import PredictionSurface
-from app.services.effects.fit.ols_certify import supports_binary64_search
-from app.services.effects.fit.ols_prediction import rounded_prediction
 from app.services.effects.fit.optimum import ResponseConstraint, supports_optimum_search
 from app.services.effects.fit.predictions import EffectsPredictor, SettingPrediction, limit_verdict
-
-__all__ = ["EquipmentAxis", "check_equipment_setting", "search_equipment_grid"]
 
 _MAX_SPLITS = 128
 _MAX_POINTS = 4096
@@ -61,9 +56,9 @@ def _replay(
     support = prediction["support"]
     values = (
         prediction["estimate"],
-        *prediction["confidence"],
-        *prediction["prediction"],
-        *prediction["one_sided"],
+        *(prediction["confidence"] or ()),
+        *(prediction["prediction"] or ()),
+        *(prediction["one_sided"] or ()),
         leverage,
         support["max_leverage"],
         error,
@@ -72,28 +67,26 @@ def _replay(
     if not all(map(math.isfinite, values)):
         return False
 
-    widths = (fit.critical * error, fit.critical * radius, predictor.one_sided_critical * radius)
-    weights, exact = row.tolist(), fit.errorless
-    mean = exact.reported(weights) if exact is not None and exact.covers(weights) else None
-    if mean is not None:
-        confidence = paired = single = [mean, mean]
-    elif (center := predictor.precision.center(fixed, row)[1]) is not None:
-        mean = rounded_prediction(fit, center)
-        confidence, paired, single = (
-            [rounded_prediction(fit, center - width), rounded_prediction(fit, center + width)]
-            for width in map(Fraction, widths)
-        )
+    if fit.zero_variance:
+        mean = fit.back(fit.origin + fit.centered_estimate(row))
+        confidence = paired = single = None
     else:
-        (mean, *confidence), (_, *paired), (_, *single) = (
-            fit.report_interval(row, width) for width in widths
+        (mean, *c), (_, *p), (_, *s) = (
+            fit.report_interval(row, width)
+            for width in (
+                fit.critical * error,
+                fit.critical * radius,
+                predictor.one_sided_critical * radius,
+            )
         )
+        confidence, paired, single = tuple(c), tuple(p), tuple(s)
     return (
         prediction["runs"] == 1
         and prediction["block"] == block
         and prediction["estimate"] == mean
-        and prediction["confidence"] == tuple(confidence)
-        and prediction["prediction"] == tuple(paired)
-        and prediction["one_sided"] == tuple(single)
+        and prediction["confidence"] == confidence
+        and prediction["prediction"] == paired
+        and prediction["one_sided"] == single
         and support == predictor.region.support(tuple(coded.values()), leverage, block=block)
     )
 
@@ -114,13 +107,16 @@ class _Equipment:
             raise ValueError("block_unknown")
         self.block = execution_block
         self.names = design.factors
-        self.coding = []
-        for name in self.names:
-            coding = design.coding[name]
-            assert isinstance(coding, EffectsNumericCoding)
-            self.coding.append(coding)
-        self.surfaces = [PredictionSurface(predictor, None)]
-        self.surfaces.extend(PredictionSurface(item.predictor, item) for item in limits)
+        self.coding = [
+            coding
+            for name in self.names
+            if isinstance(coding := design.coding[name], EffectsNumericCoding)
+        ]
+        assert len(self.coding) == len(self.names)
+        self.surfaces = [
+            PredictionSurface(predictor, None),
+            *(PredictionSurface(item.predictor, item) for item in limits),
+        ]
         self.missing_block = next(
             (
                 item.limit.response_id
@@ -132,31 +128,31 @@ class _Equipment:
         self.ranges: list[Box] = []
         for surface in self.surfaces:
             response = surface.predictor
-            other = response.design
-            if other.factors != self.names or other.coding != design.coding:
+            if response.design.factors != self.names or response.design.coding != design.coding:
                 raise ValueError("incompatible_design")
             self.ranges.append(tuple(response.physical_bounds(i) for i in response.region.numeric))
-
-        fits = dict.fromkeys(surface.predictor.fit for surface in self.surfaces)
-        self.covariance_verified = all(supports_binary64_search(fit) for fit in fits)
+        self.covariance_verified = all(
+            fit.well_conditioned()
+            for fit in dict.fromkeys(surface.predictor.fit for surface in self.surfaces)
+        )
 
     def point(self, point: Coordinates) -> EquipmentPoint:
-        natural = dict(zip(self.names, map(study_level_label, point), strict=True))
-        coded = {
-            name: coded_value(coding, x)
-            for name, coding, x in zip(self.names, self.coding, point, strict=True)
-        }
         result = EquipmentPoint(
-            natural=natural,
-            coded=coded,
+            natural=dict(zip(self.names, map(study_level_label, point), strict=True)),
+            coded={
+                name: coded_value(coding, x)
+                for name, coding, x in zip(self.names, self.coding, point, strict=True)
+            },
             status="unresolved",
             estimate=None,
             reason=None,
             response_id=None,
         )
         if self.missing_block is not None:
-            result["reason"] = "execution_block_not_fitted"
-            result["response_id"] = self.missing_block
+            result["reason"], result["response_id"] = (
+                "execution_block_not_fitted",
+                self.missing_block,
+            )
             return result
         if not self.covariance_verified:
             result["reason"] = "covariance_unresolved"
@@ -179,20 +175,21 @@ class _Equipment:
             prediction = response.predict(coded, block=self.block)
             if not _replay(response, coded, self.block, prediction):
                 raise FloatingPointError("Prediction replay disagrees")
-            status = prediction["support"]["status"]
-            if status in ("outside_range", "hidden_extrapolation"):
+            if (status := prediction["support"]["status"]) in (
+                "outside_range",
+                "hidden_extrapolation",
+            ):
                 result["reason"] = status
                 break
             if limit is None:
                 result["estimate"] = prediction["estimate"]
                 continue
             a, b = limit.lower, limit.upper
-            verdict = limit_verdict(prediction, lower=a, upper=b)
-            low, high = (
-                prediction["one_sided"] if a is None or b is None else prediction["prediction"]
+            bounds = prediction["one_sided"] if a is None or b is None else prediction["prediction"]
+            passed = (
+                bounds is not None and (a is None or bounds[0] > a) and (b is None or bounds[1] < b)
             )
-            passed = (a is None or low > a) and (b is None or high < b)
-            if passed != (verdict["verdict"] == "pass"):
+            if passed != (limit_verdict(prediction, lower=a, upper=b)["verdict"] == "pass"):
                 raise FloatingPointError("Limit replay disagrees")
             if not passed:
                 result["reason"] = "limit_not_passed"
@@ -358,70 +355,56 @@ def search_equipment_grid(
             rejected = rejected or result
             unresolved |= result["status"] == "unresolved"
 
-    status: GridStatus
-    if count < total:
-        status = "budget_exhausted"
-    elif unresolved:
-        status = "unresolved"
-    else:
-        status = "optimal" if candidates else "infeasible"
-    if not candidates:
-        return EquipmentGrid(
-            total_points=total,
-            evaluated_points=count,
-            feasible_points=0,
-            pointwise_status=status,
-            pointwise=None,
-            rejected_example=rejected,
-            checked_boxes=0,
-            robust_status=status,
-            robust=None,
-            robust_bound=None,
-        )
-
-    candidates.sort(key=itemgetter(0), reverse=objective == ResponseObjective.MAXIMIZE)
-    winner = candidates[0][1]
-    first = equipment.tolerance(winner, widths, _MAX_SPLITS)
+    status: GridStatus = (
+        "budget_exhausted"
+        if count < total
+        else "unresolved"
+        if unresolved
+        else "optimal"
+        if candidates
+        else "infeasible"
+    )
+    pointwise = robust = bound = None
     checked = 0
-    remaining = _MAX_SPLITS
-    cap = min(len(candidates), _MAX_BOXES)
-    robust = bound = None
-    robust_status: GridStatus = "infeasible"
-    for score, center in candidates:
-        if checked == cap:
-            robust_status = "budget_exhausted"
-            if bound is None:
-                bound = score
-            break
-        if checked == 0:
-            box = first
-        else:
-            # Reserve work for later candidates if one neighborhood is inconclusive.
-            budget = remaining if checked + 1 == cap else (remaining + 1) // 2
-            box = equipment.tolerance(center, widths, budget)
-            remaining -= box["splits"]
-        checked += 1
-        if box["status"] == "violation":
-            continue
-        if bound is None:
-            bound = score
-        if box["status"] == "pass":
-            robust = center
-            if robust_status == "infeasible":
-                robust_status = "optimal"
-            break
-        if box["status"] == "budget_exhausted" or robust_status == "infeasible":
-            robust_status = box["status"]
-
-    if status != "optimal":
-        robust_status, bound = status, None
+    robust_status: GridStatus = status
+    if candidates:
+        candidates.sort(key=itemgetter(0), reverse=objective == ResponseObjective.MAXIMIZE)
+        winner = candidates[0][1]
+        first = equipment.tolerance(winner, widths, _MAX_SPLITS)
+        pointwise = EquipmentCheck(center=winner, tolerance=first)
+        rejected = None
+        remaining, cap, robust_status = _MAX_SPLITS, min(len(candidates), _MAX_BOXES), "infeasible"
+        for score, center in candidates:
+            if checked == cap:
+                robust_status = "budget_exhausted"
+                bound = score if bound is None else bound
+                break
+            if checked == 0:
+                box = first
+            else:
+                budget = remaining if checked + 1 == cap else (remaining + 1) // 2
+                box = equipment.tolerance(center, widths, budget)
+                remaining -= box["splits"]
+            checked += 1
+            if box["status"] == "violation":
+                continue
+            bound = score if bound is None else bound
+            if box["status"] == "pass":
+                robust = center
+                if robust_status == "infeasible":
+                    robust_status = "optimal"
+                break
+            if box["status"] == "budget_exhausted" or robust_status == "infeasible":
+                robust_status = box["status"]
+        if status != "optimal":
+            robust_status, bound = status, None
     return EquipmentGrid(
         total_points=total,
         evaluated_points=count,
         feasible_points=len(candidates),
         pointwise_status=status,
-        pointwise=EquipmentCheck(center=winner, tolerance=first),
-        rejected_example=None,
+        pointwise=pointwise,
+        rejected_example=rejected,
         checked_boxes=checked,
         robust_status=robust_status,
         robust=robust,

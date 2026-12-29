@@ -106,6 +106,7 @@ def test_titer_on_the_log_scale_has_a_block_ratio_near_one():
 
     assert isinstance(result, StudyEffects)
     block = next(effect for effect in result.effects if effect.factor is None)
+    assert block.low is not None and block.high is not None
     assert [round(value, 3) for value in (block.estimate, block.low, block.high)] == [
         0.920,
         0.804,
