@@ -116,7 +116,9 @@ def iter_timeseries_batches(
         return prefix
 
     for code in dict.fromkeys(code for code, _ in channel_metrics(db, run)):
-        channels = fetch_stored_channels(db, workspace_id, run_ids=[run.id], metric_codes=[code])
+        channels = fetch_stored_channels(
+            db, workspace_id, run_ids=[run.id], metric_codes=[code], include_source_value=False
+        )
         span = ph_span(code, run.ph_calibration_buffers)
         yield from _metric_batches(
             channels,

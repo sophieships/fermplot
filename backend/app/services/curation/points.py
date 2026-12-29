@@ -124,6 +124,7 @@ def read_points(
         workspace_id,
         run_ids=sorted({run_id for run_id, _ in held}),
         metric_codes=sorted({code for _, code in held}),
+        include_source_value=False,
     ):
         channel = stored.channel
         rows = wanted.get((channel.data_source_id, channel.column_name))
