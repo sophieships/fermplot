@@ -1,32 +1,22 @@
 import { afterEach, beforeEach, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { type ApiFetchStub, inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
 import { ids, versionedDetail, versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { sessionStore } from '@/__tests__/session-storage';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
+import type { ArtifactDetail, ArtifactRequestRead } from '@/lib/api/endpoints/artifacts';
 import ArtifactDetailView from '../artifact-detail-view';
+import {
+  ARTIFACT,
+  REQUESTS,
+  requestPage,
+  stubPickers,
+  VERSIONS,
+  versioned,
+  versionPage,
+} from './artifact-api-stub';
 
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: {
-        get: vi.fn(),
-        versions: vi.fn(),
-        requests: vi.fn(),
-        refresh: vi.fn(),
-        archive: vi.fn(),
-        addVersion: vi.fn(),
-        cancelRequest: vi.fn(),
-        preview: vi.fn(),
-        create: vi.fn(),
-        list: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-const session = vi.hoisted(() => ({ role: 'technician' }));
-
-const signedInAs = () => ({ role: session.role });
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
@@ -37,33 +27,42 @@ vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   ),
 }));
 
-export const artifacts = vi.mocked(artifactsAPI);
-export const read = artifacts.get;
+export let api: ApiFetchStub;
+
+export const artifactReply = (overrides?: Partial<ArtifactDetail>) =>
+  versioned(versionedDetail(overrides));
+
+/** Answers artifact reads with each state in turn, then repeats the last. */
+export function serveArtifact(
+  first: Partial<ArtifactDetail> = {},
+  ...later: Partial<ArtifactDetail>[]
+) {
+  api.on('get', ARTIFACT, inTurn(artifactReply(first), ...later.map(artifactReply)));
+}
+
+export function serveJobs(...jobs: ArtifactRequestRead[]) {
+  api.on('get', REQUESTS, requestPage(...jobs));
+}
 
 beforeEach(() => {
-  vi.clearAllMocks();
   sessionStore();
-  session.role = 'technician';
-  read.mockResolvedValue(versionedDetail());
-  artifacts.versions.mockResolvedValue({
-    schema_version: 1,
-    items: [versionRead(), versionRead({ id: ids.manifest, version_number: 1 })],
-    next_cursor: null,
-  });
-  artifacts.requests.mockResolvedValue({
-    schema_version: 1,
-    items: [],
-    next_cursor: null,
-  });
+  api = stubApiFetch();
+  api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+  api.on(
+    'get',
+    VERSIONS,
+    versionPage([versionRead(), versionRead({ id: ids.manifest, version_number: 1 })])
+  );
+  stubPickers(api);
+  serveArtifact();
+  serveJobs();
 });
 
 afterEach(() => vi.useRealTimers());
 
-export function render() {
-  return renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
-    auth: signedInAs,
+export function render(role: TestUser['role'] = 'technician') {
+  return renderApp(<ArtifactDetailView artifactId={ids.artifact} />, {
+    auth: { role },
     url: `/artifacts/${ids.artifact}`,
   });
 }
-
-export { session };

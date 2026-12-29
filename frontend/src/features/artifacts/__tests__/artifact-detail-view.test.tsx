@@ -4,16 +4,39 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { describe, expect, it, vi } from 'vitest';
+import { inTurn, refusal } from '@/__tests__/fetch-stub';
 import {
   artifactRead,
   freshness,
   ids,
   materializationRead,
   requestRead,
-  versionedDetail,
+  versionRead,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
-import { APIError } from '@/lib/api/errors';
-import { artifacts, read, render, session } from './artifact-detail-view-setup';
+import {
+  ARCHIVE,
+  ARTIFACT,
+  CANCEL_REQUEST,
+  pending,
+  REFRESH,
+  REQUESTS,
+  requestPage,
+  sent,
+  unavailable,
+  VERSIONS,
+  versionPage,
+} from './artifact-api-stub';
+import { api, artifactReply, render, serveArtifact, serveJobs } from './artifact-detail-view-setup';
+
+const refreshes = () => api.requestsTo('post', REFRESH).map(sent);
+const receipt = {
+  receipt_id: ids.request,
+  operation: 'artifacts.refresh' as const,
+  idempotency_key: 'k',
+  status_code: 200,
+  committed_at: '2026-09-02T00:00:00Z',
+  result: { kind: 'artifact' as const, id: ids.artifact, record_revision: '4' },
+};
 
 describe('artifact evidence', () => {
   it('draws the chart and repeats every retained point in its table', async () => {
@@ -53,7 +76,7 @@ describe('artifact evidence', () => {
   });
 
   it('holds a skeleton while the artifact is in flight', async () => {
-    read.mockReturnValue(new Promise(() => undefined));
+    api.on('get', ARTIFACT, pending());
     const { container } = await render();
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(screen.queryByRole('tab', { name: 'Results' })).not.toBeInTheDocument();
@@ -71,18 +94,16 @@ describe('artifact evidence', () => {
   });
 
   it('reads a capture warning out instead of printing its JSON', async () => {
-    read.mockResolvedValue(
-      versionedDetail({
-        head_materialization: materializationRead({
-          warnings: [
-            {
-              code: 'prepared_cohort_incomplete',
-              message: 'The selected cohort is truncated',
-            },
-          ],
-        }),
-      })
-    );
+    serveArtifact({
+      head_materialization: materializationRead({
+        warnings: [
+          {
+            code: 'prepared_cohort_incomplete',
+            message: 'The selected cohort is truncated',
+          },
+        ],
+      }),
+    });
     await render();
     expect(
       await screen.findByText('Prepared cohort incomplete: The selected cohort is truncated')
@@ -93,25 +114,21 @@ describe('artifact evidence', () => {
     ['run_changed', 'a consumed run changed'],
     ['condition_changed', 'a plotted condition changed'],
   ] as const)('reports why an artifact is stale (%s)', async (reason, label) => {
-    read.mockResolvedValue(
-      versionedDetail({
-        artifact: artifactRead({
-          freshness: freshness({ data_state: 'stale', reasons: [reason] }),
-        }),
-      })
-    );
+    serveArtifact({
+      artifact: artifactRead({
+        freshness: freshness({ data_state: 'stale', reasons: [reason] }),
+      }),
+    });
     await render();
     expect(await screen.findByTitle(`Data changed: ${label}`)).toBeInTheDocument();
   });
 
   it('keeps an unavailable artifact readable while saying refresh is blocked', async () => {
-    read.mockResolvedValue(
-      versionedDetail({
-        artifact: artifactRead({
-          freshness: freshness({ data_state: 'unavailable', reasons: ['run_archived'] }),
-        }),
-      })
-    );
+    serveArtifact({
+      artifact: artifactRead({
+        freshness: freshness({ data_state: 'unavailable', reasons: ['run_archived'] }),
+      }),
+    });
     await render();
     expect(
       await screen.findByTitle('Data unavailable: a consumed run was archived')
@@ -120,13 +137,11 @@ describe('artifact evidence', () => {
   });
 
   it('says a citation was archived, never that its evidence was deleted', async () => {
-    read.mockResolvedValue(
-      versionedDetail({
-        artifact: artifactRead({
-          freshness: freshness({ data_state: 'unavailable', reasons: ['citation_removed'] }),
-        }),
-      })
-    );
+    serveArtifact({
+      artifact: artifactRead({
+        freshness: freshness({ data_state: 'unavailable', reasons: ['citation_removed'] }),
+      }),
+    });
     await render();
     expect(
       await screen.findByTitle('Data unavailable: the artifact a citation names was archived')
@@ -134,15 +149,13 @@ describe('artifact evidence', () => {
   });
 
   it('retains an unsupported payload with its hash instead of reinterpreting it', async () => {
-    read.mockResolvedValue(
-      versionedDetail({
-        head_materialization: materializationRead({
-          payload: { kind: 'timeseries:v1', schema_version: 2 },
-          freshness: freshness({ render_state: 'unsupported' }),
-        }),
-        artifact: artifactRead({ freshness: freshness({ render_state: 'unsupported' }) }),
-      })
-    );
+    serveArtifact({
+      head_materialization: materializationRead({
+        payload: { kind: 'timeseries:v1', schema_version: 2 },
+        freshness: freshness({ render_state: 'unsupported' }),
+      }),
+      artifact: artifactRead({ freshness: freshness({ render_state: 'unsupported' }) }),
+    });
     await render();
     expect(
       await screen.findByText(/This version of fermPlot cannot display this evidence\./)
@@ -151,18 +164,16 @@ describe('artifact evidence', () => {
   });
 
   it('says an artifact has no results yet', async () => {
-    read.mockResolvedValue(
-      versionedDetail({
-        artifact: artifactRead({ head_materialization_id: null, freshness: null }),
-        head_materialization: null,
-      })
-    );
+    serveArtifact({
+      artifact: artifactRead({ head_materialization_id: null, freshness: null }),
+      head_materialization: null,
+    });
     await render();
     expect(await screen.findByText('This artifact has no results yet.')).toBeInTheDocument();
   });
 
   it('reports an artifact that is not visible in this workspace', async () => {
-    read.mockRejectedValue(new APIError(404, 'Not found'));
+    api.on('get', ARTIFACT, refusal(404, 'Not found'));
     await render();
     expect(
       await screen.findByText('This artifact is not visible in this workspace.')
@@ -170,7 +181,7 @@ describe('artifact evidence', () => {
   });
 
   it('shows a failed artifact read and loads the artifact on retry', async () => {
-    read.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    api.on('get', ARTIFACT, inTurn(unavailable(), artifactReply()));
     await render();
     expect(
       await screen.findByText('The server is unavailable. Try again shortly.')
@@ -181,7 +192,11 @@ describe('artifact evidence', () => {
   });
 
   it('shows a failed history read and lists the versions on retry', async () => {
-    artifacts.versions.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    api.on(
+      'get',
+      VERSIONS,
+      inTurn(unavailable(), versionPage([versionRead({ version_number: 1 })]))
+    );
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('tab', { name: 'History' }));
@@ -197,19 +212,10 @@ describe('artifact evidence', () => {
 describe('artifact access by workspace role', () => {
   const writes = ['New version', 'Update data', 'Archive', 'Cancel'];
 
-  function serveRunningJob() {
-    artifacts.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead()],
-      next_cursor: null,
-    });
-  }
-
   it('shows a viewer the artifact and its jobs with no control that writes', async () => {
-    session.role = 'viewer';
-    serveRunningJob();
+    serveJobs(requestRead());
     const user = userEvent.setup();
-    await render();
+    await render('viewer');
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     expect(await screen.findByText('Running')).toBeInTheDocument();
@@ -220,7 +226,7 @@ describe('artifact access by workspace role', () => {
   });
 
   it('gives a technician every artifact control', async () => {
-    serveRunningJob();
+    serveJobs(requestRead());
     const user = userEvent.setup();
     await render();
     await screen.findByTestId('chart');
@@ -235,32 +241,26 @@ describe('artifact access by workspace role', () => {
 
 describe('artifact commands', () => {
   it('sends the current revision and a fresh idempotency key with a refresh', async () => {
-    artifacts.refresh.mockResolvedValue({
-      receipt_id: ids.request,
-      operation: 'artifacts.refresh',
-      idempotency_key: 'k',
-      status_code: 200,
-      committed_at: '2026-09-02T00:00:00Z',
-      result: { kind: 'artifact', id: ids.artifact, record_revision: '4' },
-    });
+    api.on('post', REFRESH, receipt);
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     await waitFor(() =>
-      expect(artifacts.refresh).toHaveBeenCalledWith(
-        ids.artifact,
-        expect.stringMatching(/^ui-/),
-        `"artifact:${ids.artifact}:3"`
-      )
+      expect(refreshes()).toEqual([
+        {
+          path: `/api/artifacts/${ids.artifact}/refresh`,
+          body: null,
+          key: expect.stringMatching(/^ui-/),
+          etag: `"artifact:${ids.artifact}:3"`,
+        },
+      ])
     );
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Data updated'));
     expect(screen.queryByText(new RegExp(ids.request))).toBeNull();
   });
 
   it('says a version conflict saved nothing and offers a reload', async () => {
-    artifacts.refresh.mockRejectedValue(
-      new APIError(412, 'Precondition failed', { detail: { code: 'precondition_failed' } })
-    );
+    api.on('post', REFRESH, refusal(412, { code: 'precondition_failed' }));
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
@@ -269,20 +269,8 @@ describe('artifact commands', () => {
   });
 
   it('sends a fresh refresh key after an archive receipt settles the lost command', async () => {
-    const receipt = {
-      receipt_id: ids.request,
-      operation: 'artifacts.archive' as const,
-      idempotency_key: 'k',
-      status_code: 200,
-      committed_at: '2026-09-02T00:00:00Z',
-      result: { kind: 'artifact' as const, id: ids.artifact, record_revision: '4' },
-    };
-    artifacts.refresh.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
-    artifacts.refresh.mockResolvedValueOnce({
-      ...receipt,
-      operation: 'artifacts.refresh',
-    });
-    artifacts.archive.mockResolvedValue(receipt);
+    api.on('post', REFRESH, inTurn(unavailable(), receipt));
+    api.on('post', ARCHIVE, { ...receipt, operation: 'artifacts.archive' });
     const user = userEvent.setup();
     await render();
 
@@ -291,17 +279,15 @@ describe('artifact commands', () => {
     await user.click(screen.getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Artifact archived'));
     await user.click(screen.getByRole('button', { name: 'Update data' }));
-    await waitFor(() => expect(artifacts.refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(refreshes()).toHaveLength(2));
 
-    const [lost, repeated] = artifacts.refresh.mock.calls.map((call) => call[1]);
+    const [lost, repeated] = refreshes().map(({ key }) => key);
     expect(repeated).not.toBe(lost);
-    expect(artifacts.archive.mock.calls[0][1]).not.toBe(lost);
+    expect(sent(api.lastRequest('post', ARCHIVE)).key).not.toBe(lost);
   });
 
   it('shows a neutral refusal when an artifact command names unavailable evidence', async () => {
-    artifacts.refresh.mockRejectedValue(
-      new APIError(404, 'Not Found', { detail: { code: 'not_found' } })
-    );
+    api.on('post', REFRESH, refusal(404, { code: 'not_found' }));
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
@@ -311,9 +297,7 @@ describe('artifact commands', () => {
   });
 
   it('names a metric the catalogue no longer carries', async () => {
-    artifacts.refresh.mockRejectedValue(
-      new APIError(404, 'Not Found', { detail: { code: 'metric_not_found' } })
-    );
+    api.on('post', REFRESH, refusal(404, { code: 'metric_not_found' }));
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
@@ -323,9 +307,7 @@ describe('artifact commands', () => {
   });
 
   it('explains a changed input vector as a refusal, not a partial save', async () => {
-    artifacts.refresh.mockRejectedValue(
-      new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
-    );
+    api.on('post', REFRESH, refusal(409, { code: 'inputs_changed' }));
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
@@ -335,11 +317,9 @@ describe('artifact commands', () => {
   });
 
   it('takes no command on an archived artifact', async () => {
-    read.mockResolvedValue(
-      versionedDetail({
-        artifact: artifactRead({ state: 'archived', archived_at: '2026-09-03T00:00:00Z' }),
-      })
-    );
+    serveArtifact({
+      artifact: artifactRead({ state: 'archived', archived_at: '2026-09-03T00:00:00Z' }),
+    });
     await render();
     expect(await screen.findByRole('button', { name: 'Update data' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
@@ -357,12 +337,8 @@ describe('artifact history and preparation', () => {
   });
 
   it('cancels a rediscovered preparation with its displayed revision', async () => {
-    artifacts.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead()],
-      next_cursor: null,
-    });
-    artifacts.cancelRequest.mockResolvedValue({
+    serveJobs(requestRead());
+    api.on('post', CANCEL_REQUEST, {
       receipt_id: ids.manifest,
       operation: 'artifacts.cancel_materialization',
       idempotency_key: 'cancel-key',
@@ -382,21 +358,22 @@ describe('artifact history and preparation', () => {
     expect(await screen.findByText('Running')).toBeInTheDocument();
     expect(screen.getByText('no output yet')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(artifacts.cancelRequest).toHaveBeenCalledWith(
-      ids.request,
-      expect.any(String),
-      `"artifact_request:${ids.request}:2"`
+    await waitFor(() =>
+      expect(api.requestsTo('post', CANCEL_REQUEST).map(sent)).toEqual([
+        {
+          path: `/api/artifact-materialization-requests/${ids.request}/cancel`,
+          body: null,
+          key: expect.any(String),
+          etag: `"artifact_request:${ids.request}:2"`,
+        },
+      ])
     );
   });
 
   it('shows a neutral job badge for a state outside the preparation vocabulary', async () => {
     const request = requestRead();
     Reflect.set(request, 'state', 'constructor');
-    artifacts.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [request],
-      next_cursor: null,
-    });
+    serveJobs(request);
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('tab', { name: /Jobs/ }));
@@ -405,18 +382,14 @@ describe('artifact history and preparation', () => {
   });
 
   it('names the failure of a failed preparation', async () => {
-    artifacts.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [
-        requestRead({
-          state: 'failed',
-          failure_code: 'inputs_changed',
-          attempt_count: 3,
-          finished_at: '2026-09-02T01:00:00Z',
-        }),
-      ],
-      next_cursor: null,
-    });
+    serveJobs(
+      requestRead({
+        state: 'failed',
+        failure_code: 'inputs_changed',
+        attempt_count: 3,
+        finished_at: '2026-09-02T01:00:00Z',
+      })
+    );
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
@@ -427,27 +400,21 @@ describe('artifact history and preparation', () => {
 
   it('re-reads the artifact once a background preparation stops running', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const requests = artifacts.requests;
-    requests.mockResolvedValueOnce({
-      schema_version: 1,
-      items: [requestRead()],
-      next_cursor: null,
-    });
-    requests.mockResolvedValue({
-      schema_version: 1,
-      items: [
-        requestRead({
-          state: 'succeeded',
-          materialization_id: ids.materialization,
-          finished_at: '2026-09-02T01:00:00Z',
-        }),
-      ],
-      next_cursor: null,
-    });
-    read.mockResolvedValueOnce(versionedDetail());
-    read.mockResolvedValue(
-      versionedDetail({ artifact: artifactRead({ title: 'Republished titer' }) })
+    api.on(
+      'get',
+      REQUESTS,
+      inTurn(
+        requestPage(requestRead()),
+        requestPage(
+          requestRead({
+            state: 'succeeded',
+            materialization_id: ids.materialization,
+            finished_at: '2026-09-02T01:00:00Z',
+          })
+        )
+      )
     );
+    serveArtifact({}, { artifact: artifactRead({ title: 'Republished titer' }) });
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
@@ -456,7 +423,7 @@ describe('artifact history and preparation', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3999);
     });
-    expect(requests).toHaveBeenCalledTimes(1);
+    expect(api.requestsTo('get', REQUESTS)).toHaveLength(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
@@ -464,14 +431,14 @@ describe('artifact history and preparation', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60000);
     });
-    expect(requests).toHaveBeenCalledTimes(2);
+    expect(api.requestsTo('get', REQUESTS)).toHaveLength(2);
     expect(await screen.findByRole('heading', { name: 'Republished titer' })).toBeInTheDocument();
   });
 
   it('offers no jobs tab when no background job was ever requested', async () => {
     await render();
     await screen.findByTestId('chart');
-    await waitFor(() => expect(artifacts.requests).toHaveBeenCalled());
+    await waitFor(() => expect(api.requestsTo('get', REQUESTS)).toHaveLength(1));
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Results',
       'History',

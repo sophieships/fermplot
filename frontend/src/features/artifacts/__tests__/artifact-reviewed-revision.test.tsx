@@ -3,48 +3,51 @@ import './artifact-detail-view-setup';
 import { onlineManager } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import {
   artifactRead,
   ids,
   materializationRead,
   page,
   requestRead,
-  versionedDetail,
   versionRead,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { renderApp } from '@/__tests__/test-app';
+import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
+import type { ArtifactSpec } from '@/lib/validation/artifacts.schema';
 import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
-import { artifacts, read, render } from './artifact-detail-view-setup';
+import { ARTIFACT, ARTIFACTS, METRIC_ID, REFRESH, sent, VERSIONS } from './artifact-api-stub';
+import { api, artifactReply, render, serveArtifact, serveJobs } from './artifact-detail-view-setup';
+
+const savedVersions = () =>
+  api
+    .requestsTo('post', VERSIONS)
+    .map((request) => ({ ...sent(request), spec: (request.body as { spec: ArtifactSpec }).spec }));
 
 describe('committing against a reviewed revision', () => {
-  const receipt = {
+  const receipt: ArtifactReceipt = {
     receipt_id: ids.request,
     operation: 'artifacts.refresh',
     idempotency_key: 'k',
     status_code: 200,
     committed_at: '2026-09-02T00:00:00Z',
-    result: { kind: 'artifact' as const, id: ids.artifact, record_revision: '5' },
+    result: { kind: 'artifact', id: ids.artifact, record_revision: '5' },
   };
 
   it('lets an editor replace an empty metric list without silently requesting all metrics', async () => {
     const version = versionRead();
     if (version.spec.kind !== 'timeseries:v1') throw new Error('Expected a chart');
     version.spec.query.metric_ids = [];
-    read.mockResolvedValue(versionedDetail({ head_version: version }));
-    const metric = metricFixture('titer', 'Titer', { id: '88888888-8888-4888-8888-888888888888' });
-    const list = vi.spyOn(metricsAPI, 'list').mockResolvedValue({ metrics: [metric], total: 1 });
-    onTestFinished(() => list.mockRestore());
-    artifacts.addVersion.mockResolvedValueOnce({ ...receipt, operation: 'artifacts.version' });
+    serveArtifact({ head_version: version });
+    api.on('post', VERSIONS, { ...receipt, operation: 'artifacts.version' });
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('button', { name: 'New version' }));
     const save = screen.getByRole('button', { name: 'Save version' });
     await user.click(save);
     expect(await screen.findByText('Choose at least one metric for this chart.')).toBeVisible();
-    expect(artifacts.addVersion).not.toHaveBeenCalled();
+    expect(savedVersions()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Find metrics' }));
     await user.click(await screen.findByRole('option', { name: /^Titer/ }));
     await user.keyboard('{Escape}');
@@ -52,15 +55,15 @@ describe('committing against a reviewed revision', () => {
       screen.queryByText('Choose at least one metric for this chart.')
     ).not.toBeInTheDocument();
     await user.click(save);
-    await waitFor(() => expect(artifacts.addVersion).toHaveBeenCalledOnce());
-    expect(artifacts.addVersion.mock.calls[0][1]).toMatchObject({
-      query: { metric_ids: [metric.id], run_ids: [ids.run] },
+    await waitFor(() => expect(savedVersions()).toHaveLength(1));
+    expect(savedVersions()[0].spec).toMatchObject({
+      query: { metric_ids: [METRIC_ID], run_ids: [ids.run] },
     });
   });
 
   it('adopts the revision published by its queued data update', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    artifacts.refresh.mockResolvedValue({
+    api.on('post', REFRESH, {
       ...receipt,
       status_code: 202,
       result: { kind: 'artifact_request', id: ids.request, record_revision: '1' },
@@ -69,12 +72,7 @@ describe('committing against a reviewed revision', () => {
     await render();
     const updateData = await screen.findByRole('button', { name: 'Update data' });
 
-    const requests = artifacts.requests;
-    requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead()],
-      next_cursor: null,
-    });
+    serveJobs(requestRead());
     await user.click(updateData);
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     await screen.findByText('Running');
@@ -86,17 +84,11 @@ describe('committing against a reviewed revision', () => {
       id: ids.manifest,
       warnings: [{ code: 'test_capture', message: 'Evidence was recaptured.' }],
     });
-    read.mockResolvedValue(
-      versionedDetail({
-        artifact: artifactRead({ record_revision: 4, head_materialization_id: materialization.id }),
-        head_materialization: materialization,
-      })
-    );
-    requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead({ state: 'succeeded', materialization_id: materialization.id })],
-      next_cursor: null,
+    serveArtifact({
+      artifact: artifactRead({ record_revision: 4, head_materialization_id: materialization.id }),
+      head_materialization: materialization,
     });
+    serveJobs(requestRead({ state: 'succeeded', materialization_id: materialization.id }));
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4000);
@@ -123,15 +115,9 @@ describe('committing against a reviewed revision', () => {
       version_id: nextVersion.id,
     });
     const running = requestRead({ target_version_id: nextVersion.id });
-    artifacts.addVersion.mockImplementationOnce(async () => {
-      read.mockResolvedValue(
-        versionedDetail({ artifact: artifactRead({ record_revision: 4, version_count: 3 }) })
-      );
-      artifacts.requests.mockResolvedValue({
-        schema_version: 1,
-        items: [running],
-        next_cursor: null,
-      });
+    api.on('post', VERSIONS, () => {
+      serveArtifact({ artifact: artifactRead({ record_revision: 4, version_count: 3 }) });
+      serveJobs(running);
       return {
         ...receipt,
         operation: 'artifacts.version',
@@ -161,24 +147,18 @@ describe('committing against a reviewed revision', () => {
     expect(screen.getByRole('button', { name: 'New version' })).toBeDisabled();
     expect(screen.getByText('Waiting for the queued preparation.')).toBeInTheDocument();
 
-    read.mockResolvedValue(
-      versionedDetail({
-        artifact: artifactRead({
-          title: 'Revised titer',
-          record_revision: 5,
-          version_count: 3,
-          head_version_id: nextVersion.id,
-          head_materialization_id: materialization.id,
-        }),
-        head_version: nextVersion,
-        head_materialization: materialization,
-      })
-    );
-    artifacts.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [{ ...running, state: 'succeeded', materialization_id: materialization.id }],
-      next_cursor: null,
+    serveArtifact({
+      artifact: artifactRead({
+        title: 'Revised titer',
+        record_revision: 5,
+        version_count: 3,
+        head_version_id: nextVersion.id,
+        head_materialization_id: materialization.id,
+      }),
+      head_version: nextVersion,
+      head_materialization: materialization,
     });
+    serveJobs({ ...running, state: 'succeeded', materialization_id: materialization.id });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4000);
     });
@@ -200,20 +180,18 @@ describe('committing against a reviewed revision', () => {
       id: '88888888-8888-4888-8888-888888888888',
       version_id: nextVersion.id,
     });
-    artifacts.addVersion.mockImplementationOnce(async () => {
-      read.mockResolvedValue(
-        versionedDetail({
-          artifact: artifactRead({
-            title: 'Revised titer',
-            record_revision: 4,
-            version_count: 3,
-            head_version_id: nextVersion.id,
-            head_materialization_id: materialization.id,
-          }),
-          head_version: nextVersion,
-          head_materialization: materialization,
-        })
-      );
+    api.on('post', VERSIONS, () => {
+      serveArtifact({
+        artifact: artifactRead({
+          title: 'Revised titer',
+          record_revision: 4,
+          version_count: 3,
+          head_version_id: nextVersion.id,
+          head_materialization_id: materialization.id,
+        }),
+        head_version: nextVersion,
+        head_materialization: materialization,
+      });
       return {
         ...receipt,
         operation: 'artifacts.version',
@@ -236,16 +214,9 @@ describe('committing against a reviewed revision', () => {
   });
 
   it('stops a command against a revision that moved while the page was open', async () => {
-    read.mockResolvedValueOnce(versionedDetail());
-    read.mockResolvedValue(
-      versionedDetail({ artifact: artifactRead({ record_revision: 4, version_count: 3 }) })
-    );
-    artifacts.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead({ state: 'succeeded', materialization_id: ids.materialization })],
-      next_cursor: null,
-    });
-    artifacts.refresh.mockResolvedValue(receipt);
+    serveArtifact({}, { artifact: artifactRead({ record_revision: 4, version_count: 3 }) });
+    serveJobs(requestRead({ state: 'succeeded', materialization_id: ids.materialization }));
+    api.on('post', REFRESH, receipt);
     const user = userEvent.setup();
     await render();
 
@@ -259,11 +230,14 @@ describe('committing against a reviewed revision', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Update data' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'Update data' }));
     await waitFor(() =>
-      expect(artifacts.refresh).toHaveBeenCalledWith(
-        ids.artifact,
-        expect.stringMatching(/^ui-/),
-        `"artifact:${ids.artifact}:4"`
-      )
+      expect(api.requestsTo('post', REFRESH).map(sent)).toEqual([
+        {
+          path: `/api/artifacts/${ids.artifact}/refresh`,
+          body: null,
+          key: expect.stringMatching(/^ui-/),
+          etag: `"artifact:${ids.artifact}:4"`,
+        },
+      ])
     );
   });
 
@@ -285,9 +259,9 @@ describe('committing against a reviewed revision', () => {
   }
 
   async function submitNarrative() {
-    artifacts.list.mockResolvedValue(page([]));
+    api.on('get', ARTIFACTS, page([]));
     const user = userEvent.setup();
-    const { rerender } = await renderWithProviders(narrative(4, 'Alpha'));
+    const { rerender } = await renderApp(narrative(4, 'Alpha'));
     await user.click(screen.getByRole('button', { name: 'New version' }));
     const field = screen.getByLabelText('Paragraph');
     await user.clear(field);
@@ -297,8 +271,8 @@ describe('committing against a reviewed revision', () => {
   }
 
   it('saves edits typed during a pending save against the revision it committed', async () => {
-    const reply = Promise.withResolvers<typeof receipt>();
-    artifacts.addVersion.mockReturnValueOnce(reply.promise).mockResolvedValue(receipt);
+    const reply = deferredReply<ArtifactReceipt>();
+    api.on('post', VERSIONS, inTurn(reply.promise, receipt));
     const { user, rerender, field } = await submitNarrative();
     await user.type(field, 'x');
     await act(async () => reply.resolve({ ...receipt, operation: 'artifacts.version' }));
@@ -306,21 +280,24 @@ describe('committing against a reviewed revision', () => {
 
     expect(screen.getByLabelText('Paragraph')).toHaveValue('Draftx');
     await user.click(screen.getByRole('button', { name: 'Save version' }));
-    expect(artifacts.addVersion).toHaveBeenNthCalledWith(
-      2,
-      ids.artifact,
-      expect.objectContaining({
-        blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Draftx' }] }],
-      }),
-      expect.stringMatching(/^ui-/),
-      `"artifact:${ids.artifact}:5"`
-    );
+    await waitFor(() => expect(savedVersions()).toHaveLength(2));
+    expect(savedVersions()[1]).toMatchObject({
+      path: `/api/artifacts/${ids.artifact}/versions`,
+      spec: { blocks: [{ type: 'paragraph', content: [{ type: 'text', value: 'Draftx' }] }] },
+      key: expect.stringMatching(/^ui-/),
+      etag: `"artifact:${ids.artifact}:5"`,
+    });
   });
 
   it('keeps the original save and raw edits through a failed reconnect and review', async () => {
-    artifacts.addVersion
-      .mockRejectedValueOnce(new Error('Lost reply'))
-      .mockResolvedValue({ ...receipt, operation: 'artifacts.version' });
+    api.on(
+      'post',
+      VERSIONS,
+      inTurn(() => Promise.reject(new TypeError('Lost reply')), {
+        ...receipt,
+        operation: 'artifacts.version',
+      })
+    );
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('button', { name: 'New version' }));
@@ -331,9 +308,14 @@ describe('committing against a reviewed revision', () => {
     await screen.findByRole('button', { name: 'Retry original save' });
     await user.type(title, 'x  ');
 
-    read
-      .mockRejectedValueOnce(new Error('Transient read'))
-      .mockResolvedValue(versionedDetail({ artifact: artifactRead({ record_revision: 6 }) }));
+    api.on(
+      'get',
+      ARTIFACT,
+      inTurn(
+        refusal(503, 'Transient read'),
+        artifactReply({ artifact: artifactRead({ record_revision: 6 }) })
+      )
+    );
     await act(async () => {
       onlineManager.setOnline(false);
       onlineManager.setOnline(true);
@@ -348,23 +330,27 @@ describe('committing against a reviewed revision', () => {
     expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Draftx  ');
     await user.click(dialog.getByRole('button', { name: 'Retry original save' }));
 
-    expect(artifacts.addVersion.mock.calls[1]).toEqual(artifacts.addVersion.mock.calls[0]);
+    await waitFor(() => expect(savedVersions()).toHaveLength(2));
+    const [original, retried] = savedVersions();
+    expect(retried).toEqual(original);
     expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('Draftx  ');
     expect(dialog.getByRole('button', { name: 'Save version' })).toBeDisabled();
     await user.click(dialog.getByRole('button', { name: 'Review and continue' }));
     await user.click(dialog.getByRole('button', { name: 'Save version' }));
-    expect(artifacts.addVersion.mock.calls[2][1].title).toBe('Draftx');
-    expect(artifacts.addVersion.mock.calls[2][3]).toBe(`"artifact:${ids.artifact}:6"`);
-    expect(artifacts.addVersion.mock.calls[2][2]).not.toBe(artifacts.addVersion.mock.calls[0][2]);
+    await waitFor(() => expect(savedVersions()).toHaveLength(3));
+    const reviewed = savedVersions()[2];
+    expect(reviewed.spec.title).toBe('Draftx');
+    expect(reviewed.etag).toBe(`"artifact:${ids.artifact}:6"`);
+    expect(reviewed.key).not.toBe(original.key);
   });
 
   it('holds a new version at the definition the dialog opened on', async () => {
-    artifacts.addVersion.mockResolvedValue({
+    api.on('post', VERSIONS, {
       ...receipt,
       operation: 'artifacts.add_version',
     });
     const user = userEvent.setup();
-    const { rerender } = await renderWithProviders(
+    const { rerender } = await renderApp(
       <ArtifactVersionDialog
         artifactId={ids.artifact}
         kind="timeseries:v1"
@@ -390,13 +376,12 @@ describe('committing against a reviewed revision', () => {
     await user.click(screen.getByRole('button', { name: 'Review and continue' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save version' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'Save version' }));
-    await waitFor(() =>
-      expect(artifacts.addVersion).toHaveBeenCalledWith(
-        ids.artifact,
-        expect.objectContaining({ kind: 'timeseries:v1' }),
-        expect.stringMatching(/^ui-/),
-        `"artifact:${ids.artifact}:4"`
-      )
-    );
+    await waitFor(() => expect(savedVersions()).toHaveLength(1));
+    expect(savedVersions()[0]).toMatchObject({
+      path: `/api/artifacts/${ids.artifact}/versions`,
+      spec: { kind: 'timeseries:v1' },
+      key: expect.stringMatching(/^ui-/),
+      etag: `"artifact:${ids.artifact}:4"`,
+    });
   });
 });
