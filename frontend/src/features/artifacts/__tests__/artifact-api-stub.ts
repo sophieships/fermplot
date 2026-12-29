@@ -4,12 +4,12 @@ import {
   type RecordedRequest,
   type Reply,
   refusal,
+  typedResponse,
 } from '@/__tests__/fetch-stub';
 import { ids } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
-import { jsonResponse } from '@/__tests__/json-response';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { ArtifactRequestRead, ArtifactVersionRead } from '@/lib/api/endpoints/artifacts';
 
@@ -29,8 +29,8 @@ export const pending = () => new Promise<never>(() => undefined);
 export const unavailable = () => new Response(null, { status: 503 });
 
 /** Answers a read with the revision its next command must name in `If-Match`. */
-export function versioned({ data, etag }: { data: unknown; etag: string }): Response {
-  return jsonResponse(data, { headers: { ETag: etag } });
+export function versioned<T>({ data, etag }: { data: T; etag: string }) {
+  return typedResponse(data, { headers: { ETag: etag } });
 }
 
 /** Gives each reply in turn to reads naming the fixture artifact; no other artifact exists. */

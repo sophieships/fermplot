@@ -2,8 +2,13 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { expect, onTestFinished, vi } from 'vitest';
-import { type ApiFetchStub, deferredBody, type RecordedRequest } from '@/__tests__/fetch-stub';
-import { jsonResponse } from '@/__tests__/json-response';
+import {
+  type ApiFetchStub,
+  deferredBody,
+  type RecordedRequest,
+  type TypedResponse,
+  typedResponse,
+} from '@/__tests__/fetch-stub';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
@@ -42,8 +47,8 @@ export const studyEtag = (revision = '1', id: string = ids.experiment) =>
   `"experiment:${id}:${revision}"`;
 
 /** A study document under the entity tag of its record revision. */
-export function versioned<T>(body: T, revision?: string, id?: string): Response {
-  return jsonResponse(body, { headers: { ETag: studyEtag(revision, id) } });
+export function versioned<T>(body: T, revision?: string, id?: string) {
+  return typedResponse(body, { headers: { ETag: studyEtag(revision, id) } });
 }
 
 /** The connection drops, so the client cannot tell whether the server applied the request. */
@@ -63,12 +68,12 @@ export async function renderStudy(
  * Splits `reply` so that its headers arrive at once and its body only on `deliver`. Aborting the
  * request then cannot stop it, and the page has to discard the late success itself.
  */
-export function lateBody(reply: Response) {
-  const { response, resolve } = deferredBody<unknown>();
-  for (const [name, value] of reply.headers) response.headers.set(name, value);
+export function lateBody<T>({ value, init }: TypedResponse<T>) {
+  const { response, resolve } = deferredBody<T>();
+  new Headers(init.headers).forEach((header, name) => response.headers.set(name, header));
   const deliver = () =>
     act(async () => {
-      resolve(await reply.json());
+      resolve(value);
       // The body is read over several tasks.
       await new Promise((done) => setTimeout(done));
     });

@@ -1,8 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
-import { jsonResponse } from '@/__tests__/json-response';
+import { type ApiFetchStub, refusal, stubApiFetch, typedResponse } from '@/__tests__/fetch-stub';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type {
   ResponseInputRun,
@@ -202,7 +201,7 @@ describe('Response binding discovery', () => {
   it('does not admit late choices after scope change or a denied replacement page', async () => {
     const user = userEvent.setup();
     const auth = { scopeKey: 'person:workspace' };
-    const late = lateBody(jsonResponse(acquisitionPage()));
+    const late = lateBody(typedResponse(acquisitionPage()));
     api.on('get', ACQUISITIONS, () => late.response);
     const view = await renderWithProviders(<ResponseBindingsEditor {...props} />, {
       auth: () => auth,

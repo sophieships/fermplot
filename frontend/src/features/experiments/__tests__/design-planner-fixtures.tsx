@@ -2,13 +2,20 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, vi } from 'vitest';
-import { type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
-import { jsonResponse } from '@/__tests__/json-response';
+import {
+  answer,
+  type RecordedRequest,
+  type Reply,
+  stubApiFetch,
+  typedResponse,
+} from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
-import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
+import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import type { DesignProposalPreview, SizingRead } from '@/lib/api/endpoints/design-planner';
 import type { Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
+import type { components } from '@/lib/api/generated/openapi';
 import type { SessionOperation } from '@/lib/validation/capabilities.schema';
 import { ExperimentDesign } from '../components/experiment-design';
 import { experiment, plan, respond } from './analysis-plan-fixtures';
@@ -104,7 +111,7 @@ export const proposal: DesignProposalPreview['proposals'][number] = {
 
 type Mixed = NonNullable<DesignProposalPreview['proposals'][number]['mixed']>;
 export function mixedPreview(metrics: Mixed | null, second?: Mixed, scale: 'raw' | 'log' = 'raw') {
-  return jsonResponse(
+  return typedResponse(
     {
       proposals: metrics
         ? [
@@ -157,12 +164,19 @@ export function design(row = experiment) {
 
 export function homePage(row = experiment, total = row.run_count) {
   const { id: experiment_id, record_revision, context_revision } = row;
-  return { study: { experiment_id, record_revision, context_revision }, total };
+  return {
+    study: { experiment_id, record_revision, context_revision },
+    runs: [],
+    total,
+    limit: 1,
+    offset: 0,
+    selection_mode: 'page' as const,
+  };
 }
 
 export async function renderPlanner(
   route: 'preview' | 'sizing',
-  preview: () => Response | Promise<Response>,
+  preview: Reply<DesignProposalPreview | SizingRead>,
   axes: Factor[] = factors,
   {
     study = experiment,
@@ -178,8 +192,8 @@ export async function renderPlanner(
     planned?: PlannedUnit[];
     archivedRuns?: number;
     unavailable?: RegExp;
-    apply?: () => Response | Promise<Response>;
-    history?: (request: RecordedRequest) => Response;
+    apply?: Reply<ExperimentReceipt>;
+    history?: Reply<components['schemas']['PlannerHistory']>;
   } = {}
 ) {
   const requests: RecordedRequest[] = [];
@@ -190,12 +204,7 @@ export async function renderPlanner(
     respond(analysis, snapshot.etag)
   );
   api.on('get', '/api/experiments/{experiment_id}/response-input-runs', ({ query }) =>
-    jsonResponse(
-      homePage(
-        study,
-        study.run_count + (query.get('include_archived') === 'true' ? archivedRuns : 0)
-      )
-    )
+    homePage(study, study.run_count + (query.get('include_archived') === 'true' ? archivedRuns : 0))
   );
   api.on('get', '/api/experiments/{experiment_id}/design-units', () =>
     versioned({ units: planned, total: planned.length, limit: 200, offset: 0 })
@@ -203,15 +212,23 @@ export async function renderPlanner(
   api.on('get', '/api/experiments/{experiment_id}/factors', () =>
     versioned({ ...snapshot.data, factors: axes, total: axes.length })
   );
-  api.on('get', '/api/units', () => jsonResponse([{ id: unit, symbol: 'kPa' }]));
+  api.on('get', '/api/units', () => [
+    unitFixture({
+      id: unit,
+      name: 'kilopascal',
+      symbol: 'kPa',
+      unit_type: 'pressure',
+      base_unit_id: null,
+    }),
+  ]);
   api.on('post', `/api/experiments/{experiment_id}/design-proposals/${route}`, (request) => {
     requests.push(request);
-    return preview();
+    return answer(preview, request);
   });
   if (apply)
     api.on('post', '/api/experiments/{experiment_id}/design-proposals/apply', (request) => {
       writes.push(request);
-      return apply();
+      return answer(apply, request);
     });
   api.on(
     'get',
@@ -239,12 +256,12 @@ export function field(name: RegExp, value: string) {
 }
 
 export function receipt() {
-  return jsonResponse({
+  return {
     receipt_id: unit,
     operation: 'experiment.design.apply',
     idempotency_key: 'saved',
     status_code: 200,
     committed_at: '2026-11-08T16:00:00Z',
     result: { kind: 'experiment', id, record_revision: '2', context_revision: '2' },
-  } satisfies ExperimentReceipt);
+  } satisfies ExperimentReceipt;
 }

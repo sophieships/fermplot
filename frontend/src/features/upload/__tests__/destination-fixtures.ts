@@ -1,6 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react';
-import type { ApiFetchStub } from '@/__tests__/fetch-stub';
-import { jsonResponse } from '@/__tests__/json-response';
+import { type ApiFetchStub, typedResponse } from '@/__tests__/fetch-stub';
 import { ingestionJob, ingestionResult } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
@@ -121,7 +120,7 @@ export function serveStudy(api: ApiFetchStub, current: ExperimentDetail, units: 
   api.on('get', UNITS, ({ query }) => {
     const ids = query.getAll('unit_ids');
     const rows = ids.length > 0 ? units.filter((row) => ids.includes(row.id)) : units;
-    return jsonResponse(
+    return typedResponse(
       { units: rows, total: rows.length, limit: 20, offset: 0 },
       { headers: { ETag: `"experiment:${current.id}:${current.record_revision}"` } }
     );

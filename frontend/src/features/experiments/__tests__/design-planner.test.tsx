@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { deferredReply, type Reply, typedResponse } from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
@@ -23,7 +24,7 @@ function response(
   etag = snapshot.etag,
   scale: 'raw' | 'log' | null = null
 ) {
-  return jsonResponse(
+  return typedResponse(
     {
       proposals,
       digest: 'd'.repeat(64),
@@ -42,10 +43,7 @@ function response(
   );
 }
 
-function openPlanner(
-  preview: () => Response | Promise<Response> = () => response(),
-  axes = factors
-) {
+function openPlanner(preview: Reply<DesignProposalPreview> = () => response(), axes = factors) {
   return renderPlanner('preview', preview, axes);
 }
 
@@ -327,7 +325,7 @@ it('ignores late answers after editing and clears the selection on a new preview
 });
 
 it('keeps a running comparison and selected sheet across tab switches', async () => {
-  const pending = Promise.withResolvers<Response>();
+  const pending = deferredReply<DesignProposalPreview>();
   const { requests, user } = await openPlanner(() => pending.promise);
   fill();
   compare();

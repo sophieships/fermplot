@@ -1,6 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react';
-import type { RecordedRequest } from '@/__tests__/fetch-stub';
-import { jsonResponse } from '@/__tests__/json-response';
+import { type RecordedRequest, typedResponse } from '@/__tests__/fetch-stub';
 import type { SizingRead } from '@/lib/api/endpoints/design-planner';
 import { field, pressure } from './design-planner-fixtures';
 import { id, snapshot } from './experiment-design-fixtures';
@@ -54,7 +53,7 @@ export function found(order: number[], metrics: Metric[]): SizingRead['intact'] 
 }
 
 export function response(read = reference, etag = snapshot.etag) {
-  return jsonResponse(read, { headers: { ETag: 'W/' + etag } });
+  return typedResponse(read, { headers: { ETag: 'W/' + etag } });
 }
 
 export function requestedInputs([request]: RecordedRequest[]): SizingRead['inputs'] {

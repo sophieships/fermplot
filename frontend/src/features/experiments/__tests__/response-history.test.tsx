@@ -2,8 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
-import { responseAuthoring } from '@/__tests__/fixtures/response';
-import { jsonResponse } from '@/__tests__/json-response';
+import { analysisChoices, responseAuthoring } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { ResponseHistoryEntry } from '@/lib/api/endpoints/experiment-responses';
 import { ResponseHistory } from '../components/response-history';
@@ -23,13 +22,7 @@ const comparisons = () =>
 
 beforeEach(() => {
   api = stubApiFetch();
-  api.on('get', '/api/analysis-choices', () =>
-    jsonResponse({
-      choices: {},
-      facts: {},
-      labels: { kinds: {}, levels: {}, affects: {}, facts: {} },
-    })
-  );
+  api.on('get', '/api/analysis-choices', analysisChoices);
 });
 
 async function renderHistory(entry: ResponseHistoryEntry) {

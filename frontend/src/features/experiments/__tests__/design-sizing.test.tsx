@@ -1,6 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { jsonResponse } from '@/__tests__/json-response';
 import type { SizingRead } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
 import { lateBody } from './api-fixtures';
@@ -431,7 +430,7 @@ it('retains the latest sizing draft across tabs and discards late, edited and mi
 });
 
 it('allows pilot-only sizing and rejects an unversioned answer', async () => {
-  const { requests, user } = await renderPlanner('sizing', () => jsonResponse(reference));
+  const { requests, user } = await renderPlanner('sizing', () => reference);
   openSizing();
   field(/Analysis scale/, 'raw');
   field(/Change to detect/, '2');
@@ -449,7 +448,7 @@ it('allows pilot-only sizing and rejects an unversioned answer', async () => {
 });
 
 it('keeps the entered interaction change across questions and clears it when switching scales', async () => {
-  const { requests } = await renderPlanner('sizing', () => jsonResponse(reference));
+  const { requests } = await renderPlanner('sizing', () => reference);
   field(/Planning model/, 'two_factor_interactions');
   field(/Included interactions/, `${id},${pressure}`);
   field(/Noise/, '1');

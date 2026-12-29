@@ -1,6 +1,5 @@
-import { type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type Reply, stubApiFetch, typedResponse } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { jsonResponse } from '@/__tests__/json-response';
 import type {
   AnalysisPlanRead,
   AnalysisPlanRevision,
@@ -50,11 +49,11 @@ export const plan: AnalysisPlanRead = {
 };
 
 export function respond(page: AnalysisPlanRead, tag = etag) {
-  return jsonResponse(page, { headers: { ETag: tag } });
+  return typedResponse(page, { headers: { ETag: tag } });
 }
 
 export function revisionReceipt() {
-  return jsonResponse({
+  return typedResponse({
     receipt_id: 'aaaaaaaa-1111-4222-8333-444444444444',
     idempotency_key: 'ui-test',
     operation: 'experiment.analysis_plan.revise',
@@ -76,8 +75,8 @@ export function setupRequests({
   units = [],
   canPlan = true,
 }: {
-  read?: (request: RecordedRequest) => Response | Promise<Response>;
-  write?: () => Response;
+  read?: Reply<AnalysisPlanRead>;
+  write?: Reply<components['schemas']['CommandReceiptRead']>;
   units?: PlannedUnitPage['units'];
   canPlan?: boolean;
 } = {}) {

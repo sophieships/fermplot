@@ -214,7 +214,7 @@ it('reads original signed equivalence and pilot assumptions from the saved decis
     response_unit_symbol: 'g/L',
   };
   const { user, requests } = await renderPlanner('sizing', () => response(), factors, {
-    history: () => jsonResponse({ designs: [record], total: 1, limit: 5, offset: 0 }),
+    history: () => ({ designs: [record], total: 1, limit: 5, offset: 0 }),
   });
   await user.click(screen.getByRole('button', { name: 'Adoption history' }));
   await user.click(await screen.findByRole('button', { name: /View decision/ }));

@@ -104,17 +104,17 @@ const snapshot: CompletionSnapshotDetail = {
   },
 };
 const manifest = {
-  schema_version: 1,
-  representation: 'experiment_design',
+  schema_version: 1 as const,
+  representation: 'experiment_design' as const,
   source: {
-    kind: 'completion_snapshot',
+    kind: 'completion_snapshot' as const,
     experiment_id: id,
     record_revision: '2',
     context_revision: '1',
     completion_snapshot_id: id,
   },
   selection: {
-    mode: 'page',
+    mode: 'page' as const,
     unit_ids: [id],
     total_units: 205,
     selected_units: 50,
@@ -197,7 +197,7 @@ it('loads all chosen units in bounded pages without accepting a mixed-revision s
 });
 
 it('exports an explicit historical source and exposes bounded selection metadata', async () => {
-  api.on('get', EXPORT, () => jsonResponse(manifest));
+  api.on('get', EXPORT, () => manifest);
   const { names } = recordDownloads();
   await renderStudy(<ExperimentDesignExport experimentId={id} snapshot={snapshot} />);
   const user = userEvent.setup();
@@ -326,14 +326,12 @@ it.each([200, 204])('refuses an empty %i completion snapshot', async (status) =>
 });
 
 it('downloads only the portable design document fields', async () => {
-  api.on('get', EXPORT, () =>
-    jsonResponse({
-      ...manifest,
-      unexpected_root: true,
-      source: { ...manifest.source, unexpected_source: true },
-      selection: { ...manifest.selection, unexpected_selection: true },
-    })
-  );
+  api.on('get', EXPORT, () => ({
+    ...manifest,
+    unexpected_root: true,
+    source: { ...manifest.source, unexpected_source: true },
+    selection: { ...manifest.selection, unexpected_selection: true },
+  }));
   const { blobs } = recordDownloads();
   await renderStudy(<ExperimentDesignExport experimentId={id} />);
   const user = userEvent.setup();

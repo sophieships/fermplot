@@ -1,6 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { jsonResponse } from '@/__tests__/json-response';
 import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import { experiment, plan } from './analysis-plan-fixtures';
@@ -13,6 +12,7 @@ import {
   mixedPreview,
   pressure,
   proposal,
+  receipt,
   renderPlanner,
   scientist,
   unit,
@@ -493,8 +493,8 @@ it('adopts by intact mixed rank and revisits the original label contrast after t
     () => mixedPreview(mixed, deficient),
     axes,
     {
-      apply: () => jsonResponse({ receipt_id: unit, result: { record_revision: '2' } }),
-      history: () => jsonResponse({ designs: [saved], limit: 5, total: 1, offset: 0 }),
+      apply: receipt,
+      history: () => ({ designs: [saved], limit: 5, total: 1, offset: 0 }),
     }
   );
   ranges();
