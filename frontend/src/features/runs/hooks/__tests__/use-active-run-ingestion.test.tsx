@@ -27,6 +27,7 @@ describe('useActiveRunIngestion', () => {
     await waitFor(() => expect(result.current.job?.status).toBe('running'));
     await act(async () => vi.advanceTimersByTimeAsync(2000));
     expect(api.requestsTo('get', RUN_INGESTIONS)).toHaveLength(2);
+    expect(api.lastRequest('get', RUN_INGESTIONS).pathParams).toEqual({ run_id: RUN_ID });
     await waitFor(() => expect(result.current.job).toBeNull());
     expect(result.current.unreadable).toBe(false);
   });

@@ -91,7 +91,8 @@ describe('set organism from run detail', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByTestId('run-detail-facts')).toHaveTextContent('Escherichia coli K-12');
-    const { body, headers } = api.lastRequest('patch', RUN);
+    const { pathParams, body, headers } = api.lastRequest('patch', RUN);
+    expect(pathParams).toEqual({ run_id: 'run-1' });
     expect(body).toEqual({
       organism_code: 'escherichia_coli',
       strain: 'K-12',

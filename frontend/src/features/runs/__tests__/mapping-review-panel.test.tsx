@@ -117,7 +117,8 @@ describe('assigning a metric', () => {
 
     expect(await confirmButton()).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
-    const { pathParams, body } = api.lastRequest('patch', MAPPING);
+    const { pathParams, body, headers } = api.lastRequest('patch', MAPPING);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
     expect(pathParams.mapping_id).toBe(unresolved.id);
     expect(body).toEqual({ measurement_type_code: 'glucose' });
   });

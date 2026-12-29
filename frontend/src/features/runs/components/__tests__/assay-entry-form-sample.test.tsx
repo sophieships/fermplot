@@ -102,7 +102,8 @@ describe('a duplicate refusal', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Save correction' }));
 
     await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledWith('4'));
-    const { pathParams, body } = api.lastRequest('post', RESULT_CORRECTIONS);
+    const { pathParams, body, headers } = api.lastRequest('post', RESULT_CORRECTIONS);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
     expect(pathParams.result_id).toBe(RESULT_ID);
     expect(body).toEqual({ value_numeric: 4.2, reason: 'Checked instrument output' });
     expect(assaysPosted()).toHaveLength(1);
@@ -268,9 +269,12 @@ describe('AssayCorrectionDialog', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Save correction' }));
 
     await waitFor(() => expect(changed).toHaveBeenCalledWith('4'));
-    const { pathParams, body } = api.lastRequest('post', RESULT_CORRECTIONS);
+    const { pathParams, body, headers } = api.lastRequest('post', RESULT_CORRECTIONS);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
     expect(pathParams.result_id).toBe('r1');
     expect(body).toEqual({ value_numeric: 4.3, reason: 'Checked dilution' });
+    expect(samplesPosted()).toHaveLength(0);
+    expect(assaysPosted()).toHaveLength(0);
   });
 
   it('corrects the withdrawal and offset-bearing timestamp for a selected sample', async () => {
@@ -309,11 +313,14 @@ describe('AssayCorrectionDialog', () => {
     const { pathParams, body, headers } = api.lastRequest('post', SAMPLE_CORRECTIONS);
     expect(pathParams.sample_id).toBe('s2');
     expect(headers.get('If-Match')).toBe(`"run:${withdrawn.run_id}:4"`);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
     expect(body).toEqual({
       sample_ts_utc: '2026-03-08T04:00:00-08:00',
       volume_ml: 25,
       withdrawal_kind: 'partial_harvest',
       reason: 'Checked collection log',
     });
+    expect(samplesPosted()).toHaveLength(0);
+    expect(assaysPosted()).toHaveLength(0);
   });
 });

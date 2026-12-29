@@ -94,7 +94,8 @@ describe('rename from run detail', () => {
     await waitFor(() =>
       expect(screen.getByTestId('run-detail-title')).toHaveTextContent('Run A renamed')
     );
-    const { body, headers } = api.lastRequest('patch', RUN);
+    const { pathParams, body, headers } = api.lastRequest('patch', RUN);
+    expect(pathParams).toEqual({ run_id: 'run-1' });
     expect(body).toEqual({
       name: 'Run A renamed',
       description: 'The first run',
@@ -224,7 +225,8 @@ describe('archive from run detail', () => {
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     expect(router.history.length).toBe(2);
-    const { query, headers } = api.lastRequest('delete', RUN);
+    const { pathParams, query, headers } = api.lastRequest('delete', RUN);
+    expect(pathParams).toEqual({ run_id: 'run-1' });
     expect(Object.fromEntries(query)).toEqual({
       change_reason: 'cleanup',
       change_reason_note: 'Superseded by the _1004 re-run',
@@ -259,13 +261,15 @@ describe('archive from run detail', () => {
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     const sent = api.requestsTo('delete', RUN);
     expect(sent).toHaveLength(2);
-    for (const { query } of sent) {
+    for (const { pathParams, query } of sent) {
+      expect(pathParams).toEqual({ run_id: 'run-1' });
       expect(Object.fromEntries(query)).toEqual({
         change_reason: 'other',
         change_reason_note: 'Probe drift',
         reason: 'Probe drift',
       });
     }
+    expect(sent[0].headers.get('Idempotency-Key')).toEqual(UI_KEY);
     expect(sent[1].headers.get('Idempotency-Key')).toBe(sent[0].headers.get('Idempotency-Key'));
   });
 
@@ -329,7 +333,8 @@ describe('restore banner', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('run-archived-banner')).not.toBeInTheDocument()
     );
-    const { body, headers } = api.lastRequest('patch', RUN);
+    const { pathParams, body, headers } = api.lastRequest('patch', RUN);
+    expect(pathParams).toEqual({ run_id: 'run-1' });
     expect(body).toEqual({ status, change_reason: 'correction' });
     expect(headers.get('Idempotency-Key')).toEqual(UI_KEY);
     expect(queryClient.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true);

@@ -18,7 +18,7 @@ const unit = (
   base_unit_id: string | null = null
 ) => unitFixture({ id, symbol, name, unit_type, base_unit_id });
 
-export const units = [
+const units = [
   unit(GRAMS_PER_LITRE, 'g/L', 'grams per liter', 'concentration'),
   unit(MILLIGRAMS_PER_LITRE, 'mg/L', 'milligrams per liter', 'concentration', GRAMS_PER_LITRE),
   unit('44444444-4444-4444-4444-444444444444', 'mM', 'millimolar', 'concentration'),

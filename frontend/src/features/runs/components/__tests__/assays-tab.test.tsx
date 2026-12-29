@@ -316,14 +316,28 @@ describe('manual entry', () => {
     expect(screen.getByRole('button', { name: 'Save assay result' })).toBeVisible();
   });
 
-  it('reuses a later-page sample instead of creating a duplicate', async () => {
+  it('lists a later-page result with its sample, and reuses that sample for a new entry', async () => {
     const later = { ...samples[1], id: 's501', sample_code: 'S-501' };
     api.on('get', SAMPLES, ({ query }) =>
       query.get('after_id') === 's2'
         ? samplePage([later], { total: 3 })
         : samplePage(samples, { total: 3, next: 's2' })
     );
+    const laterResult = {
+      ...lactate,
+      id: 'r3',
+      sample_id: 's501',
+      metric_display_name: 'Glutamine',
+    };
+    api.on('get', RESULTS, ({ query }) =>
+      query.get('after_id') === 'r2'
+        ? resultPage([laterResult], { total: 3 })
+        : resultPage([glucose, lactate], { total: 3, next: 'r2' })
+    );
     await renderAssays();
+    await waitFor(async () =>
+      expect(await resultRows()).toContainEqual(expect.arrayContaining(['S-501', 'Glutamine']))
+    );
     await enterResult('S-501', '24');
 
     expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();

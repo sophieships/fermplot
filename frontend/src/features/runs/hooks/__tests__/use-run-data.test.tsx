@@ -98,6 +98,9 @@ describe('atomic scientific datasets', () => {
     rerender(['pH']);
     await waitFor(() => expect(api.requestsTo('get', DATA)).toHaveLength(2));
     expect(api.lastRequest('get', DATA).query.getAll('metrics')).toEqual(['pH']);
+    for (const { pathParams } of api.requestsTo('get', DATA)) {
+      expect(pathParams).toEqual({ run_id: RUN_ID });
+    }
   });
 
   it('retains withheld signal diagnostics when the visible plot selects another metric', async () => {

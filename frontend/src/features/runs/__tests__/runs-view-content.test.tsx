@@ -273,7 +273,9 @@ describe('CSV export', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^Could not export runs: /))
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/^Could not export runs: API Error: 500\s*$/)
+      )
     );
     expect(saved).toHaveLength(0);
     expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();

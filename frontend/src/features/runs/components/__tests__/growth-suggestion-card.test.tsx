@@ -46,8 +46,11 @@ async function renderCard(reply: Reply<GrowthSuggestion> = fixtureSuggestedGrowt
   return api;
 }
 
-const lastQuery = (api: ApiFetchStub) =>
-  Object.fromEntries(api.lastRequest('get', SUGGESTION).query);
+function lastQuery(api: ApiFetchStub) {
+  const { pathParams, query } = api.lastRequest('get', SUGGESTION);
+  expect(pathParams).toEqual({ run_id: SUGGESTION_RUN_ID });
+  return Object.fromEntries(query);
+}
 
 async function chooseMetric(name: string) {
   await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));

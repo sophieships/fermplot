@@ -1,10 +1,11 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { deferredBody, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, deferredBody, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
 import type { AppRouter } from '@/__tests__/memory-router';
 import {
+  forRun,
   oneEvent,
   RUN,
   RUN_EVENTS,
@@ -23,6 +24,11 @@ const runA = runDetailFixture({ id: 'run-a', name: 'Run A' });
 const runB = runDetailFixture({ id: 'run-b', name: 'Run B' });
 const emptyRun = runDetailFixture({ status: RunStatus.DRAFT, has_curated_generation: false });
 
+const runsRead = (
+  api: ApiFetchStub,
+  path: typeof RUN | typeof RUN_EVENTS | typeof RUN_DATA | typeof FLAGGED_POINTS
+) => [...new Set(api.requestsTo('get', path).map(({ pathParams }) => pathParams.run_id))];
+
 function openRunB(router: AppRouter) {
   return act(() =>
     router.navigate({ to: '/runs/$id', params: { id: 'run-b' }, search: (current) => current })
@@ -36,7 +42,8 @@ describe('run detail tab addressing', () => {
 
     expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
     await waitFor(() => {
-      const { query } = api.lastRequest('get', '/api/runs/{run_id}/growth-suggestion');
+      const { pathParams, query } = api.lastRequest('get', '/api/runs/{run_id}/growth-suggestion');
+      expect(pathParams).toEqual({ run_id: 'run-1' });
       expect(Object.fromEntries(query)).toEqual({ quality: 'good' });
     });
   });
@@ -159,12 +166,13 @@ describe('run detail loading', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(api.requestsTo('get', RUN_DATA).length).toBeGreaterThan(before));
+    expect(runsRead(api, RUN_DATA)).toEqual(['run-1']);
   });
 
   it('aborts and ignores a prior run response after navigation', async () => {
     const first = deferredBody<RunDetail>();
     const api = serveRunPage();
-    api.on('get', RUN, ({ pathParams }) => (pathParams.run_id === 'run-a' ? first.response : runB));
+    api.on('get', RUN, forRun<Response | RunDetail>({ 'run-a': first.response, 'run-b': runB }));
 
     const view = await renderPage('/runs/run-a');
     await waitFor(() => expect(api.requestsTo('get', RUN)).toHaveLength(1));
@@ -174,14 +182,20 @@ describe('run detail loading', () => {
     expect(api.requestsTo('get', RUN)[0].signal?.aborted).toBe(true);
     await act(async () => first.resolve(runA));
     expect(screen.getByTestId('run-detail-title')).toHaveTextContent('Run B');
+    expect(runsRead(api, RUN)).toEqual(['run-a', 'run-b']);
   });
 
   it('aborts and ignores prior event responses after navigation', async () => {
     const first = deferredBody<RunEventsResponse>();
     const api = serveRunPage();
-    api.on('get', RUN, ({ pathParams }) => (pathParams.run_id === 'run-a' ? runA : runB));
-    api.on('get', RUN_EVENTS, ({ pathParams }) =>
-      pathParams.run_id === 'run-a' ? first.response : oneEvent('sample', 'Run B event')
+    api.on('get', RUN, forRun({ 'run-a': runA, 'run-b': runB }));
+    api.on(
+      'get',
+      RUN_EVENTS,
+      forRun<Response | RunEventsResponse>({
+        'run-a': first.response,
+        'run-b': oneEvent('sample', 'Run B event'),
+      })
     );
 
     const view = await renderPage('/runs/run-a?tab=events');
@@ -194,14 +208,25 @@ describe('run detail loading', () => {
     await act(async () => first.resolve(oneEvent('sample', 'Run A event')));
     expect(screen.queryByText('Run A event')).not.toBeInTheDocument();
     expect(screen.getByText('Run B event')).toBeInTheDocument();
+    expect(runsRead(api, RUN)).toEqual(['run-a', 'run-b']);
+    expect(runsRead(api, RUN_EVENTS)).toEqual(['run-a', 'run-b']);
   });
 
   it('hides the prior run and its events while the next run loads', async () => {
     const api = serveRunPage();
-    api.on('get', RUN, ({ pathParams }) =>
-      pathParams.run_id === 'run-a' ? runA : new Promise(() => {})
+    api.on(
+      'get',
+      RUN,
+      forRun<RunDetail | Promise<never>>({ 'run-a': runA, 'run-b': new Promise(() => {}) })
     );
-    api.on('get', RUN_EVENTS, oneEvent('sample', 'Run A event'));
+    api.on(
+      'get',
+      RUN_EVENTS,
+      forRun<RunEventsResponse | Promise<never>>({
+        'run-a': oneEvent('sample', 'Run A event'),
+        'run-b': new Promise(() => {}),
+      })
+    );
 
     const view = await renderPage('/runs/run-a?tab=events');
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
@@ -211,6 +236,7 @@ describe('run detail loading', () => {
 
     expect(screen.queryByTestId('run-detail-title')).not.toBeInTheDocument();
     expect(screen.queryByText('Run A event')).not.toBeInTheDocument();
+    await waitFor(() => expect(runsRead(api, RUN)).toEqual(['run-a', 'run-b']));
   });
 
   it.each([
@@ -218,8 +244,10 @@ describe('run detail loading', () => {
     ['failed read', refusal(500, 'Run A failed'), 'Run A failed'],
   ])('reports a %s and hides the report while the next run loads', async (_case, reply, shown) => {
     const api = serveRunPage();
-    api.on('get', RUN, ({ pathParams }) =>
-      pathParams.run_id === 'run-a' ? reply : new Promise(() => {})
+    api.on(
+      'get',
+      RUN,
+      forRun<typeof reply | Promise<never>>({ 'run-a': reply, 'run-b': new Promise(() => {}) })
     );
 
     const view = await renderPage('/runs/run-a');
@@ -228,6 +256,7 @@ describe('run detail loading', () => {
     await openRunB(view.router);
 
     expect(screen.queryByText(shown)).not.toBeInTheDocument();
+    await waitFor(() => expect(runsRead(api, RUN)).toEqual(['run-a', 'run-b']));
   });
 });
 
@@ -311,4 +340,6 @@ it('lists automatic and manual flags and opens the selected reading in Data', as
       quality: 'good,suspect,bad',
     });
   });
+  expect(runsRead(api, RUN_DATA)).toEqual(['run-1']);
+  expect(runsRead(api, FLAGGED_POINTS)).toEqual(['run-1']);
 });

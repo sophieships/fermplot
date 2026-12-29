@@ -1,4 +1,4 @@
-import { stubApiFetch } from '@/__tests__/fetch-stub';
+import { type RecordedRequest, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { type RenderAppOptions, renderApp } from '@/__tests__/test-app';
@@ -49,11 +49,17 @@ export function oneEvent(eventType: string, description: string | null = null): 
 
 const emptyPage = { total: 0, limit: 1, offset: 0, has_more: false };
 
+/** Answers each run its own reply, and a run that is not listed with a 404. */
+export const forRun =
+  <T,>(replies: Record<string, T>) =>
+  ({ pathParams }: RecordedRequest) =>
+    replies[pathParams.run_id] ?? refusal(404, 'Not Found');
+
 /** Serves the run page a run with no event, analysis, assay or mapping. Its charts stay loading. */
 export function serveRunPage(run = runDetailFixture()) {
   const api = stubApiFetch();
-  api.on('get', RUN, run);
-  api.on('get', RUN_EVENTS, { run_id: run.id, events: [], total: 0 });
+  api.on('get', RUN, forRun({ [run.id]: run }));
+  api.on('get', RUN_EVENTS, forRun({ [run.id]: { run_id: run.id, events: [], total: 0 } }));
   api.on('get', ANALYSIS_RUNS, analysisPage());
   api.on('get', '/api/runs/{run_id}/data', () => new Promise(() => {}));
   api.on('get', '/api/runs/{run_id}/growth-suggestion', () => new Promise(() => {}));

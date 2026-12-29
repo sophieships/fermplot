@@ -75,7 +75,8 @@ describe('reversing a quality action', () => {
       await reverse('Mark suspect', 'Entered on wrong row');
 
       await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-      const { pathParams, body } = api.lastRequest('post', REVERSE);
+      const { pathParams, body, headers } = api.lastRequest('post', REVERSE);
+      expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
       expect(pathParams.action_id).toBe(markSuspect.id);
       expect(body).toEqual({ reason: 'Entered on wrong row', change_reason: 'data_curation' });
       expect(jobReads()).toHaveLength(0);
@@ -99,6 +100,8 @@ describe('reversing a remap', () => {
       const button = await reverse('Remap metric', 'Wrong target metric');
 
       await waitFor(() => expect(jobReads()).toHaveLength(1));
+      expect(api.lastRequest('post', REVERSE).pathParams.action_id).toBe(remap.id);
+      expect(api.lastRequest('post', REVERSE).headers.get('Idempotency-Key')).toMatch(/^ui-/);
       expect(jobReads()[0].pathParams.job_id).toBe(JOB_ID);
       expect(button).toBeDisabled();
       expect(screen.queryByText('Curation action reversed.')).not.toBeInTheDocument();
@@ -159,7 +162,8 @@ describe('a reversal the server holds open', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Reversal in progress.');
     const button = await screen.findByRole('button', { name: 'Reverse Remap metric' });
     expect(button).toBeDisabled();
-    const { query } = api.lastRequest('get', RUN_INGESTIONS);
+    const { pathParams, query } = api.lastRequest('get', RUN_INGESTIONS);
+    expect(pathParams).toEqual({ run_id: RUN_ID });
     expect(query.get('kind')).toBe('reverse_remap');
     expect(query.getAll('status')).toEqual(['pending', 'running']);
     expect(jobReads()[0].pathParams.job_id).toBe(JOB_ID);

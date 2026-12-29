@@ -40,10 +40,15 @@ function serve() {
 const DEFAULTS = { limit: '50', offset: '0', sort: 'start_time', order: 'desc' };
 
 const sent = ({ query }: RecordedRequest) =>
-  Object.fromEntries([...query.keys()].map((name) => [name, query.getAll(name).join(',')]));
+  Object.fromEntries(
+    [...query.keys()].map((name) => {
+      const values = query.getAll(name);
+      return [name, values.length === 1 ? values[0] : values];
+    })
+  );
 
 /** Expects the last page request, not the one-row probe for any run, to carry only these. */
-const expectListQuery = (api: ApiFetchStub, params: Record<string, string>) =>
+const expectListQuery = (api: ApiFetchStub, params: Record<string, string | string[]>) =>
   waitFor(() => {
     const pages = api.requestsTo('get', RUNS).filter(({ query }) => query.get('limit') !== '1');
     expect(sent(pages.at(-1)!)).toEqual({ ...DEFAULTS, ...params });
@@ -71,7 +76,7 @@ describe('runs list request from the URL', () => {
     [
       'status=completed&status=archived&started_after=2024-07-01&started_before=2025-07-01',
       {
-        status: 'completed,archived',
+        status: ['completed', 'archived'],
         started_after: localMidnight(2024, 7, 1),
         started_before: localMidnight(2025, 7, 2),
       },

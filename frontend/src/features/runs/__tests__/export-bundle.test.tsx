@@ -51,7 +51,9 @@ describe('export bundle dialog', () => {
       expect(saved).toHaveBeenCalledWith('run-a-1234abcd.zip', expect.stringMatching(/^blob:/))
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect([...api.lastRequest('get', EXPORT).query]).toEqual([
+    const { pathParams, query } = api.lastRequest('get', EXPORT);
+    expect(pathParams).toEqual({ run_id: 'run-1' });
+    expect([...query]).toEqual([
       ['include', 'metadata,timeseries,assays,events,phases,sources,audit'],
     ]);
   });

@@ -236,7 +236,9 @@ describe('a quality action', () => {
     await applyWith({ Reason: 'Review point' });
 
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-    expect(api.lastRequest('post', MARK_SUSPECT).body).toEqual({
+    const { body, headers } = api.lastRequest('post', MARK_SUSPECT);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(body).toEqual({
       points: [pointAt(0)],
       reason: 'Review point',
       selection_query: earlyOdQuery,
@@ -292,7 +294,9 @@ describe('a quality action', () => {
       await applyWith({ Reason: 'Review point' });
 
       await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-      expect(api.lastRequest('post', path).body).toEqual({
+      const { body, headers } = api.lastRequest('post', path);
+      expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+      expect(body).toEqual({
         points: [pointAt(0), pointAt(4)],
         reason: 'Review point',
         selection_query: { measurement_type_id: OD_ID, start_hours: null, end_hours: null },
@@ -310,7 +314,9 @@ describe('a quality action', () => {
     await applyWith({ Note: 'Fed-batch deviation observed', Reason: 'Deviation review' });
 
     expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
-    expect(api.lastRequest('post', DEVIATION).body).toEqual({
+    const { body, headers } = api.lastRequest('post', DEVIATION);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(body).toEqual({
       points: [pointAt(0)],
       note: 'Fed-batch deviation observed',
       reason: 'Deviation review',
@@ -357,6 +363,7 @@ describe('a value edit', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
 
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+    expect(edits()[0].headers.get('Idempotency-Key')).toMatch(/^ui-/);
     expect(edits().map(({ body }) => body)).toEqual([
       {
         point: pointAt(4),
