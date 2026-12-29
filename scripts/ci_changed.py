@@ -182,9 +182,10 @@ PROPOSER_INPUTS = {
     "backend/tests/workbook_fixtures.py",
 }
 
-# Alpha holds a durable database, so migration diffs need full validation before merge.
+# A release can invalidate stored data without changing the SQL schema.
 SENSITIVE: dict[str, tuple[str, ...]] = {
     "migrations": ("backend/alembic/",),
+    "data generation": ("backend/app/core/data_generation.py",),
 }
 
 

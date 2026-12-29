@@ -17,8 +17,8 @@ guide disagrees with source code, follow source code and update this file.
 - PRs run static checks, `core`, selected tests and affected scientific `reference` files.
   Above the backend cap all units run, but integration stays bounded. Use
   `make test-integration TEST_PATHS=...` for missed cases. Frontend diffs check the build
-  and bundle budget, with full Vitest fallbacks in a parallel job. Migrations and trains take
-  full lanes. See
+  and bundle budget, with full Vitest fallbacks in a parallel job. Migrations, changes to
+  `backend/app/core/data_generation.py` and trains take full lanes. See
   `scripts/ci_changed.py` and `scripts/test_changed.py`.
 - Keep PRs in **draft** while iterating; push and check `gh pr checks` instead of running
   full suites locally, and end your turn when only CI is running. `main`'s state never
