@@ -1,2 +1,0 @@
-# Test files that still mock internal modules, and how many mocks each has. ESLint enforces it.
-# This baseline only shrinks: lower the count, or delete the line, when a file drops a mock.

@@ -1,5 +1,3 @@
-import { relative, sep } from 'node:path';
-
 // happy-dom cannot paint a canvas, so a test may replace these three and nothing else.
 const canvasModules = new Set([
   '@/components/charts/echart',
@@ -7,26 +5,39 @@ const canvasModules = new Set([
   '@/features/artifacts/components/artifact-chart-canvas',
 ]);
 
+const isInternal = (specifier) => /^(?:@\/|\.\.?\/)/.test(specifier);
+
 function memberName({ computed, property }) {
   if (!computed) return property.name;
   return property.type === 'Literal' ? property.value : undefined;
 }
 
-function constantValue(node, scope) {
+function callsVi({ callee }, methods) {
+  return (
+    callee.type === 'MemberExpression' &&
+    callee.object.type === 'Identifier' &&
+    ['vi', 'vitest'].includes(callee.object.name) &&
+    methods.includes(memberName(callee))
+  );
+}
+
+function definitionOf(node, scope) {
   for (let current = scope; current; current = current.upper) {
     const variable = current.set.get(node.name);
-    if (!variable) continue;
-    const [definition] = variable.defs;
-    const isConstant = definition?.type === 'Variable' && definition.parent.kind === 'const';
-    return isConstant && definition.node.id.type === 'Identifier' ? definition.node.init : null;
+    if (variable) return variable.defs[0];
   }
-  return null;
+  return undefined;
+}
+
+function constantValue(definition) {
+  const isConstant = definition?.type === 'Variable' && definition.parent.kind === 'const';
+  return isConstant ? definition.node.init : null;
 }
 
 // `vi.mock` takes a string, or `import('...')` for a typed factory.
 function specifierOf(argument, scope) {
   let node = argument?.type === 'ImportExpression' ? argument.source : argument;
-  if (node?.type === 'Identifier') node = constantValue(node, scope);
+  if (node?.type === 'Identifier') node = constantValue(definitionOf(node, scope));
   if (node?.type === 'TSAsExpression') node = node.expression;
   if (node?.type === 'Literal' && typeof node.value === 'string')
     return { specifier: node.value, exact: true };
@@ -35,42 +46,68 @@ function specifierOf(argument, scope) {
   return null;
 }
 
+// The module a spied object came from, through members, constants, `new` and dynamic imports.
+function originOf(node, scope) {
+  switch (node?.type) {
+    case 'Identifier': {
+      const definition = definitionOf(node, scope);
+      if (definition?.type === 'ImportBinding') return definition.parent.source.value;
+      const value = constantValue(definition);
+      // `const a = a.b` names itself, so only a value written before this use is followed.
+      return value && value.range[1] <= node.range[0] ? originOf(value, scope) : null;
+    }
+    case 'MemberExpression':
+      return originOf(node.object, scope);
+    case 'NewExpression':
+      return originOf(node.callee, scope);
+    case 'AwaitExpression':
+      return originOf(node.argument, scope);
+    case 'ChainExpression':
+    case 'TSAsExpression':
+    case 'TSNonNullExpression':
+    case 'TSSatisfiesExpression':
+      return originOf(node.expression, scope);
+    case 'ImportExpression':
+      return specifierOf(node, scope)?.specifier ?? null;
+    case 'CallExpression': {
+      const [argument] = node.arguments;
+      if (callsVi(node, ['mocked'])) return originOf(argument, scope);
+      if (!callsVi(node, ['importActual', 'importMock'])) return null;
+      return specifierOf(argument, scope)?.specifier ?? null;
+    }
+    default:
+      return null;
+  }
+}
+
+const remedy =
+  "Answer requests with stubApiFetch from '@/__tests__/fetch-stub', and set the signed-in user " +
+  "with TestAuthProvider or renderApp from '@/__tests__/test-app'.";
+
 export default {
   meta: {
     type: 'problem',
-    schema: [{ type: 'object', additionalProperties: { type: 'integer', minimum: 1 } }],
+    schema: [],
     messages: {
-      internalMock:
-        "Do not mock '{{specifier}}': the test stops exercising it. Answer requests with stubApiFetch " +
-        "from '@/__tests__/fetch-stub', and set the signed-in user with TestAuthProvider or " +
-        "renderApp from '@/__tests__/test-app'.",
-      staleAllowance:
-        'internal-mock-allowlist.txt allows {{allowed}} internal mocks here but {{count}} remain. ' +
-        'Lower the count, or delete the line at 0.',
+      internalMock: `Do not mock '{{specifier}}': the test stops exercising it. ${remedy}`,
+      internalSpy: `Do not spy on '{{specifier}}': assert what the page shows or sends. ${remedy}`,
     },
   },
   create(context) {
-    const path = relative(context.cwd, context.filename).split(sep).join('/');
-    const allowlist = context.options[0] ?? {};
-    const allowed = Object.hasOwn(allowlist, path) ? allowlist[path] : 0;
-    const mocks = [];
     return {
-      'CallExpression[callee.type="MemberExpression"]'(node) {
-        const { object } = node.callee;
-        if (object.type !== 'Identifier' || !['vi', 'vitest'].includes(object.name)) return;
-        if (!['mock', 'doMock'].includes(memberName(node.callee))) return;
-
-        const found = specifierOf(node.arguments[0], context.sourceCode.getScope(node));
-        if (!found || !/^(?:@\/|\.\.?\/)/.test(found.specifier)) return;
-        if (found.exact && canvasModules.has(found.specifier)) return;
-        mocks.push({ node, specifier: found.specifier });
-      },
-      'Program:exit'(node) {
-        const count = mocks.length;
-        for (const { node: mock, specifier } of mocks.slice(allowed))
-          context.report({ node: mock, messageId: 'internalMock', data: { specifier } });
-        if (count < allowed)
-          context.report({ node, messageId: 'staleAllowance', data: { allowed, count } });
+      CallExpression(node) {
+        const scope = context.sourceCode.getScope(node);
+        if (callsVi(node, ['spyOn'])) {
+          const specifier = originOf(node.arguments[0], scope);
+          if (specifier && isInternal(specifier))
+            context.report({ node, messageId: 'internalSpy', data: { specifier } });
+        } else if (callsVi(node, ['mock', 'doMock'])) {
+          const found = specifierOf(node.arguments[0], scope);
+          if (!found || !isInternal(found.specifier)) return;
+          if (found.exact && canvasModules.has(found.specifier)) return;
+          const { specifier } = found;
+          context.report({ node, messageId: 'internalMock', data: { specifier } });
+        }
       },
     };
   },
