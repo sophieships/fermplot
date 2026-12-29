@@ -210,8 +210,10 @@ def test_workspace_admin_export_is_isolated_verified_and_audited(
         manifest = json.loads(archive.read(MANIFEST_MEMBER))
         assert manifest["bundle_format_version"] == 1
         assert manifest["run_bundle_format_version"] == 4
+        assert manifest["counts"]["experiments"] >= 1
         assert manifest["counts"]["runs"] >= 1
         assert manifest["counts"]["vessels"] >= 1
+        assert f"experiments/{primary_exp_id}/experiment.json" in names
         assert f"runs/{run_id}/run.json" in names
         assert f"runs/{run_id}/series.csv" in names
         assert f"runs/{run_id}/timeseries.csv" in names

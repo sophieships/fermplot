@@ -21,7 +21,7 @@ from app.auth import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import Sha256Stream
 from app.kernel.refusals import NotVisible
-from app.models.domain import AuditLog, Run, Workspace
+from app.models.domain import AuditLog, Experiment, Run, Workspace
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
     AUDIT_MEMBER,
@@ -65,6 +65,7 @@ from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
 )
 from app.services.workspace_export_catalog import build_workspace_meta
+from app.services.workspace_export_experiments import build_experiment_record
 from app.services.workspace_export_runs import build_run_declarations, build_run_retained_results
 
 logger = logging.getLogger(__name__)
@@ -244,6 +245,12 @@ def _iter_workspace_members(
     run_catalog_fp = run_data_catalog_fingerprint(db)
     schemas = bundle_json_schemas()
     workspace_meta = build_workspace_meta(db, workspace)
+    experiments = (
+        db.query(Experiment)
+        .filter(Experiment.workspace_id == workspace.id)
+        .order_by(Experiment.created_at, Experiment.id)
+        .all()
+    )
     runs = (
         db.query(Run)
         .filter(Run.workspace_id == workspace.id)
@@ -260,6 +267,12 @@ def _iter_workspace_members(
             yield from _write_dict_json(archive, buffer, schema_path, schema_doc)
 
         yield from _write_model_json(archive, buffer, WORKSPACE_MEMBER, workspace_meta)
+
+        for experiment in experiments:
+            record = build_experiment_record(db, experiment)
+            yield from _write_model_json(
+                archive, buffer, f"experiments/{experiment.id}/experiment.json", record
+            )
 
         for run in runs:
             prefix = f"runs/{run.id}"
@@ -315,7 +328,7 @@ def _iter_workspace_members(
         )
 
         counts = WorkspaceBundleCounts(
-            experiments=0,
+            experiments=len(experiments),
             runs=len(runs),
             vessels=len(workspace_meta.vessels),
             sources=source_count,
