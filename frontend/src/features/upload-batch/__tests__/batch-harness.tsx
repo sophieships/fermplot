@@ -56,9 +56,7 @@ export function openBatch(batchId: string | null = null) {
 
 /** Each plan sent, as its body and replay key. */
 export const plans = (api: ApiFetchStub) =>
-  api
-    .requestsTo('post', PLAN)
-    .map((request) => ({
-      body: request.body as SourceFileBatchBody,
-      key: request.headers.get('Idempotency-Key'),
-    }));
+  api.requestsTo('post', PLAN).map((request) => ({
+    body: request.body as SourceFileBatchBody,
+    key: request.headers.get('Idempotency-Key'),
+  }));

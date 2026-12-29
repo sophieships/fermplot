@@ -28,13 +28,14 @@ import { useLayoutSplit } from '../hooks/use-layout-split';
 import { useStageFiles } from '../hooks/use-stage-files';
 import {
   dropConnection,
+  expectStaged,
   READ_SPLIT,
   replayKey,
   SERIES,
   SPLIT,
   STAGE,
   settle,
-  stagedNames,
+  stagedFiles,
   stubUploadApi,
 } from './upload-api';
 
@@ -71,6 +72,7 @@ afterEach(() => {
 
 it('stages each file as its own command and resends only the ones not staged', async () => {
   const selected = [csv('a.csv'), csv('b.csv'), csv('c.csv')];
+  const [a, b, c] = selected;
   let failing = true;
   api.on('post', STAGE, ({ body }) => {
     const { name } = (body as FormData).get('file') as File;
@@ -83,7 +85,8 @@ it('stages each file as its own command and resends only the ones not staged', a
   fireEvent.click(screen.getByRole('button', { name: 'Stage 3 files' }));
 
   await waitForRetries();
-  expect(stagedNames(api)).toEqual(['a.csv', 'b.csv', 'b.csv', 'b.csv', 'b.csv', 'c.csv']);
+  const attempted = [a, b, b, b, b, c];
+  expectStaged(api, attempted);
   expect(await screen.findByRole('status')).toHaveTextContent('1 of 3 staged');
   const failed = screen.getByRole('list', { name: 'Not staged' });
   expect(
@@ -102,7 +105,7 @@ it('stages each file as its own command and resends only the ones not staged', a
   failing = false;
   fireEvent.click(screen.getByRole('button', { name: 'Stage 3 files' }));
 
-  await waitFor(() => expect(stagedNames(api).slice(6)).toEqual(['b.csv', 'c.csv']));
+  await waitFor(() => expectStaged(api, [...attempted, b, c]));
   expect(stageKeys()[6]).toBe(bKeys[0]);
   expect(stageKeys()[7]).not.toBe(cKey);
   expect(await screen.findByRole('status')).toHaveTextContent('3 of 3 staged');
@@ -116,30 +119,32 @@ it("keeps a file's key when the server rate-limits it", async () => {
       ? refusal(429, 'Too Many Requests')
       : stagedReceipt()
   );
-  render(<Staging files={[csv('a.csv'), csv('b.csv')]} />);
+  const [a, b] = [csv('a.csv'), csv('b.csv')];
+  render(<Staging files={[a, b]} />);
 
   fireEvent.click(screen.getByRole('button', { name: 'Stage 2 files' }));
   await waitForRetries();
-  expect(stagedNames(api)).toEqual(['a.csv', 'a.csv', 'a.csv', 'a.csv', 'b.csv']);
+  expectStaged(api, [a, a, a, a, b]);
   api.on('post', STAGE, stagedReceipt());
   fireEvent.click(await screen.findByRole('button', { name: 'Stage 2 files' }));
 
-  await waitFor(() => expect(stagedNames(api).slice(5)).toEqual(['a.csv']));
+  await waitFor(() => expectStaged(api, [a, a, a, a, b, a]));
   expect(stageKeys()[5]).toBe(stageKeys()[0]);
 });
 
 it('sends no further file once the page that staged them is gone', async () => {
   const landing = deferredReply<StagedSourceFileReceipt>();
   api.on('post', STAGE, landing.promise);
-  const view = render(<Staging files={[csv('a.csv'), csv('b.csv')]} />);
+  const a = csv('a.csv');
+  const view = render(<Staging files={[a, csv('b.csv')]} />);
   fireEvent.click(screen.getByRole('button', { name: 'Stage 2 files' }));
-  await waitFor(() => expect(stagedNames(api)).toHaveLength(1));
+  await waitFor(() => expect(stagedFiles(api)).toHaveLength(1));
 
   view.unmount();
   landing.resolve(stagedReceipt());
   await settle();
 
-  expect(stagedNames(api)).toEqual(['a.csv']);
+  expectStaged(api, [a]);
 });
 
 function renderSplit(profile = TIMESERIES) {

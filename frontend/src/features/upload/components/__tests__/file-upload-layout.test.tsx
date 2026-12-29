@@ -28,6 +28,7 @@ import {
   APPROVE,
   COUNT,
   dropConnection,
+  expectStaged,
   FILE_KIND,
   INSPECTION,
   inspectionReply,
@@ -41,7 +42,6 @@ import {
   serveProfileCommands,
   settle,
   stagedFile,
-  stagedNames,
   stubUploadApi,
   UPLOAD,
   uploads,
@@ -223,28 +223,28 @@ describe('a profile revision', () => {
 
 it('stages several selected files at once and keeps the single-file upload', async () => {
   await renderUpload();
-  await selectFiles('one.csv');
+  const one = await selectFiles('one.csv');
   expect(await screen.findByRole('button', { name: 'Upload' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Stage / })).toBeNull();
-  await selectFiles('two.csv', 'three.csv');
+  const others = await selectFiles('two.csv', 'three.csv');
   fireEvent.click(await screen.findByRole('button', { name: 'Stage 3 files' }));
 
   await waitFor(() => expect(screen.getByText('3 of 3 staged')).toBeInTheDocument());
-  expect(stagedNames(api)).toEqual(['one.csv', 'two.csv', 'three.csv']);
+  expectStaged(api, [...one, ...others]);
   expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
 });
 
 it('keeps a staged file staged when the selection goes down to one file and back', async () => {
   await renderUpload();
-  await selectFiles('a.csv', 'b.csv');
+  const first = await selectFiles('a.csv', 'b.csv');
   fireEvent.click(await screen.findByRole('button', { name: 'Stage 2 files' }));
   await screen.findByText('2 of 2 staged');
   fireEvent.click(screen.getByRole('button', { name: 'Remove a.csv' }));
-  await selectFiles('c.csv');
+  const added = await selectFiles('c.csv');
   fireEvent.click(await screen.findByRole('button', { name: 'Stage 2 files' }));
 
   await screen.findByText('2 of 2 staged');
-  expect(stagedNames(api)).toEqual(['a.csv', 'b.csv', 'c.csv']);
+  expectStaged(api, [...first, ...added]);
 });
 
 const original = { id: '22222222-2222-4222-8222-222222222222', name: 'Original plate.csv' };

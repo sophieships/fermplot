@@ -8,12 +8,13 @@ import { STAGED_ID, stagedReceipt } from '@/lib/api/endpoints/__tests__/source-f
 import type { StationChannel } from '@/lib/api/endpoints/source-files';
 import type { components } from '@/lib/api/generated/openapi';
 import {
+  expectStaged,
   FILE_KIND,
   READER_KEYS,
   replayKey,
   STAGE,
   STATION_CHANNELS,
-  stagedNames,
+  stagedFiles,
   stubUploadApi,
   TIMEZONE,
   UPLOAD,
@@ -63,9 +64,10 @@ const KEY_LIST: components['schemas']['AssayReaderKeys'] = {
 
 let api: ApiFetchStub;
 
-async function openWith(name: string): Promise<void> {
+async function openWith(name: string): Promise<File> {
   await renderUpload();
-  await selectFiles(new File(['report'], name));
+  const [file] = await selectFiles(new File(['report'], name));
+  return file;
 }
 
 beforeEach(() => {
@@ -82,7 +84,7 @@ describe('an ambr station ZIP', () => {
   beforeEach(() => api.on('get', STATION_CHANNELS, CHANNEL_LIST));
 
   it('reads a ZIP as a station and holds the upload until its clock is confirmed', async () => {
-    await openWith('station.zip');
+    const file = await openWith('station.zip');
 
     expect(readAs()).toHaveDisplayValue('ambr 250 station');
     expect(screen.getByRole('option', { name: 'Time-series measurements' })).toBeDisabled();
@@ -94,7 +96,7 @@ describe('an ambr station ZIP', () => {
     confirmClock();
     await press('Upload');
 
-    expect(stagedNames(api)).toEqual(['station.zip']);
+    expectStaged(api, [file]);
     expect(api.lastRequest('get', STATION_CHANNELS).pathParams).toEqual({
       source_file_id: STAGED_ID,
     });
@@ -200,17 +202,17 @@ describe('an ambr station ZIP', () => {
     'retries staging after HTTP %i and enables upload with the staged file',
     async (status, message) => {
       api.on('post', STAGE, inTurn(refusal(status, message), stagedReceipt()));
-      await openWith('station.zip');
+      const file = await openWith('station.zip');
       confirmClock();
 
       const alert = await screen.findByRole('alert');
       expect(uploadButton()).toBeDisabled();
-      expect(stagedNames(api)).toHaveLength(1);
+      expect(stagedFiles(api)).toHaveLength(1);
       fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
 
       await screen.findByRole('group', { name: 'Channels' });
       expect(uploadButton()).toBeEnabled();
-      expect(stagedNames(api)).toEqual(['station.zip', 'station.zip']);
+      expectStaged(api, [file, file]);
       const [first, second] = api.requestsTo('post', STAGE).map(replayKey);
       expect(first).toEqual(expect.any(String));
       expect(second).toBe(first);
@@ -231,7 +233,7 @@ describe('an ambr station ZIP', () => {
     const alert = await screen.findByRole('alert');
     expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(uploadButton()).toBeDisabled();
-    expect(stagedNames(api)).toHaveLength(1);
+    expect(stagedFiles(api)).toHaveLength(1);
   });
 
   it('shows why the channel read failed and reads again on retry', async () => {
@@ -297,7 +299,7 @@ describe('an ambr station ZIP', () => {
       )
     ).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Glucose (g/L)' })).toBeChecked();
-    expect(stagedNames(api)).toHaveLength(1);
+    expect(stagedFiles(api)).toHaveLength(1);
   });
 
   it('does not offer the station for a CSV', async () => {
@@ -306,7 +308,7 @@ describe('an ambr station ZIP', () => {
     expect(readAs()).toHaveDisplayValue('Time-series measurements');
     expect(screen.queryByRole('option', { name: 'ambr 250 station' })).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(stagedNames(api)).toEqual([]);
+    expect(stagedFiles(api)).toEqual([]);
   });
 });
 
@@ -354,7 +356,7 @@ describe('an analyser report', () => {
     expect(screen.getByRole('option', { name: 'Time-series measurements' })).toBeDisabled();
     expect(screen.queryByRole('option', { name: 'NucleoView NC-200 report' })).toBeNull();
     expect(api.requestsTo('post', FILE_KIND)).toEqual([]);
-    expect(stagedNames(api)).toEqual([]);
+    expect(stagedFiles(api)).toEqual([]);
   });
 
   it('adds NucleoView for a .csv and keeps the header inference', async () => {
@@ -367,10 +369,10 @@ describe('an analyser report', () => {
   });
 
   it('stages the file once and lists the keys the reader finds with their units', async () => {
-    await openWith('report.txt');
+    const file = await openWith('report.txt');
     await readWith('cedex_bio_ht');
 
-    expect(stagedNames(api)).toEqual(['report.txt']);
+    expectStaged(api, [file]);
     const read = api.lastRequest('get', READER_KEYS);
     expect(read.pathParams).toEqual({ source_file_id: STAGED_ID });
     expect(read.query.get('reader')).toBe('cedex_bio_ht');

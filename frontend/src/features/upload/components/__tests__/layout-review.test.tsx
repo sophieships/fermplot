@@ -17,6 +17,7 @@ import {
   INSPECTION,
   inspectionReply,
   PREVIEW,
+  PROFILES,
   previewed,
   replayKey,
   SERIES,
@@ -83,6 +84,7 @@ it('saves the readings shown as an approved profile and uploads under it', async
       channels: {},
     },
   ]);
+  expect(replayKey(api.lastRequest('post', PROFILES))).toMatch(/./);
   const approval = api.lastRequest('post', APPROVE);
   expect(approval.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: REVISION_ID });
   expect(approval.body).toEqual({ preview_digest: PREVIEW_DIGEST, source_file_id: STAGED });

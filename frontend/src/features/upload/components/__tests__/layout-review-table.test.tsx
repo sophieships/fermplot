@@ -28,6 +28,7 @@ import {
   previewed,
   settle,
 } from '../../__tests__/upload-api';
+import { STAGED } from './layout-review-fixtures';
 import {
   approveButton,
   onUpload,
@@ -79,7 +80,11 @@ it('names the bound of a header row past the sheet and keeps the table it had', 
     expect(within(alert).getByText(text)).toBeVisible();
   }
   expect(screen.getByRole('cell', { name: 'Temp (°C)' })).toBeVisible();
-  expect(inspectedTables(api).at(-1)).toEqual({ sheet: 'Vessel 1', header_row: '99' });
+  expect(inspectedTables(api).at(-1)).toEqual({
+    source_file_id: STAGED,
+    sheet: 'Vessel 1',
+    header_row: '99',
+  });
 });
 
 it('drafts from a header row set by hand and approves what it reads', async () => {
@@ -169,7 +174,11 @@ it('inspects again from another table and drafts from it', async () => {
   fireEvent.click(tables.getByRole('radio', { name: /^A1:B6/ }));
 
   expect(await screen.findByRole('cell', { name: 'OD600' })).toBeVisible();
-  expect(inspectedTables(api).at(-1)).toEqual({ sheet: 'Vessel 1', header_row: '1' });
+  expect(inspectedTables(api).at(-1)).toEqual({
+    source_file_id: STAGED,
+    sheet: 'Vessel 1',
+    header_row: '1',
+  });
   expect(screen.getByRole('radio', { name: /^A1:B6/ })).toBeChecked();
   await waitFor(() => expect(approveButton()).toBeEnabled());
   fireEvent.click(approveButton());
@@ -189,7 +198,7 @@ it('shows why a chosen sheet has no table and keeps the other sheets to choose',
 
   fireEvent.click(screen.getByRole('radio', { name: /^Vessel 1/ }));
   expect(await screen.findByRole('group', { name: 'Table' })).toBeVisible();
-  expect(inspectedTables(api).at(-1)).toEqual({ sheet: 'Vessel 1' });
+  expect(inspectedTables(api).at(-1)).toEqual({ source_file_id: STAGED, sheet: 'Vessel 1' });
 });
 
 it('moves the header row on the sheet being switched to, not the one last read', async () => {
@@ -203,7 +212,11 @@ it('moves the header row on the sheet being switched to, not the one last read',
   setHeaderRow('1');
 
   await waitFor(() =>
-    expect(inspectedTables(api).at(-1)).toEqual({ sheet: 'Vessel 2', header_row: '1' })
+    expect(inspectedTables(api).at(-1)).toEqual({
+      source_file_id: STAGED,
+      sheet: 'Vessel 2',
+      header_row: '1',
+    })
   );
   switched.resolve(inspectionReply(workbookInspection));
   await settle();

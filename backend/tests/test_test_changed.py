@@ -691,9 +691,14 @@ def test_a_generator_change_selects_the_analysis_scoring_with_the_other_syntheti
     ],
 )
 def test_focused_chart_change_executes_its_side_effect_importer(
-    monkeypatch, use_cached_selection_graphs, component, guard
+    monkeypatch, cached_frontend_graph, use_cached_selection_graphs, component, guard
 ):
     source = f"frontend/src/components/charts/{component}.tsx"
+    guard_test = f"src/components/charts/__tests__/{guard}.test.ts"
+    selected, fail_open = test_changed.select_frontend_tests([source], cached_frontend_graph())
+    assert not fail_open
+    assert f"frontend/{guard_test}" in selected
+
     monkeypatch.setattr(sys, "stdin", io.StringIO(source + "\n"))
     calls = []
     monkeypatch.setattr(
@@ -702,8 +707,6 @@ def test_focused_chart_change_executes_its_side_effect_importer(
 
     assert test_changed.main(["--paths-from-stdin"]) == 0
     command, options = calls[0]
-    assert "test-frontend" in command
-    assert (
-        f"src/components/charts/__tests__/{guard}.test.ts"
-        in options["env"]["FRONTEND_TEST_PATHS"].split()
+    assert "ci-frontend-test" in command or (
+        "test-frontend" in command and guard_test in options["env"]["FRONTEND_TEST_PATHS"].split()
     )

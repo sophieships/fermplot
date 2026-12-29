@@ -1,5 +1,5 @@
 import { act } from '@testing-library/react';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import { type ApiFetchStub, type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
 import {
   previewOf,
@@ -148,8 +148,16 @@ export const replayKey = (request: RecordedRequest) => request.headers.get('Idem
 export const uploads = (api: ApiFetchStub) =>
   api.requestsTo('post', UPLOAD).map((request) => request.body as FormData);
 
-export const stagedNames = (api: ApiFetchStub) =>
-  api.requestsTo('post', STAGE).map(({ body }) => ((body as FormData).get('file') as File).name);
+/** The `File` each staging request carried, in order. */
+export const stagedFiles = (api: ApiFetchStub) =>
+  api.requestsTo('post', STAGE).map(({ body }) => (body as FormData).get('file'));
+
+/** Compares by identity: equality of two `File`s ignores their contents. */
+export function expectStaged(api: ApiFetchStub, files: readonly File[]) {
+  const sent = stagedFiles(api);
+  expect(sent).toHaveLength(files.length);
+  for (const [index, file] of files.entries()) expect(sent[index]).toBe(file);
+}
 
 export interface LayoutBody {
   layout_profile: LayoutFields;
@@ -178,9 +186,12 @@ export const createdProfiles = (api: ApiFetchStub) =>
 export const proposedRevisions = (api: ApiFetchStub) =>
   api.requestsTo('post', REVISIONS).map((request) => request.body as ProfileBody);
 
-/** The table each inspection asked for, in order. */
+/** The file and table each inspection asked for, in order. */
 export const inspectedTables = (api: ApiFetchStub) =>
-  api.requestsTo('get', INSPECTION).map(({ query }) => Object.fromEntries(query));
+  api.requestsTo('get', INSPECTION).map(({ pathParams, query }) => ({
+    source_file_id: pathParams.source_file_id,
+    ...Object.fromEntries(query),
+  }));
 
 /** Lets every answered request reach the page, moving no fake clock. */
 export async function settle(): Promise<void> {

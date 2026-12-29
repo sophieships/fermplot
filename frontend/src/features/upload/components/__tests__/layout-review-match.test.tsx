@@ -221,7 +221,11 @@ it.each([1, 61])('approves the replacement sheet chosen at header row %i', async
     fireEvent.change(header, { target: { value: '61' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() =>
-      expect(inspectedTables(api).at(-1)).toEqual({ sheet: 'Vessel 2', header_row: '61' })
+      expect(inspectedTables(api).at(-1)).toEqual({
+        source_file_id: STAGED,
+        sheet: 'Vessel 2',
+        header_row: '61',
+      })
     );
   }
   expect(await screen.findByText('R1C2 202')).toBeVisible();

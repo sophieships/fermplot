@@ -212,7 +212,7 @@ describe('Upload into a planned unit', () => {
       api.on('post', UPLOAD, inTurn<UploadDestinationAccepted>(failure, receipt()));
       await renderUpload({ destinationAccess: access });
       await chooseUnitDestination();
-      await selectFiles('data.csv');
+      const [file] = await selectFiles('data.csv');
       await press('Upload into planned unit');
 
       const notice = screen.getByTestId('destination-uncertain');
@@ -235,7 +235,8 @@ describe('Upload into a planned unit', () => {
       const second = lastUpload();
       expect(second.key).toBe(first.key);
       expect(second.etag).toBe(first.etag);
-      expect(second.body.get('file')).toBe(first.body.get('file'));
+      expect(first.body.get('file')).toBe(file);
+      expect(second.body.get('file')).toBe(file);
       expect(second.body.get('destination')).toBe(first.body.get('destination'));
       expect(screen.getByText('Upload queued')).toBeInTheDocument();
       expect(screen.getByText(/data\.csv is safely stored/)).toBeInTheDocument();

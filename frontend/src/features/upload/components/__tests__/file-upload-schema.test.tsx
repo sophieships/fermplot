@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, deferredBody, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { apiClient } from '@/lib/api/client';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { previewOf, STAGED_ID } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
@@ -8,7 +8,7 @@ import type { components } from '@/lib/api/generated/openapi';
 import {
   SPECIFIED_SCHEMA,
   settle,
-  stagedNames,
+  stagedFiles,
   stubUploadApi,
   TIMEZONE,
   UPLOAD,
@@ -97,7 +97,7 @@ async function select(...names: string[]) {
   await selectFiles(...names);
   const option = await screen.findByRole('option', { name: 'Specified schema' });
   expect(option).toHaveProperty('selected', false);
-  expect(stagedNames(api)).toEqual([]);
+  expect(stagedFiles(api)).toEqual([]);
   fireEvent.change(readAs(), {
     target: { value: 'specified_schema' },
   });
@@ -130,7 +130,7 @@ it('requires confirmation and uploads the reviewed time series with its exact bi
   expect(body.get('file_kind')).toBe('timeseries');
   expect(body.get('timezone')).toBe('Europe/Paris');
   expect(JSON.parse(body.get('specified_schema') as string)).toEqual(corrected.upload);
-  expect(stagedNames(api)).toHaveLength(1);
+  expect(stagedFiles(api)).toHaveLength(1);
 });
 
 it('removes the preview and rechecks the original header on undo', async () => {
@@ -184,16 +184,16 @@ it('requires a sheet and discards corrections when the sheet changes', async () 
   expect(uploadButton()).toBeDisabled();
   await correction();
   expect(request()).toEqual({ sheet: 'Vessel B', timezone: 'Europe/Paris', corrections: {} });
-  expect(stagedNames(api)).toHaveLength(1);
+  expect(stagedFiles(api)).toHaveLength(1);
 });
 
 it('ignores a late preview for the previous timezone and shows the cell refusal', async () => {
-  const pending = deferredReply<Review>();
+  const pending = deferredBody<Review>();
   const invalid = { code: 'time_invalid', message: 'Invalid time', context: { row: 5 } };
   api.on(
     'post',
     SPECIFIED_SCHEMA,
-    inTurn<Review>(pending.promise, {
+    inTurn<Review>(pending.response, {
       ...corrected,
       preview: previewOf({ refusal: invalid }),
       upload: null,
@@ -221,14 +221,14 @@ it('requires a fresh preview when the reviewed bindings have changed', async () 
   fireEvent.click(await screen.findByRole('button', { name: 'Refresh preview' }));
   await correction();
   expect(uploadButton()).toBeDisabled();
-  expect(stagedNames(api)).toHaveLength(1);
+  expect(stagedFiles(api)).toHaveLength(1);
 });
 
 it('requires one source file before staging', async () => {
   await select('run.csv', 'second.csv');
   expect(uploadButton()).toHaveAccessibleDescription('Select one file for a specified schema.');
   expect(uploadButton()).toBeDisabled();
-  expect(stagedNames(api)).toEqual([]);
+  expect(stagedFiles(api)).toEqual([]);
 });
 
 it('shows a catalog header without changing the file or accepting a correction', async () => {

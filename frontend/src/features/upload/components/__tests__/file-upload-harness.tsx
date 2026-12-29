@@ -11,11 +11,14 @@ export function textFile(name = 'data.csv', bytes = 'a,b\n1,2', lastModified = 1
   return new File([bytes], name, { type: 'text/csv', lastModified });
 }
 
-export async function selectFiles(...files: (File | string)[]): Promise<void> {
+/** Picks `files` in the file input, and returns the `File` objects the page was given. */
+export async function selectFiles(...files: (File | string)[]): Promise<File[]> {
+  const selected = files.map((file) => (typeof file === 'string' ? textFile(file) : file));
   fireEvent.change(screen.getByLabelText('Browse for files'), {
-    target: { files: files.map((file) => (typeof file === 'string' ? textFile(file) : file)) },
+    target: { files: selected },
   });
   await settle();
+  return selected;
 }
 
 export async function renderUpload(
