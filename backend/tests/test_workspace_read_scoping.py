@@ -263,9 +263,9 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert visible_export.status_code == 200
         exported = zipfile.ZipFile(io.BytesIO(visible_export.content))
         assert exported.testzip() is None
-        assert set(exported.namelist()) == {"manifest.json", "timeseries.csv"}
+        assert set(exported.namelist()) == {"manifest.json", "series.csv", "timeseries.csv"}
         exported_rows = exported.read("timeseries.csv").decode().splitlines()
-        assert exported_rows[0].startswith("time_hours,variable_code")
+        assert exported_rows[0].startswith("series_key,variable_code")
         assert len(exported_rows) > 1
 
         visible_requests = {
