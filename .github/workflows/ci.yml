@@ -57,14 +57,19 @@ jobs:
       full_backend: >-
         ${{ steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true' &&
             steps.changes.outputs.backend }}
+      # The bounded gate's whole product unit suite, which the backend job runs.
+      backend_unit: ${{ steps.mode.outputs.backend_unit == 'true' }}
       # The bounded job keeps focused tests. Move only an entire Vitest run off its runner.
       frontend: >-
         ${{ steps.probe.outputs.probe != 'true' &&
             (steps.mode.outputs.mode != 'fast' || steps.mode.outputs.full_frontend != 'false') &&
             steps.changes.outputs.frontend }}
       frontend_inline: ${{ steps.mode.outputs.full_frontend == 'false' && steps.changes.outputs.frontend }}
-      docstyle: ${{ steps.changes.outputs.docstyle }}
-      synth: ${{ steps.changes.outputs.synth }}
+      # The bounded gate runs docstyle, golden_openapi and dependencies itself.
+      docstyle: ${{ steps.mode.outputs.mode == 'full' && steps.changes.outputs.docstyle }}
+      synth: >-
+        ${{ steps.changes.outputs.backend == 'true' && steps.probe.outputs.probe != 'true' &&
+            (steps.mode.outputs.mode == 'full' || steps.changes.outputs.synth == 'true') }}
       support_proof: ${{ steps.probe.outputs.probe != 'true' && steps.changes.outputs.support_proof }}
       # A full run takes every tooling test, whatever the diff selects.
       tooling: >-
@@ -77,9 +82,8 @@ jobs:
       browser_journey: >-
         ${{ steps.probe.outputs.browser == 'true' || steps.probe.outputs.probe != 'true' &&
             (github.event_name != 'pull_request' || steps.changes.outputs.browser_journey == 'true') }}
-      golden_openapi: ${{ steps.changes.outputs.golden_openapi }}
-      dependencies: ${{ steps.dependencies.outputs.dependencies }}
-      integration_durations_run: ${{ steps.integration-durations.outputs.run_id }}
+      golden_openapi: ${{ steps.mode.outputs.mode == 'full' && steps.changes.outputs.golden_openapi }}
+      dependencies: ${{ steps.mode.outputs.mode == 'full' && steps.dependencies.outputs.dependencies }}
       # Set only on a merge-train probe (test_files not empty).
       probe: ${{ steps.probe.outputs.probe }}
       probe_lanes: ${{ steps.probe.outputs.lanes }}
@@ -149,13 +153,6 @@ jobs:
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
-      - name: Previous integration durations
-        id: integration-durations
-        if: >-
-          steps.mode.outputs.mode == 'full' && steps.changes.outputs.backend == 'true' &&
-          steps.probe.outputs.probe != 'true'
-        uses: ./.github/actions/previous-durations
-
       - name: Documentation links
         if: steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true'
         run: make ci-doc-style
@@ -188,19 +185,41 @@ jobs:
           lanes: ${{ needs.detect-changes.outputs.frontend == 'true' && 'backend' || 'rest' }}
         env:
           CI_UNIT_WORKERS: "3"
-          CI_UNIT_LANE_CPU: "1"
           AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
+
+  # Every shard must weigh the split alike, so one job prepares the weights they share.
+  integration-durations:
+    name: Integration durations
+    needs: detect-changes
+    if: needs.detect-changes.outputs.mode == 'fast' || needs.detect-changes.outputs.full_backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+
+      - name: Previous integration durations
+        uses: ./.github/actions/previous-durations
 
   pr-gate-integration:
     name: Pull-request gate integration (core and selected) (${{ matrix.shard }})
-    needs: detect-changes
+    needs: [detect-changes, integration-durations]
     if: needs.detect-changes.outputs.mode == 'fast'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     services:
       postgres: &ci-postgres
         image: postgres:16-alpine
@@ -240,14 +259,20 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SELECT pg_reload_conf()"
           docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SHOW fsync"
 
+      - &integration-durations
+        name: Use the shared integration durations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: integration-weights
+          path: backend/tests
+
       - name: Run the pull-request integration gate
         uses: ./.github/actions/pr-gate
         with:
           lanes: integration
         env:
           CI_INTEGRATION_WORKERS: "3"
-          # Both jobs read the same committed durations even if only one is rerun.
-          CI_SHARD: ${{ matrix.shard }}/2
+          CI_SHARD: ${{ matrix.shard }}/4
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
@@ -256,7 +281,7 @@ jobs:
     needs: detect-changes
     # Every backend style lane in scripts/ci_changed.py also enables `backend`, so gating on
     # backend alone covers docstyle as conditional steps below.
-    if: needs.detect-changes.outputs.full_backend == 'true'
+    if: needs.detect-changes.outputs.full_backend == 'true' || needs.detect-changes.outputs.backend_unit == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -325,10 +350,12 @@ jobs:
             tests -m "$PYTEST_MARKERS"
 
       - name: Validate production worker compose
+        if: needs.detect-changes.outputs.full_backend == 'true'
         working-directory: .
         run: python3 scripts/check-worker-compose.py
 
       - name: Committed merge-conflict markers
+        if: needs.detect-changes.outputs.full_backend == 'true'
         working-directory: .
         run: scripts/check-conflict-markers.sh
 
@@ -351,11 +378,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - &checkout
-        name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -378,7 +401,7 @@ jobs:
   # count in the matrix, CI_SHARD and CI_SHARD_COUNT together, and the budgets in .repo-gates.toml.
   backend-integration:
     name: Backend integration
-    needs: detect-changes
+    needs: [detect-changes, integration-durations]
     if: needs.detect-changes.outputs.full_backend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -428,24 +451,7 @@ jobs:
       - name: Start scientific comparison report
         run: uv run python -m tests.scientific_regression.report prepare
 
-      - name: Download integration durations
-        id: integration-durations
-        if: needs.detect-changes.outputs.integration_durations_run != ''
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: previous-integration-durations
-          path: ${{ runner.temp }}/integration-durations
-
-      - name: Merge integration durations
-        if: steps.integration-durations.outcome == 'success'
-        shell: bash
-        run: |
-          shopt -s nullglob
-          records=("$RUNNER_TEMP"/integration-durations/integration-durations-*.json)
-          if (( ${#records[@]} )); then
-            uv run python -m tests.ci_shards merge "${records[@]}"
-          fi
+      - *integration-durations
 
       - name: Run integration tests
         id: integration-tests
@@ -624,9 +630,7 @@ jobs:
   synth:
     name: Synthetic-data generator tests (${{ matrix.shard }})
     needs: detect-changes
-    if: >-
-      needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.probe != 'true' &&
-      (needs.detect-changes.outputs.mode == 'full' || needs.detect-changes.outputs.synth == 'true')
+    if: needs.detect-changes.outputs.synth == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -779,6 +783,7 @@ jobs:
     needs:
       - detect-changes
       - pr-gate
+      - integration-durations
       - pr-gate-integration
       - backend
       - tooling
@@ -840,14 +845,15 @@ jobs:
           FRONTEND_TESTS: ${{ needs.detect-changes.outputs.frontend }}:${{ needs.frontend-test.result }}
           BROWSER: ${{ needs.detect-changes.outputs.browser_journey }}:${{ needs.browser-journey.result }}
           TOOLING: ${{ needs.detect-changes.outputs.tooling }}:${{ needs.tooling.result }}
-          UNITS: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend.result }}
+          UNITS: ${{ needs.detect-changes.outputs.full_backend == 'true' || needs.detect-changes.outputs.backend_unit == 'true' }}:${{ needs.backend.result }}
           DATABASE: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend-integration.result }}
+          SYNTH: ${{ needs.detect-changes.outputs.synth }}:${{ needs.synth.result }}
           SCALE: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend-scale.result }}
           GATE: ${{ needs.detect-changes.outputs.mode == 'fast' }}:${{ needs.pr-gate.result }}
           GATE_DATABASE: ${{ needs.detect-changes.outputs.mode == 'fast' }}:${{ needs.pr-gate-integration.result }}
           METRICS: ${{ needs.detect-changes.outputs.probe != 'true' }}:${{ needs.metrics-ratchet.result }}
         run: |
-          for job in PROOF FRONTEND FRONTEND_TESTS BROWSER TOOLING UNITS DATABASE SCALE GATE GATE_DATABASE METRICS; do
+          for job in PROOF FRONTEND FRONTEND_TESTS BROWSER TOOLING UNITS DATABASE SYNTH SCALE GATE GATE_DATABASE METRICS; do
             case "${!job}" in
               true:success|false:skipped) ;;
               *) echo "::error::$job selected:result is '${!job}'."; exit 1 ;;

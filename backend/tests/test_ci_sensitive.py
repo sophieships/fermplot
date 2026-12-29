@@ -88,6 +88,12 @@ def _document(operation, *, path_parameters=(), **schemas):
 REASON = {"$ref": "#/components/schemas/Edit"}
 OPTIONAL_EDIT = {"properties": {"note": {}, "reason": {}}, "required": ["note"]}
 REQUIRED_EDIT = {**OPTIONAL_EDIT, "required": ["note", "reason"]}
+OTHER = {"$ref": "#/components/schemas/Other"}
+
+
+def _tree(edit):
+    children = {"type": "array", "items": REASON}
+    return {**edit, "properties": {**edit["properties"], "children": children}}
 
 
 @pytest.mark.parametrize(
@@ -154,7 +160,7 @@ REQUIRED_EDIT = {**OPTIONAL_EDIT, "required": ["note", "reason"]}
                 _json_body({"anyOf": [REASON, {"type": "null"}]}, required=False),
                 Edit=REQUIRED_EDIT,
             ),
-            ["body.Edit.reason"],
+            ["body.reason"],
             id="field-of-an-optional-body",
         ),
         pytest.param(
@@ -182,6 +188,56 @@ REQUIRED_EDIT = {**OPTIONAL_EDIT, "required": ["note", "reason"]}
             _document(_json_body(REASON), Edit=OPTIONAL_EDIT),
             [],
             id="field-becomes-optional",
+        ),
+        pytest.param(
+            _document(_json_body({"properties": {"edit": {**REASON}}}), Edit=OPTIONAL_EDIT),
+            _document(
+                _json_body({"properties": {"edit": {**REASON, "required": ["reason"]}}}),
+                Edit=OPTIONAL_EDIT,
+            ),
+            ["body.edit.reason"],
+            id="required-beside-a-nested-reference",
+        ),
+        pytest.param(
+            _document(_json_body({"type": "array", "items": REASON}), Edit=OPTIONAL_EDIT),
+            _document(_json_body({"type": "array", "items": REASON}), Edit=REQUIRED_EDIT),
+            ["body[].reason"],
+            id="array-body",
+        ),
+        pytest.param(
+            _document(
+                _json_body({"properties": {"edit": {"anyOf": [REASON, OTHER]}}}),
+                Edit=OPTIONAL_EDIT,
+                Other=REQUIRED_EDIT,
+            ),
+            _document(
+                _json_body({"properties": {"edit": {"anyOf": [REASON, OTHER]}}}),
+                Edit=REQUIRED_EDIT,
+                Other=REQUIRED_EDIT,
+            ),
+            ["body.edit.Edit.reason"],
+            id="nested-union-variant",
+        ),
+        pytest.param(
+            _document(_json_body(REASON), Edit=_tree(OPTIONAL_EDIT)),
+            _document(_json_body(REASON), Edit=_tree(REQUIRED_EDIT)),
+            ["body.reason"],
+            id="recursive-children",
+        ),
+        pytest.param(
+            _document(_json_body({"properties": {}})),
+            _document(_json_body({"properties": {"edit": REASON}}), Edit=REQUIRED_EDIT),
+            [],
+            id="new-optional-object",
+        ),
+        pytest.param(
+            _document(_json_body({"properties": {}})),
+            _document(
+                _json_body({"properties": {"edit": REASON}, "required": ["edit"]}),
+                Edit=REQUIRED_EDIT,
+            ),
+            ["body.edit"],
+            id="new-required-object",
         ),
     ],
 )
@@ -225,6 +281,70 @@ def test_a_field_newly_required_by_one_union_variant_takes_the_full_lanes(
 
     assert changes == {operation: [f"body.{schema}.{field}"] for operation in operations}
     assert ci_sensitive.sensitive_reasons([golden], lambda _: (before, json.dumps(after)))
+
+
+@pytest.mark.parametrize(
+    ("schema", "field", "changes"),
+    [
+        (
+            "AnalysisPlanV1",
+            "constrain_candidates",
+            {
+                ("put", "/api/experiments/{experiment_id}/analysis-plan"): [
+                    "body.document.constrain_candidates"
+                ]
+            },
+        ),
+        (
+            "UnitUpsert",
+            "block_label",
+            {
+                ("post", "/api/experiments/{experiment_id}/analysis-plan/control-preview"): [
+                    "body.UnitBatch.units[].UnitUpsert.block_label"
+                ],
+                ("put", "/api/experiments/{experiment_id}/design-units"): [
+                    "body.units[].UnitUpsert.block_label"
+                ],
+            },
+        ),
+        (
+            "Body_upload_file_api_upload_post",
+            "file_kind",
+            {("post", "/api/upload"): ["body.file_kind"]},
+        ),
+        (
+            "AmbrUploadOptions",
+            "interval",
+            {("post", "/api/upload"): ["body.ambr_options.interval"]},
+        ),
+    ],
+    ids=["nested-object", "array-item", "multipart-field", "json-in-a-multipart-part"],
+)
+def test_a_newly_required_nested_or_multipart_field_takes_the_full_lanes(schema, field, changes):
+    golden = ci_changed.GOLDEN_OPENAPI
+    before = (ci_changed.REPO_ROOT / golden).read_text()
+    after = json.loads(before)
+    target = after["components"]["schemas"][schema]
+    assert field in target["properties"]
+    assert field not in target.get("required", [])
+    target["required"] = [*target.get("required", []), field]
+
+    assert ci_sensitive.newly_required_inputs(json.loads(before), after) == changes
+    assert ci_sensitive.sensitive_reasons([golden], lambda _: (before, json.dumps(after)))
+
+
+@pytest.mark.parametrize("keyword", ["anyOf", "oneOf"])
+def test_a_property_that_becomes_optional_and_nullable_requires_nothing_new(keyword):
+    before = json.loads((ci_changed.REPO_ROOT / ci_changed.GOLDEN_OPENAPI).read_text())
+    after = json.loads(json.dumps(before))
+    revise = after["components"]["schemas"]["AnalysisPlanRevise"]
+    plan = revise["properties"]["document"]
+    assert plan["$ref"].endswith("/AnalysisPlanV1")
+    assert after["components"]["schemas"]["AnalysisPlanV1"]["required"]
+    revise["properties"]["document"] = {keyword: [plan, {"type": "null"}]}
+    revise["required"].remove("document")
+
+    assert ci_sensitive.newly_required_inputs(before, after) == {}
 
 
 def test_new_operations_and_a_new_golden_stay_bounded():

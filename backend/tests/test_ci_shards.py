@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from itertools import permutations
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -196,6 +197,117 @@ def test_merged_records_give_each_file_its_mean_seconds_per_test_over_every_run(
         "tests/test_a.py": 1.5,
         "tests/contract_conformance/test_b.py": 2.0,
     }
+
+
+def test_merging_runs_weighs_each_file_over_the_runs_that_have_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(ci_shards, "DURATIONS", tmp_path / "durations.json")
+    runs = [
+        {"tests/test_steady.py": (10.0, 10), "tests/test_grown.py": (2.0, 1)},
+        {"tests/test_steady.py": (20.0, 10), "tests/test_grown.py": (4.0, 4)},
+        {"tests/test_steady.py": (60.0, 10), "tests/test_new.py": (5.0, 1)},
+        {"tests/test_empty.py": (0.0, 0)},
+    ]
+    records = []
+    for index, run in enumerate(runs):
+        # Every run names its records alike, so each keeps its own directory.
+        record = tmp_path / str(index) / "integration-durations-1.json"
+        record.parent.mkdir()
+        record.write_text(
+            json.dumps({path: {"seconds": s, "tests": n} for path, (s, n) in run.items()})
+        )
+        records.append(record)
+
+    ci_shards.merge(records)
+
+    assert ci_shards._recorded() == {
+        "tests/test_steady.py": 3.0,
+        "tests/test_grown.py": 1.2,
+        "tests/test_new.py": 5.0,
+    }
+
+
+def test_the_order_of_the_records_never_changes_the_weights(tmp_path, monkeypatch):
+    # Added in this order the seconds sum to 0.6000000000000001, and in reverse to 0.6.
+    seconds = [0.1, 0.2, 0.3]
+    records = []
+    for index, value in enumerate(seconds):
+        records.append(tmp_path / f"{index}.json")
+        records[-1].write_text(
+            json.dumps({"tests/test_a.py": {"seconds": value, "tests": 8 if index else 24}})
+        )
+    merged = []
+    for order in permutations(records):
+        monkeypatch.setattr(ci_shards, "DURATIONS", tmp_path / "durations.json")
+        ci_shards.merge(order)
+        merged.append((tmp_path / "durations.json").read_text())
+
+    assert len(set(merged)) == 1
+
+
+CHOOSE_HARNESS = """
+const { chooseRuns } = require(process.argv[1]);
+const { pages, jobs, artifacts } = JSON.parse(process.argv[2]);
+const read = [];
+const actions = { listJobsForWorkflowRun: 'jobs', listWorkflowRunArtifacts: 'artifacts' };
+const paginate = async (route, { run_id }) => {
+  if (route === 'jobs') return jobs[run_id];
+  read.push(run_id);
+  return artifacts[run_id];
+};
+paginate.iterator = async function* () { for (const data of pages) yield { data }; };
+chooseRuns({ github: { paginate, rest: { actions } }, context: { repo: {} } })
+  .then((chosen) => console.log(JSON.stringify({ chosen, read })));
+"""
+
+
+def _choose_runs(*pages):
+    """Return the chosen run ids and those whose artifacts were listed."""
+    listings = {
+        name: {run["id"]: run.pop(name) for page in pages for run in page}
+        for name in ("jobs", "artifacts")
+    }
+    script = BACKEND.parent / ".github/actions/previous-durations/choose.cjs"
+    payload = json.dumps({"pages": pages, **listings})
+    report = json.loads(
+        subprocess.check_output(["node", "-e", CHOOSE_HARNESS, str(script), payload], text=True)
+    )
+    return report["chosen"], report["read"]
+
+
+def _train(run_id, *, branch="train/abc", shards=3, lost=(), expired=()):
+    kept = [shard for shard in range(1, shards + 1) if shard not in lost]
+    return {
+        "id": run_id,
+        "head_branch": branch,
+        "jobs": [{"name": "Backend (unit, security, docs)"}]
+        + [{"name": f"Backend integration ({shard})"} for shard in range(1, shards + 1)],
+        "artifacts": [
+            {"name": f"integration-{kind}-{shard}", "expired": shard in expired}
+            for shard in kept
+            for kind in ("durations", "split")
+        ],
+    }
+
+
+def test_the_durations_come_from_the_newest_three_complete_train_runs():
+    chosen, read = _choose_runs(
+        [_train(8, branch="feature"), _train(7), _train(6, shards=0)],
+        [_train(5, expired=(1, 2, 3)), _train(4, shards=8), _train(3), _train(2)],
+    )
+
+    assert chosen == [7, 4, 3]
+    assert read == [7, 6, 5, 4, 3]
+
+
+@pytest.mark.parametrize("state", ["lost", "expired"])
+@pytest.mark.parametrize("shard", [1, 8])
+def test_a_train_without_both_artifacts_of_one_shard_is_incomplete(state, shard):
+    assert _choose_runs([_train(2, shards=8, **{state: (shard,)}), _train(1)])[0] == [1]
+
+
+@pytest.mark.parametrize("runs", [[], [1], [2, 1]])
+def test_fewer_than_three_complete_train_runs_are_all_used(runs):
+    assert _choose_runs([_train(run_id) for run_id in runs])[0] == runs
 
 
 @pytest.mark.parametrize("value", ["0/3", "4/3", "1", "a/3", "1/0"])

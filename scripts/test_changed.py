@@ -180,6 +180,17 @@ def unmapped_contracts(paths: list[str]) -> list[str]:
     ]
 
 
+def _whole_unit_suite(paths: list[str]) -> bool:
+    """Return whether the bounded gate runs every product unit test.
+
+    A backend or contract change does, and so does an over-cap script selection, because
+    dropping it drops unit tests too.
+    """
+    if unmapped_contracts(paths) or any(p.startswith("backend/") and not is_inert(p) for p in paths):
+        return True
+    return len(set(script_tests(paths)) - set(tooling_backend_tests())) > BACKEND_SELECTION_CAP
+
+
 def frontend_selection(
     paths: list[str], graph: dict[str, set[str]], contracts: list[str]
 ) -> tuple[list[str], str | None]:
@@ -230,8 +241,7 @@ def gate_plan(
         notes.append(
             "backend or contract change the import graph cannot classify: integration stays bounded"
         )
-    over_cap = len(selected) > BACKEND_SELECTION_CAP
-    if over_cap:
+    if len(selected) > BACKEND_SELECTION_CAP:
         notes.append(
             f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: "
             "integration runs the core set and the tests selected by rule"
@@ -263,8 +273,7 @@ def gate_plan(
         *changed_backend,
         *rule_tests,
     } - tooling)
-    # An over-cap script selection has dropped unit tests too, so it also runs the whole suite.
-    if backend_paths or contracts or over_cap:
+    if _whole_unit_suite(paths):
         lanes.append("ci-backend-unit")
         if any(test.startswith(SYNTH_TESTS) for test in selected):
             lanes.append("test-unit")
@@ -345,9 +354,13 @@ def gate(
     # Beside the whole unit suite, test-unit runs only the synthetic-data tests it skips.
     env.pop("UNIT_TEST_PATHS", None)
     if "ci-backend-unit" in lanes:
-        env["UNIT_TEST_PATHS"] = " ".join(
+        # The hosted synth job runs them all when it is selected.
+        synth = [] if lane_filter != "all" and classify_paths(paths)[0].synth else [
             t.removeprefix("backend/") for t in selected if t.startswith(SYNTH_TESTS)
-        )
+        ]
+        env["UNIT_TEST_PATHS"] = " ".join(synth)
+        if not synth:
+            lanes = [lane for lane in lanes if lane != "test-unit"]
     env.pop("FRONTEND_TEST_PATHS", None)
     if frontend_tests:
         env["FRONTEND_TEST_PATHS"] = " ".join(
@@ -363,11 +376,11 @@ def gate(
             "static": "ci-frontend-static" in lanes, "split": lane_filter == "backend",
         }), file=sys.stderr, flush=True)
     if lane_filter != "all":
-        # The hosted tooling job runs the tooling lanes.
+        # The hosted tooling and backend jobs run these lanes.
         lanes = [
             lane for lane in lanes
             if (lane == "test-integration") == (lane_filter == "integration")
-            and not lane.startswith("test-tooling")
+            and not lane.startswith(("test-tooling", "ci-backend-unit"))
         ]
     if lane_filter == "backend":
         # The hosted frontend job runs the entire suite, including the build and bundle budget.
@@ -426,6 +439,7 @@ def main(argv: list[str] | None = None) -> int:
                 paths, frontend_graph_for(paths), unmapped_contracts(paths)
             )
             print(f"full_frontend={str(bool(fallback)).lower()}")
+            print(f"backend_unit={str(_whole_unit_suite(paths)).lower()}")
         return 0
     if paths is None:
         if args.lanes != "all":

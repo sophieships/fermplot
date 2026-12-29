@@ -115,6 +115,10 @@ def test_the_vitest_legs_split_the_suite_between_them(ci_jobs):
     assert shards == [f"{leg}/{len(legs)}" for leg in range(1, len(legs) + 1)]
 
 
+DURATIONS = "integration-durations"
+BACKEND_JOB = "full_backend == 'true' || needs.detect-changes.outputs.backend_unit == 'true'"
+
+
 def _evaluate(expression, values):
     """Evaluate the ``&&``, ``||``, ``==`` and ``!=`` expressions that select a job."""
     source = expression.strip().removeprefix("${{").removesuffix("}}")
@@ -155,6 +159,59 @@ def test_the_event_and_the_diff_select_the_tooling_and_browser_jobs(
     if tooling:
         assert _evaluate(outputs["tooling_target"], values) == tooling
     assert _evaluate(outputs["browser_journey"], values) is browser
+
+
+@pytest.mark.parametrize(
+    ("mode", "probe", "backend", "backend_unit", "synth", "runs"),
+    [
+        ("full", "", "true", "", "false", {"backend", "backend-integration", "synth", DURATIONS}),
+        ("fast", "", "true", "true", "false", {"backend", DURATIONS}),
+        ("fast", "", "true", "true", "true", {"backend", "synth", DURATIONS}),
+        ("fast", "", "true", "false", "false", {DURATIONS}),
+        ("fast", "", "false", "false", "false", {DURATIONS}),
+        ("full", "true", "true", "", "true", set()),
+        ("full", "", "false", "", "false", set()),
+    ],
+    ids=["full", "bounded-backend", "bounded-synth", "scripts", "frontend", "probe", "no-backend"],
+)
+def test_a_bounded_run_moves_the_whole_unit_suite_to_the_backend_job(
+    ci_jobs, mode, probe, backend, backend_unit, synth, runs
+):
+    steps = {
+        "steps.mode.outputs.mode": mode,
+        "steps.mode.outputs.backend_unit": backend_unit,
+        "steps.probe.outputs.probe": probe,
+        "steps.changes.outputs.backend": backend,
+        "steps.changes.outputs.synth": synth,
+    }
+    outputs = {
+        f"needs.detect-changes.outputs.{name}": str(
+            _evaluate(ci_jobs["detect-changes"]["outputs"][name], steps)
+        ).lower()
+        for name in ("full_backend", "backend_unit", "synth", "mode")
+    }
+
+    assert {
+        job
+        for job in ("backend", "backend-integration", "synth", DURATIONS)
+        if _evaluate(ci_jobs[job]["if"], outputs)
+    } == runs
+
+
+@pytest.mark.parametrize("job", ["backend-integration", "pr-gate-integration"])
+def test_the_integration_legs_split_one_weighting_between_them(ci_jobs, job):
+    legs = ci_jobs[job]["strategy"]["matrix"]["shard"]
+    environments = [ci_jobs[job], *ci_jobs[job]["steps"]]
+    shards = [step["env"]["CI_SHARD"] for step in environments if "CI_SHARD" in step.get("env", {})]
+
+    assert shards == [f"${{{{ matrix.shard }}}}/{len(legs)}"]
+    assert "integration-durations" in ci_jobs[job]["needs"]
+    (weights,) = [
+        step
+        for step in ci_jobs[job]["steps"]
+        if step.get("with", {}).get("name") == "integration-weights"
+    ]
+    assert not {"if", "continue-on-error"} & set(weights)
 
 
 @pytest.fixture(scope="module")
@@ -202,6 +259,7 @@ def test_ci_success_refuses_a_plan_without_an_active_head_or_a_mode(ci_success_s
         "backend",
         "backend-integration",
         "backend-scale",
+        "synth",
         "pr-gate",
         "pr-gate-integration",
         "metrics-ratchet",
@@ -218,9 +276,10 @@ def test_ci_success_requires_the_jobs_that_the_diff_selects(
         ("FRONTEND_TESTS", "frontend-test", "frontend"),
         ("BROWSER", "browser-journey", "browser_journey"),
         ("TOOLING", "tooling", "tooling"),
-        ("UNITS", "backend", "full_backend"),
+        ("UNITS", "backend", BACKEND_JOB),
         ("DATABASE", "backend-integration", "full_backend"),
         ("SCALE", "backend-scale", "full_backend"),
+        ("SYNTH", "synth", "synth"),
         ("GATE", "pr-gate", "mode == 'fast'"),
         ("GATE_DATABASE", "pr-gate-integration", "mode == 'fast'"),
         ("METRICS", "metrics-ratchet", "probe != 'true'"),
@@ -228,7 +287,7 @@ def test_ci_success_requires_the_jobs_that_the_diff_selects(
         selected = "true" if lane == "metrics-ratchet" else "false"
         if (
             job == lane
-            or (job.startswith("backend") and output == "full_backend")
+            or (job.startswith("backend-") and output == "full_backend")
             or (job.startswith("frontend") and output == "frontend")
             or (job.startswith("pr-gate") and output == "mode == 'fast'")
         ):

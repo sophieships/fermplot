@@ -6,6 +6,7 @@ import ast
 import json
 import subprocess
 from collections.abc import Callable
+from typing import NamedTuple
 
 from ci_changed import GOLDEN_OPENAPI, OPENAPI_METHODS, resolve_openapi_ref
 
@@ -23,27 +24,53 @@ def _resolved(document: dict, item: dict) -> dict:
     return item
 
 
-def _required_fields(document: dict, schema: dict, seen: frozenset[str] = frozenset()) -> set[str]:
-    """Return the top-level required fields, those of a union's variant prefixed with its name.
+class _Fields(NamedTuple):
+    """Input paths: the required ones, each with the property that holds it, and every one."""
+
+    required: dict[str, str]
+    known: set[str]
+
+
+def _collect_fields(
+    document: dict, schema: dict, fields: _Fields, prefix: str, owner: str = "",
+    seen: frozenset[str] = frozenset(),
+) -> None:
+    """Add a schema's fields at any depth, those of a union's variant prefixed with its name.
 
     The prefix keeps a field that one variant already requires from hiding the same field
     newly required by another. A variant added to a union therefore counts as new fields.
+    A nullable schema is no union, so its fields keep the names they have without the null.
     """
-    fields = set(schema.get("required", []))
+    for name in schema.get("required", []):
+        fields.required[prefix + name] = owner
+        fields.known.add(prefix + name)
     ref = schema.get("$ref")
     if ref is not None and ref not in seen:
-        fields |= _required_fields(document, resolve_openapi_ref(document, ref), seen | {ref})
-    for part in schema.get("allOf", []):
-        fields |= _required_fields(document, part, seen)
+        target = resolve_openapi_ref(document, ref)
+        _collect_fields(document, target, fields, prefix, owner, seen | {ref})
+    # A multipart part can hold a JSON document, which contentSchema describes.
+    content = [schema["contentSchema"]] if "contentSchema" in schema else []
+    for part in [*schema.get("allOf", []), *content]:
+        _collect_fields(document, part, fields, prefix, owner, seen)
     for keyword in ("anyOf", "oneOf"):
-        for index, variant in enumerate(schema.get(keyword, [])):
+        variants = schema.get(keyword, [])
+        present = [variant for variant in variants if variant.get("type") != "null"]
+        if len(present) == 1 < len(variants):
+            _collect_fields(document, present[0], fields, prefix, owner, seen)
+            continue
+        for index, variant in enumerate(variants):
             name = variant.get("$ref", "").rpartition("/")[2] or variant.get("title", index)
-            fields |= {f"{name}.{field}" for field in _required_fields(document, variant, seen)}
-    return fields
+            _collect_fields(document, variant, fields, f"{prefix}{name}.", owner, seen)
+    if items := schema.get("items"):
+        _collect_fields(document, items, fields, f"{prefix.removesuffix('.')}[].", owner, seen)
+    for name, value in schema.get("properties", {}).items():
+        path = prefix + name
+        fields.known.add(path)
+        _collect_fields(document, value, fields, f"{path}.", path, seen)
 
 
-def _required_inputs(document: dict) -> dict[tuple[str, str], set[str]]:
-    """Map each operation to its required parameters, JSON body and top-level body fields."""
+def _request_fields(document: dict) -> dict[tuple[str, str], _Fields]:
+    """Map each operation to its parameters, body and body fields."""
     inputs = {}
     for path, item in document["paths"].items():
         for method in OPENAPI_METHODS & item.keys():
@@ -54,29 +81,40 @@ def _required_inputs(document: dict) -> dict[tuple[str, str], set[str]]:
                 for raw in [*item.get("parameters", []), *operation.get("parameters", [])]
                 for parameter in [_resolved(document, raw)]
             }
-            required = {
-                f"{location}.{name}"
-                for (location, name), needed in parameters.items()
-                if needed and location != "path"
-            }
+            fields = _Fields(
+                {
+                    f"{location}.{name}": ""
+                    for (location, name), needed in parameters.items()
+                    if needed and location != "path"
+                },
+                {""},
+            )
             body = _resolved(document, operation.get("requestBody", {}))
             if body.get("required"):
-                required.add("body")
-            schema = body.get("content", {}).get("application/json", {}).get("schema", {})
-            required |= {f"body.{name}" for name in _required_fields(document, schema)}
-            inputs[method, path] = required
+                fields.required["body"] = ""
+            for media_type in ("application/json", "multipart/form-data"):
+                schema = body.get("content", {}).get(media_type, {}).get("schema", {})
+                _collect_fields(document, schema, fields, "body.")
+            inputs[method, path] = fields
     return inputs
 
 
 def newly_required_inputs(before: dict, after: dict) -> dict[tuple[str, str], list[str]]:
-    """Return the inputs that operations in both documents require only in ``after``."""
-    old = _required_inputs(before)
-    new = _required_inputs(after)
-    return {
-        key: sorted(new[key] - old[key])
-        for key in sorted(old.keys() & new.keys())
-        if new[key] - old[key]
-    }
+    """Return the inputs that operations in both documents require only in ``after``.
+
+    A field inside a property that is itself new does not count: no existing request sends it.
+    """
+    old = _request_fields(before)
+    new = _request_fields(after)
+    changes = {}
+    for key in sorted(old.keys() & new.keys()):
+        added = sorted(
+            path for path, owner in new[key].required.items()
+            if path not in old[key].required and owner in old[key].known
+        )
+        if added:
+            changes[key] = added
+    return changes
 
 
 def _generation_value(source: str) -> str:
