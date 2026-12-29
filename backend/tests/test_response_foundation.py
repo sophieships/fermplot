@@ -20,6 +20,7 @@ from app.services.scientific_admission import AdmissionRefused, assert_queue_cap
 from app.workers.job_queue import JobClaim, JobRefused
 from app.workers.response_control import RESPONSE_KIND
 from app.workers.response_publication import ResponseGuard
+from tests.study_design_fixtures import design as design
 
 METRIC = uuid4()
 UNIT = uuid4()
@@ -1259,38 +1260,60 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
     assert frozen[1:] == live[1:]
 
 
-def test_summary_second_factor_visibility_is_scoped_before_preparation(monkeypatch):
+@pytest.mark.integration
+@pytest.mark.core
+@pytest.mark.parametrize("owner", ["nobody", "other_experiment", "foreign_workspace"])
+def test_summary_second_factor_visibility_is_scoped_before_preparation(design, owner):
     from fastapi import HTTPException
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
 
+    from app.models.domain import Experiment, FactorDefinition
     from app.schemas.prepared_study import PreparedSelection
     from app.schemas.study_summary import SummaryOptions
     from app.services import study_summary
 
-    primary, secondary, workspace, experiment = uuid4(), uuid4(), uuid4(), uuid4()
-    statements = []
+    engine, ids = design
+    secondary = uuid4()
+    with Session(engine) as db:
+        if owner != "nobody":
+            workspace, experiment = ids["workspace"], ids["other_experiment"]
+            if owner == "foreign_workspace":
+                workspace, experiment = ids["foreign_workspace"], uuid4()
+                db.add(Experiment(id=experiment, workspace_id=workspace, name="Foreign study"))
+                db.flush()
+            db.add(
+                FactorDefinition(
+                    id=secondary,
+                    workspace_id=workspace,
+                    experiment_id=experiment,
+                    name="Feed",
+                    kind="numeric",
+                    position=1,
+                )
+            )
+            db.commit()
 
-    class Read:
-        def scalar(self, statement):
-            statements.append(statement.compile().params)
-            return primary if len(statements) == 1 else None
+        statements = []
 
-    def unexpected_prepare(*args):
-        pytest.fail("An unavailable factor must refuse before cohort preparation")
+        @event.listens_for(engine, "before_cursor_execute")
+        def record(connection, cursor, statement, *_):
+            statements.append(statement)
 
-    monkeypatch.setattr(study_summary, "prepare_study", unexpected_prepare)
-    with pytest.raises(HTTPException) as refused:
-        study_summary.read_study_summary(
-            Read(),
-            workspace,
-            experiment,
-            PreparedSelection(),
-            SummaryOptions(factor_id=primary, condition_kind="planned", second_factor_id=secondary),
-        )
+        with pytest.raises(HTTPException) as refused:
+            study_summary.read_study_summary(
+                db,
+                ids["workspace"],
+                ids["experiment"],
+                PreparedSelection(),
+                SummaryOptions(
+                    factor_id=ids["factor"], condition_kind="planned", second_factor_id=secondary
+                ),
+            )
     assert refused.value.status_code == 404
-    assert statements == [
-        {"id_1": factor, "workspace_id_1": workspace, "experiment_id_1": experiment}
-        for factor in (primary, secondary)
-    ]
+    # Reading anything but the two factors would mean the cohort was prepared first.
+    assert len(statements) == 2
+    assert all("FROM factor_definitions" in statement for statement in statements)
 
 
 def test_summary_refuses_incomplete_pages_and_keeps_large_finite_statistics_finite():

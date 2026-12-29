@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers, UploadFile
@@ -52,22 +53,18 @@ def test_build_time_ranges_uses_parse_metadata():
     }
 
 
-def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
-    resolutions = {
-        "OD 600": ("od600", "resolved", None),
-        "X": ("x", "unresolved", None),
-        "Glucosee": ("glucose", "fuzzy", ["glucose"]),
-    }
-    monkeypatch.setattr(
-        upload_responses,
-        "resolve_header",
-        lambda metrics, column: resolutions[column],
-    )
-    monkeypatch.setattr(upload_responses, "MetricResolver", lambda db: object())
-    with Session() as db:
-        status = upload_responses._resolve_resolution_status(
-            {"metadata": {"variables": [{"column_name": name} for name in resolutions]}}, db
-        )
+@pytest.mark.integration
+@pytest.mark.core
+def test_resolve_resolution_status_uses_preparsed_columns(guarded_database):
+    engine = create_engine(guarded_database.database_url)
+    columns = ["OD 600", "X", "Glucosee"]
+    try:
+        with Session(engine) as db:
+            status = upload_responses._resolve_resolution_status(
+                {"metadata": {"variables": [{"column_name": name} for name in columns]}}, db
+            )
+    finally:
+        engine.dispose()
     assert status.resolved == ["OD 600"]
     assert status.unresolved == ["X"]
     assert status.ambiguous["Glucosee"].model_dump() == {
@@ -107,8 +104,7 @@ def test_load_response_data_defaults_none_metadata():
         (None, "America/New_York", None),
     ],
 )
-def test_resolve_effective_timezone_matrix(monkeypatch, requested, run_timezone, expected):
-    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
+def test_resolve_effective_timezone_matrix(requested, run_timezone, expected):
     run = (
         Run(id=uuid4(), name="Timezone Run", status="completed", timezone=run_timezone)
         if run_timezone

@@ -12,8 +12,6 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException, Request
 from pydantic import ValidationError
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session
 
 from app.auth import (
     issue_secret,
@@ -34,6 +32,7 @@ from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
     DelegatedScopeName,
 )
+from tests.run_export_fixtures import export_run as export_run
 
 EXPIRY = "2026-12-01T00:00:00Z"
 CAPABILITY_UNAVAILABLE = {"code": "capability_unavailable", "capability": "agent_access"}
@@ -247,28 +246,20 @@ def test_an_unknown_resource_mode_denies_even_a_run_query():
     assert error.value.detail == {"code": "delegated_resource_denied"}
 
 
-def test_a_fixed_run_credential_narrows_a_run_owned_model_by_lineage():
-    run_id, excluded_run_id = uuid4(), uuid4()
-    granted_id, excluded_id = uuid4(), uuid4()
-    principal = _principal(_grant(resource_mode="runs", run_ids={run_id}))
-    engine = create_engine("sqlite://")
-    try:
-        with Session(engine) as db:
-            db.execute(text("CREATE TABLE measurement_channels (id CHAR(32), run_id CHAR(32))"))
-            db.execute(
-                text("INSERT INTO measurement_channels (id, run_id) VALUES (:id, :run_id)"),
-                [
-                    {"id": granted_id.hex, "run_id": run_id.hex},
-                    {"id": excluded_id.hex, "run_id": excluded_run_id.hex},
-                ],
-            )
-            assert {row.id for row in db.query(MeasurementChannel.id)} == {granted_id, excluded_id}
-            restricted = restrict_delegated_resources(
-                db.query(MeasurementChannel.id), MeasurementChannel.workspace_id, principal
-            )
-            assert [row.id for row in restricted] == [granted_id]
-    finally:
-        engine.dispose()
+@pytest.mark.integration
+@pytest.mark.core
+def test_a_fixed_run_credential_narrows_a_run_owned_model_by_lineage(export_run):
+    db, granted_run = export_run.db, export_run.run
+    export_run.channel([0.0])
+    export_run.run = Run(workspace_id=granted_run.workspace_id, name="Excluded")
+    export_run.add(export_run.run)
+    export_run.channel([0.0])
+    channels = db.query(MeasurementChannel.run_id)
+    principal = _principal(_grant(resource_mode="runs", run_ids={granted_run.id}))
+
+    assert {row.run_id for row in channels} == {granted_run.id, export_run.run.id}
+    restricted = restrict_delegated_resources(channels, MeasurementChannel.workspace_id, principal)
+    assert [row.run_id for row in restricted] == [granted_run.id]
 
 
 def test_a_fixed_run_credential_refuses_a_model_with_no_run_lineage():

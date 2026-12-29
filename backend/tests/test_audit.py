@@ -6,9 +6,8 @@ import csv
 import io
 import json
 import re
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import psycopg
@@ -17,11 +16,10 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
 from app.api.endpoints import audit as audit_endpoints
@@ -32,7 +30,7 @@ from app.core.rate_limit import limiter
 from app.db.app_role import ensure_app_role
 from app.db.database import SessionLocal, get_db
 from app.middleware.audit_context import AuditContextMiddleware
-from app.models.domain import AuditAction, AuditLog, ChangeReason, TargetType
+from app.models.domain import AuditAction, AuditLog, ChangeReason, TargetType, Workspace
 from app.models.runs import Run
 from app.schemas.audit import AuditLogEntry
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -56,7 +54,8 @@ requires_guarded_postgres = pytest.mark.integration
 class AuditDbHarness:
     """Session factory plus metadata for temp audit databases."""
 
-    def __init__(self, session_factory, db_name: str, db_url: str):
+    def __init__(self, engine, session_factory, db_name: str, db_url: str):
+        self.engine = engine
         self.session_factory = session_factory
         self.db_name = db_name
         self.db_url = db_url
@@ -79,7 +78,7 @@ def audit_db(guarded_database, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DATABASE_URL", db_url)
 
     try:
-        yield AuditDbHarness(session_factory, db_name, db_url)
+        yield AuditDbHarness(engine, session_factory, db_name, db_url)
     finally:
         engine.dispose()
 
@@ -104,27 +103,6 @@ def _ctx(actor: str = "svc-audit", request: Request | None = None) -> AuditConte
     if request is not None:
         return AuditContext.from_request(request, actor)
     return AuditContext(actor_name=actor, source="test")
-
-
-class _ExecuteAuditDb:
-    def __init__(self, *, execute_error: Exception | None = None):
-        self.execute_error = execute_error
-        self.statement = None
-
-    def begin_nested(self):
-        @contextmanager
-        def _nested():
-            yield
-
-        return _nested()
-
-    def execute(self, statement):
-        if self.execute_error is not None:
-            raise self.execute_error
-        self.statement = statement
-
-    def flush(self):
-        return None
 
 
 def _make_principal(*, admin: bool) -> Principal:
@@ -185,7 +163,7 @@ def _audit_validation_client() -> TestClient:
         return _make_principal(admin=True)
 
     def _override_get_db():
-        yield MagicMock()
+        yield Session()
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[require_auth] = _override_require_auth
@@ -227,7 +205,7 @@ def _temporary_app_role(audit_db: AuditDbHarness):
 def test_log_event_creates_audit_log_row(audit_db, audit_request):
     with audit_db() as db:
         request = audit_request()
-        log_event(
+        staged = log_event(
             db,
             ctx=_ctx("svc-audit", request),
             action=AuditAction.CREATE,
@@ -235,6 +213,7 @@ def test_log_event_creates_audit_log_row(audit_db, audit_request):
             target_id="evt-1",
             after={"status": "created"},
         )
+        assert staged is True
         db.commit()
 
         row = db.query(AuditLog).one()
@@ -305,34 +284,18 @@ def test_stage_required_audit_returns_the_existing_row_for_a_repeated_key(audit_
     assert rows[0].after_json == {"attempt": "any"}
 
 
-def test_log_event_raises_on_db_error_when_strict():
-
-    @contextmanager
-    def _nested():
-        yield
-
-    class FailingSession:
-        def begin_nested(self):
-            return _nested()
-
-        def execute(self, statement):
-            self.statement = statement
-
-        def flush(self):
-            raise SQLAlchemyError("flush failed")
-
-    session = FailingSession()
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("AUDIT_STRICT", "true")
-        with pytest.raises(SQLAlchemyError, match="flush failed"):
-            log_event(
-                session,
-                ctx=_ctx("svc-audit"),
-                action=AuditAction.CREATE,
-                target_type="upload",
-                target_id="upload-1",
-            )
+@requires_guarded_postgres
+@pytest.mark.core
+def test_log_event_raises_on_db_error_when_strict(audit_db, rejecting_audit, monkeypatch):
+    monkeypatch.setenv("AUDIT_STRICT", "true")
+    with audit_db() as db, pytest.raises(SQLAlchemyError, match="forced audit failure"):
+        log_event(
+            db,
+            ctx=_ctx("svc-audit"),
+            action=AuditAction.CREATE,
+            target_type="upload",
+            target_id="upload-1",
+        )
 
 
 def test_log_event_raises_for_unsupported_db_object_when_strict():
@@ -363,7 +326,7 @@ def test_log_event_raises_on_payload_serialization_error_when_not_strict():
         monkeypatch.setenv("AUDIT_STRICT", "false")
         with pytest.raises(RuntimeError, match="cannot stringify"):
             log_event(
-                MagicMock(),
+                Session(),
                 ctx=_ctx("svc-audit"),
                 action=AuditAction.CREATE,
                 target_type="upload",
@@ -372,53 +335,50 @@ def test_log_event_raises_on_payload_serialization_error_when_not_strict():
             )
 
 
-def test_log_event_raises_unexpected_write_error_when_not_strict():
-    db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
+@requires_guarded_postgres
+@pytest.mark.core
+def test_log_event_raises_unexpected_write_error_when_not_strict(audit_db, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUDIT_STRICT", "false")
 
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("ENV", "development")
-        monkeypatch.setenv("AUDIT_STRICT", "false")
-        with pytest.raises(TypeError, match="unexpected column type"):
-            log_event(
-                db,
-                ctx=_ctx("svc-test"),
-                action=AuditAction.CREATE,
-                target_type="upload",
-                target_id="t-1",
-            )
+    @event.listens_for(audit_db.engine, "before_cursor_execute")
+    def fail_insert(connection, cursor, statement, *_):
+        if statement.startswith("INSERT INTO audit_logs"):
+            raise TypeError("unexpected column type")
+
+    with audit_db() as db, pytest.raises(TypeError, match="unexpected column type"):
+        log_event(
+            db,
+            ctx=_ctx("svc-test"),
+            action=AuditAction.CREATE,
+            target_type="upload",
+            target_id="t-1",
+        )
 
 
-def test_log_event_returns_false_on_db_error_when_not_strict():
-
-    @contextmanager
-    def _nested():
-        yield
-
-    class FailingSession:
-        def begin_nested(self):
-            return _nested()
-
-        def execute(self, statement):
-            self.statement = statement
-
-        def flush(self):
-            raise SQLAlchemyError("flush failed")
-
-    session = FailingSession()
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setenv("ENV", "development")
-        monkeypatch.setenv("AUDIT_STRICT", "false")
-        monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
-        result = log_event(
-            session,
+@requires_guarded_postgres
+@pytest.mark.core
+def test_a_dropped_audit_write_leaves_the_callers_transaction_usable_when_not_strict(
+    audit_db, rejecting_audit, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUDIT_STRICT", "false")
+    with audit_db() as db:
+        db.add(Workspace(id=INGEST_WORKSPACE_ID, slug="kept", name="Kept"))
+        db.flush()
+        staged = log_event(
+            db,
             ctx=_ctx("svc-audit"),
             action=AuditAction.CREATE,
             target_type="upload",
             target_id="upload-1",
         )
+        db.commit()
 
-    assert result is False
+    assert staged is False
+    with audit_db() as db:
+        assert db.get_one(Workspace, INGEST_WORKSPACE_ID).slug == "kept"
+        assert db.query(AuditLog).count() == 0
 
 
 def test_log_event_returns_false_for_unsupported_db_when_not_strict():
@@ -439,20 +399,6 @@ def test_log_event_returns_false_for_unsupported_db_when_not_strict():
         )
 
     assert result is False
-
-
-def test_log_event_returns_true_on_success():
-    db = _ExecuteAuditDb()
-
-    result = log_event(
-        db,
-        ctx=_ctx("svc-test"),
-        action=AuditAction.CREATE,
-        target_type="upload",
-        target_id="t-1",
-    )
-
-    assert result is True
 
 
 _VALID_ENTRY_KWARGS = {
@@ -1020,275 +966,221 @@ def test_audit_log_export_payload_serializes_principal_and_receipt_ids():
     assert audit_log_export_payload(unattributed)["receipt_id"] is None
 
 
-def _sqlite_audit_engine():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                """
-                CREATE TABLE audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    event_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    actor VARCHAR(255) NOT NULL,
-                    action VARCHAR(50) NOT NULL,
-                    target_type VARCHAR(50) NOT NULL,
-                    target_id VARCHAR(64),
-                    before_json JSON,
-                    after_json JSON,
-                    request_id VARCHAR(64),
-                    ip_address VARCHAR(45),
-                    user_agent VARCHAR(255),
-                    workspace_id CHAR(32),
-                    idempotency_key VARCHAR(160),
-                    principal_id CHAR(32),
-                    receipt_id CHAR(32),
-                    change_reason VARCHAR(64),
-                    change_reason_note TEXT
-                )
-                """
-            )
-        )
-    return engine
-
-
+@requires_guarded_postgres
+@pytest.mark.core
 @pytest.mark.asyncio
 async def test_audit_export_streams_unpaged_batches_and_honors_explicit_limit(
-    audit_request, monkeypatch: pytest.MonkeyPatch
+    audit_db, audit_request, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(audit_endpoints, "AUDIT_EXPORT_BATCH_SIZE", 60)
-
-    def run_without_pg_timeouts(db, handler, *, serializer=None):
-        result = handler(0.0)
-        db.commit()
-        return result
-
-    monkeypatch.setattr(export_audit, "execute_bounded_command", run_without_pg_timeouts)
-    monkeypatch.setattr("app.services.audit.savepoint", lambda _db: nullcontext())
-    engine = _sqlite_audit_engine()
     workspace_a = uuid4()
     workspace_b = uuid4()
     principal_id = uuid4()
     receipt_id = uuid4()
     platform_admin = _make_principal(admin=True)
     base_time = datetime(2026, 7, 18, 9, 0, tzinfo=timezone.utc)
-    try:
-        with Session(engine) as db:
-            rows = [
-                AuditLog(
-                    event_time=base_time + timedelta(seconds=index // 3),
-                    actor=f"actor-{index}",
-                    action=AuditAction.EXPORT.value,
-                    target_type=TargetType.RUN.value,
-                    target_id=f"run-{index}",
-                    workspace_id=workspace_a if index < 230 else workspace_b,
-                    principal_id=principal_id if index % 3 == 0 else None,
-                    receipt_id=receipt_id if index % 5 == 0 else None,
-                )
-                for index in range(250)
+    with audit_db() as db:
+        db.add_all(
+            [
+                Workspace(id=workspace_a, slug="ws-a", name="Workspace A"),
+                Workspace(id=workspace_b, slug="ws-b", name="Workspace B"),
             ]
-            db.add_all(rows)
-            db.commit()
-
-            all_csv = get_audit_logs(
-                request=audit_request(),
-                actor_filter=None,
-                action=None,
-                target_type=TargetType.RUN,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=None,
-                offset=0,
-                response_format="csv",
-                actor=platform_admin,
-                db=db,
+        )
+        db.flush()
+        rows = [
+            AuditLog(
+                event_time=base_time + timedelta(seconds=index // 3),
+                actor=f"actor-{index}",
+                action=AuditAction.EXPORT.value,
+                target_type=TargetType.RUN.value,
+                target_id=f"run-{index}",
+                workspace_id=workspace_a if index < 230 else workspace_b,
+                principal_id=principal_id if index % 3 == 0 else None,
+                receipt_id=receipt_id if index % 5 == 0 else None,
             )
-            bounded_jsonl = get_audit_logs(
-                request=audit_request(),
-                actor_filter=None,
-                action=None,
-                target_type=TargetType.RUN,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=10,
-                offset=5,
-                response_format="jsonl",
-                actor=platform_admin,
-                db=db,
-            )
-            workspace_access = WorkspaceAccess(
-                id=workspace_a, slug="ws-a", name="Workspace A", role="admin"
-            )
-            ws_admin = Principal(
-                id=uuid4(),
-                display_name="ws-admin",
-                principal_type="user",
-                roles=["admin"],
-                workspaces=[workspace_access],
-                active_workspace=workspace_access,
-            )
-            ws_jsonl = get_workspace_audit_logs(
-                request=audit_request(path="/api/workspace-audit-logs"),
-                actor_filter=None,
-                action=None,
-                target_type=TargetType.RUN,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=None,
-                offset=0,
-                response_format="jsonl",
-                actor=ws_admin,
-                db=db,
-            )
-            ws_csv_offset = get_workspace_audit_logs(
-                request=audit_request(path="/api/workspace-audit-logs"),
-                actor_filter=None,
-                action=None,
-                target_type=TargetType.RUN,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=None,
-                offset=220,
-                response_format="csv",
-                actor=ws_admin,
-                db=db,
-            )
-
-        csv_rows = list(csv.DictReader(io.StringIO(await _streaming_body(all_csv))))
-        assert len(csv_rows) == 250
-        assert [row["target_id"] for row in csv_rows] == [
-            f"run-{index}" for index in reversed(range(250))
+            for index in range(250)
         ]
-        assert "principal_id" in csv_rows[0]
-        assert "receipt_id" in csv_rows[0]
+        db.add_all(rows)
+        db.commit()
 
-        bounded_rows = [
-            json.loads(line) for line in (await _streaming_body(bounded_jsonl)).splitlines()
-        ]
-        assert [row["target_id"] for row in bounded_rows] == [
-            f"run-{index}" for index in range(244, 234, -1)
-        ]
+        all_csv = get_audit_logs(
+            request=audit_request(),
+            actor_filter=None,
+            action=None,
+            target_type=TargetType.RUN,
+            target_id=None,
+            from_date=None,
+            to_date=None,
+            limit=None,
+            offset=0,
+            response_format="csv",
+            actor=platform_admin,
+            db=db,
+        )
+        bounded_jsonl = get_audit_logs(
+            request=audit_request(),
+            actor_filter=None,
+            action=None,
+            target_type=TargetType.RUN,
+            target_id=None,
+            from_date=None,
+            to_date=None,
+            limit=10,
+            offset=5,
+            response_format="jsonl",
+            actor=platform_admin,
+            db=db,
+        )
+        workspace_access = WorkspaceAccess(
+            id=workspace_a, slug="ws-a", name="Workspace A", role="admin"
+        )
+        ws_admin = Principal(
+            id=uuid4(),
+            display_name="ws-admin",
+            principal_type="user",
+            roles=["admin"],
+            workspaces=[workspace_access],
+            active_workspace=workspace_access,
+        )
+        ws_jsonl = get_workspace_audit_logs(
+            request=audit_request(path="/api/workspace-audit-logs"),
+            actor_filter=None,
+            action=None,
+            target_type=TargetType.RUN,
+            target_id=None,
+            from_date=None,
+            to_date=None,
+            limit=None,
+            offset=0,
+            response_format="jsonl",
+            actor=ws_admin,
+            db=db,
+        )
+        ws_csv_offset = get_workspace_audit_logs(
+            request=audit_request(path="/api/workspace-audit-logs"),
+            actor_filter=None,
+            action=None,
+            target_type=TargetType.RUN,
+            target_id=None,
+            from_date=None,
+            to_date=None,
+            limit=None,
+            offset=220,
+            response_format="csv",
+            actor=ws_admin,
+            db=db,
+        )
 
-        assert ws_jsonl.media_type.startswith("application/x-ndjson")
-        assert 'filename="workspace_audit_logs.jsonl"' in ws_jsonl.headers["Content-Disposition"]
-        ws_rows = [json.loads(line) for line in (await _streaming_body(ws_jsonl)).splitlines()]
-        assert len(ws_rows) == 230
-        assert [row["target_id"] for row in ws_rows] == [
-            f"run-{index}" for index in reversed(range(230))
-        ]
-        assert all(row["workspace_id"] == str(workspace_a) for row in ws_rows)
+    csv_rows = list(csv.DictReader(io.StringIO(await _streaming_body(all_csv))))
+    assert len(csv_rows) == 250
+    assert [row["target_id"] for row in csv_rows] == [
+        f"run-{index}" for index in reversed(range(250))
+    ]
+    assert "principal_id" in csv_rows[0]
+    assert "receipt_id" in csv_rows[0]
 
-        ws_tail = list(csv.DictReader(io.StringIO(await _streaming_body(ws_csv_offset))))
-        assert [row["target_id"] for row in ws_tail] == [
-            f"run-{index}" for index in reversed(range(10))
-        ]
+    bounded_rows = [
+        json.loads(line) for line in (await _streaming_body(bounded_jsonl)).splitlines()
+    ]
+    assert [row["target_id"] for row in bounded_rows] == [
+        f"run-{index}" for index in range(244, 234, -1)
+    ]
 
-        with Session(engine) as db:
-            platform_exports = (
-                db.query(AuditLog)
-                .filter(
-                    AuditLog.action == AuditAction.EXPORT.value,
-                    AuditLog.target_type == TargetType.SYSTEM_COMMAND.value,
-                    AuditLog.target_id == "audit_logs",
-                )
-                .all()
+    assert ws_jsonl.media_type.startswith("application/x-ndjson")
+    assert 'filename="workspace_audit_logs.jsonl"' in ws_jsonl.headers["Content-Disposition"]
+    ws_rows = [json.loads(line) for line in (await _streaming_body(ws_jsonl)).splitlines()]
+    assert len(ws_rows) == 230
+    assert [row["target_id"] for row in ws_rows] == [
+        f"run-{index}" for index in reversed(range(230))
+    ]
+    assert all(row["workspace_id"] == str(workspace_a) for row in ws_rows)
+
+    ws_tail = list(csv.DictReader(io.StringIO(await _streaming_body(ws_csv_offset))))
+    assert [row["target_id"] for row in ws_tail] == [
+        f"run-{index}" for index in reversed(range(10))
+    ]
+
+    with audit_db() as db:
+        platform_exports = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.action == AuditAction.EXPORT.value,
+                AuditLog.target_type == TargetType.SYSTEM_COMMAND.value,
+                AuditLog.target_id == "audit_logs",
             )
-            workspace_exports = (
-                db.query(AuditLog)
-                .filter(
-                    AuditLog.action == AuditAction.EXPORT.value,
-                    AuditLog.target_type == TargetType.WORKSPACE.value,
-                    AuditLog.target_id == str(workspace_a),
-                    AuditLog.workspace_id == workspace_a,
-                )
-                .all()
+            .all()
+        )
+        workspace_exports = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.action == AuditAction.EXPORT.value,
+                AuditLog.target_type == TargetType.WORKSPACE.value,
+                AuditLog.target_id == str(workspace_a),
+                AuditLog.workspace_id == workspace_a,
             )
-        assert len(platform_exports) == 2
-        assert len(workspace_exports) == 2
-    finally:
-        engine.dispose()
+            .all()
+        )
+    assert len(platform_exports) == 2
+    assert len(workspace_exports) == 2
 
 
-def test_record_export_audit_stages_and_commits_export_row(
-    audit_request, monkeypatch: pytest.MonkeyPatch
-):
-    engine = _sqlite_audit_engine()
+@requires_guarded_postgres
+@pytest.mark.core
+def test_record_export_audit_stages_and_commits_export_row(audit_db, audit_request):
     workspace_id = uuid4()
     actor = _make_principal(admin=False)
     long_ua = "fermplot-client/" + ("x" * 320)
     request = audit_request(path="/api/runs/run-42/export")
     request.state.user_agent = long_ua
-
-    def run_without_pg_timeouts(db, handler, *, serializer=None):
-        result = handler(0.0)
+    with audit_db() as db:
+        db.add(Workspace(id=workspace_id, slug="exports", name="Exports"))
         db.commit()
-        return result
 
-    monkeypatch.setattr(export_audit, "execute_bounded_command", run_without_pg_timeouts)
-    monkeypatch.setattr("app.services.audit.savepoint", lambda _db: nullcontext())
-    try:
-        export_id = export_audit.record_export_audit(
-            engine,
-            request=request,
-            actor=actor,
-            target_type=TargetType.RUN,
-            target_id="run-42",
-            workspace_id=workspace_id,
-            parameters={"components": ["metadata"], "filename": "run.zip"},
-        )
-        with Session(engine) as db:
-            row = db.query(AuditLog).one()
-        assert row.id == export_id
-        assert row.action == AuditAction.EXPORT.value
-        assert row.target_type == TargetType.RUN.value
-        assert row.target_id == "run-42"
-        assert row.workspace_id == workspace_id
-        assert row.principal_id == actor.id
-        assert row.actor == actor.display_name
-        assert row.request_id == request.state.request_id
-        assert row.user_agent == long_ua[:255]
-        assert row.after_json == {"components": ["metadata"], "filename": "run.zip"}
-    finally:
-        engine.dispose()
+    export_id = export_audit.record_export_audit(
+        audit_db.engine,
+        request=request,
+        actor=actor,
+        target_type=TargetType.RUN,
+        target_id="run-42",
+        workspace_id=workspace_id,
+        parameters={"components": ["metadata"], "filename": "run.zip"},
+    )
+
+    with audit_db() as db:
+        row = db.query(AuditLog).one()
+    assert row.id == export_id
+    assert row.action == AuditAction.EXPORT.value
+    assert row.target_type == TargetType.RUN.value
+    assert row.target_id == "run-42"
+    assert row.workspace_id == workspace_id
+    assert row.principal_id == actor.id
+    assert row.actor == actor.display_name
+    assert row.request_id == request.state.request_id
+    assert row.user_agent == long_ua[:255]
+    assert row.after_json == {"components": ["metadata"], "filename": "run.zip"}
 
 
+@requires_guarded_postgres
+@pytest.mark.core
 def test_record_export_audit_raises_even_when_audit_strict_is_false(
-    audit_request, monkeypatch: pytest.MonkeyPatch
+    audit_db, audit_request, rejecting_audit, monkeypatch: pytest.MonkeyPatch
 ):
-    engine = _sqlite_audit_engine()
-    actor = _make_principal(admin=False)
-    request = audit_request(path="/api/runs/run-42/export")
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
 
-    def run_without_pg_timeouts(db, handler, *, serializer=None):
-        return handler(0.0)
+    with pytest.raises(SQLAlchemyError, match="forced audit failure"):
+        export_audit.record_export_audit(
+            audit_db.engine,
+            request=audit_request(path="/api/runs/run-42/export"),
+            actor=_make_principal(admin=False),
+            target_type=TargetType.RUN,
+            target_id="run-42",
+            workspace_id=uuid4(),
+            parameters={"components": ["metadata"], "filename": "run.zip"},
+        )
 
-    def fail_insert(_db, _values):
-        return False
-
-    monkeypatch.setattr(export_audit, "execute_bounded_command", run_without_pg_timeouts)
-    monkeypatch.setattr("app.services.audit.savepoint", lambda _db: nullcontext())
-    monkeypatch.setattr("app.services.audit._add_audit_log_row", fail_insert)
-    try:
-        with pytest.raises(RuntimeError, match="Audit log write rejected"):
-            export_audit.record_export_audit(
-                engine,
-                request=request,
-                actor=actor,
-                target_type=TargetType.RUN,
-                target_id="run-42",
-                workspace_id=uuid4(),
-                parameters={"components": ["metadata"], "filename": "run.zip"},
-            )
-    finally:
-        engine.dispose()
+    with audit_db() as db:
+        assert db.query(AuditLog).count() == 0
 
 
 def test_normalize_json_payload_uses_default_str():
