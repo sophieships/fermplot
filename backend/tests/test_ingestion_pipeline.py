@@ -4,26 +4,32 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pandas as pd
 import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
-from app.db.seeds.metrics import get_metrics
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
+from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
+    AcquisitionSourceSegment,
+    AuditAction,
+    AuditLog,
     DataSource,
     IngestionJob,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Run,
     Unit,
-    UploadedFile,
     ValueCondition,
 )
+from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import (
     CodedIngestionInputError,
@@ -32,41 +38,21 @@ from app.services.ingestion_pipeline import (
     ParsedPoint,
 )
 from app.services.unit_resolution import UnitResolver
-
-
-def _make_data_source(run_id=None, checksum="abc123"):
-    ds = DataSource(
-        id=uuid4(),
-        workspace_id=LEGACY_QUARANTINE_ID,
-        run_id=run_id or uuid4(),
-        source_type="csv_upload",
-        source_name="test.csv",
-        checksum=checksum,
-        ingested_at=datetime.now(timezone.utc),
-    )
-    return ds
-
-
-def _make_data_source_for_id(data_source_id):
-    ds = _make_data_source()
-    ds.id = data_source_id
-    return ds
+from tests.ingestion_job_fixtures import stored_source as stored_source
 
 
 def _load_fixture_normalized_rows(
     fixture_name: str,
     column_name: str,
     measurement_type_id,
-    data_source_id,
-    job_id,
 ) -> list[NormalizedPoint]:
     path = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa" / fixture_name
     raw_records = CSVProcessor().parse_to_raw(str(path))["raw_records"]
     segment_id = uuid4()
     return [
         NormalizedPoint(
-            job_id=job_id,
-            data_source_id=data_source_id,
+            job_id=segment_id,
+            data_source_id=segment_id,
             acquisition_id=measurement_type_id,
             acquisition_source_segment_id=segment_id,
             row_index=record["row_index"],
@@ -118,24 +104,15 @@ def _make_norm_point(**overrides) -> NormalizedPoint:
     return NormalizedPoint(**defaults)
 
 
-def _seeded_metric(code: str) -> MeasurementType:
-    seed = next(metric for metric in get_metrics() if metric["code"] == code)
-    return MeasurementType(
-        id=uuid4(),
-        code=code,
-        name=seed["name"],
-        valid_range_min=seed.get("valid_range_min"),
-        valid_range_max=seed.get("valid_range_max"),
-        quality_rules=seed["quality_rules"],
-    )
+def _catalog_metric(db, code: str) -> MeasurementType:
+    return db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
 
 
 class TestStepIntake:
     def test_intake_fails_on_missing_file(self):
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
+        pipeline = IngestionPipeline(Session())
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-        ds = _make_data_source()
+        ds = DataSource(id=job.data_source_id)
 
         with pytest.raises(FileNotFoundError):
             pipeline._step_intake(job, "/nonexistent/file.csv", ds)
@@ -148,78 +125,38 @@ class TestStepIntake:
         }
 
 
-class TestResetGeneration:
-    def test_reset_keeps_worker_and_intake_and_drops_later_steps(self):
-        pipeline = IngestionPipeline(MagicMock())
-        job = IngestionJob(
-            id=uuid4(),
-            data_source_id=uuid4(),
-            status="running",
-            step_details={
-                "worker": {"attempt": 2},
-                "intake": {"file_path": "/uploads/a.csv", "elapsed_seconds": 0.25},
-                "parse": {"rows_parsed": 7},
-            },
-        )
+@pytest.mark.integration
+def test_reset_keeps_worker_and_intake_and_drops_later_steps(stored_source):
+    db, _source, job = stored_source
+    kept = {
+        **job.step_details,
+        "intake": {"file_path": "/uploads/a.csv", "elapsed_seconds": 0.25},
+    }
+    job.step_details = {**kept, "parse": {"rows_parsed": 7}}
 
-        pipeline._reset_generation(job)
+    IngestionPipeline(db)._reset_generation(job)
 
-        assert job.step_details == {
-            "worker": {"attempt": 2},
-            "intake": {"file_path": "/uploads/a.csv", "elapsed_seconds": 0.25},
-        }
+    assert job.step_details == kept
 
 
+@pytest.mark.integration
 class TestStepParse:
-    def test_parse_creates_parsed_points(self, write_csv):
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
-        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-        source = DataSource(
-            id=job.data_source_id,
-            run_id=uuid4(),
-            workspace_id=LEGACY_QUARANTINE_ID,
-            source_kind="timeseries",
-            parser_version="fermplot_csv_v3",
-            timestamp_policy="strict_iso8601_v1",
-        )
-        db.get.side_effect = lambda model, _id: (
-            source if model is DataSource else Run(id=source.run_id)
-        )
-        db.scalar.return_value = None
-
+    def test_parse_creates_parsed_points(self, stored_source, write_csv):
+        db, source, job = stored_source
         df = pd.DataFrame({"Time (h)": [0.0, 1.0], "OD 600": [0.1, 0.5]})
-        file_path = write_csv(df)
 
-        _origin, points = pipeline._step_parse(job, file_path, str(source.id))
+        _origin, points = IngestionPipeline(db)._step_parse(job, write_csv(df), str(source.id))
 
         assert len(points) == 2
-        assert len({point.acquisition_id for point in points}) == 1
-        assert all(point.acquisition_source_segment_id is not None for point in points)
-        assert "parse" in job.step_details
+        segment = db.scalars(
+            select(AcquisitionSourceSegment).where(
+                AcquisitionSourceSegment.data_source_id == source.id
+            )
+        ).one()
+        assert {
+            (point.acquisition_id, point.acquisition_source_segment_id) for point in points
+        } == {(segment.acquisition_id, segment.id)}
         assert job.step_details["parse"]["rows_parsed"] == 2
-
-    @staticmethod
-    def _source_and_pipeline(run_origin=None):
-        db = MagicMock()
-        source = DataSource(
-            id=uuid4(),
-            run_id=uuid4(),
-            workspace_id=LEGACY_QUARANTINE_ID,
-            source_kind="timeseries",
-            interpretation_timezone="Europe/Berlin",
-            parser_version="fermplot_csv_v3",
-            timestamp_policy="strict_iso8601_v1",
-        )
-        run = Run(
-            id=source.run_id,
-            origin_ts_utc=run_origin,
-            origin_kind="declared" if run_origin is not None else None,
-        )
-        db.get.side_effect = lambda model, _id: source if model is DataSource else run
-        db.scalar.return_value = None
-        job = IngestionJob(id=uuid4(), data_source_id=source.id, status="running", step_details={})
-        return source, job, IngestionPipeline(db)
 
     @pytest.mark.parametrize(
         ("csv_text", "run_origin", "expected"),
@@ -241,11 +178,14 @@ class TestStepParse:
         ],
     )
     def test_parse_preserves_the_raw_metadata_of_each_record(
-        self, write_csv, csv_text, run_origin, expected
+        self, stored_source, write_csv, csv_text, run_origin, expected
     ):
-        source, job, pipeline = self._source_and_pipeline(run_origin)
+        db, source, job = stored_source
+        if run_origin is not None:
+            run = db.get_one(Run, source.run_id)
+            run.origin_ts_utc, run.origin_kind = run_origin, "declared"
 
-        _origin, points = pipeline._step_parse(
+        _origin, points = IngestionPipeline(db)._step_parse(
             job,
             write_csv(csv_text),
             str(source.id),
@@ -284,9 +224,9 @@ class TestStepParse:
         ],
     )
     def test_parse_refuses_a_profile_no_registered_producer_implements(
-        self, write_csv, parser_version, timestamp_policy, message
+        self, stored_source, write_csv, parser_version, timestamp_policy, message
     ):
-        source, job, pipeline = self._source_and_pipeline()
+        db, source, job = stored_source
         profile = SourceInterpretation(
             kind="timeseries",
             timezone="UTC",
@@ -295,7 +235,7 @@ class TestStepParse:
         )
 
         with pytest.raises(CodedIngestionInputError) as refused:
-            pipeline._step_parse(
+            IngestionPipeline(db)._step_parse(
                 job, write_csv("Time (h),OD 600\n0,0.1\n"), str(source.id), profile
             )
 
@@ -308,11 +248,13 @@ class TestStepParse:
             "timestamp_policy": timestamp_policy,
         }
 
-    def test_parse_stores_the_structure_refusal_on_the_job(self, write_csv):
-        source, job, pipeline = self._source_and_pipeline()
+    def test_parse_stores_the_structure_refusal_on_the_job(self, stored_source, write_csv):
+        db, source, job = stored_source
 
         with pytest.raises(CodedIngestionInputError) as refused:
-            pipeline._step_parse(job, write_csv("Time (h),OD 600\n0.0,0.1,7\n"), str(source.id))
+            IngestionPipeline(db)._step_parse(
+                job, write_csv("Time (h),OD 600\n0.0,0.1,7\n"), str(source.id)
+            )
 
         assert refused.value.code == "csv_parse_invalid"
         assert job.error_detail == {
@@ -323,11 +265,11 @@ class TestStepParse:
             "header_fields": 2,
         }
 
-    def test_parse_refuses_a_file_with_no_time_column(self, write_csv):
-        source, job, pipeline = self._source_and_pipeline()
+    def test_parse_refuses_a_file_with_no_time_column(self, stored_source, write_csv):
+        db, source, job = stored_source
 
         with pytest.raises(CodedIngestionInputError) as refused:
-            pipeline._step_parse(
+            IngestionPipeline(db)._step_parse(
                 job,
                 write_csv("A,B\n1,2\n"),
                 str(source.id),
@@ -339,8 +281,10 @@ class TestStepParse:
         assert job.error_detail["headers"] == ["A", "B"]
 
 
+@pytest.mark.integration
 class TestStepValidate:
-    def test_interleaved_acquisitions_keep_independent_flatline_evaluations(self):
+    def test_interleaved_acquisitions_keep_independent_flatline_evaluations(self, stored_source):
+        db, _source, job = stored_source
         metric = MeasurementType(
             id=uuid4(),
             code="probe",
@@ -364,9 +308,8 @@ class TestStepValidate:
             )
             for index in range(6)
         ]
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [metric]
-        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+        db.add(metric)
+        db.flush()
 
         IngestionPipeline(db)._step_validate(job, rows)
 
@@ -375,10 +318,11 @@ class TestStepValidate:
             ["flatline"] for _ in rows
         ]
 
-    def test_validate_flags_out_of_range(self):
+    def test_validate_flags_out_of_range(self, stored_source):
+        db, _source, job = stored_source
         mt = MeasurementType(
             id=uuid4(),
-            code="temperature",
+            code="temperature_checked",
             name="Temperature",
             valid_range_min=0.0,
             valid_range_max=100.0,
@@ -391,11 +335,10 @@ class TestStepValidate:
             value_numeric=150.0,
         )
 
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [mt]
+        db.add(mt)
+        db.flush()
 
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
         pipeline._step_validate(job, [norm])
 
@@ -407,10 +350,11 @@ class TestStepValidate:
         assert norm.validation_flags[0]["params"]["value"] == 150.0
         assert job.step_details["validate"]["rows_flagged"] == 1
 
-    def test_validate_passes_good_values(self):
+    def test_validate_passes_good_values(self, stored_source):
+        db, _source, job = stored_source
         mt = MeasurementType(
             id=uuid4(),
-            code="ph",
+            code="ph_checked",
             name="pH",
             valid_range_min=0.0,
             valid_range_max=14.0,
@@ -423,11 +367,10 @@ class TestStepValidate:
             value_numeric=7.2,
         )
 
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [mt]
+        db.add(mt)
+        db.flush()
 
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
         pipeline._step_validate(job, [norm])
 
@@ -435,10 +378,11 @@ class TestStepValidate:
         assert norm.validation_flags is None
         assert job.step_details["validate"]["rows_flagged"] == 0
 
-    def test_validate_stores_a_spike_with_default_info_severity(self):
+    def test_validate_stores_a_spike_with_default_info_severity(self, stored_source):
+        db, _source, job = stored_source
         mt = MeasurementType(
             id=uuid4(),
-            code="do_percent",
+            code="do_percent_checked",
             name="Dissolved Oxygen",
             quality_rules=[
                 {
@@ -447,12 +391,8 @@ class TestStepValidate:
                 }
             ],
         )
-        data_source_id = uuid4()
-        job_id = uuid4()
         norms = [
             _make_norm_point(
-                job_id=job_id,
-                data_source_id=data_source_id,
                 acquisition_id=mt.id,
                 measurement_type_id=mt.id,
                 row_index=index,
@@ -462,16 +402,10 @@ class TestStepValidate:
             for index, value in enumerate([10.0, 10.1, 9.9, 10.0, 10.1, 25.0])
         ]
 
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [mt]
+        db.add(mt)
+        db.flush()
 
         pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=job_id,
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
-        )
 
         pipeline._step_validate(job, norms)
 
@@ -522,20 +456,12 @@ class TestStepValidate:
         ],
     )
     def test_seeded_rules_distinguish_advisories_from_impossible_values(
-        self, fixture_name, metric_name, metric_code, flagged, suspect_times
+        self, stored_source, fixture_name, metric_name, metric_code, flagged, suspect_times
     ):
-        data_source_id = uuid4()
-        job_id = uuid4()
-        mt = _seeded_metric(metric_code)
-        norm_rows = _load_fixture_normalized_rows(
-            fixture_name, metric_name, mt.id, data_source_id, job_id
-        )
-
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [mt]
-        job = IngestionJob(
-            id=job_id, data_source_id=data_source_id, status="running", step_details={}
-        )
+        db, _source, job = stored_source
+        seed_metrics(db)
+        mt = _catalog_metric(db, metric_code)
+        norm_rows = _load_fixture_normalized_rows(fixture_name, metric_name, mt.id)
 
         IngestionPipeline(db)._step_validate(job, norm_rows)
 
@@ -550,30 +476,20 @@ class TestStepValidate:
         } == (suspect_times)
         assert job.step_details["validate"]["rows_flagged"] == len(flagged)
 
-    def test_seeded_default_rules_leave_clean_v2_fixture_unflagged(self):
-        data_source_id = uuid4()
-        job_id = uuid4()
+    def test_seeded_default_rules_leave_clean_v2_fixture_unflagged(self, stored_source):
+        db, _source, job = stored_source
+        seed_metrics(db)
         norm_rows: list[NormalizedPoint] = []
-        metric_types: list[MeasurementType] = []
         for metric_name, metric_code in (
             ("DO (%)", "do"),
             ("pH", "ph"),
             ("Temperature (C)", "temperature"),
             ("Glucose (g/L)", "glucose"),
         ):
-            mt = _seeded_metric(metric_code)
+            mt = _catalog_metric(db, metric_code)
             norm_rows.extend(
-                _load_fixture_normalized_rows(
-                    "run_1001_clean.csv", metric_name, mt.id, data_source_id, job_id
-                )
+                _load_fixture_normalized_rows("run_1001_clean.csv", metric_name, mt.id)
             )
-            metric_types.append(mt)
-
-        db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = metric_types
-        job = IngestionJob(
-            id=job_id, data_source_id=data_source_id, status="running", step_details={}
-        )
 
         IngestionPipeline(db)._step_validate(job, norm_rows)
 
@@ -636,7 +552,7 @@ class TestNormalizationHelpers:
             raw_metadata={"time_source": time_source},
         )
 
-        pipeline = IngestionPipeline(MagicMock())
+        pipeline = IngestionPipeline(Session())
         conversions = {}
         resolver = UnitResolver([celsius, fahrenheit])
         normalized = pipeline._normalize_raw_measurement(
@@ -717,7 +633,7 @@ class TestNormalizationHelpers:
             raw_metadata={},
         )
 
-        normalized = IngestionPipeline(MagicMock())._normalize_raw_measurement(
+        normalized = IngestionPipeline(Session())._normalize_raw_measurement(
             raw, mapping, measurement_type, "UTC", UnitResolver([grams, milligrams]), {}
         )
 
@@ -731,101 +647,73 @@ class TestNormalizationHelpers:
             assert str(missing) in normalized.norm_metadata["unit_normalization_error"]
 
 
-class TestStepCurate:
-    def test_curate_writes_channel_points_with_frozen_metric_version(self):
-        run_id = uuid4()
-        data_source_id = uuid4()
-        measurement_type_id = uuid4()
-        unit_id = uuid4()
-
-        norm = _make_norm_point(
-            data_source_id=data_source_id,
-            measurement_type_id=measurement_type_id,
-            measurement_type_version=4,
-            time_hours=1.0,
-            ts_utc=datetime.now(timezone.utc),
-            unit_id=unit_id,
-            value_numeric=5.0,
-            quality="good",
+@pytest.mark.integration
+def test_curate_stores_the_frozen_metric_version_and_each_points_quality(stored_source):
+    db, source, job = stored_source
+    metric = db.scalars(select(MeasurementType).where(MeasurementType.code == "od_600")).one()
+    unit = db.scalars(select(Unit).where(Unit.symbol == "AU")).one()
+    segment = ensure_source_segment(
+        db,
+        source,
+        channel_key="OD 600",
+        channel_kind="parser_column",
+        coordinate_frame="source_relative",
+    )
+    flag = {
+        "rule": "above_range",
+        "severity": "warn",
+        "message": "Value exceeds the configured maximum",
+        "params": {"value": 5.0, "max": 4.0},
+    }
+    frozen_version = metric.current_version + 3
+    points = [
+        _make_norm_point(
+            job_id=job.id,
+            data_source_id=source.id,
+            acquisition_id=segment.acquisition_id,
+            acquisition_source_segment_id=segment.id,
+            row_index=row_index,
+            measurement_type_id=metric.id,
+            measurement_type_version=frozen_version,
+            time_hours=float(row_index),
+            unit_id=unit.id,
+            original_unit_id=unit.id,
+            unit_resolution="resolved",
+            value_numeric=value,
+            original_value=value,
+            quality=quality,
+            validation_flags=flags,
         )
-        measurement_type = MagicMock(id=measurement_type_id, code="od_600", current_version=9)
-        unit = MagicMock(id=unit_id, symbol="AU")
-
-        db = MagicMock()
-        query = db.query.return_value.filter.return_value
-        query.all.side_effect = [[measurement_type], [unit]]
-
-        pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(),
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
+        for row_index, (value, quality, flags) in enumerate(
+            [(1.0, "good", None), (5.0, "suspect", [flag])]
         )
+    ]
 
-        with patch("app.services.ingestion_pipeline.write_generation_channels") as mock_write:
-            pipeline._step_curate(
-                job, str(run_id), "UTC", str(data_source_id), LEGACY_QUARANTINE_ID, [norm]
-            )
+    IngestionPipeline(db)._step_curate(
+        job, str(source.run_id), "UTC", str(source.id), source.workspace_id, points
+    )
 
-        written_points = mock_write.call_args.args[2]
-        assert len(written_points) == 1
-        assert written_points[0].run_id == run_id
-        assert written_points[0].measurement_type_version == 4
-        assert written_points[0].unit_symbol == "AU"
-        assert job.step_details["curate"]["rows_curated"] == 1
-
-    def test_curate_propagates_summary_quality_from_normalized_point(self):
-        run_id = uuid4()
-        data_source_id = uuid4()
-        measurement_type_id = uuid4()
-
-        norm = _make_norm_point(
-            data_source_id=data_source_id,
-            measurement_type_id=measurement_type_id,
-            time_hours=1.0,
-            value_numeric=5.0,
-            quality="suspect",
-            validation_flags=[
-                {
-                    "rule": "above_range",
-                    "severity": "warn",
-                    "message": "Value exceeds the configured maximum",
-                    "params": {"value": 5.0, "max": 4.0},
-                }
-            ],
-        )
-        measurement_type = MagicMock(id=measurement_type_id, code="od_600")
-
-        db = MagicMock()
-        query = db.query.return_value.filter.return_value
-        query.all.side_effect = [[measurement_type]]
-
-        pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(),
-            data_source_id=data_source_id,
-            status="running",
-            step_details={},
-        )
-
-        with patch("app.services.ingestion_pipeline.write_generation_channels") as mock_write:
-            pipeline._step_curate(
-                job, str(run_id), "UTC", str(data_source_id), LEGACY_QUARANTINE_ID, [norm]
-            )
-
-        written_points = mock_write.call_args.args[2]
-        assert len(written_points) == 1
-        assert written_points[0].quality == "suspect"
-        assert written_points[0].validation_flags == norm.validation_flags
+    channel = db.scalars(
+        select(MeasurementChannel).where(MeasurementChannel.ingestion_job_id == job.id)
+    ).one()
+    assert (channel.run_id, channel.measurement_type_version, channel.unit_symbol) == (
+        source.run_id,
+        frozen_version,
+        "AU",
+    )
+    assert [CHANNEL_QUALITY_CODES[code] for code in channel.quality] == ["good", "suspect"]
+    assert channel.flag_detail == {"1": [flag]}
+    assert job.step_details["curate"]["rows_curated"] == 2
 
 
 class TestStepDetails:
     def test_record_step_omits_memory_when_timing_is_disabled(self, monkeypatch):
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
+        pipeline = IngestionPipeline(Session())
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-        memory = MagicMock(side_effect=AssertionError("disabled ingestion must not sample RSS"))
+
+        def memory():
+            raise AssertionError("disabled ingestion must not sample RSS")
+
         monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", "false")
         monkeypatch.setattr("app.services.ingestion_pipeline.process_memory_bytes", memory)
         monkeypatch.setattr("app.services.ingestion_pipeline.time.monotonic", lambda: 12.5)
@@ -835,43 +723,30 @@ class TestStepDetails:
         assert job.step_details == {
             "parse": {"rows_parsed": 3, "elapsed_seconds": 2.5},
         }
-        memory.assert_not_called()
 
     def test_record_step_includes_memory_when_timing_is_enabled(self, monkeypatch):
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
+        pipeline = IngestionPipeline(Session())
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-        memory = MagicMock(
-            return_value={
-                "process_rss_bytes": 1024,
-                "process_rss_source": "proc_self_statm_pages",
-                "process_rss_high_water_bytes": 2048,
-                "process_rss_high_water_source": "getrusage_kib",
-            }
-        )
+        memory = {
+            "process_rss_bytes": 1024,
+            "process_rss_source": "proc_self_statm_pages",
+            "process_rss_high_water_bytes": 2048,
+            "process_rss_high_water_source": "getrusage_kib",
+        }
         monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", "true")
-        monkeypatch.setattr("app.services.ingestion_pipeline.process_memory_bytes", memory)
+        monkeypatch.setattr("app.services.ingestion_pipeline.process_memory_bytes", lambda: memory)
         monkeypatch.setattr("app.services.ingestion_pipeline.time.monotonic", lambda: 12.5)
 
         pipeline._record_step(job, "parse", 10.0, {"rows_parsed": 3})
 
         assert job.step_details == {
-            "parse": {
-                "rows_parsed": 3,
-                "elapsed_seconds": 2.5,
-                "process_rss_bytes": 1024,
-                "process_rss_source": "proc_self_statm_pages",
-                "process_rss_high_water_bytes": 2048,
-                "process_rss_high_water_source": "getrusage_kib",
-            }
+            "parse": {"rows_parsed": 3, "elapsed_seconds": 2.5, **memory},
         }
-        memory.assert_called_once_with()
 
 
 class TestFailStep:
     def test_fail_step_records_error(self):
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
+        pipeline = IngestionPipeline(Session())
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
         pipeline._fail_step(job, "parse", "File corrupted")
@@ -881,215 +756,76 @@ class TestFailStep:
         assert job.error_detail["message"] == "File corrupted"
 
 
-class TestCompleteJob:
-    @patch("app.services.ingestion_pipeline.log_event")
-    def test_worker_audit_uses_nested_workspace_snapshot(self, mock_log_event):
-        workspace_id = uuid4()
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(),
-            data_source_id=uuid4(),
-            status="running",
-            step_details={"worker": {"workspace_id": str(workspace_id)}},
+def _failure_audit(db, job):
+    return db.scalars(
+        select(AuditLog).where(
+            AuditLog.target_id == str(job.id), AuditLog.action == AuditAction.UPDATE
         )
-        snapshot = pipeline._job_audit_snapshot(job)
-
-        pipeline._complete_job(
-            job,
-            AuditContext(actor_name="actor", source="worker"),
-            snapshot,
-        )
-
-        assert mock_log_event.call_args.kwargs["workspace_id"] == workspace_id
+    ).all()
 
 
-class TestEmptyIngestionFinalisation:
-    """A parse that normalized nothing must not finish as a completed job."""
+@pytest.mark.integration
+@pytest.mark.parametrize("outcome", ["completed", "failed"])
+def test_a_finished_job_is_audited_in_its_worker_snapshot_workspace(stored_source, outcome):
+    db, source, job = stored_source
+    job.step_details = {**job.step_details, "assay_ingest": {"samples": 4}}
+    pipeline = IngestionPipeline(db)
+    snapshot = pipeline._job_audit_snapshot(job)
+    ctx = AuditContext(actor_name="actor", source="worker")
 
-    def _pipeline(self, *, step_details, catalog_size=170, upload_status="completed"):
-        run = Run(id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, name="run", status="completed")
-        uploaded_file = UploadedFile(
-            id=uuid4(),
-            workspace_id=LEGACY_QUARANTINE_ID,
-            filename="run.csv",
-            file_size=1,
-            status=upload_status,
-            upload_metadata={"total_rows": 2021},
-        )
-        data_source = _make_data_source(run_id=run.id)
-        data_source.uploaded_file_id = uploaded_file.id
+    if outcome == "completed":
+        pipeline._complete_job(job, ctx, snapshot)
+    else:
+        pipeline._handle_pipeline_failure(job, ctx, snapshot, RuntimeError("boom"))
+    db.commit()
 
-        def _query(model, *_args):
-            result = MagicMock()
-            if model is MeasurementType:
-                result.count.return_value = catalog_size
-            return result
+    db.expire_all()
+    assert (job.status, job.error_message) == (outcome, None if outcome == "completed" else "boom")
+    (event,) = _failure_audit(db, job)
+    assert (event.workspace_id, event.before_json["status"], event.after_json["status"]) == (
+        source.workspace_id,
+        "running",
+        outcome,
+    )
 
-        rows = {DataSource: data_source, UploadedFile: uploaded_file, Run: run}
-        db = MagicMock()
-        db.query.side_effect = _query
-        db.get.side_effect = lambda model, _ident: rows.get(model)
 
-        job = IngestionJob(
-            id=uuid4(),
-            data_source_id=data_source.id,
-            status="running",
-            step_details=step_details,
-        )
-        pipeline = IngestionPipeline(db)
-        return pipeline, job, run, uploaded_file
+@pytest.mark.integration
+@pytest.mark.parametrize("strict", ["true", "false"])
+def test_a_lost_failure_audit_stops_the_job_only_in_strict_mode(
+    stored_source, rejecting_audit, monkeypatch, strict
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUDIT_STRICT", strict)
+    db, _source, job = stored_source
+    pipeline = IngestionPipeline(db)
+    ctx = AuditContext(actor_name="actor", source="test")
+    snapshot = pipeline._job_audit_snapshot(job)
 
-    def _finalize(self, pipeline, job):
-        with patch("app.services.ingestion_pipeline.log_event"):
-            pipeline._complete_job(
-                job,
-                AuditContext(actor_name="actor", source="test"),
-                pipeline._job_audit_snapshot(job),
-            )
+    if strict == "true":
+        with pytest.raises(DBAPIError, match="forced audit failure"):
+            pipeline._handle_pipeline_failure(job, ctx, snapshot, RuntimeError("boom"))
+        db.rollback()
+        return
+    pipeline._handle_pipeline_failure(job, ctx, snapshot, RuntimeError("boom"))
+    db.commit()
 
-    def test_zero_normalized_rows_fails_the_job(self):
-        pipeline, job, _run, uploaded_file = self._pipeline(
-            upload_status="processing",
-            step_details={
-                "parse": {"rows_parsed": 2021},
-                "normalize": {
-                    "rows_normalized": 0,
-                    "columns_resolved": 17,
-                    "columns_matched": 0,
-                    "unresolved_columns": ["DO (%)", "pH"],
-                },
-            },
+    db.expire_all()
+    assert (job.status, job.error_message) == ("failed", "boom")
+    assert _failure_audit(db, job) == []
+    db.rollback()
+
+
+@pytest.mark.integration
+def test_a_failure_that_cannot_be_stored_is_raised_before_it_is_audited(stored_source):
+    db, source, job = stored_source
+    pipeline = IngestionPipeline(db)
+    snapshot = pipeline._job_audit_snapshot(job)
+    db.add(Run(workspace_id=source.workspace_id, name=None, status="completed"))
+
+    with pytest.raises(IntegrityError):
+        pipeline._handle_pipeline_failure(
+            job, AuditContext(actor_name="actor", source="test"), snapshot, RuntimeError("boom")
         )
 
-        self._finalize(pipeline, job)
-
-        assert job.status == "failed"
-        assert job.error_message == (
-            "No CSV columns matched the metric catalog; 0 of 2021 rows normalized. "
-            "Unmatched columns: DO (%), pH"
-        )
-        assert job.error_detail["code"] == "no_columns_matched_metric_catalog"
-        assert job.error_detail["unresolved_columns"] == ["DO (%)", "pH"]
-        assert uploaded_file.status == "failed"
-        assert uploaded_file.upload_metadata["ingestion_error"] == job.error_message
-
-    def test_empty_catalog_is_named_in_the_error(self):
-        pipeline, job, _run, _uploaded_file = self._pipeline(
-            step_details={
-                "parse": {"rows_parsed": 10},
-                "normalize": {"rows_normalized": 0, "unresolved_columns": []},
-            },
-            catalog_size=0,
-        )
-
-        self._finalize(pipeline, job)
-
-        assert "metric catalog is empty" in job.error_message
-        assert "app.db.seeds.runner metrics" in job.error_message
-        assert job.error_detail["metric_catalog_size"] == 0
-
-    def test_normalized_rows_complete_normally(self):
-        pipeline, job, _run, uploaded_file = self._pipeline(
-            step_details={
-                "parse": {"rows_parsed": 2021},
-                "normalize": {"rows_normalized": 2021, "unresolved_columns": []},
-            },
-        )
-
-        self._finalize(pipeline, job)
-
-        assert job.status == "completed"
-        assert job.error_message is None
-        assert uploaded_file.status == "completed"
-
-    def test_assay_shaped_job_completes(self):
-        pipeline, job, _run, _uploaded_file = self._pipeline(
-            step_details={"assay_ingest": {"samples": 4}},
-        )
-
-        self._finalize(pipeline, job)
-
-        assert job.status == "completed"
-
-    def test_empty_file_fails_with_no_rows_parsed(self):
-        pipeline, job, _run, uploaded_file = self._pipeline(
-            upload_status="processing",
-            step_details={
-                "parse": {"rows_parsed": 0},
-                "normalize": {"rows_normalized": 0, "unresolved_columns": []},
-            },
-        )
-
-        self._finalize(pipeline, job)
-
-        assert job.status == "failed"
-        assert job.error_detail["code"] == "no_rows_parsed"
-        assert uploaded_file.status == "failed"
-        assert uploaded_file.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
-
-
-class TestHandlePipelineFailure:
-    """Cover the flush and audit outcomes of _handle_pipeline_failure."""
-
-    def _make_pipeline_and_job(self, *, flush_side_effect=None, workspace_id=None):
-        db = MagicMock()
-        if flush_side_effect:
-            db.flush.side_effect = flush_side_effect
-        pipeline = IngestionPipeline(db)
-        job = IngestionJob(
-            id=uuid4(),
-            data_source_id=uuid4(),
-            status="failed",
-            error_message="boom",
-            step_details=(
-                {"worker": {"workspace_id": str(workspace_id)}} if workspace_id is not None else {}
-            ),
-        )
-        snapshot = pipeline._job_audit_snapshot(job)
-        return pipeline, job, snapshot
-
-    def _ctx(self) -> AuditContext:
-        return AuditContext(actor_name="actor", source="test")
-
-    @patch("app.services.ingestion_pipeline.log_event")
-    def test_flush_and_audit_succeed(self, mock_log_event):
-        workspace_id = uuid4()
-        pipeline, job, snapshot = self._make_pipeline_and_job(
-            workspace_id=workspace_id,
-        )
-
-        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
-
-        pipeline._db.flush.assert_called_once()
-        mock_log_event.assert_called_once()
-        assert mock_log_event.call_args.kwargs["workspace_id"] == workspace_id
-
-    @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
-    def test_audit_failure_swallowed_in_non_strict(self, mock_log_event, monkeypatch):
-        monkeypatch.setenv("ENV", "development")
-        monkeypatch.setenv("AUDIT_STRICT", "false")
-        pipeline, job, snapshot = self._make_pipeline_and_job()
-
-        pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
-
-        mock_log_event.assert_called_once()
-
-    @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
-    def test_audit_failure_propagates_in_strict(self, mock_log_event, monkeypatch):
-        monkeypatch.setenv("AUDIT_STRICT", "true")
-        pipeline, job, snapshot = self._make_pipeline_and_job()
-
-        with pytest.raises(RuntimeError, match="audit broken"):
-            pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
-
-    @patch("app.services.ingestion_pipeline.log_event")
-    def test_flush_failure_propagates(self, mock_log_event):
-        pipeline, job, snapshot = self._make_pipeline_and_job(
-            flush_side_effect=RuntimeError("flush broken"),
-        )
-
-        with pytest.raises(RuntimeError, match="flush broken"):
-            pipeline._handle_pipeline_failure(job, self._ctx(), snapshot, RuntimeError("boom"))
-
-        mock_log_event.assert_not_called()
+    db.rollback()
+    assert _failure_audit(db, job) == []

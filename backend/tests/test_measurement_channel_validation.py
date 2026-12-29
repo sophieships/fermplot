@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app.models.domain import ValueCondition
 from app.services.measurement_channels import ChannelPoint, write_generation_channels
@@ -60,9 +60,8 @@ def _point(**overrides: Any) -> ChannelPoint:
     ],
 )
 def test_write_generation_channels_rejects_invalid_point_invariants(overrides, match):
-    db = Mock()
     with pytest.raises(ValueError, match=match):
-        write_generation_channels(db, uuid4(), [_point(**overrides)])
+        write_generation_channels(Session(), uuid4(), [_point(**overrides)])
 
 
 def test_write_generation_channels_rejects_duplicate_row_index_in_segment():
@@ -81,7 +80,7 @@ def test_write_generation_channels_rejects_duplicate_row_index_in_segment():
         **shared, row_index=3, time_hours=2.0, ts_utc=datetime(2026, 1, 1, 2, tzinfo=UTC)
     )
     with pytest.raises(ValueError, match="Duplicate"):
-        write_generation_channels(Mock(), uuid4(), [first, second])
+        write_generation_channels(Session(), uuid4(), [first, second])
 
 
 def test_write_generation_channels_rejects_duplicate_physical_instant():
@@ -97,4 +96,4 @@ def test_write_generation_channels_rejects_duplicate_physical_instant():
     first = _point(**shared, row_index=0, time_hours=1.0, ts_utc=ts)
     second = _point(**shared, row_index=1, time_hours=1.0, ts_utc=ts)
     with pytest.raises(ValueError, match="Duplicate"):
-        write_generation_channels(Mock(), uuid4(), [first, second])
+        write_generation_channels(Session(), uuid4(), [first, second])

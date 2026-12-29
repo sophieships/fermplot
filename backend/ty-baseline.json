@@ -3089,12 +3089,6 @@
         "startColumn": 19,
         "endColumn": 29,
         "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 39,
-        "lineCount": 1
       }
     ],
     "tests/test_environment_settings.py": [
@@ -3213,57 +3207,15 @@
     ],
     "tests/test_ingestion_pipeline.py": [
       {
-        "rule": "unsupported-operator",
-        "startColumn": 15,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
         "rule": "not-iterable",
         "startColumn": 42,
         "endColumn": 62,
         "lineCount": 1
       },
       {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
         "rule": "not-iterable",
         "startColumn": 24,
         "endColumn": 44,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 43,
         "lineCount": 1
       },
       {
@@ -3276,12 +3228,6 @@
         "rule": "not-subscriptable",
         "startColumn": 35,
         "endColumn": 87,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 41,
         "lineCount": 1
       },
       {
@@ -4508,20 +4454,6 @@
         "rule": "not-subscriptable",
         "startColumn": 11,
         "endColumn": 35,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_metric_resolver.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 15,
-        "endColumn": 33,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 15,
-        "endColumn": 33,
         "lineCount": 1
       }
     ],
