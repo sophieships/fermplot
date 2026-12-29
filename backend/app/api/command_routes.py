@@ -39,11 +39,12 @@ from app.auth import (
 from app.core.delegated_inventory import allowance_for
 from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, NO_STORE, versioned_etag
-from app.models.domain import CommandReceipt
+from app.models.domain import ChangeReason, CommandReceipt
 from app.schemas.auth import Principal
 from app.schemas.capabilities import SwitchableCapability
 from app.schemas.common import CommandReceiptRead
 from app.schemas.runs import RunCommandReceiptRead, RunCommandResultRead
+from app.services.audit import resolve_command_change_reason
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
     CommandContext,
@@ -205,17 +206,22 @@ def run_scoped_command(
     check_visibility: Callable[[], object],
     minimum_role: str,
     capability: SwitchableCapability | None,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> CommandOutcome:
     """Run a scoped command with the actor and workspace role resolved at admission.
 
     A null capability is for the operations no capability switches off
     (``UNGATED_OPERATIONS`` in the runner).
     """
+    reason, note = resolve_command_change_reason(command.body, change_reason, change_reason_note)
     return _execute_command(
         db,
         capability=capability,
         actor=actor,
-        audit=AuditContext.from_request(request, actor),
+        audit=AuditContext.from_request(
+            request, actor, change_reason=reason, change_reason_note=note
+        ),
         minimum_role=minimum_role,
         request=command,
         check_visibility=check_visibility,
@@ -235,6 +241,8 @@ def run_prepared_command[Prepared](
     check_visibility: Callable[[], object],
     minimum_role: str,
     capability: SwitchableCapability | None,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> CommandOutcome:
     """Answer a committed key from its receipt, or prepare once and run the command.
 
@@ -263,6 +271,8 @@ def run_prepared_command[Prepared](
         check_visibility=check_visibility,
         minimum_role=minimum_role,
         capability=capability,
+        change_reason=change_reason,
+        change_reason_note=change_reason_note,
     )
 
 
@@ -281,6 +291,8 @@ def run_command(
     path: dict[str, str] | None = None,
     body: dict[str, Any] | None = None,
     precondition: str | None = None,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> RunCommandReceiptRead:
     """Run one run-scoped command from its route and answer the wire receipt.
 
@@ -311,6 +323,8 @@ def run_command(
         check_visibility=check_visibility,
         minimum_role=minimum_role,
         capability=None,
+        change_reason=change_reason,
+        change_reason_note=change_reason_note,
     )
     receipt = outcome.receipt
     apply_receipt_headers(response, receipt, replayed=outcome.replayed)

@@ -92,10 +92,12 @@ sequenceDiagram
 
 ### Audit trail
 
-Commands stage append-only `audit_logs` rows with their changes; an accepted command that
-changes nothing adds no entry, while refused system commands and pre-workspace refusals
-record refusal entries. The application database role holds `INSERT` and `SELECT`
-privileges on `audit_logs` and its partitions, with no `UPDATE` or `DELETE`.
+Commands stage append-only `audit_logs` rows with their changes (and, when supplied,
+a closed-vocabulary `change_reason` plus optional `change_reason_note` required when
+`change_reason` is `other`); an accepted command that changes nothing adds no entry,
+while refused system commands and pre-workspace refusals record refusal entries. The
+application database role holds `INSERT` and `SELECT` privileges on `audit_logs` and its
+partitions, with no `UPDATE` or `DELETE`.
 
 Audit entries use no in-database hash chain. Chain-head locking serialized concurrent
 writes (up to ~47 s audit INSERT durations under four writers) without stopping a

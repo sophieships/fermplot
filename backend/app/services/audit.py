@@ -9,13 +9,21 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy import insert, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
-from app.models.domain import AuditAction, AuditIdempotencyKey, AuditLog, TargetType
+from app.models.domain import (
+    AuditAction,
+    AuditIdempotencyKey,
+    AuditLog,
+    ChangeReason,
+    TargetType,
+)
+from app.schemas.audit import ChangeReasonPayload, OptionalChangeReasonPayload
 from app.services.audit_context import (
     AuditContext,
     is_audit_strict,
@@ -43,6 +51,8 @@ AUDIT_EXPORT_FIELDS = (
     "workspace_id",
     "principal_id",
     "receipt_id",
+    "change_reason",
+    "change_reason_note",
 )
 
 _is_strict = is_audit_strict
@@ -106,6 +116,8 @@ def audit_log_export_payload(log: AuditLog) -> dict[str, Any]:
         "workspace_id": str(log.workspace_id) if log.workspace_id else None,
         "principal_id": str(log.principal_id) if log.principal_id else None,
         "receipt_id": str(log.receipt_id) if log.receipt_id else None,
+        "change_reason": log.change_reason,
+        "change_reason_note": log.change_reason_note,
     }
 
 
@@ -149,6 +161,59 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> Any:
     return False
 
 
+def parse_change_reason(
+    change_reason: object,
+    change_reason_note: object,
+    *,
+    required: bool = False,
+) -> tuple[ChangeReason | None, str | None]:
+    """Validate and normalize a change-reason and optional note pair."""
+    schema: type[ChangeReasonPayload | OptionalChangeReasonPayload] = (
+        ChangeReasonPayload if required else OptionalChangeReasonPayload
+    )
+    try:
+        parsed = schema.model_validate(
+            {
+                "change_reason": change_reason,
+                "change_reason_note": change_reason_note,
+            }
+        )
+    except ValidationError as exc:
+        raise ValueError(exc.errors()[0]["msg"]) from exc
+    return parsed.change_reason, parsed.change_reason_note
+
+
+def resolve_command_change_reason(
+    body: Mapping[str, Any],
+    change_reason: ChangeReason | str | None,
+    change_reason_note: str | None,
+    *,
+    required: bool = False,
+) -> tuple[ChangeReason | None, str | None]:
+    """Resolve change reason from explicit kwargs or fall back to ``body``."""
+    raw_reason: object = change_reason
+    raw_note: object = change_reason_note
+    if raw_reason is None and raw_note is None:
+        raw_reason = body.get("change_reason")
+        raw_note = body.get("change_reason_note")
+    return parse_change_reason(raw_reason, raw_note, required=required)
+
+
+def _resolve_change_reason(
+    ctx: AuditContext,
+    change_reason: ChangeReason | str | None,
+    change_reason_note: str | None,
+) -> tuple[str | None, str | None]:
+    if change_reason is not None or change_reason_note is not None:
+        raw_reason: ChangeReason | str | None = change_reason
+        raw_note = change_reason_note
+    else:
+        raw_reason = ctx.change_reason
+        raw_note = ctx.change_reason_note
+    resolved_reason, resolved_note = parse_change_reason(raw_reason, raw_note)
+    return (resolved_reason.value if resolved_reason is not None else None), resolved_note
+
+
 def log_event(
     db: Session,
     *,
@@ -161,6 +226,8 @@ def log_event(
     workspace_id: UUID | None = None,
     idempotency_key: str | None = None,
     strict: bool | None = None,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> bool:
     """Stage an audit log row in the caller's transaction.
 
@@ -181,6 +248,8 @@ def log_event(
             workspace_id=workspace_id,
             idempotency_key=idempotency_key,
             strict_mode=_is_strict() if strict is None else strict,
+            change_reason=change_reason,
+            change_reason_note=change_reason_note,
         )
         is not False
     )
@@ -198,9 +267,12 @@ def _stage_audit_row(
     workspace_id: UUID | None,
     idempotency_key: str | None,
     strict_mode: bool,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> Any:
     """Stage one audit row; return ``_add_audit_log_row``'s result, or ``False`` when dropped."""
     target = TargetType(target_type)
+    resolved_reason, resolved_note = _resolve_change_reason(ctx, change_reason, change_reason_note)
     values = {
         "actor": ctx.actor_name,
         "action": action,
@@ -219,6 +291,8 @@ def _stage_audit_row(
         "idempotency_key": idempotency_key,
         "principal_id": ctx.principal_id,
         "receipt_id": ctx.receipt_id,
+        "change_reason": resolved_reason,
+        "change_reason_note": resolved_note,
     }
 
     try:
@@ -259,6 +333,8 @@ def stage_required_audit(
     after: dict[str, Any] | None = None,
     workspace_id: UUID | None = None,
     idempotency_key: str | None = None,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> int:
     """Stage one strict audit row and return its identifier for a compact reference.
 
@@ -279,6 +355,8 @@ def stage_required_audit(
         workspace_id=workspace_id,
         idempotency_key=idempotency_key,
         strict_mode=True,
+        change_reason=change_reason,
+        change_reason_note=change_reason_note,
     )
     audit_id = staged.scalar_one_or_none()
     if audit_id is None:

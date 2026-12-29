@@ -1,6 +1,8 @@
-"""Closed action and target vocabularies for the audit trail."""
+"""Closed action, target, and change-reason vocabularies for the audit trail."""
 
 from enum import StrEnum
+
+CHANGE_REASON_NOTE_MAX_LENGTH = 500
 
 
 class AuditAction(StrEnum):
@@ -15,6 +17,17 @@ class AuditAction(StrEnum):
     VERIFY = "verify"
     REFUSE = "refuse"
     EXPORT = "export"
+
+
+class ChangeReason(StrEnum):
+    """Closed change-reason vocabulary recorded on mutating audit rows."""
+
+    CORRECTION = "correction"
+    RECALIBRATION = "recalibration"
+    DATA_CURATION = "data_curation"
+    PROTOCOL_UPDATE = "protocol_update"
+    CLEANUP = "cleanup"
+    OTHER = "other"
 
 
 class TargetType(StrEnum):

@@ -4494,6 +4494,29 @@
             ],
             "title": "Before Json"
           },
+          "change_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "event_time": {
             "format": "date-time",
             "title": "Event Time",
@@ -4577,7 +4600,9 @@
           "request_id",
           "ip_address",
           "user_agent",
-          "workspace_id"
+          "workspace_id",
+          "change_reason",
+          "change_reason_note"
         ],
         "title": "AuditLogEntry",
         "type": "object"
@@ -7241,6 +7266,19 @@
         ],
         "title": "CedexBioHtOptions",
         "type": "object"
+      },
+      "ChangeReason": {
+        "description": "Closed change-reason vocabulary recorded on mutating audit rows.",
+        "enum": [
+          "correction",
+          "recalibration",
+          "data_curation",
+          "protocol_update",
+          "cleanup",
+          "other"
+        ],
+        "title": "ChangeReason",
+        "type": "string"
       },
       "ChannelBindingRead": {
         "additionalProperties": false,
@@ -60229,6 +60267,22 @@
                 }
               ],
               "title": "Format"
+            }
+          },
+          {
+            "in": "query",
+            "name": "change_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ChangeReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Change Reason"
             }
           },
           {
@@ -117024,6 +117078,22 @@
                 }
               ],
               "title": "Format"
+            }
+          },
+          {
+            "in": "query",
+            "name": "change_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ChangeReason"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Change Reason"
             }
           },
           {
