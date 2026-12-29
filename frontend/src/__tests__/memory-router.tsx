@@ -8,6 +8,7 @@ import {
 import { type RenderOptions, type RenderResult, render } from '@testing-library/react';
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { createAppRouter } from '@/router';
+import { type TestAuth, TestAuthProvider } from './test-auth';
 
 export type AppRouter = ReturnType<typeof createAppRouter>;
 type AppRouteId = RouteIds<AppRouter['routeTree']>;
@@ -34,12 +35,13 @@ export async function routerAt(url: string): Promise<AppRouter> {
  * A `wrapper` that draws its children in `router`'s context, inside `Providers`, while `route`
  * stays matched, as the app's route tree would: leaving it unmounts them, and opening it for
  * other params remounts them (`defaultRemountDeps`). `route` defaults to the page the router
- * was loaded at; a layout's id keeps them mounted across its pages.
+ * was loaded at; a layout's id keeps them mounted across its pages. `auth` is the signed-in user.
  */
 export function inRouter(
   router: AppRouter,
   Providers?: RenderOptions['wrapper'],
-  route: string | undefined = router.state.matches.at(-1)?.routeId
+  route: string | undefined = router.state.matches.at(-1)?.routeId,
+  auth?: TestAuth
 ) {
   function WhileMatched({ children }: { children: ReactNode }) {
     const params = useRouterState({
@@ -55,17 +57,21 @@ export function inRouter(
     const page = <WhileMatched>{children}</WhileMatched>;
     return (
       <RouterContextProvider router={router}>
-        {Providers ? <Providers>{page}</Providers> : page}
+        <TestAuthProvider auth={auth}>
+          {Providers ? <Providers>{page}</Providers> : page}
+        </TestAuthProvider>
       </RouterContextProvider>
     );
   };
 }
 
+export type RenderAtOptions = RenderOptions & { route?: AppRouteId; auth?: TestAuth };
+
 export async function renderAt(
   url: string,
   ui: ReactElement,
-  { wrapper, route, ...options }: RenderOptions & { route?: AppRouteId } = {}
+  { wrapper, route, auth, ...options }: RenderAtOptions = {}
 ): Promise<RenderResult & { router: AppRouter }> {
   const router = await routerAt(url);
-  return { ...render(ui, { ...options, wrapper: inRouter(router, wrapper, route) }), router };
+  return { ...render(ui, { ...options, wrapper: inRouter(router, wrapper, route, auth) }), router };
 }
