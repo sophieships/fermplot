@@ -1,5 +1,6 @@
 """Retained Effects checks in physical units through the workspace API."""
 
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -20,6 +21,7 @@ from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_study_effects_confirmations_api import _confirm
 from tests.test_study_effects_prediction_api import _effects, _prediction
+from tests.test_study_effects_split_plot_api import SPLIT_PLOT
 from tests.test_study_effects_split_plot_api import split_plot as split_plot
 
 pytestmark = pytest.mark.integration
@@ -281,7 +283,7 @@ def test_unsupported_objective_categorical_or_exploratory_fit_is_unavailable(stu
     _assert_unavailable(study)
 
 
-@pytest.mark.parametrize("study", [("factorial", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [replace(SPLIT_PLOT, objective="maximize")], indirect=True)
 def test_split_plot_is_unavailable(study, split_plot):
     declare, _, _ = split_plot
     declare()

@@ -3,18 +3,20 @@
 import pytest
 
 from app.services.effects.fit import STUDY_MODEL_VERSION
-from tests.analysis_plan_fixtures import refresh_effects_values
+from tests.analysis_plan_fixtures import StudyCase
 from tests.analysis_plan_fixtures import study as study
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
 
+SPLIT_PLOT = StudyCase("factorial", values=(10, 12, 15, 16, 11, 14, 13, 15))
+
 
 @pytest.fixture
 def split_plot(study):
+    """Return the declaration, units and factors of a study prepared as ``SPLIT_PLOT``."""
     units = study.client.get(study.root + "/design-units").json()["units"]
     factors = study.client.get(study.root + "/factors").json()["factors"]
-    refresh_effects_values(study, (10, 12, 15, 16, 11, 14, 13, 15))
 
     def declare(*, labels=("P1", "P1", "P3", "P3", "P2", "P2", "P4", "P4"), **plan):
         if labels is not None:
@@ -47,7 +49,7 @@ def split_plot(study):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize("study", [SPLIT_PLOT], indirect=True)
 def test_split_plot_reference(study, split_plot):
     declare, _, _ = split_plot
     independent = study.effects()["fit"]["terms"]
@@ -91,7 +93,7 @@ def test_split_plot_reference(study, split_plot):
     )
 
 
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize("study", [SPLIT_PLOT], indirect=True)
 @pytest.mark.parametrize(
     ("labels", "reason"),
     [
@@ -109,7 +111,7 @@ def test_split_plot_declaration_refusals(study, split_plot, labels, reason):
     assert response["fit"] is None
 
 
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize("study", [SPLIT_PLOT], indirect=True)
 def test_split_plot_main_effects_pool_the_omitted_interaction(study, split_plot):
     declare, _, factors = split_plot
     declare(
@@ -122,7 +124,7 @@ def test_split_plot_main_effects_pool_the_omitted_interaction(study, split_plot)
     assert [effect["estimate"] for effect in fit["effects"]] == pytest.approx([3, 2])
 
 
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize("study", [SPLIT_PLOT], indirect=True)
 def test_split_plot_missing_subplot_setting_and_blocked_model(study, split_plot):
     declare, units, factors = split_plot
     declare()

@@ -1,4 +1,6 @@
+import logging
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -96,6 +98,19 @@ def production_app():
     selection scoped to the tests that use it.
     """
     return import_module("app.main").app
+
+
+@pytest.fixture
+def restarted_app(production_app, monkeypatch):
+    """Return a function that runs ``app/main.py`` again and returns the app it builds.
+
+    Its module body reads the environment once, as it does when a server starts. The
+    modules it imports stay loaded, so this builds a second app without a new process.
+    """
+    access_log = logging.getLogger("uvicorn.access")
+    monkeypatch.setattr(access_log, "filters", list(access_log.filters))
+
+    return lambda: runpy.run_path(str(PROJECT_ROOT / "app" / "main.py"))["app"]
 
 
 @pytest.fixture(scope="session")

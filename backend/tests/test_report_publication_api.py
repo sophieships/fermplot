@@ -41,15 +41,13 @@ from tests.report_publication_fixtures import (
     ACKNOWLEDGED,
     BOARD,
     _artifact,
-    _document,
     _pin,
     _place,
     _publish,
     _published,
 )
-from tests.report_publication_fixtures import (
-    study as study,
-)
+from tests.report_publication_fixtures import items as items
+from tests.report_publication_fixtures import study as study
 
 pytestmark = pytest.mark.integration
 
@@ -68,8 +66,7 @@ def _counts(engine):
         )
 
 
-def test_a_human_scientist_publishes_exact_pins_the_manifest_reproduces(study):
-    items = _document(study)
+def test_a_human_scientist_publishes_exact_pins_the_manifest_reproduces(study, items):
     _place(study, items)
     published = _published(study, items)
     publication_id = published.json()["result"]["id"]
@@ -215,8 +212,7 @@ def test_a_kpi_only_edition_pins_its_contributors_conditions_and_uploads(study):
     assert {(pin.data_source_id, pin.source_sha256) for pin in manifest.evidence.sources} == uploads
 
 
-def test_later_changes_never_move_old_pins(study):
-    items = _document(study)
+def test_later_changes_never_move_old_pins(study, items):
     _place(study, items)
     publication_id = _published(study, items).json()["result"]["id"]
     before = _detail(study, publication_id)
@@ -259,8 +255,7 @@ def test_later_changes_never_move_old_pins(study):
 
 
 @pytest.mark.parametrize("mutation", ["run", "catalogue"])
-def test_a_concurrent_source_change_publishes_nothing(study, monkeypatch, mutation):
-    items = _document(study)
+def test_a_concurrent_source_change_publishes_nothing(study, items, monkeypatch, mutation):
     _place(study, items)
     from app.services import report_publication as service
 
@@ -316,8 +311,7 @@ def test_items_with_different_run_revisions_are_incoherent(study):
     assert _publish(study, [_pin("new", second, second_head)]).status_code == 201
 
 
-def test_only_a_human_scientist_may_publish(study, api_client):
-    items = _document(study)
+def test_only_a_human_scientist_may_publish(study, items, api_client):
     _place(study, items)
     human = study.actor
 
@@ -487,8 +481,7 @@ def test_a_citation_must_name_the_evidence_the_edition_pins(study):
     assert unreviewed.status_code == 422, unreviewed.text
 
 
-def test_preconditions_replay_and_the_capability_gate(study, monkeypatch):
-    items = _document(study)
+def test_preconditions_replay_and_the_capability_gate(study, items, monkeypatch):
     _place(study, items)
     malformed = _publish(study, items, if_match='"artifact:%s:3"' % BOARD)
     assert malformed.status_code == 412
@@ -528,8 +521,7 @@ def test_preconditions_replay_and_the_capability_gate(study, monkeypatch):
     assert study.client.get("/api/report-publications").status_code == 200
 
 
-def test_strict_audit_failure_publishes_nothing(study, monkeypatch):
-    items = _document(study)
+def test_strict_audit_failure_publishes_nothing(study, items, monkeypatch):
     _place(study, items)
     from app.services import report_publication as service
 
@@ -543,8 +535,7 @@ def test_strict_audit_failure_publishes_nothing(study, monkeypatch):
     assert _counts(study.engine) == (0, 0, 0)
 
 
-def test_publication_uses_board_order_and_caption_with_exact_current_pins(study):
-    items = _document(study)
+def test_publication_uses_board_order_and_caption_with_exact_current_pins(study, items):
     _place(study, items, title="Board title", binding="current")
     reviewed = [dict(item, caption="Request caption") for item in reversed(items)]
     answer = _published(study, reviewed, title="Request title")
@@ -576,10 +567,9 @@ def test_publication_uses_board_order_and_caption_with_exact_current_pins(study)
     assert _counts(study.engine) == (1, 4, 1)
 
 
-def test_board_edit_between_visibility_read_and_publish_conflicts(study, monkeypatch):
+def test_board_edit_between_visibility_read_and_publish_conflicts(study, items, monkeypatch):
     from app.api.endpoints import report_publications as endpoint
 
-    items = _document(study)
     reviewed_etag = _place(study, items)
     original = endpoint.visible_board
     edited = False
@@ -617,8 +607,7 @@ def test_board_edit_between_visibility_read_and_publish_conflicts(study, monkeyp
 
 
 @pytest.mark.parametrize("state", ["archived", "foreign", "absent"])
-def test_publication_requires_a_visible_active_board(study, state):
-    items = _document(study)
+def test_publication_requires_a_visible_active_board(study, items, state):
     etag = _place(study, items)
     board_id = BOARD
     if state == "archived":
@@ -696,8 +685,9 @@ def test_viewer_can_read_but_cannot_publish_an_edition(study):
     assert _publish(study, items).status_code == 403
 
 
-def test_an_artifact_archived_after_placement_stays_on_the_board_and_publication_names_it(study):
-    items = _document(study)
+def test_an_artifact_archived_after_placement_stays_on_the_board_and_publication_names_it(
+    study, items
+):
     _place(study, items)
     _archive_artifact(study, items[2]["artifact_id"])
 
