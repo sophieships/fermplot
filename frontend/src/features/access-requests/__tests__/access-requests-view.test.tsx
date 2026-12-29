@@ -1,30 +1,12 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { TestAuthProvider, type TestUser } from '@/__tests__/test-auth';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { testQueryWrapper } from '@/__tests__/query-client';
+import { type TestUser } from '@/__tests__/test-auth';
 import { toast } from '@/__tests__/toast-mock';
-import { type AccessRequest, accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
-import { usersAPI } from '@/lib/api/endpoints/users';
-import { APIError } from '@/lib/api/errors';
+import { type AccessRequest } from '@/lib/api/endpoints/access-requests';
 import AccessRequestsView from '../access-requests-view';
-
-vi.mock(
-  '@/lib/api/endpoints/access-requests',
-  () =>
-    ({
-      accessRequestsAPI: { list: vi.fn(), approve: vi.fn(), decline: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/access-requests')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/users',
-  () =>
-    ({
-      usersAPI: { invite: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/users')>
-);
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
@@ -51,45 +33,38 @@ const approved: AccessRequest = {
   user_id: '33333333-3333-3333-3333-333333333333',
 };
 
-let signedInAs: TestUser;
+const ADMIN: TestUser = { principal: { platform_roles: ['admin'] } };
 
-function renderView() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <TestAuthProvider auth={signedInAs}>
-        <AccessRequestsView />
-      </TestAuthProvider>
-    </QueryClientProvider>
-  );
-}
+let api: ReturnType<typeof stubApiFetch>;
+
+const renderView = (auth = ADMIN) =>
+  render(<AccessRequestsView />, { wrapper: testQueryWrapper(undefined, auth) });
 
 describe('AccessRequestsView', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    signedInAs = { principal: { platform_roles: ['admin'] } };
-    vi.mocked(accessRequestsAPI.list).mockImplementation(async (status) => ({
-      requests: status === 'approved' ? [approved] : status === 'pending' ? [pending] : [],
-      total: 1,
-    }));
-  });
-
-  afterEach(() => {
-    cleanup();
+    api = stubApiFetch();
+    api.on('get', '/api/access-requests', ({ query }) => {
+      const status = query.get('status');
+      return {
+        requests: status === 'approved' ? [approved] : status === 'pending' ? [pending] : [],
+        total: 1,
+      };
+    });
   });
 
   it('refuses non-admins without calling the API', () => {
-    signedInAs = { principal: { platform_roles: [] } };
-    renderView();
+    renderView({ principal: { platform_roles: [] } });
 
     expect(screen.getByText('Platform administrators only')).toBeInTheDocument();
-    expect(accessRequestsAPI.list).not.toHaveBeenCalled();
+    expect(api.requests).toEqual([]);
   });
 
   it('shows a failed list read and lists the requests on retry', async () => {
-    vi.mocked(accessRequestsAPI.list).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    api.on(
+      'get',
+      '/api/access-requests',
+      inTurn(new Response(null, { status: 503 }), { requests: [pending], total: 1 })
+    );
     renderView();
     expect(
       await screen.findByText('The server is unavailable. Try again shortly.')
@@ -100,7 +75,7 @@ describe('AccessRequestsView', () => {
   });
 
   it('shows an unknown request status without decision actions', async () => {
-    vi.mocked(accessRequestsAPI.list).mockResolvedValueOnce({
+    api.on('get', '/api/access-requests', {
       requests: [{ ...pending, status: 'under_review' as AccessRequest['status'] }],
       total: 1,
     });
@@ -113,7 +88,7 @@ describe('AccessRequestsView', () => {
   });
 
   it('lists pending requests and approves one, then shows the invite link', async () => {
-    vi.mocked(accessRequestsAPI.approve).mockResolvedValue({
+    api.on('post', '/api/access-requests/{request_id}/approve', {
       request: { ...pending, status: 'approved', user_id: approved.user_id },
       user: {
         id: approved.user_id as string,
@@ -142,39 +117,42 @@ describe('AccessRequestsView', () => {
     await user.click(within(dialog).getByLabelText(/Also grant platform admin/));
     await user.click(within(dialog).getByRole('button', { name: 'Approve and create account' }));
 
-    await waitFor(() =>
-      expect(accessRequestsAPI.approve).toHaveBeenCalledWith(
-        pending.id,
-        { workspace_name: 'Acme Bio', grant_demo_workspace: true, platform_admin: true },
-        expect.stringMatching(/^ui-/)
-      )
-    );
     expect(await screen.findByLabelText('Invite link')).toHaveValue(
       'https://beta.fermplot.com/invite/accept?token=abc'
     );
+    const sent = api.lastRequest('post', '/api/access-requests/{request_id}/approve');
+    expect(sent.pathParams).toEqual({ request_id: pending.id });
+    expect(sent.body).toEqual({
+      workspace_name: 'Acme Bio',
+      grant_demo_workspace: true,
+      platform_admin: true,
+    });
+    expect(sent.headers.get('Idempotency-Key')).toMatch(/^ui-/);
     expect(screen.getByText(/forward this link if it doesn't arrive/i)).toBeInTheDocument();
   });
 
   it('closes the approve dialog on a 409 and refreshes the list', async () => {
-    vi.mocked(accessRequestsAPI.approve).mockRejectedValue(
-      new APIError(409, 'Conflict', { detail: { code: 'access_request_not_pending' } })
+    api.on(
+      'post',
+      '/api/access-requests/{request_id}/approve',
+      refusal(409, { code: 'access_request_not_pending' })
     );
     const user = userEvent.setup();
     renderView();
 
     await screen.findByText('New Person');
-    const listed = vi.mocked(accessRequestsAPI.list).mock.calls.length;
+    const listed = api.requestsTo('get', '/api/access-requests').length;
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Approve and create account' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveTextContent('That request was already decided.');
-    expect(vi.mocked(accessRequestsAPI.list).mock.calls.length).toBeGreaterThan(listed);
+    expect(api.requestsTo('get', '/api/access-requests').length).toBeGreaterThan(listed);
   });
 
   it('declines after confirmation', async () => {
-    vi.mocked(accessRequestsAPI.decline).mockResolvedValue({
+    api.on('post', '/api/access-requests/{request_id}/decline', {
       request: { ...pending, status: 'declined' },
     });
     const user = userEvent.setup();
@@ -185,11 +163,15 @@ describe('AccessRequestsView', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Decline' }));
 
-    await waitFor(() => expect(accessRequestsAPI.decline).toHaveBeenCalledWith(pending.id));
+    await waitFor(() =>
+      expect(
+        api.lastRequest('post', '/api/access-requests/{request_id}/decline').pathParams
+      ).toEqual({ request_id: pending.id })
+    );
   });
 
   it('re-issues an invite from the approved tab', async () => {
-    vi.mocked(usersAPI.invite).mockResolvedValue({
+    api.on('post', '/api/users/{user_id}/invite', {
       invite_url: 'https://beta.fermplot.com/invite/accept?token=fresh',
       invite_expires_at: '2026-08-30T10:00:00Z',
     });
@@ -201,16 +183,16 @@ describe('AccessRequestsView', () => {
     await screen.findByText('Done Person');
     await user.click(screen.getByRole('button', { name: 'Resend invite' }));
 
-    await waitFor(() => expect(usersAPI.invite).toHaveBeenCalledWith(approved.user_id));
     expect(await screen.findByLabelText('Invite link')).toHaveValue(
       'https://beta.fermplot.com/invite/accept?token=fresh'
     );
+    expect(api.lastRequest('post', '/api/users/{user_id}/invite').pathParams).toEqual({
+      user_id: approved.user_id,
+    });
   });
 
   it('points an account that already has a password at a reset', async () => {
-    vi.mocked(usersAPI.invite).mockRejectedValue(
-      new APIError(409, 'Conflict', { detail: { code: 'user_has_password' } })
-    );
+    api.on('post', '/api/users/{user_id}/invite', refusal(409, { code: 'user_has_password' }));
     const user = userEvent.setup();
     renderView();
 

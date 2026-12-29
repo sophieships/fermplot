@@ -1,32 +1,32 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient } from '@/__tests__/query-client';
+import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
 import {
   ingestionJob,
   ingestionListItem,
   ingestionResult,
 } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
-import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
-import { APIError } from '@/lib/api/errors';
-import * as errorUtils from '@/lib/error-utils';
+import type {
+  IngestionJobDetail as IngestionJob,
+  IngestionJobListItem,
+} from '@/lib/api/endpoints/ingestions';
 import { makeQueryClient } from '@/lib/query-client';
 import DataLibraryView from '../data-library-view';
 
-vi.mock(
-  '@/lib/api/endpoints/ingestions',
-  () =>
-    ({ ingestionsAPI: { list: vi.fn(), get: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/ingestions')
-    >
-);
+type Listing = ReturnType<typeof listing>;
 
-const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');
-const getIngestion = vi.mocked(ingestionsAPI.get);
-const listIngestions = vi.mocked(ingestionsAPI.list);
+let api: ReturnType<typeof stubApiFetch>;
+
+const answerList = (...replies: Parameters<typeof inTurn<Listing>>) =>
+  api.on('get', '/api/ingestions', inTurn(...replies));
+const listReads = () => api.requestsTo('get', '/api/ingestions');
+const listQueries = () => listReads().map(({ query }) => Object.fromEntries(query));
+const answerDetail = (...replies: Parameters<typeof inTurn<IngestionJob>>) =>
+  api.on('get', '/api/ingestions/{job_id}', inTurn(...replies));
+const detailReads = () => api.requestsTo('get', '/api/ingestions/{job_id}');
 
 function job(overrides: Partial<IngestionJobListItem> = {}): IngestionJobListItem {
   return ingestionListItem({
@@ -61,36 +61,26 @@ function pageOfJobs(startIndex: number): IngestionJobListItem[] {
   );
 }
 
-function detail(status: IngestionJobListItem['status']) {
-  return {
-    ...ingestionJob({ filename: 'fedbatch.csv', status }),
-    step_details: {},
-    retry_allowed: false,
-    result: null,
-  };
+const detail = (status: IngestionJobListItem['status']) =>
+  ingestionJob({ filename: 'fedbatch.csv', status });
+
+function renderView(search = '', queryClient?: QueryClient) {
+  const url = search ? `/data-library?${search}` : '/data-library';
+  return renderApp(<DataLibraryView />, { url, queryClient });
 }
 
-function renderView(search = '', client = createTestQueryClient()) {
-  return renderAt(
-    search ? `/data-library?${search}` : '/data-library',
-    <QueryClientProvider client={client}>
-      <DataLibraryView />
-    </QueryClientProvider>
-  );
-}
+beforeEach(() => {
+  api = stubApiFetch();
+});
 
 describe('DataLibraryView', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
   it('names the page and reaches the metric library, instead of promising a feature', async () => {
-    listIngestions.mockResolvedValue(listing([job()]));
+    answerList(listing([job()]));
     await renderView();
 
     expect(screen.getByRole('heading', { name: 'Data library' })).toBeInTheDocument();
@@ -103,7 +93,7 @@ describe('DataLibraryView', () => {
   });
 
   it('lists each source with what it landed and the run it landed in', async () => {
-    listIngestions.mockResolvedValue(listing([job()]));
+    answerList(listing([job()]));
     await renderView();
 
     expect(await screen.findByText('fedbatch.csv')).toBeInTheDocument();
@@ -116,12 +106,12 @@ describe('DataLibraryView', () => {
   });
 
   it('opens the ingestion named in the URL, links to its run and refreshes on reopening', async () => {
-    listIngestions.mockResolvedValue(listing([job()]));
-    getIngestion.mockResolvedValue(detail('completed'));
+    answerList(listing([job()]));
+    answerDetail(detail('completed'));
     const { router } = await renderView('ingestion=job-1', makeQueryClient());
 
     const dialog = await screen.findByRole('dialog', { name: 'fedbatch.csv' });
-    expect(getIngestion).toHaveBeenCalledWith('job-1', expect.anything());
+    expect(detailReads()[0].pathParams).toEqual({ job_id: 'job-1' });
     expect(within(dialog).getByText('Completed')).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Open run' })).toHaveAttribute(
       'href',
@@ -130,15 +120,15 @@ describe('DataLibraryView', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(router.state.location.href).toBe('/data-library'));
 
-    getIngestion.mockResolvedValue(detail('superseded'));
+    answerDetail(detail('superseded'));
     await userEvent.click(screen.getByRole('link', { name: 'fedbatch.csv' }));
     const reopened = await screen.findByRole('dialog', { name: 'fedbatch.csv' });
     expect(await within(reopened).findByText('Superseded')).toBeInTheDocument();
   });
 
   it('shows the Excel row note in the detail dialog for a completed file', async () => {
-    listIngestions.mockResolvedValue(listing([]));
-    getIngestion.mockResolvedValue({
+    answerList(listing([]));
+    answerDetail({
       ...detail('completed'),
       filename: 'planned.xlsx',
       result: ingestionResult({ filename: 'planned.xlsx', excel_time_rows: [3, 4] }),
@@ -153,33 +143,30 @@ describe('DataLibraryView', () => {
 
   it('refreshes the running ingestion in the dialog until it completes', async () => {
     vi.useFakeTimers();
-    listIngestions.mockResolvedValue(listing([]));
-    getIngestion
-      .mockResolvedValueOnce(detail('running'))
-      .mockResolvedValueOnce(detail('running'))
-      .mockResolvedValue(detail('completed'));
+    answerList(listing([]));
+    answerDetail(detail('running'), detail('running'), detail('completed'));
     await renderView('ingestion=job-1');
     await act(async () => vi.advanceTimersByTimeAsync(0));
 
     const dialog = within(screen.getByRole('dialog', { name: 'fedbatch.csv' }));
     expect(dialog.getByText('Running')).toBeInTheDocument();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(getIngestion).toHaveBeenCalledTimes(2);
+    expect(detailReads()).toHaveLength(2);
     expect(dialog.getByText('Running')).toBeInTheDocument();
 
     await act(async () => vi.advanceTimersByTimeAsync(1999));
-    expect(getIngestion).toHaveBeenCalledTimes(2);
+    expect(detailReads()).toHaveLength(2);
     await act(async () => vi.advanceTimersByTimeAsync(2));
     expect(dialog.getByText('Completed')).toBeInTheDocument();
     await act(async () => vi.advanceTimersByTimeAsync(30000));
-    expect(getIngestion).toHaveBeenCalledTimes(3);
+    expect(detailReads()).toHaveLength(3);
   });
 
   it('shows a hidden or deleted ingestion without retries or logging', async () => {
     vi.useFakeTimers();
-    const logError = vi.spyOn(errorUtils, 'logError').mockImplementation(() => undefined);
-    listIngestions.mockResolvedValue(listing([]));
-    getIngestion.mockRejectedValue(new APIError(404, 'Not Found'));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    answerList(listing([]));
+    answerDetail(refusal(404, 'Not Found'));
     await renderView('ingestion=missing', makeQueryClient());
     await act(async () => vi.advanceTimersByTimeAsync(30000));
 
@@ -188,34 +175,28 @@ describe('DataLibraryView', () => {
       'This ingestion is not visible in this workspace.'
     );
     expect(dialog.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
-    expect(getIngestion).toHaveBeenCalledTimes(1);
-    expect(logError).not.toHaveBeenCalled();
+    expect(detailReads()).toHaveLength(1);
+    expect(logged).not.toHaveBeenCalled();
   });
 
   it('loads and edits a filename filter from the URL, returning to the first page', async () => {
     const filename = 'run_508066_pen810_gb01_r06.csv';
-    listIngestions.mockImplementation(async ({ search, offset } = {}) => {
-      if (search === 'pen810_gb01') return listing([job({ filename })]);
-      const start = offset ?? 0;
+    api.on('get', '/api/ingestions', ({ query }) => {
+      if (query.get('search') === 'pen810_gb01') return listing([job({ filename })]);
+      const start = Number(query.get('offset'));
       return listing(pageOfJobs(start + 1), { total: 75, offset: start });
     });
     const { router } = await renderView('page=3&search=%20old%20');
     await screen.findByText('file-51.csv');
     const filter = screen.getByRole('searchbox', { name: 'Filter by filename' });
     expect(filter).toHaveValue(' old ');
-    expect(listIngestions).toHaveBeenCalledWith(
-      { limit: 25, offset: 50, search: 'old' },
-      expect.anything()
-    );
+    expect(listQueries()).toEqual([{ limit: '25', offset: '50', search: 'old' }]);
 
     fireEvent.change(filter, { target: { value: 'pen810_gb01' } });
 
     const ingestion = await screen.findByRole('link', { name: filename });
     expect(router.state.location.href).toBe('/data-library?search=pen810_gb01');
-    expect(listIngestions).toHaveBeenLastCalledWith(
-      { limit: 25, offset: 0, search: 'pen810_gb01' },
-      expect.anything()
-    );
+    expect(listQueries().at(-1)).toEqual({ limit: '25', offset: '0', search: 'pen810_gb01' });
     expect(ingestion).toHaveAttribute('href', '/data-library?search=pen810_gb01&ingestion=job-1');
 
     await userEvent.clear(filter);
@@ -224,7 +205,7 @@ describe('DataLibraryView', () => {
   });
 
   it('sends a completed job that landed nothing to its mappings', async () => {
-    listIngestions.mockResolvedValue(listing([job({ row_count: 0 })]));
+    answerList(listing([job({ row_count: 0 })]));
     await renderView();
 
     expect(await screen.findByRole('link', { name: /0 — review mappings/ })).toHaveAttribute(
@@ -234,7 +215,7 @@ describe('DataLibraryView', () => {
   });
 
   it('shows each generation’s output and distinguishes assay counts', async () => {
-    listIngestions.mockResolvedValue(
+    answerList(
       listing([
         job({ id: 'old', status: 'superseded', row_count: 1204 }),
         job({ id: 'new', row_count: 17 }),
@@ -251,7 +232,7 @@ describe('DataLibraryView', () => {
   });
 
   it('labels each job with its state', async () => {
-    listIngestions.mockResolvedValue(
+    answerList(
       listing([
         job({ id: 'waiting', run_name: 'Run waiting', status: 'pending' }),
         job({ id: 'working', run_name: 'Run working', status: 'running' }),
@@ -269,7 +250,7 @@ describe('DataLibraryView', () => {
   });
 
   it('offers the upload path when nothing has been ingested', async () => {
-    listIngestions.mockResolvedValue(listing([]));
+    answerList(listing([]));
     await renderView();
 
     expect(await screen.findByText(/Nothing ingested yet/)).toBeInTheDocument();
@@ -277,13 +258,13 @@ describe('DataLibraryView', () => {
   });
 
   it('offers a retry rather than an empty table when the listing fails', async () => {
-    listIngestions.mockRejectedValue(new Error('Ingestions unreachable'));
+    answerList(refusal(500, 'Ingestions unreachable'));
     await renderView();
 
     expect(await screen.findByText('Ingestions unreachable')).toBeInTheDocument();
     expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
 
-    listIngestions.mockResolvedValue(listing([job()]));
+    answerList(listing([job()]));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('fedbatch.csv')).toBeInTheDocument();
   });
@@ -291,29 +272,27 @@ describe('DataLibraryView', () => {
   it('stops after ten failed reads until a retry, which is disabled while it reads', async () => {
     vi.useFakeTimers();
     vi.spyOn(Math, 'random').mockReturnValue(0);
-    listIngestions
-      .mockResolvedValueOnce(listing([job({ status: 'running' })]))
-      .mockRejectedValue(new APIError(503, 'Unavailable'));
+    answerList(listing([job({ status: 'running' })]), refusal(503, 'Unavailable'));
     await renderView();
     await act(async () => vi.advanceTimersByTimeAsync(600000));
-    expect(listIngestions).toHaveBeenCalledTimes(11);
+    expect(listReads()).toHaveLength(11);
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
       window.dispatchEvent(new Event('online'));
       await vi.advanceTimersByTimeAsync(3600000);
     });
-    expect(listIngestions).toHaveBeenCalledTimes(11);
+    expect(listReads()).toHaveLength(11);
 
-    let finishRead: (value: ReturnType<typeof listing>) => void = () => undefined;
-    listIngestions.mockImplementation(() => new Promise((resolve) => (finishRead = resolve)));
+    const read = deferredReply<Listing>();
+    answerList(read.promise);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(listIngestions).toHaveBeenCalledTimes(12);
+    expect(listReads()).toHaveLength(12);
     expect(screen.getByRole('button', { name: 'Checking status…' })).toBeDisabled();
     await act(async () => {
-      finishRead(listing([job()]));
+      read.resolve(listing([job()]));
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByText('1,204 rows')).toBeInTheDocument();
@@ -322,7 +301,7 @@ describe('DataLibraryView', () => {
 
   describe('paging the listing', () => {
     it('says how many ingestions there are, not just how many fit on a page', async () => {
-      listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
+      answerList(listing(pageOfJobs(1), { total: 619 }));
       await renderView();
 
       expect(await screen.findByText('619 ingestions, newest first')).toBeInTheDocument();
@@ -330,23 +309,23 @@ describe('DataLibraryView', () => {
     });
 
     it('counts a lone ingestion in the singular', async () => {
-      listIngestions.mockResolvedValue(listing([job()]));
+      answerList(listing([job()]));
       await renderView();
 
       expect(await screen.findByText('1 ingestion, newest first')).toBeInTheDocument();
     });
 
     it('asks the server for the page the URL names', async () => {
-      listIngestions.mockResolvedValue(listing(pageOfJobs(51), { total: 619, offset: 50 }));
+      answerList(listing(pageOfJobs(51), { total: 619, offset: 50 }));
       await renderView('page=3');
 
       await screen.findByText('file-51.csv');
-      expect(listIngestions).toHaveBeenCalledWith({ limit: 25, offset: 50 }, expect.anything());
+      expect(listQueries()).toEqual([{ limit: '25', offset: '50' }]);
       expect(screen.getByText('Page 3 of 25')).toBeInTheDocument();
     });
 
     it('pushes the page it moves to onto the URL, so it can be linked to and walked back', async () => {
-      listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
+      answerList(listing(pageOfJobs(1), { total: 619 }));
       const { router } = await renderView();
 
       await screen.findByText('file-1.csv');
@@ -357,7 +336,7 @@ describe('DataLibraryView', () => {
     });
 
     it('drops the parameter rather than writing page=1, and keeps the rest of the query', async () => {
-      listIngestions.mockResolvedValue(listing(pageOfJobs(26), { total: 619, offset: 25 }));
+      answerList(listing(pageOfJobs(26), { total: 619, offset: 25 }));
       const { router } = await renderView('page=2&tab=sources');
 
       await screen.findByText('file-26.csv');
@@ -368,7 +347,7 @@ describe('DataLibraryView', () => {
     });
 
     it('offers a way back when the URL asks for a page past the end', async () => {
-      listIngestions.mockResolvedValue(listing([], { total: 619, offset: 2450 }));
+      answerList(listing([], { total: 619, offset: 2450 }));
       const { router } = await renderView('page=99');
 
       expect(await screen.findByText(/Page 99 is past the end/)).toBeInTheDocument();
@@ -380,15 +359,15 @@ describe('DataLibraryView', () => {
     });
 
     it('treats a page number that is not one as page 1', async () => {
-      listIngestions.mockResolvedValue(listing(pageOfJobs(1), { total: 619 }));
+      answerList(listing(pageOfJobs(1), { total: 619 }));
       await renderView('page=-4');
 
       await screen.findByText('file-1.csv');
-      expect(listIngestions).toHaveBeenCalledWith({ limit: 25, offset: 0 }, expect.anything());
+      expect(listQueries()).toEqual([{ limit: '25', offset: '0' }]);
     });
 
     it('leaves out the controls when everything fits on one page', async () => {
-      listIngestions.mockResolvedValue(listing([job()]));
+      answerList(listing([job()]));
       await renderView();
 
       await screen.findByText('fedbatch.csv');
@@ -402,7 +381,7 @@ describe('DataLibraryView', () => {
 it('shows an unknown status alongside the uploaded file', async () => {
   const item = job();
   Reflect.set(item, 'status', '__proto__');
-  listIngestions.mockResolvedValue(listing([item]));
+  answerList(listing([item]));
 
   await renderView();
 

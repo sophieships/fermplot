@@ -1,98 +1,32 @@
-import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient } from '@/__tests__/query-client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
+import { renderApp } from '@/__tests__/test-app';
 import { AnalyticsSummary } from '@/features/analytics/components/analytics-summary';
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
-import type {
-  RunFacetField,
-  RunFacets,
-  RunFacetsResponse,
-  RunListItem,
-} from '@/lib/api/endpoints/runs';
-import { RunStatus } from '@/lib/run-status';
+import type { RunFacets } from '@/lib/api/endpoints/runs';
 
-vi.mock(
-  '@/lib/api/endpoints/analysis',
-  () =>
-    ({ analysisAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/analysis')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/ingestions',
-  () =>
-    ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/ingestions')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({ runsAPI: { list: vi.fn(), facets: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/runs')
-    >
-);
+let api: ReturnType<typeof stubApiFetch>;
 
-const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
-const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');
-const { runsAPI } = await import('@/lib/api/endpoints/runs');
-
-const listAnalyses = vi.mocked(analysisAPI.list);
-const listIngestions = vi.mocked(ingestionsAPI.list);
-const listRuns = vi.mocked(runsAPI.list);
-const getFacets = vi.mocked(runsAPI.facets);
-
-const EMPTY_FACET: RunFacetField = { buckets: [], missing_count: 0 };
-
-function facetsResponse(fields: Partial<RunFacets>, total: number): RunFacetsResponse {
-  return {
-    total,
-    facets: {
-      program: EMPTY_FACET,
-      site: EMPTY_FACET,
-      scale_l: EMPTY_FACET,
-      organism: EMPTY_FACET,
-      product: EMPTY_FACET,
-      model_key: EMPTY_FACET,
-      operation_mode: EMPTY_FACET,
-      campaign: EMPTY_FACET,
-      seed: EMPTY_FACET,
-      tags: EMPTY_FACET,
-      ...fields,
-    },
-  };
+function serveFacets(fields: Partial<RunFacets>) {
+  api.on('get', '/api/runs/facets', ({ query }) =>
+    query.get('status') === 'completed'
+      ? { total: 17, facets: emptyRunFacets }
+      : { total: 42, facets: { ...emptyRunFacets, ...fields } }
+  );
 }
 
-function run(id: string, name: string): RunListItem {
-  return {
-    origin_ts_utc: null,
-    origin_kind: null,
-    duration_hours: null,
-    id,
-    name,
-    status: RunStatus.COMPLETED,
-    data_revision: '0',
-    timezone: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    created_at: '2026-08-01T00:00:00Z',
-    experiment_id: null,
-    experiment_name: null,
-    program: null,
-    site: null,
-    scale_l: null,
-    organism: null,
-    product: null,
-    model_key: null,
-    operation_mode: null,
-    campaign: null,
-    seed: null,
-    tags: null,
-  };
+function serveAnalyses(...analysis_runs: AnalysisRunListItem[]) {
+  api.on('get', '/api/analysis-runs', {
+    analysis_runs,
+    total: analysis_runs.length,
+    limit: 20,
+    offset: 0,
+    has_more: false,
+  });
 }
 
 function analysis(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunListItem {
@@ -115,15 +49,7 @@ function analysis(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunList
   };
 }
 
-function renderSummary() {
-  const client = createTestQueryClient();
-  return renderAt(
-    '/',
-    <QueryClientProvider client={client}>
-      <AnalyticsSummary />
-    </QueryClientProvider>
-  );
-}
+const renderSummary = () => renderApp(<AnalyticsSummary />);
 
 function kpiCard(title: string): HTMLElement {
   const card = screen.getByText(title).closest('a');
@@ -142,41 +68,26 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  getFacets.mockImplementation((params) =>
-    Promise.resolve(
-      params?.status?.[0] === 'completed'
-        ? facetsResponse({}, 17)
-        : facetsResponse(
-            {
-              program: {
-                buckets: [
-                  { value: 'Upstream', count: 30 },
-                  { value: 'Downstream', count: 12 },
-                ],
-                missing_count: 0,
-              },
-              site: { buckets: [{ value: 'Basel', count: 25 }], missing_count: 17 },
-              product: { buckets: [{ value: 'mAb-1', count: 20 }], missing_count: 22 },
-            },
-            42
-          )
-    )
-  );
-  listIngestions.mockResolvedValue({ jobs: [], total: 5, limit: 1, offset: 0, has_more: false });
-  listRuns.mockResolvedValue({
-    runs: [run('run-1', 'Fermentation 12')],
+  api = stubApiFetch();
+  serveFacets({
+    program: {
+      buckets: [
+        { value: 'Upstream', count: 30 },
+        { value: 'Downstream', count: 12 },
+      ],
+      missing_count: 0,
+    },
+    site: { buckets: [{ value: 'Basel', count: 25 }], missing_count: 17 },
+    product: { buckets: [{ value: 'mAb-1', count: 20 }], missing_count: 22 },
+  });
+  api.on('get', '/api/ingestions', { jobs: [], total: 5, limit: 1, offset: 0, has_more: false });
+  api.on('get', '/api/runs', {
+    runs: [runListItemFixture({ id: 'run-1', name: 'Fermentation 12' })],
     total: 1,
     limit: 200,
     offset: 0,
   });
-  listAnalyses.mockResolvedValue({
-    analysis_runs: [analysis()],
-    total: 1,
-    limit: 20,
-    offset: 0,
-    has_more: false,
-  });
+  serveAnalyses(analysis());
 });
 
 describe('analytics summary', () => {
@@ -187,7 +98,7 @@ describe('analytics summary', () => {
     expect(within(kpiCard('Runs in workspace')).getByText('42')).toBeInTheDocument();
     expect(within(kpiCard('Completed runs')).getByText('17')).toBeInTheDocument();
     expect(within(kpiCard('Ingestions, last 7 days')).getByText('5')).toBeInTheDocument();
-    expect(getFacets).toHaveBeenCalledTimes(2);
+    expect(api.requestsTo('get', '/api/runs/facets')).toHaveLength(2);
   });
 
   it('lists analyses with their result labels, run links and warning counts', async () => {
@@ -222,16 +133,10 @@ describe('analytics summary', () => {
         response_label: 'Product at harvest',
       },
     };
-    listAnalyses.mockResolvedValue({
-      analysis_runs: [
-        studyResponse,
-        analysis({ id: 'analysis-2', run_id: 'run-unlisted', analysis_type: 'yield' }),
-      ],
-      total: 2,
-      limit: 20,
-      offset: 0,
-      has_more: false,
-    });
+    serveAnalyses(
+      studyResponse,
+      analysis({ id: 'analysis-2', run_id: 'run-unlisted', analysis_type: 'yield' })
+    );
     await renderSummary();
 
     const named = (await screen.findByText('Fermentation 12')).closest('tr');
@@ -260,13 +165,7 @@ describe('analytics summary', () => {
   });
 
   it('guides an empty workspace to its runs instead of showing sample rows', async () => {
-    listAnalyses.mockResolvedValue({
-      analysis_runs: [],
-      total: 0,
-      limit: 20,
-      offset: 0,
-      has_more: false,
-    });
+    serveAnalyses();
     await renderSummary();
 
     expect(
@@ -277,13 +176,7 @@ describe('analytics summary', () => {
   });
 
   it('names an analysis with no run rather than inventing a link', async () => {
-    listAnalyses.mockResolvedValue({
-      analysis_runs: [analysis({ run_id: null })],
-      total: 1,
-      limit: 20,
-      offset: 0,
-      has_more: false,
-    });
+    serveAnalyses(analysis({ run_id: null }));
     await renderSummary();
 
     const row = (await screen.findByText('Not linked to a run')).closest('tr');
@@ -314,20 +207,15 @@ describe('analytics summary', () => {
   });
 
   it('scales the bars off the largest bucket even when they arrive out of order', async () => {
-    getFacets.mockResolvedValue(
-      facetsResponse(
-        {
-          program: {
-            buckets: [
-              { value: 'Downstream', count: 12 },
-              { value: 'Upstream', count: 30 },
-            ],
-            missing_count: 0,
-          },
-        },
-        42
-      )
-    );
+    serveFacets({
+      program: {
+        buckets: [
+          { value: 'Downstream', count: 12 },
+          { value: 'Upstream', count: 30 },
+        ],
+        missing_count: 0,
+      },
+    });
     const { container } = await renderSummary();
 
     await screen.findByText('Downstream');
@@ -338,20 +226,29 @@ describe('analytics summary', () => {
   });
 
   it('reports a failed analyses list instead of claiming the workspace is empty', async () => {
-    listAnalyses.mockRejectedValue(new Error('Analyses unreachable'));
+    api.on('get', '/api/analysis-runs', refusal(500, 'Analyses unreachable'));
     await renderSummary();
 
     const card = cardTitled('Recent analyses');
     expect(await within(card).findByText('Analyses unreachable')).toBeInTheDocument();
     expect(screen.queryByText(/No analyses in this workspace yet/)).not.toBeInTheDocument();
 
-    listAnalyses.mockClear();
+    serveAnalyses(analysis());
     await userEvent.click(within(card).getByRole('button', { name: 'Retry' }));
-    expect(listAnalyses).toHaveBeenCalled();
+    expect(await within(card).findByRole('link', { name: 'Fermentation 12' })).toBeInTheDocument();
   });
 
   it('falls back to run ids and says so when the run list fails, then recovers on retry', async () => {
-    listRuns.mockRejectedValueOnce(new Error('Runs unreachable'));
+    api.on(
+      'get',
+      '/api/runs',
+      inTurn(refusal(500, 'Runs unreachable'), {
+        runs: [runListItemFixture({ id: 'run-1', name: 'Fermentation 12' })],
+        total: 1,
+        limit: 200,
+        offset: 0,
+      })
+    );
     await renderSummary();
 
     expect(await screen.findByRole('link', { name: 'run-1' })).toHaveAttribute(
@@ -366,16 +263,16 @@ describe('analytics summary', () => {
   });
 
   it('offers a retry rather than an empty breakdown when facets fail', async () => {
-    getFacets.mockRejectedValue(new Error('Facets unreachable'));
+    api.on('get', '/api/runs/facets', refusal(500, 'Facets unreachable'));
     await renderSummary();
 
     const card = cardTitled('Run breakdown');
     expect(await within(card).findByText('Facets unreachable')).toBeInTheDocument();
     expect(screen.queryByText('No program recorded')).not.toBeInTheDocument();
 
-    getFacets.mockClear();
+    serveFacets({ site: { buckets: [{ value: 'Basel', count: 25 }], missing_count: 17 } });
     await userEvent.click(within(card).getByRole('button', { name: 'Retry' }));
-    expect(getFacets).toHaveBeenCalled();
+    expect(await within(card).findByText('Basel')).toBeInTheDocument();
   });
 
   it('shows placeholders, not an empty workspace, while queries are paused offline', async () => {

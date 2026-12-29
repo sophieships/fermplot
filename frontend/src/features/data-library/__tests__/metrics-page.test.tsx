@@ -1,23 +1,13 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderAt } from '@/__tests__/memory-router';
+import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
 import { toast } from '@/__tests__/toast-mock';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import type { Metric, MetricsListParams } from '@/lib/api/endpoints/metrics';
+import type { Metric } from '@/lib/api/endpoints/metrics';
 import { MetricsPage } from '../components/metrics-page';
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), create: vi.fn(), isAdmin: false }));
-
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({
-      metricsAPI: { list: mocks.list, get: mocks.get, create: mocks.create },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
-);
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function metric(code: string, displayName: string, isReviewed = true): Metric {
@@ -28,46 +18,44 @@ function metric(code: string, displayName: string, isReviewed = true): Metric {
   });
 }
 
-function listing(metrics: Metric[]) {
-  return { metrics, total: metrics.length };
+function listing(metrics: Metric[], total = metrics.length) {
+  return {
+    metrics: metrics.map((item) => ({ ...item, analysis_role: item.analysis_role ?? null })),
+    total,
+    limit: 50,
+    offset: 0,
+  };
 }
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
+let api: ReturnType<typeof stubApiFetch>;
 
-function renderPage(url = '/data-library/metrics') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return renderAt(
-    url,
-    <QueryClientProvider client={client}>
-      <MetricsPage />
-    </QueryClientProvider>,
-    { auth: { principal: { roles: mocks.isAdmin ? ['admin'] : [] } } }
-  );
-}
+const answerList = (...replies: Parameters<typeof inTurn<ReturnType<typeof listing>>>) =>
+  api.on('get', '/api/metrics', inTurn(...replies));
+const lastListQuery = () => Object.fromEntries(api.lastRequest('get', '/api/metrics').query);
+
+const renderPage = (url = '/data-library/metrics', roles: string[] = []) =>
+  renderApp(<MetricsPage />, { url, auth: { principal: { roles } } });
 
 beforeEach(() => {
-  mocks.list.mockReset();
-  mocks.get.mockReset();
-  mocks.create.mockReset();
-  mocks.isAdmin = false;
+  api = stubApiFetch();
 });
 
 it('opens the requested metric from a link while the metrics page is already open', async () => {
-  mocks.list.mockResolvedValue(listing([metric('ph', 'pH')]));
-  mocks.get.mockResolvedValue(metric('methanol_conc', 'Methanol concentration'));
+  answerList(listing([metric('ph', 'pH')]));
+  api.on('get', '/api/metrics/{code}', metric('methanol_conc', 'Methanol concentration'));
   const { router } = await renderPage('/data-library/metrics');
   await userEvent.click(await screen.findByRole('tab', { name: 'Species' }));
 
   await act(() => router.navigate({ href: '/data-library/metrics?metric=methanol_conc' }));
 
   expect(await screen.findByRole('heading', { name: 'Methanol concentration' })).toBeVisible();
-  expect(mocks.get).toHaveBeenCalledWith('methanol_conc');
+  expect(api.lastRequest('get', '/api/metrics/{code}').pathParams).toEqual({
+    code: 'methanol_conc',
+  });
 });
 
 it('keeps a metric visible under Uncategorized for a new measurement category', async () => {
-  mocks.list.mockResolvedValue(
+  answerList(
     listing([
       metricFixture('titer', 'Titer', {
         measurement_category: 'concentration_sensor' as Metric['measurement_category'],
@@ -81,8 +69,10 @@ it('keeps a metric visible under Uncategorized for a new measurement category', 
 });
 
 it('shows neutral labels for unfamiliar classifications in metric detail', async () => {
-  mocks.list.mockResolvedValue(listing([metric('titer', 'Titer')]));
-  mocks.get.mockResolvedValue(
+  answerList(listing([metric('titer', 'Titer')]));
+  api.on(
+    'get',
+    '/api/metrics/{code}',
     metricFixture('titer', 'Titer', {
       measurement_category: 'sensor' as Metric['measurement_category'],
       quantity_kind: 'concentration_rate' as Metric['quantity_kind'],
@@ -96,10 +86,33 @@ it('shows neutral labels for unfamiliar classifications in metric detail', async
   expect(screen.getByText('Unknown quantity kind')).toBeInTheDocument();
 });
 
+it('shows what a metric measures, and why its detail failed until a retry reads it', async () => {
+  answerList(listing([metric('glucose_delivered', 'Glucose delivered')]));
+  api.on(
+    'get',
+    '/api/metrics/{code}',
+    inTurn(
+      refusal(500, 'Metric service unavailable'),
+      metricFixture('glucose_delivered', 'Glucose delivered', {
+        quantity_kind: 'cumulative_amount_delivered',
+        species: 'glucose',
+      })
+    )
+  );
+  await renderPage('/data-library/metrics?metric=glucose_delivered');
+
+  expect(await screen.findByText('Metric service unavailable')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect((await screen.findByText('Quantity kind')).nextElementSibling).toHaveTextContent(
+    'Cumulative amount delivered'
+  );
+  expect(screen.getByText('Species', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+    'glucose'
+  );
+});
+
 it('shows why the metric list failed and loads it again on retry', async () => {
-  mocks.list
-    .mockRejectedValueOnce(new Error('Metric list unavailable'))
-    .mockResolvedValueOnce(listing([metric('ph', 'pH')]));
+  answerList(refusal(500, 'Metric list unavailable'), listing([metric('ph', 'pH')]));
   await renderPage();
 
   expect(await screen.findByText('Metric list unavailable')).toBeVisible();
@@ -109,28 +122,22 @@ it('shows why the metric list failed and loads it again on retry', async () => {
 
 it('keeps the Create metric dialog closed after a save succeeds during a list error', async () => {
   const user = userEvent.setup();
-  const search = deferred<ReturnType<typeof listing>>();
-  const save = deferred<Metric>();
+  const search = deferredReply<ReturnType<typeof listing>>();
+  const save = deferredReply<Metric>();
   const titer = metric('titer', 'Titer');
-  mocks.isAdmin = true;
-  mocks.list
-    .mockResolvedValueOnce(listing([metric('ph', 'pH')]))
-    .mockReturnValueOnce(search.promise)
-    .mockResolvedValueOnce(listing([titer]));
-  mocks.create.mockReturnValueOnce(save.promise);
-  await renderPage();
+  answerList(listing([metric('ph', 'pH')]), search.promise, listing([titer]));
+  api.on('post', '/api/metrics', save.promise);
+  await renderPage(undefined, ['admin']);
 
   await user.type(await screen.findByPlaceholderText('Search metrics...'), 'titer');
-  await waitFor(() =>
-    expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'titer' }))
-  );
+  await waitFor(() => expect(lastListQuery()).toMatchObject({ search: 'titer' }));
   await user.click(screen.getByRole('button', { name: 'New' }));
   const dialog = screen.getByRole('dialog', { name: 'Create metric' });
   await user.type(within(dialog).getByLabelText('Display name'), 'Titer');
   await user.click(within(dialog).getByRole('button', { name: 'Create metric' }));
   expect(await within(dialog).findByRole('button', { name: 'Saving...' })).toBeDisabled();
 
-  search.reject(new Error('Metric list unavailable'));
+  search.resolve(refusal(500, 'Metric list unavailable'));
   expect(await screen.findByText('Metric list unavailable')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
   expect(dialog).not.toBeInTheDocument();
@@ -149,9 +156,10 @@ it('pages to the metrics past the first fifty', async () => {
     const number = String(index).padStart(2, '0');
     return metric(`metric_${number}`, `Metric ${number}`);
   });
-  mocks.list.mockImplementation(({ offset = 0, limit = 50 }: MetricsListParams = {}) =>
-    Promise.resolve({ metrics: all.slice(offset, offset + limit), total: all.length })
-  );
+  api.on('get', '/api/metrics', ({ query }) => {
+    const offset = Number(query.get('offset'));
+    return listing(all.slice(offset, offset + Number(query.get('limit'))), all.length);
+  });
   await renderPage();
 
   expect(await screen.findByRole('button', { name: /Metric 49/ })).toBeInTheDocument();
@@ -162,7 +170,7 @@ it('pages to the metrics past the first fifty', async () => {
 
   expect(await screen.findByRole('button', { name: /Metric 50/ })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Metric 00/ })).not.toBeInTheDocument();
-  expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 50, offset: 50 }));
+  expect(lastListQuery()).toMatchObject({ limit: '50', offset: '50' });
 });
 
 describe('metrics search', () => {
@@ -175,10 +183,12 @@ describe('metrics search', () => {
 
   it('keeps the search box focused and typing while a new search loads', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const pending = deferred<ReturnType<typeof listing>>();
-    mocks.list
-      .mockResolvedValueOnce(listing([metric('glucose', 'Glucose'), metric('ph', 'pH')]))
-      .mockReturnValueOnce(pending.promise);
+    const pending = deferredReply<ReturnType<typeof listing>>();
+    answerList(
+      listing([metric('glucose', 'Glucose'), metric('ph', 'pH')]),
+      pending.promise,
+      listing([metric('glucose', 'Glucose')])
+    );
     await renderPage();
 
     const input = await screen.findByPlaceholderText('Search metrics...');
@@ -187,7 +197,7 @@ describe('metrics search', () => {
       await vi.advanceTimersByTimeAsync(300);
     });
 
-    expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'gluc' }));
+    expect(lastListQuery()).toMatchObject({ search: 'gluc' });
     const searchBox = screen.getByPlaceholderText('Search metrics...');
     expect(searchBox).toBe(input);
     expect(searchBox).toHaveFocus();
@@ -197,21 +207,18 @@ describe('metrics search', () => {
     await user.type(searchBox, 'o');
     expect(searchBox).toHaveValue('gluco');
 
-    mocks.list.mockResolvedValueOnce(listing([metric('glucose', 'Glucose')]));
     await act(async () => {
       pending.resolve(listing([metric('glucose', 'Glucose')]));
       await vi.advanceTimersByTimeAsync(300);
     });
-    expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'gluco' }));
+    expect(lastListQuery()).toMatchObject({ search: 'gluco' });
     expect(screen.queryByRole('button', { name: /pH/ })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('Search metrics...')).toHaveFocus();
   });
 
   it('keeps the search box when a search matches nothing', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    mocks.list
-      .mockResolvedValueOnce(listing([metric('ph', 'pH')]))
-      .mockResolvedValueOnce(listing([]));
+    answerList(listing([metric('ph', 'pH')]), listing([]));
     await renderPage();
 
     const input = await screen.findByPlaceholderText('Search metrics...');
@@ -227,23 +234,18 @@ describe('metrics search', () => {
 
 describe('metrics admin filters', () => {
   it('keeps the filters when they leave no metrics', async () => {
-    mocks.isAdmin = true;
-    mocks.list
-      .mockResolvedValueOnce(listing([metric('ph', 'pH', false)]))
-      .mockResolvedValueOnce(listing([]));
-    await renderPage();
+    answerList(listing([metric('ph', 'pH', false)]), listing([]));
+    await renderPage(undefined, ['admin']);
     await screen.findByRole('button', { name: /pH/ });
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Include unreviewed' }));
 
     expect(await screen.findByText('No metrics match these filters')).toBeInTheDocument();
-    expect(mocks.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ include_unreviewed: false })
-    );
+    expect(lastListQuery()).toMatchObject({ include_unreviewed: 'false' });
     const checkbox = screen.getByRole('checkbox', { name: 'Include unreviewed' });
     expect(checkbox).not.toBeChecked();
 
-    mocks.list.mockResolvedValueOnce(listing([metric('ph', 'pH', false)]));
+    answerList(listing([metric('ph', 'pH', false)]));
     await userEvent.click(checkbox);
 
     expect(await screen.findByRole('button', { name: /pH/ })).toBeInTheDocument();
