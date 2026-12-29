@@ -22,9 +22,9 @@ def test_service_identity_survives_a_round_trip_and_integrations_block_reversal(
             original = db.execute(system, identity).one()
 
         for operation, destination in (
-            ("upgrade", "head"),
+            ("upgrade", "service_principal_keys_20261208"),
             ("downgrade", _PREVIOUS),
-            ("upgrade", "head"),
+            ("upgrade", "service_principal_keys_20261208"),
         ):
             moved = _alembic(target, operation, destination)
             assert moved.returncode == 0, moved.stderr
@@ -45,7 +45,9 @@ def test_service_identity_survives_a_round_trip_and_integrations_block_reversal(
 
 
 def test_upgrade_refuses_stored_shared_key_authority_after_downgrade(guarded_database):
-    target = prepared_target(guarded_database, "stored_authority", "head")
+    target = prepared_target(
+        guarded_database, "stored_authority", "service_principal_keys_20261208"
+    )
     rolled_back = _alembic(target, "downgrade", _PREVIOUS)
     assert rolled_back.returncode == 0, rolled_back.stderr
     engine = create_engine(target.migration_database_url)
@@ -65,7 +67,7 @@ def test_upgrade_refuses_stored_shared_key_authority_after_downgrade(guarded_dat
                 {"id": board_id},
             )
 
-        refused = _alembic(target, "upgrade", "head")
+        refused = _alembic(target, "upgrade", "service_principal_keys_20261208")
         assert refused.returncode != 0
         assert "Cannot upgrade 0169 while boards contains api_key authority" in refused.stderr
         with engine.connect() as db:

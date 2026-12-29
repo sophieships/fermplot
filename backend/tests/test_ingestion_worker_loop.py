@@ -52,7 +52,7 @@ def test_the_job_loop_runs_a_queued_generation_to_publication(
             None,
         )
         with Session(engine) as db:
-            assert _generation_counts(db, job_id) == (4, 4, 4)
+            assert _generation_counts(db, job_id) == 4
             assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()
@@ -85,7 +85,7 @@ def test_the_job_loop_frees_a_claim_whose_publication_raised_and_runs_the_retry(
         waiting = _job_row(engine, job_id)
         assert (waiting.status, waiting.failure_kind) == ("pending", "transient")
         with Session(engine) as db:
-            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert _generation_counts(db, job_id) == 0
 
         make_ingestion_job_due(engine, job_id)
         assert loop.run_once() is True
@@ -94,7 +94,7 @@ def test_the_job_loop_frees_a_claim_whose_publication_raised_and_runs_the_retry(
         retried = _queue_row(engine, job_id)
         assert (retried.state, retried.attempt_count) == ("succeeded", 2)
         with Session(engine) as db:
-            assert _generation_counts(db, job_id) == (4, 4, 4)
+            assert _generation_counts(db, job_id) == 4
             assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()
@@ -130,7 +130,7 @@ def test_a_heartbeat_during_publication_leaves_the_worker_running(
         assert exits == []
         assert _queue_row(engine, job_id).state == "succeeded"
         with Session(engine) as db:
-            assert _generation_counts(db, job_id) == (4, 4, 4)
+            assert _generation_counts(db, job_id) == 4
             assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()

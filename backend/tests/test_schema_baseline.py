@@ -332,11 +332,18 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
                 "fermplot_keep_lineage_identity",
                 "fermplot_validation_flags_are_valid",
             }
-        downgraded = _alembic(target, "downgrade", "-1")
-        assert downgraded.returncode != 0
-        assert "Dropped measurement row tables cannot be reconstructed" in downgraded.stderr
     finally:
         engine.dispose()
+
+
+@pytest.mark.integration
+def test_drop_measurement_row_tables_refuses_downgrade(guarded_database):
+    target = prepared_target(
+        guarded_database, "drop_rows_downgrade", "drop_measurement_rows_20261228"
+    )
+    downgraded = _alembic(target, "downgrade", "-1")
+    assert downgraded.returncode != 0
+    assert "Dropped measurement row tables cannot be reconstructed" in downgraded.stderr
 
 
 @pytest.mark.integration

@@ -72,13 +72,14 @@ def _seed_channel_dependencies(conn: sa.Connection) -> dict[str, str]:
     conn.execute(
         text(
             "INSERT INTO acquisition_source_segments "
-            "(id, workspace_id, data_source_id, acquisition_id, channel_kind, channel_key) "
-            "VALUES (:id, :workspace_id, :data_source_id, :acquisition_id, "
+            "(id, workspace_id, run_id, data_source_id, acquisition_id, channel_kind, channel_key) "
+            "VALUES (:id, :workspace_id, :run_id, :data_source_id, :acquisition_id, "
             "'parser_column', 'DO (%)')"
         ),
         {
             "id": segment_id,
             "workspace_id": LEGACY_QUARANTINE_ID,
+            "run_id": run_id,
             "data_source_id": data_source_id,
             "acquisition_id": acquisition_id,
         },
@@ -163,7 +164,7 @@ def test_validation_flags_function_enforces_flag_shape(guarded_database):
                         [
                             {
                                 "rule": "above_range",
-                                "severity": "suspect",
+                                "severity": "warn",
                                 "message": "Above range",
                                 "params": {},
                             }

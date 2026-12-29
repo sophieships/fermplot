@@ -20,13 +20,13 @@ Downgrade is refused because the dropped row tables cannot be reconstructed from
 channel rows; restore from the pre-migration backup instead.
 
 Revision ID: drop_measurement_rows_20261228
-Revises: confirmations_20261221
+Revises: audit_export_action_20261228
 """
 
 from alembic import op
 
 revision = "drop_measurement_rows_20261228"
-down_revision = "confirmations_20261221"
+down_revision = "audit_export_action_20261228"
 branch_labels = None
 depends_on = None
 
