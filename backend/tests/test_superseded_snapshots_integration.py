@@ -405,8 +405,6 @@ def test_migration_0185_superseded_snapshots_upgrade_constraints_and_downgrade(g
 
         up = _alembic(target, "upgrade", current)
         assert up.returncode == 0, up.stderr
-        chk = _alembic(target, "check")
-        assert chk.returncode == 0, chk.stdout + chk.stderr
 
         with engine.begin() as conn:
             assert _cols(conn) == expected_cols

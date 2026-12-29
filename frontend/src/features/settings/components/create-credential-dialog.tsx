@@ -52,7 +52,11 @@ export function CreateCredentialDialog({
   onOpenChange: (open: boolean) => void;
   onSubmit: (body: DelegatedCredentialCreate) => void;
 }): React.ReactElement {
-  const { scopeKey, isSwitching } = useCurrentUser();
+  const { principal, scopeKey, isSwitching } = useCurrentUser();
+  const isWorkspaceAdmin = principal?.active_workspace?.role === 'admin';
+  const selectableScopes = isWorkspaceAdmin
+    ? DELEGATED_SCOPES
+    : DELEGATED_SCOPES.filter((scope) => scope !== 'export:read');
   const [offset, setOffset] = useState(0);
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<DelegatedScope[]>(['data:read']);
@@ -120,7 +124,7 @@ export function CreateCredentialDialog({
 
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Scopes</legend>
-              {DELEGATED_SCOPES.map((scope) => (
+              {selectableScopes.map((scope) => (
                 <div key={scope} className="flex items-center gap-2 text-sm">
                   <Checkbox
                     id={`credential-scope-${scope}`}

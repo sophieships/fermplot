@@ -7,14 +7,15 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
-from app.api.bundle_response import PreparedBundleResponse
+from app.api.bundle_response import PreparedBundleResponse, register_prepared_bundle
 from app.api.refusals import TEXT, coded_refusal, refusal_responses
-from app.auth import active_workspace, require_workspace_admin
-from app.core.rate_limit import DATA_LIMIT, limiter
+from app.auth import active_workspace, require_workspace_viewer
+from app.core.rate_limit import EXPORT_LIMIT, limiter
 from app.db.database import ScientificReadUnavailable, get_db, scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.roles import role_at_least
 from app.kernel.wire import NO_STORE
-from app.models.domain import TargetType
+from app.models.domain import DelegatedScope, TargetType
 from app.portable.fermplot.workspace_bundle_models import (
     RUN_BUNDLE_FORMAT_VERSION,
     WORKSPACE_BUNDLE_FORMAT,
@@ -48,6 +49,27 @@ SUPERSEDED_SNAPSHOT_MISMATCH_MESSAGE = (
 )
 
 
+def require_workspace_export_access(
+    actor: Principal = Depends(require_workspace_viewer),
+) -> Principal:
+    """Admit workspace admins or delegated credentials carrying ``export:read``.
+
+    Human sessions and non-delegated principals always require workspace ``admin``.
+    Delegated credentials stay inside the ``scientist`` role ceiling and are admitted
+    only for scientific-only export when carrying ``export:read`` in ``workspace`` mode.
+    """
+    grant = actor.delegated
+    if grant is not None:
+        if DelegatedScope.EXPORT_READ.value not in grant.scopes:
+            raise Refusal(RefusalKind.FORBIDDEN, "delegated_scope_denied", headers=NO_STORE)
+        if grant.resource_mode != "workspace":
+            raise Refusal(RefusalKind.FORBIDDEN, "delegated_resource_denied", headers=NO_STORE)
+        return actor
+    if not role_at_least(active_workspace(actor).role, "admin"):
+        raise Refusal(RefusalKind.FORBIDDEN, "workspace_permission_denied")
+    return actor
+
+
 @router.get(
     "/workspace-export",
     response_class=FileResponse,
@@ -65,20 +87,23 @@ SUPERSEDED_SNAPSHOT_MISMATCH_MESSAGE = (
             coded_refusal("scientific_read_unavailable", message=TEXT),
         ),
     },
-    dependencies=[Depends(require_workspace_admin), Depends(demo_preparation)],
+    dependencies=[Depends(require_workspace_export_access), Depends(demo_preparation)],
 )
-@limiter.limit(DATA_LIMIT)
+@limiter.limit(EXPORT_LIMIT)
 def export_workspace_bundle(
     request: Request,
     include_superseded_snapshots: bool = Query(
         False,
         description="Include verified superseded generation .jsonl.gz snapshots in the archive.",
     ),
-    actor: Principal = Depends(require_workspace_admin),
+    actor: Principal = Depends(require_workspace_export_access),
     db: Session = Depends(get_db),
 ) -> FileResponse:
     """Prepare a bounded workspace export ZIP in one snapshot, then record an audit event."""
     workspace = active_workspace(actor)
+    is_delegated = actor.delegated is not None
+    if is_delegated and include_superseded_snapshots:
+        raise Refusal(RefusalKind.FORBIDDEN, "workspace_permission_denied", headers=NO_STORE)
     prepared: PreparedWorkspaceBundle | None = None
     try:
         bind = db.get_bind()
@@ -88,11 +113,15 @@ def export_workspace_bundle(
             operation="workspace_export",
             timeout_ms=WORKSPACE_BUNDLE_PREPARATION_SECONDS * 1000,
         ) as snapshot:
-            prepared = (
-                prepare_workspace_bundle(snapshot, actor, include_superseded_snapshots=True)
-                if include_superseded_snapshots
-                else prepare_workspace_bundle(snapshot, actor)
-            )
+            if is_delegated:
+                prepared = prepare_workspace_bundle(snapshot, actor, include_audit=False)
+            elif include_superseded_snapshots:
+                prepared = prepare_workspace_bundle(
+                    snapshot, actor, include_superseded_snapshots=True
+                )
+            else:
+                prepared = prepare_workspace_bundle(snapshot, actor)
+            register_prepared_bundle(request, prepared.path)
         record_export_audit(
             bind,
             request=request,
@@ -104,6 +133,7 @@ def export_workspace_bundle(
                 "bundle_format": WORKSPACE_BUNDLE_FORMAT,
                 "bundle_format_version": WORKSPACE_BUNDLE_FORMAT_VERSION,
                 "run_bundle_format_version": RUN_BUNDLE_FORMAT_VERSION,
+                "export_scope": prepared.export_scope,
                 "include_superseded_snapshots": include_superseded_snapshots,
                 "counts": prepared.counts.model_dump(mode="json"),
                 "filename": prepared.filename,

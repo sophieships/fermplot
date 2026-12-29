@@ -442,3 +442,56 @@ it('keeps run requests closed during a workspace switch', async () => {
   expect(screen.getByText('Loading runs…')).toBeInTheDocument();
   expect(runsAPI.list).not.toHaveBeenCalled();
 });
+
+it('hides export:read from a non-admin scientist and offers it off-by-default to a workspace admin', async () => {
+  const user = userEvent.setup();
+  const secret = `fp_${'b'.repeat(43)}`;
+  vi.mocked(apiTokensAPI.create).mockResolvedValue({
+    credential: { ...live, name: 'Export agent', scopes: ['data:read', 'export:read'] },
+    secret,
+    secret_available: true,
+  });
+
+  const scientistView = await renderWithProviders(<AgentCredentialsView />);
+  await screen.findByRole('row', { name: /Nightly reporter/ });
+  await user.click(screen.getByRole('button', { name: 'New credential' }));
+  expect(screen.queryByLabelText('Export scientific bundles')).toBeNull();
+  scientistView.unmount();
+
+  access.role = 'admin';
+  await renderWithProviders(<AgentCredentialsView />);
+  await screen.findByRole('row', { name: /Nightly reporter/ });
+  await user.click(screen.getByRole('button', { name: 'New credential' }));
+
+  const exportBox = screen.getByRole('checkbox', { name: 'Export scientific bundles' });
+  expect(exportBox).not.toBeChecked();
+  const ceilingOptions = Array.from(
+    screen.getByLabelText('Role ceiling').querySelectorAll('option')
+  ).map((option) => option.getAttribute('value'));
+  expect(ceilingOptions).toEqual(['viewer', 'technician', 'scientist']);
+
+  await user.type(screen.getByLabelText('Name'), 'Export agent');
+  await user.click(exportBox);
+  await user.selectOptions(screen.getByLabelText('Role ceiling'), 'scientist');
+  await user.click(screen.getByRole('button', { name: 'Mint credential' }));
+
+  expect(await screen.findByLabelText('Secret')).toHaveValue(secret);
+  const [body] = vi.mocked(apiTokensAPI.create).mock.calls[0];
+  expect(body).toEqual({
+    name: 'Export agent',
+    scopes: ['data:read', 'export:read'],
+    role_ceiling: 'scientist',
+    resource_mode: 'workspace',
+    run_ids: [],
+    expires_in_days: 30,
+  });
+});
+
+it('renders export:read label on listed credentials', async () => {
+  vi.mocked(apiTokensAPI.list).mockResolvedValueOnce({
+    credentials: [{ ...live, scopes: ['export:read'] }],
+  });
+  await renderWithProviders(<AgentCredentialsView />);
+  const row = await screen.findByRole('row', { name: /Nightly reporter/ });
+  expect(row).toHaveTextContent('Export scientific bundles');
+});

@@ -20,7 +20,7 @@ from app.auth import (
 from app.core.rate_limit import AUTH_LIMIT, DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import NO_STORE
-from app.models.domain import CredentialRevocationReason, DelegatedCredential
+from app.models.domain import CredentialRevocationReason, DelegatedCredential, DelegatedScope
 from app.schemas.auth import Principal
 from app.schemas.capabilities import SwitchableCapability
 from app.schemas.delegated_credentials import (
@@ -159,7 +159,9 @@ def post_api_token(
         ),
         handler=handler,
         check_visibility=lambda: None,
-        minimum_role=MINTING_ROLE,
+        minimum_role=(
+            ADMIN_ROLE if DelegatedScope.EXPORT_READ.value in body.scopes else MINTING_ROLE
+        ),
         capability="agent_access",
     )
 

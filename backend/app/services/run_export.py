@@ -11,6 +11,7 @@ from pathlib import Path
 from time import monotonic
 from typing import IO, Any, Literal, overload
 from typing import cast as type_cast
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased
@@ -49,7 +50,13 @@ from app.services.csv_safety import (
     SafeCsvWriter,
 )
 from app.services.run_detail import run_detail_read
-from app.services.run_export_sources import Source, SourceSelection, resolve_sources
+from app.services.run_export_sources import (
+    Source,
+    SourceSelection,
+    curation_action_in_scope,
+    delegated_allowed_run_ids,
+    resolve_sources,
+)
 from app.services.run_export_timeseries import (
     SERIES_HEADER,
     TIMESERIES_HEADER,
@@ -268,8 +275,9 @@ def iter_run_bundle(
     """
     buffer = _ChunkedBuffer()
     audit_included = "audit" in include and _is_workspace_admin(actor)
+    allowed_run_ids = delegated_allowed_run_ids(actor)
     sources = (
-        resolve_sources(db, run)
+        resolve_sources(db, run, allowed_run_ids=allowed_run_ids)
         if "sources" in include
         else SourceSelection(included=[], omitted=[])
     )
@@ -284,6 +292,7 @@ def iter_run_bundle(
             buffer=buffer,
             sources=sources,
             audit_included=audit_included,
+            allowed_run_ids=allowed_run_ids,
         )
     except Exception:
         logger.exception(
@@ -302,6 +311,7 @@ def _iter_members(
     buffer: _ChunkedBuffer,
     sources: SourceSelection,
     audit_included: bool,
+    allowed_run_ids: frozenset[UUID] | None = None,
 ) -> Iterator[bytes]:
     with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         _write_json(
@@ -318,7 +328,10 @@ def _iter_members(
                 run_detail_read(db, actor, run).model_dump(mode="json", by_alias=True),
             )
             yield from _write_json_array(
-                archive, buffer, "curation_actions.json", _curation_actions(db, run)
+                archive,
+                buffer,
+                "curation_actions.json",
+                _curation_actions(db, run, allowed_run_ids=allowed_run_ids),
             )
         if "timeseries" in include:
             yield from _write_timeseries(archive, buffer, db, actor, run)
@@ -343,6 +356,8 @@ def _iter_members(
 
 
 def _is_workspace_admin(actor: Principal) -> bool:
+    if actor.delegated is not None:
+        return False
     workspace = actor.active_workspace
     return workspace is not None and role_at_least(workspace.role, "admin")
 
@@ -692,12 +707,19 @@ def _phase_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
         )
 
 
-def _curation_actions(db: Session, run: Run) -> Iterator[dict[str, Any]]:
+def _curation_actions(
+    db: Session,
+    run: Run,
+    *,
+    allowed_run_ids: frozenset[UUID] | None = None,
+) -> Iterator[dict[str, Any]]:
     query = db.query(CurationAction).filter(
         CurationAction.workspace_id == run.workspace_id,
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
     )
     for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
+        if not curation_action_in_scope(action, allowed_run_ids):
+            continue
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}
 
 

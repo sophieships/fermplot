@@ -27,6 +27,12 @@ def record_export_audit(
 ) -> int:
     """Commit one strict export audit row in a bounded transaction and return its ID."""
     ctx = AuditContext.from_request(request, actor)
+    payload: dict[str, Any] = dict(parameters)
+    delegated = getattr(actor, "delegated", None)
+    if delegated is not None:
+        payload["delegated_credential_id"] = str(delegated.credential_id)
+        payload["delegated_fingerprint"] = delegated.fingerprint
+        payload["credential_type"] = getattr(actor, "credential_type", None) or "delegated"
     with Session(bind.engine) as audit_db:
         return execute_bounded_command(
             audit_db,
@@ -36,7 +42,7 @@ def record_export_audit(
                 action=AuditAction.EXPORT,
                 target_type=target_type,
                 target_id=target_id,
-                after=dict(parameters),
+                after=payload,
                 workspace_id=workspace_id,
             ),
         )

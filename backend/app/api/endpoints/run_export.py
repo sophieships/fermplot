@@ -5,20 +5,24 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
-from app.api.bundle_response import PreparedBundleResponse as _PreparedBundleResponse
+from app.api.bundle_response import (
+    PreparedBundleResponse as _PreparedBundleResponse,
+)
+from app.api.bundle_response import register_prepared_bundle
 from app.api.refusals import TEXT, coded_refusal, refusal_responses
 from app.auth import (
     active_workspace,
     parse_id_or_not_found,
     require_workspace_admin,
     require_workspace_viewer,
+    scope_workspace_query,
 )
-from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, EXPORT_LIMIT, limiter
 from app.db.database import ScientificReadUnavailable, get_db, scientific_read_session
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.roles import role_at_least
 from app.kernel.wire import NO_STORE
-from app.models.domain import DataSource, IngestionJob, TargetType
+from app.models.domain import DataSource, IngestionJob, Run, TargetType
 from app.schemas.auth import Principal
 from app.services.export_audit import record_export_audit
 from app.services.run_commands import visible_run
@@ -48,7 +52,7 @@ SUPERSEDED_SNAPSHOT_MISMATCH_MESSAGE = (
     response_class=FileResponse,
     dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
 )
-@limiter.limit(DATA_LIMIT)
+@limiter.limit(EXPORT_LIMIT)
 def export_run_bundle(
     request: Request,
     run_id: str,
@@ -64,21 +68,30 @@ def export_run_bundle(
         components = parse_bundle_components(include)
     except ValueError as exc:
         raise Refusal(RefusalKind.INVALID, "invalid_export_components", message=str(exc)) from exc
+    scoped_run_id = parse_id_or_not_found(run_id)
     path = None
     try:
         bind = db.get_bind()
         db.close()
         with scientific_read_session(bind) as snapshot:
-            run = visible_run(snapshot, active_workspace(actor).id, parse_id_or_not_found(run_id))
+            run = (
+                scope_workspace_query(snapshot.query(Run), Run.workspace_id, actor)
+                .filter(Run.id == scoped_run_id)
+                .first()
+            )
+            if run is None:
+                raise NotVisible()
             exported_run_id = run.id
             workspace_id = run.workspace_id
             filename = bundle_filename(run)
             path = prepare_run_bundle(snapshot, actor, run, components)
+            register_prepared_bundle(request, path)
         workspace = active_workspace(actor)
         delivered_components = sorted(
             component
             for component in components
-            if component != "audit" or role_at_least(workspace.role, "admin")
+            if component != "audit"
+            or (actor.delegated is None and role_at_least(workspace.role, "admin"))
         )
         record_export_audit(
             bind,

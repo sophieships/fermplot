@@ -28,6 +28,7 @@ DelegatedScopeName = Literal[
     "artifacts:read",
     "artifacts:draft",
     "templates:read",
+    "export:read",
 ]
 
 
@@ -47,6 +48,7 @@ class DelegatedScope(StrEnum):
     ARTIFACTS_READ = "artifacts:read"
     ARTIFACTS_DRAFT = "artifacts:draft"
     TEMPLATES_READ = "templates:read"
+    EXPORT_READ = "export:read"
 
 
 DELEGATED_FIXED_RUN_MIN = 1

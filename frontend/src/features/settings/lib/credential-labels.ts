@@ -10,6 +10,7 @@ export const SCOPE_LABELS: Record<DelegatedScope, string> = {
   'artifacts:read': 'Read artifacts and boards',
   'artifacts:draft': 'Draft artifacts and boards',
   'templates:read': 'Read templates',
+  'export:read': 'Export scientific bundles',
 };
 
 export const RESOURCE_MODE_LABELS: Record<DelegatedResourceMode, string> = {

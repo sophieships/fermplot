@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.auth import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import Sha256Stream
-from app.kernel.refusals import NotVisible
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditLog, Experiment, Run, Workspace
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
@@ -37,6 +37,7 @@ from app.portable.fermplot.workspace_bundle_models import (
     WorkspaceBundleMember,
     WorkspaceBundleOmittedSource,
     WorkspaceBundleWorkspaceRef,
+    WorkspaceExportScope,
     bundle_json_schemas,
 )
 from app.schemas.auth import Principal
@@ -93,6 +94,7 @@ class PreparedWorkspaceBundle:
     path: Path
     filename: str
     counts: WorkspaceBundleCounts
+    export_scope: WorkspaceExportScope = "full"
 
 
 class _HashedBudgetedMember(_BudgetedMember):
@@ -233,8 +235,13 @@ def prepare_workspace_bundle(
     actor: Principal,
     *,
     include_superseded_snapshots: bool = False,
+    include_audit: bool = True,
 ) -> PreparedWorkspaceBundle:
     """Write a bounded Workspace Bundle v1 ZIP to a temp file inside the read snapshot."""
+    if actor.delegated is not None and include_superseded_snapshots:
+        raise Refusal(RefusalKind.FORBIDDEN, "workspace_permission_denied")
+    effective_include_audit = include_audit and actor.delegated is None
+    export_scope: WorkspaceExportScope = "full" if effective_include_audit else "scientific"
     workspace_ref = active_workspace(actor)
     workspace = db.get(Workspace, workspace_ref.id)
     if workspace is None:
@@ -251,12 +258,18 @@ def prepare_workspace_bundle(
                 workspace,
                 counts_out=counts_out,
                 include_superseded_snapshots=include_superseded_snapshots,
+                include_audit=effective_include_audit,
             ):
                 stored.write(chunk)
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    return PreparedWorkspaceBundle(path=path, filename=filename, counts=counts_out[0])
+    return PreparedWorkspaceBundle(
+        path=path,
+        filename=filename,
+        counts=counts_out[0],
+        export_scope=export_scope,
+    )
 
 
 def iter_workspace_bundle(
@@ -266,6 +279,7 @@ def iter_workspace_bundle(
     *,
     counts_out: list[WorkspaceBundleCounts] | None = None,
     include_superseded_snapshots: bool = False,
+    include_audit: bool = True,
 ) -> Iterator[bytes]:
     """Stream Workspace Bundle v1 ZIP chunks inside the caller's scientific read snapshot."""
     buffer = _ChunkedBuffer(
@@ -281,6 +295,7 @@ def iter_workspace_bundle(
             buffer,
             counts_out=counts_out,
             include_superseded_snapshots=include_superseded_snapshots,
+            include_audit=include_audit and actor.delegated is None,
         )
     except Exception:
         logger.exception(
@@ -298,6 +313,7 @@ def _iter_workspace_members(
     *,
     counts_out: list[WorkspaceBundleCounts] | None = None,
     include_superseded_snapshots: bool = False,
+    include_audit: bool = True,
 ) -> Iterator[bytes]:
     catalog_fp = scientific_catalog_fingerprint(db)
     run_catalog_fp = run_data_catalog_fingerprint(db)
@@ -435,13 +451,15 @@ def _iter_workspace_members(
                 archive, buffer, f"reports/{report.id}/report.json", report, indent=None
             )
 
-        yield from _write_json_lines(
-            archive,
-            buffer,
-            AUDIT_MEMBER,
-            _workspace_audit_rows(db, workspace.id, audit_counter),
-        )
+        if include_audit:
+            yield from _write_json_lines(
+                archive,
+                buffer,
+                AUDIT_MEMBER,
+                _workspace_audit_rows(db, workspace.id, audit_counter),
+            )
 
+        export_scope: WorkspaceExportScope = "full" if include_audit else "scientific"
         counts = WorkspaceBundleCounts(
             experiments=len(experiments),
             runs=len(runs),
@@ -457,6 +475,7 @@ def _iter_workspace_members(
         manifest = WorkspaceBundleManifest(
             bundle_format_version=WORKSPACE_BUNDLE_FORMAT_VERSION,
             run_bundle_format_version=RUN_BUNDLE_FORMAT_VERSION,
+            export_scope=export_scope,
             generated_at=utc_now(),
             catalog_fingerprint=catalog_fp,
             workspace=WorkspaceBundleWorkspaceRef(id=workspace.id, name=workspace.name),

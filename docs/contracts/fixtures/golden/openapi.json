@@ -11045,11 +11045,12 @@
                 "experiments:draft",
                 "artifacts:read",
                 "artifacts:draft",
-                "templates:read"
+                "templates:read",
+                "export:read"
               ],
               "type": "string"
             },
-            "maxItems": 6,
+            "maxItems": 7,
             "minItems": 1,
             "title": "Scopes",
             "type": "array"
@@ -11201,7 +11202,8 @@
                 "experiments:draft",
                 "artifacts:read",
                 "artifacts:draft",
-                "templates:read"
+                "templates:read",
+                "export:read"
               ],
               "type": "string"
             },

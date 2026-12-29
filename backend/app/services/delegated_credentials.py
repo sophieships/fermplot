@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -30,6 +31,7 @@ from app.models.domain import (
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
     DelegatedResourceMode,
+    DelegatedScope,
     Role,
     Run,
     TargetType,
@@ -49,6 +51,7 @@ from app.services.command_receipts import advisory_lock_key
 
 ISSUANCE_LOCK = "delegated_credential.issue"
 MINTING_ROLE = "scientist"
+EXPORT_GRANT_ROLE = "admin"
 
 
 class DelegatedCredentialLimitReached(Refusal):
@@ -162,7 +165,13 @@ def _resolve_fixed_runs(db: Session, workspace_id: UUID, run_ids: list[UUID]) ->
     return sorted(visible, key=str)
 
 
-def _lock_issuing_authority(db: Session, workspace_id: UUID, actor: Principal) -> None:
+def _lock_issuing_authority(
+    db: Session,
+    workspace_id: UUID,
+    actor: Principal,
+    *,
+    scopes: Collection[str] = (),
+) -> None:
     # A revocation sweep must either see the new credential or finish before this check.
     workspace_status = db.scalar(
         select(Workspace.status).where(Workspace.id == workspace_id).with_for_update(read=True)
@@ -185,7 +194,10 @@ def _lock_issuing_authority(db: Session, workspace_id: UUID, actor: Principal) -
     )
     if role is None:
         raise NotVisible()
-    if not role_at_least(role, MINTING_ROLE):
+    required_role = (
+        EXPORT_GRANT_ROLE if DelegatedScope.EXPORT_READ.value in scopes else MINTING_ROLE
+    )
+    if not role_at_least(role, required_role):
         raise Refusal(RefusalKind.FORBIDDEN, "workspace_permission_denied")
 
 
@@ -210,7 +222,7 @@ def create_credential(
         Refusal: The holder no longer meets the minting role.
         HTTPException: The holder's session is revoked or a requested run is hidden.
     """
-    _lock_issuing_authority(db, workspace_id, actor)
+    _lock_issuing_authority(db, workspace_id, actor, scopes=request.scopes)
     db.execute(
         text("SELECT pg_advisory_xact_lock(:key)"),
         {"key": advisory_lock_key(workspace_id, actor.id, ISSUANCE_LOCK)},

@@ -25,6 +25,8 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
     ),
     "GET /api/runs": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/runs/{run_id}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/runs/{run_id}/export": DelegatedAllowance(frozenset({"export:read"}), EITHER_MODE),
+    "GET /api/workspace-export": DelegatedAllowance(frozenset({"export:read"}), WORKSPACE_MODE),
     "GET /api/species": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "POST /api/scientific-queries": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "POST /api/scientific-queries/estimate": DelegatedAllowance(
@@ -251,7 +253,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/runs/{run_id}/events",
         "PATCH /api/runs/{run_id}/events/{event_id}",
         "PUT /api/runs/{run_id}/operation-mode",
-        "GET /api/runs/{run_id}/export",
         "GET /api/runs/{run_id}/superseded-snapshots/{job_id}",
         "GET /api/runs/{run_id}/growth-suggestion",
         "GET /api/runs/{run_id}/ingestions",
@@ -332,7 +333,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/users/{user_id}/memberships",
         "DELETE /api/users/{user_id}/memberships/{workspace_id}",
         "GET /api/workspace-audit-logs",
-        "GET /api/workspace-export",
         "POST /api/workspace-api-tokens/{token_id}/revoke",
     }
 )

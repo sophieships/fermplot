@@ -65,6 +65,7 @@ from tests.delegated_fixtures import (
     _mint,
     _series_query,
     _sign_in,
+    _signed_in,
     seed_credential,
 )
 from tests.delegated_fixtures import (
@@ -152,6 +153,7 @@ class Probe:
     body: Callable[[], dict] | None = None
     keyed: bool = False
     viewer: bool = False
+    export: bool = False
 
 
 ALLOWED_REQUESTS = {
@@ -167,6 +169,10 @@ ALLOWED_REQUESTS = {
     ),
     "GET /api/runs": Probe("get", "/api/runs", 200),
     "GET /api/runs/{run_id}": Probe("get", f"/api/runs/{FIRST_RUN}", 200),
+    "GET /api/runs/{run_id}/export": Probe(
+        "get", f"/api/runs/{FIRST_RUN}/export?include=metadata", 200, export=True
+    ),
+    "GET /api/workspace-export": Probe("get", "/api/workspace-export", 200, export=True),
     "GET /api/species": Probe("get", "/api/species", 200),
     "POST /api/scientific-queries": Probe("post", "/api/scientific-queries", 200, _series_query),
     "POST /api/scientific-queries/estimate": Probe(
@@ -751,8 +757,11 @@ def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated):
     client, _ = delegated
     viewer, _ = _mint(client)
     scientist, _ = _mint(client, scopes=EVERY_SCOPE, role_ceiling="scientist")
+    with _signed_in(ADMIN) as admin_client:
+        exporter, _ = _mint(admin_client, scopes=["export:read"], role_ceiling="scientist")
     for operation, probe in sorted(ALLOWED_REQUESTS.items()):
-        headers = _bearer(viewer if probe.viewer else scientist)
+        token = exporter if probe.export else viewer if probe.viewer else scientist
+        headers = _bearer(token)
         if probe.keyed:
             headers["Idempotency-Key"] = str(uuid4())
 

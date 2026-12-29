@@ -1,0 +1,158 @@
+"""Run-directory verification stage for Workspace Bundle v1 archives."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import ValidationError
+
+from .workspace_bundle_csv import verify_run_csvs
+from .workspace_bundle_models import (
+    REQUIRED_RUN_MEMBERS,
+    RunDeclarationsRecord,
+    RunRetainedResultsRecord,
+    WorkspaceBundleManifest,
+    WorkspaceBundleMember,
+)
+
+
+def _read_json_object(
+    read_member: Callable[[str], bytes],
+    member: str,
+    errors: list[str],
+) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(read_member(member))
+    except (ValueError, UnicodeDecodeError, KeyError) as exc:
+        errors.append(f"{member}: invalid JSON ({exc})")
+        return None
+    if not isinstance(payload, dict):
+        errors.append(f"{member}: expected a JSON object")
+        return None
+    return payload
+
+
+def _verify_json_array(
+    read_member: Callable[[str], bytes],
+    member: str,
+    errors: list[str],
+) -> None:
+    try:
+        payload = json.loads(read_member(member))
+    except (ValueError, UnicodeDecodeError, KeyError) as exc:
+        errors.append(f"{member}: invalid JSON ({exc})")
+        return
+    if not isinstance(payload, list):
+        errors.append(f"{member}: expected a JSON array")
+
+
+def verify_run_members(
+    archive: zipfile.ZipFile,
+    manifest: WorkspaceBundleManifest,
+    member_names: set[str],
+    manifest_map: dict[str, WorkspaceBundleMember],
+    experiment_ids: set[str],
+    vessel_ids: set[str],
+    *,
+    read_member: Callable[[str], bytes],
+    errors: list[str],
+) -> None:
+    """Verify per-run members, metadata references, declarations, retained results, and CSVs."""
+    runs_members: dict[str, set[str]] = {}
+    source_count = 0
+    for name in sorted(member_names):
+        if not name.startswith("runs/"):
+            continue
+        parts = name.split("/")
+        if len(parts) < 3:
+            errors.append(f"unexpected run member path: {name}")
+            continue
+        run_dir_id = parts[1]
+        rel = "/".join(parts[2:])
+        runs_members.setdefault(run_dir_id, set()).add(rel)
+        if len(parts) == 4 and parts[2] == "sources":
+            source_count += 1
+        elif parts[2] == "superseded":
+            if manifest.export_scope == "scientific":
+                errors.append(f"unexpected superseded snapshot in scientific export: {name}")
+            elif len(parts) != 4 or not parts[3].endswith(".jsonl.gz"):
+                errors.append(f"unexpected superseded snapshot member path: {name}")
+
+    if len(runs_members) != manifest.counts.runs:
+        errors.append("run count does not match manifest.counts.runs")
+    if source_count != manifest.counts.sources:
+        errors.append("source member count does not match manifest.counts.sources")
+    if len(manifest.omitted_sources) != manifest.counts.omitted_sources:
+        errors.append("omitted_sources count does not match manifest.counts.omitted_sources")
+
+    for run_dir_id, rel_members in sorted(runs_members.items()):
+        prefix = f"runs/{run_dir_id}"
+        for required in REQUIRED_RUN_MEMBERS:
+            if required not in rel_members:
+                errors.append(f"{prefix}: missing required member {required}")
+        if "run.json" in rel_members:
+            run_doc = _read_json_object(read_member, f"{prefix}/run.json", errors)
+            if run_doc is not None:
+                if str(run_doc.get("id")) != run_dir_id:
+                    errors.append(f"{prefix}/run.json: id does not match directory")
+                exp_id = run_doc.get("experiment_id")
+                if exp_id is not None and str(exp_id) not in experiment_ids:
+                    errors.append(f"{prefix}/run.json: references unknown experiment_id {exp_id}")
+                vessel_id = run_doc.get("vessel_id")
+                if vessel_id is not None and str(vessel_id) not in vessel_ids:
+                    errors.append(f"{prefix}/run.json: references unknown vessel_id {vessel_id}")
+        if "curation_actions.json" in rel_members:
+            _verify_json_array(read_member, f"{prefix}/curation_actions.json", errors)
+        if "declarations.json" in rel_members:
+            decl_doc = _read_json_object(read_member, f"{prefix}/declarations.json", errors)
+            if decl_doc is not None:
+                try:
+                    decl = RunDeclarationsRecord.model_validate(decl_doc)
+                except ValidationError as exc:
+                    errors.append(
+                        f"{prefix}/declarations.json: schema validation failed "
+                        f"({exc.error_count()})"
+                    )
+                else:
+                    if str(decl.run_id) != run_dir_id:
+                        errors.append(f"{prefix}/declarations.json: run_id mismatch")
+        if "retained_results.json" in rel_members:
+            ret_member = f"{prefix}/retained_results.json"
+            try:
+                ret_bytes = read_member(ret_member)
+            except (ValueError, KeyError) as exc:
+                errors.append(f"{ret_member}: unreadable ({exc})")
+            else:
+                try:
+                    retained = RunRetainedResultsRecord.model_validate_json(ret_bytes)
+                except ValidationError as exc:
+                    errors.append(f"{ret_member}: schema validation failed ({exc.error_count()})")
+                else:
+                    if str(retained.run_id) != run_dir_id:
+                        errors.append(f"{ret_member}: run_id mismatch")
+                    for entry in retained.reprocessing_lineage:
+                        snapshot = entry.get("snapshot") if isinstance(entry, dict) else None
+                        if not isinstance(snapshot, dict):
+                            continue
+                        bundled = snapshot.get("bundled_member")
+                        if not isinstance(bundled, str):
+                            continue
+                        if not bundled.startswith(f"{prefix}/superseded/"):
+                            errors.append(f"{ret_member}: invalid bundled_member {bundled!r}")
+                            continue
+                        member_entry = manifest_map.get(bundled)
+                        if member_entry is None:
+                            errors.append(f"{ret_member}: missing bundled snapshot {bundled}")
+                            continue
+                        if snapshot.get("sha256") != member_entry.sha256:
+                            errors.append(f"{ret_member}: snapshot sha256 mismatch for {bundled}")
+                        if snapshot.get("bytes") != member_entry.bytes:
+                            errors.append(f"{ret_member}: snapshot size mismatch for {bundled}")
+        verify_run_csvs(archive, prefix, rel_members, errors)
+
+    for omitted in manifest.omitted_sources:
+        if str(omitted.run_id) not in runs_members:
+            errors.append(f"omitted source references unknown run_id {omitted.run_id}")

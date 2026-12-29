@@ -12,16 +12,12 @@ from typing import Any, Protocol
 
 from pydantic import ValidationError
 
-from .workspace_bundle_csv import verify_run_csvs
 from .workspace_bundle_models import (
     AUDIT_MEMBER,
     MANIFEST_MEMBER,
-    REQUIRED_RUN_MEMBERS,
     WORKSPACE_BUNDLE_MAX_BYTES,
     WORKSPACE_MEMBER,
     ExperimentBundleRecord,
-    RunDeclarationsRecord,
-    RunRetainedResultsRecord,
     WorkspaceBundleManifest,
     WorkspaceBundleMember,
     WorkspaceBundleReport,
@@ -29,6 +25,7 @@ from .workspace_bundle_models import (
     bundle_json_schemas,
 )
 from .workspace_bundle_outputs import verify_output_members
+from .workspace_bundle_runs import verify_run_members
 
 _STREAM_CHUNK_BYTES = 64 * 1024
 
@@ -122,22 +119,6 @@ def _verify_json_object(
     return payload
 
 
-def _verify_json_array(
-    archive: zipfile.ZipFile,
-    member: str,
-    *,
-    max_bytes: int,
-    errors: list[str],
-) -> None:
-    try:
-        payload = json.loads(_read_bounded_bytes(archive, member, max_bytes=max_bytes))
-    except (ValueError, UnicodeDecodeError, KeyError) as exc:
-        errors.append(f"{member}: invalid JSON ({exc})")
-        return
-    if not isinstance(payload, list):
-        errors.append(f"{member}: expected a JSON array")
-
-
 def _verify_schemas(
     archive: zipfile.ZipFile,
     manifest: WorkspaceBundleManifest,
@@ -207,7 +188,15 @@ def _verify_bundle_contents(
                     errors.append("workspace.json vessel count does not match manifest.counts")
                 vessel_ids = {str(vessel.id) for vessel in workspace_meta.vessels}
 
-    if AUDIT_MEMBER not in member_names:
+    if manifest.export_scope == "scientific":
+        if AUDIT_MEMBER in member_names:
+            errors.append(f"unexpected member for scientific export: {AUDIT_MEMBER}")
+        for name in sorted(member_names):
+            if name.startswith("runs/") and name.endswith("/audit.jsonl"):
+                errors.append(f"unexpected member for scientific export: {name}")
+        if manifest.counts.audit_events != 0:
+            errors.append("scientific export must declare manifest.counts.audit_events == 0")
+    elif AUDIT_MEMBER not in member_names:
         errors.append(f"missing required member: {AUDIT_MEMBER}")
     else:
         audit_count = 0
@@ -255,110 +244,24 @@ def _verify_bundle_contents(
     if len(experiment_ids) != manifest.counts.experiments:
         errors.append("experiment count does not match manifest.counts.experiments")
 
-    runs_members: dict[str, set[str]] = {}
-    source_count = 0
-    for name in sorted(member_names):
-        if not name.startswith("runs/"):
-            continue
-        parts = name.split("/")
-        if len(parts) < 3:
-            errors.append(f"unexpected run member path: {name}")
-            continue
-        run_dir_id = parts[1]
-        rel = "/".join(parts[2:])
-        runs_members.setdefault(run_dir_id, set()).add(rel)
-        if len(parts) == 4 and parts[2] == "sources":
-            source_count += 1
-        elif parts[2] == "superseded" and (len(parts) != 4 or not parts[3].endswith(".jsonl.gz")):
-            errors.append(f"unexpected superseded snapshot member path: {name}")
+    def read_member(member: str) -> bytes:
+        return _read_bounded_bytes(archive, member, max_bytes=max_bytes)
 
-    if len(runs_members) != manifest.counts.runs:
-        errors.append("run count does not match manifest.counts.runs")
-    if source_count != manifest.counts.sources:
-        errors.append("source member count does not match manifest.counts.sources")
-    if len(manifest.omitted_sources) != manifest.counts.omitted_sources:
-        errors.append("omitted_sources count does not match manifest.counts.omitted_sources")
-
-    for run_dir_id, rel_members in sorted(runs_members.items()):
-        prefix = f"runs/{run_dir_id}"
-        for required in REQUIRED_RUN_MEMBERS:
-            if required not in rel_members:
-                errors.append(f"{prefix}: missing required member {required}")
-        if "run.json" in rel_members:
-            run_doc = _verify_json_object(
-                archive, f"{prefix}/run.json", max_bytes=max_bytes, errors=errors
-            )
-            if run_doc is not None:
-                if str(run_doc.get("id")) != run_dir_id:
-                    errors.append(f"{prefix}/run.json: id does not match directory")
-                exp_id = run_doc.get("experiment_id")
-                if exp_id is not None and str(exp_id) not in experiment_ids:
-                    errors.append(f"{prefix}/run.json: references unknown experiment_id {exp_id}")
-                vessel_id = run_doc.get("vessel_id")
-                if vessel_id is not None and str(vessel_id) not in vessel_ids:
-                    errors.append(f"{prefix}/run.json: references unknown vessel_id {vessel_id}")
-        if "curation_actions.json" in rel_members:
-            _verify_json_array(
-                archive, f"{prefix}/curation_actions.json", max_bytes=max_bytes, errors=errors
-            )
-        if "declarations.json" in rel_members:
-            decl_doc = _verify_json_object(
-                archive, f"{prefix}/declarations.json", max_bytes=max_bytes, errors=errors
-            )
-            if decl_doc is not None:
-                try:
-                    decl = RunDeclarationsRecord.model_validate(decl_doc)
-                except ValidationError as exc:
-                    errors.append(
-                        f"{prefix}/declarations.json: schema validation failed "
-                        f"({exc.error_count()})"
-                    )
-                else:
-                    if str(decl.run_id) != run_dir_id:
-                        errors.append(f"{prefix}/declarations.json: run_id mismatch")
-        if "retained_results.json" in rel_members:
-            ret_member = f"{prefix}/retained_results.json"
-            try:
-                ret_bytes = _read_bounded_bytes(archive, ret_member, max_bytes=max_bytes)
-            except (ValueError, KeyError) as exc:
-                errors.append(f"{ret_member}: unreadable ({exc})")
-            else:
-                try:
-                    retained = RunRetainedResultsRecord.model_validate_json(ret_bytes)
-                except ValidationError as exc:
-                    errors.append(f"{ret_member}: schema validation failed ({exc.error_count()})")
-                else:
-                    if str(retained.run_id) != run_dir_id:
-                        errors.append(f"{ret_member}: run_id mismatch")
-                    for entry in retained.reprocessing_lineage:
-                        snapshot = entry.get("snapshot") if isinstance(entry, dict) else None
-                        if not isinstance(snapshot, dict):
-                            continue
-                        bundled = snapshot.get("bundled_member")
-                        if not isinstance(bundled, str):
-                            continue
-                        if not bundled.startswith(f"{prefix}/superseded/"):
-                            errors.append(f"{ret_member}: invalid bundled_member {bundled!r}")
-                            continue
-                        member_entry = manifest_map.get(bundled)
-                        if member_entry is None:
-                            errors.append(f"{ret_member}: missing bundled snapshot {bundled}")
-                            continue
-                        if snapshot.get("sha256") != member_entry.sha256:
-                            errors.append(f"{ret_member}: snapshot sha256 mismatch for {bundled}")
-                        if snapshot.get("bytes") != member_entry.bytes:
-                            errors.append(f"{ret_member}: snapshot size mismatch for {bundled}")
-        verify_run_csvs(archive, prefix, rel_members, errors)
-
-    for omitted in manifest.omitted_sources:
-        if str(omitted.run_id) not in runs_members:
-            errors.append(f"omitted source references unknown run_id {omitted.run_id}")
-
+    verify_run_members(
+        archive,
+        manifest,
+        member_names,
+        manifest_map,
+        experiment_ids,
+        vessel_ids,
+        read_member=read_member,
+        errors=errors,
+    )
     verify_output_members(
         manifest,
         member_names,
         experiment_ids,
-        read_member=lambda member: _read_bounded_bytes(archive, member, max_bytes=max_bytes),
+        read_member=read_member,
         errors=errors,
     )
 
@@ -479,6 +382,7 @@ def verify_workspace_bundle(
             bundle_format=manifest.bundle_format,
             bundle_format_version=manifest.bundle_format_version,
             run_bundle_format_version=manifest.run_bundle_format_version,
+            export_scope=manifest.export_scope,
             workspace_id=str(manifest.workspace.id),
             workspace_name=manifest.workspace.name,
             member_count=len(actual_members),

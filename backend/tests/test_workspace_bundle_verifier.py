@@ -54,6 +54,7 @@ from app.portable.fermplot.workspace_bundle_models import (
     WorkspaceBundleMember,
     WorkspaceBundleWorkspaceRef,
     WorkspaceCatalogSnapshot,
+    WorkspaceExportScope,
     WorkspaceInfo,
     WorkspaceMeta,
     bundle_json_schemas,
@@ -135,6 +136,9 @@ def _write_valid_bundle(
     override_schema: tuple[str, dict[str, Any]] | None = None,
     drop_schema_declaration: str | None = None,
     manifest_overrides: dict[str, Any] | None = None,
+    export_scope: WorkspaceExportScope = "full",
+    include_audit_member: bool = True,
+    audit_events_count: int | None = None,
     series_bytes: bytes | None = None,
     timeseries_bytes: bytes | None = None,
 ) -> Path:
@@ -207,7 +211,8 @@ def _write_valid_bundle(
     files[f"{run_prefix}/retained_results.json"] = (
         RunRetainedResultsRecord(run_id=run_id).model_dump_json(indent=2).encode()
     )
-    files[AUDIT_MEMBER] = (json.dumps({"id": 1, "action": "create"}) + "\n").encode()
+    if include_audit_member:
+        files[AUDIT_MEMBER] = (json.dumps({"id": 1, "action": "create"}) + "\n").encode()
 
     if drop_run_member is not None:
         files.pop(f"{run_prefix}/{drop_run_member}", None)
@@ -218,6 +223,7 @@ def _write_valid_bundle(
     ]
     declared_schemas = [s for s in schemas if s != drop_schema_declaration]
     manifest = WorkspaceBundleManifest(
+        export_scope=export_scope,
         generated_at=NOW,
         catalog_fingerprint="a" * 64,
         workspace=WorkspaceBundleWorkspaceRef(id=ws_id, name="Offline Lab"),
@@ -227,7 +233,9 @@ def _write_valid_bundle(
             vessels=0,
             sources=0,
             omitted_sources=0,
-            audit_events=1,
+            audit_events=(
+                audit_events_count if audit_events_count is not None else int(include_audit_member)
+            ),
         ),
         schemas=declared_schemas,
         members=members,
@@ -576,6 +584,71 @@ finally:
     assert result.returncode == 0, result.stderr
     assert "Traceback" not in result.stderr
     assert json.loads(result.stdout)["ok"] is True
+
+
+def test_scientific_export_scope_verification_rules(tmp_path):
+    valid_scientific = _write_valid_bundle(
+        tmp_path / "scientific-valid.zip",
+        export_scope="scientific",
+        include_audit_member=False,
+    )
+    ok_report = verify_workspace_bundle(valid_scientific)
+    assert ok_report.ok is True, ok_report.errors
+    assert ok_report.export_scope == "scientific"
+
+    scientific_with_audit = _write_valid_bundle(
+        tmp_path / "scientific-with-audit.zip",
+        export_scope="scientific",
+        include_audit_member=True,
+        audit_events_count=0,
+    )
+    with_audit_report = verify_workspace_bundle(scientific_with_audit)
+    assert with_audit_report.ok is False
+    assert any("unexpected member for scientific export" in err for err in with_audit_report.errors)
+
+    scientific_nonzero_count = _write_valid_bundle(
+        tmp_path / "scientific-nonzero-audit.zip",
+        export_scope="scientific",
+        include_audit_member=False,
+        audit_events_count=2,
+    )
+    nonzero_report = verify_workspace_bundle(scientific_nonzero_count)
+    assert nonzero_report.ok is False
+    assert any("audit_events == 0" in err for err in nonzero_report.errors)
+
+    full_missing_audit = _write_valid_bundle(
+        tmp_path / "full-missing-audit.zip",
+        export_scope="full",
+        include_audit_member=False,
+    )
+    missing_audit_report = verify_workspace_bundle(full_missing_audit)
+    assert missing_audit_report.ok is False
+    assert any(
+        f"missing required member: {AUDIT_MEMBER}" in err for err in missing_audit_report.errors
+    )
+
+    nested_name = f"runs/{uuid4()}/audit.jsonl"
+    nested_audit_path = tmp_path / "scientific-nested-audit.zip"
+    with (
+        zipfile.ZipFile(valid_scientific, "r") as src,
+        zipfile.ZipFile(nested_audit_path, "w", zipfile.ZIP_DEFLATED) as dst,
+    ):
+        for info in src.infolist():
+            if info.filename != MANIFEST_MEMBER:
+                dst.writestr(info.filename, src.read(info.filename))
+        nested_bytes = b"{}\n"
+        dst.writestr(nested_name, nested_bytes)
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        manifest_doc["members"].append(
+            {"path": nested_name, "sha256": sha256_hex(nested_bytes), "bytes": len(nested_bytes)}
+        )
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+    nested_report = verify_workspace_bundle(nested_audit_path)
+    assert nested_report.ok is False
+    assert any(
+        f"unexpected member for scientific export: {nested_name}" in err
+        for err in nested_report.errors
+    )
 
 
 def _write_complete_outputs_bundle(
