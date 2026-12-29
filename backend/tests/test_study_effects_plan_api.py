@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Run
-from tests.analysis_plan_fixtures import set_retained_peak
+from tests.analysis_plan_fixtures import refresh_effects_values, set_retained_peak
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
@@ -220,7 +220,7 @@ def test_authored_coding_preserves_the_two_level_fit_and_cites_its_revision(stud
         {"factor_id": factor["id"], "name": factor["name"], "coding": "number"}
         for factor in (dose, feed)
     ]
-    study.refresh(study.run_ids)
+    refresh_effects_values(study, (2.9, 3.1, 3.1, 2.9, 3.0, 3.2, 2.8, 3.1))
     before = study.effects()
     document = {
         "schema_version": 1,

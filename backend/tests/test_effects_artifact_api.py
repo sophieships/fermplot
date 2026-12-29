@@ -389,8 +389,10 @@ def test_a_limited_result_stales_the_saved_search_refusal(study, change, reason)
 
     def record(minimum):
         with Session(study.engine) as db, db.begin():
-            for run_id, peak in zip(study.run_ids, (12, 14, 14, 16, 12, 14), strict=True):
-                set_retained_peak(db, run_id, minimum, hours=0)
+            for index, (run_id, peak) in enumerate(
+                zip(study.run_ids, (12, 14, 14, 16, 12, 14), strict=True)
+            ):
+                set_retained_peak(db, run_id, minimum + (0.05 if index % 2 else -0.05), hours=0)
                 set_retained_peak(db, run_id, peak)
                 db.get_one(Run, run_id).data_revision += 1
 

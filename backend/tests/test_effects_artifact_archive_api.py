@@ -67,8 +67,10 @@ def test_archiving_and_restoring_a_run_stale_the_effects_saved_without_it(study,
         },
     )
     with Session(study.engine) as db, db.begin():
-        for run_id, peak in zip(study.run_ids, (12, 14, 14, 16, 12, 14), strict=True):
-            set_retained_peak(db, run_id, 1, hours=0)
+        for index, (run_id, peak) in enumerate(
+            zip(study.run_ids, (12, 14, 14, 16, 12, 14), strict=True)
+        ):
+            set_retained_peak(db, run_id, 1 + (0.05 if index % 2 else -0.05), hours=0)
             set_retained_peak(db, run_id, peak)
     outstanding = study.run_ids[-1]
     study.refresh(study.run_ids)
