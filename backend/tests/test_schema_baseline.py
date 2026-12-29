@@ -374,58 +374,16 @@ def test_drop_measurement_row_tables_refuses_unresolved_assay_measurement_id(gua
                 ),
                 {"run_id": run_id},
             ).scalar_one()
-            source_id = connection.execute(
-                text(
-                    "INSERT INTO data_sources "
-                    "(workspace_id, run_id, source_kind, source_type, source_name, checksum) "
-                    "VALUES (:ws, :run_id, 'timeseries', 'csv_upload', 'raw.csv', :checksum) "
-                    "RETURNING id"
-                ),
-                {"ws": workspace_id, "run_id": run_id, "checksum": "a" * 64},
-            ).scalar_one()
-            job_id = connection.execute(
-                text(
-                    "INSERT INTO ingestion_jobs (data_source_id, status, completed_at) "
-                    "VALUES (:source_id, 'completed', CURRENT_TIMESTAMP) RETURNING id"
-                ),
-                {"source_id": source_id},
-            ).scalar_one()
-            raw_id = connection.execute(
-                text(
-                    "INSERT INTO measurements_raw "
-                    "(data_source_id, ingestion_job_id, row_index, column_name, raw_value) "
-                    "VALUES (:source_id, :job_id, 0, 'DO', '10.0') RETURNING id"
-                ),
-                {"source_id": source_id, "job_id": job_id},
-            ).scalar_one()
-            norm_id = connection.execute(
-                text(
-                    "INSERT INTO measurements_normalized "
-                    "(raw_measurement_id, data_source_id, ingestion_job_id, "
-                    "measurement_type_id, time_hours, value_numeric) "
-                    "VALUES (:raw_id, :source_id, :job_id, :metric_id, 1.0, 10.0) RETURNING id"
-                ),
-                {
-                    "raw_id": raw_id,
-                    "source_id": source_id,
-                    "job_id": job_id,
-                    "metric_id": metric_id,
-                },
-            ).scalar_one()
             measurement_id = connection.execute(
                 text(
                     "INSERT INTO measurements "
-                    "(workspace_id, run_id, data_source_id, ingestion_job_id, "
-                    "normalized_measurement_id, measurement_type_id, time_hours, value_numeric) "
-                    "VALUES (:ws, :run_id, :source_id, :job_id, :norm_id, :metric_id, 1.0, 10.0) "
+                    "(workspace_id, run_id, measurement_type_id, time_hours, value_numeric) "
+                    "VALUES (:ws, :run_id, :metric_id, 1.0, 10.0) "
                     "RETURNING id"
                 ),
                 {
                     "ws": workspace_id,
                     "run_id": run_id,
-                    "source_id": source_id,
-                    "job_id": job_id,
-                    "norm_id": norm_id,
                     "metric_id": metric_id,
                 },
             ).scalar_one()
