@@ -1,217 +1,225 @@
-"""Shared lazy query doubles and stored channels for run export tests."""
+"""A persisted run and the source rows its export bundle reads."""
 
 import io
 import json
 import zipfile
-from datetime import datetime, timedelta, timezone
-from itertools import islice
-from types import SimpleNamespace
-from typing import ClassVar
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from collections.abc import Iterator, Sequence
+from datetime import datetime, timezone
+from uuid import uuid4
 
-import numpy as np
 import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
-from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementType
-from app.schemas.series import AcquisitionRead
-from app.services import run_export_timeseries
+from app.models.domain import (
+    Acquisition,
+    AcquisitionSourceSegment,
+    AssayResult,
+    DataSource,
+    IngestionJob,
+    MeasurementType,
+    Run,
+    Sample,
+    Unit,
+    UploadedFile,
+    Workspace,
+)
+from app.schemas.auth import Principal
+from app.services.acquisitions import ensure_source_segment
+from app.services.measurement_channels import write_generation_channels
 from app.services.run_export import iter_run_bundle
-from tests.db_doubles import FakeLookupDB
+from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_eligibility import record_assay_unit_evidence
+from tests.scientific_read_fixtures import (
+    FixtureReading,
+    _to_channel_point,
+    legacy_manual_acquisition,
+)
 
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 
-@pytest.fixture(autouse=True)
-def stub_run_export_catalog(monkeypatch, request):
-    """Keep bundle tests focused on exported component contents."""
-    for module in (
-        "app.services.run_export",
-        "app.services.run_export_timeseries",
-        "app.services.series_queries",
-    ):
-        monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
-    monkeypatch.setattr("app.services.run_detail.run_data_catalog_fingerprint", lambda db: "a" * 64)
-    if request.node.get_closest_marker("integration") is None:
-        monkeypatch.setattr("app.services.run_export.unit_evidence_fingerprints", lambda db: {})
-        monkeypatch.setattr(
-            "app.services.run_export_timeseries.unit_evidence_fingerprints", lambda db: {}
+class ExportRun:
+    """One stored run, its workspace admin, and builders for what the bundle carries."""
+
+    def __init__(self, db: Session, principal_factory) -> None:
+        self.db = db
+        workspace = Workspace(id=uuid4(), slug="export-lab", name="Export lab")
+        db.add(workspace)
+        db.flush()
+        self.actor: Principal = principal_factory("admin", workspace_id=workspace.id)
+        self.run = Run(
+            workspace_id=workspace.id,
+            name="Fed-batch #7",
+            description="pilot",
+            status="completed",
+            origin_ts_utc=NOW,
+            origin_kind="declared",
+            data_revision=0,
         )
-    if request.node.get_closest_marker("integration") is None:
-        use_channel_doubles(monkeypatch)
+        self.add(self.run)
 
+    def add(self, *rows) -> None:
+        self.db.add_all(rows)
+        self.db.flush()
 
-def export_run(**overrides):
-    values = {
-        "id": uuid4(),
-        "workspace_id": uuid4(),
-        "vessel_id": None,
-        "name": "Fed-batch #7",
-        "description": "pilot",
-        "status": "completed",
-        "data_revision": 0,
-        "ph_calibration_buffers": None,
-        "timezone": "UTC",
-        "origin_ts_utc": NOW,
-        "origin_kind": "declared",
-        "run_start_ts_utc": NOW,
-        "run_end_ts_utc": NOW + timedelta(hours=48),
-        "duration_hours": 48.0,
-        "organism": None,
-        "strain": None,
-        "operation_mode": None,
-        "operation_mode_origin": None,
-        "run_metadata": {"program": "alpha"},
-        "experiment_id": uuid4(),
-        "created_at": NOW,
-        "updated_at": NOW,
-    }
-    values.update(overrides)
-    return SimpleNamespace(**values)
+    def metric(self, code: str, unit: str) -> MeasurementType:
+        """Return the metric ``code``, defining it or its canonical unit where the catalog has none."""
+        metric = self.db.scalar(select(MeasurementType).where(MeasurementType.code == code))
+        if metric is None:
+            metric = MeasurementType(code=code, name=code)
+        if metric.default_unit_id is None:
+            canonical = self.db.scalar(select(Unit).where(Unit.symbol == unit))
+            if canonical is None:
+                canonical = Unit(symbol=unit, name=unit, unit_type="export_test")
+                self.add(canonical)
+            metric.default_unit_id = canonical.id
+        self.add(metric)
+        return metric
 
-
-class FakeQuery:
-    """Chainable query double replaying preset rows, kept unmaterialized to prove lazy pulls."""
-
-    def __init__(self, rows):
-        self._rows = iter(rows)
-        self._limit = None
-        self._columns = ()
-
-    def add_columns(self, *columns):
-        self._columns = columns
-        return self
-
-    def limit(self, limit):
-        self._limit = limit
-        return self
-
-    def _same(self, *args, **kwargs):
-        return self
-
-    filter = _same
-    join = _same
-    outerjoin = _same
-    select_from = _same
-    order_by = _same
-    distinct = _same
-    yield_per = _same
-
-    def count(self):
-        return len(list(self._rows))
-
-    def all(self):
-        rows = list(islice(self._rows, self._limit)) if self._limit else list(self._rows)
-        if self._columns:
-            return [
-                (*(row if isinstance(row, tuple) else (row,)), *([None] * len(self._columns)))
-                for row in rows
-            ]
-        return rows
-
-    def __iter__(self):
-        return iter(self._rows)
-
-
-class FakeExportDB(FakeLookupDB):
-    """DB double that dispatches export queries by their selected entities."""
-
-    DISPATCH: ClassVar[dict[tuple[str, ...], str]] = {
-        (
-            "MeasurementType.code",
-            "MeasurementChannel.measurement_type_version",
-        ): "metric_versions",
-        ("AssayResult",): "assay_projections",
-        ("RunEvent",): "events",
-        ("ProcessPhase",): "phases",
-        ("CurationAction",): "curation_actions",
-        ("AuditLog",): "audit_logs",
-        ("DataSource", "UploadedFile"): "data_source_uploads",
-    }
-
-    def __init__(self, **rows):
-        super().__init__()
-        self.rows = rows
-
-    def query(self, *entities):
-        signature = tuple(
-            entity.__name__ if isinstance(entity, type) else str(entity) for entity in entities
+    def source(self, **fields) -> DataSource:
+        source = DataSource(
+            **{
+                "workspace_id": self.run.workspace_id,
+                "run_id": self.run.id,
+                "source_kind": "timeseries",
+                "source_type": "csv_upload",
+                **fields,
+            }
         )
-        name = (
-            "assays"
-            if signature[:4] == ("AssayResult", "Sample", "MeasurementType", "Unit")
-            else self.DISPATCH.get(signature)
+        self.add(source)
+        return source
+
+    def upload(self, filename: str, file_path: str | None, **source_fields) -> DataSource:
+        uploaded = UploadedFile(
+            workspace_id=self.run.workspace_id, filename=filename, file_path=file_path, file_size=1
         )
-        if name is None:
-            raise AssertionError(f"unexpected export query for {signature}")
-        query = FakeQuery(self.rows.get(name, []))
-        query.is_single_entity = len(entities) == 1
-        return query
+        self.add(uploaded)
+        return self.source(uploaded_file_id=uploaded.id, **source_fields)
 
-    def scalar(self, statement):
-        if statement.column_descriptions[0].get("entity") is MeasurementType:
-            return None
-        return bool(self.rows.get("channels") or self.rows.get("assays"))
+    def channel(
+        self,
+        times: Sequence[float],
+        values: Sequence[float] | None = None,
+        *,
+        code: str = "od_600",
+        unit: str = "AU",
+        column: str | None = None,
+        display: str | None = None,
+        quality: str = "good",
+        reason: str | None = None,
+        source: DataSource | None = None,
+        joins: AcquisitionSourceSegment | None = None,
+    ) -> AcquisitionSourceSegment:
+        """Store one source column of a metric, withheld for ``reason`` when one is named.
 
-
-def use_channel_doubles(monkeypatch, fetched: list[str] | None = None) -> None:
-    """Serve a ``FakeExportDB``'s ``channels`` to the export, recording each metric fetched."""
-
-    def fetch(db, workspace_id, *, run_ids, metric_codes, **_kwargs):
-        if fetched is not None:
-            fetched.extend(metric_codes)
-        return [
-            stored for stored in db.rows.get("channels", []) if stored.metric_code in metric_codes
+        ``joins`` records the column on the acquisition of an earlier one.
+        """
+        metric = self.metric(code, unit)
+        source = source or self.source()
+        column = column or code
+        segment = ensure_source_segment(
+            self.db,
+            source,
+            channel_key=column,
+            channel_kind="parser_column",
+            coordinate_frame="absolute_utc",
+            acquisition_id=joins.acquisition_id if joins else None,
+            declared_native_origin=(
+                self.db.get_one(Acquisition, joins.acquisition_id).native_origin if joins else None
+            ),
+        )
+        job = IngestionJob(data_source_id=source.id, status="completed", completed_at=NOW)
+        self.add(job)
+        catalogue = {} if reason else unit_evidence_fingerprints(self.db)
+        points = [
+            _to_channel_point(
+                FixtureReading(
+                    run_id=self.run.id,
+                    workspace_id=self.run.workspace_id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=metric.current_version,
+                    unit_id=metric.default_unit_id,
+                    unit_resolution="absent" if reason == "reported_unit_missing" else None,
+                    time_hours=time,
+                    value_numeric=value,
+                    quality=quality,
+                    measurement_metadata={"variable_display_name": display},
+                ),
+                source_id=source.id,
+                segment=segment,
+                column_name=column,
+                ordinal=ordinal,
+                catalogue=catalogue,
+            )
+            for ordinal, (time, value) in enumerate(
+                zip(times, values if values is not None else [1.0] * len(times), strict=True)
+            )
         ]
+        write_generation_channels(self.db, job.id, points)
+        return segment
 
-    monkeypatch.setattr(run_export_timeseries, "fetch_stored_channels", fetch)
-    monkeypatch.setattr(
-        run_export_timeseries,
-        "point_reasons",
-        lambda stored, fingerprints: np.full(stored.row_index.size, stored.reason, dtype=object),
-    )
+    def assay(
+        self, sample: Sample, *, unit: str | None = "g/L", resolved: bool = True, **fields
+    ) -> AssayResult:
+        """Store a glucose result on ``sample``, with its lineage and unit evidence if resolved."""
+        metric = self.metric("glucose", "g/L")
+        reported = self.db.scalar(select(Unit).where(Unit.symbol == unit)) if unit else None
+        result = AssayResult(
+            id=uuid4(),
+            sample_id=sample.id,
+            run_id=self.run.id,
+            measurement_type_id=metric.id,
+            measurement_type_version=metric.current_version,
+            unit_id=reported.id if reported else None,
+            **fields,
+        )
+        if resolved:
+            result.acquisition_id = legacy_manual_acquisition(
+                self.db, run=self.run, entry_id=result.id
+            ).id
+            result.observation_origin = {"kind": "manual_entry", "entry_id": str(result.id)}
+            result.canonical_unit_id = metric.default_unit_id
+            result.canonical_value_numeric = result.value_numeric
+            record_assay_unit_evidence(
+                result,
+                metric,
+                reported,
+                self.db.get_one(Unit, metric.default_unit_id),
+                catalogue_fingerprint=unit_evidence_fingerprints(self.db)[str(metric.id)],
+            )
+        self.add(result)
+        return result
+
+    def sample(self, **fields) -> Sample:
+        sample = Sample(run_id=self.run.id, **{"sample_code": "S-001", **fields})
+        self.add(sample)
+        return sample
+
+    def stream(self, include, actor: Principal | None = None) -> Iterator[bytes]:
+        self.db.expire_all()
+        return iter_run_bundle(self.db, actor or self.actor, self.run, frozenset(include))
+
+    def bundle(self, include, actor: Principal | None = None):
+        """Return the bundle's chunks and the archive they form."""
+        return _archive(list(self.stream(include, actor)))
 
 
-def _channel(times, values=None, *, code="od600", display=None, reason=None, quality="good"):
-    """Build a stored channel of one metric whose points sit at ``times``."""
-    times = np.asarray(times, dtype=np.float64)
-    values = np.ones(times.size) if values is None else np.asarray(values, dtype=np.float64)
-    acquisition = AcquisitionRead(
-        id=uuid5(NAMESPACE_URL, "probe"),
-        run_id=uuid5(NAMESPACE_URL, "run"),
-        source_kind="timeseries",
-        identity_status="recorded",
-        native_origin={"schema_version": 1, "kind": "absolute_utc"},
-    )
-    channel = SimpleNamespace(
-        acquisition_id=acquisition.id,
-        data_source_id=uuid5(NAMESPACE_URL, "source"),
-        column_name=code,
-        measurement_type_id=uuid5(NAMESPACE_URL, code),
-        measurement_type_version=1,
-        unit_id=None,
-        variable_display_name=display,
-    )
-    return SimpleNamespace(
-        channel=channel,
-        acquisition=acquisition,
-        metric_code=code,
-        metric_name="OD 600",
-        method=None,
-        basis=None,
-        unit="AU",
-        time_hours=times,
-        value=values,
-        row_index=np.arange(times.size, dtype=np.int64),
-        quality=np.full(times.size, CHANNEL_QUALITY_CODES.index(quality), dtype=np.int16),
-        reason=reason,
-    )
-
-
-def _bundle(principal_factory, db, run, include, actor=None):
-    chunks = list(iter_run_bundle(db, actor or principal_factory("admin"), run, include))
+def _archive(chunks: list[bytes]) -> tuple[list[bytes], zipfile.ZipFile]:
     archive = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
     assert archive.testzip() is None
     return chunks, archive
+
+
+@pytest.fixture
+def export_run(guarded_database, principal_factory) -> Iterator[ExportRun]:
+    """Open a session on a stored run with nothing recorded on it yet."""
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            yield ExportRun(db, principal_factory)
+    finally:
+        engine.dispose()
 
 
 def _manifest(archive):

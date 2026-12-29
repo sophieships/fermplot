@@ -581,14 +581,6 @@
         "lineCount": 1
       }
     ],
-    "tests/run_export_fixtures.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 8,
-        "endColumn": 30,
-        "lineCount": 1
-      }
-    ],
     "tests/scientific_regression/readback.py": [
       {
         "rule": "invalid-assignment",
@@ -6718,28 +6710,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 15,
         "endColumn": 63,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_run_export.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 29,
-        "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 66,
-        "endColumn": 80,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_run_export_sources.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 14,
         "lineCount": 1
       }
     ],
