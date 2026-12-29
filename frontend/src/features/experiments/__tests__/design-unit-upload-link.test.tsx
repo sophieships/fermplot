@@ -11,6 +11,7 @@ import { DesignFactorsPanel } from '../components/design-factors-panel';
 import { DesignUnitsPanel } from '../components/design-units-panel';
 import { uploadDestinationLink } from '../lib/experiment-utils';
 import {
+  command,
   connectionLost,
   plannedUnit,
   renderStudy,
@@ -181,9 +182,12 @@ it('saves a whole-plot label through the planned unit editor', async () => {
   await user.type(screen.getByLabelText('Whole-plot label'), 'Media batch 3');
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(api.requestsTo('put', UNITS)).toHaveLength(1));
-  const { body, headers } = api.lastRequest('put', UNITS);
-  expect(body).toEqual({ units: [{ id: empty.id, whole_plot_label: 'Media batch 3' }] });
-  expect(headers.get('If-Match')).toBe(studyEtag());
+  expect(command(api.lastRequest('put', UNITS))).toEqual({
+    path: `/api/experiments/${experimentId}/design-units`,
+    body: { units: [{ id: empty.id, whole_plot_label: 'Media batch 3' }] },
+    key: expect.stringMatching(/^ui-/),
+    revision: studyEtag(),
+  });
 });
 
 it('shows the failed factor read and refetches it on Retry', async () => {

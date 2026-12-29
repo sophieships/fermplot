@@ -9,6 +9,7 @@ import {
   experimentActionsAPI,
 } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
+import { ValidationError } from '@/lib/api/errors';
 import { CompletionEvidence } from '../components/experiment-completions';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
@@ -163,7 +164,9 @@ it('duplicates planned units only after explicit legacy role classification and 
   await user.selectOptions(await screen.findByLabelText('Feed slot'), 'control');
   await user.click(screen.getByRole('button', { name: 'Create planned follow-up' }));
   await waitFor(() => expect(api.requestsTo('post', DUPLICATE)).toHaveLength(1));
-  expect(command(api.lastRequest('post', DUPLICATE))).toMatchObject({
+  expect(command(api.lastRequest('post', DUPLICATE))).toEqual({
+    path: `/api/experiments/${id}/duplicate`,
+    key: expect.stringMatching(/^ui-/),
     body: {
       name: 'Next feed study',
       experiment_type: 'optimization',
@@ -294,6 +297,10 @@ it.each([
   ],
 ])('refuses %s to an export before starting a download', async (_name, reply) => {
   api.on('get', EXPORT, reply);
+  await expect(
+    experimentActionsAPI.export(id, { include_retired: false, limit: 50, offset: 0 })
+  ).rejects.toBeInstanceOf(ValidationError);
+
   const { names } = recordDownloads();
   await renderStudy(<ExperimentDesignExport experimentId={id} />);
   const user = userEvent.setup();

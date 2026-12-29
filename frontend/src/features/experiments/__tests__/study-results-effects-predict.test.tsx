@@ -24,6 +24,9 @@ beforeEach(() => {
   api.on('get', PREDICTION, () => new Promise<never>(() => {}));
 });
 
+const predictForm = () => within(screen.getByRole('region', { name: 'Predict at a setting' }));
+const temperatureField = () => screen.getByRole('spinbutton', { name: 'Temperature (°C)' });
+
 async function predictedResults() {
   await userEvent.click(screen.getByRole('button', { name: 'Predict' }));
   return within(await screen.findByRole('status'));
@@ -67,8 +70,8 @@ it.each([true, false])('withholds run bounds for block averages (limit %s)', asy
   renderPredict(fit);
 
   const user = userEvent.setup();
-  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
-  const temperature = form.getByLabelText('Temperature (°C)');
+  const form = predictForm();
+  const temperature = temperatureField();
   await user.clear(temperature);
   await user.type(temperature, '32');
   await user.selectOptions(form.getByRole('combobox', { name: 'IPTG' }), '0.5');
@@ -93,7 +96,7 @@ it('omits the block selector and block parameter for a fit without a block term'
   fit.terms = fit.terms.filter((term) => term.factors.length > 0);
   fit.design_points = fit.design_points.map((point) => ({ ...point, block: null }));
   renderPredict(fit);
-  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
+  const form = predictForm();
   expect(form.queryByRole('combobox', { name: 'Block' })).toBeNull();
   await userEvent.click(form.getByRole('button', { name: 'Predict' }));
   expect(queries()[0].has('block')).toBe(false);
@@ -104,7 +107,7 @@ it('keeps focus on Predict while the prediction is pending', async () => {
   renderPredict(response.fit!);
 
   const user = userEvent.setup();
-  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
+  const form = predictForm();
   await user.click(form.getByRole('button', { name: 'Predict' }));
 
   const pending = await form.findByRole('button', { name: 'Predicting…' });
@@ -218,8 +221,8 @@ it('checks the edited settings against the objective and each limited response',
   });
   renderPredict(fit, effects);
   const user = userEvent.setup();
-  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
-  const temperature = form.getByLabelText('Temperature (°C)');
+  const form = predictForm();
+  const temperature = temperatureField();
   const block = form.getByRole('combobox', { name: 'Block' });
   await user.selectOptions(block, 'B1');
   await user.click(screen.getByRole('button', { name: 'Check settings' }));

@@ -238,6 +238,22 @@ describe('Response metric discovery', () => {
   });
 });
 
+it('aborts a metric search that a newer search supersedes', async () => {
+  const user = userEvent.setup();
+  await renderWithProviders(<RateFields />);
+  await screen.findByText('Titer (titer) · Inactive');
+  await user.click(screen.getByLabelText('Metric'));
+  await screen.findByRole('button', { name: 'Next' });
+  api.on('get', '/api/metrics', () => new Promise<never>(() => {}));
+  const search = (text: string) =>
+    api.requestsTo('get', '/api/metrics').find(({ query }) => query.get('search') === text);
+  await user.type(screen.getByLabelText('Search metrics'), 'eth');
+  await waitFor(() => expect(search('eth')?.signal?.aborted).toBe(false));
+  await user.type(screen.getByLabelText('Search metrics'), 'anol');
+  await waitFor(() => expect(search('ethanol')?.signal?.aborted).toBe(false));
+  expect(search('eth')?.signal?.aborted).toBe(true);
+});
+
 it('lets a custom event response replace the served default tolerance', async () => {
   const user = userEvent.setup();
   await renderWithProviders(<RateFields />);

@@ -1,8 +1,9 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { SizingRead } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
+import { lateBody } from './api-fixtures';
 import { cells, design, field, homePage, pressure, renderPlanner } from './design-planner-fixtures';
 import {
   detect,
@@ -388,10 +389,10 @@ it('sends a precision target for curvature on the selected response scale and cl
 });
 
 it('retains the latest sizing draft across tabs and discards late, edited and mismatched results', async () => {
-  const pending = Promise.withResolvers<Response>();
+  const late = lateBody(response());
   const preview = vi
     .fn()
-    .mockReturnValueOnce(pending.promise)
+    .mockReturnValueOnce(late.response)
     .mockImplementationOnce(() => response())
     .mockImplementation(() => response(reference, `"experiment:${id}:2"`));
   const { requests, user, rerender, client } = await renderPlanner('sizing', preview);
@@ -400,9 +401,10 @@ it('retains the latest sizing draft across tabs and discards late, edited and mi
   await waitFor(() => expect(requests).toHaveLength(1));
   field(/Target power/, '85');
   expect(requests[0].signal?.aborted).toBe(true);
-  await act(async () => pending.resolve(response()));
-  expect(screen.queryByRole('region', { name: 'Run counts' })).toBeNull();
+  // Back on the inputs it answers, only the canceled request keeps the late result out.
   field(/Target power/, '80');
+  await late.deliver();
+  expect(screen.queryByRole('region', { name: 'Run counts' })).toBeNull();
   submit();
   await screen.findByRole('region', { name: 'Run counts' });
   const tab = (name: string) => user.click(screen.getByRole('tab', { name }));

@@ -1,7 +1,8 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ApiFetchStub, deferredReply, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type {
   ResponseInputRun,
@@ -13,6 +14,7 @@ import {
   ResponseSavedBindings,
 } from '../components/response-bindings-editor';
 import type { SpecDraft } from '../lib/response-spec-drafts';
+import { lateBody } from './api-fixtures';
 
 const RUNS = '/api/experiments/{experiment_id}/response-input-runs';
 const ACQUISITIONS = `${RUNS}/{run_id}/acquisitions` as const;
@@ -200,8 +202,8 @@ describe('Response binding discovery', () => {
   it('does not admit late choices after scope change or a denied replacement page', async () => {
     const user = userEvent.setup();
     const auth = { scopeKey: 'person:workspace' };
-    const late = deferredReply<ResponseAcquisitionPage>();
-    api.on('get', ACQUISITIONS, () => late.promise);
+    const late = lateBody(jsonResponse(acquisitionPage()));
+    api.on('get', ACQUISITIONS, () => late.response);
     const view = await renderWithProviders(<ResponseBindingsEditor {...props} />, {
       auth: () => auth,
     });
@@ -211,7 +213,8 @@ describe('Response binding discovery', () => {
     auth.scopeKey = 'person:other-workspace';
     api.on('get', RUNS, refusal(404, { code: 'not_found' }));
     view.rerender(<ResponseBindingsEditor {...props} />);
-    await act(async () => late.resolve(acquisitionPage()));
+    expect(acquisitionReads()[0].signal?.aborted).toBe(true);
+    await late.deliver();
     await screen.findByRole('button', { name: 'Retry' });
     expect(screen.getByText(/^API Error: 404/)).toBeVisible();
     expect(screen.queryByRole('option', { name: /Probe/ })).not.toBeInTheDocument();

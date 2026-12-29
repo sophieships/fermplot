@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { expect, onTestFinished, vi } from 'vitest';
-import type { ApiFetchStub, RecordedRequest } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, deferredBody, type RecordedRequest } from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
@@ -57,6 +57,22 @@ export async function renderStudy(
   const view = await renderWithProviders(ui, { auth: { role: 'scientist' }, ...options });
   await settle(view.queryClient);
   return view;
+}
+
+/**
+ * Splits `reply` so that its headers arrive at once and its body only on `deliver`. Aborting the
+ * request then cannot stop it, and the page has to discard the late success itself.
+ */
+export function lateBody(reply: Response) {
+  const { response, resolve } = deferredBody<unknown>();
+  for (const [name, value] of reply.headers) response.headers.set(name, value);
+  const deliver = () =>
+    act(async () => {
+      resolve(await reply.json());
+      // The body is read over several tasks.
+      await new Promise((done) => setTimeout(done));
+    });
+  return { response, deliver };
 }
 
 /** Has the open page read its capabilities again, as a refocus does. */

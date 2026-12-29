@@ -15,6 +15,7 @@ import { experiment, ids, preparedResponse, study } from './study-results-fixtur
 import { MATRIX, openStudyResults, serveStudyResults } from './study-results-harness';
 
 const EFFECTS = '/api/experiments/{experiment_id}/effects';
+const CAPTURE = '/api/experiments/{experiment_id}/effects/captures/{capture_id}';
 const viewer = { auth: { role: 'viewer' } } as const;
 let api: ApiFetchStub;
 
@@ -113,7 +114,7 @@ it('opens a history capture in the shared Effects renderer', async () => {
     label: 'Prior fit',
     analysis_plan_revision: 3,
   };
-  api.on('get', '/api/experiments/{experiment_id}/effects/captures/{capture_id}', {
+  api.on('get', CAPTURE, {
     id: ids.manifest,
     cause: 'plan_revision',
     created_at: '2026-09-05T00:00:00Z',
@@ -129,6 +130,10 @@ it('opens a history capture in the shared Effects renderer', async () => {
     await screen.findByRole('heading', { name: 'Effects from analysis plan revision 3' })
   ).toBeVisible();
   expect(screen.getByRole('region', { name: 'Effects for Prior fit' })).toBeVisible();
+  expect(api.lastRequest('get', CAPTURE).pathParams).toEqual({
+    experiment_id: experiment.id,
+    capture_id: ids.manifest,
+  });
 });
 
 it('links the revision history to the retained Effects response', async () => {

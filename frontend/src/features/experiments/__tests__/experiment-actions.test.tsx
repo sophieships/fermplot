@@ -115,6 +115,19 @@ it('completes on a conclusion alone while the server raises no incomplete eviden
   expect(transitionAvailable({ ...experiment, status: 'completed' }, 'reopen')).toBe(true);
 });
 
+it('aborts a pending transition when the page closes', async () => {
+  api.on('post', TRANSITIONS, () => new Promise<never>(() => {}));
+  const view = await renderStudy(<ExperimentLifecycle experiment={experiment} />, admin);
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(1));
+  const { signal } = api.lastRequest('post', TRANSITIONS);
+  expect(signal?.aborted).toBe(false);
+  view.unmount();
+  expect(signal?.aborted).toBe(true);
+});
+
 it('offers completion without runs and shows the server refusal', async () => {
   api.on(
     'post',
@@ -281,7 +294,9 @@ it('adds separately labeled references with an explicit display order', async ()
   await user.type(screen.getByLabelText('Order'), '2');
   await user.click(screen.getByRole('button', { name: 'Add reference' }));
   await waitFor(() => expect(api.requestsTo('post', REFERENCES)).toHaveLength(1));
-  expect(command(api.lastRequest('post', REFERENCES))).toMatchObject({
+  expect(command(api.lastRequest('post', REFERENCES))).toEqual({
+    path: `/api/experiments/${id}/reference-runs`,
+    key: expect.stringMatching(/^ui-/),
     body: { run_id: runId, label: 'Historical control evidence', position: 2 },
     revision: studyEtag('1'),
   });

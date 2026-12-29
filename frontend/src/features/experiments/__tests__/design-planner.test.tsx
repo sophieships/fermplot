@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
+import { lateBody } from './api-fixtures';
 import {
   cells,
   changeCapabilities,
@@ -304,10 +305,10 @@ it('distinguishes lost model rank, missing power, partial precision and unavaila
 });
 
 it('ignores late answers after editing and clears the selection on a new preview', async () => {
-  const pending = Promise.withResolvers<Response>();
+  const late = lateBody(response());
   const preview = vi
     .fn()
-    .mockReturnValueOnce(pending.promise)
+    .mockReturnValueOnce(late.response)
     .mockImplementation(() => response([proposal, { ...proposal, key: 'd_optimal' }]));
   const { requests, user } = await openPlanner(preview);
   fill();
@@ -317,7 +318,7 @@ it('ignores late answers after editing and clears the selection on a new preview
   expect(requests[0].signal?.aborted).toBe(true);
   compare();
   await user.click(await screen.findByRole('radio', { name: 'D-optimal search' }));
-  await act(async () => pending.resolve(response()));
+  await late.deliver();
   expect(screen.getByRole('radio', { name: 'D-optimal search' })).toBeChecked();
   compare();
   expect(await screen.findByRole('radio', { name: 'Targeted search' })).toBeChecked();
