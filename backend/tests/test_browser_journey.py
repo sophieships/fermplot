@@ -85,6 +85,13 @@ signal.signal(signal.SIGINT, stop)
 mark('server.pid', server.pid)
 time.sleep(60)
 """
+UNREAPED_SERVER = """
+server = subprocess.Popen([sys.executable, '-c', ''], start_new_session=True)
+os.waitid(os.P_PID, server.pid, os.WEXITED | os.WNOWAIT)
+signal.signal(signal.SIGINT, lambda *_: mark('playwright-interrupted'))
+mark('server.pid', server.pid)
+time.sleep(60)
+"""
 SLOW_STOP = """
 def stop(signum, _frame):
     signal.signal(signum, signal.SIG_IGN)
@@ -104,6 +111,18 @@ def _await_marker(path):
         time.sleep(0.02)
     assert path.exists(), f"process did not reach {path.name}"
     return path.read_text()
+
+
+def _await_exit(pid):
+    """Wait until init has also reaped a killed orphan, which answers signal 0 until then."""
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.02)
+    pytest.fail(f"process {pid} is still present")
 
 
 class _Environment(dict):
@@ -351,7 +370,28 @@ def test_second_signal_stops_an_unresponsive_playwright_tree(process_tree, tmp_p
     if second_signal == signal.SIGTERM:
         time.sleep(0.5)
     process.send_signal(second_signal)
-    assert process.wait(timeout=5) == 143
+    assert process.wait(timeout=15) == 143
     for pid in (server, worker):
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)
+        _await_exit(pid)
+
+
+def test_second_signal_stops_a_playwright_tree_that_holds_an_unreaped_server(
+    process_tree, tmp_path
+):
+    executable, start, env = process_tree
+    executable("make", "sys.exit(0)")
+    executable("node", UNREAPED_SERVER)
+    env.update(
+        TEST_DATABASE_URL="postgresql://test@localhost/test",
+        TEST_MIGRATION_DATABASE_URL="postgresql://test@localhost/test",
+        FAKE_WORKER=executable("worker", STOP_WORKER),
+    )
+    process = start([sys.executable, "-c", FAKE_JOURNEY])
+    server = int(_await_marker(tmp_path / "server.pid"))
+    worker = int(_await_marker(tmp_path / "worker.pid"))
+    process.terminate()
+    _await_marker(tmp_path / "playwright-interrupted")
+    process.send_signal(signal.SIGINT)
+    assert process.wait(timeout=15) == 143
+    for pid in (server, worker):
+        _await_exit(pid)

@@ -37,8 +37,14 @@ def _descendant_groups(pid: int) -> set[int]:
 
 
 def _kill_group(group: int, signum: int) -> None:
-    with suppress(ProcessLookupError):
+    try:
         os.killpg(group, signum)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # macOS refuses to signal a group whose members have all exited but are not reaped.
+        if sys.platform == "linux":
+            raise
 
 
 def _reap_orphans() -> None:
@@ -146,6 +152,8 @@ class Shutdown:
                             os.killpg(group, 0)
                         except ProcessLookupError:
                             break
+                        except PermissionError:
+                            pass  # Exited, not yet reaped.
                         time.sleep(_POLL_INTERVAL)
 
     def run(
