@@ -33,15 +33,6 @@ export const ChangeReasonSchema = z.enum([
 ]);
 export const ChangeReasonNoteSchema = z.string().trim().min(1).max(500);
 
-export const ChangeReasonSchema = z.enum([
-  'correction',
-  'recalibration',
-  'data_curation',
-  'protocol_update',
-  'cleanup',
-  'other',
-]);
-
 export const changeReasonPayloadShape = {
   change_reason: ChangeReasonSchema,
   change_reason_note: z
