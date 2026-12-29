@@ -2,32 +2,36 @@ import { focusManager } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import {
+  type ApiFetchStub,
+  inTurn,
+  type Reply,
+  refusal,
+  stubApiFetch,
+} from '@/__tests__/fetch-stub';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { CapabilityGate } from '@/components/capability-gate';
-import { capabilitiesAPI, type SessionCapabilities } from '@/lib/api/endpoints/capabilities';
-import { APIError } from '@/lib/api/errors';
+import type { SessionCapabilities } from '@/lib/api/endpoints/capabilities';
 import { useSessionCapabilities } from '../use-session-capabilities';
 
-const auth = vi.hoisted(() => ({
+const auth = {
   workspaceId: 'ffffffff-1111-4222-8333-444444444444',
   switching: false,
   role: 'scientist',
-}));
+};
+let api: ApiFetchStub;
+
+function answer(reply: Reply<SessionCapabilities>) {
+  api.on('get', '/api/capabilities', reply);
+}
+
 const signedInAs = () => ({
   role: auth.role,
   workspaceId: auth.workspaceId,
   scopeKey: `person:${auth.workspaceId}`,
   isSwitching: auth.switching,
 });
-vi.mock(
-  '@/lib/api/endpoints/capabilities',
-  () =>
-    ({ capabilitiesAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/capabilities')
-    >
-);
 function payload(): SessionCapabilities {
   const unavailable = { enabled: false, operations: [] };
   return {
@@ -55,19 +59,20 @@ beforeEach(() => {
   auth.workspaceId = 'ffffffff-1111-4222-8333-444444444444';
   auth.switching = false;
   auth.role = 'scientist';
-  vi.mocked(capabilitiesAPI.get).mockReset().mockResolvedValue(payload());
+  api = stubApiFetch();
+  answer(payload());
 });
 it('withdraws a cached write grant when capability refresh fails', async () => {
   const { result } = setup();
   await waitFor(() => expect(result.current.can('experiments.create')).toBe(true));
-  vi.mocked(capabilitiesAPI.get).mockRejectedValue(new Error('Unavailable'));
+  answer(refusal(503, 'Unavailable'));
   await act(async () => {
     await result.current.refresh();
   });
   await waitFor(() => expect(result.current.can('experiments.create')).toBe(false));
   expect(result.current.writeUnavailableReason).toContain('could not be verified');
   expect(result.current.retains('experiments.create')).toBe(true);
-  vi.mocked(capabilitiesAPI.get).mockRejectedValue(new APIError(404, 'Not found'));
+  answer(refusal(404, 'Not found'));
   await act(async () => {
     await result.current.refresh();
   });
@@ -85,10 +90,13 @@ it('clears writes while switching and rejects capability data for the old worksp
   rerender();
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   expect(result.current.can('experiments.create')).toBe(false);
+  expect(
+    api.requestsTo('get', '/api/capabilities').map(({ headers }) => headers.get('X-Workspace-ID'))
+  ).toEqual(['ffffffff-1111-4222-8333-444444444444', auth.workspaceId]);
 });
 it('reports the technician capability grants only as the projection says', async () => {
   auth.role = 'technician';
-  vi.mocked(capabilitiesAPI.get).mockResolvedValue(
+  answer(
     sessionCapabilities({
       workspaceId: auth.workspaceId,
       capabilities: {
@@ -110,9 +118,7 @@ it('reports the technician capability grants only as the projection says', async
 });
 it('keeps the saved graph readable without giving an admin unadvertised writes', async () => {
   auth.role = 'admin';
-  vi.mocked(capabilitiesAPI.get).mockResolvedValue(
-    sessionCapabilities({ workspaceId: auth.workspaceId })
-  );
+  answer(sessionCapabilities({ workspaceId: auth.workspaceId }));
   const { result } = setup();
   await waitFor(() => expect(result.current.can('artifacts.read')).toBe(true));
   expect(result.current.enabled('artifacts')).toBe(false);
@@ -123,7 +129,7 @@ it('keeps the saved graph readable without giving an admin unadvertised writes',
 });
 
 it('uses the Reports capability for publication grants and withdraws them on discovery failure', async () => {
-  vi.mocked(capabilitiesAPI.get).mockResolvedValue(
+  answer(
     sessionCapabilities({
       workspaceId: auth.workspaceId,
       capabilities: {
@@ -134,7 +140,7 @@ it('uses the Reports capability for publication grants and withdraws them on dis
   const { result } = setup();
   await waitFor(() => expect(result.current.can('reports.publish')).toBe(true));
   expect(result.current.can('artifacts.create')).toBe(false);
-  vi.mocked(capabilitiesAPI.get).mockRejectedValue(new Error('Discovery failed'));
+  answer(refusal(500, 'Discovery failed'));
   await act(async () => {
     await result.current.refresh();
   });
@@ -148,8 +154,8 @@ function artifacts(enabled: boolean) {
   });
 }
 
-async function typeDraftThenRefocus(refetch: () => void) {
-  vi.mocked(capabilitiesAPI.get).mockReset().mockResolvedValueOnce(artifacts(true));
+async function typeDraftThenRefocus(refetched: SessionCapabilities | Response) {
+  answer(inTurn<SessionCapabilities>(artifacts(true), refetched));
   render(
     <CapabilityGate capability="artifacts">
       <textarea aria-label="Board note" />
@@ -157,34 +163,25 @@ async function typeDraftThenRefocus(refetch: () => void) {
     { wrapper: testQueryWrapper(undefined, signedInAs) }
   );
   await userEvent.type(await screen.findByLabelText('Board note'), 'unsaved draft');
-  refetch();
   act(() => focusManager.setFocused(false));
   await act(async () => focusManager.setFocused(true));
-  await vi.waitFor(() => expect(capabilitiesAPI.get).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(api.requestsTo('get', '/api/capabilities')).toHaveLength(2));
 }
 
 afterEach(() => focusManager.setFocused(undefined));
 
 it('keeps the page and its draft when the focus refetch fails', async () => {
-  await typeDraftThenRefocus(() =>
-    vi.mocked(capabilitiesAPI.get).mockRejectedValueOnce(new APIError(503, 'Unavailable'))
-  );
+  await typeDraftThenRefocus(refusal(503, 'Unavailable'));
   await act(async () => {});
   expect(screen.getByLabelText('Board note')).toHaveValue('unsaved draft');
   expect(screen.queryByTestId('capability-unavailable')).toBeNull();
 });
 
 it.each([
-  [
-    'withdraws the capability',
-    () => vi.mocked(capabilitiesAPI.get).mockResolvedValueOnce(artifacts(false)),
-  ],
-  [
-    'refuses the session',
-    () => vi.mocked(capabilitiesAPI.get).mockRejectedValueOnce(new APIError(403, 'Forbidden')),
-  ],
-])('hides the page when the refetch %s', async (_answer, refetch) => {
-  await typeDraftThenRefocus(refetch);
+  ['withdraws the capability', () => artifacts(false)],
+  ['refuses the session', () => refusal(403, 'Forbidden')],
+])('hides the page when the refetch %s', async (_answer, refetched) => {
+  await typeDraftThenRefocus(refetched());
   expect(await screen.findByTestId('capability-unavailable')).toBeInTheDocument();
   expect(screen.queryByLabelText('Board note')).toBeNull();
 });

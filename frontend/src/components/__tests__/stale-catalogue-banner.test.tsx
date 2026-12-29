@@ -1,44 +1,28 @@
 import { render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { currentCatalogue } from '@/__tests__/app-api';
+import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
-import { catalogueStatusAPI } from '@/lib/api/endpoints/catalogue-status';
 import { StaleCatalogueBanner } from '../stale-catalogue-banner';
 
-const auth = vi.hoisted(() => ({ isSwitching: false }));
-
-vi.mock('@/lib/api/endpoints/catalogue-status', () => ({
-  catalogueStatusAPI: { get: vi.fn() },
-}));
-
 const WORKSPACE_ID = '7b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
-const catalogueStatus = {
-  stale: false,
-  pilot_plan: 'current',
-  recompute: {
-    status: 'sweeping',
-    generation: null,
-    pending_experiments: 0,
-    pending_cells: 0,
-    failed_cells: 0,
-    blocked_reason: null,
-  },
-} as const;
 
-const signedInAs = () => ({ workspaceId: WORKSPACE_ID, isSwitching: auth.isSwitching });
+let api: ApiFetchStub;
 
-function renderBanner(client = createTestQueryClient()) {
-  return render(<StaleCatalogueBanner />, { wrapper: testQueryWrapper(client, signedInAs) });
+function renderBanner({ client = createTestQueryClient(), isSwitching = false } = {}) {
+  return render(<StaleCatalogueBanner />, {
+    wrapper: testQueryWrapper(client, { workspaceId: WORKSPACE_ID, isSwitching }),
+  });
 }
 
 describe('StaleCatalogueBanner', () => {
   beforeEach(() => {
-    auth.isSwitching = false;
+    api = stubApiFetch();
+    api.on('get', '/api/catalogue-status', currentCatalogue);
   });
 
-  afterEach(() => vi.clearAllMocks());
-
   it('reports a stale catalogue with the repair link once the workspace status arrives', async () => {
-    vi.mocked(catalogueStatusAPI.get).mockResolvedValue({ ...catalogueStatus, stale: true });
+    api.on('get', '/api/catalogue-status', { ...currentCatalogue, stale: true });
     renderBanner();
     expect(
       await screen.findByRole('status', { name: 'Observations withheld: metric catalog changed' })
@@ -47,15 +31,13 @@ describe('StaleCatalogueBanner', () => {
       'href',
       'https://github.com/sophieships/fermplot/blob/main/docs/ops/scientific-readiness.md#reviewed-apply-and-optional-repair'
     );
-    expect(catalogueStatusAPI.get).toHaveBeenCalledWith(
-      expect.objectContaining({ workspaceId: WORKSPACE_ID })
-    );
+    const { headers } = api.lastRequest('get', '/api/catalogue-status');
+    expect(headers.get('X-Workspace-ID')).toBe(WORKSPACE_ID);
   });
 
   it('shows nothing when the workspace catalogue is current', async () => {
-    vi.mocked(catalogueStatusAPI.get).mockResolvedValue(catalogueStatus);
     const client = createTestQueryClient();
-    renderBanner(client);
+    renderBanner({ client });
     await vi.waitFor(() =>
       expect(
         client.getQueryState(['catalogue-status', 'person:workspace', WORKSPACE_ID])?.status
@@ -65,9 +47,8 @@ describe('StaleCatalogueBanner', () => {
   });
 
   it('asks nothing and shows nothing while the workspace is switching', () => {
-    auth.isSwitching = true;
-    renderBanner();
-    expect(catalogueStatusAPI.get).not.toHaveBeenCalled();
+    renderBanner({ isSwitching: true });
+    expect(api.requests).toEqual([]);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

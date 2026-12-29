@@ -1,20 +1,8 @@
 import { act, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { authAPI } from '@/lib/api/endpoints/auth';
-import { createAppRouter } from '@/router';
-import { createTestRouter } from './memory-router';
-
-vi.mock('@/lib/api/endpoints/auth', () => ({ authAPI: { mode: vi.fn() } }));
-
-vi.mock('@/providers/auth-provider', async () => {
-  const { authMode } = await import('@/lib/auth-mode');
-  return { AuthProvider: () => <p>{`Signed in by ${authMode()}`}</p> };
-});
-
-vi.mock('@/router', async (importOriginal) => {
-  const router = await importOriginal<typeof import('@/router')>();
-  return { ...router, createAppRouter: vi.fn(router.createAppRouter) };
-});
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AuthMode } from '@/lib/auth-mode';
+import { stubAppApi } from './app-api';
+import { deferredReply, refusal } from './fetch-stub';
 
 async function boot() {
   await act(async () => {
@@ -23,34 +11,42 @@ async function boot() {
 }
 
 describe('app boot', () => {
+  let root: HTMLElement;
+
   beforeEach(() => {
-    const root = document.createElement('div');
+    vi.resetModules();
+    root = document.createElement('div');
     root.id = 'root';
     document.body.replaceChildren(root);
-  });
-
-  afterEach(() => {
-    vi.resetModules();
+    window.history.replaceState(null, '', '/runs');
+    return () => window.history.replaceState(null, '', '/');
   });
 
   it('loads the auth mode once before the first render', async () => {
-    vi.mocked(authAPI.mode).mockResolvedValue({ mode: 'jwt' });
-    vi.mocked(createAppRouter).mockReturnValueOnce(createTestRouter('/login'));
+    const api = stubAppApi({ user: null });
+    const answer = deferredReply<{ mode: AuthMode }>();
+    api.on('get', '/api/auth/mode', answer.promise);
 
     await boot();
+    expect(root).toBeEmptyDOMElement();
+    expect(api.requestsTo('get', '/api/auth/me')).toHaveLength(0);
 
-    expect(await screen.findByText('Signed in by jwt')).toBeInTheDocument();
-    expect(authAPI.mode).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve({ mode: 'jwt' }));
+    // Only the jwt mode sends a signed-out visitor from a workspace page to sign-in.
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/login');
+    expect(api.requestsTo('get', '/api/auth/mode')).toHaveLength(1);
   });
 
   it('shows an error instead of the app when the auth mode does not load', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    vi.mocked(authAPI.mode).mockRejectedValue(new Error('Service unavailable'));
+    const api = stubAppApi({ user: null });
+    api.on('get', '/api/auth/mode', refusal(503, 'Service unavailable'));
 
     await boot();
 
     expect(await screen.findByText('fermPlot is temporarily unavailable')).toBeInTheDocument();
-    expect(screen.getByText('Service unavailable')).toBeInTheDocument();
-    expect(screen.queryByText(/Signed in by/)).not.toBeInTheDocument();
+    expect(screen.getByText(/API Error: 503/)).toBeInTheDocument();
+    expect(api.requestsTo('get', '/api/auth/me')).toHaveLength(0);
   });
 });

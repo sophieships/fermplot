@@ -1,126 +1,82 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import type {
-  RunFacetField,
-  RunFacets,
-  RunFacetsResponse,
-  RunListItem,
-  RunListResponse,
-} from '@/lib/api/endpoints/runs';
-import { RunStatus } from '@/lib/run-status';
+import { openModalId, renderInChrome } from '@/__tests__/app-chrome';
+import { type ApiFetchStub, type Reply, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { artifactRead, page } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { boardPage, boardRead } from '@/__tests__/fixtures/board-test-fixtures';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { reportDetail } from '@/features/reports/__tests__/report-test-fixtures';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import type { RunFacets, RunListItem, RunListResponse } from '@/lib/api/endpoints/runs';
 import { SearchModal } from '../search-modal';
 
-const mocks = vi.hoisted(() => ({
-  closeModal: vi.fn(),
-  enabled: vi.fn(),
-  listExperiments: vi.fn(),
-  listIngestions: vi.fn(),
-  listMetrics: vi.fn(),
-  listBoards: vi.fn(),
-  listArtifacts: vi.fn(),
-  listReports: vi.fn(),
-}));
+const workspaceId = 'ffffffff-1111-4222-8333-444444444444';
+const RECORD_LISTS = [
+  '/api/experiments',
+  '/api/ingestions',
+  '/api/metrics',
+  '/api/boards',
+  '/api/artifacts',
+  '/api/report-publications',
+] as const;
 
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({ enabled: mocks.enabled, isLoading: false, error: null }),
-}));
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { list: mocks.listExperiments },
-}));
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: mocks.listMetrics } }));
-vi.mock('@/lib/api/endpoints/ingestions', () => ({
-  ingestionsAPI: { list: mocks.listIngestions },
-}));
-vi.mock('@/lib/api/endpoints/boards', () => ({ boardsAPI: { list: mocks.listBoards } }));
-vi.mock('@/lib/api/endpoints/artifacts', () => ({ artifactsAPI: { list: mocks.listArtifacts } }));
-vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { list: mocks.listReports } }));
+let api: ApiFetchStub;
 
-vi.mock('@/components/keyboard-shortcuts-provider', () => ({
-  useKeyboardShortcuts: () => ({
-    isModalOpen: (modalId: string) => modalId === 'search',
-    closeModal: mocks.closeModal,
-  }),
-}));
-
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { list: vi.fn(), facets: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-
-const { runsAPI } = await import('@/lib/api/endpoints/runs');
-const listRuns = vi.mocked(runsAPI.list);
-const getFacets = vi.mocked(runsAPI.facets);
-
-const EMPTY_FACET: RunFacetField = { buckets: [], missing_count: 0 };
-
-function facetsResponse(fields: Partial<RunFacets> = {}): RunFacetsResponse {
-  return {
-    total: 0,
-    facets: {
-      program: EMPTY_FACET,
-      site: EMPTY_FACET,
-      scale_l: EMPTY_FACET,
-      organism: EMPTY_FACET,
-      product: EMPTY_FACET,
-      model_key: EMPTY_FACET,
-      operation_mode: EMPTY_FACET,
-      campaign: EMPTY_FACET,
-      seed: EMPTY_FACET,
-      tags: EMPTY_FACET,
-      ...fields,
-    },
-  };
-}
-
-function run(id: string, name: string): RunListItem {
-  return {
-    origin_ts_utc: null,
-    origin_kind: null,
-    duration_hours: null,
-    id,
-    name,
-    status: RunStatus.COMPLETED,
-    data_revision: '0',
-    timezone: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    created_at: '2026-08-01T00:00:00Z',
-    experiment_id: null,
-    experiment_name: null,
-    program: null,
-    site: null,
-    scale_l: null,
-    organism: null,
-    product: null,
-    model_key: null,
-    operation_mode: null,
-    campaign: null,
-    seed: null,
-    tags: null,
-  };
-}
+const run = (id: string, name: string) => runListItemFixture({ id, name });
 
 function runList(runs: RunListItem[]): RunListResponse {
   return { runs, total: runs.length, limit: 8, offset: 0 };
 }
 
-async function renderPalette() {
-  const client = createTestQueryClient();
-  const { router } = await renderAt(
-    '/',
-    <QueryClientProvider client={client}>
-      <SearchModal />
-    </QueryClientProvider>,
-    { auth: { scopeKey: 'principal:workspace' }, route: '/_dashboard' }
+const answerRuns = (reply: Reply<RunListResponse>) => api.on('get', '/api/runs', reply);
+
+function answerFacets(fields: Partial<RunFacets> = {}) {
+  api.on('get', '/api/runs/facets', { total: 0, facets: { ...emptyRunFacets, ...fields } });
+}
+
+function answerMetrics(...names: [code: string, name: string][]) {
+  const metrics = names.map(([code, name]) => metricFixture(code, name));
+  api.on('get', '/api/metrics', { metrics, total: metrics.length, limit: 5, offset: 0 });
+}
+
+function answerExperiments(...names: string[]) {
+  const experiments = names.map((name, index) =>
+    experimentFixture({ id: `experiment-${index + 1}`, name })
   );
-  return { input: screen.getByRole('combobox') as HTMLInputElement, router };
+  const total = experiments.length;
+  api.on('get', '/api/experiments', { experiments, total, limit: 5, offset: 0 });
+}
+
+function answerCapabilities(enabled: boolean) {
+  const capability = { enabled, operations: [] };
+  api.on(
+    'get',
+    '/api/capabilities',
+    sessionCapabilities({
+      workspaceId,
+      capabilities: { artifacts: capability, reports: capability },
+    })
+  );
+}
+
+async function renderPalette() {
+  const { router } = await renderInChrome(<SearchModal />, {
+    auth: { scopeKey: 'principal:workspace', workspaceId },
+    route: '/_dashboard',
+    open: 'search',
+  });
+  return { input: paletteInput(), router };
+}
+
+const paletteInput = () => screen.getByRole<HTMLInputElement>('combobox');
+
+/** Choosing a result closes the palette; ⌘K opens it again. */
+function reopenPalette(): HTMLInputElement {
+  fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
+  return paletteInput();
 }
 
 function lastStoredHistory(): unknown {
@@ -135,56 +91,64 @@ function type(input: HTMLInputElement, value: string): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.mocked(window.localStorage.getItem).mockReturnValue(null);
-  getFacets.mockResolvedValue(facetsResponse());
-  listRuns.mockResolvedValue(runList([]));
-  mocks.enabled.mockReturnValue(true);
-  mocks.listExperiments.mockResolvedValue({ experiments: [] });
-  mocks.listIngestions.mockResolvedValue({ jobs: [] });
-  mocks.listMetrics.mockResolvedValue({ metrics: [] });
-  mocks.listBoards.mockResolvedValue({ items: [] });
-  mocks.listArtifacts.mockResolvedValue({ items: [] });
-  mocks.listReports.mockResolvedValue({ items: [] });
+  api = stubApiFetch();
+  answerCapabilities(true);
+  answerFacets();
+  answerRuns(runList([]));
+  answerExperiments();
+  answerMetrics();
+  api.on('get', '/api/ingestions', { jobs: [], total: 0, limit: 5, offset: 0, has_more: false });
+  api.on('get', '/api/boards', boardPage([]));
+  api.on('get', '/api/artifacts', page([]));
+  api.on('get', '/api/report-publications', { schema_version: 1, items: [], next_cursor: null });
+  return () => vi.restoreAllMocks();
 });
 
 describe('SearchModal command palette', () => {
   it('debounces the run request and lists matching runs', async () => {
-    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
+    answerRuns(runList([run('run-1', 'Fermentation 12')]));
     const { input } = await renderPalette();
 
     type(input, 'Ferm');
     type(input, 'Fermen');
-    expect(listRuns).not.toHaveBeenCalled();
+    expect(api.requestsTo('get', '/api/runs')).toHaveLength(0);
 
     expect(await screen.findByRole('option', { name: /Fermentation 12/ })).toBeInTheDocument();
-    expect(listRuns).toHaveBeenCalledTimes(1);
-    expect(listRuns).toHaveBeenCalledWith(
-      { search: 'Fermen', limit: 8 },
-      expect.objectContaining({ signal: expect.anything() })
-    );
+    const [request, ...others] = api.requestsTo('get', '/api/runs');
+    expect(others).toEqual([]);
+    expect(Object.fromEntries(request.query)).toEqual({ search: 'Fermen', limit: '8' });
   });
 
   it('groups methanol matches by kind, keeps runs first, and opens each record', async () => {
     const study = 'FP-510 methanol setpoint optimization';
     const review = `${study}: process review`;
-    listRuns.mockResolvedValue(runList([run('run-1', 'Methanol trial')]));
-    mocks.listExperiments.mockResolvedValue({
-      experiments: [{ id: 'experiment-1', name: study }],
+    answerRuns(runList([run('run-1', 'Methanol trial')]));
+    answerExperiments(study);
+    answerMetrics(
+      ['methanol_conc', 'Methanol concentration'],
+      ['methanol_delivered', 'Methanol delivered']
+    );
+    const job = { id: 'job-1', filename: 'methanol.csv', run_id: 'run-2', run_name: 'Feed trial' };
+    api.on('get', '/api/ingestions', {
+      jobs: [ingestionListItem(job)],
+      total: 1,
+      limit: 5,
+      offset: 0,
+      has_more: false,
     });
-    mocks.listIngestions.mockResolvedValue({
-      jobs: [{ id: 'job-1', filename: 'methanol.csv', run_id: 'run-2', run_name: 'Feed trial' }],
+    api.on('get', '/api/boards', boardPage([boardRead({ id: 'board-1', title: review })]));
+    api.on(
+      'get',
+      '/api/artifacts',
+      page([artifactRead({ id: 'artifact-1', title: 'FP-510 methanol overlay' })])
+    );
+    api.on('get', '/api/report-publications', {
+      schema_version: 1,
+      items: [{ ...reportDetail().publication, id: 'report-1', title: review }],
+      next_cursor: null,
     });
-    mocks.listMetrics.mockResolvedValue({
-      metrics: [
-        { code: 'methanol_conc', display_name: 'Methanol concentration' },
-        { code: 'methanol_delivered', display_name: 'Methanol delivered' },
-      ],
-    });
-    mocks.listBoards.mockResolvedValue({ items: [{ id: 'board-1', title: review }] });
-    mocks.listArtifacts.mockResolvedValue({
-      items: [{ id: 'artifact-1', title: 'FP-510 methanol overlay' }],
-    });
-    mocks.listReports.mockResolvedValue({ items: [{ id: 'report-1', title: review }] });
     const { input, router } = await renderPalette();
 
     type(input, ' methanol ');
@@ -193,18 +157,9 @@ describe('SearchModal command palette', () => {
         ['Runs', 'Experiments', 'Ingestions', 'Metrics', 'Boards', 'Artifacts', 'Reports']
       )
     );
-    for (const list of [
-      mocks.listExperiments,
-      mocks.listIngestions,
-      mocks.listMetrics,
-      mocks.listBoards,
-      mocks.listArtifacts,
-      mocks.listReports,
-    ]) {
-      expect(list).toHaveBeenCalledWith(
-        { search: 'methanol', limit: 5 },
-        expect.objectContaining({ signal: expect.anything() })
-      );
+    for (const list of RECORD_LISTS) {
+      const query = Object.fromEntries(api.lastRequest('get', list).query);
+      expect(query, list).toEqual({ search: 'methanol', limit: '5' });
     }
     for (const [group, label, href] of [
       ['Runs', 'Methanol trial completed', '/runs/run-1'],
@@ -217,48 +172,45 @@ describe('SearchModal command palette', () => {
       ['Artifacts', 'FP-510 methanol overlay', '/artifacts/artifact-1'],
       ['Reports', review, '/reports/report-1'],
     ]) {
+      if (openModalId() === 'none') type(reopenPalette(), 'methanol');
       fireEvent.click(
-        within(screen.getByRole('group', { name: group })).getByRole('option', { name: label })
+        within(await screen.findByRole('group', { name: group })).getByRole('option', {
+          name: label,
+        })
       );
       await waitFor(() => expect(router.state.location.href).toBe(href));
     }
   });
 
   it('omits results whose destination capability is disabled', async () => {
-    mocks.enabled.mockReturnValue(false);
-    mocks.listMetrics.mockResolvedValue({
-      metrics: [{ code: 'methanol_conc', display_name: 'Methanol concentration' }],
-    });
+    answerCapabilities(false);
+    answerMetrics(['methanol_conc', 'Methanol concentration']);
     const { input } = await renderPalette();
 
     type(input, 'methanol');
     expect(await screen.findByRole('option', { name: 'Methanol concentration' })).toBeVisible();
-    expect(mocks.listBoards).not.toHaveBeenCalled();
-    expect(mocks.listArtifacts).not.toHaveBeenCalled();
-    expect(mocks.listReports).not.toHaveBeenCalled();
+    for (const list of ['/api/boards', '/api/artifacts', '/api/report-publications'] as const) {
+      expect(api.requestsTo('get', list), list).toHaveLength(0);
+    }
   });
 
   it('keeps matches from other kinds visible and retries a failed search', async () => {
-    mocks.listMetrics.mockRejectedValue(new Error('Metric search unavailable'));
-    mocks.listExperiments.mockResolvedValue({
-      experiments: [{ id: 'experiment-1', name: 'Methanol study' }],
-    });
+    api.on('get', '/api/metrics', refusal(500, 'Metric search unavailable'));
+    answerExperiments('Methanol study');
     const { input } = await renderPalette();
 
     type(input, 'methanol');
     expect(await screen.findByText('Metric search unavailable')).toBeVisible();
     expect(await screen.findByRole('option', { name: 'Methanol study' })).toBeVisible();
 
-    mocks.listMetrics.mockResolvedValue({
-      metrics: [{ code: 'methanol_conc', display_name: 'Methanol concentration' }],
-    });
+    answerMetrics(['methanol_conc', 'Methanol concentration']);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('option', { name: 'Methanol concentration' })).toBeVisible();
-    expect(mocks.listExperiments).toHaveBeenCalledOnce();
+    expect(api.requestsTo('get', '/api/experiments')).toHaveLength(1);
   });
 
   it('navigates to the highlighted run on Enter after arrow keys', async () => {
-    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12'), run('run-2', 'Ferm B')]));
+    answerRuns(runList([run('run-1', 'Fermentation 12'), run('run-2', 'Ferm B')]));
     const { input, router } = await renderPalette();
 
     type(input, 'Ferm');
@@ -269,15 +221,13 @@ describe('SearchModal command palette', () => {
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs/run-2'));
     expect(router.history.length).toBe(2);
-    expect(mocks.closeModal).toHaveBeenCalledWith('search');
+    expect(openModalId()).toBe('none');
   });
 
   it('offers a filter jump for a facet value that prefix-matches the query', async () => {
-    getFacets.mockResolvedValue(
-      facetsResponse({
-        program: { buckets: [{ value: 'Upstream', count: 3 }], missing_count: 0 },
-      })
-    );
+    answerFacets({
+      program: { buckets: [{ value: 'Upstream', count: 3 }], missing_count: 0 },
+    });
     const { input, router } = await renderPalette();
 
     type(input, 'ups');
@@ -297,7 +247,7 @@ describe('SearchModal command palette', () => {
   });
 
   it('wraps the highlight with the arrow keys and ignores Enter on an empty list', async () => {
-    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12'), run('run-2', 'Ferm B')]));
+    answerRuns(runList([run('run-1', 'Fermentation 12'), run('run-2', 'Ferm B')]));
     const { input, router } = await renderPalette();
 
     type(input, 'Ferm');
@@ -307,10 +257,11 @@ describe('SearchModal command palette', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(router.state.location.href).toBe('/runs/run-2'));
 
-    listRuns.mockResolvedValue(runList([]));
-    type(input, 'zzz');
+    answerRuns(runList([]));
+    const reopened = reopenPalette();
+    type(reopened, 'zzz');
     await screen.findByText(/No matches/);
-    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(reopened, { key: 'Enter' });
     expect(router.state.location.href).toBe('/runs/run-2');
     expect(router.history.length).toBe(2);
   });
@@ -321,7 +272,7 @@ describe('SearchModal command palette', () => {
   });
 
   it('shows the run status and discovery chips beside each run', async () => {
-    listRuns.mockResolvedValue(
+    answerRuns(
       runList([{ ...run('run-1', 'Fermentation 12'), program: 'Upstream', campaign: 'C-7' }])
     );
     const { input } = await renderPalette();
@@ -335,15 +286,14 @@ describe('SearchModal command palette', () => {
     const { input } = await renderPalette();
 
     fireEvent.keyDown(input, { key: 'Escape' });
-    expect(mocks.closeModal).toHaveBeenCalledWith('search');
+    expect(openModalId()).toBe('none');
 
-    mocks.closeModal.mockClear();
-    fireEvent.keyDown(input, { key: 'k', metaKey: true });
-    expect(mocks.closeModal).toHaveBeenCalledWith('search');
+    fireEvent.keyDown(reopenPalette(), { key: 'k', metaKey: true });
+    expect(openModalId()).toBe('none');
   });
 
   it('shows an error row when the run search fails, and nothing that contradicts it', async () => {
-    listRuns.mockRejectedValue(new Error('network down'));
+    answerRuns(refusal(500, 'network down'));
     const { input } = await renderPalette();
 
     type(input, 'Ferm');
@@ -351,14 +301,14 @@ describe('SearchModal command palette', () => {
     expect(await screen.findByText('network down')).toBeInTheDocument();
     expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
 
-    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
+    answerRuns(runList([run('run-1', 'Fermentation 12')]));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('option', { name: /Fermentation 12/ })).toBeInTheDocument();
     expect(screen.queryByText('network down')).not.toBeInTheDocument();
   });
 
   it('waits for the facet suggestions before declaring that nothing matched', async () => {
-    getFacets.mockReturnValue(new Promise(() => {}));
+    api.on('get', '/api/runs/facets', new Promise<Response>(() => {}));
     const { input } = await renderPalette();
 
     type(input, 'ups');
@@ -368,20 +318,18 @@ describe('SearchModal command palette', () => {
   });
 
   it('does not claim nothing matched when the facet request failed', async () => {
-    getFacets.mockRejectedValue(new Error('facets down'));
+    api.on('get', '/api/runs/facets', refusal(500, 'facets down'));
     const { input } = await renderPalette();
 
     type(input, 'ups');
 
     expect(await screen.findByText('facets down')).toBeInTheDocument();
-    await waitFor(() => expect(listRuns).toHaveBeenCalled());
+    await waitFor(() => expect(api.requestsTo('get', '/api/runs')).not.toHaveLength(0));
     expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
 
-    getFacets.mockResolvedValue(
-      facetsResponse({
-        program: { buckets: [{ value: 'Upstream', count: 3 }], missing_count: 0 },
-      })
-    );
+    answerFacets({
+      program: { buckets: [{ value: 'Upstream', count: 3 }], missing_count: 0 },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(
       await screen.findByRole('option', { name: /Filter runs by program: Upstream/ })
@@ -389,7 +337,7 @@ describe('SearchModal command palette', () => {
   });
 
   it('drops the error row as soon as the query it belongs to is replaced', async () => {
-    listRuns.mockRejectedValue(new Error('network down'));
+    answerRuns(refusal(500, 'network down'));
     const { input } = await renderPalette();
 
     type(input, 'Ferm');
@@ -401,8 +349,8 @@ describe('SearchModal command palette', () => {
   });
 
   it('degrades to runs only when the facets request fails', async () => {
-    getFacets.mockRejectedValue(new Error('facets down'));
-    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
+    api.on('get', '/api/runs/facets', refusal(500, 'facets down'));
+    answerRuns(runList([run('run-1', 'Fermentation 12')]));
     const { input } = await renderPalette();
 
     type(input, 'Ferm');
@@ -412,17 +360,23 @@ describe('SearchModal command palette', () => {
   });
 
   it('keeps searching rather than claiming no matches while the request is unsettled', async () => {
-    listRuns.mockReturnValue(new Promise(() => {}));
+    answerRuns(new Promise<Response>(() => {}));
     const { input } = await renderPalette();
 
     type(input, 'Ferm');
 
     expect(await screen.findByText('Searching…')).toBeInTheDocument();
     expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+
+    await waitFor(() => expect(api.requestsTo('get', '/api/runs')).toHaveLength(1));
+    const { signal } = api.lastRequest('get', '/api/runs');
+    expect(signal?.aborted).toBe(false);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await waitFor(() => expect(signal?.aborted).toBe(true));
   });
 
   it('never offers a run from the previous query while the debounce is pending', async () => {
-    listRuns.mockResolvedValue(runList([run('run-1', 'Fermentation 12')]));
+    answerRuns(runList([run('run-1', 'Fermentation 12')]));
     const { input, router } = await renderPalette();
 
     type(input, 'Ferm');
@@ -436,9 +390,7 @@ describe('SearchModal command palette', () => {
   });
 
   it('requests facets once per open and matches facet buckets as the user types', async () => {
-    getFacets.mockResolvedValue(
-      facetsResponse({ product: { buckets: [{ value: 'A&B/2', count: 1 }], missing_count: 0 } })
-    );
+    answerFacets({ product: { buckets: [{ value: 'A&B/2', count: 1 }], missing_count: 0 } });
     const { input, router } = await renderPalette();
 
     type(input, 'a');
@@ -446,14 +398,14 @@ describe('SearchModal command palette', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Filter runs by product: A&B\/2/ }));
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs?product=A%26B%2F2'));
-    expect(getFacets).toHaveBeenCalledTimes(1);
+    expect(api.requestsTo('get', '/api/runs/facets')).toHaveLength(1);
   });
 
   it('shows stored recent selections while the query is empty and records new ones', async () => {
     vi.mocked(window.localStorage.getItem).mockReturnValue(
       JSON.stringify([{ label: 'Fermentation 12', href: '/runs/run-1' }])
     );
-    const { input, router } = await renderPalette();
+    const { router } = await renderPalette();
 
     const recent = await screen.findByRole('option', { name: 'Fermentation 12' });
     fireEvent.click(recent);
@@ -467,6 +419,8 @@ describe('SearchModal command palette', () => {
       JSON.stringify([{ label: 'Fermentation 12', href: '/runs/run-1' }])
     );
 
+    const input = reopenPalette();
+    expect(screen.getByRole('option', { name: 'Fermentation 12' })).toBeInTheDocument();
     type(input, 'zzz');
     await waitFor(() =>
       expect(screen.queryByRole('option', { name: 'Fermentation 12' })).not.toBeInTheDocument()
@@ -504,6 +458,7 @@ describe('SearchModal command palette', () => {
       { label: 'Run 5', href: '/runs/run-5' },
     ]);
 
+    reopenPalette();
     fireEvent.click(screen.getByRole('option', { name: 'Dashboard' }));
     expect(lastStoredHistory()).toEqual([
       { label: 'Dashboard', href: '/' },
