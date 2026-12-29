@@ -2,13 +2,16 @@
 
 import importlib
 import pkgutil
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from itertools import permutations
 from uuid import uuid4
 
+import psycopg
 import pytest
 from sqlalchemy import DateTime, bindparam, func, text, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 import app
 import app.models
@@ -17,18 +20,14 @@ from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
 from app.core.job_status import JOB, JOB_TERMINAL
 from app.core.run_status import RUN_STATUS
 from app.core.state_machine import MoveRefused, StateMachine, guarded_columns
-from app.db.database import SessionLocal, engine
+from app.db.database import engine
 from app.models.domain import Workspace
 
 pytestmark = pytest.mark.core
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 GUARDED = guarded_columns()
-CASES = [
-    pytest.param(guarded, source, target, id=f"{guarded.machine.name}:{source}->{target}")
-    for guarded in GUARDED
-    for source, target in permutations(sorted(guarded.machine.states), 2)
-]
+each_machine = pytest.mark.parametrize("guarded", GUARDED, ids=lambda guarded: guarded.machine.name)
 
 
 def _modules(package):
@@ -48,15 +47,6 @@ def test_every_declared_machine_guards_a_column_this_test_collected():
     collected = [guarded.machine.name for guarded in GUARDED]
     assert [guarded.machine.name for guarded in guarded_columns()] == collected
     assert set(collected) == declared
-
-
-@pytest.fixture
-def workspace_id(requires_postgres):
-    with SessionLocal() as db:
-        workspace = Workspace(id=uuid4(), slug=f"machine-{uuid4().hex[:8]}", name="Machine")
-        db.add(workspace)
-        db.commit()
-        return workspace.id
 
 
 def _upload(connection, workspace_id, status: str):
@@ -176,15 +166,28 @@ REFUSALS = {
 class _Probe:
     """Insert a row of one machine and name the columns a move into a state also writes."""
 
-    def __init__(self, guarded, workspace_id) -> None:
+    def __init__(self, guarded, connection, workspace_id) -> None:
         self.machine = guarded.machine
         self.model = guarded.column.class_
         self.column = guarded.column.key
+        self.connection = connection
         self._workspace_id = workspace_id
 
+    def moves(self):
+        """Yield every ordered pair of distinct states, each undone before the next."""
+        for source, target in permutations(sorted(self.machine.states), 2):
+            with _undone(self.connection):
+                yield source, target
+
     def insert(self, state: str):
-        with engine.begin() as connection:
-            return INSERTS[self.machine.name](connection, self._workspace_id, state)
+        row_id = INSERTS[self.machine.name](self.connection, self._workspace_id, state)
+        self.check_deferred()
+        return row_id
+
+    def check_deferred(self) -> None:
+        """Run the deferred constraints a commit would run; a savepoint release skips them."""
+        self.connection.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+        self.connection.execute(text("SET CONSTRAINTS ALL DEFERRED"))
 
     def companions(self, source: str, target: str) -> dict:
         """Return what the declared move, or any declared move into ``target``, also writes.
@@ -206,73 +209,88 @@ class _Probe:
         return REFUSALS[self.machine.name](row_id, source, target)
 
     def stored(self, row_id) -> str:
-        with engine.connect() as connection:
-            return connection.execute(
-                text(f"SELECT {self.column} FROM {self.model.__tablename__} WHERE id = :id"),
-                {"id": row_id},
-            ).scalar_one()
+        return self.connection.execute(
+            text(f"SELECT {self.column} FROM {self.model.__tablename__} WHERE id = :id"),
+            {"id": row_id},
+        ).scalar_one()
+
+
+@contextmanager
+def _undone(connection):
+    savepoint = connection.begin_nested()
+    try:
+        yield
+    finally:
+        savepoint.rollback()
 
 
 @pytest.fixture
-def probe(workspace_id):
-    return lambda guarded: _Probe(guarded, workspace_id)
+def probe(requires_postgres, guarded):
+    with engine.connect() as connection, connection.begin() as transaction:
+        with Session(connection) as db:
+            workspace = Workspace(id=uuid4(), slug=f"machine-{uuid4().hex[:8]}", name="Machine")
+            db.add(workspace)
+            db.flush()
+            workspace_id = workspace.id
+        yield _Probe(guarded, connection, workspace_id)
+        transaction.rollback()
 
 
-@pytest.mark.parametrize(("guarded", "source", "target"), CASES)
+@each_machine
 @pytest.mark.integration
-def test_the_database_commits_listed_moves_and_its_guard_refuses_the_rest(
-    probe, guarded, source, target
-):
-    probed = probe(guarded)
-    row_id = probed.insert(source)
+def test_the_database_commits_listed_moves_and_its_guard_refuses_the_rest(probe, subtests):
+    model = probe.model
+    for source, target in probe.moves():
+        with subtests.test(source=source, target=target):
+            row_id = probe.insert(source)
+            move = (
+                update(model)
+                .where(model.id == row_id)
+                .values({probe.column: target, **probe.companions(source, target)})
+            )
+            listed = probe.machine.move(source, target) is not None
+            if listed:
+                probe.connection.execute(move)
+                probe.check_deferred()
+            else:
+                with pytest.raises(IntegrityError) as refused, probe.connection.begin_nested():
+                    probe.connection.execute(move)
+                driver_error = refused.value.orig
+                assert isinstance(driver_error, psycopg.Error)
+                assert driver_error.diag.message_primary == probe.refusal(row_id, source, target)
 
-    model = probed.model
-    move = (
-        update(model)
-        .where(model.id == row_id)
-        .values({probed.column: target, **probed.companions(source, target)})
+            assert probe.stored(row_id) == (target if listed else source)
+
+
+@each_machine
+@pytest.mark.integration
+def test_an_update_that_keeps_the_status_passes_the_guard(probe):
+    source = probe.machine.moves[0].source
+    row_id = probe.insert(source)
+    probe.connection.execute(
+        update(probe.model).where(probe.model.id == row_id).values({probe.column: source})
     )
-    listed = probed.machine.move(source, target) is not None
-    if listed:
-        with engine.begin() as connection:
-            connection.execute(move)
-    else:
-        with pytest.raises(IntegrityError) as refused, engine.begin() as connection:
-            connection.execute(move)
-        assert refused.value.orig.diag.message_primary == probed.refusal(row_id, source, target)
+    probe.check_deferred()
 
-    assert probed.stored(row_id) == (target if listed else source)
+    assert probe.stored(row_id) == source
 
 
-@pytest.mark.parametrize("guarded", GUARDED, ids=lambda guarded: guarded.machine.name)
+@each_machine
 @pytest.mark.integration
-def test_an_update_that_keeps_the_status_passes_the_guard(probe, guarded):
-    probed = probe(guarded)
-    source = probed.machine.moves[0].source
-    row_id = probed.insert(source)
-    with engine.begin() as connection:
-        connection.execute(
-            update(probed.model).where(probed.model.id == row_id).values({probed.column: source})
-        )
-
-    assert probed.stored(row_id) == source
-
-
-@pytest.mark.parametrize(("guarded", "source", "target"), CASES)
-@pytest.mark.integration
-def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(probe, guarded, source, target):
-    probed = probe(guarded)
-    row_id = probed.insert(source)
-
-    with SessionLocal() as db:
-        row = db.get(probed.model, row_id)
-        if probed.machine.move(source, target) is not None:
-            setattr(row, probed.column, target)
-            for name, value in probed.companions(source, target).items():
-                setattr(row, name, value)
-            db.commit()
-            assert probed.stored(row_id) == target
-        else:
-            with pytest.raises(MoveRefused):
-                setattr(row, probed.column, target)
-            assert getattr(row, probed.column) == source
+def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(probe, subtests):
+    for source, target in probe.moves():
+        with subtests.test(source=source, target=target):
+            row_id = probe.insert(source)
+            with Session(probe.connection, join_transaction_mode="create_savepoint") as db:
+                row = db.get(probe.model, row_id)
+                if probe.machine.move(source, target) is not None:
+                    setattr(row, probe.column, target)
+                    for name, value in probe.companions(source, target).items():
+                        setattr(row, name, value)
+                    db.commit()
+                    probe.check_deferred()
+                    assert probe.stored(row_id) == target
+                else:
+                    with pytest.raises(MoveRefused):
+                        setattr(row, probe.column, target)
+                    assert getattr(row, probe.column) == source

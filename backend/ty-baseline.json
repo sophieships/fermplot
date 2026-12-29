@@ -3231,12 +3231,6 @@
         "lineCount": 1
       },
       {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 26,
-        "lineCount": 1
-      },
-      {
         "rule": "not-subscriptable",
         "startColumn": 15,
         "endColumn": 45,
@@ -3258,12 +3252,6 @@
         "rule": "not-subscriptable",
         "startColumn": 19,
         "endColumn": 72,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 23,
-        "endColumn": 40,
         "lineCount": 1
       },
       {
@@ -7016,14 +7004,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 25,
         "endColumn": 68,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_status_machines.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 38,
         "lineCount": 1
       }
     ],
