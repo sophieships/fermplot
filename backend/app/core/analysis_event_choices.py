@@ -216,7 +216,7 @@ EVENT_CHOICES: Mapping[EventChoiceKey, ChoiceEntry] = {
         "compare_warn_on_incompatibility",
         1,
         "Compare warns by default. Strict mode refuses a comparison with a compatibility warning.",
-        "tests/test_runs_api.py::TestRunEndpointsWithMocks::test_compare_runs_warns_for_unit_mismatch_and_skipped_rows",
+        "tests/test_retained_measurements.py::test_mixed_unit_populations_are_reduced_and_returned_separately",
         schema_paths=(f"{_LEGACY}.compatibility_mode",),
     ),
     "compare_requested_unit": ChoiceEntry(
