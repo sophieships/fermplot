@@ -1,7 +1,6 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { type APIRequestContext, expect, request } from '@playwright/test';
 import type { components } from '../src/lib/api/generated/openapi';
 import { test as base } from './browser-errors';
@@ -15,17 +14,51 @@ type StudyEdit =
   | ['PUT', 'conditions', Schema['ConditionBatch']]
   | ['PUT', 'responses', Schema['ResponseBatch']];
 
-const runFixture = promisify(execFile);
 export const csvFixtures = resolve('../backend/tests/fixtures/scientific_regression');
 
-export async function uploadRuns(workspace: string, ...filenames: string[]): Promise<Run[]> {
-  if (!process.env.BACKEND_URL) throw new Error('Run with make ci-browser-journey');
-  const { stdout } = await runFixture(
-    'uv',
-    ['run', 'python', '-m', 'tests.browser_journey', 'upload', workspace, ...filenames],
-    { cwd: resolve('../backend'), timeout: 30_000 }
-  );
-  return JSON.parse(stdout);
+const sessions = new Map<string, Promise<Workspace>>();
+
+async function signIn(slug: string): Promise<Workspace> {
+  const baseURL = process.env.BROWSER_FRONTEND_ORIGIN;
+  const password = process.env.BROWSER_JOURNEY_PASSWORD;
+  if (!baseURL || !password) throw new Error('Run with make ci-browser-journey');
+
+  const api = await request.newContext({ baseURL });
+  const login = await api.post('/api/auth/login', {
+    data: { email: `${slug}@example.test`, password },
+  });
+  await expect(login).toBeOK();
+  const principal: Schema['Principal'] = await login.json();
+  const workspace = principal.workspaces.find((entry) => entry.slug === slug);
+  if (!workspace) throw new Error(`Missing workspace ${slug}`);
+  return { api, headers: { 'X-Workspace-ID': workspace.id } };
+}
+
+/** Sign in once per worker process, because the API allows ten sign-ins a minute. */
+function workspaceSession(slug: string): Promise<Workspace> {
+  const session = sessions.get(slug) ?? signIn(slug);
+  sessions.set(slug, session);
+  return session;
+}
+
+/** Upload each CSV as a new run, or one small optical density run when no file is named. */
+export async function uploadRuns(slug: string, ...filenames: string[]): Promise<Run[]> {
+  const { api, headers } = await workspaceSession(slug);
+  const sources = filenames.length
+    ? await Promise.all(filenames.map((filename) => readFile(filename)))
+    : [Buffer.from('Time (h),OD 600\n0,0.1\n1,0.2\n')];
+  const runs: Run[] = [];
+  for (const buffer of sources) {
+    const name = `browser-run-${randomUUID()}`;
+    const uploaded = await api.post('/api/upload', {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      multipart: { file: { name: `${name}.csv`, mimeType: 'text/csv', buffer } },
+    });
+    await expect(uploaded).toBeOK();
+    const { run_id }: { run_id: string } = await uploaded.json();
+    runs.push({ id: run_id, name });
+  }
+  return runs;
 }
 
 export async function createStudy(
@@ -119,21 +152,8 @@ export const test = base.extend<
   workspaceSlug: ['browser-journey', { scope: 'worker', option: true }],
 
   workspace: [
-    async ({ workspaceSlug: slug }, use, workerInfo) => {
-      const { baseURL } = workerInfo.project.use;
-      const password = process.env.BROWSER_JOURNEY_PASSWORD;
-      if (!baseURL || !password) throw new Error('Run with make ci-browser-journey');
-
-      const api = await request.newContext({ baseURL });
-      const login = await api.post('/api/auth/login', {
-        data: { email: `${slug}@example.test`, password },
-      });
-      await expect(login).toBeOK();
-      const principal: Schema['Principal'] = await login.json();
-      const workspace = principal.workspaces.find((entry) => entry.slug === slug);
-      if (!workspace) throw new Error(`Missing workspace ${slug}`);
-      await use({ api, headers: { 'X-Workspace-ID': workspace.id } });
-      await api.dispose();
+    async ({ workspaceSlug }, use) => {
+      await use(await workspaceSession(workspaceSlug));
     },
     { scope: 'worker' },
   ],
