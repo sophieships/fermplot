@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { signIn } from '@/__tests__/auth-form';
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { inTurn, refusal, stubApiFetch, typedResponse } from '@/__tests__/fetch-stub';
 import {
   artifactRead,
   page,
@@ -9,7 +9,6 @@ import {
   versionRead,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { principalFixture } from '@/__tests__/fixtures/principal';
-import { jsonResponse } from '@/__tests__/json-response';
 import { renderAt } from '@/__tests__/memory-router';
 import { type TestUser } from '@/__tests__/test-auth';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
@@ -47,7 +46,7 @@ function overlay(artifactId: string, runs: string[], metricIds: string[] | null)
       },
     },
   });
-  return jsonResponse(data, { headers: { ETag: etag } });
+  return typedResponse(data, { headers: { ETag: etag } });
 }
 
 function metricItem(id: string, code: string) {

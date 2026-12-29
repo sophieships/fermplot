@@ -13,6 +13,7 @@ vi.mock('echarts/core', async (importOriginal) => {
   return { ...echartsCore, format };
 });
 
+import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import { CompareOverlay } from '../components/compare-overlay';
 
 function twoRunPanel(): CohortPanel {
@@ -61,13 +62,27 @@ it('fades the runs behind the pinned run once the chart echarts-for-react keeps 
   expect(lineOpacity('run_a — Titer')).toBe(1);
 });
 
-it('keeps the overlay zoom when members outlast the treatment grid', async () => {
-  const { rerender } = render(<CompareOverlay {...treatmentZoomProps(false)} />);
+it.each([
+  ['overlay', (showMembers: boolean) => <CompareOverlay {...treatmentZoomProps(showMembers)} />],
+  [
+    'grid',
+    (showMembers: boolean) => (
+      <CohortPanelGrid
+        {...treatmentZoomProps(showMembers)}
+        groupId="zoom"
+        units="strict"
+        onExportPanel={vi.fn()}
+        onViewAsTable={vi.fn()}
+      />
+    ),
+  ],
+])('keeps the %s zoom when members outlast the treatment grid', async (_name, view) => {
+  const { rerender } = render(view(false));
   await screen.findByRole('img');
   await finishRendering();
   liveChart().dispatchAction({ type: 'dataZoom', start: 25, end: 75 });
   for (const showMembers of [true, false]) {
-    rerender(<CompareOverlay {...treatmentZoomProps(showMembers)} />);
+    rerender(view(showMembers));
     expect(liveChart().getOption().xAxis).toMatchObject([{ min: 0, max: 23.7 }]);
     expect(liveChart().zoomWindow()).toMatchObject({ start: 25, end: 75 });
   }

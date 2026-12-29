@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import { run, study, summary } from '@/features/experiments/__tests__/study-results-fixtures';
-import { apiClient } from '../../client';
+import { TimeoutError } from '../../errors';
 import { studyResultsAPI } from '../study-results';
 
 const id = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -15,24 +15,21 @@ beforeEach(() => {
 });
 
 it.each([
-  ['Effects', 'request', () => studyResultsAPI.effects(id)],
+  ['Effects', () => studyResultsAPI.effects(id)],
   [
     'prediction',
-    'getConditional',
     () => studyResultsAPI.effectsPrediction(id, { response_id: other, setting: [`${id}:2`] }),
   ],
-] as const)('gives the %s read a 90-second request timeout', async (_name, method, read) => {
-  mockFetch.mockResolvedValue(json({}));
-  const request = vi.spyOn(apiClient, method);
-  try {
-    await read();
-    expect(request).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ timeout: 90_000 })
-    );
-  } finally {
-    request.mockRestore();
-  }
+] as const)('gives the %s read 90 seconds before it times out', async (_name, read) => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  mockFetch.mockReturnValue(new Promise(() => undefined));
+  const settled = vi.fn();
+  read().catch(settled);
+  await vi.advanceTimersByTimeAsync(89_999);
+  expect(settled).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(settled).toHaveBeenCalledWith(expect.any(TimeoutError));
 });
 
 describe('prepared study reads', () => {

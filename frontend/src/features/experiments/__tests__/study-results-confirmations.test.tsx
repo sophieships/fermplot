@@ -2,7 +2,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import {
+  type ApiFetchStub,
+  inTurn,
+  refusal,
+  stubApiFetch,
+  typedResponse,
+} from '@/__tests__/fetch-stub';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { Confirmation } from '@/lib/api/endpoints/experiment-confirmations';
@@ -11,6 +17,7 @@ import StudyEffectsPanel from '../components/study-effects-panel';
 import {
   command,
   connectionLost,
+  plannedUnit,
   refreshCapabilities,
   renderStudy,
   serveCapabilities,
@@ -113,6 +120,16 @@ function entry(revision: string, fields: Partial<Confirmation> = {}): Confirmati
   };
 }
 
+const receipt = {
+  ...commandReceipt('experiment.confirmation.commit', 'experiment', experiment.id),
+  result: {
+    kind: 'experiment',
+    id: experiment.id,
+    record_revision: '9',
+    context_revision: '1',
+  },
+};
+
 function serve({
   effects = structuredClone(effectsPayload),
   prediction = result,
@@ -144,7 +161,7 @@ function serve({
   unlock();
   api.on('get', '/api/experiments/{experiment_id}/effects', () => versioned(effects, '7'));
   api.on('get', '/api/experiments/{experiment_id}/effects/prediction', () =>
-    jsonResponse(prediction, { headers: { etag: tag } })
+    typedResponse(prediction, { headers: { etag: tag } })
   );
   api.on('get', CONFIRMATIONS, ({ query }) => {
     const offset = Number(query.get('offset'));
@@ -159,7 +176,10 @@ function serve({
       {
         units: query
           .getAll('unit_ids')
-          .map((id, index) => ({ id, position: 25 + index, label: 'Trial A' })),
+          .map((id, index) => plannedUnit({ id, position: 25 + index, label: 'Trial A' })),
+        total: query.getAll('unit_ids').length,
+        limit: 200,
+        offset: 0,
       },
       '7'
     )
@@ -224,16 +244,8 @@ it('keeps the saved unit beside the verdict and leaves older units unknown', asy
 });
 
 it('reviews a single named block and retries the exact locked setting after a lost reply', async () => {
-  const receipt = commandReceipt('experiment.confirmation.commit', 'experiment', experiment.id);
   serve({ tag: `W/"experiment:${experiment.id}:8"`, saved: [entry('9')] });
-  api.on(
-    'post',
-    CONFIRMATIONS,
-    inTurn(
-      connectionLost,
-      jsonResponse({ ...receipt, result: { ...receipt.result, record_revision: '9' } })
-    )
-  );
+  api.on('post', CONFIRMATIONS, inTurn(connectionLost, receipt));
   const { user } = await review();
   const dialog = screen.getByRole('dialog');
   expect(dialog).toHaveTextContent('30.000000000000000001 °C');
@@ -267,9 +279,8 @@ it('reviews a single named block and retries the exact locked setting after a lo
 });
 
 it('keeps the same retry key across temporary loss of write access and closing history', async () => {
-  const receipt = commandReceipt('experiment.confirmation.commit', 'experiment', experiment.id);
   serve();
-  api.on('post', CONFIRMATIONS, inTurn(jsonResponse({}, { status: 502 }), jsonResponse(receipt)));
+  api.on('post', CONFIRMATIONS, inTurn(jsonResponse({}, { status: 502 }), receipt));
   const { user, queryClient } = await review();
   await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
   await screen.findByRole('button', { name: 'Retry saved request' });

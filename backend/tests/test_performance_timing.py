@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -52,34 +49,22 @@ def test_performance_timing_is_disabled_by_default(monkeypatch, caplog):
 
 @pytest.mark.parametrize(
     ("configured_value", "expected_count"),
-    [(None, "0"), ("false", "0"), ("true", "1")],
+    [(None, 0), ("false", 0), ("true", 1)],
 )
 def test_application_installs_timing_middleware_only_when_enabled(
     configured_value,
     expected_count,
+    restarted_app,
+    monkeypatch,
 ):
-    environment = dict(os.environ)
     if configured_value is None:
-        environment.pop("PERFORMANCE_TIMING_ENABLED", None)
+        monkeypatch.delenv("PERFORMANCE_TIMING_ENABLED", raising=False)
     else:
-        environment["PERFORMANCE_TIMING_ENABLED"] = configured_value
-    command = (
-        "from app.core.performance import PerformanceTimingMiddleware; "
-        "from app.main import app; "
-        "print(sum(item.cls is PerformanceTimingMiddleware for item in app.user_middleware))"
-    )
+        monkeypatch.setenv("PERFORMANCE_TIMING_ENABLED", configured_value)
 
-    completed = subprocess.run(
-        [sys.executable, "-c", command],
-        cwd=Path(__file__).resolve().parents[1],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    installed = [item.cls for item in restarted_app().user_middleware]
 
-    assert completed.returncode == 0, completed.stderr
-    assert completed.stdout.strip() == expected_count
+    assert installed.count(PerformanceTimingMiddleware) == expected_count
 
 
 def test_performance_phase_is_shared_and_inert_when_disabled(monkeypatch):

@@ -1,6 +1,7 @@
 """The study effects read over HTTP: its guards, and one response computed end to end."""
 
 import math
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,12 +10,18 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import Run, Unit
 from app.services.effects.fit import Scale, StudyEffects, StudyUnit, fit_study_effects
-from tests.analysis_plan_fixtures import insert_convention_version_three, set_retained_peak
+from tests.analysis_plan_fixtures import (
+    StudyCase,
+    insert_convention_version_three,
+    set_retained_peak,
+)
 from tests.analysis_plan_fixtures import study as study
-from tests.response_fixtures import _versions, claim_response
+from tests.response_fixtures import claim_response
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
+
+SEEDED = StudyCase(values="seeded")
 
 
 def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(study):
@@ -146,23 +153,16 @@ def test_the_control_pair_leads_when_it_also_compares_the_best_and_runner_up(stu
         ]
 
 
+@pytest.mark.parametrize("study", [replace(SEEDED, other=True)], indirect=True)
 @pytest.mark.parametrize("refresh_status", ["needed", "running"])
 def test_a_stale_run_withholds_only_its_response(study, refresh_status):
-    peak = _versions(study.client, study.experiment_id)["Peak"]
-    study.write(
-        "PUT",
-        "/responses",
-        {"responses": [{"label": "Titer", "position": 2, "spec": peak["active_spec"]["spec"]}]},
-    )
-    study.refresh(study.run_ids)
-    study.refresh(study.run_ids, "Titer")
     stale_run = study.run_ids[1]
     with Session(study.engine) as db:
         db.get_one(Run, stale_run).data_revision += 1
         db.commit()
     study.refresh([stale_run])
     if refresh_status == "running":
-        study.queue_refresh([stale_run], "Titer")
+        study.queue_refresh([stale_run], "Other response")
         assert claim_response(study.engine) is not None
 
     read = study.client.get(study.root + "/effects")
@@ -172,7 +172,7 @@ def test_a_stale_run_withholds_only_its_response(study, refresh_status):
     assert (fitted["label"], fitted["outcome"], fitted["not_current"]) == ("Peak", "fitted", [])
     assert len(fitted["fit"]["units"]) == 4
     assert (withheld["label"], withheld["outcome"], withheld["withheld"]) == (
-        "Titer",
+        "Other response",
         "withheld",
         "responses_not_current",
     )
@@ -188,9 +188,8 @@ def test_a_stale_run_withholds_only_its_response(study, refresh_status):
     ]
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
-    study.refresh(study.run_ids)
-
     fitted = study.effects()
 
     assert (fitted["analysis_plan_revision"], fitted["convention_version"]) == (1, 2)
@@ -303,8 +302,8 @@ def test_mixed_planned_units_refuse_with_the_factor_and_unit_names(study):
     ) == ("factor_units_differ", ["Dose"], [None, "g/L"])
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_the_digest_tracks_plan_revisions_and_adopted_conventions(study):
-    study.refresh(study.run_ids)
     first = study.effects()
     assert study.effects()["inputs_digest"] == first["inputs_digest"]
 
@@ -363,8 +362,8 @@ def test_a_response_without_an_analysis_plan_is_refused(study):
     ]
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_labels(study):
-    study.refresh(study.run_ids)
     fitted = study.effects()
     unit_id = study.client.get(study.root + "/design-units").json()["units"][0]["id"]
 

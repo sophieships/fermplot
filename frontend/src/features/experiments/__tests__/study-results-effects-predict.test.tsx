@@ -8,13 +8,13 @@ import { testQueryWrapper } from '@/__tests__/query-client';
 import type { EffectsFit, EffectsPrediction } from '@/lib/api/endpoints/study-results';
 import { EffectsPredict } from '../components/results-effects-predict';
 import StudyEffectsPanel from '../components/study-effects-panel';
-import { renderStudy, serveCapabilities, versioned } from './api-fixtures';
+import { renderStudy, serveCapabilities, studyEtag } from './api-fixtures';
 import { experiment } from './study-results-fixtures';
 
 const PREDICTION = '/api/experiments/{experiment_id}/effects/prediction';
 let api: ApiFetchStub;
 const queries = () => api.requestsTo('get', PREDICTION).map(({ query }) => query);
-/** `read` answers for the response a prediction asks about. */
+/** `read` answers for the response a prediction asks about, with only the fields it prints. */
 const servePrediction = (read: (responseId: string | null) => unknown) =>
   api.on('get', PREDICTION, ({ query }) => jsonResponse(read(query.get('response_id'))));
 
@@ -171,14 +171,14 @@ it('keeps the entered setting but withdraws confirmation after an unrelated stud
   fit.candidates = [];
   api.on('get', '/api/experiments/{experiment_id}/effects', () => effects);
   api.on('get', PREDICTION, () =>
-    versioned(
+    jsonResponse(
       {
         response_id: response.response_id,
         inputs_digest: response.inputs_digest,
         prediction,
         confirmation: { review_digest: 'c'.repeat(64) },
       },
-      effects.record_revision
+      { headers: { ETag: studyEtag(effects.record_revision) } }
     )
   );
   const { queryClient } = await renderStudy(<StudyEffectsPanel experiment={experiment} />);

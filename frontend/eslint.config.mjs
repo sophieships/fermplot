@@ -4,7 +4,6 @@ import jsxA11y from 'eslint-plugin-jsx-a11y';
 import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
-import { readAllowlist } from './eslint-rules/internal-mock-allowlist.mjs';
 import noHandwrittenResponseSchema from './eslint-rules/no-handwritten-response-schema.mjs';
 import noHelperText from './eslint-rules/no-helper-text.mjs';
 import noInternalModuleMock from './eslint-rules/no-internal-module-mock.mjs';
@@ -151,7 +150,7 @@ const eslintConfig = [
   {
     files: ['src/**/*.test.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}'],
     rules: {
-      'fermplot/no-internal-module-mock': ['error', readAllowlist()],
+      'fermplot/no-internal-module-mock': 'error',
       'fermplot/no-layout-class-assertions': 'error',
     },
   },

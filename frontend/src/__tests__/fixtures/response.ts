@@ -1,6 +1,7 @@
 import { ids, spec } from '@/features/experiments/__tests__/study-results-fixtures';
 import type { ResponseAuthoring } from '@/lib/api/endpoints/analysis-choices';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import type { components } from '@/lib/api/generated/openapi';
 
 const definition: ResponseDefinition = {
@@ -49,6 +50,14 @@ export const responseAuthoring: ResponseAuthoring = {
     assay_results: { default_hours: 6, metric_hours: {} },
     measurements: { default_hours: 2, metric_hours: { titer: 0.5 } },
   },
+};
+
+/** Choices the server has nothing to say about, beside what it offers a new response. */
+export const analysisChoices: components['schemas']['AnalysisChoicesRead'] = {
+  choices: {},
+  facts: {},
+  labels: { kinds: {}, levels: {}, affects: {}, facts: {} },
+  response_authoring: responseAuthoring,
 };
 
 export function responseDefinition(
@@ -110,6 +119,11 @@ export function selectedMetricFixture(
     updated_at: '2026-09-05T00:00:00Z',
     ...overrides,
   };
+}
+
+/** `metric` as the metric catalogue lists it. */
+export function listedMetricFixture(metric: SelectedMetric): MetricListItem {
+  return { analysis_role: null, quantity_kind: null, reported_as: null, species: null, ...metric };
 }
 
 export const responseSaveReceipt: components['schemas']['CommandReceiptRead'] = {

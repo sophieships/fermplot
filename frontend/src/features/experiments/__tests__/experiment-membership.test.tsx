@@ -153,7 +153,7 @@ it('warns that a new control unit has no planned values before assigning the run
       current: {
         ...initial,
         control: {
-          status: 'identified',
+          status: 'identified' as const,
           factors: [{ factor_id: id, factor_name: 'Feed', value: 'A' }],
         },
       },
@@ -213,7 +213,12 @@ it('offers a draft for an awaiting check and blocks reuse after a stale review',
   api.on('get', STUDY, { ...experiment, record_revision: '2' });
   api.on('get', UNITS, () =>
     versioned(
-      { units: [{ ...check, confirmation_status: 'closed' }], total: 1, offset: 0, limit: 200 },
+      {
+        units: [{ ...check, confirmation_status: 'closed' as const }],
+        total: 1,
+        offset: 0,
+        limit: 200,
+      },
       '2'
     )
   );
@@ -342,7 +347,7 @@ it('warns before moving a run bound to a prediction check on a later unit page',
   api.on('get', UNITS, ({ query }) =>
     versioned({
       units: Number(query.get('offset'))
-        ? [{ ...check, current_run_id: runId(1), confirmation_status: 'bound' }]
+        ? [{ ...check, current_run_id: runId(1), confirmation_status: 'bound' as const }]
         : Array.from({ length: 200 }, (_, index) => ({ ...unit, id: runId(index + 2) })),
       total: 201,
       offset: Number(query.get('offset')),

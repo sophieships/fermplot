@@ -15,20 +15,17 @@ from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
 from tests.report_publication_fixtures import (
     _artifact,
-    _document,
     _pin,
     _place,
     _published,
 )
-from tests.report_publication_fixtures import (
-    study as study,
-)
+from tests.report_publication_fixtures import items as items
+from tests.report_publication_fixtures import study as study
 
 pytestmark = pytest.mark.integration
 
 
-def test_reads_are_private_paged_scoped_and_generic(study):
-    items = _document(study)
+def test_reads_are_private_paged_scoped_and_generic(study, items):
     _place(study, items)
     published = [_published(study, items).json()["result"]["id"] for _ in range(3)]
     listed = study.client.get("/api/report-publications", params={"limit": 2})
@@ -101,8 +98,7 @@ def test_publication_search_matches_frozen_titles_and_scopes_the_cursor(study):
     assert wrong_search.json()["detail"]["code"] == "invalid_cursor"
 
 
-def test_archived_source_leaves_the_stored_edition_and_its_etag_unchanged(study):
-    items = _document(study)
+def test_archived_source_leaves_the_stored_edition_and_its_etag_unchanged(study, items):
     _place(study, items)
     publication_id = UUID(_published(study, items).json()["result"]["id"])
     detail = study.client.get(f"/api/report-publications/{publication_id}")

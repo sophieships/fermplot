@@ -1,6 +1,7 @@
 """Isolated studies with source series and optional retained response scalars."""
 
 import hashlib
+import shutil
 from datetime import datetime, timedelta, timezone
 from threading import Event
 from time import monotonic
@@ -40,6 +41,7 @@ from app.workers import job_queue
 from app.workers.artifact_control import ARTIFACT_KIND
 from app.workers.artifact_control import run_attempt as run_materialization
 from app.workers.job_queue import JobRefused, transact
+from tests import database_snapshots
 from tests.response_fixtures import (
     IN_PROCESS_WALL_SECONDS,
     _plan,
@@ -50,12 +52,15 @@ from tests.response_fixtures import (
 from tests.scientific_read_fixtures import FixtureReading, establish_scientific_read_fixture
 
 ORIGIN = datetime(2026, 1, 1, tzinfo=timezone.utc)
+# A database source that starts a test from a prepared artifact study leaves it here.
+PREPARED_STUDY = pytest.StashKey[database_snapshots.Snapshot]()
 RUN_VALUES = ((1.0, 3.0, 5.0), (2.0, 6.0, 10.0))
 
 
 class Study:
     """A bound two-run study and its scientific catalogue."""
 
+    response_id: UUID
     spec_version_id: str
 
     def __init__(self, client, engine, actor, catalogue, experiment_id, run_ids):
@@ -241,27 +246,45 @@ def seed_series_catalogue(engine) -> dict:
         return dict(unit_id=unit.id, metric_id=metric.id)
 
 
+def restored_study(snapshot, client, engine, actor, root) -> Study:
+    """Copy the snapshot's files under ``root`` and return its artifact study."""
+    shutil.copytree(snapshot.files, root, dirs_exist_ok=True)
+    built = snapshot.state.study
+    study = Study(
+        client, engine, actor, dict(built.catalogue), built.experiment_id, list(built.run_ids)
+    )
+    study.response_id = built.response_id
+    study.spec_version_id = built.spec_version_id
+    return study
+
+
 @pytest.fixture
 def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory, request):
     series_environment(monkeypatch)
     engine = create_engine(guarded_database.database_url)
-    catalogue = seed_series_catalogue(engine)
     actor = series_actor(principal_factory)
+    client = api_client(principal=actor)
+    snapshot = request.node.stash.get(PREPARED_STUDY, None)
     try:
-        yield build_study(
-            api_client(principal=actor),
-            engine,
-            actor,
-            catalogue,
-            tmp_path,
-            run_values=getattr(request, "param", RUN_VALUES),
-        )
+        if snapshot is not None:
+            yield restored_study(snapshot, client, engine, actor, tmp_path)
+        else:
+            yield build_study(
+                client,
+                engine,
+                actor,
+                seed_series_catalogue(engine),
+                tmp_path,
+                run_values=getattr(request, "param", RUN_VALUES),
+            )
     finally:
         engine.dispose()
 
 
 @pytest.fixture
-def artifact_study(series_study, tmp_path):
+def artifact_study(series_study, tmp_path, request):
+    if PREPARED_STUDY in request.node.stash:
+        return series_study
     return prepare_artifact_study(series_study, tmp_path)
 
 

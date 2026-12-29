@@ -6,7 +6,9 @@ import {
   inTurn,
   refusal,
   stubApiFetch,
+  typedResponse,
 } from './fetch-stub';
+import { jsonResponse } from './json-response';
 
 const URL_ROOT = 'http://localhost/api';
 
@@ -63,6 +65,33 @@ it('keeps headers, and answers a repeated read of one Response', async () => {
     expect(response.headers.get('ETag')).toBe('"7"');
     expect(response.headers.get('Vary')).toBe('Cookie');
   }
+});
+
+it('sends a typed response under its own status and headers', async () => {
+  const api = createApiFetchStub();
+  const units = typedResponse([], { status: 201, headers: { ETag: '"7"' } });
+  api.on('get', '/api/units', inTurn(refusal(503, 'Busy'), units));
+  expect((await api.fetch(`${URL_ROOT}/units`)).status).toBe(503);
+  const response = await api.fetch(`${URL_ROOT}/units`);
+  expect(response.status).toBe(201);
+  expect(response.headers.get('ETag')).toBe('"7"');
+  expect(await response.json()).toEqual([]);
+});
+
+it('checks a typed response against the schema of its route', async () => {
+  const api = createApiFetchStub();
+  // @ts-expect-error -- `entry_roles` is required.
+  api.on('get', '/api/balance-methods', typedResponse({ methods: [] }));
+  // @ts-expect-error -- A reply in turn is checked too.
+  api.on('get', '/api/balance-methods', inTurn(refusal(503, ''), typedResponse({ methods: [] })));
+  const wrapped = typedResponse(jsonResponse({ methods: [] }));
+  // @ts-expect-error -- A wrapped `Response` would be sent as `{}`.
+  api.on('get', '/api/balance-methods', inTurn(refusal(503, 'Busy'), wrapped));
+  // @ts-expect-error -- The order of the replies does not matter.
+  api.on('get', '/api/balance-methods', inTurn(wrapped, refusal(503, 'Busy')));
+  api.on('get', '/api/balance-methods', typedResponse({ entry_roles: [], methods: [] }));
+  const response = await api.fetch(`${URL_ROOT}/balance-methods`);
+  expect(await response.json()).toEqual({ entry_roles: [], methods: [] });
 });
 
 it('rejects an aborted request while its reply is still pending', async () => {

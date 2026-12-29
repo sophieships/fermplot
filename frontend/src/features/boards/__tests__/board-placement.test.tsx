@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { type Answer, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { artifactRead, page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -12,7 +12,7 @@ import {
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
-import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
+import type { ArtifactDetail, ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import type { BoardReceipt } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
@@ -56,7 +56,7 @@ function narrativeDetail(citedMaterializationId: string) {
   };
 }
 
-function serveNarrative(reply: Response | Promise<Response>) {
+function serveNarrative(reply: Answer<ArtifactDetail>) {
   api.on('get', ARTIFACT, ({ pathParams }) =>
     pathParams.artifact_id === boardIds.narrativeArtifact
       ? reply
@@ -178,7 +178,7 @@ describe('placing a saved artifact', () => {
   it('places a late narrative on the acknowledged draft with its latest caption', async () => {
     const user = userEvent.setup();
     const save = deferredReply<BoardReceipt>();
-    const read = deferredReply<never>();
+    const read = deferredReply<ArtifactDetail>();
     api.on('put', BOARD, inTurn(save.promise, boardReceipt()));
     serveNarrative(read.promise);
     api.serveBoard(boardDetail([chartItem({ origin: 'template' })]));

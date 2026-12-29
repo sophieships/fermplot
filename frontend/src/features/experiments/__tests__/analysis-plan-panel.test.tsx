@@ -1,11 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import { type Answer, deferredReply } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse } from '@/__tests__/json-response';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
-import type { AnalysisPlanRevision } from '@/lib/api/endpoints/experiment-analysis-plan';
+import type {
+  AnalysisPlanRead,
+  AnalysisPlanRevision,
+} from '@/lib/api/endpoints/experiment-analysis-plan';
+import type { components } from '@/lib/api/generated/openapi';
 import { makeQueryClient } from '@/lib/query-client';
 import { ExperimentDesign } from '../components/experiment-design';
 import {
@@ -125,7 +130,7 @@ it.each([
   [409, { code: 'inputs_changed' }, 'The data changed. Retry the save.'],
 ] as const)('retries the same revision after a %s', async (status, detail, message) => {
   const write = vi
-    .fn(revisionReceipt)
+    .fn<() => Answer<components['schemas']['CommandReceiptRead']>>(revisionReceipt)
     .mockImplementationOnce(() => jsonResponse({ detail }, { status }));
   const { writes } = setupRequests({ write });
   const { user, dialog } = await openRevision();
@@ -446,7 +451,7 @@ it.each([
 });
 
 it('waits for a fresh read before offering Revise on a revisited Design tab', async () => {
-  const refreshed = Promise.withResolvers<Response>();
+  const refreshed = deferredReply<AnalysisPlanRead>();
   const read = vi.fn(() => refreshed.promise).mockResolvedValueOnce(respond(plan));
   const { reads } = setupRequests({ read });
   const { rerender } = await renderDesign();

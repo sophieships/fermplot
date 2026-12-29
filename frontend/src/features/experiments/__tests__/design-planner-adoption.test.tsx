@@ -1,8 +1,14 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import type { RecordedRequest } from '@/__tests__/fetch-stub';
+import {
+  deferredReply,
+  type RecordedRequest,
+  type Reply,
+  typedResponse,
+} from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
+import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
   changeCapabilities,
@@ -77,16 +83,13 @@ function refusal(status: number, code: string) {
 function compare() {
   fireEvent.click(screen.getByRole('button', { name: 'Compare designs' }));
 }
-async function open(
-  apply: () => Response | Promise<Response> = receipt,
-  proposals = [proposal, scored]
-) {
+async function open(apply: Reply<ExperimentReceipt> = receipt, proposals = [proposal, scored]) {
   scientist();
   let epoch = 0;
   const view = await renderPlanner(
     'preview',
     () =>
-      jsonResponse(
+      typedResponse(
         {
           ...summary,
           proposals,
@@ -103,7 +106,7 @@ async function open(
           { id: unit, label: 'Original yield', scale: 'log', unit_symbol: 'g/L', retired: false },
         ],
       },
-      history: () => jsonResponse({ designs: [record], offset: 0, limit: 5, total: 1 }),
+      history: () => ({ designs: [record], offset: 0, limit: 5, total: 1 }),
     }
   );
   field(/Temperature Low/, '1');
@@ -128,7 +131,7 @@ async function send() {
 }
 
 it('reviews and adopts only the selected saturated sheet, then refreshes the experiment and opens history', async () => {
-  const pending = Promise.withResolvers<Response>();
+  const pending = deferredReply<ExperimentReceipt>();
   const { client, requests, writes, user } = await open(() => pending.promise);
   await user.click(screen.getByRole('radio', { name: 'Full factorial' }));
   const dialog = await review();
@@ -275,9 +278,14 @@ it('reads paged history without a preview using only original labels, exact sett
   const history = vi.fn(({ query }: RecordedRequest) => {
     const offset = Number(query.get('offset'));
     const entry = offset ? { ...record, reason: 'Earlier choice', record_revision: '1' } : record;
-    return jsonResponse({ designs: [entry], total: 6, offset, limit: 5 });
+    return { designs: [entry], total: 6, offset, limit: 5 };
   });
-  const { user, requests } = await renderPlanner('preview', receipt, factors, { history });
+  const { user, requests } = await renderPlanner(
+    'preview',
+    () => refusal(404, 'not_found'),
+    factors,
+    { history }
+  );
   await user.click(screen.getByRole('button', { name: 'Adoption history' }));
   await user.click(await screen.findByRole('button', { name: /View decision for revision 2/ }));
   const region = within(screen.getByRole('region', { name: 'Adoption history' }));
@@ -308,7 +316,7 @@ it('reads paged history without a preview using only original labels, exact sett
 });
 
 it('withdraws the planner and history on an access refusal', async () => {
-  const { user } = await renderPlanner('preview', receipt, factors, {
+  const { user } = await renderPlanner('preview', () => refusal(404, 'not_found'), factors, {
     history: () => refusal(404, 'not_found'),
   });
   await user.click(screen.getByRole('button', { name: 'Adoption history' }));

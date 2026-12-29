@@ -44,7 +44,7 @@ describe('Compare derived gas series', () => {
     api.on('get', GAS, ({ pathParams: { run_id } }) =>
       run_id === RUN_C
         ? jsonResponse(GAS_SOURCE_MISSING, { status: 422 })
-        : jsonResponse({
+        : {
             run_id,
             series: [
               derivedGas('vessel_our', 'mol/h', run_id === RUN_A ? 0.0586264 : 0.04),
@@ -52,11 +52,11 @@ describe('Compare derived gas series', () => {
               {
                 metric: 'vessel_our',
                 unit: 'mol/h',
-                origin: 'reported',
+                origin: 'reported' as const,
                 points: [{ time_hours: 0, value: 9 }],
               },
             ],
-          })
+          }
     );
     await renderView(<CompareView />, `runs=${RUN_A},${RUN_B},${RUN_C}`);
     await chooseOption(
