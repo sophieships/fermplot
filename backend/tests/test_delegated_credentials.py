@@ -195,6 +195,8 @@ def test_granted_operations_intersect_scopes_and_resource_mode():
     reader = granted_operations(frozenset({"data:read"}), "workspace")
     studies = granted_operations(frozenset({"data:read", "experiments:read"}), "workspace")
     fixed = granted_operations(frozenset({"data:read", "experiments:read"}), "runs")
+    workspace_export = granted_operations(frozenset({"export:read"}), "workspace")
+    fixed_export = granted_operations(frozenset({"export:read"}), "runs")
 
     assert reader == [
         "GET /api/artifact-kinds",
@@ -215,6 +217,10 @@ def test_granted_operations_intersect_scopes_and_resource_mode():
     assert "GET /api/experiments" in studies
     assert "GET /api/experiments" not in fixed
     assert set(fixed) == set(reader)
+    assert "GET /api/runs/{run_id}/export" in workspace_export
+    assert "GET /api/workspace-export" in workspace_export
+    assert "GET /api/runs/{run_id}/export" in fixed_export
+    assert "GET /api/workspace-export" not in fixed_export
     assert granted_operations(frozenset(), "workspace") == [
         "GET /api/artifact-kinds",
         "GET /api/capabilities",
@@ -328,6 +334,13 @@ def test_a_scientist_ceiling_can_request_the_study_draft_scope():
         **_create_body(scopes=["experiments:draft"], role_ceiling="scientist")
     )
     assert granted.scopes == ["experiments:draft"]
+
+
+def test_a_scientist_ceiling_can_request_all_seven_scopes_including_export_read():
+    all_scopes = [scope.value for scope in DelegatedScope]
+    granted = DelegatedCredentialCreate(**_create_body(scopes=all_scopes, role_ceiling="scientist"))
+    assert set(granted.scopes) == set(all_scopes)
+    assert "export:read" in granted.scopes
 
 
 def test_the_scope_vocabulary_is_exactly_what_an_operation_grants():
