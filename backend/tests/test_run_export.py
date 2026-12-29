@@ -169,6 +169,7 @@ def test_default_bundle_carries_every_component(principal_factory):
         "manifest.json",
         "run.json",
         "curation_actions.json",
+        "series.csv",
         "timeseries.csv",
         "assays.csv",
         "events.csv",
@@ -202,7 +203,7 @@ def test_default_bundle_carries_every_component(principal_factory):
     assert manifest["metric_versions"] == [{"metric_code": "od600", "metric_version": 3}]
     assert manifest["components"]["timeseries"] == {
         "included": True,
-        "members": ["timeseries.csv"],
+        "members": ["series.csv", "timeseries.csv"],
     }
 
 
@@ -212,7 +213,7 @@ def test_include_selects_components_and_manifest_records_omissions(principal_fac
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
-    assert set(archive.namelist()) == {"manifest.json", "timeseries.csv"}
+    assert set(archive.namelist()) == {"manifest.json", "series.csv", "timeseries.csv"}
     components = _manifest(archive)["components"]
     assert components["assays"] == {"included": False, "reason": NOT_REQUESTED}
     assert components["metadata"] == {"included": False, "reason": NOT_REQUESTED}
@@ -230,8 +231,14 @@ def test_timeseries_keeps_every_measurement_at_full_resolution(principal_factory
     lines = archive.read("timeseries.csv").decode().splitlines()
     assert len(lines) == 2500 + 1
     assert lines[0] == (
-        "time_hours,variable_code,variable_display_name,unit,value,quality,"
-        "acquisition_id,series_id,series_descriptor,observation_origin,ineligibility_reason,reading_notes"
+        "series_key,variable_code,unit,time_hours,value,quality,"
+        "source_row_index,ineligibility_reason,reading_notes"
+    )
+    series_lines = archive.read("series.csv").decode().splitlines()
+    assert len(series_lines) == 2
+    assert series_lines[0] == (
+        "series_key,variable_code,variable_display_name,unit,"
+        "acquisition_id,series_id,data_source_id,column_name,series_descriptor"
     )
 
 
@@ -500,19 +507,26 @@ def test_timeseries_withholds_an_unavailable_value_when_the_unit_is_ineligible(p
 
 def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal_factory):
     run = export_run()
+    formula_column = _channel([0.5], [-0.25], display="@SUM(A1)")
+    formula_column.channel.column_name = "+HYPERLINK(1)"
     db = FakeExportDB(
         channels=[
             _channel([-1.5], [-2.5], code="=cmd|' /C calc'!A0"),
-            _channel([0.5], [-0.25], display="@SUM(A1)"),
+            formula_column,
         ],
         metric_versions=[("=cmd|' /C calc'!A0", 1), ("od600", 1)],
     )
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
-    rows = archive.read("timeseries.csv").decode().splitlines()[1:]
-    assert rows[0].startswith("-1.5,'=cmd|' /C calc'!A0,OD 600,AU,-2.5,good,")
-    assert rows[1].startswith("0.5,od600,'@SUM(A1),AU,-0.25,good,")
+    ts_rows = archive.read("timeseries.csv").decode().splitlines()[1:]
+    assert ts_rows[0] == "s1,'=cmd|' /C calc'!A0,AU,-1.5,-2.5,good,0,,"
+    assert ts_rows[1] == "s2,od600,AU,0.5,-0.25,good,0,,"
+    series_rows = list(csv.DictReader(io.StringIO(archive.read("series.csv").decode())))
+    assert series_rows[0]["variable_code"] == "'=cmd|' /C calc'!A0"
+    assert series_rows[0]["column_name"] == "'=cmd|' /C calc'!A0"
+    assert series_rows[1]["variable_display_name"] == "'@SUM(A1)"
+    assert series_rows[1]["column_name"] == "'+HYPERLINK(1)"
 
 
 def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory, monkeypatch):
@@ -551,6 +565,7 @@ def test_archive_members_use_data_descriptors(principal_factory):
 
     # 0x08 is set only when zipfile could not seek back to patch the local header.
     assert archive.getinfo("timeseries.csv").flag_bits & 0x08
+    assert archive.getinfo("series.csv").flag_bits & 0x08
 
 
 @pytest.mark.parametrize("component", BUNDLE_COMPONENTS)
@@ -609,7 +624,7 @@ def test_manifest_states_its_format_and_escaping_rule(principal_factory):
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     manifest = _manifest(archive)
-    assert manifest["bundle_format_version"] == 3
+    assert manifest["bundle_format_version"] == 4
     assert manifest["csv_formula_escaping"] == {
         "prefix": "'",
         "triggers": ["\t", "\r", "+", "-", "=", "@"],

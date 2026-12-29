@@ -67,7 +67,7 @@ Validation checks the draft format. The reviewer still checks current membership
 
 ## Separate run downloads
 
-For full readings from a selected v3 bundle, call `fermplot.bundle.readings(path, "timeseries")` or `readings(path, "assays")`.
+For full readings from a selected v4 bundle, call `fermplot.bundle.readings(path, "timeseries")` or `readings(path, "assays")`, and `fermplot.bundle.series(path)` for per-series descriptors from `series.csv`.
 These yield CSV strings. Keep quality, censoring, advisory flags and ineligibility reasons with the values.
 Chart samples can omit points. Separate downloads can reflect different revisions.
 Keep the original ZIP with the operator and share only the requested projection.
