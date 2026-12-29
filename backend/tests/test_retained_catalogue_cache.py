@@ -6,10 +6,11 @@ from typing import Any, cast
 
 import pytest
 from sqlalchemy import event, select, text
+from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from app.db.test_database import copy_test_database, drop_disposable_databases
-from app.models.domain import MeasurementType, Unit
+from app.models.domain import MeasurementType, PilotCatalogueRegistration, Unit
 from app.services import retained_catalogue
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import register_pilot_plan, registered_plan
@@ -202,6 +203,22 @@ def test_a_rolled_back_edit_is_not_served_when_its_epoch_number_is_reused(
         assert "committed" in {unit.name for unit in units.values()}
 
 
+def test_restored_rows_are_read_again_under_the_same_epoch_number(scalar_fixture, registration_id):
+    engine = scalar_fixture.engine
+    before = json.loads(_load(engine, registration_id)[0])
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE units SET name = 'restored' WHERE symbol = 'U/mL'"))
+        # A restore writes the epoch without the guard that only lets it advance.
+        connection.execute(text("ALTER TABLE scientific_catalog_epoch DISABLE TRIGGER USER"))
+        connection.execute(text("UPDATE scientific_catalog_epoch SET revision = revision - 1"))
+        connection.execute(text("ALTER TABLE scientific_catalog_epoch ENABLE TRIGGER USER"))
+
+    after = json.loads(_load(engine, registration_id)[0])
+
+    assert after["epoch"] == before["epoch"]
+    assert "restored" in {unit["name"] for unit, _ in after["units"].values()}
+
+
 def test_a_recreated_database_is_read_again(scalar_fixture, registration_id, guarded_database):
     engine = scalar_fixture.engine
     before, read_statements = _load(engine, registration_id)
@@ -214,3 +231,81 @@ def test_a_recreated_database_is_read_again(scalar_fixture, registration_id, gua
         drop_disposable_databases(guarded_database, [copy.target.database])
 
     assert _load(engine, registration_id) == (before, read_statements)
+
+
+def _change_approval(db, registration_id):
+    registration = db.get_one(PilotCatalogueRegistration, registration_id)
+    registration.plan["metrics"][0]["absent_unit"] = "adopt_canonical"
+    return registration
+
+
+def _change_metric(db, _registration_id):
+    metric = db.scalars(select(MeasurementType).where(MeasurementType.code == "glucose")).one()
+    metric.alternative_names.append("never written")
+    return metric
+
+
+@pytest.mark.parametrize("change", [_change_approval, _change_metric])
+def test_an_edit_inside_loaded_json_never_reaches_the_evidence(
+    scalar_fixture, registration_id, monkeypatch, change
+):
+    """SQLAlchemy does not see a change inside a JSON value, so nothing would write it."""
+    engine = scalar_fixture.engine
+    stored, _ = _load(engine, registration_id)
+    monkeypatch.setattr(retained_catalogue, "_snapshots", type(retained_catalogue._snapshots)())
+    with Session(engine) as db:
+        edited = change(db, registration_id)
+        assert edited in db and not db.dirty
+        _, _, report, _, plan, _ = load_catalogue(db, registration_id)
+        assert plan == scalar_fixture.plan
+        assert "never written" not in json.dumps(report, default=repr)
+        db.rollback()
+
+    assert _load(engine, registration_id)[0] == stored
+
+
+def _register(db, scalar_fixture):
+    plan = scalar_fixture.plan.model_copy(update={"reviewer": "Uncommitted reviewer"})
+    return register_pilot_plan(db, plan=plan, operator="cache-test", activate=True)[0].id
+
+
+@pytest.mark.parametrize("savepoint", [False, True])
+def test_an_uncommitted_registration_is_served_only_to_its_own_transaction(
+    scalar_fixture, registration_id, savepoint
+):
+    engine = scalar_fixture.engine
+    with Session(engine) as writer:
+        if savepoint:
+            with writer.begin_nested():
+                pending = _register(writer, scalar_fixture)
+        else:
+            pending = _register(writer, scalar_fixture)
+        for _ in range(2):
+            with _statements(engine) as executed:
+                *_, plan, _ = load_catalogue(writer, pending)
+            assert plan.reviewer == "Uncommitted reviewer"
+            assert len(executed) > 1, "evidence was kept before its registration committed"
+
+        with pytest.raises(NoResultFound):
+            _load(engine, pending)
+
+        writer.rollback()
+
+    with pytest.raises(NoResultFound):
+        _load(engine, pending)
+
+
+def test_a_snapshot_older_than_the_registration_does_not_find_it(scalar_fixture, registration_id):
+    engine = scalar_fixture.engine
+    with engine.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
+        with Session(connection, autoflush=False) as earlier:
+            load_catalogue(earlier, registration_id)
+            with Session(engine) as db:
+                registered = _register(db, scalar_fixture)
+                db.commit()
+            _, read_statements = _load(engine, registered)
+            _, reuse_statements = _load(engine, registered)
+            assert (reuse_statements, read_statements > 1) == (1, True)
+
+            with pytest.raises(NoResultFound):
+                load_catalogue(earlier, registered)
