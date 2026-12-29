@@ -174,11 +174,29 @@ export function homePage(row = experiment, total = row.run_count) {
   };
 }
 
+interface PlannerOptions {
+  study?: typeof experiment;
+  analysis?: typeof plan;
+  planned?: PlannedUnit[];
+  archivedRuns?: number;
+  unavailable?: RegExp;
+  apply?: Reply<ExperimentReceipt>;
+  history?: Reply<components['schemas']['PlannerHistory']>;
+}
+// A union of calls, so that each route takes only its own reply.
+type PlannerCall =
+  | [
+      route: 'preview',
+      reply: Reply<DesignProposalPreview>,
+      axes?: Factor[],
+      options?: PlannerOptions,
+    ]
+  | [route: 'sizing', reply: Reply<SizingRead>, axes?: Factor[], options?: PlannerOptions];
+
 export async function renderPlanner(
-  route: 'preview' | 'sizing',
-  preview: Reply<DesignProposalPreview | SizingRead>,
-  axes: Factor[] = factors,
-  {
+  ...[route, preview, axes = factors, options = {}]: PlannerCall
+) {
+  const {
     study = experiment,
     analysis = plan,
     planned = [],
@@ -186,16 +204,7 @@ export async function renderPlanner(
     unavailable,
     apply,
     history,
-  }: {
-    study?: typeof experiment;
-    analysis?: typeof plan;
-    planned?: PlannedUnit[];
-    archivedRuns?: number;
-    unavailable?: RegExp;
-    apply?: Reply<ExperimentReceipt>;
-    history?: Reply<components['schemas']['PlannerHistory']>;
-  } = {}
-) {
+  } = options;
   const requests: RecordedRequest[] = [];
   const writes: RecordedRequest[] = [];
   const api = stubApiFetch();

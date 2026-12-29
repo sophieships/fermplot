@@ -37,7 +37,9 @@ export function typedResponse<T>(body: T, init?: ResponseInit): TypedResponse<T>
   return new TypedResponse(body, init);
 }
 
-type Settled<T> = T | TypedResponse<T> | Response;
+// Unchecked replies alone infer `T` as `Response`, which may not stand for a typed body.
+type Checked<T> = [T] extends [Response] ? never : TypedResponse<T>;
+type Settled<T> = T | Checked<T> | Response;
 export type Answer<T> = Settled<T> | Promise<Settled<T>>;
 /**
  * A JSON body, a `typedResponse`, a promise of either, or a function of the request. A `Response`
@@ -101,10 +103,9 @@ export function answer<T>(reply: Reply<T>, request: RecordedRequest): Answer<T> 
 /** Gives each reply once, in order, then repeats the last. */
 export function inTurn<T>(...replies: [Reply<T>, ...Reply<T>[]]) {
   let turn = 0;
-  // `T` is inferred as `Response` when every reply is one, and no route's body is a `Response`.
-  return (request: RecordedRequest) => {
+  return (request: RecordedRequest): Answer<T> => {
     const reply = replies[Math.min(turn++, replies.length - 1)];
-    return answer(reply, request) as Answer<Exclude<T, Response>>;
+    return answer(reply, request);
   };
 }
 
