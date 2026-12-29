@@ -1,11 +1,21 @@
 """Prepare bounded catalogue evidence for a retained scalar or preview."""
 
-from typing import TypedDict, cast
+import pickle
+from collections import OrderedDict
+from dataclasses import dataclass
+from threading import Lock
+from typing import NamedTuple, TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy.orm import Session, attributes
+from sqlalchemy import literal_column, select, text
+from sqlalchemy.orm import Session, attributes, make_transient_to_detached
 
-from app.models.domain import MeasurementType, PilotCatalogueRegistration, Unit
+from app.models.domain import (
+    MeasurementType,
+    PilotCatalogueRegistration,
+    ScientificCatalogEpoch,
+    Unit,
+)
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval
 from app.schemas.retained_inputs import RetainedUnit
 from app.services.catalogue_readiness import (
@@ -17,10 +27,11 @@ from app.services.catalogue_validation import CatalogueTooLarge
 from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.retained_storage import RetainedStorageError
-from app.services.scientific_catalog import read_catalog_epoch, scientific_catalog_fingerprint
+from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.services.scientific_rate_units import load_rate_units
 
 MAX_CONTEXT_BYTES = 5 * 1024**2
+_CACHED_CATALOGUES = 4
 
 
 class _CatalogueEvidence(TypedDict):
@@ -29,6 +40,31 @@ class _CatalogueEvidence(TypedDict):
     plan_digest: str
     catalogue_digest: str
     definitions: dict[str, list[dict[str, object]]]
+
+
+class _CatalogueState(NamedTuple):
+    """Identity of the catalogue content one transaction snapshot sees.
+
+    Every catalogue write advances ``epoch``, but a rolled-back write returns its number
+    for reuse. ``epoch_xmin`` names the transaction that wrote it, so the pair is never
+    reused, and ``database_oid`` differs in a recreated or copied database.
+    """
+
+    database_oid: int
+    epoch: int
+    epoch_xmin: str
+
+
+@dataclass(frozen=True, slots=True)
+class _CatalogueSnapshot:
+    """Validated evidence and plan, serialized so that no reader can change another's copy."""
+
+    content: bytes
+    fingerprint: str
+
+
+_snapshots: OrderedDict[tuple[_CatalogueState, UUID], _CatalogueSnapshot] = OrderedDict()
+_snapshots_lock = Lock()
 
 
 def catalogue(
@@ -57,14 +93,75 @@ def load_catalogue(
 ) -> tuple[
     dict[UUID, MeasurementType], dict[UUID, Unit], _CatalogueEvidence, str, PilotCataloguePlan, int
 ]:
-    """Resolve trusted catalogue facts once for every metric in a snapshot."""
-    epoch = read_catalog_epoch(db)
+    """Resolve trusted catalogue facts once for every metric in a snapshot.
+
+    Evidence under a registered plan is reused while the catalogue is unchanged. Metrics
+    and units are detached, so an unloaded attribute raises instead of querying.
+    """
+    state = _catalogue_state(db)
+    if isinstance(plan, UUID):
+        snapshot = _registered_snapshot(db, plan, state)
+    else:
+        snapshot = _read_snapshot(db, plan, state.epoch)
+    report, plan = pickle.loads(snapshot.content)  # noqa: S301 - this process wrote it
+    definitions = report["definitions"]
+    metrics = [MeasurementType(**row) for row in definitions["measurement_types"]]
+    units = {row["id"]: Unit(**row) for row in definitions["units"]}
+    for item in (*metrics, *units.values()):
+        make_transient_to_detached(item)
+    for unit in units.values():
+        attributes.set_committed_value(unit, "base_unit", units.get(unit.base_unit_id))
+    return (
+        {item.id: item for item in metrics},
+        units,
+        report,
+        snapshot.fingerprint,
+        plan,
+        state.epoch,
+    )
+
+
+def _catalogue_state(db: Session) -> _CatalogueState:
+    # Autoflush stays on: a caller's pending catalogue write must advance the epoch first.
+    row = db.execute(
+        select(
+            select(literal_column("oid"))
+            .select_from(text("pg_database"))
+            .where(text("datname = current_database()"))
+            .scalar_subquery(),
+            ScientificCatalogEpoch.revision,
+            literal_column("scientific_catalog_epoch.xmin::text"),
+        ).where(ScientificCatalogEpoch.id == 1)
+    ).one()
+    return _CatalogueState(*row)
+
+
+def _registered_snapshot(
+    db: Session, registration_id: UUID, state: _CatalogueState
+) -> _CatalogueSnapshot:
+    key = (state, registration_id)
+    with _snapshots_lock:
+        cached = _snapshots.get(key)
+        if cached is not None:
+            _snapshots.move_to_end(key)
+            return cached
+    snapshot = _read_snapshot(db, registration_id, state.epoch)
+    # Under READ COMMITTED a catalogue commit can land between these reads.
+    if _catalogue_state(db) == state:
+        with _snapshots_lock:
+            _snapshots[key] = snapshot
+            while len(_snapshots) > _CACHED_CATALOGUES:
+                _snapshots.popitem(last=False)
+    return snapshot
+
+
+def _read_snapshot(db: Session, plan: PilotCataloguePlan | UUID, epoch: int) -> _CatalogueSnapshot:
     try:
         definitions = load_bounded_catalogue(db, limit_bytes=MAX_CONTEXT_BYTES)
         rate_units = load_rate_units(db) if isinstance(plan, PilotCataloguePlan) else ()
     except CatalogueTooLarge as exc:
         raise RetainedStorageError("retained_catalogue_limit") from exc
-    metrics, units, aliases, _, _ = definitions
+    _, units, aliases, _, _ = definitions
     if isinstance(plan, UUID):
         registration = db.get_one(PilotCatalogueRegistration, plan)
         plan = registered_plan(registration)
@@ -76,16 +173,10 @@ def load_catalogue(
         report = validate_pilot_catalogue(plan, *definitions, rate_units=rate_units)
         if not report["ready"]:
             raise RetainedStorageError("retained_catalogue_unapproved")
-    by_unit = {item.id: item for item in units}
-    for unit in units:
-        attributes.set_committed_value(unit, "base_unit", by_unit.get(unit.base_unit_id))
-    return (
-        {item.id: item for item in metrics},
-        by_unit,
-        cast(_CatalogueEvidence, report),
-        scientific_catalog_fingerprint(db),
-        plan,
-        epoch,
+    evidence = cast(_CatalogueEvidence, report)
+    return _CatalogueSnapshot(
+        content=pickle.dumps((evidence, plan), protocol=pickle.HIGHEST_PROTOCOL),
+        fingerprint=scientific_catalog_fingerprint(db),
     )
 
 
