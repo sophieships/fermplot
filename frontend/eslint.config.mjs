@@ -6,6 +6,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 import noHandwrittenResponseSchema from './eslint-rules/no-handwritten-response-schema.mjs';
 import noHelperText from './eslint-rules/no-helper-text.mjs';
+import noInternalModuleMock from './eslint-rules/no-internal-module-mock.mjs';
 import noLayoutClassAssertions from './eslint-rules/no-layout-class-assertions.mjs';
 import noSwallowedErrors from './eslint-rules/no-swallowed-errors.mjs';
 
@@ -139,6 +140,7 @@ const eslintConfig = [
         rules: {
           'no-handwritten-response-schema': noHandwrittenResponseSchema,
           'no-helper-text': noHelperText,
+          'no-internal-module-mock': noInternalModuleMock,
           'no-layout-class-assertions': noLayoutClassAssertions,
           'no-swallowed-errors': noSwallowedErrors,
         },
@@ -147,7 +149,10 @@ const eslintConfig = [
   },
   {
     files: ['src/**/*.test.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}'],
-    rules: { 'fermplot/no-layout-class-assertions': 'error' },
+    rules: {
+      'fermplot/no-internal-module-mock': 'error',
+      'fermplot/no-layout-class-assertions': 'error',
+    },
   },
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],

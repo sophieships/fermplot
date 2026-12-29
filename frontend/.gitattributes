@@ -1,0 +1,2 @@
+# bun run lint:prune-suppressions
+eslint-suppressions.json linguist-generated
