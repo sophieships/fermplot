@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from collections.abc import Iterator
 from typing import Protocol
 from uuid import UUID
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -246,56 +248,73 @@ def build_workspace_effects_captures(
     }
 
 
-def build_workspace_artifacts(db: Session, workspace_id: UUID) -> list[ArtifactBundleRecord]:
-    """Build ``artifacts/<artifact_id>/artifact.json`` records for a workspace."""
+def preflight_output_bytes(db: Session, workspace_id: UUID) -> int:
+    """Sum stored materialization and report manifest bytes before loading payloads."""
+    artifact_bytes = (
+        db.query(func.coalesce(func.sum(ArtifactMaterialization.payload_bytes), 0))
+        .filter(ArtifactMaterialization.workspace_id == workspace_id)
+        .scalar()
+    )
+    report_bytes = (
+        db.query(func.coalesce(func.sum(ReportPublication.manifest_bytes), 0))
+        .filter(ReportPublication.workspace_id == workspace_id)
+        .scalar()
+    )
+    return int(artifact_bytes or 0) + int(report_bytes or 0)
+
+
+def iter_workspace_artifacts(db: Session, workspace_id: UUID) -> Iterator[ArtifactBundleRecord]:
+    """Stream ``artifacts/<artifact_id>/artifact.json`` records one artifact at a time."""
     artifacts = (
         db.query(Artifact)
         .filter(Artifact.workspace_id == workspace_id)
         .order_by(Artifact.created_at, Artifact.id)
         .all()
     )
-    if not artifacts:
-        return []
-
-    versions_by_art: dict[UUID, list[ArtifactVersion]] = defaultdict(list)
-    for v in (
-        db.query(ArtifactVersion)
-        .filter(ArtifactVersion.workspace_id == workspace_id)
-        .order_by(ArtifactVersion.artifact_id, ArtifactVersion.version_number, ArtifactVersion.id)
-        .all()
-    ):
-        versions_by_art[v.artifact_id].append(v)
-
-    mats_by_art: dict[UUID, list[ArtifactMaterialization]] = defaultdict(list)
-    for m in (
-        db.query(ArtifactMaterialization)
-        .filter(ArtifactMaterialization.workspace_id == workspace_id)
-        .order_by(
-            ArtifactMaterialization.artifact_id,
-            ArtifactMaterialization.created_at,
-            ArtifactMaterialization.id,
+    for art in artifacts:
+        versions = (
+            db.query(ArtifactVersion)
+            .filter(
+                ArtifactVersion.workspace_id == workspace_id,
+                ArtifactVersion.artifact_id == art.id,
+            )
+            .order_by(ArtifactVersion.version_number, ArtifactVersion.id)
+            .all()
         )
-        .all()
-    ):
-        mats_by_art[m.artifact_id].append(m)
+        mats = (
+            db.query(ArtifactMaterialization)
+            .filter(
+                ArtifactMaterialization.workspace_id == workspace_id,
+                ArtifactMaterialization.artifact_id == art.id,
+            )
+            .order_by(ArtifactMaterialization.created_at, ArtifactMaterialization.id)
+            .all()
+        )
+        manifest_ids = {m.input_manifest_id for m in mats}
+        manifests: dict[UUID, ArtifactInputManifest] = {}
+        deps_by_manifest: dict[UUID, list[ArtifactDependency]] = defaultdict(list)
+        if manifest_ids:
+            manifests = {
+                row.id: row
+                for row in db.query(ArtifactInputManifest)
+                .filter(
+                    ArtifactInputManifest.workspace_id == workspace_id,
+                    ArtifactInputManifest.id.in_(manifest_ids),
+                )
+                .all()
+            }
+            for dep in (
+                db.query(ArtifactDependency)
+                .filter(
+                    ArtifactDependency.workspace_id == workspace_id,
+                    ArtifactDependency.manifest_id.in_(manifest_ids),
+                )
+                .order_by(ArtifactDependency.manifest_id, ArtifactDependency.ordinal)
+                .all()
+            ):
+                deps_by_manifest[dep.manifest_id].append(dep)
 
-    manifests = {
-        row.id: row
-        for row in db.query(ArtifactInputManifest)
-        .filter(ArtifactInputManifest.workspace_id == workspace_id)
-        .all()
-    }
-    deps_by_manifest: dict[UUID, list[ArtifactDependency]] = defaultdict(list)
-    for dep in (
-        db.query(ArtifactDependency)
-        .filter(ArtifactDependency.workspace_id == workspace_id)
-        .order_by(ArtifactDependency.manifest_id, ArtifactDependency.ordinal)
-        .all()
-    ):
-        deps_by_manifest[dep.manifest_id].append(dep)
-
-    return [
-        ArtifactBundleRecord(
+        yield ArtifactBundleRecord(
             id=art.id,
             workspace_id=art.workspace_id,
             kind=art.kind,
@@ -319,17 +338,15 @@ def build_workspace_artifacts(db: Session, workspace_id: UUID) -> list[ArtifactB
                     author=_attribution(v),
                     created_at=v.created_at,
                 )
-                for v in versions_by_art.get(art.id, ())
+                for v in versions
             ],
             materializations=[
                 _materialization_record(
                     m, manifests[m.input_manifest_id], deps_by_manifest.get(m.input_manifest_id, [])
                 )
-                for m in mats_by_art.get(art.id, ())
+                for m in mats
             ],
         )
-        for art in artifacts
-    ]
 
 
 def build_workspace_boards(db: Session, workspace_id: UUID) -> list[BoardBundleRecord]:
@@ -407,45 +424,46 @@ def build_workspace_boards(db: Session, workspace_id: UUID) -> list[BoardBundleR
     ]
 
 
-def build_workspace_reports(db: Session, workspace_id: UUID) -> list[ReportBundleRecord]:
-    """Build ``reports/<publication_id>/report.json`` records for a workspace."""
-    publications = (
-        db.query(ReportPublication)
+def iter_workspace_reports(db: Session, workspace_id: UUID) -> Iterator[ReportBundleRecord]:
+    """Stream ``reports/<publication_id>/report.json`` records one publication at a time."""
+    publication_ids = [
+        pub_id
+        for (pub_id,) in db.query(ReportPublication.id)
         .filter(ReportPublication.workspace_id == workspace_id)
         .order_by(ReportPublication.published_at, ReportPublication.id)
         .all()
-    )
-    if not publications:
-        return []
-
-    items_by_pub: dict[UUID, list[ReportPublicationItem]] = defaultdict(list)
-    for item in (
-        db.query(ReportPublicationItem)
-        .filter(ReportPublicationItem.workspace_id == workspace_id)
-        .order_by(
-            ReportPublicationItem.publication_id,
-            ReportPublicationItem.ordinal,
-            ReportPublicationItem.item_key,
+    ]
+    for pub_id in publication_ids:
+        pub = (
+            db.query(ReportPublication)
+            .filter(
+                ReportPublication.workspace_id == workspace_id,
+                ReportPublication.id == pub_id,
+            )
+            .one()
         )
-        .all()
-    ):
-        items_by_pub[item.publication_id].append(item)
-
-    cits_by_pub: dict[UUID, list[ReportPublicationCitation]] = defaultdict(list)
-    for cit in (
-        db.query(ReportPublicationCitation)
-        .filter(ReportPublicationCitation.workspace_id == workspace_id)
-        .order_by(
-            ReportPublicationCitation.publication_id,
-            ReportPublicationCitation.narrative_item_key,
-            ReportPublicationCitation.ordinal,
+        items = (
+            db.query(ReportPublicationItem)
+            .filter(
+                ReportPublicationItem.workspace_id == workspace_id,
+                ReportPublicationItem.publication_id == pub.id,
+            )
+            .order_by(ReportPublicationItem.ordinal, ReportPublicationItem.item_key)
+            .all()
         )
-        .all()
-    ):
-        cits_by_pub[cit.publication_id].append(cit)
-
-    return [
-        ReportBundleRecord(
+        cits = (
+            db.query(ReportPublicationCitation)
+            .filter(
+                ReportPublicationCitation.workspace_id == workspace_id,
+                ReportPublicationCitation.publication_id == pub.id,
+            )
+            .order_by(
+                ReportPublicationCitation.narrative_item_key,
+                ReportPublicationCitation.ordinal,
+            )
+            .all()
+        )
+        yield ReportBundleRecord(
             id=pub.id,
             workspace_id=pub.workspace_id,
             board_id=pub.board_id,
@@ -470,12 +488,10 @@ def build_workspace_reports(db: Session, workspace_id: UUID) -> list[ReportBundl
             created_at=pub.created_at,
             items=[
                 ReportPublicationItemRecord.model_validate(item, from_attributes=True)
-                for item in items_by_pub.get(pub.id, ())
+                for item in items
             ],
             citations=[
                 ReportPublicationCitationRecord.model_validate(cit, from_attributes=True)
-                for cit in cits_by_pub.get(pub.id, ())
+                for cit in cits
             ],
         )
-        for pub in publications
-    ]

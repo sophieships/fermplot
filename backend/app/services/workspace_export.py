@@ -43,6 +43,7 @@ from app.schemas.auth import Principal
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.run_detail import run_detail_read
 from app.services.run_export import (
+    BundleTooLarge,
     _assay_rows,
     _BudgetedArchive,
     _BudgetedMember,
@@ -67,10 +68,11 @@ from app.services.scientific_catalog import (
 from app.services.workspace_export_catalog import build_workspace_meta
 from app.services.workspace_export_experiments import build_experiment_record
 from app.services.workspace_export_outputs import (
-    build_workspace_artifacts,
     build_workspace_boards,
     build_workspace_effects_captures,
-    build_workspace_reports,
+    iter_workspace_artifacts,
+    iter_workspace_reports,
+    preflight_output_bytes,
 )
 from app.services.workspace_export_runs import build_run_declarations, build_run_retained_results
 
@@ -165,8 +167,9 @@ def _write_model_json(
     model: BaseModel,
     *,
     by_alias: bool = False,
+    indent: int | None = 2,
 ) -> Iterator[bytes]:
-    payload = model.model_dump_json(indent=2, by_alias=by_alias).encode("utf-8")
+    payload = model.model_dump_json(indent=indent, by_alias=by_alias).encode("utf-8")
     with archive.open(member, "w", force_zip64=True) as stream:
         stream.write(payload)
     yield from _drain(buffer)
@@ -289,6 +292,7 @@ def _iter_workspace_members(
                     buffer,
                     f"experiments/{experiment.id}/effects_captures.json",
                     effects_record,
+                    indent=None,
                 )
 
         for run in runs:
@@ -337,20 +341,28 @@ def _iter_workspace_members(
                     )
                 )
 
-        artifacts = build_workspace_artifacts(db, workspace.id)
-        for artifact in artifacts:
+        if preflight_output_bytes(db, workspace.id) > buffer.max_bytes:
+            raise BundleTooLarge()
+
+        artifact_count = 0
+        for artifact in iter_workspace_artifacts(db, workspace.id):
+            buffer.check()
+            artifact_count += 1
             yield from _write_model_json(
-                archive, buffer, f"artifacts/{artifact.id}/artifact.json", artifact
+                archive, buffer, f"artifacts/{artifact.id}/artifact.json", artifact, indent=None
             )
 
         boards = build_workspace_boards(db, workspace.id)
         for board in boards:
+            buffer.check()
             yield from _write_model_json(archive, buffer, f"boards/{board.id}/board.json", board)
 
-        reports = build_workspace_reports(db, workspace.id)
-        for report in reports:
+        report_count = 0
+        for report in iter_workspace_reports(db, workspace.id):
+            buffer.check()
+            report_count += 1
             yield from _write_model_json(
-                archive, buffer, f"reports/{report.id}/report.json", report
+                archive, buffer, f"reports/{report.id}/report.json", report, indent=None
             )
 
         yield from _write_json_lines(
@@ -367,8 +379,8 @@ def _iter_workspace_members(
             sources=source_count,
             omitted_sources=len(omitted_sources),
             audit_events=audit_counter[0],
-            reports=len(reports),
-            artifacts=len(artifacts),
+            reports=report_count,
+            artifacts=artifact_count,
             boards=len(boards),
             effects_captures=effects_capture_count,
         )
