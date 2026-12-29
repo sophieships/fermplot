@@ -66,6 +66,12 @@ from app.services.scientific_catalog import (
 )
 from app.services.workspace_export_catalog import build_workspace_meta
 from app.services.workspace_export_experiments import build_experiment_record
+from app.services.workspace_export_outputs import (
+    build_workspace_artifacts,
+    build_workspace_boards,
+    build_workspace_effects_captures,
+    build_workspace_reports,
+)
 from app.services.workspace_export_runs import build_run_declarations, build_run_retained_results
 
 logger = logging.getLogger(__name__)
@@ -260,7 +266,9 @@ def _iter_workspace_members(
 
     omitted_sources: list[WorkspaceBundleOmittedSource] = []
     source_count = 0
+    effects_capture_count = 0
     audit_counter = [0]
+    effects_by_experiment = build_workspace_effects_captures(db, workspace.id)
 
     with _TrackedBudgetedArchive(buffer) as archive:
         for schema_path, schema_doc in schemas.items():
@@ -273,6 +281,15 @@ def _iter_workspace_members(
             yield from _write_model_json(
                 archive, buffer, f"experiments/{experiment.id}/experiment.json", record
             )
+            effects_record = effects_by_experiment.get(experiment.id)
+            if effects_record is not None:
+                effects_capture_count += len(effects_record.captures)
+                yield from _write_model_json(
+                    archive,
+                    buffer,
+                    f"experiments/{experiment.id}/effects_captures.json",
+                    effects_record,
+                )
 
         for run in runs:
             prefix = f"runs/{run.id}"
@@ -320,6 +337,22 @@ def _iter_workspace_members(
                     )
                 )
 
+        artifacts = build_workspace_artifacts(db, workspace.id)
+        for artifact in artifacts:
+            yield from _write_model_json(
+                archive, buffer, f"artifacts/{artifact.id}/artifact.json", artifact
+            )
+
+        boards = build_workspace_boards(db, workspace.id)
+        for board in boards:
+            yield from _write_model_json(archive, buffer, f"boards/{board.id}/board.json", board)
+
+        reports = build_workspace_reports(db, workspace.id)
+        for report in reports:
+            yield from _write_model_json(
+                archive, buffer, f"reports/{report.id}/report.json", report
+            )
+
         yield from _write_json_lines(
             archive,
             buffer,
@@ -334,6 +367,10 @@ def _iter_workspace_members(
             sources=source_count,
             omitted_sources=len(omitted_sources),
             audit_events=audit_counter[0],
+            reports=len(reports),
+            artifacts=len(artifacts),
+            boards=len(boards),
+            effects_captures=effects_capture_count,
         )
         manifest = WorkspaceBundleManifest(
             bundle_format_version=WORKSPACE_BUNDLE_FORMAT_VERSION,

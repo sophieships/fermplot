@@ -29,7 +29,24 @@ from app.portable.fermplot.workspace_bundle_models import (
     SERIES_HEADER,
     TIMESERIES_HEADER,
     WORKSPACE_MEMBER,
+    ArtifactBundleRecord,
+    ArtifactDependencyRecord,
+    ArtifactInputManifestRecord,
+    ArtifactMaterializationRecord,
+    ArtifactVersionRecord,
+    BoardBundleRecord,
+    BoardCitationRecord,
+    BoardItemRecord,
+    BundleAttribution,
+    CompletionEffectsPinRecord,
+    EffectsCaptureRecord,
     ExperimentBundleRecord,
+    ExperimentConfirmationRecord,
+    ExperimentEffectsCapturesRecord,
+    PlanRevisionEffectsPinRecord,
+    ReportBundleRecord,
+    ReportPublicationCitationRecord,
+    ReportPublicationItemRecord,
     RunDeclarationsRecord,
     RunRetainedResultsRecord,
     WorkspaceBundleCounts,
@@ -240,8 +257,12 @@ def test_generated_schemas_and_manifest_enforce_v4_run_bundle():
         "schemas/manifest.schema.json",
         "schemas/workspace.schema.json",
         "schemas/experiment.schema.json",
+        "schemas/experiment-effects-captures.schema.json",
         "schemas/run-declarations.schema.json",
         "schemas/run-retained-results.schema.json",
+        "schemas/report.schema.json",
+        "schemas/artifact.schema.json",
+        "schemas/board.schema.json",
     }
     manifest_schema = schemas["schemas/manifest.schema.json"]
     assert manifest_schema["properties"]["run_bundle_format_version"]["const"] == 4
@@ -268,6 +289,12 @@ def test_generated_schemas_and_manifest_enforce_v4_run_bundle():
     }
     parsed = WorkspaceBundleManifest.model_validate(base_payload)
     assert parsed.run_bundle_format_version == 4
+    assert (
+        parsed.counts.reports,
+        parsed.counts.artifacts,
+        parsed.counts.boards,
+        parsed.counts.effects_captures,
+    ) == (0, 0, 0, 0)
 
     with pytest.raises(ValidationError):
         WorkspaceBundleManifest.model_validate({**base_payload, "run_bundle_format_version": 3})
@@ -549,3 +576,431 @@ finally:
     assert result.returncode == 0, result.stderr
     assert "Traceback" not in result.stderr
     assert json.loads(result.stdout)["ok"] is True
+
+
+def _write_complete_outputs_bundle(
+    path: Path,
+    *,
+    mutate_files: Any = None,
+    counts_override: dict[str, int] | None = None,
+) -> Path:
+    ws_id = uuid4()
+    exp_id = uuid4()
+    run_id = uuid4()
+    art_id = uuid4()
+    ver_id = uuid4()
+    mat_id = uuid4()
+    man_id = uuid4()
+    board_id = uuid4()
+    item_id = uuid4()
+    pub_id = uuid4()
+    cap_id = uuid4()
+    resp_id = uuid4()
+    plan_id = uuid4()
+    snap_id = uuid4()
+    digest = "b" * 64
+    author = BundleAttribution(
+        principal_id=uuid4(),
+        principal_type="user",
+        actor_name="Lab Scientist",
+        credential_kind="session",
+    )
+
+    files: dict[str, bytes] = {}
+    schemas = bundle_json_schemas()
+    for schema_path, schema_doc in schemas.items():
+        files[schema_path] = (json.dumps(schema_doc, indent=2, sort_keys=True) + "\n").encode()
+
+    files[WORKSPACE_MEMBER] = (
+        WorkspaceMeta(
+            workspace=WorkspaceInfo(
+                id=ws_id,
+                slug="complete-lab",
+                name="Complete Lab",
+                status="active",
+                created_at=NOW,
+                updated_at=NOW,
+            ),
+            vessels=[],
+            catalog=WorkspaceCatalogSnapshot(),
+        )
+        .model_dump_json(indent=2)
+        .encode()
+    )
+    files[f"experiments/{exp_id}/experiment.json"] = (
+        ExperimentBundleRecord(
+            id=exp_id,
+            workspace_id=ws_id,
+            name="Effects study",
+            status="active",
+            experiment_type="optimization",
+            record_revision=1,
+            context_revision=1,
+            created_at=NOW,
+            updated_at=NOW,
+        )
+        .model_dump_json(indent=2)
+        .encode()
+    )
+    files[f"experiments/{exp_id}/effects_captures.json"] = (
+        ExperimentEffectsCapturesRecord(
+            experiment_id=exp_id,
+            workspace_id=ws_id,
+            captures=[
+                EffectsCaptureRecord(
+                    id=cap_id,
+                    response_id=resp_id,
+                    plan_revision_id=plan_id,
+                    model_version=48,
+                    cause="artifact",
+                    payload_digest=digest,
+                    inputs_digest=digest,
+                    payload={"response_id": str(resp_id), "outcome": "fitted"},
+                    replay_manifest_ids=[man_id],
+                    created_at=NOW,
+                )
+            ],
+            completion_pins=[
+                CompletionEffectsPinRecord(
+                    snapshot_id=snap_id, response_id=resp_id, capture_id=cap_id
+                )
+            ],
+            plan_revision_pins=[
+                PlanRevisionEffectsPinRecord(
+                    plan_revision_id=plan_id, response_id=resp_id, capture_id=cap_id
+                )
+            ],
+            confirmations=[
+                ExperimentConfirmationRecord(
+                    unit_id=uuid4(),
+                    plan_revision_id=plan_id,
+                    change_id=uuid4(),
+                    response_id=resp_id,
+                    spec_version_id=uuid4(),
+                    record_revision=2,
+                    committed_at=NOW,
+                    payload={"response_id": str(resp_id), "prediction": {"estimate": 3.0}},
+                )
+            ],
+        )
+        .model_dump_json(indent=2)
+        .encode()
+    )
+    files[f"artifacts/{art_id}/artifact.json"] = (
+        ArtifactBundleRecord(
+            id=art_id,
+            workspace_id=ws_id,
+            kind="effects:v1",
+            title="Peak effects",
+            state="active",
+            record_revision=1,
+            version_count=1,
+            head_version_id=ver_id,
+            head_materialization_id=mat_id,
+            author=author,
+            created_at=NOW,
+            versions=[
+                ArtifactVersionRecord(
+                    id=ver_id,
+                    version_number=1,
+                    title="Peak effects",
+                    spec_schema_version=1,
+                    spec={"kind": "effects:v1"},
+                    definition_hash=digest,
+                    author=author,
+                    created_at=NOW,
+                )
+            ],
+            materializations=[
+                ArtifactMaterializationRecord(
+                    id=mat_id,
+                    version_id=ver_id,
+                    input_manifest_id=man_id,
+                    payload={"kind": "effects:v1", "model_version": 48},
+                    payload_bytes=42,
+                    payload_hash=digest,
+                    presentation_hash=digest,
+                    input_vector_hash=digest,
+                    dedup_key=digest,
+                    warnings=[],
+                    renderer_profile="interactive-v1",
+                    renderer_build="artifact-payload-1",
+                    captured_at=NOW,
+                    created_at=NOW,
+                    input_manifest=ArtifactInputManifestRecord(
+                        id=man_id,
+                        manifest_kind="prepared_study:v1",
+                        schema_version=1,
+                        root_sha256=digest,
+                        selection={},
+                        edge_count=1,
+                        created_at=NOW,
+                        dependencies=[
+                            ArtifactDependencyRecord(
+                                ordinal=0,
+                                edge_kind="effects_capture",
+                                experiment_id=exp_id,
+                                response_id=resp_id,
+                                capture_id=cap_id,
+                            )
+                        ],
+                    ),
+                )
+            ],
+        )
+        .model_dump_json(indent=2)
+        .encode()
+    )
+    files[f"boards/{board_id}/board.json"] = (
+        BoardBundleRecord(
+            id=board_id,
+            workspace_id=ws_id,
+            title="Effects board",
+            state="active",
+            record_revision=1,
+            item_count=1,
+            author=author,
+            created_at=NOW,
+            items=[
+                BoardItemRecord(
+                    id=item_id,
+                    item_key="effects",
+                    position=1,
+                    artifact_id=art_id,
+                    kind="effects:v1",
+                    binding="pinned",
+                    pinned_version_id=ver_id,
+                    pinned_materialization_id=mat_id,
+                    layout={"width": "full"},
+                    origin="manual",
+                    author=author,
+                    created_at=NOW,
+                    citations=[
+                        BoardCitationRecord(
+                            id=uuid4(),
+                            item_id=item_id,
+                            narrative_kind="markdown:v1",
+                            ordinal=0,
+                            evidence_item_key="effects",
+                            cited_artifact_id=art_id,
+                            cited_version_id=ver_id,
+                            cited_materialization_id=mat_id,
+                            cited_payload_hash=digest,
+                            created_at=NOW,
+                        )
+                    ],
+                )
+            ],
+        )
+        .model_dump_json(indent=2)
+        .encode()
+    )
+    files[f"reports/{pub_id}/report.json"] = (
+        ReportBundleRecord(
+            id=pub_id,
+            workspace_id=ws_id,
+            board_id=board_id,
+            board_revision=1,
+            edition_number=1,
+            title="Effects report edition 1",
+            item_count=1,
+            chart_panel_count=0,
+            retained_point_count=0,
+            catalogue_epoch=1,
+            manifest={"schema_version": 1, "manifest_kind": "publication:v1"},
+            manifest_bytes=56,
+            manifest_hash=digest,
+            renderer_profile="publication-v1",
+            acknowledged_narrative=True,
+            acknowledged_sources=True,
+            acknowledged_warnings=True,
+            acknowledged_pins=True,
+            author=author,
+            receipt_id=uuid4(),
+            published_at=NOW,
+            created_at=NOW,
+            items=[
+                ReportPublicationItemRecord(
+                    ordinal=0,
+                    item_key="effects",
+                    artifact_id=art_id,
+                    version_id=ver_id,
+                    materialization_id=mat_id,
+                    input_manifest_id=man_id,
+                    kind="effects:v1",
+                    definition_hash=digest,
+                    payload_hash=digest,
+                    presentation_hash=digest,
+                    input_vector_hash=digest,
+                    payload_bytes=42,
+                    retained_point_count=0,
+                    layout={"width": "full"},
+                )
+            ],
+            citations=[
+                ReportPublicationCitationRecord(
+                    narrative_item_key="notes",
+                    ordinal=0,
+                    evidence_item_key="effects",
+                    cited_artifact_id=art_id,
+                    cited_version_id=ver_id,
+                    cited_materialization_id=mat_id,
+                    cited_payload_hash=digest,
+                )
+            ],
+        )
+        .model_dump_json(indent=2)
+        .encode()
+    )
+
+    run_prefix = f"runs/{run_id}"
+    files[f"{run_prefix}/run.json"] = json.dumps(
+        {"id": str(run_id), "name": "Run 1", "experiment_id": str(exp_id), "vessel_id": None}
+    ).encode()
+    files[f"{run_prefix}/curation_actions.json"] = b"[]\n"
+    files[f"{run_prefix}/series.csv"] = _csv_bytes(SERIES_HEADER, [])
+    files[f"{run_prefix}/timeseries.csv"] = _csv_bytes(TIMESERIES_HEADER, [])
+    files[f"{run_prefix}/assays.csv"] = _csv_bytes(ASSAYS_HEADER, [])
+    files[f"{run_prefix}/events.csv"] = _csv_bytes(EVENTS_HEADER, [])
+    files[f"{run_prefix}/phases.csv"] = _csv_bytes(PHASES_HEADER, [])
+    files[f"{run_prefix}/declarations.json"] = (
+        RunDeclarationsRecord(run_id=run_id).model_dump_json(indent=2).encode()
+    )
+    files[f"{run_prefix}/retained_results.json"] = (
+        RunRetainedResultsRecord(run_id=run_id).model_dump_json(indent=2).encode()
+    )
+    files[AUDIT_MEMBER] = b""
+
+    ctx = {
+        "ws_id": ws_id,
+        "exp_id": exp_id,
+        "art_id": art_id,
+        "board_id": board_id,
+        "pub_id": pub_id,
+    }
+    if mutate_files is not None:
+        mutate_files(files, ctx)
+
+    members = [
+        WorkspaceBundleMember(path=name, sha256=sha256_hex(content), bytes=len(content))
+        for name, content in files.items()
+    ]
+    counts_kwargs: dict[str, int] = {
+        "experiments": 1,
+        "runs": 1,
+        "vessels": 0,
+        "sources": 0,
+        "omitted_sources": 0,
+        "audit_events": 0,
+        "reports": 1,
+        "artifacts": 1,
+        "boards": 1,
+        "effects_captures": 1,
+    }
+    if counts_override:
+        counts_kwargs.update(counts_override)
+    manifest = WorkspaceBundleManifest(
+        generated_at=NOW,
+        catalog_fingerprint="a" * 64,
+        workspace=WorkspaceBundleWorkspaceRef(id=ws_id, name="Complete Lab"),
+        counts=WorkspaceBundleCounts(**counts_kwargs),
+        schemas=list(schemas),
+        members=members,
+        omitted_sources=[],
+    )
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+        archive.writestr(MANIFEST_MEMBER, manifest.model_dump_json(indent=2))
+    return path
+
+
+def test_complete_outputs_bundle_passes_verification(tmp_path):
+    report = verify_workspace_bundle(_write_complete_outputs_bundle(tmp_path / "complete.zip"))
+    assert report.ok is True, report.errors
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_error"),
+    [
+        ("report_schema", "schema validation failed"),
+        ("report_id", "report id does not match directory"),
+        ("report_unknown_board", "references unknown board_id"),
+        ("artifact_schema", "schema validation failed"),
+        ("artifact_id", "artifact id does not match directory"),
+        ("artifact_edge_count", "edge_count mismatch"),
+        ("board_schema", "schema validation failed"),
+        ("board_id", "board id does not match directory"),
+        ("board_unknown_artifact", "references unknown artifact"),
+        ("effects_schema", "schema validation failed"),
+        ("effects_id", "experiment_id does not match directory"),
+        ("effects_unknown_experiment", "references unknown experiment_id"),
+        ("effects_unknown_pin", "completion pin references unknown capture"),
+    ],
+)
+def test_complete_outputs_verifier_rejects_corrupt_members(tmp_path, case, expected_error):
+    def mutate(files: dict[str, bytes], ctx: dict[str, Any]) -> None:
+        pub_key = f"reports/{ctx['pub_id']}/report.json"
+        art_key = f"artifacts/{ctx['art_id']}/artifact.json"
+        board_key = f"boards/{ctx['board_id']}/board.json"
+        eff_key = f"experiments/{ctx['exp_id']}/effects_captures.json"
+
+        if case == "report_schema":
+            doc = json.loads(files[pub_key])
+            doc["unexpected"] = True
+            files[pub_key] = json.dumps(doc).encode()
+        elif case == "report_id":
+            doc = json.loads(files[pub_key])
+            doc["id"] = str(uuid4())
+            files[pub_key] = json.dumps(doc).encode()
+        elif case == "report_unknown_board":
+            doc = json.loads(files[pub_key])
+            doc["board_id"] = str(uuid4())
+            files[pub_key] = json.dumps(doc).encode()
+        elif case == "artifact_schema":
+            doc = json.loads(files[art_key])
+            doc.pop("kind")
+            files[art_key] = json.dumps(doc).encode()
+        elif case == "artifact_id":
+            doc = json.loads(files[art_key])
+            doc["id"] = str(uuid4())
+            files[art_key] = json.dumps(doc).encode()
+        elif case == "artifact_edge_count":
+            doc = json.loads(files[art_key])
+            doc["materializations"][0]["input_manifest"]["edge_count"] = 99
+            files[art_key] = json.dumps(doc).encode()
+        elif case == "board_schema":
+            doc = json.loads(files[board_key])
+            doc["unexpected"] = True
+            files[board_key] = json.dumps(doc).encode()
+        elif case == "board_id":
+            doc = json.loads(files[board_key])
+            doc["id"] = str(uuid4())
+            files[board_key] = json.dumps(doc).encode()
+        elif case == "board_unknown_artifact":
+            doc = json.loads(files[board_key])
+            doc["items"][0]["artifact_id"] = str(uuid4())
+            files[board_key] = json.dumps(doc).encode()
+        elif case == "effects_schema":
+            doc = json.loads(files[eff_key])
+            doc["unexpected"] = True
+            files[eff_key] = json.dumps(doc).encode()
+        elif case == "effects_id":
+            doc = json.loads(files[eff_key])
+            doc["experiment_id"] = str(uuid4())
+            files[eff_key] = json.dumps(doc).encode()
+        elif case == "effects_unknown_experiment":
+            unknown_exp = uuid4()
+            doc = json.loads(files.pop(eff_key))
+            doc["experiment_id"] = str(unknown_exp)
+            files[f"experiments/{unknown_exp}/effects_captures.json"] = json.dumps(doc).encode()
+        elif case == "effects_unknown_pin":
+            doc = json.loads(files[eff_key])
+            doc["completion_pins"][0]["capture_id"] = str(uuid4())
+            files[eff_key] = json.dumps(doc).encode()
+
+    report = verify_workspace_bundle(
+        _write_complete_outputs_bundle(tmp_path / f"{case}.zip", mutate_files=mutate)
+    )
+    assert report.ok is False
+    assert any(expected_error in err for err in report.errors), report.errors
