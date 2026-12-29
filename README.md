@@ -66,6 +66,11 @@ without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upl
   fit guarded Effects models that return named refusals when a design lacks support
   ([`docs/statistical-methods.md`](docs/statistical-methods.md)), snapshot saved results,
   arrange boards with version-pinned notes, and publish immutable human-authored reports.
+- **Data export:** Your data is never locked into fermPlot. Export individual runs as
+  self-describing ZIP bundles (plain CSV, JSON, JSON Lines, retained source files, and
+  SHA-256 manifests), export a workspace in one click within synchronous size and time
+  limits (with embedded JSON Schemas and an offline `fp verify-bundle` verifier), or take
+  full PostgreSQL `pg_dump` and `/app/storage` backups for larger deployments.
 - **AI assistants via MCP:** `make mcp-serve` runs a local MCP server against the API using
   a user-issued, scoped, revocable delegated key (≤ 90 days) that can read, preview, and
   draft but never publish, export, mutate data, or manage keys. Configure
@@ -105,6 +110,10 @@ without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upl
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), and
 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+
+fermPlot is developed with heavy AI assistance alongside human review, automated
+statistical and scientific regression suites, and machine-checked API, schema, and proof
+gates (e.g., `make ci`, `make ci-scientific`, `make ci-support-proof`).
 
 Licensed under Apache-2.0 ([`LICENSE`](LICENSE), [`NOTICE`](NOTICE)). Test data in
 `backend/tests/fixtures/ambr/` is ABPDU data for noncommercial use only — see
