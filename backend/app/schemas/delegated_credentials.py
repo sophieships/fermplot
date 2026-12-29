@@ -28,7 +28,7 @@ class DelegatedCredentialCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
-    scopes: list[DelegatedScopeName] = Field(min_length=1, max_length=6)
+    scopes: list[DelegatedScopeName] = Field(min_length=1, max_length=7)
     role_ceiling: DelegatedRoleCeilingName
     resource_mode: DelegatedResourceModeName
     run_ids: list[UUID] = Field(default_factory=list, max_length=DELEGATED_FIXED_RUN_MAX)
