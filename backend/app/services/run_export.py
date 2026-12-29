@@ -343,6 +343,8 @@ def _iter_members(
 
 
 def _is_workspace_admin(actor: Principal) -> bool:
+    if actor.delegated is not None:
+        return False
     workspace = actor.active_workspace
     return workspace is not None and role_at_least(workspace.role, "admin")
 

@@ -136,6 +136,15 @@ flowchart LR
   `GET /api/workspace-export` carries the lightweight lineage ledger by default
   (`include_superseded_snapshots=true` bundles verified snapshots), and workspace admins
   download individual snapshots at `GET /api/runs/{run_id}/superseded-snapshots/{job_id}`.
+- **Delegated `export:read` scope:** off by default and mintable only by workspace admins
+  while staying within the `scientist` role ceiling (`viewer` / `technician` / `scientist`,
+  never `admin`). It opens `GET /api/runs/{run_id}/export` (enforcing fixed-run allow-lists
+  when `resource_mode == "runs"` and excluding `audit.jsonl`) and `GET /api/workspace-export`
+  (in `workspace` mode only, returning a `scientific`-scoped Workspace Bundle v1 without
+  `audit.jsonl` or superseded snapshots; `include_superseded_snapshots=true` and
+  `GET /api/runs/{run_id}/superseded-snapshots/{job_id}` remain refused). Every export logs
+  an `AuditAction.EXPORT` row recording both the owning human principal and, when delegated,
+  the delegated credential ID and fingerprint.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.

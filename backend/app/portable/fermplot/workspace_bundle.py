@@ -206,7 +206,12 @@ def _verify_bundle_contents(
                     errors.append("workspace.json vessel count does not match manifest.counts")
                 vessel_ids = {str(vessel.id) for vessel in workspace_meta.vessels}
 
-    if AUDIT_MEMBER not in member_names:
+    if manifest.export_scope == "scientific":
+        if AUDIT_MEMBER in member_names:
+            errors.append(f"unexpected member for scientific export: {AUDIT_MEMBER}")
+        if manifest.counts.audit_events != 0:
+            errors.append("scientific export must declare manifest.counts.audit_events == 0")
+    elif AUDIT_MEMBER not in member_names:
         errors.append(f"missing required member: {AUDIT_MEMBER}")
     else:
         audit_count = 0
@@ -266,8 +271,11 @@ def _verify_bundle_contents(
         runs_members.setdefault(run_dir_id, set()).add(rel)
         if len(parts) == 4 and parts[2] == "sources":
             source_count += 1
-        elif parts[2] == "superseded" and (len(parts) != 4 or not parts[3].endswith(".jsonl.gz")):
-            errors.append(f"unexpected superseded snapshot member path: {name}")
+        elif parts[2] == "superseded":
+            if manifest.export_scope == "scientific":
+                errors.append(f"unexpected superseded snapshot in scientific export: {name}")
+            elif len(parts) != 4 or not parts[3].endswith(".jsonl.gz"):
+                errors.append(f"unexpected superseded snapshot member path: {name}")
 
     if len(runs_members) != manifest.counts.runs:
         errors.append("run count does not match manifest.counts.runs")
@@ -468,6 +476,7 @@ def verify_workspace_bundle(
             bundle_format=manifest.bundle_format,
             bundle_format_version=manifest.bundle_format_version,
             run_bundle_format_version=manifest.run_bundle_format_version,
+            export_scope=manifest.export_scope,
             workspace_id=str(manifest.workspace.id),
             workspace_name=manifest.workspace.name,
             member_count=len(actual_members),

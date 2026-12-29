@@ -14,6 +14,7 @@ WORKSPACE_BUNDLE_FORMAT = "fermplot-workspace-bundle"
 WORKSPACE_BUNDLE_FORMAT_VERSION = 1
 RUN_BUNDLE_FORMAT_VERSION = 4
 WORKSPACE_BUNDLE_MAX_BYTES = 256 * 1024 * 1024
+WorkspaceExportScope = Literal["full", "scientific"]
 
 MANIFEST_MEMBER = "manifest.json"
 WORKSPACE_MEMBER = "workspace.json"
@@ -158,6 +159,7 @@ class WorkspaceBundleManifest(_StrictModel):
     bundle_format: Literal["fermplot-workspace-bundle"] = WORKSPACE_BUNDLE_FORMAT
     bundle_format_version: Literal[1] = WORKSPACE_BUNDLE_FORMAT_VERSION
     run_bundle_format_version: Literal[4] = RUN_BUNDLE_FORMAT_VERSION
+    export_scope: WorkspaceExportScope = "full"
     generated_at: datetime
     catalog_fingerprint: str
     workspace: WorkspaceBundleWorkspaceRef
@@ -341,6 +343,7 @@ class WorkspaceBundleReport(_StrictModel):
     bundle_format: str | None = None
     bundle_format_version: int | None = None
     run_bundle_format_version: int | None = None
+    export_scope: WorkspaceExportScope | None = None
     workspace_id: str | None = None
     workspace_name: str | None = None
     member_count: int = 0
