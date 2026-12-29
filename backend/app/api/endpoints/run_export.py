@@ -181,6 +181,8 @@ def download_superseded_snapshot(
             storage_key,
             expected_sha256=expected_sha256,
             expected_bytes=expected_bytes,
+            expected_workspace_id=workspace_id,
+            expected_job_id=job_uuid,
         )
     except SupersededSnapshotError as exc:
         raise Refusal(

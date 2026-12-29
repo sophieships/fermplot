@@ -21,7 +21,7 @@ from app.auth import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import Sha256Stream
 from app.kernel.refusals import NotVisible
-from app.models.domain import AuditLog, Run, Workspace
+from app.models.domain import AuditLog, Experiment, Run, Workspace
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
     AUDIT_MEMBER,
@@ -66,6 +66,7 @@ from app.services.scientific_catalog import (
 )
 from app.services.superseded_snapshots import iter_verified_superseded_snapshot_bytes
 from app.services.workspace_export_catalog import build_workspace_meta
+from app.services.workspace_export_experiments import build_experiment_record
 from app.services.workspace_export_runs import (
     build_run_declarations,
     build_run_retained_results,
@@ -202,12 +203,16 @@ def _write_superseded_snapshot(
     storage_key: str,
     expected_sha256: str,
     expected_bytes: int | None,
+    expected_workspace_id: UUID,
+    expected_job_id: UUID,
 ) -> Iterator[bytes]:
     with archive.open(member_path, "w", force_zip64=True) as stream:
         for chunk in iter_verified_superseded_snapshot_bytes(
             storage_key,
             expected_sha256=expected_sha256,
             expected_bytes=expected_bytes,
+            expected_workspace_id=expected_workspace_id,
+            expected_job_id=expected_job_id,
         ):
             stream.write(chunk)
             yield from _drain(buffer)
@@ -289,6 +294,12 @@ def _iter_workspace_members(
     run_catalog_fp = run_data_catalog_fingerprint(db)
     schemas = bundle_json_schemas()
     workspace_meta = build_workspace_meta(db, workspace)
+    experiments = (
+        db.query(Experiment)
+        .filter(Experiment.workspace_id == workspace.id)
+        .order_by(Experiment.created_at, Experiment.id)
+        .all()
+    )
     runs = (
         db.query(Run)
         .filter(Run.workspace_id == workspace.id)
@@ -305,6 +316,12 @@ def _iter_workspace_members(
             yield from _write_dict_json(archive, buffer, schema_path, schema_doc)
 
         yield from _write_model_json(archive, buffer, WORKSPACE_MEMBER, workspace_meta)
+
+        for experiment in experiments:
+            record = build_experiment_record(db, experiment)
+            yield from _write_model_json(
+                archive, buffer, f"experiments/{experiment.id}/experiment.json", record
+            )
 
         for run in runs:
             prefix = f"runs/{run.id}"
@@ -353,6 +370,8 @@ def _iter_workspace_members(
                         storage_key=snap_job.superseded_snapshot_storage_key,
                         expected_sha256=snap_job.superseded_snapshot_sha256,
                         expected_bytes=snap_job.superseded_snapshot_bytes,
+                        expected_workspace_id=workspace.id,
+                        expected_job_id=snap_job.id,
                     )
             sources = resolve_sources(db, run, member_prefix=f"{prefix}/sources/")
             for source in sources.included:
@@ -379,7 +398,7 @@ def _iter_workspace_members(
         )
 
         counts = WorkspaceBundleCounts(
-            experiments=0,
+            experiments=len(experiments),
             runs=len(runs),
             vessels=len(workspace_meta.vessels),
             sources=source_count,

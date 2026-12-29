@@ -248,3 +248,58 @@ def test_snapshot_verification_refuses_tampering_and_missing_files(tmp_path):
             expected_bytes=meta.byte_size,
             storage_root=tmp_path,
         )
+
+
+def test_snapshot_verification_rejects_mismatched_workspace_or_job_key(tmp_path):
+    ws_id, other_ws_id, run_id, ds_id, job_id, other_job_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    channel = _sample_channel(
+        workspace_id=ws_id, run_id=run_id, data_source_id=ds_id, job_id=job_id
+    )
+    meta, _ = write_channel_snapshot_file(
+        workspace_id=ws_id,
+        job_id=job_id,
+        channels=[channel],
+        storage_root=tmp_path,
+    )
+    with pytest.raises(SupersededSnapshotChecksumMismatch):
+        verify_superseded_snapshot_file(
+            meta.storage_key,
+            expected_sha256=meta.sha256,
+            expected_bytes=meta.byte_size,
+            expected_workspace_id=other_ws_id,
+            expected_job_id=job_id,
+            storage_root=tmp_path,
+        )
+    with pytest.raises(SupersededSnapshotChecksumMismatch):
+        verify_superseded_snapshot_file(
+            meta.storage_key,
+            expected_sha256=meta.sha256,
+            expected_bytes=meta.byte_size,
+            expected_workspace_id=ws_id,
+            expected_job_id=other_job_id,
+            storage_root=tmp_path,
+        )
+
+
+def test_pending_snapshot_unlinked_on_implicit_session_close(tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.services.superseded_snapshots import _register_rollback_cleanup
+
+    engine = create_engine("sqlite:///:memory:")
+    pending_file = tmp_path / "orphan.jsonl.gz"
+    pending_file.write_bytes(b"payload")
+    session = Session(engine)
+    session.begin()
+    _register_rollback_cleanup(session, pending_file)
+    assert pending_file.exists()
+    session.close()
+    assert not pending_file.exists()

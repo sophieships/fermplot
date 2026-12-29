@@ -19,12 +19,13 @@ from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.digests import UTF8_COMPACT, Sha256Stream, canonical_bytes
 from app.models.domain import DataSource, IngestionJob, MeasurementChannel, SourceProfileRevision
+from app.services.retained_storage import fsync_directory
 from app.services.upload_storage import resolve_upload_storage_dir
 
 SUPERSEDED_SNAPSHOT_FORMAT = "channel_jsonl_gz_v1"
 SUPERSEDED_GENERATIONS_DIR = "superseded_generations"
 _STREAM_CHUNK_BYTES = 64 * 1024
-_CHANNEL_YIELD_BATCH = 64
+_CHANNEL_YIELD_BATCH = 1
 _PENDING_SNAPSHOTS_KEY = "_superseded_snapshot_pending_files"
 _LISTENERS_INSTALLED_KEY = "_superseded_snapshot_listeners_installed"
 
@@ -90,20 +91,31 @@ def resolve_superseded_snapshot_path(
     storage_key: str,
     *,
     storage_root: Path | None = None,
+    expected_workspace_id: UUID | None = None,
+    expected_job_id: UUID | None = None,
 ) -> Path:
     """Resolve a snapshot storage key strictly inside ``UPLOAD_STORAGE_DIR/superseded_generations``.
 
     Raises:
         ValueError: If ``storage_key`` is empty, absolute, contains unsafe separators,
-            or resolves outside ``superseded_generations/``.
+            diverges from the expected workspace/job canonical key, or resolves outside
+            ``superseded_generations/``.
     """
     if not storage_key or "\\" in storage_key or "\x00" in storage_key:
         raise ValueError(f"invalid superseded snapshot storage key: {storage_key!r}")
+    if expected_workspace_id is not None and expected_job_id is not None:
+        canonical = superseded_snapshot_storage_key(expected_workspace_id, expected_job_id)
+        if storage_key != canonical:
+            raise ValueError(
+                f"superseded snapshot key does not match workspace/job: {storage_key!r}"
+            )
     key_path = Path(storage_key)
-    if key_path.is_absolute():
+    if key_path.is_absolute() or ".." in key_path.parts:
         raise ValueError(f"superseded snapshot path must be relative: {storage_key!r}")
     root = (storage_root or resolve_upload_storage_dir()).resolve()
     base = (root / SUPERSEDED_GENERATIONS_DIR).resolve()
+    if expected_workspace_id is not None:
+        base = (base / str(expected_workspace_id)).resolve()
     resolved = (root / key_path).resolve()
     if not resolved.is_relative_to(base) or resolved == base:
         raise ValueError(
@@ -211,8 +223,24 @@ def _ensure_rollback_listeners(db: Session) -> list[tuple[SessionTransaction | N
         )
         tracked.clear()
 
+    def _on_transaction_end(
+        session: Session,
+        transaction: SessionTransaction,
+    ) -> None:
+        # Clean up any pending snapshot files if an outer transaction ends without
+        # having committed (e.g. implicit session closure or deferred commit error).
+        if transaction.parent is not None:
+            return
+        tracked: list[tuple[SessionTransaction | None, Path]] = session.info.get(
+            _PENDING_SNAPSHOTS_KEY, []
+        )
+        for _entry_tx, path in tracked:
+            path.unlink(missing_ok=True)
+        tracked.clear()
+
     event.listen(db, "after_soft_rollback", _on_soft_rollback)
     event.listen(db, "after_commit", _on_commit)
+    event.listen(db, "after_transaction_end", _on_transaction_end)
     db.info[_LISTENERS_INSTALLED_KEY] = True
     return pending
 
@@ -266,6 +294,11 @@ def write_channel_snapshot_file(
         os.replace(tmp_path, target_path)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
+        raise
+    try:
+        fsync_directory(target_path.parent)
+    except BaseException:
+        target_path.unlink(missing_ok=True)
         raise
 
     metadata = SupersededSnapshotMetadata(
@@ -370,6 +403,8 @@ def verify_superseded_snapshot_file(
     *,
     expected_sha256: str,
     expected_bytes: int | None = None,
+    expected_workspace_id: UUID | None = None,
+    expected_job_id: UUID | None = None,
     storage_root: Path | None = None,
 ) -> Path:
     """Resolve and verify a superseded snapshot file's existence, byte length, and SHA-256.
@@ -379,7 +414,12 @@ def verify_superseded_snapshot_file(
         SupersededSnapshotChecksumMismatch: The path is unsafe or bytes/SHA-256 disagree.
     """
     try:
-        path = resolve_superseded_snapshot_path(storage_key, storage_root=storage_root)
+        path = resolve_superseded_snapshot_path(
+            storage_key,
+            storage_root=storage_root,
+            expected_workspace_id=expected_workspace_id,
+            expected_job_id=expected_job_id,
+        )
     except ValueError as exc:
         raise SupersededSnapshotChecksumMismatch(str(exc)) from exc
     if not path.is_file():
@@ -407,12 +447,19 @@ def iter_verified_superseded_snapshot_bytes(
     *,
     expected_sha256: str,
     expected_bytes: int | None = None,
+    expected_workspace_id: UUID | None = None,
+    expected_job_id: UUID | None = None,
     storage_root: Path | None = None,
     chunk_size: int = _STREAM_CHUNK_BYTES,
 ) -> Iterator[bytes]:
     """Stream raw ``.jsonl.gz`` snapshot bytes while verifying length and SHA-256."""
     try:
-        path = resolve_superseded_snapshot_path(storage_key, storage_root=storage_root)
+        path = resolve_superseded_snapshot_path(
+            storage_key,
+            storage_root=storage_root,
+            expected_workspace_id=expected_workspace_id,
+            expected_job_id=expected_job_id,
+        )
     except ValueError as exc:
         raise SupersededSnapshotChecksumMismatch(str(exc)) from exc
     if not path.is_file():
