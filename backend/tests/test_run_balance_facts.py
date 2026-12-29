@@ -40,7 +40,7 @@ def declared_run(client, auth):
         assert response.status_code == status, response.text
         return response.json()["result"]
 
-    write("PATCH", "", 200, origin_ts_utc=ORIGIN)
+    write("PATCH", "", 200, origin_ts_utc=ORIGIN, change_reason="correction")
     write("POST", "/events", 201, event_type="inoculation", event_ts_utc=ORIGIN)
     with SessionLocal() as db:
         volume = MeasurementType(
@@ -462,7 +462,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
         revision = detail.json()["data_revision"]
         response = client.put(
             f"/api/runs/{run}/operation-mode",
-            json={"operation_mode": mode},
+            json={"operation_mode": mode, "change_reason": "correction"},
             headers=keyed({"Authorization": auth, "If-Match": f'"run:{run}:{revision}"'}),
         )
         assert response.status_code == 200, response.text

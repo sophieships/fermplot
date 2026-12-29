@@ -221,7 +221,7 @@ def test_reversed_orphan_stays_retired_when_its_row_returns(
 
     response = client.post(
         f"/api/curation/actions/{action_id}/reverse",
-        json={"reason": "The glucose column was dropped"},
+        json={"reason": "The glucose column was dropped", "change_reason": "data_curation"},
         headers=keyed(_api_headers(monkeypatch)),
     )
     assert response.status_code == 200, response.text
@@ -236,7 +236,10 @@ def test_reversed_orphan_stays_retired_when_its_row_returns(
 def _reverse(client, monkeypatch, action_id: str):
     return client.post(
         f"/api/curation/actions/{action_id}/reverse",
-        json={"reason": "The orphaned correction no longer applies"},
+        json={
+            "reason": "The orphaned correction no longer applies",
+            "change_reason": "data_curation",
+        },
         headers=keyed(_api_headers(monkeypatch)),
     )
 

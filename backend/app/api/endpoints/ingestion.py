@@ -43,6 +43,7 @@ from app.models.domain import (
     TargetType,
     UploadedFile,
 )
+from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionAcceptedResponse,
@@ -471,6 +472,7 @@ def reprocess_data_source(
     request: Request,
     response: Response,
     data_source_id: str,
+    payload: ChangeReasonPayload,
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
@@ -483,7 +485,10 @@ def reprocess_data_source(
         db,
         actor,
         CommandRequest(
-            "ingestion.reprocess", key, path={"data_source_id": str(source_uuid)}, body={}
+            "ingestion.reprocess",
+            key,
+            path={"data_source_id": str(source_uuid)},
+            body=payload.model_dump(mode="json"),
         ),
         handler=lambda context: _stage_reprocess(db, context, source_uuid),
         check_visibility=lambda: _visible_source(db, actor, source_uuid),

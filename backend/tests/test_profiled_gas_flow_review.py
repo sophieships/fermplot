@@ -152,6 +152,7 @@ def test_profiled_value_header_refuses_a_minute_reference(
                 "measurement_type_code": "airflow_lpm",
                 "unit_symbol": minute,
                 "reason": "Review the flow unit",
+                "change_reason": "data_curation",
             },
             headers=keyed(headers),
         )
@@ -282,6 +283,7 @@ def test_metric_only_remap_refuses_a_conflicting_retained_reference(
             "column_name": "Air Flow",
             "measurement_type_code": "custom_flow",
             "reason": "Correct metric identity",
+            "change_reason": "data_curation",
         },
         headers=keyed(headers),
     )

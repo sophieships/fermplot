@@ -59,6 +59,7 @@ from app.models.domain import (
     Run,
     RunEvent,
 )
+from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
 from app.schemas.data_revision import parse_data_revision_wire
@@ -735,6 +736,8 @@ def update_run(
         minimum_role="scientist",
         visible=visible_run,
         body=command_body(run_update, partial=True),
+        change_reason=run_update.change_reason,
+        change_reason_note=run_update.change_reason_note,
         handler=lambda context, scoped_id: update_run_command(db, context, scoped_id, run_update),
     )
 
@@ -749,6 +752,7 @@ def archive_run(
     request: Request,
     response: Response,
     run_id: str,
+    change_reason: Annotated[ChangeReasonPayload, Query()],
     reason: str | None = Query(
         None,
         max_length=500,
@@ -758,11 +762,7 @@ def archive_run(
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
 ) -> RunCommandReceiptRead:
-    """Archive a run. Nothing is hard-deleted, so the run stays restorable.
-
-    ``reason`` is audit trail only, and optional on the wire so a client that predates
-    the field can still archive.
-    """
+    """Archive a run. Nothing is hard-deleted, so the run stays restorable."""
     return run_command(
         request,
         response,
@@ -773,7 +773,13 @@ def archive_run(
         target=("run_id", run_id),
         minimum_role="admin",
         visible=visible_run,
-        body={"reason": reason},
+        body={
+            "reason": reason,
+            "change_reason": change_reason.change_reason.value,
+            "change_reason_note": change_reason.change_reason_note,
+        },
+        change_reason=change_reason.change_reason,
+        change_reason_note=change_reason.change_reason_note,
         handler=lambda context, scoped_id: archive_run_command(db, context, scoped_id, reason),
     )
 
@@ -1133,6 +1139,8 @@ def update_run_phase(
         visible=visible_run,
         path={"phase_id": str(phase_id)},
         body=command_body(phase_update, partial=True),
+        change_reason=phase_update.change_reason,
+        change_reason_note=phase_update.change_reason_note,
         handler=lambda context, scoped_id: update_run_phase_command(
             db, context, scoped_id, phase_id, phase_update
         ),

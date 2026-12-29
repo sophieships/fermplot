@@ -146,12 +146,13 @@ describe('set organism from run detail', () => {
 
     await chooseOption(organismField(), 'Escherichia coli', user);
     await user.type(screen.getByLabelText('Strain'), '  K-12  ');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(state.update).toHaveBeenCalledWith(
         runId,
-        { organism_code: 'escherichia_coli', strain: 'K-12' },
+        { organism_code: 'escherichia_coli', strain: 'K-12', change_reason: 'correction' },
         expect.stringMatching(/^ui-/)
       )
     );
@@ -168,12 +169,13 @@ describe('set organism from run detail', () => {
     expect(screen.getByLabelText('Strain')).toHaveValue('K-12');
     await chooseOption(organismField(), 'None', user);
     expect(screen.getByLabelText('Strain')).toBeDisabled();
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(state.update).toHaveBeenCalledWith(
         runId,
-        { organism_code: null, strain: null },
+        { organism_code: null, strain: null, change_reason: 'correction' },
         expect.stringMatching(/^ui-/)
       )
     );
@@ -186,12 +188,13 @@ describe('set organism from run detail', () => {
     const user = await openOrganismDialog();
 
     await user.clear(screen.getByLabelText('Strain'));
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(state.update).toHaveBeenCalledWith(
         runId,
-        { organism_code: 'escherichia_coli', strain: null },
+        { organism_code: 'escherichia_coli', strain: null, change_reason: 'correction' },
         expect.stringMatching(/^ui-/)
       )
     );
@@ -215,12 +218,13 @@ describe('set organism from run detail', () => {
     await user.click(screen.getByRole('option', { name: 'Homo sapiens' }));
     await user.clear(screen.getByLabelText('Strain'));
     await user.type(screen.getByLabelText('Strain'), 'HEK293T');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(state.update).toHaveBeenCalledWith(
         runId,
-        { organism_code: 'homo_sapiens', strain: 'HEK293T' },
+        { organism_code: 'homo_sapiens', strain: 'HEK293T', change_reason: 'correction' },
         expect.stringMatching(/^ui-/)
       )
     );
@@ -256,6 +260,7 @@ describe('set organism from run detail', () => {
     const user = await openOrganismDialog();
 
     await chooseOption(organismField(), 'Escherichia coli', user);
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(
@@ -271,6 +276,7 @@ describe('set organism from run detail', () => {
     await renderPage(`/runs/${runId}`);
     const user = await openOrganismDialog();
 
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(

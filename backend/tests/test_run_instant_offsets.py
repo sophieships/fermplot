@@ -78,6 +78,7 @@ def test_writing_a_phase_requires_timestamp_offsets(client, headers, method, fie
         created = client.post(path, json=body, headers=keyed(headers))
         assert created.status_code == 201, created.text
         path = f"{path}/{created.json()['result']['id']}"
+        body = {**body, "change_reason": "correction"}
 
     refused = client.request(
         method,

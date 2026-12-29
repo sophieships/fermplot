@@ -95,11 +95,22 @@ async function openActionsMenu(): Promise<ReturnType<typeof userEvent.setup>> {
 }
 
 async function openArchiveForm(
-  reason = 'Superseded by the _1004 re-run'
+  reasonLabel: string | null = 'Cleanup',
+  note = 'Superseded by the _1004 re-run'
 ): Promise<ReturnType<typeof userEvent.setup>> {
   const user = await openActionsMenu();
   await user.click(await screen.findByRole('menuitem', { name: 'Archive run…' }));
-  if (reason) await user.type(await screen.findByLabelText('Reason'), reason);
+  if (reasonLabel) {
+    await user.click(await screen.findByRole('radio', { name: reasonLabel }));
+    if (note) {
+      await user.type(
+        await screen.findByLabelText(
+          reasonLabel === 'Other' ? 'Note (required)' : 'Note (optional)'
+        ),
+        note
+      );
+    }
+  }
   return user;
 }
 
@@ -122,12 +133,13 @@ describe('rename from run detail', () => {
     const nameField = await screen.findByLabelText('Name');
     await user.clear(nameField);
     await user.type(nameField, '  Run A renamed  ');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(state.update).toHaveBeenCalledWith(
         runId,
-        { name: 'Run A renamed', description: 'The first run' },
+        { name: 'Run A renamed', description: 'The first run', change_reason: 'correction' },
         expect.stringMatching(/^ui-/)
       )
     );
@@ -147,6 +159,7 @@ describe('rename from run detail', () => {
       const field = await screen.findByLabelText('Name');
       await user.clear(field);
       await user.type(field, name);
+      await user.click(screen.getByRole('radio', { name: 'Correction' }));
       await user.click(screen.getByRole('button', { name: 'Save' }));
     };
 
@@ -179,6 +192,7 @@ describe('rename from run detail', () => {
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
+    await user.click(await screen.findByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true));
@@ -192,12 +206,13 @@ describe('rename from run detail', () => {
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.clear(await screen.findByLabelText('Description'));
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
       expect(state.update).toHaveBeenCalledWith(
         runId,
-        { name: 'Run A', description: null },
+        { name: 'Run A', description: null, change_reason: 'correction' },
         expect.stringMatching(/^ui-/)
       )
     );
@@ -215,12 +230,24 @@ describe('rename from run detail', () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
+  it('requires a change reason before renaming', async () => {
+    await renderPage(runUrl);
+    const user = await openActionsMenu();
+
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Select a change reason.');
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
   it('does not blame permissions for a failure that is not a 403', async () => {
     state.update.mockRejectedValue(new APIError(500, 'Server Error', { detail: 'boom' }));
     await renderPage(runUrl);
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
+    await user.click(await screen.findByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(
@@ -239,6 +266,7 @@ describe('rename from run detail', () => {
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
+    await user.click(await screen.findByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(
@@ -260,6 +288,7 @@ describe('archive from run detail', () => {
       expect(state.archive).toHaveBeenCalledWith(
         runId,
         expect.stringMatching(/^ui-/),
+        { change_reason: 'cleanup', change_reason_note: 'Superseded by the _1004 re-run' },
         'Superseded by the _1004 re-run'
       )
     );
@@ -289,18 +318,28 @@ describe('archive from run detail', () => {
   ] as const)('reuses the archive key when the %s', async (_name, failure, message) => {
     state.archive.mockRejectedValueOnce(failure).mockResolvedValueOnce(receipt('run.archive'));
     const { router } = await renderPage(runUrl);
-    const user = await openArchiveForm('Probe drift');
+    const user = await openArchiveForm('Other', 'Probe drift');
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
     await screen.findByText(message);
-    expect(state.archive).toHaveBeenCalledWith(runId, expect.stringMatching(/^ui-/), 'Probe drift');
+    expect(state.archive).toHaveBeenCalledWith(
+      runId,
+      expect.stringMatching(/^ui-/),
+      { change_reason: 'other', change_reason_note: 'Probe drift' },
+      'Probe drift'
+    );
     const key = state.archive.mock.calls[0][1];
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     expect(state.archive).toHaveBeenCalledTimes(2);
-    expect(state.archive).toHaveBeenLastCalledWith(runId, key, 'Probe drift');
+    expect(state.archive).toHaveBeenLastCalledWith(
+      runId,
+      key,
+      { change_reason: 'other', change_reason_note: 'Probe drift' },
+      'Probe drift'
+    );
   });
 
   it('leaves cached run listings alone when the archive fails', async () => {
@@ -327,11 +366,11 @@ describe('archive from run detail', () => {
 
   it('refuses to archive without a reason', async () => {
     await renderPage(runUrl);
-    const user = await openArchiveForm('');
+    const user = await openArchiveForm(null, '');
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
-    expect(await screen.findByText('A reason is required.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Select a change reason.');
     expect(state.archive).not.toHaveBeenCalled();
   });
 
@@ -340,7 +379,7 @@ describe('archive from run detail', () => {
     ['says the run stays reachable', /It stays in Compare and exports until it is restored/],
   ])('%s', async (_name, shown) => {
     await renderPage(runUrl);
-    await openArchiveForm('');
+    await openArchiveForm(null, '');
 
     expect(screen.getByText(shown)).toBeInTheDocument();
   });
@@ -348,9 +387,9 @@ describe('archive from run detail', () => {
   it('keeps the form usable inside the menu', async () => {
     // Radix menu content prevents Tab and feeds every character to its own typeahead.
     await renderPage(runUrl);
-    await openArchiveForm('Probe drift');
+    await openArchiveForm('Other', 'Probe drift');
 
-    expect(await screen.findByLabelText('Reason')).toHaveValue('Probe drift');
+    expect(await screen.findByLabelText('Note (required)')).toHaveValue('Probe drift');
   });
 
   it('stays on the run when the archive fails', async () => {
@@ -383,10 +422,13 @@ describe('restore banner', () => {
 
     await screen.findByTestId('run-archived-banner');
     await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await user.click(await screen.findByRole('radio', { name: 'Correction' }));
+    await user.click(screen.getByRole('button', { name: 'Restore run' }));
 
     expect(
-      await screen.findByText('Restoring a run needs the scientist role in this workspace.')
-    ).toBeInTheDocument();
+      (await screen.findAllByText('Restoring a run needs the scientist role in this workspace.'))
+        .length
+    ).toBeGreaterThan(0);
     expect(screen.getByTestId('run-archived-banner')).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -416,9 +458,15 @@ describe('restore banner', () => {
 
     await screen.findByTestId('run-archived-banner');
     await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await user.click(await screen.findByRole('radio', { name: 'Correction' }));
+    await user.click(screen.getByRole('button', { name: 'Restore run' }));
 
     await waitFor(() =>
-      expect(state.update).toHaveBeenCalledWith(runId, { status }, expect.stringMatching(/^ui-/))
+      expect(state.update).toHaveBeenCalledWith(
+        runId,
+        { status, change_reason: 'correction' },
+        expect.stringMatching(/^ui-/)
+      )
     );
     await waitFor(() =>
       expect(screen.queryByTestId('run-archived-banner')).not.toBeInTheDocument()
@@ -434,6 +482,8 @@ describe('restore banner', () => {
 
     await screen.findByTestId('run-archived-banner');
     await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await user.click(await screen.findByRole('radio', { name: 'Correction' }));
+    await user.click(screen.getByRole('button', { name: 'Restore run' }));
 
     await waitFor(() => expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true));
   });

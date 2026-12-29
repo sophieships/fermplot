@@ -14,9 +14,12 @@ from app.services.run_discovery import RunDiscoveryFilters
     [("draft", "draft"), ("completed", "completed")],
 )
 def test_run_patch_serializes_each_writable_status(status, expected):
-    update = RunUpdate.model_validate({"status": status})
+    update = RunUpdate.model_validate({"status": status, "change_reason": "correction"})
 
-    assert update.model_dump(mode="json", exclude_unset=True) == {"status": expected}
+    assert update.model_dump(mode="json", exclude_unset=True) == {
+        "status": expected,
+        "change_reason": "correction",
+    }
 
 
 def test_discovery_keeps_each_declared_status_once():

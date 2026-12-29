@@ -193,12 +193,6 @@
         "startColumn": 36,
         "endColumn": 65,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 4,
-        "endColumn": 32,
-        "lineCount": 1
       }
     ],
     "tests/contract_conformance/test_experiments_responses.py": [
@@ -7148,12 +7142,6 @@
       }
     ],
     "tests/test_runs_api.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 19,
-        "endColumn": 49,
-        "lineCount": 1
-      },
       {
         "rule": "not-subscriptable",
         "startColumn": 15,

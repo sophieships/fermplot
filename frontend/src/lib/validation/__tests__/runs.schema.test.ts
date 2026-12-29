@@ -58,21 +58,56 @@ describe('RunComparisonRequestSchema', () => {
 
 describe('RunUpdateSchema organism fields', () => {
   it('sends a trimmed strain and keeps null as a clear', () => {
-    expect(RunUpdateSchema.parse({ organism_code: 'escherichia_coli', strain: ' K-12 ' })).toEqual({
+    expect(
+      RunUpdateSchema.parse({
+        organism_code: 'escherichia_coli',
+        strain: ' K-12 ',
+        change_reason: 'correction',
+      })
+    ).toEqual({
       organism_code: 'escherichia_coli',
       strain: 'K-12',
+      change_reason: 'correction',
     });
-    expect(RunUpdateSchema.parse({ organism_code: null, strain: null })).toEqual({
+    expect(
+      RunUpdateSchema.parse({ organism_code: null, strain: null, change_reason: 'cleanup' })
+    ).toEqual({
       organism_code: null,
       strain: null,
+      change_reason: 'cleanup',
+    });
+  });
+
+  it('requires change_reason and requires a note when change_reason is other', () => {
+    expect(RunUpdateSchema.safeParse({ name: 'Run A' }).success).toBe(false);
+    expect(RunUpdateSchema.safeParse({ name: 'Run A', change_reason: 'other' }).success).toBe(
+      false
+    );
+    expect(
+      RunUpdateSchema.safeParse({
+        name: 'Run A',
+        change_reason: 'other',
+        change_reason_note: '   ',
+      }).success
+    ).toBe(false);
+    expect(
+      RunUpdateSchema.parse({
+        name: 'Run A',
+        change_reason: 'other',
+        change_reason_note: 'Notebook update',
+      })
+    ).toEqual({
+      name: 'Run A',
+      change_reason: 'other',
+      change_reason_note: 'Notebook update',
     });
   });
 
   it.each([
-    { organism_code: 'Escherichia coli' },
-    { organism_code: 'x'.repeat(51) },
-    { strain: '   ' },
-    { strain: 'x'.repeat(201) },
+    { organism_code: 'Escherichia coli', change_reason: 'correction' },
+    { organism_code: 'x'.repeat(51), change_reason: 'correction' },
+    { strain: '   ', change_reason: 'correction' },
+    { strain: 'x'.repeat(201), change_reason: 'correction' },
   ])('refuses %j', (body) => {
     expect(RunUpdateSchema.safeParse(body).success).toBe(false);
   });

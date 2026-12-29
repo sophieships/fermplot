@@ -28,6 +28,11 @@ export interface ChangeReasonValue {
   change_reason_note: string;
 }
 
+export interface RequiredChangeReason {
+  change_reason: ChangeReason;
+  change_reason_note?: string;
+}
+
 export function formatChangeReason(reason: string): string {
   if (Object.hasOwn(CHANGE_REASON_LABELS, reason)) {
     return CHANGE_REASON_LABELS[reason as ChangeReason];
@@ -59,6 +64,18 @@ export function toChangeReasonPayload(value: ChangeReasonValue): {
   change_reason_note?: string;
 } {
   if (value.change_reason === null) return {};
+  const note = value.change_reason_note.trim();
+  return note.length > 0
+    ? { change_reason: value.change_reason, change_reason_note: note }
+    : { change_reason: value.change_reason };
+}
+
+export function toRequiredChangeReasonPayload(
+  value: ChangeReasonValue
+): RequiredChangeReason | null {
+  if (validateChangeReason(value, { required: true }) !== null || value.change_reason === null) {
+    return null;
+  }
   const note = value.change_reason_note.trim();
   return note.length > 0
     ? { change_reason: value.change_reason, change_reason_note: note }

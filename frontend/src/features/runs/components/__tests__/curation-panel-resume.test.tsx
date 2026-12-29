@@ -273,6 +273,7 @@ describe('reversing a remap', () => {
     await userEvent.click(button);
     const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Wrong target metric');
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Data curation' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
     return button;
   }

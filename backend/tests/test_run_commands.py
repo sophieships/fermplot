@@ -55,7 +55,9 @@ def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(
     before = _receipts("run.update")
 
     first = client.patch(
-        f"/api/runs/{run_id}", json={"name": "renamed"}, headers=_headers(auth, key)
+        f"/api/runs/{run_id}",
+        json={"name": "renamed", "change_reason": "correction"},
+        headers=_headers(auth, key),
     )
     assert first.status_code == 200, first.text
     receipt = first.json()
@@ -65,14 +67,18 @@ def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(
     assert REPLAYED_HEADER not in first.headers
 
     replay = client.patch(
-        f"/api/runs/{run_id}", json={"name": "renamed"}, headers=_headers(auth, key)
+        f"/api/runs/{run_id}",
+        json={"name": "renamed", "change_reason": "correction"},
+        headers=_headers(auth, key),
     )
     assert replay.status_code == 200, replay.text
     assert replay.json()["receipt_id"] == receipt["receipt_id"]
     assert replay.headers[REPLAYED_HEADER] == "true"
 
     reused = client.patch(
-        f"/api/runs/{run_id}", json={"name": "other"}, headers=_headers(auth, key)
+        f"/api/runs/{run_id}",
+        json={"name": "other", "change_reason": "correction"},
+        headers=_headers(auth, key),
     )
     assert reused.status_code == 409, reused.text
     assert reused.json()["detail"]["code"] == "idempotency_key_mismatch"
@@ -104,9 +110,17 @@ def test_an_edit_and_an_archive_without_a_key_commit_each_with_its_own_receipt(
     auth = ingest_session()
     run_id = _run("keyless")
 
-    renamed = client.patch(f"/api/runs/{run_id}", json={"name": "changed"}, headers=_headers(auth))
-    archived = client.delete(f"/api/runs/{run_id}", headers=_headers(auth))
-    repeated = client.delete(f"/api/runs/{run_id}", headers=_headers(auth))
+    renamed = client.patch(
+        f"/api/runs/{run_id}",
+        json={"name": "changed", "change_reason": "correction"},
+        headers=_headers(auth),
+    )
+    archived = client.delete(
+        f"/api/runs/{run_id}", params={"change_reason": "cleanup"}, headers=_headers(auth)
+    )
+    repeated = client.delete(
+        f"/api/runs/{run_id}", params={"change_reason": "cleanup"}, headers=_headers(auth)
+    )
 
     for response, operation in (
         (renamed, "run.update"),
@@ -158,12 +172,18 @@ def test_a_run_in_another_workspace_is_not_found(requires_postgres, client, monk
     before = _receipts("run.update")
 
     hidden = client.patch(
-        f"/api/runs/{run_id}", json={"name": "taken"}, headers=_headers(auth, f"hidden-{uuid4()}")
+        f"/api/runs/{run_id}",
+        json={"name": "taken", "change_reason": "correction"},
+        headers=_headers(auth, f"hidden-{uuid4()}"),
     )
 
     assert hidden.status_code == 404, hidden.text
     assert hidden.json() == {"detail": {"code": "not_found"}}
-    archived = client.delete(f"/api/runs/{run_id}", headers=_headers(auth, f"hidden-{uuid4()}"))
+    archived = client.delete(
+        f"/api/runs/{run_id}",
+        params={"change_reason": "cleanup"},
+        headers=_headers(auth, f"hidden-{uuid4()}"),
+    )
     assert archived.status_code == 404, archived.text
     assert _receipts("run.update") == before
     with SessionLocal() as db:
@@ -179,7 +199,9 @@ def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(
     archive_headers = _headers(auth, f"archive-{uuid4()}")
 
     archived = client.delete(
-        f"/api/runs/{run_id}", params={"reason": "done"}, headers=archive_headers
+        f"/api/runs/{run_id}",
+        params={"reason": "done", "change_reason": "cleanup"},
+        headers=archive_headers,
     )
     assert archived.status_code == 200, archived.text
     assert archived.json()["result"]["kind"] == "run"
@@ -188,13 +210,17 @@ def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(
     assert (audit.before_json["status"], audit.before_json["archive_reason"]) == ("completed", None)
     assert (audit.after_json["status"], audit.after_json["archive_reason"]) == ("archived", "done")
 
-    repeated = client.delete(f"/api/runs/{run_id}", headers=_headers(auth, f"archive-{uuid4()}"))
+    repeated = client.delete(
+        f"/api/runs/{run_id}",
+        params={"change_reason": "cleanup"},
+        headers=_headers(auth, f"archive-{uuid4()}"),
+    )
     assert repeated.status_code == 200, repeated.text
     assert _audit_rows(run_id, "delete") == 1
 
     as_completed = client.patch(
         f"/api/runs/{run_id}",
-        json={"status": "completed"},
+        json={"status": "completed", "change_reason": "correction"},
         headers=_headers(auth, f"restore-{uuid4()}"),
     )
     assert as_completed.status_code == 409, as_completed.text
@@ -206,13 +232,15 @@ def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(
 
     restored = client.patch(
         f"/api/runs/{run_id}",
-        json={"status": "draft"},
+        json={"status": "draft", "change_reason": "correction"},
         headers=_headers(auth, f"restore-{uuid4()}"),
     )
     assert restored.status_code == 200, restored.text
 
     replay = client.delete(
-        f"/api/runs/{run_id}", params={"reason": "done"}, headers=archive_headers
+        f"/api/runs/{run_id}",
+        params={"reason": "done", "change_reason": "cleanup"},
+        headers=archive_headers,
     )
     assert replay.status_code == 200, replay.text
     assert replay.headers[REPLAYED_HEADER] == "true"
@@ -230,7 +258,7 @@ def test_a_patch_never_moves_a_live_run(requires_postgres, client, monkeypatch, 
 
     moved = client.patch(
         f"/api/runs/{run_id}",
-        json={"name": "renamed", "status": status},
+        json={"name": "renamed", "status": status, "change_reason": "correction"},
         headers=_headers(auth, f"live-{uuid4()}"),
     )
 
@@ -266,7 +294,7 @@ def test_events_and_phases_publish_data_revisions_only_when_the_plot_changes(
 
     unchanged = client.put(
         f"/api/runs/{run_id}/phases/{phase_id}",
-        json={"phase_type": "production"},
+        json={"phase_type": "production", "change_reason": "correction"},
         headers=_headers(auth, f"phase-same-{uuid4()}"),
     )
     assert unchanged.status_code == 200, unchanged.text
@@ -274,7 +302,7 @@ def test_events_and_phases_publish_data_revisions_only_when_the_plot_changes(
 
     changed = client.put(
         f"/api/runs/{run_id}/phases/{phase_id}",
-        json={"description": "fed-batch"},
+        json={"description": "fed-batch", "change_reason": "correction"},
         headers=_headers(auth, f"phase-changed-{uuid4()}"),
     )
     assert changed.status_code == 200, changed.text
@@ -292,22 +320,26 @@ def test_events_and_phases_publish_data_revisions_only_when_the_plot_changes(
         ),
         (
             "PUT",
-            {"start_time_hours": None},
+            {"start_time_hours": None, "change_reason": "correction"},
             "process phase requires start_event_id, start_ts_utc, or start_time_hours",
         ),
         (
             "PUT",
-            {"end_time_hours": -1},
+            {"end_time_hours": -1, "change_reason": "correction"},
             "end_time_hours must be greater than or equal to start_time_hours",
         ),
         (
             "PUT",
-            {"start_time_hours": 5, "end_time_hours": 1},
+            {"start_time_hours": 5, "end_time_hours": 1, "change_reason": "correction"},
             "end_time_hours must be greater than or equal to start_time_hours",
         ),
         (
             "PUT",
-            {"start_ts_utc": "2025-01-02T00:00:00Z", "end_ts_utc": "2025-01-01T00:00:00Z"},
+            {
+                "start_ts_utc": "2025-01-02T00:00:00Z",
+                "end_ts_utc": "2025-01-01T00:00:00Z",
+                "change_reason": "correction",
+            },
             "end_ts_utc must be greater than or equal to start_ts_utc",
         ),
     ],
@@ -386,12 +418,14 @@ def test_a_phase_edit_retry_with_another_offset_replays_and_a_sent_null_is_anoth
     assert phase.status_code == 201, phase.text
     path = f"/api/runs/{run_id}/phases/{phase.json()['result']['id']}"
     key = f"phase-edit-{uuid4()}"
-    sent = {"end_ts_utc": "2025-01-02T08:00:00Z"}
+    sent = {"end_ts_utc": "2025-01-02T08:00:00Z", "change_reason": "correction"}
 
     first = client.put(path, json=sent, headers=_headers(auth, key))
     assert first.status_code == 200, first.text
     replay = client.put(
-        path, json={"end_ts_utc": "2025-01-02T09:00:00+01:00"}, headers=_headers(auth, key)
+        path,
+        json={"end_ts_utc": "2025-01-02T09:00:00+01:00", "change_reason": "correction"},
+        headers=_headers(auth, key),
     )
     assert replay.status_code == 200, replay.text
     assert replay.headers[REPLAYED_HEADER] == "true"
@@ -409,7 +443,11 @@ def test_a_rename_trims_the_name_and_audits_the_whole_patchable_row(
 
     renamed = client.patch(
         f"/api/runs/{run_id}",
-        json={"name": "  Fed-batch 12 (corrected)  ", "description": None},
+        json={
+            "name": "  Fed-batch 12 (corrected)  ",
+            "description": None,
+            "change_reason": "correction",
+        },
         headers=_headers(auth, f"trim-{uuid4()}"),
     )
 
@@ -432,7 +470,7 @@ def test_an_update_whose_audit_payload_is_over_the_cap_commits_with_a_truncated_
 
     response = client.patch(
         f"/api/runs/{run_id}",
-        json={"description": description},
+        json={"description": description, "change_reason": "correction"},
         headers=_headers(auth, f"long-{uuid4()}"),
     )
 
@@ -454,7 +492,7 @@ def test_each_audit_row_of_a_command_names_its_receipt_and_the_caller(
 
     renamed = client.patch(
         f"/api/runs/{run_id}",
-        json={"name": "attributed rename"},
+        json={"name": "attributed rename", "change_reason": "correction"},
         headers=_headers(auth, str(uuid4())),
     )
 
@@ -475,7 +513,9 @@ def test_a_rename_that_changes_nothing_is_accepted_and_not_audited(
     run_id = _run("unchanged")
 
     same = client.patch(
-        f"/api/runs/{run_id}", json={"name": "unchanged"}, headers=_headers(auth, f"same-{uuid4()}")
+        f"/api/runs/{run_id}",
+        json={"name": "unchanged", "change_reason": "correction"},
+        headers=_headers(auth, f"same-{uuid4()}"),
     )
 
     assert same.status_code == 200, same.text
@@ -490,7 +530,11 @@ def test_a_malformed_run_id_is_the_same_generic_not_found(
     auth = ingest_session()
     before = _receipts("run.update") + _receipts("run.archive")
     send = client.patch if method == "patch" else client.delete
-    body = {"json": {"name": "probe"}} if method == "patch" else {}
+    body = (
+        {"json": {"name": "probe", "change_reason": "correction"}}
+        if method == "patch"
+        else {"params": {"change_reason": "cleanup"}}
+    )
 
     response = send("/api/runs/not-a-uuid", headers=_headers(auth, f"bad-{uuid4()}"), **body)
 

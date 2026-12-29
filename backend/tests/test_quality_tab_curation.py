@@ -29,6 +29,7 @@ def _edit(row: dict, value: float) -> dict:
         "unit": row["unit"],
         "reason": "Transcription error",
         "value_numeric": value,
+        "change_reason": "correction",
     }
 
 
@@ -94,7 +95,11 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
 
     suspect = client.post(
         "/api/curation/measurements/mark-suspect",
-        json={"points": [_point(glucose[0])], "reason": "Probe drift"},
+        json={
+            "points": [_point(glucose[0])],
+            "reason": "Probe drift",
+            "change_reason": "data_curation",
+        },
         headers=keyed(headers),
     )
     assert suspect.status_code == 200, suspect.text
@@ -149,7 +154,7 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
     edited = _point(glucose_before[0])
     suspect = client.post(
         "/api/curation/measurements/mark-suspect",
-        json={"points": [edited], "reason": "Probe drift"},
+        json={"points": [edited], "reason": "Probe drift", "change_reason": "data_curation"},
         headers=keyed(headers),
     )
     assert suspect.status_code == 200, suspect.text
@@ -261,14 +266,22 @@ def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_q
 
     restored = client.post(
         "/api/curation/measurements/restore-quality",
-        json={"points": [_point(out_of_range)], "reason": "Probe recalibrated"},
+        json={
+            "points": [_point(out_of_range)],
+            "reason": "Probe recalibrated",
+            "change_reason": "recalibration",
+        },
         headers=keyed(headers),
     )
     assert restored.status_code == 200, restored.text
 
     marked = client.post(
         "/api/curation/measurements/mark-invalid",
-        json={"points": [_point(in_range)], "reason": "Bubble on the probe"},
+        json={
+            "points": [_point(in_range)],
+            "reason": "Bubble on the probe",
+            "change_reason": "data_curation",
+        },
         headers=keyed(headers),
     )
     assert marked.status_code == 200, marked.text
@@ -325,14 +338,22 @@ def test_flagged_points_list_automatic_rules_and_the_action_that_set_quality(
 
     response = client.post(
         "/api/curation/measurements/restore-quality",
-        json={"points": [_point(automatic)], "reason": "Verified against a second probe"},
+        json={
+            "points": [_point(automatic)],
+            "reason": "Verified against a second probe",
+            "change_reason": "data_curation",
+        },
         headers=keyed(headers),
     )
     assert response.status_code == 200, response.text
     (remaining,) = listing()["points"]
     response = client.post(
         "/api/curation/measurements/mark-invalid",
-        json={"points": [_point(remaining)], "reason": "Probe disconnected"},
+        json={
+            "points": [_point(remaining)],
+            "reason": "Probe disconnected",
+            "change_reason": "data_curation",
+        },
         headers=keyed(headers),
     )
     assert response.status_code == 200, response.text

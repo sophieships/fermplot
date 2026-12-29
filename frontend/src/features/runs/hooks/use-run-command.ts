@@ -7,6 +7,7 @@ import {
   type RunReceipt,
   runsAPI,
 } from '@/lib/api/endpoints/runs';
+import type { RequiredChangeReason } from '@/lib/change-reason';
 import { runKeys } from '@/lib/run-query-keys';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunUpdate } from '@/lib/validation/runs.schema';
@@ -46,7 +47,9 @@ export function useRunCommand(runId: string, permissionDenied: string) {
       send(commandSignature('run.operation_mode.update', [runId, body, revision]), (key) =>
         runsAPI.updateOperationMode(runId, body, revision, key)
       ),
-    archive: (reason: string) =>
-      send(runArchiveSignature(runId, reason), (key) => runsAPI.archive(runId, key, reason)),
+    archive: (changeReason: RequiredChangeReason, reason?: string) =>
+      send(runArchiveSignature(runId, changeReason, reason), (key) =>
+        runsAPI.archive(runId, key, changeReason, reason)
+      ),
   };
 }

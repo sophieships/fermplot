@@ -41,7 +41,12 @@ from tests.unit_resolution_support import (
 
 pytestmark = pytest.mark.integration
 
-REMAP = {"column_name": "pH", "measurement_type_code": "temperature", "reason": "Probe identity"}
+REMAP = {
+    "column_name": "pH",
+    "measurement_type_code": "temperature",
+    "reason": "Probe identity",
+    "change_reason": "data_curation",
+}
 
 
 @pytest.fixture
@@ -137,7 +142,7 @@ def _applied_remap(env, **changes) -> dict:
 def _request_reversal(env, action_id):
     return env.client.post(
         f"/api/curation/actions/{action_id}/reverse",
-        json={"reason": "Restore the prior mapping"},
+        json={"reason": "Restore the prior mapping", "change_reason": "data_curation"},
         headers=keyed(env.headers),
     )
 
@@ -169,7 +174,7 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
 
     reverse = env.client.post(
         f"/api/curation/actions/{remap_job['curation_action_id']}/reverse",
-        json={"reason": "Restore the pH mapping"},
+        json={"reason": "Restore the pH mapping", "change_reason": "data_curation"},
         headers=keyed(env.headers),
     )
     _accepted(reverse)
@@ -356,7 +361,9 @@ def test_a_legacy_reversal_restores_the_audited_operator_unit(
             assert selected["status"] == "completed", selected
     if selection == "patch":
         response = env.client.post(
-            f"/api/ingestions/{env.source_id}/reprocess", headers=keyed(env.headers)
+            f"/api/ingestions/{env.source_id}/reprocess",
+            json={"change_reason": "recalibration"},
+            headers=keyed(env.headers),
         )
         assert response.status_code == 202, response.text
         _run_worker()
@@ -454,7 +461,9 @@ def test_a_remap_or_reversal_is_refused_while_the_source_has_active_work(remap_e
     env = remap_env
     action_id = _applied_remap(env)["curation_action_id"]
     reprocess = env.client.post(
-        f"/api/ingestions/{env.source_id}/reprocess", headers=keyed(env.headers)
+        f"/api/ingestions/{env.source_id}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed(env.headers),
     )
     assert reprocess.status_code == 202, reprocess.text
     counts = _counts(env)
@@ -463,7 +472,7 @@ def test_a_remap_or_reversal_is_refused_while_the_source_has_active_work(remap_e
         env.client.post(env.remap_path, json=REMAP, headers=keyed(env.headers)),
         env.client.post(
             f"/api/curation/actions/{action_id}/reverse",
-            json={"reason": "Restore"},
+            json={"reason": "Restore", "change_reason": "data_curation"},
             headers=keyed(env.headers),
         ),
     ]
@@ -513,7 +522,10 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
     if operation == "reverse":
         action_id = _applied_remap(env)["curation_action_id"]
         path = f"/api/curation/actions/{action_id}/reverse"
-        body, failed_type = {"reason": "Restore the pH mapping"}, "reverse_action"
+        body, failed_type = (
+            {"reason": "Restore the pH mapping", "change_reason": "data_curation"},
+            "reverse_action",
+        )
     before = _state(env)
     with SessionLocal() as db:
         mapping_id = (

@@ -42,6 +42,8 @@ class WorkerJobPayload:
     workspace_id: str | None = None
     destination_intent_id: str | None = None
     operator_retry: bool = False
+    change_reason: str | None = None
+    change_reason_note: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         """Serialize payload fields for JSON storage."""
@@ -65,6 +67,10 @@ class WorkerJobPayload:
             payload["destination_intent_id"] = self.destination_intent_id
         if self.operator_retry:
             payload["operator_retry"] = True
+        if self.change_reason is not None:
+            payload["change_reason"] = self.change_reason
+        if self.change_reason_note is not None:
+            payload["change_reason_note"] = self.change_reason_note
         return payload
 
 
@@ -105,6 +111,8 @@ def worker_payload(job: IngestionJob) -> WorkerJobPayload:
         selection_query=selection_query,
         workspace_id=raw_payload.get("workspace_id"),
         operator_retry=raw_payload.get("operator_retry") is True,
+        change_reason=raw_payload.get("change_reason"),
+        change_reason_note=raw_payload.get("change_reason_note"),
     )
 
 

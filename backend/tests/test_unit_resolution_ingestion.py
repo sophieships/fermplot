@@ -351,6 +351,7 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
 
     response = client.post(
         f"/api/ingestions/{data_source_id}/reprocess",
+        json={"change_reason": "recalibration"},
         headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text

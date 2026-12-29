@@ -361,6 +361,7 @@ def test_duplicate_relative_rows_keep_distinct_curation_identities(
                 {key: duplicates[0][key] for key in ("data_source_id", "column_name", "row_index")}
             ],
             "reason": "Second reading is the repeat",
+            "change_reason": "data_curation",
         },
         headers=keyed({"Authorization": ingest_auth}),
     )

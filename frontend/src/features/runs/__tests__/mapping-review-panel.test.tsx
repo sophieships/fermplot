@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { metricMapping as mapping, renderWithProviders as render } from '@/__tests__/test-utils';
@@ -405,6 +405,15 @@ describe('MappingReviewPanel', () => {
       await user.click(await screen.findByRole('option', { name: /^mg\/L/ }));
     }
 
+    async function confirmReprocessDialog(
+      user: ReturnType<typeof userEvent.setup>,
+      reasonLabel = 'Recalibration'
+    ) {
+      const dialog = await screen.findByRole('dialog', { name: 'Reprocess source' });
+      await user.click(within(dialog).getByRole('radio', { name: reasonLabel }));
+      await user.click(within(dialog).getByRole('button', { name: 'Reprocess' }));
+    }
+
     it('lists only the units that convert to the metric unit', async () => {
       const user = userEvent.setup();
       await render(<MappingReviewPanel runId={runId} />);
@@ -423,6 +432,7 @@ describe('MappingReviewPanel', () => {
 
       await chooseMilligrams(user);
       await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
+      await confirmReprocessDialog(user);
 
       expect(await screen.findByRole('status')).toHaveTextContent(
         'GLC confirmed. Reprocessing the source.'
@@ -434,10 +444,11 @@ describe('MappingReviewPanel', () => {
       );
       expect(ingestionsAPI.reprocess).toHaveBeenCalledWith(
         glucose.data_source_id,
+        { change_reason: 'recalibration' },
         expect.any(String)
       );
       const [[, , updateKey]] = vi.mocked(metricMappingsAPI.update).mock.calls;
-      const [[, reprocessKey]] = vi.mocked(ingestionsAPI.reprocess).mock.calls;
+      const [[, , reprocessKey]] = vi.mocked(ingestionsAPI.reprocess).mock.calls;
       expect(updateKey).not.toBe(reprocessKey);
       expect(screen.getByText('Confirmed')).toBeInTheDocument();
     });
@@ -451,6 +462,7 @@ describe('MappingReviewPanel', () => {
 
       await chooseMilligrams(user);
       await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
+      await confirmReprocessDialog(user);
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'This unit is not in the unit catalog. Choose another unit.'
@@ -470,22 +482,25 @@ describe('MappingReviewPanel', () => {
 
       await chooseMilligrams(user);
       await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
+      await confirmReprocessDialog(user);
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'The result could not be confirmed.'
       );
 
       await user.click(screen.getByRole('button', { name: 'Retry reprocess' }));
+      await confirmReprocessDialog(user);
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'This data source already has ingestion work in progress.'
       );
 
       await user.click(screen.getByRole('button', { name: 'Retry reprocess' }));
+      await confirmReprocessDialog(user);
       expect(await screen.findByRole('status')).toHaveTextContent('Reprocessing the source.');
 
       expect(metricMappingsAPI.update).toHaveBeenCalledTimes(1);
       const calls = vi.mocked(ingestionsAPI.reprocess).mock.calls;
       expect(calls.map(([sourceId]) => sourceId)).toEqual(Array(3).fill(glucose.data_source_id));
-      const keys = calls.map(([, key]) => key);
+      const keys = calls.map(([, , key]) => key);
       expect(keys[1]).toBe(keys[0]);
       expect(keys[2]).not.toBe(keys[1]);
       expect(screen.queryByRole('button', { name: 'Retry reprocess' })).not.toBeInTheDocument();
@@ -512,6 +527,7 @@ describe('MappingReviewPanel', () => {
       await chooseMilligrams(user);
       const action = screen.getByRole('button', { name: 'Confirm and reprocess' });
       await user.click(action);
+      await confirmReprocessDialog(user);
       expect(action).toBeDisabled();
       expect(screen.getByRole('combobox', { name: 'Unit for GLC' })).toBeDisabled();
 

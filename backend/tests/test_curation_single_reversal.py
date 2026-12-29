@@ -28,7 +28,7 @@ def _applied_mark_invalid(client, monkeypatch, tmp_path) -> tuple[dict, str, str
     point = {key: stored[key] for key in ("data_source_id", "column_name", "row_index")}
     marked = client.post(
         "/api/curation/measurements/mark-invalid",
-        json={"points": [point], "reason": "Probe fouling"},
+        json={"points": [point], "reason": "Probe fouling", "change_reason": "data_curation"},
         headers=keyed(headers),
     )
     assert marked.status_code == 200, marked.text
@@ -43,7 +43,7 @@ def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
     def reverse():
         return client.post(
             f"/api/curation/actions/{action_id}/reverse",
-            json={"reason": "Probe was fine"},
+            json={"reason": "Probe was fine", "change_reason": "data_curation"},
             headers=keyed(headers),
         )
 
@@ -78,7 +78,7 @@ def test_the_database_refuses_a_second_reversal_and_a_reverser_on_an_applied_act
     headers, _, _, action_id = _applied_mark_invalid(client, monkeypatch, tmp_path)
     reversed_once = client.post(
         f"/api/curation/actions/{action_id}/reverse",
-        json={"reason": "Probe was fine"},
+        json={"reason": "Probe was fine", "change_reason": "data_curation"},
         headers=keyed(headers),
     )
     assert reversed_once.status_code == 200, reversed_once.text

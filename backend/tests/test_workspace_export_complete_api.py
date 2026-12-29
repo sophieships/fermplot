@@ -516,6 +516,7 @@ def test_historical_post_curation_recomputation_from_workspace_bundle(
                 }
             ],
             "reason": "Late-discovered probe spike",
+            "change_reason": "data_curation",
         },
         headers={"Idempotency-Key": f"curate-{uuid4()}"},
     )

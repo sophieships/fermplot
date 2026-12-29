@@ -170,7 +170,7 @@ def test_corpus_adoption_recovers_the_mode_and_preserves_a_persons_clear(run_fac
         cleared = run_fact_client.put(
             f"{run_path}/operation-mode",
             headers=_headers(run_path, loaded + 1, "clear-adopted-mode"),
-            json={"operation_mode": None},
+            json={"operation_mode": None, "change_reason": "correction"},
         )
         assert cleared.status_code == 200, cleared.text
         db.rollback()
@@ -199,7 +199,7 @@ def test_a_scientist_can_reclassify_an_event_and_record_its_trigger(
     run_path, event_id, revision = recorded_run_event
     path = f"{run_path}/events/{event_id}"
     trigger = {"kind": "criterion", "metric": "glucose", "operator": "<=", "value": 1.5}
-    body = {"event_kind": "transfer", "trigger": trigger}
+    body = {"event_kind": "transfer", "trigger": trigger, "change_reason": "correction"}
     headers = _headers(run_path, revision, "declare-transfer")
     response = run_fact_client.patch(path, json=body, headers=headers)
     assert response.status_code == 200, response.text
@@ -264,7 +264,13 @@ def test_trigger_and_retirement_refusals(run_fact_client, recorded_run_event):
     path = f"{run_path}/events/{event_id}"
     headers = _headers(run_path, revision, "rejected-event")
     refused = run_fact_client.patch(
-        path, headers=headers, json={"event_kind": "temperature_shift", "trigger": {"kind": "time"}}
+        path,
+        headers=headers,
+        json={
+            "event_kind": "temperature_shift",
+            "trigger": {"kind": "time"},
+            "change_reason": "correction",
+        },
     )
     assert refused.status_code == 422
     assert refused.json()["detail"]["code"] == "event_trigger_not_allowed"
@@ -280,7 +286,9 @@ def test_trigger_and_retirement_refusals(run_fact_client, recorded_run_event):
         db.rollback()
         db.execute(text("UPDATE event_kinds SET retired_at = now() WHERE code = 'transfer'"))
         db.commit()
-    retired = run_fact_client.patch(path, headers=headers, json={"event_kind": "transfer"})
+    retired = run_fact_client.patch(
+        path, headers=headers, json={"event_kind": "transfer", "change_reason": "correction"}
+    )
     assert retired.status_code == 422
     assert retired.json()["detail"]["code"] == "event_kind_unavailable"
 
@@ -312,7 +320,7 @@ def test_operation_mode_declaration_and_refusals(
 ):
     run_path, _, revision = recorded_run_event
     path = f"{run_path}/operation-mode"
-    body = {"operation_mode": "fed_batch"}
+    body = {"operation_mode": "fed_batch", "change_reason": "correction"}
     headers = _headers(run_path, revision, "declare-fed-batch")
     response = run_fact_client.put(path, headers=headers, json=body)
     assert response.status_code == 200, response.text
@@ -375,7 +383,7 @@ def test_run_list_uses_the_declared_operation_mode(run_fact_client, recorded_run
     assert matching_runs() == []
     declared = run_fact_client.put(
         f"{run_path}/operation-mode",
-        json={"operation_mode": "fed_batch"},
+        json={"operation_mode": "fed_batch", "change_reason": "correction"},
         headers=_headers(run_path, revision, "list-declared-mode"),
     )
     assert declared.status_code == 200, declared.text
@@ -391,7 +399,7 @@ def test_run_list_uses_the_declared_operation_mode(run_fact_client, recorded_run
 
     cleared = run_fact_client.put(
         f"{run_path}/operation-mode",
-        json={"operation_mode": None},
+        json={"operation_mode": None, "change_reason": "correction"},
         headers=_headers(run_path, declared.json()["result"]["data_revision"], "list-cleared-mode"),
     )
     assert cleared.status_code == 200, cleared.text

@@ -312,6 +312,7 @@ def test_duplicate_relative_broth_weight_withholds_until_curated(lab):
                 {"data_source_id": source, "column_name": "Vessel Weight (g)", "row_index": 1}
             ],
             "reason": "This reading was entered twice.",
+            "change_reason": "data_curation",
         },
     )
     assert curated.status_code == 200, curated.text

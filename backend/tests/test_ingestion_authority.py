@@ -54,7 +54,9 @@ def test_reprocess_refuses_revoked_authority_and_another_member_can_retry(client
     original_rows = [row.id for row in channel_rows(run_id, GLUCOSE)]
     assert original_rows
     queued = client.post(
-        f"/api/ingestions/{ingested['data_source_id']}/reprocess", headers=keyed(headers)
+        f"/api/ingestions/{ingested['data_source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed(headers),
     )
     assert queued.status_code == 202, queued.text
     job_id = queued.json()["id"]
@@ -95,6 +97,7 @@ def test_queued_curation_requires_scientist_authority_to_publish(
             "column_name": "pH",
             "measurement_type_code": "temperature",
             "reason": "Probe identity",
+            "change_reason": "data_curation",
         },
         headers=keyed(headers),
     )
@@ -105,7 +108,7 @@ def test_queued_curation_requires_scientist_authority_to_publish(
         action_id = _job_detail(client, headers, job_id)["curation_action_id"]
         reverse = client.post(
             f"/api/curation/actions/{action_id}/reverse",
-            json={"reason": "Restore the pH mapping"},
+            json={"reason": "Restore the pH mapping", "change_reason": "data_curation"},
             headers=keyed(headers),
         )
         assert reverse.status_code == 202, reverse.text

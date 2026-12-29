@@ -1,3 +1,4 @@
+import type { RequiredChangeReason } from '@/lib/change-reason';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunSummaryAggregation } from '@/lib/validation/run-summaries.schema';
 import {
@@ -278,14 +279,18 @@ export const runsAPI = {
       params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
     }),
 
-  // `reason` stays optional here because the route accepts calls without one; requiring it
-  // is the form's job.
-  archive: (runId: string, key: string, reason?: string) =>
+  archive: (runId: string, key: string, changeReason: RequiredChangeReason, reason?: string) =>
     openapiRequest('delete', '/api/runs/{run_id}', {
       params: {
         path: { run_id: runId },
         header: { 'Idempotency-Key': key },
-        query: reason ? { reason } : undefined,
+        query: {
+          change_reason: changeReason.change_reason,
+          ...(changeReason.change_reason_note
+            ? { change_reason_note: changeReason.change_reason_note }
+            : {}),
+          ...(reason ? { reason } : {}),
+        },
       },
     }),
 };

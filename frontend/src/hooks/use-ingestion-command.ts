@@ -2,6 +2,7 @@ import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
+import type { RequiredChangeReason } from '@/lib/change-reason';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { commandSignature } from './use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from './use-receipt-command';
@@ -31,9 +32,9 @@ export function useIngestionCommand() {
     ...command,
     retry: (jobId: string) =>
       run(commandSignature('ingestion.retry', jobId), (key) => ingestionsAPI.retry(jobId, key)),
-    reprocess: (dataSourceId: string) =>
-      run(commandSignature('ingestion.reprocess', dataSourceId), (key) =>
-        ingestionsAPI.reprocess(dataSourceId, key)
+    reprocess: (dataSourceId: string, body: RequiredChangeReason) =>
+      run(commandSignature('ingestion.reprocess', [dataSourceId, body]), (key) =>
+        ingestionsAPI.reprocess(dataSourceId, body, key)
       ),
   };
 }

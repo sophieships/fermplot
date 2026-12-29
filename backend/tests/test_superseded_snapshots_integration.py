@@ -87,6 +87,7 @@ def _ingest_and_reprocess(client, monkeypatch, tmp_path):
 
     reprocess = client.post(
         f"/api/ingestions/{source_id}/reprocess",
+        json={"change_reason": "recalibration"},
         headers=support.keyed(headers),
     )
     assert reprocess.status_code == 202, reprocess.text

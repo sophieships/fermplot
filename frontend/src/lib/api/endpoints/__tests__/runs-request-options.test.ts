@@ -125,7 +125,7 @@ describe('runsAPI request options', () => {
       '/api/runs/{run_id}',
       {
         params: { path: { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } },
-        body: { name: 'New name' },
+        body: { name: 'New name', change_reason: 'correction' },
       },
       { retry: { times: 2, delay: 0 } }
     );
@@ -143,7 +143,7 @@ describe('runsAPI request options', () => {
   it('rejects a hidden fetch override before dispatching a keyed PATCH', async () => {
     const override = vi.fn(async () => new Response());
     const options = {
-      body: { name: 'New name' },
+      body: { name: 'New name', change_reason: 'correction' as const },
       params: {
         path: { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },
         header: { 'Idempotency-Key': 'rename' },

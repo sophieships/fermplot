@@ -264,6 +264,7 @@ def test_reprocess_reads_the_stored_reader_into_the_same_results(ingest_env, cli
 
     response = client.post(
         f"/api/ingestions/{first['data_source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
         headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text

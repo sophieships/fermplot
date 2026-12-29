@@ -88,7 +88,9 @@ def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure
 
     source_id = _job(first).data_source_id
     response = client.post(
-        f"/api/ingestions/{source_id}/reprocess", headers=keyed({"Authorization": auth})
+        f"/api/ingestions/{source_id}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     _run_worker()

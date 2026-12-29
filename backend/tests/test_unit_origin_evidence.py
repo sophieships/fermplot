@@ -124,7 +124,9 @@ def _declare_and_reprocess(client, auth, run_id, column, data_source_id, unit, *
 
 def _reprocess(client, auth, data_source_id):
     response = client.post(
-        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"Authorization": auth})
+        f"/api/ingestions/{data_source_id}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db:
@@ -192,6 +194,7 @@ def test_a_metric_only_remap_preserves_an_explicit_unit_clear(ingest_env, client
             "column_name": column,
             "measurement_type_code": "lactate_conc",
             "reason": "Correct metric identity",
+            "change_reason": "data_curation",
         },
         headers=keyed(headers),
     )

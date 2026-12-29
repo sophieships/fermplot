@@ -1,22 +1,14 @@
-import { IconDeviceFloppy, IconRotate, IconShieldExclamation } from '@tabler/icons-react';
+import { IconDeviceFloppy } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
 import { StatusUnavailable } from '@/components/status-unavailable';
 import { TablePagination } from '@/components/table-pagination';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -43,19 +35,25 @@ import type {
   StoredPoint,
 } from '@/lib/api/endpoints/curation';
 import { curationAPI } from '@/lib/api/endpoints/curation';
+import {
+  type ChangeReason,
+  type RequiredChangeReason,
+  toRequiredChangeReasonPayload,
+  validateChangeReason,
+} from '@/lib/change-reason';
 import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { runKeys } from '@/lib/run-query-keys';
-import { humanizeCode, NEUTRAL, processStatusMeta, QUALITY_META } from '@/lib/status';
+import { humanizeCode, NEUTRAL, processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import { type PointAddress, pointAddressKey } from '@/lib/validation/curation.schema';
+import type { PointAddress } from '@/lib/validation/curation.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useCurationCommand } from '../hooks/use-curation-command';
 import { type CurationJobOutcome, useReversalJob } from '../hooks/use-curation-job';
 import { CURATION_DENIED } from '../lib/run-write';
+import { EditValueDialog, ReverseActionDialog } from './curation-dialogs';
 
 const HISTORY_PAGE_SIZE = 50;
 const NO_ACTIONS: CurationAction[] = [];
@@ -101,106 +99,6 @@ function parseHours(value: string): number | null {
   return value.trim() === '' ? null : Number(value);
 }
 
-function pointLabel(point: StoredPoint): string {
-  return `${formatElapsedHours(point.time_hours)} · ${formatMeasurement(
-    point.curated_value_numeric,
-    point.unit
-  )} · ${Object.hasOwn(QUALITY_META, point.curated_quality) ? point.curated_quality : 'unknown quality'}`;
-}
-
-interface ReverseActionDialogProps {
-  action: CurationAction;
-  disabled: boolean;
-  blockedReason: string | undefined;
-  onReverse: (actionId: string, reason: string) => Promise<boolean>;
-}
-
-function ReverseActionDialog({
-  action,
-  disabled,
-  blockedReason,
-  onReverse,
-}: ReverseActionDialogProps) {
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('');
-  const [reasonError, setReasonError] = useState<string | null>(null);
-
-  function submitReverse() {
-    const trimmedReason = reason.trim();
-    if (trimmedReason.length < 3) {
-      setReasonError('Reason must be at least 3 characters.');
-      return;
-    }
-    setReasonError(null);
-    onReverse(action.id, trimmedReason)
-      .then((reversed) => {
-        if (!reversed) return;
-        setOpen(false);
-        setReason('');
-      })
-      .catch((failure: unknown) => setReasonError(getApiErrorMessage(failure)));
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <span title={blockedReason}>
-        <DialogTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={disabled || blockedReason !== undefined}
-            aria-label={`Reverse ${humanizeCode(action.action_type)}`}
-          >
-            <IconRotate className="size-4" />
-          </Button>
-        </DialogTrigger>
-      </span>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Reverse curation action</DialogTitle>
-          <DialogDescription className="sr-only">
-            Reverse a recorded curation action.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-3 text-sm">
-          <div className="grid gap-1">
-            <span className="text-muted-foreground">Action type</span>
-            <span>{humanizeCode(action.action_type)}</span>
-          </div>
-          <div className="grid gap-1">
-            <span className="text-muted-foreground">Created</span>
-            <span>{formatTimestamp(action.created_at)}</span>
-          </div>
-          <div className="grid gap-1">
-            <span className="text-muted-foreground">Original reason</span>
-            <span>{action.reason || '--'}</span>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`reverse-reason-${action.id}`}>Reason</Label>
-            <Input
-              id={`reverse-reason-${action.id}`}
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-                if (reasonError) setReasonError(null);
-              }}
-            />
-            {reasonError && <p className="text-sm text-destructive">{reasonError}</p>}
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button onClick={submitReverse} disabled={disabled}>
-            Reverse action
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const { principal, scopeKey } = useCurrentUser();
   const canCurate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
@@ -215,9 +113,9 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const [endHours, setEndHours] = useState('');
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
-  const [editPointKey, setEditPointKey] = useState('');
-  const [editReason, setEditReason] = useState('');
-  const [editValue, setEditValue] = useState('');
+  const [changeReason, setChangeReason] = useState<ChangeReason | null>(null);
+  const [changeReasonNote, setChangeReasonNote] = useState('');
+  const [changeReasonError, setChangeReasonError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
 
   const [historyOffset, setHistoryOffset] = useState(0);
@@ -265,6 +163,9 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setMessage(successMessage);
       setReason('');
       setNote('');
+      setChangeReason(null);
+      setChangeReasonNote('');
+      setChangeReasonError(null);
       try {
         await Promise.all([
           refetchHistory({ throwOnError: true }),
@@ -295,8 +196,16 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setError('Note is required.');
       return;
     }
+    const reasonValue = { change_reason: changeReason, change_reason_note: changeReasonNote };
+    const reasonValidation = validateChangeReason(reasonValue, { required: true });
+    const reasonPayload = toRequiredChangeReasonPayload(reasonValue);
+    if (reasonValidation || !reasonPayload) {
+      setChangeReasonError(reasonValidation);
+      return;
+    }
 
     setError(null);
+    setChangeReasonError(null);
     const selectionQuery = {
       measurement_type_id: metricId,
       start_hours: parseHours(startHours),
@@ -306,6 +215,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       points,
       reason: reason.trim(),
       selection_query: selectionQuery,
+      ...reasonPayload,
     };
     if (mode === 'add_deviation_note') {
       const noted = await command.addDeviationNote({
@@ -313,6 +223,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         reason: reason.trim() || undefined,
         note: note.trim(),
         selection_query: selectionQuery,
+        ...reasonPayload,
       });
       if (noted) await finishMutation('Curation action applied.');
       return;
@@ -326,39 +237,39 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     if (result) await finishMutation('Curation action applied.', mutationRevision(result, runId));
   }
 
-  async function submitEditValue() {
-    const trimmedValue = editValue.trim();
-    const numericValue = Number(trimmedValue);
-    const editPoint = selected.find((point) => pointAddressKey(point) === editPointKey);
-    if (!editPoint || !editReason.trim() || !trimmedValue || !Number.isFinite(numericValue)) {
-      setError('Measurement, numeric value, and reason are required.');
-      return;
-    }
-
+  async function submitEditValue(payload: {
+    point: StoredPoint;
+    valueNumeric: number;
+    reason: string;
+    changeReason: RequiredChangeReason;
+  }): Promise<boolean> {
     setError(null);
     const result = await command.editValue({
-      point: pointAddress(editPoint),
-      measurement_type_id: editPoint.measurement_type_id,
-      unit: editPoint.unit ?? null,
-      reason: editReason.trim(),
-      value_numeric: numericValue,
+      point: pointAddress(payload.point),
+      measurement_type_id: payload.point.measurement_type_id,
+      unit: payload.point.unit ?? null,
+      reason: payload.reason,
+      value_numeric: payload.valueNumeric,
+      ...payload.changeReason,
     });
     if (!result) {
-      // Clear editValue on refusal: the typed value matches the prior unit and must not carry over.
-      setEditValue('');
       await Promise.all([refetchMetrics(), refetchRows()]);
-      return;
+      return false;
     }
-    setEditOpen(false);
-    setEditPointKey('');
-    setEditReason('');
-    setEditValue('');
     await finishMutation('Value edit applied.', mutationRevision(result, runId));
+    return true;
   }
 
-  async function reverseAction(actionId: string, reason: string): Promise<boolean> {
+  async function reverseAction(
+    actionId: string,
+    reverseReason: string,
+    reverseChangeReason: RequiredChangeReason
+  ): Promise<boolean> {
     setError(null);
-    const result = await command.reverseAction(actionId, { reason });
+    const result = await command.reverseAction(actionId, {
+      reason: reverseReason,
+      ...reverseChangeReason,
+    });
     if (!result) return false;
     if (isCurationJobReceipt(result)) {
       setMessage(null);
@@ -476,68 +387,17 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                     Apply
                   </Button>
                 </span>
-                <Dialog open={editOpen} onOpenChange={setEditOpen}>
-                  <span title={writeBlockedReason}>
-                    <DialogTrigger asChild>
-                      <Button
-                        variant="outline"
-                        disabled={submitting || rows.isFetching || selected.length === 0}
-                      >
-                        <IconShieldExclamation className="mr-2 size-4" />
-                        Edit value
-                      </Button>
-                    </DialogTrigger>
-                  </span>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Confirm value edit</DialogTitle>
-                      <DialogDescription className="sr-only">
-                        Correct the value of one measurement.
-                      </DialogDescription>
-                    </DialogHeader>
-                    <div className="grid gap-3">
-                      <Label htmlFor="curation-edit-measurement">Measurement</Label>
-                      <Select value={editPointKey} onValueChange={setEditPointKey}>
-                        <SelectTrigger id="curation-edit-measurement" className="w-full">
-                          <SelectValue placeholder="Select measurement" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {selected.map((point) => (
-                            <SelectItem key={pointAddressKey(point)} value={pointAddressKey(point)}>
-                              {pointLabel(point)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Label htmlFor="curation-edit-value">Numeric value</Label>
-                      <Input
-                        id="curation-edit-value"
-                        value={editValue}
-                        type="number"
-                        onChange={(event) => setEditValue(event.target.value)}
-                      />
-                      <Label htmlFor="curation-edit-reason">Reason</Label>
-                      <Input
-                        id="curation-edit-reason"
-                        value={editReason}
-                        onChange={(event) => setEditReason(event.target.value)}
-                      />
-                    </div>
-                    <DialogFooter>
-                      <Button variant="outline" onClick={() => setEditOpen(false)}>
-                        Cancel
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          submitEditValue().catch(handleActionFailure);
-                        }}
-                        disabled={submitting}
-                      >
-                        Confirm edit
-                      </Button>
-                    </DialogFooter>
-                  </DialogContent>
-                </Dialog>
+                <EditValueDialog
+                  open={editOpen}
+                  onOpenChange={setEditOpen}
+                  selected={selected}
+                  disabled={submitting}
+                  triggerDisabled={submitting || rows.isFetching || selected.length === 0}
+                  blockedReason={writeBlockedReason}
+                  onSubmit={submitEditValue}
+                  onError={setError}
+                  onFailure={handleActionFailure}
+                />
               </div>
             </div>
             {mode === 'add_deviation_note' && (
@@ -550,6 +410,22 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 />
               </div>
             )}
+            <ChangeReasonField
+              idPrefix="curation-change-reason"
+              required
+              disabled={!canCurate || submitting}
+              reason={changeReason}
+              note={changeReasonNote}
+              error={changeReasonError}
+              onReasonChange={(next) => {
+                setChangeReason(next);
+                if (changeReasonError) setChangeReasonError(null);
+              }}
+              onNoteChange={(next) => {
+                setChangeReasonNote(next);
+                if (changeReasonError) setChangeReasonError(null);
+              }}
+            />
           </fieldset>
           {writeBlockedReason && (
             <p className="text-sm text-muted-foreground">{writeBlockedReason}</p>

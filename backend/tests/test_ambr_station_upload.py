@@ -197,6 +197,7 @@ def test_do_curates_once_its_unit_is_confirmed_and_the_source_reprocessed(
 
     response = client.post(
         f"/api/ingestions/{detail['data_source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
         headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text

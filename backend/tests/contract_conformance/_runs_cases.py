@@ -133,7 +133,7 @@ PINS = [
         "method": "PATCH",
         "path": "/api/runs/{run_id}",
         "query": [],
-        "body": {"description": None},
+        "body": {"description": None, "change_reason": "correction"},
         "status": 404,
         "response": {"detail": {"code": "not_found"}},
         "missing": True,
@@ -308,7 +308,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"start_time_hours": None},
+        "body": {"start_time_hours": None, "change_reason": "correction"},
         "status": 422,
         "response": {
             "detail": {
@@ -352,7 +352,7 @@ PINS = [
         "id": "runs-28",
         "method": "DELETE",
         "path": "/api/runs/{run_id}",
-        "query": [],
+        "query": [["change_reason", "cleanup"]],
         "body": None,
         "status": 404,
         "response": {"detail": {"code": "not_found"}},
@@ -415,7 +415,10 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"end_event_id": "e3e70682-c209-1cac-a29f-6fbed82c07cd"},
+        "body": {
+            "end_event_id": "e3e70682-c209-1cac-a29f-6fbed82c07cd",
+            "change_reason": "correction",
+        },
         "status": 422,
         "response": {
             "detail": {"code": "invalid_process_phase", "message": "end_event_id not found"}
@@ -440,6 +443,7 @@ PINS = [
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
         "body": {
+            "change_reason": "correction",
             "description": "",
             "end_event_id": "24ca4c91-5fa8-38a7-8e7f-ef06ed5e2838",
             "end_time_hours": None,
@@ -482,7 +486,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"end_time_hours": -1},
+        "body": {"end_time_hours": -1, "change_reason": "correction"},
         "status": 422,
         "response": {
             "detail": {
@@ -497,7 +501,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"phase_type": None},
+        "body": {"phase_type": None, "change_reason": "correction"},
         "status": 500,
         "response": "Internal Server Error",
         "missing": False,
@@ -519,7 +523,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"end_ts_utc": "2000-01-01T00:00:00Z"},
+        "body": {"end_ts_utc": "2000-01-01T00:00:00Z", "change_reason": "correction"},
         "status": 422,
         "response": {
             "detail": {
@@ -534,7 +538,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"description": None},
+        "body": {"description": None, "change_reason": "correction"},
         "id": "runs-60",
         "status": 404,
         "response": {"detail": {"code": "not_found"}},
@@ -553,7 +557,7 @@ PINS = [
         "method": "PATCH",
         "path": "/api/runs/{run_id}",
         "query": [],
-        "body": {"status": "draft"},
+        "body": {"status": "draft", "change_reason": "correction"},
         "status": 409,
         "response": {
             "detail": {"code": "run_status_move_refused", "from": "completed", "to": "draft"}
@@ -675,7 +679,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/operation-mode",
         "query": [],
-        "body": {"operation_mode": None},
+        "body": {"operation_mode": None, "change_reason": "correction"},
         "status": 404,
         "response": {"detail": {"code": "not_found"}},
         "missing": True,

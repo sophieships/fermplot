@@ -100,6 +100,8 @@ def update_run_event(
         path={"event_id": str(scoped_event_id)},
         body=command_body(update),
         precondition=if_match,
+        change_reason=update.change_reason,
+        change_reason_note=update.change_reason_note,
         handler=lambda context, scoped_id: declare_event_kind(
             db, context, scoped_id, scoped_event_id, update
         ),
@@ -137,5 +139,7 @@ def update_operation_mode(
         visible=visible_run,
         body=command_body(update),
         precondition=if_match,
+        change_reason=update.change_reason,
+        change_reason_note=update.change_reason_note,
         handler=lambda context, scoped_id: declare_operation_mode(db, context, scoped_id, update),
     )

@@ -38,7 +38,9 @@ def _edit(client, headers, mapping_id: UUID, body: dict) -> dict:
 
 def _reprocess(client, headers, source_id: UUID) -> None:
     reprocess = client.post(
-        f"/api/ingestions/{source_id}/reprocess", headers=support.keyed(headers)
+        f"/api/ingestions/{source_id}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=support.keyed(headers),
     )
     assert reprocess.status_code == 202, reprocess.text
     with SessionLocal() as db:

@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { RunStatus } from '@/lib/run-status';
-import { DataRevisionSchema, DatetimeSchema, QualitySchema, UuidSchema } from './common.schema';
+import {
+  changeReasonPayloadShape,
+  DataRevisionSchema,
+  DatetimeSchema,
+  QualitySchema,
+  UuidSchema,
+  validateRequiredChangeReason,
+} from './common.schema';
 import { OrganismCodeSchema } from './organisms.schema';
 import { EventKindCodeSchema, EventOccurrenceSchema } from './series.schema';
 
@@ -43,12 +50,23 @@ export const RunUpdateSchema = z
     origin_ts_utc: DatetimeSchema.optional(),
     organism_code: OrganismCodeSchema.nullable().optional(),
     strain: z.string().trim().min(1).max(200).nullable().optional(),
+    ...changeReasonPayloadShape,
   })
   .strict()
-  // `Object.values`, not `Object.keys`: zod keeps an explicitly-undefined key and
-  // `JSON.stringify` drops it, so `{ name: undefined }` would PATCH `{}`.
-  .refine((body) => Object.values(body).some((value) => value !== undefined), {
-    message: 'at least one run field must be provided',
+  .superRefine((body, context) => {
+    validateRequiredChangeReason(body, context);
+    // Check values, not just keys: zod keeps an explicitly-undefined key and
+    // `JSON.stringify` drops it, so `{ name: undefined }` would PATCH `{}`.
+    const hasRunField = Object.entries(body).some(
+      ([key, value]) =>
+        key !== 'change_reason' && key !== 'change_reason_note' && value !== undefined
+    );
+    if (!hasRunField) {
+      context.addIssue({
+        code: 'custom',
+        message: 'at least one run field must be provided',
+      });
+    }
   });
 
 // Both mirror the summary route's caps; a larger request is a 422.

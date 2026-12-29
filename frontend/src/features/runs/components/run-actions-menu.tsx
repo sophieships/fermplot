@@ -12,6 +12,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -31,6 +32,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
+import {
+  type ChangeReason,
+  toRequiredChangeReasonPayload,
+  validateChangeReason,
+} from '@/lib/change-reason';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
@@ -68,8 +74,9 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const archive = useRunCommand(run.id, ARCHIVE_DENIED);
   const [menuOpen, setMenuOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
-  const [reason, setReason] = useState('');
-  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [archiveReason, setArchiveReason] = useState<ChangeReason | null>(null);
+  const [archiveNote, setArchiveNote] = useState('');
+  const [archiveReasonError, setArchiveReasonError] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   const [organismOpen, setOrganismOpen] = useState(false);
@@ -81,6 +88,9 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
   const [nameError, setNameError] = useState<string | null>(null);
+  const [renameReason, setRenameReason] = useState<ChangeReason | null>(null);
+  const [renameNote, setRenameNote] = useState('');
+  const [renameReasonError, setRenameReasonError] = useState<string | null>(null);
   const submitting = rename.busy || archive.busy;
 
   const canRename = permitsWorkspaceWrite(workspaceRole, 'scientist');
@@ -90,8 +100,9 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   function closeMenu() {
     setMenuOpen(false);
     setArchiving(false);
-    setReason('');
-    setReasonError(null);
+    setArchiveReason(null);
+    setArchiveNote('');
+    setArchiveReasonError(null);
     archive.reset();
   }
 
@@ -99,6 +110,9 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
     setName(run.name);
     setDescription(run.description ?? '');
     setNameError(null);
+    setRenameReason(null);
+    setRenameNote('');
+    setRenameReasonError(null);
     rename.reset();
     setRenameOpen(true);
   }
@@ -109,10 +123,18 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
       setNameError('Name must not be blank.');
       return;
     }
+    const reasonValue = { change_reason: renameReason, change_reason_note: renameNote };
+    const reasonValidation = validateChangeReason(reasonValue, { required: true });
+    const reasonPayload = toRequiredChangeReasonPayload(reasonValue);
+    if (reasonValidation || !reasonPayload) {
+      setRenameReasonError(reasonValidation);
+      return;
+    }
     setNameError(null);
+    setRenameReasonError(null);
     // null, not "": the server stores "" as an empty description, not as none.
     rename
-      .update({ name: trimmed, description: description.trim() || null })
+      .update({ name: trimmed, description: description.trim() || null, ...reasonPayload })
       .then((receipt) => {
         if (!receipt) return;
         setRenameOpen(false);
@@ -122,14 +144,16 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   }
 
   function submitArchive() {
-    const trimmed = reason.trim();
-    if (!trimmed) {
-      setReasonError('A reason is required.');
+    const reasonValue = { change_reason: archiveReason, change_reason_note: archiveNote };
+    const reasonValidation = validateChangeReason(reasonValue, { required: true });
+    const reasonPayload = toRequiredChangeReasonPayload(reasonValue);
+    if (reasonValidation || !reasonPayload) {
+      setArchiveReasonError(reasonValidation);
       return;
     }
-    setReasonError(null);
+    setArchiveReasonError(null);
     archive
-      .archive(trimmed)
+      .archive(reasonPayload, reasonPayload.change_reason_note)
       .then((receipt) => {
         if (!receipt) return;
         closeMenu();
@@ -176,22 +200,25 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
             >
               <p className="text-sm font-medium">Archive run {run.name}?</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                It stays in Compare and exports until it is restored. Reason is required.
+                It stays in Compare and exports until it is restored.
               </p>
-              <Label htmlFor="run-archive-reason" size="sm" className="mt-2.5 mb-1">
-                Reason
-              </Label>
-              <Input
-                id="run-archive-reason"
-                autoFocus
-                value={reason}
-                maxLength={500}
-                onChange={(event) => {
-                  setReason(event.target.value);
-                  if (reasonError) setReasonError(null);
+              <ChangeReasonField
+                className="mt-2.5"
+                idPrefix="run-archive-reason"
+                required
+                disabled={submitting}
+                reason={archiveReason}
+                note={archiveNote}
+                error={archiveReasonError}
+                onReasonChange={(next) => {
+                  setArchiveReason(next);
+                  if (archiveReasonError) setArchiveReasonError(null);
+                }}
+                onNoteChange={(next) => {
+                  setArchiveNote(next);
+                  if (archiveReasonError) setArchiveReasonError(null);
                 }}
               />
-              {reasonError && <p className="mt-1 text-xs text-destructive">{reasonError}</p>}
               {archive.error && <p className="mt-1 text-xs text-destructive">{archive.error}</p>}
               <div className="mt-2.5 flex justify-end gap-1.5">
                 <Button variant="ghost" size="sm" onClick={closeMenu} disabled={submitting}>
@@ -307,6 +334,22 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
+            <ChangeReasonField
+              idPrefix="run-rename-reason"
+              required
+              disabled={submitting}
+              reason={renameReason}
+              note={renameNote}
+              error={renameReasonError}
+              onReasonChange={(next) => {
+                setRenameReason(next);
+                if (renameReasonError) setRenameReasonError(null);
+              }}
+              onNoteChange={(next) => {
+                setRenameNote(next);
+                if (renameReasonError) setRenameReasonError(null);
+              }}
+            />
             {rename.error && <p className="text-sm text-destructive">{rename.error}</p>}
           </div>
           <DialogFooter>

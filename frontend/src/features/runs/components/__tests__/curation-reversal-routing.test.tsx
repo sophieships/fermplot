@@ -82,6 +82,7 @@ it('follows the queued job when a reversal receipt also carries run_data_revisio
   await userEvent.click(await screen.findByRole('button', { name: 'Reverse Remap metric' }));
   const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
   await userEvent.type(within(dialog).getByLabelText('Reason'), 'Wrong target metric');
+  await userEvent.click(within(dialog).getByRole('radio', { name: 'Data curation' }));
   await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
   await waitFor(() => expect(ingestionsAPI.get).toHaveBeenCalledWith(jobId, expect.any(Object)));

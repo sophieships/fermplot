@@ -49,7 +49,9 @@ def formation_run(responses):
 
 def _start_run(client, engine, run_id):
     origin = client.patch(
-        f"/api/runs/{run_id}", json={"origin_ts_utc": ORIGIN.isoformat()}, headers=keyed({})
+        f"/api/runs/{run_id}",
+        json={"origin_ts_utc": ORIGIN.isoformat(), "change_reason": "correction"},
+        headers=keyed({}),
     )
     assert origin.status_code == 200, origin.text
     with Session(engine) as db:

@@ -38,6 +38,7 @@ def test_remap_clears_a_unitless_airflow_to_unit_review(gas_flow_ingest_env, cli
             "measurement_type_code": "airflow_lpm",
             "clear_unit": True,
             "reason": "Review airflow unit",
+            "change_reason": "data_curation",
         },
         headers=keyed(headers),
     )
@@ -101,6 +102,7 @@ def test_remap_refuses_a_measured_setpoint_or_a_rejected_catalog_uuid_before_que
         "column_name": header,
         "measurement_type_code": "airflow_lpm",
         "reason": "Correct flow identity",
+        "change_reason": "data_curation",
     }
     if rejected_factor is not None:
         with SessionLocal() as db:

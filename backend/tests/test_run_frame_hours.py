@@ -30,7 +30,7 @@ PHASE_AT_3_TO_10 = {
 def _declare_origin(auth, client, run_id: str) -> None:
     declared = client.patch(
         f"/api/runs/{run_id}",
-        json={"origin_ts_utc": ORIGIN.isoformat()},
+        json={"origin_ts_utc": ORIGIN.isoformat(), "change_reason": "correction"},
         headers=keyed({"Authorization": auth}),
     )
     assert declared.status_code == 200, declared.text
@@ -126,9 +126,15 @@ def test_a_phase_edit_moves_hours_with_its_timestamp_and_refuses_others(
     assert _phase_hours(auth, client, run_id) == [(3.0, 10.0)]
     path = f"/api/runs/{run_id}/phases/{created.json()['result']['id']}"
 
-    refused = client.put(path, json={"start_time_hours": 4}, headers=keyed({"Authorization": auth}))
+    refused = client.put(
+        path,
+        json={"start_time_hours": 4, "change_reason": "correction"},
+        headers=keyed({"Authorization": auth}),
+    )
     moved = client.put(
-        path, json={"start_ts_utc": _after_origin(4)}, headers=keyed({"Authorization": auth})
+        path,
+        json={"start_ts_utc": _after_origin(4), "change_reason": "correction"},
+        headers=keyed({"Authorization": auth}),
     )
 
     assert refused.status_code == 422, refused.text
@@ -137,19 +143,25 @@ def test_a_phase_edit_moves_hours_with_its_timestamp_and_refuses_others(
     assert _phase_hours(auth, client, run_id) == [(4.0, 10.0)]
 
     rounded = client.put(
-        path, json={"start_time_hours": 4.0004}, headers=keyed({"Authorization": auth})
+        path,
+        json={"start_time_hours": 4.0004, "change_reason": "correction"},
+        headers=keyed({"Authorization": auth}),
     )
     assert rounded.status_code == 200, rounded.text
     assert _phase_hours(auth, client, run_id) == [(4.0, 10.0)]
 
     at_tolerance = client.put(
-        path, json={"start_time_hours": 4.001}, headers=keyed({"Authorization": auth})
+        path,
+        json={"start_time_hours": 4.001, "change_reason": "correction"},
+        headers=keyed({"Authorization": auth}),
     )
     assert at_tolerance.status_code == 200, at_tolerance.text
     assert _phase_hours(auth, client, run_id) == [(4.0, 10.0)]
 
     unstamped = client.put(
-        path, json={"start_ts_utc": None}, headers=keyed({"Authorization": auth})
+        path,
+        json={"start_ts_utc": None, "change_reason": "correction"},
+        headers=keyed({"Authorization": auth}),
     )
     assert unstamped.status_code == 200, unstamped.text
     assert _phase_hours(auth, client, run_id) == [(4.0, 10.0)]
@@ -163,7 +175,7 @@ def test_a_phase_edit_moves_hours_with_its_timestamp_and_refuses_others(
     assert loose.status_code == 201, loose.text
     kept = client.put(
         f"/api/runs/{unanchored}/phases/{loose.json()['result']['id']}",
-        json={"start_time_hours": 5},
+        json={"start_time_hours": 5, "change_reason": "correction"},
         headers=keyed({"Authorization": auth}),
     )
     assert kept.status_code == 200, kept.text

@@ -1,11 +1,20 @@
 import { IconCircleCheck, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -19,6 +28,12 @@ import { UnitPicker } from '@/components/unit-picker';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
+import {
+  type ChangeReason,
+  type RequiredChangeReason,
+  toRequiredChangeReasonPayload,
+  validateChangeReason,
+} from '@/lib/change-reason';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
@@ -189,6 +204,13 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [owedReprocess, setOwedReprocess] = useState<ReadonlySet<string>>(new Set());
   const [lastReprocessId, setLastReprocessId] = useState<string | null>(null);
+  const [reprocessTarget, setReprocessTarget] = useState<{
+    mapping: MetricMapping;
+    unitId?: string;
+  } | null>(null);
+  const [reprocessReason, setReprocessReason] = useState<ChangeReason | null>(null);
+  const [reprocessNote, setReprocessNote] = useState('');
+  const [reprocessReasonError, setReprocessReasonError] = useState<string | null>(null);
   const command = useMappingCommand();
   const ingestion = useIngestionCommand();
   const { principal } = useCurrentUser();
@@ -240,7 +262,37 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     setMappings((current) => current.map((row) => (row.id === updated.id ? updated : row)));
   }
 
-  async function confirmAndReprocess(mapping: MetricMapping, unitId: string) {
+  function openReprocessDialog(mapping: MetricMapping, unitId?: string) {
+    setReprocessTarget({ mapping, unitId });
+    setReprocessReason(null);
+    setReprocessNote('');
+    setReprocessReasonError(null);
+  }
+
+  async function submitReprocessDialog() {
+    if (!reprocessTarget) return;
+    const value = { change_reason: reprocessReason, change_reason_note: reprocessNote };
+    const validation = validateChangeReason(value, { required: true });
+    const reasonPayload = toRequiredChangeReasonPayload(value);
+    if (validation || !reasonPayload) {
+      setReprocessReasonError(validation);
+      return;
+    }
+    const target = reprocessTarget;
+    setReprocessReasonError(null);
+    setReprocessTarget(null);
+    if (target.unitId) {
+      await confirmAndReprocess(target.mapping, target.unitId, reasonPayload);
+    } else {
+      await reprocess(target.mapping, reasonPayload);
+    }
+  }
+
+  async function confirmAndReprocess(
+    mapping: MetricMapping,
+    unitId: string,
+    changeReason: RequiredChangeReason
+  ) {
     setPendingId(mapping.id);
     setLoadError(null);
     setMessage(null);
@@ -250,14 +302,14 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
       return;
     }
     replaceRow(updated);
-    await reprocess(updated);
+    await reprocess(updated, changeReason);
   }
 
-  async function reprocess(mapping: MetricMapping) {
+  async function reprocess(mapping: MetricMapping, changeReason: RequiredChangeReason) {
     setPendingId(mapping.id);
     setLastReprocessId(mapping.id);
     setMessage(null);
-    const job = await ingestion.reprocess(mapping.data_source_id);
+    const job = await ingestion.reprocess(mapping.data_source_id, changeReason);
     setPendingId(null);
     setOwedReprocess((current) => {
       const next = new Set(current);
@@ -343,7 +395,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                             size="sm"
                             variant="outline"
                             disabled={pendingId !== null}
-                            onClick={() => void reprocess(mapping)}
+                            onClick={() => openReprocessDialog(mapping)}
                           >
                             Retry reprocess
                           </Button>
@@ -355,7 +407,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                             key={mapping.current_metric?.id ?? ''}
                             mapping={mapping}
                             disabled={pendingId !== null}
-                            onConfirm={(unitId) => void confirmAndReprocess(mapping, unitId)}
+                            onConfirm={(unitId) => openReprocessDialog(mapping, unitId)}
                           />
                         )
                       )}
@@ -395,6 +447,49 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
           label="Mapping pages"
         />
       </CardContent>
+      <Dialog
+        open={reprocessTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && pendingId === null) setReprocessTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reprocess source</DialogTitle>
+            <DialogDescription className="sr-only">
+              Select a change reason before reprocessing this data source.
+            </DialogDescription>
+          </DialogHeader>
+          <ChangeReasonField
+            idPrefix="mapping-reprocess-reason"
+            required
+            disabled={pendingId !== null}
+            reason={reprocessReason}
+            note={reprocessNote}
+            error={reprocessReasonError}
+            onReasonChange={(next) => {
+              setReprocessReason(next);
+              if (reprocessReasonError) setReprocessReasonError(null);
+            }}
+            onNoteChange={(next) => {
+              setReprocessNote(next);
+              if (reprocessReasonError) setReprocessReasonError(null);
+            }}
+          />
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setReprocessTarget(null)}
+              disabled={pendingId !== null}
+            >
+              Cancel
+            </Button>
+            <Button onClick={() => void submitReprocessDialog()} disabled={pendingId !== null}>
+              Reprocess
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

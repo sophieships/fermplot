@@ -67,7 +67,11 @@ STUDY_COMMANDS = {
     "cancel job": ("post", "/api/response-jobs/{job}/cancel", lambda run: None),
 }
 TARGETED_COMMANDS = {
-    "run.update": ("patch", "/api/runs/{run}", {"name": "Renamed"}),
+    "run.update": (
+        "patch",
+        "/api/runs/{run}",
+        {"name": "Renamed", "change_reason": "correction"},
+    ),
     "data_source.channel_rules.apply": (
         "post",
         "/api/data-sources/{source}/channel-rules",

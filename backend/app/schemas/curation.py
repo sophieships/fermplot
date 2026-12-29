@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.listing import OffsetPage
 from app.models.domain import OrphanReason, ReplayOutcome
+from app.schemas.audit import ChangeReasonPayload
 from app.schemas.common import CommandReceiptRead, FiniteNumber, JsonInteger, ResponseModel
 from app.schemas.data_revision import RunDataRevision
 
@@ -33,7 +34,7 @@ class PointAddress(BaseModel):
     row_index: JsonInteger = Field(..., ge=0, le=2_147_483_647)
 
 
-class MeasurementSelectionRequest(BaseModel):
+class MeasurementSelectionRequest(ChangeReasonPayload):
     """Request body for correction actions that select stored points."""
 
     points: list[PointAddress] = Field(..., min_length=1)
@@ -46,7 +47,7 @@ class MeasurementSelectionRequest(BaseModel):
         return self
 
 
-class DeviationNoteRequest(BaseModel):
+class DeviationNoteRequest(ChangeReasonPayload):
     """Request body for ledger-only deviation notes."""
 
     points: list[PointAddress] = Field(..., min_length=1)
@@ -60,7 +61,7 @@ class DeviationNoteRequest(BaseModel):
         return self
 
 
-class EditValueRequest(BaseModel):
+class EditValueRequest(ChangeReasonPayload):
     """Request body for editing the value of one stored point.
 
     ``measurement_type_id`` and ``unit`` are the ones the listing gave for the point, so
@@ -74,7 +75,7 @@ class EditValueRequest(BaseModel):
     value_numeric: FiniteNumber
 
 
-class MetricRemapRequest(BaseModel):
+class MetricRemapRequest(ChangeReasonPayload):
     """Request body for remapping one persisted metric mapping."""
 
     measurement_type_code: str = Field(..., min_length=1)
@@ -102,7 +103,7 @@ class DataSourceColumnMetricRemapRequest(MetricRemapRequest):
     column_name: str = Field(..., min_length=1)
 
 
-class ReverseActionRequest(BaseModel):
+class ReverseActionRequest(ChangeReasonPayload):
     """Request body for reversing a curation action."""
 
     reason: str = Field(..., min_length=1)
