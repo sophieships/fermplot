@@ -26,9 +26,8 @@ from app.db.worker_diagnostics import collect_worker_diagnostics
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BACKUP_DIR = BACKEND_ROOT / "backups"
 MEASUREMENT_LAYER_TABLES = (
-    "measurements_raw",
-    "measurements_normalized",
-    "measurements",
+    "measurement_channels",
+    "measurement_point_overrides",
 )
 DEFAULT_STATEMENT_LIMIT = 20
 DEFAULT_STATEMENT_TIMEOUT_MS = 30_000
@@ -545,7 +544,7 @@ def main() -> int:
     baseline_parser.add_argument(
         "--exact-measurement-counts",
         action="store_true",
-        help="scan the three measurement layers for exact counts",
+        help="scan the measurement storage tables for exact counts",
     )
     baseline_parser.add_argument(
         "--statement-limit",

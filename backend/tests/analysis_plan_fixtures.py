@@ -1,20 +1,22 @@
 """Convention and experiment data for analysis plan and Effects API tests."""
 
+from dataclasses import replace
 from itertools import product
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run
+from app.models.domain import MeasurementChannel, MeasurementType, Run
+from app.services.measurement_channels import write_generation_channels
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
+from tests.scientific_read_fixtures import unpack_channel_points
 from tests.test_study_effects_reference import _fixture
 
 
@@ -50,12 +52,48 @@ def add_other_response(study, experiment, *, primary, method=None):
 
 
 def set_retained_peak(db, run_id, value, *, hours=1):
-    reading = db.scalars(
-        select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == hours)
-    ).one()
-    reading.value_numeric = value
-    db.get_one(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = value
-    rewrite_run_channels(db, run_id)
+    channels = db.scalars(
+        select(MeasurementChannel)
+        .where(MeasurementChannel.run_id == run_id)
+        .order_by(MeasurementChannel.chunk_no)
+    ).all()
+    assert channels
+    job_id = channels[0].ingestion_job_id
+    points = unpack_channel_points(channels)
+    updated = [
+        replace(point, value_numeric=float(value)) if point.time_hours == hours else point
+        for point in points
+    ]
+    assert any(point.time_hours == hours for point in points)
+    db.execute(
+        delete(MeasurementChannel)
+        .where(MeasurementChannel.run_id == run_id)
+        .execution_options(synchronize_session=False)
+    )
+    write_generation_channels(db, job_id, updated)
+    db.flush()
+
+
+def set_retained_quality(db, run_id, quality: str, *, hours=None):
+    channels = db.scalars(
+        select(MeasurementChannel)
+        .where(MeasurementChannel.run_id == run_id)
+        .order_by(MeasurementChannel.chunk_no)
+    ).all()
+    assert channels
+    job_id = channels[0].ingestion_job_id
+    points = unpack_channel_points(channels)
+    updated = [
+        replace(point, quality=quality) if hours is None or point.time_hours == hours else point
+        for point in points
+    ]
+    db.execute(
+        delete(MeasurementChannel)
+        .where(MeasurementChannel.run_id == run_id)
+        .execution_options(synchronize_session=False)
+    )
+    write_generation_channels(db, job_id, updated)
+    db.flush()
 
 
 def refresh_effects_reference(study, name):

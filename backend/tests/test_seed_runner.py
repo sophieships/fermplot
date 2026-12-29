@@ -9,16 +9,16 @@ from app.db.seeds import species as species_seed
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import cli, seed_metrics
 from app.db.seeds.species_rows import SEED, seed_rows
-from app.models.domain import AuditLog, MeasurementType, Species, SpeciesPart, SpeciesRevision, Unit
+from app.models.domain import AuditLog, MeasurementType, Species, SpeciesPart, SpeciesRevision
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.species import FIELDS
 from tests.factories.catalogue_metrics import catalog_state
 from tests.factories.platform_admins import commit_platform_admin
 from tests.unit_resolution_support import (
     adopt_default_units,
+    channel_rows,
     create_run,
     ingest,
-    normalized_rows,
     prepare_ingest_env,
 )
 
@@ -100,11 +100,9 @@ def test_the_seeded_catalog_cannot_convert_dissolved_oxygen_from_mmhg_to_percent
     )
     assert detail["status"] == "completed", detail
 
-    (row,) = normalized_rows(run_id, "DO (mmHg)")
-    with SessionLocal() as db:
-        percent_id = db.scalars(select(Unit.id).where(Unit.symbol == "%")).one()
-    percent_reading = row.value_numeric if row.unit_id == percent_id else None
-    assert percent_reading is None
+    assert channel_rows(run_id, "DO (mmHg)") == []
+    assert detail["step_details"]["curate"]["rows_curated"] == 0
+    assert detail["step_details"]["normalize"]["rows_normalization_failed"] == 1
 
 
 def test_a_dry_run_writes_nothing(requires_postgres):

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.database import engine
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
+from app.models.domain import MeasurementChannel
 from app.services import profile_library
 from tests.channel_rules_fixtures import rules_upload, source_state
 from tests.delegated_fixtures import _bearer, _mint
@@ -123,7 +123,7 @@ def test_every_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, cli
     if target == "samples":
         _assert_sample_records(client, headers, source["run_id"], entry)
         return
-    assert source["rows"]["raw"]
+    assert source["channels"]
     assert source["mappings"]
     if entry_id != CHIBIO:
         return
@@ -135,19 +135,14 @@ def test_every_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, cli
         "od_setpoint": ("profile", None, None, False, "setpoint"),
         "heating_rate": ("profile", None, None, False, "controller_output"),
     }
-    assert source["rows"]["curated"]["media_temp"] == 4
-    assert {"od_setpoint", "heating_rate"} & set(source["rows"]["normalized"]) == set()
+    assert source["channels"]["media_temp"] == 4
+    assert {"od_setpoint", "heating_rate"} & set(source["channels"]) == set()
     with Session(engine) as db:
         named = db.execute(
             select(
-                MeasurementRaw.column_name,
-                Measurement.measurement_metadata["variable_display_name"].astext,
-            )
-            .join(
-                MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id
-            )
-            .join(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
-            .where(MeasurementRaw.data_source_id == source["source_id"])
+                MeasurementChannel.column_name,
+                MeasurementChannel.variable_display_name,
+            ).where(MeasurementChannel.data_source_id == source["source_id"])
         ).all()
     assert named and all(column == shown for column, shown in named)
 

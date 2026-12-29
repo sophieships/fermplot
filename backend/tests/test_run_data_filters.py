@@ -1,6 +1,6 @@
 """PostgreSQL behavior coverage for additive run-data filters."""
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,8 +10,12 @@ from sqlalchemy.orm import Session
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
-from app.models.domain import Measurement, MeasurementType, Run
-from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
+from app.models.domain import MeasurementType, Run
+from tests.scientific_read_fixtures import (
+    FixtureReading,
+    establish_scientific_read_fixture,
+    unavailable_condition,
+)
 
 
 def _seed_run_data_filter_rows(database_url: str) -> dict[str, str]:
@@ -63,9 +67,8 @@ def _seed_run_data_filter_rows(database_url: str) -> dict[str, str]:
                 ("empty", 1.0, None, "good"),
                 ("empty", 2.0, float("nan"), "good"),
             ]
-            db.add_all(
-                Measurement(
-                    id=UUID(f"dddddddd-dddd-4ddd-8ddd-{index:012d}"),
+            readings = [
+                FixtureReading(
                     workspace_id=DEVELOPMENT_SANDBOX_ID,
                     run_id=visible.id,
                     measurement_type_id=metrics[name].id,
@@ -78,11 +81,10 @@ def _seed_run_data_filter_rows(database_url: str) -> dict[str, str]:
                         value, "missing" if value is None else None
                     ),
                 )
-                for index, (name, time_hours, value, quality) in enumerate(rows, start=1)
-            )
-            db.add(
-                Measurement(
-                    id=uuid4(),
+                for name, time_hours, value, quality in rows
+            ]
+            readings.append(
+                FixtureReading(
                     workspace_id=COMPANY_HISTORY_ID,
                     run_id=hidden.id,
                     measurement_type_id=metrics["alpha"].id,
@@ -92,8 +94,7 @@ def _seed_run_data_filter_rows(database_url: str) -> dict[str, str]:
                     value_numeric=999.0,
                 )
             )
-            db.flush()
-            establish_scientific_read_fixture(db, run_ids=[visible.id, hidden.id])
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             return {"visible": str(visible.id), "hidden": str(hidden.id), **codes}
     finally:

@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.exc import DataError
 
 from app.core.elapsed import elapsed_hours
 from app.db.database import SessionLocal, engine
@@ -16,7 +16,6 @@ from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     DataSource,
     IngestionJob,
-    Measurement,
     MeasurementChannel,
     MeasurementType,
     ProcessPhase,
@@ -744,42 +743,6 @@ def test_declaring_and_redeclaring_an_origin_keeps_relative_duplicates(
 
 
 @pytest.mark.integration
-def test_an_absolute_instant_stays_unique_within_its_acquisition(
-    requires_postgres, client, monkeypatch
-):
-    auth = ingest_session()
-    run_id = _create_run("absolute instant identity")
-    _upload(auth, client, run_id=run_id, filename="absolute.csv", content=_timestamp_csv(0))
-    _run_next_job()
-
-    with SessionLocal() as db:
-        original = (
-            db.query(Measurement)
-            .filter(Measurement.run_id == run_id)
-            .order_by(Measurement.ts_utc)
-            .first()
-        )
-        assert (original.ts_utc, original.time_source) == (T0, "export")
-        db.add(
-            Measurement(
-                workspace_id=original.workspace_id,
-                run_id=run_id,
-                acquisition_id=original.acquisition_id,
-                observation_origin=original.observation_origin,
-                measurement_type_id=original.measurement_type_id,
-                ingestion_job_id=original.ingestion_job_id,
-                time_hours=original.time_hours,
-                ts_utc=original.ts_utc,
-                value_numeric=0.99,
-            )
-        )
-        with pytest.raises(
-            IntegrityError, match="uq_measurements_generation_acquisition_metric_instant"
-        ):
-            db.flush()
-
-
-@pytest.mark.integration
 def test_a_database_error_during_ingestion_is_recorded_as_itself(
     requires_postgres, client, monkeypatch
 ):
@@ -803,4 +766,4 @@ def test_a_database_error_during_ingestion_is_recorded_as_itself(
         assert (job.status, job.last_error_type) == ("pending", "DataError")
         assert job.error_detail["code"] == "ingestion_worker_failed"
         assert "division by zero" in job.last_error_message
-        assert db.query(Measurement).filter(Measurement.run_id == run_id).count() == 0
+        assert db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run_id).count() == 0

@@ -15,7 +15,6 @@ from app.models.domain import (
     CommandReceipt,
     CurationAction,
     IngestionJob,
-    Measurement,
     MeasurementChannel,
     MeasurementType,
     MetricMapping,
@@ -31,12 +30,12 @@ from app.workers.ingestion import INGESTION_KIND, IngestionWorker
 from tests.database_synchronization import wait_for_blocked_session
 from tests.ingestion_job_fixtures import expire_ingestion_lease
 from tests.unit_resolution_support import (
+    channel_rows,
     create_run,
     curated_codes,
     ingest,
     keyed,
     mapping_for,
-    normalized_rows,
     prepare_ingest_env,
 )
 
@@ -88,9 +87,11 @@ def _state(env) -> dict:
                 (action.action_type, action.status) for action in db.query(CurationAction)
             ),
             "revision": db.get_one(Run, env.run_id).data_revision,
-            "rows": sorted(
+            "channels": sorted(
                 str(row.id)
-                for row in db.query(Measurement).filter(Measurement.run_id == env.run_id)
+                for row in db.query(MeasurementChannel).filter(
+                    MeasurementChannel.run_id == env.run_id
+                )
             ),
         }
 
@@ -366,7 +367,7 @@ def test_a_legacy_reversal_restores_the_audited_operator_unit(
             env, column_name=column, measurement_type_code="glucose", unit_symbol="g/L"
         )
         assert remap["status"] == "completed", remap
-        assert [row.value_numeric for row in normalized_rows(env.run_id, column)] == [13.0, 15.0]
+        assert channel_rows(env.run_id, column)[0].value == [13.0, 15.0]
         with SessionLocal() as db:
             channels = db.query(MeasurementChannel).filter_by(
                 data_source_id=env.source_id, column_name=column
@@ -378,12 +379,10 @@ def test_a_legacy_reversal_restores_the_audited_operator_unit(
     assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "mapping")
     with SessionLocal() as db:
         assert db.get_one(Unit, mapping.unit_id).symbol == "mg/L"
-    rows = normalized_rows(env.run_id, column)
-    assert [row.value_numeric for row in rows] == [0.013, 0.015]
-    assert [row.norm_metadata["scientific_unit_evidence"]["unit_origin"] for row in rows] == [
-        "mapping",
-        "mapping",
-    ]
+    (channel,) = channel_rows(env.run_id, column)
+    assert channel.value == [0.013, 0.015]
+    assert channel.unit_evidence is not None
+    assert channel.unit_evidence["unit_origin"] == "mapping"
 
 
 _NAME_MAPPINGS = text(

@@ -17,9 +17,7 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     AssayResult,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
     MeasurementType,
     Run,
     RunEvent,
@@ -27,6 +25,7 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.acquisitions import source_cell_origin
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
@@ -383,13 +382,21 @@ def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twic
 ):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
+        from tests.scientific_read_fixtures import insert_legacy_assay_projection
+
         run = db.get_one(Run, fixture.run_id)
         metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
         unit = db.get_one(Unit, metric.default_unit_id)
-        measurement = db.scalar(
-            select(Measurement).where(Measurement.run_id == run.id).order_by(Measurement.time_hours)
+        channel = db.scalar(
+            select(MeasurementChannel)
+            .where(MeasurementChannel.run_id == run.id)
+            .order_by(MeasurementChannel.first_time_hours, MeasurementChannel.chunk_no)
         )
-        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
+        assert channel is not None
+        earliest = min(
+            range(channel.point_count),
+            key=lambda i: (channel.time_hours[i], channel.row_index[i]),
+        )
         sample = Sample(id=uuid4(), run_id=run.id, sample_code="projection", sample_time_hours=0)
         db.add(sample)
         db.flush()
@@ -397,17 +404,18 @@ def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twic
             id=uuid4(),
             run_id=run.id,
             sample_id=sample.id,
-            data_source_id=normalized.data_source_id,
-            acquisition_id=measurement.acquisition_id,
-            acquisition_source_segment_id=measurement.acquisition_source_segment_id,
-            observation_origin=measurement.observation_origin,
-            measurement_id=measurement.id,
+            data_source_id=channel.data_source_id,
+            acquisition_id=channel.acquisition_id,
+            acquisition_source_segment_id=channel.acquisition_source_segment_id,
+            observation_origin=source_cell_origin(
+                channel.data_source_id, channel.row_index[earliest], channel.column_name
+            ),
             measurement_type_id=metric.id,
             measurement_type_version=metric.current_version,
             unit_id=unit.id,
             canonical_unit_id=unit.id,
-            value_numeric=measurement.value_numeric,
-            canonical_value_numeric=measurement.value_numeric,
+            value_numeric=channel.value[earliest],
+            canonical_value_numeric=channel.value[earliest],
             method="projection",
             quality="good",
         )
@@ -415,7 +423,7 @@ def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twic
         record_assay_unit_evidence(
             projection, metric, unit, unit, catalogue_fingerprint=fingerprint
         )
-        db.add(projection)
+        insert_legacy_assay_projection(db, projection)
         db.commit()
         projection_id = projection.id
 

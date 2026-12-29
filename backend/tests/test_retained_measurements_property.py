@@ -6,7 +6,6 @@ Set ``FERMPLOT_RETAINED_PROPERTY_MAX_EXAMPLES`` to override the deterministic
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass
 from typing import cast
@@ -16,20 +15,22 @@ import pytest
 from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.core.quality import DEFAULT_QUALITY_FILTER
-from app.db.bulk import insert_models_in_batches
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
-from app.models.domain import Measurement, MeasurementType, Run
+from app.models.domain import MeasurementType, Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.channel_decimation import decimate_series
 from app.services.channel_series import read_channel_series
 from tests.downsample_reference import downsample_series, gap_after_flags
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import (
+    FixtureReading,
+    establish_scientific_read_fixture,
+)
 
 _DEFAULT_MAX_EXAMPLES = 200
 _MAX_EXAMPLES = int(
@@ -183,37 +184,25 @@ def test_postgresql_round_trip_preserves_order_and_origins(
     )
     db.add(run)
     db.flush()
-    measurement_ids = tuple(uuid4() for _ in series.times)
     source_rows = sorted(
-        zip(measurement_ids, series.times, series.values, strict=True),
-        key=lambda row: (row[1], row[0]),
+        enumerate(zip(series.times, series.values, strict=True)),
+        key=lambda item: (item[1][0], item[0]),
     )
     if source_rows:
-        insert_models_in_batches(
-            db,
-            [
-                Measurement(
-                    id=measurement_id,
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    time_hours=time_hours,
-                    quality="good",
-                    value_numeric=value,
-                )
-                for measurement_id, time_hours, value in reversed(source_rows)
-            ],
-        )
-    establish_scientific_read_fixture(db, run_ids=[run.id])
-    ids = {
-        json.dumps(origin, sort_keys=True): measurement_id
-        for origin, measurement_id in db.execute(
-            select(Measurement.observation_origin, Measurement.id).where(
-                Measurement.run_id == run.id
+        readings = [
+            FixtureReading(
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                run_id=run.id,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                time_hours=time_hours,
+                quality="good",
+                value_numeric=value,
+                row_index=row_index,
             )
-        )
-    }
+            for row_index, (time_hours, value) in reversed(source_rows)
+        ]
+        establish_scientific_read_fixture(db, readings=readings)
     stored = read_channel_series(db, _actor(), run_ids=[run.id]).series
     if not source_rows:
         assert stored == ()
@@ -221,15 +210,17 @@ def test_postgresql_round_trip_preserves_order_and_origins(
 
     (channel,) = stored
     points = channel.points
-    observed_ids = [
-        ids[json.dumps(points.point(index).observation_origin, sort_keys=True)]
+    observed_row_indexes = [
+        points.point(index).observation_origin["row_index"]
         for index in range(points.time_hours.size)
     ]
-    expected_ids, expected_times, expected_values = zip(*source_rows, strict=True)
+    expected_row_indexes = [row_index for row_index, _ in source_rows]
+    expected_times = [pair[0] for _, pair in source_rows]
+    expected_values = [pair[1] for _, pair in source_rows]
 
-    assert observed_ids == list(expected_ids)
-    assert points.time_hours.tolist() == list(expected_times)
-    assert points.value.tolist() == list(expected_values)
+    assert observed_row_indexes == expected_row_indexes
+    assert points.time_hours.tolist() == expected_times
+    assert points.value.tolist() == expected_values
 
 
 _BAD_PROPERTY_MAX_EXAMPLES = 25
@@ -250,11 +241,10 @@ def _seed_series(
     )
     db.add(run)
     db.flush()
-    insert_models_in_batches(
+    establish_scientific_read_fixture(
         db,
-        [
-            Measurement(
-                id=uuid4(),
+        readings=[
+            FixtureReading(
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 run_id=run.id,
                 measurement_type_id=metric.id,
@@ -266,7 +256,6 @@ def _seed_series(
             for time_hours, value, quality in rows
         ],
     )
-    establish_scientific_read_fixture(db, run_ids=[run.id])
     return run
 
 

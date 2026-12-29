@@ -1,4 +1,4 @@
-"""A stored channel decides each point's unit eligibility as its curated rows do."""
+"""A stored channel decides each point's unit eligibility."""
 
 from uuid import UUID
 
@@ -6,25 +6,19 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import (
-    Measurement,
-    MeasurementChannel,
-    MeasurementNormalized,
-    MeasurementType,
-    Unit,
-)
+from app.models.domain import MeasurementChannel, MeasurementType, Unit
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import EVIDENCE_KEY, UnitFingerprints
+from app.services.scientific_eligibility import UnitFingerprints
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
 from app.workers.ingestion import IngestionWorker
-from tests.channel_eligibility_fixtures import point_reasons, rewrite_run_channels
+from tests.channel_eligibility_fixtures import channel_point_reasons
 from tests.unit_resolution_support import (
     activate_ph_plan,
+    channel_rows,
     create_run,
     ingest,
     keyed,
     mapping_for,
-    normalized_rows,
     prepare_ingest_env,
 )
 
@@ -49,72 +43,68 @@ def run_id(requires_postgres, monkeypatch, tmp_path, client):
     return run_id
 
 
-def _evidence(normalized, **changes):
-    normalized.norm_metadata = {
-        **normalized.norm_metadata,
-        EVIDENCE_KEY: {**normalized.norm_metadata[EVIDENCE_KEY], **changes},
-    }
+def _evidence(channel: MeasurementChannel, **changes) -> None:
+    channel.unit_evidence = {**(channel.unit_evidence or {}), **changes}
 
 
-def _unconfirmed(point, normalized):
-    _evidence(normalized, mapping_resolution_method="fuzzy", mapping_confirmed=False)
+def _unconfirmed(channel: MeasurementChannel) -> None:
+    _evidence(channel, mapping_resolution_method="fuzzy", mapping_confirmed=False)
 
 
-def _incomplete_schema(point, normalized):
+def _incomplete_schema(channel: MeasurementChannel) -> None:
     _evidence(
-        normalized,
+        channel,
         mapping_resolution_method="profile",
         mapping_confirmed=False,
         specified_schema_digest="invalid",
     )
 
 
-def _unresolved(point, normalized):
-    normalized.unit_resolution = "explicit_unresolved"
+def _unresolved(channel: MeasurementChannel) -> None:
+    channel.unit_resolution = "explicit_unresolved"
 
 
-def _incompatible(point, normalized):
-    normalized.unit_resolution = "incompatible"
+def _incompatible(channel: MeasurementChannel) -> None:
+    channel.unit_resolution = "incompatible"
 
 
-def _absent(point, normalized):
-    normalized.unit_resolution = "absent"
+def _absent(channel: MeasurementChannel) -> None:
+    channel.unit_resolution = "absent"
 
 
-def _no_source_unit(point, normalized):
-    normalized.original_unit_id = None
+def _no_source_unit(channel: MeasurementChannel) -> None:
+    channel.source_unit_id = None
+    channel.source_value = None
 
 
-def _no_canonical_unit(point, normalized):
-    normalized.unit_id = None
-    point.unit_id = None
+def _no_canonical_unit(channel: MeasurementChannel) -> None:
+    channel.unit_id = None
+    channel.source_value = None
 
 
-def _no_evidence(point, normalized):
-    metadata = dict(normalized.norm_metadata)
-    del metadata[EVIDENCE_KEY]
-    normalized.norm_metadata = metadata
+def _no_evidence(channel: MeasurementChannel) -> None:
+    channel.unit_evidence = None
 
 
-def _superseded_evidence(point, normalized):
-    _evidence(normalized, catalogue_fingerprint="0" * 64)
+def _superseded_evidence(channel: MeasurementChannel) -> None:
+    _evidence(channel, catalogue_fingerprint="0" * 64)
 
 
-def _other_evidence_schema(point, normalized):
-    _evidence(normalized, schema_version=2)
+def _other_evidence_schema(channel: MeasurementChannel) -> None:
+    _evidence(channel, schema_version=2)
 
 
-def _other_metric_version(point, normalized):
-    normalized.measurement_type_version += 1
-    point.measurement_type_version += 1
+def _other_metric_version(channel: MeasurementChannel) -> None:
+    assert channel.measurement_type_version is not None
+    channel.measurement_type_version += 1
 
 
-def _default_unit(point, normalized):
-    normalized.unit_resolution = "absent_default"
-    normalized.original_unit_id = None
-    normalized.norm_metadata = {**normalized.norm_metadata, "unit_assumption": "metric_default"}
+def _default_unit(channel: MeasurementChannel) -> None:
+    channel.unit_resolution = "absent_default"
+    channel.source_unit_id = None
+    channel.source_value = None
     _evidence(
-        normalized,
+        channel,
         source_unit_id=None,
         unit_resolution="absent_default",
         unit_origin="metric_default",
@@ -122,16 +112,17 @@ def _default_unit(point, normalized):
 
 
 def _stored_as(db, run_id, change):
-    for point in db.scalars(select(Measurement).where(Measurement.run_id == run_id)):
-        change(point, db.get(MeasurementNormalized, point.normalized_measurement_id))
-    rewrite_run_channels(db, run_id)
+    for channel in db.scalars(
+        select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
+    ):
+        change(channel)
     db.commit()
 
 
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        (lambda point, normalized: None, None),
+        (lambda channel: None, None),
         (_unconfirmed, "mapping_unconfirmed"),
         (_incomplete_schema, "mapping_unconfirmed"),
         (_unresolved, "reported_unit_unresolved"),
@@ -146,15 +137,14 @@ def _stored_as(db, run_id, change):
         (_default_unit, "reported_unit_missing"),
     ],
 )
-def test_a_stored_channel_gives_every_point_its_row_reason(run_id, change, reason):
+def test_a_stored_channel_gives_every_point_its_eligibility_reason(run_id, change, reason):
     with SessionLocal() as db:
         _stored_as(db, run_id, change)
-        stored, rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
-    assert stored == rows
-    assert list(rows.values()) == [reason] * 3
+        stored = channel_point_reasons(db, run_id, unit_evidence_fingerprints(db))
+    assert list(stored.values()) == [reason] * 3
 
 
-def test_an_adopted_metric_default_is_admitted_from_the_channel_as_from_its_rows(run_id):
+def test_an_adopted_metric_default_is_admitted_from_the_channel(run_id):
     with SessionLocal() as db:
         _stored_as(db, run_id, _default_unit)
         channel = db.scalars(select(MeasurementChannel)).one()
@@ -162,19 +152,17 @@ def test_an_adopted_metric_default_is_admitted_from_the_channel_as_from_its_rows
             unit_evidence_fingerprints(db),
             adopt_canonical={str(channel.measurement_type_id): str(channel.unit_id)},
         )
-        stored, rows = point_reasons(db, run_id, adopting)
+        stored = channel_point_reasons(db, run_id, adopting)
         other_unit = UnitFingerprints(
             adopting,
             adopt_canonical={str(channel.measurement_type_id): str(channel.id)},
         )
-        refused, refused_rows = point_reasons(db, run_id, other_unit)
-    assert stored == rows
-    assert list(rows.values()) == [None] * 3
-    assert refused == refused_rows
-    assert list(refused_rows.values()) == ["reported_unit_missing"] * 3
+        refused = channel_point_reasons(db, run_id, other_unit)
+    assert list(stored.values()) == [None] * 3
+    assert list(refused.values()) == ["reported_unit_missing"] * 3
 
 
-def test_an_ingested_metric_default_reads_the_same_from_the_channel_and_its_rows(
+def test_an_ingested_metric_default_is_withheld_until_plan_adopts_canonical(
     requires_postgres, monkeypatch, tmp_path, client
 ):
     auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
@@ -187,23 +175,17 @@ def test_an_ingested_metric_default_reads_the_same_from_the_channel_and_its_rows
     detail = ingest(client, auth, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run)
     assert detail["status"] == "completed", detail
     run_id = UUID(run)
+    (channel,) = channel_rows(run, "pH")
+    assert channel.source_unit_id is None
+    assert channel.unit_evidence is not None
+    assert channel.unit_evidence["unit_origin"] == "metric_default"
     with SessionLocal() as db:
-        assert [
-            (row.norm_metadata["unit_assumption"], row.original_unit_id)
-            for row in normalized_rows(run, "pH")
-        ] == [("metric_default", None)] * 2
-        channel = db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
-        ).one()
-        assert channel.unit_evidence["unit_origin"] == "metric_default"
-        withheld, withheld_rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
+        withheld = channel_point_reasons(db, run_id, unit_evidence_fingerprints(db))
     activate_ph_plan("adopt_canonical")
     with SessionLocal() as db:
-        adopted, adopted_rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
-    assert withheld == withheld_rows
-    assert list(withheld_rows.values()) == ["reported_unit_missing"] * 2
-    assert adopted == adopted_rows
-    assert list(adopted_rows.values()) == [None] * 2
+        adopted = channel_point_reasons(db, run_id, unit_evidence_fingerprints(db))
+    assert list(withheld.values()) == ["reported_unit_missing"] * 2
+    assert list(adopted.values()) == [None] * 2
 
 
 def test_reprocess_records_a_new_default_for_a_confirmed_unitless_mapping(
@@ -240,9 +222,8 @@ def test_reprocess_records_a_new_default_for_a_confirmed_unitless_mapping(
     mapping = mapping_for(run, "pH")
     assert (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin) == (None, "absent", None)
     with SessionLocal() as db:
-        stored, rows = point_reasons(db, UUID(run), unit_evidence_fingerprints(db))
+        stored = channel_point_reasons(db, UUID(run), unit_evidence_fingerprints(db))
     assert list(stored.values()) == [None, None]
-    assert list(rows.values()) == [None, None]
 
 
 def test_a_channel_names_only_the_points_whose_review_changes_their_reason(run_id):

@@ -32,7 +32,7 @@ from tests.channel_rules_fixtures import (
     uploaded,
 )
 from tests.layout_profile_fixtures import HOURS, document, value
-from tests.unit_resolution_support import keyed, mapping_for, normalized_rows, run_data_admission
+from tests.unit_resolution_support import channel_rows, keyed, mapping_for, run_data_admission
 from tests.upload_fixtures import (
     _approved_revision,
     _decide,
@@ -111,18 +111,15 @@ def test_a_file_under_approved_rules_binds_every_channel_by_its_rule_and_ignores
         GLUCOSE: ("profile", "glucose", "mg/L", False, None),
         SETPOINT: ("profile", None, None, False, "setpoint"),
     }
-    assert source["rows"] == {
-        "raw": Counter({GLUCOSE: 2, SETPOINT: 2}),
-        "normalized": Counter({GLUCOSE: 2}),
-        "curated": Counter({GLUCOSE: 2}),
-    }
+    assert source["channels"] == Counter({GLUCOSE: 2})
     assert source["evidence"] == {("profile", revision_id)}
     assert mapping_for(source["run_id"], GLUCOSE).unit_origin == "profile"
     assert mapping_for(source["run_id"], SETPOINT).unit_origin is None
     assert [
-        row.norm_metadata["scientific_unit_evidence"]["unit_origin"]
-        for row in normalized_rows(source["run_id"], GLUCOSE)
-    ] == ["profile", "profile"]
+        ch.unit_evidence["unit_origin"]
+        for ch in channel_rows(source["run_id"], GLUCOSE)
+        if ch.unit_evidence is not None
+    ] == ["profile"]
     normalize = source["normalize"]
     assert (normalize["unresolved_columns"], normalize["ignored_columns"]) == (
         [],
@@ -252,7 +249,7 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     assert (approval.status_code, approval.json()["detail"]) == (409, stale)
     source = source_state(admitted)
     assert source["job"] == ("dead_letter", STALE, named)
-    assert source["rows"]["normalized"] == Counter()
+    assert source["channels"] == Counter()
 
 
 def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_without_a_rule(
@@ -280,10 +277,7 @@ def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_with
         None,
     )
     assert source["mappings"] == {TEMP: ("exact", "temperature", None, False, None)}
-    assert (source["rows"]["normalized"], source["rows"]["curated"]) == (
-        Counter({TEMP: 2}),
-        Counter(),
-    )
+    assert source["channels"] == Counter()
     assert (data["variables"], warnings.get("unit_unresolved")) == (
         [],
         [{"column_name": TEMP, "unit_symbol": CUT, "row_count": 2, "reason": "unresolved"}],
@@ -353,7 +347,7 @@ def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothin
     )
     assert (detail["column"], detail["value"], detail["declared_unit"]) == (TEMP, shown, "C")
     assert source["mappings"] == {}
-    assert source["rows"] == {layer: Counter() for layer in ("raw", "normalized", "curated")}
+    assert source["channels"] == Counter()
     assert channels == 0
 
 
@@ -370,7 +364,7 @@ def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(
     source = source_state(job_id)
     assert source["job"] == ("completed", None, None)
     assert source["mappings"] == {TEMP: ("profile", "temperature", "C", False, None)}
-    assert source["rows"]["curated"] == Counter({TEMP: 2})
+    assert source["channels"] == Counter({TEMP: 2})
     response = client.get(
         f"/api/data-sources/{source['source_id']}/metric-mappings", headers=headers
     )
@@ -435,7 +429,7 @@ def test_reprocess_keeps_a_confirmed_celsius_mapping_under_a_new_kelvin_rule(pro
     assert pins(source_id) == (first, second, 2)
     assert source["job"] == ("completed", None, None)
     assert source["mappings"] == {TEMP: ("profile", "temperature", "C", True, None)}
-    assert source["rows"]["curated"] == Counter({TEMP: 2})
+    assert source["channels"] == Counter({TEMP: 2})
 
 
 def test_a_refused_preview_never_approves_once_the_catalogue_admits_the_unit(profiling, client):

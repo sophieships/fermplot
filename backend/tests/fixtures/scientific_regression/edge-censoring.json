@@ -8,27 +8,14 @@
     }
   ],
   "ingestion": {
-    "measurements_raw": 0,
-    "measurements_normalized": 0,
-    "measurements": 0,
+    "measurement_channels": 0,
+    "measurement_points": 0,
     "expected_measurements": null,
     "jobs": [],
     "quality_flags": []
   },
   "catalogue": {
     "seed": {
-      "product_concentration": {
-        "code": "product_concentration",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
       "glucose": {
         "code": "glucose",
         "version": 1,
@@ -92,6 +79,18 @@
             "severity": "warn"
           }
         ]
+      },
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
       },
       "do": {
         "code": "do",

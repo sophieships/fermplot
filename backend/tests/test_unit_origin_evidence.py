@@ -12,11 +12,11 @@ from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     adopt_default_units,
+    channel_rows,
     create_run,
     ingest,
     keyed,
     mapping_for,
-    normalized_rows,
     prepare_ingest_env,
     run_data_admission,
     run_ingestion_worker,
@@ -43,7 +43,9 @@ def _symbol(unit_id) -> str | None:
 
 
 def _evidence(run_id: str, column: str) -> dict:
-    return normalized_rows(run_id, column)[0].norm_metadata["scientific_unit_evidence"]
+    evidence = channel_rows(run_id, column)[0].unit_evidence
+    assert evidence is not None
+    return evidence
 
 
 @pytest.mark.parametrize(
@@ -91,8 +93,7 @@ def test_a_dash_is_no_unit_and_records_no_origin(ingest_env, client):
 
     mapping = mapping_for(run_id, "Glucose (-)")
     assert (mapping.unit_resolution, mapping.unit_origin) == ("explicit_unresolved", None)
-    evidence = _evidence(run_id, "Glucose (-)")
-    assert (evidence["source_unit_id"], evidence["unit_origin"]) == (None, None)
+    assert channel_rows(run_id, "Glucose (-)") == []
 
 
 @pytest.mark.parametrize("header", ["pH", f"pH ({' ' * 50})"])

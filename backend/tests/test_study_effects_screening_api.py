@@ -3,12 +3,10 @@
 import math
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementNormalized
+from tests.analysis_plan_fixtures import set_retained_peak
 from tests.analysis_plan_fixtures import study as study
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
@@ -28,15 +26,8 @@ def test_saturated_fraction_reports_exploratory_effects(study, log_scale):
                     0.05 * (-1 if (index & column).bit_count() % 2 else 1) for column in range(2, 8)
                 )
             )
-            reading = db.scalars(
-                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
-            ).one()
             value = math.exp(response) if log_scale else response
-            reading.value_numeric = value
-            db.get_one(
-                MeasurementNormalized, reading.normalized_measurement_id
-            ).value_numeric = value
-            rewrite_run_channels(db, run_id)
+            set_retained_peak(db, run_id, value)
         db.commit()
     study.refresh(study.run_ids)
 

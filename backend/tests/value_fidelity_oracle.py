@@ -106,14 +106,14 @@ def _configure_catalog() -> None:
 
 def _create_run(filename: str) -> None:
     from app.db.database import SessionLocal
-    from app.models.domain import Measurement, Run, UploadedFile
+    from app.models.domain import MeasurementChannel, Run, UploadedFile
     from tests.unit_resolution_support import INGEST_WORKSPACE_ID
 
     spec = FILE_SPECS[filename]
     with SessionLocal() as db:
         existing = db.get(Run, spec["run_id"])
         if existing is not None:
-            db.query(Measurement).filter(Measurement.run_id == existing.id).delete()
+            db.query(MeasurementChannel).filter(MeasurementChannel.run_id == existing.id).delete()
             db.delete(existing)
             db.flush()
         db.query(UploadedFile).filter(UploadedFile.filename == filename).delete()
@@ -168,72 +168,37 @@ def _set_upload_anchor(data_source_id: str) -> None:
         db.commit()
 
 
-def _observed_rows(data_source_id: str) -> dict[str, list[dict[str, object]]]:
+def _observed_rows(data_source_id: str) -> dict[str, list[dict[str, Any]]]:
     from app.db.database import SessionLocal
-    from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw, Unit
+    from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel
 
     source_id = UUID(data_source_id)
     with SessionLocal() as db:
-        raw_rows = (
-            db.query(MeasurementRaw)
-            .filter(MeasurementRaw.data_source_id == source_id)
-            .order_by(MeasurementRaw.column_name, MeasurementRaw.row_index)
+        channels = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.data_source_id == source_id)
+            .order_by(MeasurementChannel.column_name, MeasurementChannel.chunk_no)
             .all()
         )
-        normalized_rows = (
-            db.query(MeasurementNormalized, MeasurementRaw, Unit.symbol)
-            .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
-            .outerjoin(Unit, MeasurementNormalized.original_unit_id == Unit.id)
-            .filter(MeasurementNormalized.data_source_id == source_id)
-            .order_by(MeasurementRaw.column_name, MeasurementRaw.row_index)
-            .all()
-        )
-        curated_rows = (
-            db.query(Measurement, MeasurementRaw)
-            .join(
-                MeasurementNormalized,
-                Measurement.normalized_measurement_id == MeasurementNormalized.id,
-            )
-            .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
-            .filter(MeasurementNormalized.data_source_id == source_id)
-            .order_by(MeasurementRaw.column_name, MeasurementRaw.row_index)
-            .all()
-        )
-
-        return {
-            "measurements": [
-                {
-                    "quality": row.quality,
-                    "row_index": raw.row_index,
-                    "time_hours": row.time_hours,
-                    "ts_utc": _iso(row.ts_utc),
-                    "value_numeric": row.value_numeric,
-                    "variable": raw.column_name,
-                }
-                for row, raw in curated_rows
-            ],
-            "measurements_normalized": [
-                {
-                    "original_unit": original_unit,
-                    "original_value": row.original_value,
-                    "row_index": raw.row_index,
-                    "validation_flags": row.validation_flags,
-                    "value_numeric": row.value_numeric,
-                    "variable": raw.column_name,
-                }
-                for row, raw, original_unit in normalized_rows
-            ],
-            "measurements_raw": [
-                {
-                    "row_index": row.row_index,
-                    "time_raw": row.time_raw,
-                    "value_numeric": row.value_numeric,
-                    "value_raw": row.value_raw,
-                    "variable": row.column_name,
-                }
-                for row in raw_rows
-            ],
-        }
+        measurements: list[dict[str, Any]] = []
+        for channel in channels:
+            n = channel.point_count
+            qualities = channel.quality or [0] * n
+            stamps = channel.ts_utc or [None] * n
+            for i in range(n):
+                val = channel.value[i]
+                measurements.append(
+                    {
+                        "quality": CHANNEL_QUALITY_CODES[qualities[i]],
+                        "row_index": channel.row_index[i],
+                        "time_hours": channel.time_hours[i],
+                        "ts_utc": _iso(stamps[i]),
+                        "value_numeric": None if math.isnan(val) else val,
+                        "variable": channel.column_name,
+                    }
+                )
+        measurements.sort(key=lambda row: (str(row["variable"]), int(row["row_index"])))
+        return {"measurements": measurements}
 
 
 def ingest_file(client: Any, filename: str, auth: str) -> dict[str, Any]:

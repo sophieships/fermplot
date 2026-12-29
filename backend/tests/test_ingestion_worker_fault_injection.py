@@ -23,7 +23,6 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Job,
-    Measurement,
     MeasurementChannel,
     MetricMapping,
     Run,
@@ -411,7 +410,7 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
             # Progress commits beside the scientific transaction, so the killed
             # attempt's last step is visible while none of its rows are.
             assert interrupted.current_step == "curate"
-            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert _generation_counts(db, job_id) == 0
             assert db.get_one(Run, run_id).data_revision == 0
 
         recovered = _recover_expired_job(guarded_database, job_id)
@@ -419,11 +418,7 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
         assert recovered.current_step == "curate"
         assert recovered.job_attempt == 2
         with Session(engine) as db:
-            assert _generation_counts(db, job_id) == (
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-            )
+            assert _generation_counts(db, job_id) == _EXPECTED_ROW_COUNT
             assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()
@@ -470,12 +465,8 @@ def _assert_replacement_is_canonical(
     jobs = db.scalars(select(IngestionJob).where(IngestionJob.data_source_id == source_id)).all()
     assert [job.status for job in jobs].count("completed") == 1
     assert [job.status for job in jobs].count("superseded") == 1
-    assert _generation_counts(db, initial_job_id) == (0, 0, 0)
-    assert _generation_counts(db, replacement_job_id) == (
-        _EXPECTED_ROW_COUNT,
-        _EXPECTED_ROW_COUNT,
-        _EXPECTED_ROW_COUNT,
-    )
+    assert _generation_counts(db, initial_job_id) == 0
+    assert _generation_counts(db, replacement_job_id) == _EXPECTED_ROW_COUNT
     assert db.get_one(Run, run_id).data_revision == 2
 
 
@@ -513,12 +504,8 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
             assert replacement is not None
             assert replacement.live_status == "running"
             assert replacement.current_step == "curate"
-            assert _generation_counts(db, initial_job_id) == (
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-            )
-            assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
+            assert _generation_counts(db, initial_job_id) == _EXPECTED_ROW_COUNT
+            assert _generation_counts(db, replacement_job_id) == 0
             assert db.get_one(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
@@ -591,11 +578,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
         with Session(engine) as db:
             assert db.get_one(IngestionJob, initial_job_id).status == "completed"
             assert db.get_one(IngestionJob, replacement_job_id).live_status == "running"
-            assert _generation_counts(db, initial_job_id) == (
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-            )
+            assert _generation_counts(db, initial_job_id) == _EXPECTED_ROW_COUNT
             assert db.get_one(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
@@ -613,12 +596,8 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
         with Session(engine) as db:
             initial = db.get(IngestionJob, initial_job_id)
             assert initial is not None and initial.status == "completed"
-            assert _generation_counts(db, initial_job_id) == (
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-            )
-            assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
+            assert _generation_counts(db, initial_job_id) == _EXPECTED_ROW_COUNT
+            assert _generation_counts(db, replacement_job_id) == 0
             assert db.get_one(Run, run_id).data_revision == 1
             assert read_points(db, LEGACY_QUARANTINE_ID, [corrected])[corrected].quality == "bad"
     finally:
@@ -672,12 +651,8 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
             assert initial is not None and initial.status == "completed"
             assert replacement is not None and replacement.live_status == "running"
             assert read_points(db, LEGACY_QUARANTINE_ID, [corrected])[corrected].quality == "bad"
-            assert _generation_counts(db, initial_job_id) == (
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-            )
-            assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
+            assert _generation_counts(db, initial_job_id) == _EXPECTED_ROW_COUNT
+            assert _generation_counts(db, replacement_job_id) == 0
             assert db.get_one(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
@@ -813,11 +788,7 @@ def test_two_workers_racing_one_job_publish_exactly_once(
             assert completed.job_attempt == 1
             queue = db.get_one(Job, job_id)
             assert (queue.state, queue.lease_owner, queue.lease_token) == ("succeeded", None, None)
-            assert _generation_counts(db, job_id) == (
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-            )
+            assert _generation_counts(db, job_id) == _EXPECTED_ROW_COUNT
             # One revision increment is the publication count: the loser claimed
             # nothing, and a second publication of the same generation would bump it
             # again.
@@ -863,7 +834,7 @@ def test_a_stolen_lease_stops_a_real_worker_before_publication(
             fenced, held = db.get_one(IngestionJob, job_id), db.get_one(Job, job_id)
             assert (fenced.live_status, fenced.completed_at) == ("running", None)
             assert (held.lease_owner, held.lease_token) == ("successor-worker", successor_token)
-            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert _generation_counts(db, job_id) == 0
             assert db.get_one(Run, run_id).data_revision == 0
     finally:
         engine.dispose()
@@ -896,7 +867,7 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
             parked = db.get(IngestionJob, job_id)
             assert parked is not None
             assert parked.current_step == "curate"
-            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert _generation_counts(db, job_id) == 0
             claimed_expiry = db.get_one(Job, job_id).lease_expires_at
             assert claimed_expiry is not None
 
@@ -906,7 +877,7 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
                 expiry = db.get_one(Job, job_id).lease_expires_at
                 assert expiry is not None
                 advanced = expiry > claimed_expiry
-                still_staged = _generation_counts(db, job_id) == (0, 0, 0)
+                still_staged = _generation_counts(db, job_id) == 0
             assert still_staged
             if advanced:
                 break
@@ -926,11 +897,7 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
             published = db.get(IngestionJob, job_id)
             assert published is not None
             assert published.status == "completed"
-            assert _generation_counts(db, job_id) == (
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-                _EXPECTED_ROW_COUNT,
-            )
+            assert _generation_counts(db, job_id) == _EXPECTED_ROW_COUNT
             assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()
@@ -970,8 +937,8 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
         )
     else:
         _write_timeseries(csv_path)
-    result_model = AssayResult if kind == "assay" else Measurement
-    result_count = 1 if kind == "assay" else _EXPECTED_ROW_COUNT
+    result_model = AssayResult if kind == "assay" else MeasurementChannel
+    result_count = 1 if kind == "assay" else 2
     run_id, source_id, initial_job_id = _enqueue_timeseries_job(
         database_url, csv_path, kind, kind=kind
     )
@@ -1005,7 +972,7 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
                 db.query(result_model).filter(result_model.run_id == run_id).count()
                 == int(reprocess) * result_count
             )
-            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert _generation_counts(db, job_id) == 0
             assert (
                 set(
                     db.scalars(
@@ -1042,7 +1009,7 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
                 db.query(result_model).filter(result_model.run_id == run_id).count()
                 == int(reprocess) * result_count
             )
-            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert _generation_counts(db, job_id) == 0
             assert (
                 set(
                     db.scalars(
@@ -1066,7 +1033,7 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
             assert db.get_one(Run, run_id).data_revision == int(reprocess) + 1
             if reprocess:
                 assert db.get_one(IngestionJob, initial_job_id).status == "superseded"
-                assert _generation_counts(db, initial_job_id) == (0, 0, 0)
+                assert _generation_counts(db, initial_job_id) == 0
             results = db.query(result_model).filter(result_model.run_id == run_id).all()
             assert len(results) == result_count
             assert all(result.ingestion_job_id == job_id for result in results)
@@ -1081,8 +1048,13 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
                     == 1
                 )
             else:
-                assert _generation_counts(db, job_id) == (result_count,) * 3
-                assert sorted(result.value_numeric for result in results) == [0.1, 0.25, 13.0, 15.0]
+                assert _generation_counts(db, job_id) == _EXPECTED_ROW_COUNT
+                assert sorted(v for result in results for v in result.value) == [
+                    0.1,
+                    0.25,
+                    13.0,
+                    15.0,
+                ]
                 assert (
                     db.query(MetricMapping)
                     .filter(MetricMapping.data_source_id == source_id)
@@ -1131,7 +1103,7 @@ def test_postcommit_kill_does_not_republish(guarded_database, tmp_path, kind, re
         path.write_text("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4,g/L\n")
     else:
         _write_timeseries(path)
-    result_model = AssayResult if kind == "assay" else Measurement
+    result_model = AssayResult if kind == "assay" else MeasurementChannel
     run_id, source_id, job_id = _enqueue_timeseries_job(database_url, path, "postcommit", kind=kind)
     engine = create_engine(database_url)
     try:
@@ -1164,7 +1136,7 @@ def test_postcommit_kill_does_not_republish(guarded_database, tmp_path, kind, re
                 == results
             )
             assert len(samples) == (1 if kind == "assay" else 0)
-            assert len(results) == (1 if kind == "assay" else _EXPECTED_ROW_COUNT)
+            assert len(results) == (1 if kind == "assay" else 2)
     finally:
         engine.dispose()
 
@@ -1200,12 +1172,12 @@ def test_a_failed_heartbeat_ends_the_worker_process_and_publishes_nothing(
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
-            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert _generation_counts(db, job_id) == 0
             assert db.get_one(Job, job_id).state == "running"
         recovered = _recover_expired_job(guarded_database, job_id)
         assert recovered.status == "completed"
         with Session(engine) as db:
-            assert _generation_counts(db, job_id) == (4, 4, 4)
+            assert _generation_counts(db, job_id) == _EXPECTED_ROW_COUNT
     finally:
         engine.dispose()
 
@@ -1235,6 +1207,6 @@ def test_a_rollback_that_fails_ends_the_worker_process_after_one_attempt(
         with Session(engine) as db:
             freed = db.get_one(Job, job_id)
             assert (freed.state, freed.attempt_count, freed.lease_token) == ("queued", 1, None)
-            assert _generation_counts(db, job_id) == (0, 0, 0)
+            assert _generation_counts(db, job_id) == 0
     finally:
         engine.dispose()

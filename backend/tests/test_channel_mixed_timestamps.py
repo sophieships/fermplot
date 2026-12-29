@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -10,14 +11,11 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import (
-    Measurement,
-    MeasurementChannel,
-    MeasurementNormalized,
-)
+from app.models.domain import MeasurementChannel
 from app.services.channel_series import read_channel_series
 from app.services.measurement_channels import write_generation_channels
 from app.workers.ingestion import IngestionWorker
+from tests.scientific_read_fixtures import unpack_channel_points
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
@@ -126,14 +124,12 @@ def test_points_placed_in_two_zones_are_refused(client, auth):
     job_id = UUID(detail["id"])
 
     with SessionLocal() as db:
-        curated = db.scalars(
-            select(Measurement).where(Measurement.ingestion_job_id == job_id)
+        channels = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.ingestion_job_id == job_id)
         ).all()
-        normalized = db.scalars(
-            select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
-        ).all()
-        next(point for point in curated if point.timezone is not None).timezone = "America/New_York"
+        points = unpack_channel_points(channels)
+        points[0] = replace(points[0], timezone="America/New_York")
 
         with pytest.raises(ValueError, match="varies in timezone"):
-            write_generation_channels(db, uuid4(), curated, normalized)
+            write_generation_channels(db, uuid4(), points)
         db.rollback()

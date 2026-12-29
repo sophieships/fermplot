@@ -4,11 +4,13 @@ import pytest
 from sqlalchemy import select, text
 
 from app.db.database import SessionLocal
-from app.models.domain import AssayResult, IngestionJob, Measurement, Sample
+from app.models.domain import AssayResult, IngestionJob, MeasurementChannel, Sample
+from app.services.acquisitions import source_cell_origin
 from app.services.ingestion_pipeline import AssayRowResolutionError, CodedIngestionInputError
 from app.services.scientific_catalog import CatalogueEpochChanged, unit_evidence_fingerprints
 from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
+from tests.scientific_read_fixtures import insert_legacy_assay_projection
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -273,7 +275,7 @@ def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
     ).json()
     assert detail["error_code"] == "scientific_catalogue_changed"
     with SessionLocal() as db:
-        assert db.query(Measurement).filter(Measurement.run_id == run_id).count() == 0
+        assert db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run_id).count() == 0
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
 
 
@@ -312,12 +314,16 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
         )
         assert written.status_code == 201, written.text
     with SessionLocal() as db:
-        measurement = db.scalars(
-            select(Measurement).where(Measurement.run_id == run_id).order_by(Measurement.time_hours)
+        channel = db.scalars(
+            select(MeasurementChannel)
+            .where(MeasurementChannel.run_id == run_id)
+            .order_by(MeasurementChannel.first_time_hours)
         ).first()
         metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
         unit = db.scalar(select(Unit).where(Unit.symbol == "g/L"))
-        db.add(
+        assert channel is not None
+        insert_legacy_assay_projection(
+            db,
             AssayResult(
                 id=uuid4(),
                 sample_id=sample_id,
@@ -327,12 +333,13 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
                 unit_id=unit.id,
                 value_numeric=1,
                 quality="good",
-                measurement_id=measurement.id,
-                acquisition_id=measurement.acquisition_id,
-                acquisition_source_segment_id=measurement.acquisition_source_segment_id,
-                observation_origin=measurement.observation_origin,
-                data_source_id=measurement.observation_origin["data_source_id"],
-            )
+                acquisition_id=channel.acquisition_id,
+                acquisition_source_segment_id=channel.acquisition_source_segment_id,
+                observation_origin=source_cell_origin(
+                    channel.data_source_id, channel.row_index[0], channel.column_name
+                ),
+                data_source_id=channel.data_source_id,
+            ),
         )
         db.add(
             AssayResult(

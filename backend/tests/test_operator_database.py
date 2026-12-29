@@ -202,9 +202,8 @@ def test_performance_baseline_reports_all_measurement_layers(guarded_database):
         "bound_values_included": False,
     }
     assert set(report["dataset"]["measurement_layers"]) == {
-        "measurements_raw",
-        "measurements_normalized",
-        "measurements",
+        "measurement_channels",
+        "measurement_point_overrides",
     }
     for layer in report["dataset"]["measurement_layers"].values():
         assert layer["row_count_kind"] == "exact"

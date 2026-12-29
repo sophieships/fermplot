@@ -8,9 +8,9 @@
 
 fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel). Upload
 online bioreactor exports and offline lab assays; every file is parsed in full or refused
-with exact row, column, and cell coordinates. Raw, normalized, and curated values stay
-separate so plots, comparisons, material balances, experiments, and exported run bundles
-remain traceable.
+with exact row, column, and cell coordinates. Retained source files, ingested channels, and
+scientist point overrides stay separate so plots, comparisons, material balances,
+experiments, and exported run bundles remain traceable.
 
 fermPlot is self-hosted (one deployment per organization, team workspaces inside). Try the
 read-only simulated demo at https://alpha.fermplot.com/demo (no sign-in, 4-hour session).
@@ -56,8 +56,9 @@ without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upl
 
 - **Runs, assays, and off-gas:** overlay offline assays and derived OUR/CER/RQ series on
   online channels, compare runs aligned to inoculation/induction/start/clock time, suggest
-  exponential growth windows, curate readings reversibly on top of immutable raw/normalized
-  layers, and export provenance-rich v3 ZIP bundles.
+  exponential growth windows, curate readings reversibly via point overrides on top of
+  immutable ingested channels and retained source files, and export provenance-rich ZIP
+  bundles.
 - **Material balances:** unsteady-state species balances and carbon, nitrogen, electron,
   and total-mass closures accounting for volume, feeds, samples, and gas exchange
   ([`docs/scientific-methods.md`](docs/scientific-methods.md)).
@@ -81,8 +82,9 @@ without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upl
 - **Architecture and rules:** [`docs/architecture.md`](docs/architecture.md) covers
   workspace isolation (`X-Workspace-ID`, generic `404`), single-runner workspace commands
   with advisory locks and idempotency receipts (plus a bounded global runner for
-  platform/credential writes), raw/normalized/curated layers, trigger-enforced state
-  machines, and database-level workspace lineage. Domain terms live in
+  platform/credential writes), retained source files, ingested channels, and point
+  overrides, trigger-enforced state machines, and database-level workspace lineage. Domain
+  terms live in
   [`GLOSSARY.md`](GLOSSARY.md); machine-checked route, OpenAPI, MCP, and scientific
   fixtures live under [`docs/contracts/`](docs/contracts/).
 - **Gates:** `make help` lists common targets. Use `make ci-fast` (no DB),

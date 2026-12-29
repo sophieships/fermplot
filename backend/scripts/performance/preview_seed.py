@@ -14,9 +14,7 @@ from pathlib import Path
 from typing import TypedDict
 from uuid import UUID, uuid4
 
-from psycopg import sql
-from sqlalchemy import delete, func, select, text, update
-from sqlalchemy import inspect as inspect_model
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_bytes, sha256_hex
@@ -26,19 +24,21 @@ from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.db.test_database import TestDatabaseConfig, validate_test_database_environment
 from app.models.domain import (
     DataSource,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
-    MeasurementRaw,
     MeasurementType,
     Unit,
     UploadedFile,
+    ValueCondition,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan, RateUnitPin
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
-from app.services.measurement_channels import CHUNK_POINTS, write_generation_channels
+from app.services.measurement_channels import (
+    CHUNK_POINTS,
+    ChannelPoint,
+    write_generation_channels,
+)
 from app.services.scientific_rate_units import set_rate_unit
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
@@ -49,15 +49,6 @@ SAMPLING_SECONDS = 1
 BAD_EVERY = 50
 SUSPECT_EVERY = 20
 NAN_EVERY = 100
-
-_GAP = f"g.i % {NAN_EVERY} = 1"
-_TIME = f"(:last_time + (g.i - :last_row) * {SAMPLING_SECONDS} / 3600.0)::float8"
-_VALUE = "(5 + 4 * sin(g.i / 5000.0) + 0.05 * sin(g.i * 12.9898))"
-_QUALITY = (
-    f"CASE WHEN g.i % {BAD_EVERY} = 0 THEN 'bad' "
-    f"WHEN g.i % {SUSPECT_EVERY} = 0 THEN 'suspect' ELSE 'good' END"
-)
-_CONDITION = f"CASE WHEN {_GAP} THEN 'nan' ELSE 'finite' END"
 
 
 @dataclass(frozen=True)
@@ -176,151 +167,158 @@ def seed_catalogue(engine) -> PreviewCatalogue:
     return PreviewCatalogue(actor=actor, plan=plan, specs=specs)
 
 
-def _point_id(kind: str) -> str:
-    return f"md5(:salt || ':{kind}:' || g.i)::uuid"
-
-
-def _replicate(db, model, template_id, parameters, overrides) -> None:
-    table = model.__table__
-    names = [column.name for column in table.columns]
-    unknown = sorted(set(overrides) - set(names))
-    if unknown:
-        raise ValueError(f"{table.name} has no column {unknown}")
-    columns = ", ".join(f'"{name}"' for name in names)
-    values = ", ".join(overrides.get(name, f't."{name}"') for name in names)
-    db.execute(
-        text(
-            f"INSERT INTO {table.name} ({columns}) SELECT {values} FROM {table.name} AS t "
-            "CROSS JOIN generate_series(CAST(:first AS integer), CAST(:last AS integer)) AS g(i) "
-            "WHERE t.id = :template"
-        ),
-        {**parameters, "template": template_id},
+def _synthetic_point(
+    template: MeasurementChannel,
+    row_index: int,
+    *,
+    last_row: int,
+    last_time: float,
+    review: dict[str, object] | None,
+) -> ChannelPoint:
+    gap = row_index % NAN_EVERY == 1
+    time_hours = last_time + (row_index - last_row) * SAMPLING_SECONDS / 3600.0
+    value = (
+        float("nan")
+        if gap
+        else 5.0 + 4.0 * math.sin(row_index / 5000.0) + 0.05 * math.sin(row_index * 12.9898)
+    )
+    quality = (
+        "bad"
+        if row_index % BAD_EVERY == 0
+        else "suspect"
+        if row_index % SUSPECT_EVERY == 0
+        else "good"
+    )
+    condition = ValueCondition.NAN.value if gap else ValueCondition.FINITE.value
+    return ChannelPoint(
+        workspace_id=template.workspace_id,
+        run_id=template.run_id,
+        data_source_id=template.data_source_id,
+        acquisition_id=template.acquisition_id,
+        acquisition_source_segment_id=template.acquisition_source_segment_id,
+        row_index=row_index,
+        column_name=template.column_name,
+        measurement_type_id=template.measurement_type_id,
+        measurement_type_version=template.measurement_type_version,
+        variable_name=template.variable_name,
+        variable_display_name=template.variable_display_name,
+        unit_symbol=template.unit_symbol,
+        unit_id=template.unit_id,
+        source_unit_id=template.source_unit_id,
+        unit_resolution=template.unit_resolution,
+        unit_evidence=template.unit_evidence,
+        metric_mapping_id=template.metric_mapping_id,
+        time_hours=time_hours,
+        ts_utc=None,
+        time_source=template.time_source,
+        timezone=template.timezone,
+        value_numeric=value,
+        original_value=None if gap else value,
+        value_condition=condition,
+        quality=quality,
+        unit_review=review,
     )
 
 
-def _extend(db, job_id: UUID, points: int) -> None:
-    first, last_time = db.execute(
-        select(func.count(), func.max(MeasurementRaw.time_hours)).where(
-            MeasurementRaw.job_id == job_id
-        )
-    ).one()
+def _seed_channels_and_source(
+    db: Session, run_id: UUID, template: MeasurementChannel, points: int, path: Path
+) -> tuple[int, int]:
+    first = template.point_count
     if points < first:
         raise ValueError(f"A run holds at least the fixture's {first} points")
-    raw = db.scalar(
-        select(MeasurementRaw.id).where(
-            MeasurementRaw.job_id == job_id, MeasurementRaw.row_index == 0
-        )
-    )
-    normalized = db.scalar(
-        select(MeasurementNormalized.id).where(MeasurementNormalized.raw_measurement_id == raw)
-    )
-    curated = db.scalar(
-        select(Measurement.id).where(Measurement.normalized_measurement_id == normalized)
-    )
-    parameters = {
-        "first": first,
-        "last": points - 1,
-        "salt": str(job_id),
-        "last_row": first - 1,
-        "last_time": last_time,
-    }
-    point = {"time_hours": _TIME, "value_condition": _CONDITION}
-    _replicate(
-        db,
-        MeasurementRaw,
-        raw,
-        parameters,
+    job_id = template.ingestion_job_id
+    segment_id = template.acquisition_source_segment_id
+    last_row = first - 1
+    last_time = template.last_time_hours
+    existing_times = list(template.time_hours)
+    existing_values = list(template.value)
+    existing_rows = list(template.row_index)
+    review_group = ((template.unit_review or {}).get("groups") or [None])[0]
+    review = (
         {
-            **point,
-            "id": _point_id("raw"),
-            "row_index": "g.i",
-            "value_numeric": f"CASE WHEN {_GAP} THEN NULL ELSE {_VALUE} END",
-        },
+            "schema_version": 1,
+            **{
+                key: value
+                for key, value in review_group.items()
+                if key not in {"rows", "manifest_digests"}
+            },
+            "manifest_digest": review_group["manifest_digests"][0],
+        }
+        if review_group is not None
+        else None
     )
-    _replicate(
-        db,
-        MeasurementNormalized,
-        normalized,
-        parameters,
-        {
-            **point,
-            "id": _point_id("normalized"),
-            "raw_measurement_id": _point_id("raw"),
-            "value_numeric": f"CASE WHEN {_GAP} THEN NULL ELSE {_VALUE} END",
-            "quality": _QUALITY,
-        },
-    )
-    _replicate(
-        db,
-        Measurement,
-        curated,
-        parameters,
-        {
-            **point,
-            "id": _point_id("curated"),
-            "normalized_measurement_id": _point_id("normalized"),
-            "observation_origin": "jsonb_set(t.observation_origin, '{row_index}', to_jsonb(g.i))",
-            "metadata": (
-                "jsonb_set(t.metadata, '{scientific_unit_review,normalized_id}', "
-                f"to_jsonb({_point_id('normalized')}::text))"
-            ),
-            "value_numeric": f"CASE WHEN {_GAP} THEN 'NaN'::float8 ELSE {_VALUE} END",
-            "quality": _QUALITY,
-        },
-    )
-
-
-def _columns(model):
-    return [getattr(model, attribute.key) for attribute in inspect_model(model).column_attrs]
-
-
-def _write_channels(db, job_id: UUID, segment_id: UUID, points: int) -> int:
     scope = (
         MeasurementChannel.ingestion_job_id == job_id,
         MeasurementChannel.acquisition_source_segment_id == segment_id,
     )
     db.execute(delete(MeasurementChannel).where(*scope))
-    row_index = Measurement.observation_origin["row_index"].as_integer()
-    # The writer numbers its chunks from zero on every call. Writing one chunk's rows per
-    # call, last chunk first, frees chunk zero for the next call and bounds seed memory to
-    # one chunk instead of every point.
-    for chunk_no in reversed(range(math.ceil(points / CHUNK_POINTS))):
-        window = (
-            Measurement.ingestion_job_id == job_id,
-            Measurement.acquisition_source_segment_id == segment_id,
-            row_index >= chunk_no * CHUNK_POINTS,
-            row_index < (chunk_no + 1) * CHUNK_POINTS,
-        )
-        curated = db.execute(select(*_columns(Measurement)).where(*window)).all()
-        normalized = db.execute(
-            select(*_columns(MeasurementNormalized))
-            .join(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
-            .where(*window)
-        ).all()
-        write_generation_channels(db, job_id, curated, normalized)
-        db.execute(
-            update(MeasurementChannel)
-            .where(*scope, MeasurementChannel.chunk_no == 0)
-            .values(chunk_no=chunk_no)
-        )
-    return db.scalar(select(func.count()).select_from(MeasurementChannel).where(*scope))
-
-
-def _write_source(db, run_id: UUID, job_id: UUID, path: Path) -> int:
-    statement = sql.SQL(
-        'COPY (SELECT time_hours AS "Time (h)", value_numeric AS "Glucose (g/L)" '
-        "FROM measurements_raw WHERE job_id = {} ORDER BY row_index) "
-        "TO STDOUT WITH (FORMAT csv, HEADER)"
-    ).format(sql.Literal(str(job_id)))
-    cursor = db.connection().connection.cursor()
-    with path.open("wb") as handle, cursor.copy(statement) as copy:
-        for block in copy:
-            handle.write(block)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write("Time (h),Glucose (g/L)\n")
+        for chunk_no in range(math.ceil(points / CHUNK_POINTS)):
+            start = chunk_no * CHUNK_POINTS
+            end = min(points, (chunk_no + 1) * CHUNK_POINTS)
+            chunk_points: list[ChannelPoint] = []
+            for row_index in range(start, end):
+                if row_index < first:
+                    time_hours = existing_times[row_index]
+                    value = existing_values[row_index]
+                    point = ChannelPoint(
+                        workspace_id=template.workspace_id,
+                        run_id=template.run_id,
+                        data_source_id=template.data_source_id,
+                        acquisition_id=template.acquisition_id,
+                        acquisition_source_segment_id=template.acquisition_source_segment_id,
+                        row_index=existing_rows[row_index],
+                        column_name=template.column_name,
+                        measurement_type_id=template.measurement_type_id,
+                        measurement_type_version=template.measurement_type_version,
+                        variable_name=template.variable_name,
+                        variable_display_name=template.variable_display_name,
+                        unit_symbol=template.unit_symbol,
+                        unit_id=template.unit_id,
+                        source_unit_id=template.source_unit_id,
+                        unit_resolution=template.unit_resolution,
+                        unit_evidence=template.unit_evidence,
+                        metric_mapping_id=template.metric_mapping_id,
+                        time_hours=time_hours,
+                        ts_utc=None,
+                        time_source=template.time_source,
+                        timezone=template.timezone,
+                        value_numeric=value,
+                        original_value=value,
+                        value_condition=ValueCondition.FINITE.value,
+                        quality="good",
+                        unit_review=review,
+                    )
+                else:
+                    point = _synthetic_point(
+                        template,
+                        row_index,
+                        last_row=last_row,
+                        last_time=last_time,
+                        review=review,
+                    )
+                chunk_points.append(point)
+                value_text = (
+                    ""
+                    if point.value_numeric is None or math.isnan(point.value_numeric)
+                    else repr(point.value_numeric)
+                )
+                handle.write(f"{point.time_hours!r},{value_text}\n")
+            write_generation_channels(db, job_id, chunk_points)
+            if chunk_no != 0:
+                db.execute(
+                    update(MeasurementChannel)
+                    .where(*scope, MeasurementChannel.chunk_no == 0)
+                    .values(chunk_no=chunk_no)
+                )
     content = path.read_bytes()
-    source = db.scalar(select(DataSource).where(DataSource.run_id == run_id))
+    source = db.scalars(select(DataSource).where(DataSource.run_id == run_id)).one()
     source.checksum = sha256_hex(content)
-    db.get(UploadedFile, source.uploaded_file_id).file_size = len(content)
-    return len(content)
+    assert source.uploaded_file_id is not None
+    db.get_one(UploadedFile, source.uploaded_file_id).file_size = len(content)
+    channel_rows = db.scalar(select(func.count()).select_from(MeasurementChannel).where(*scope))
+    return int(channel_rows or 0), len(content)
 
 
 class PreviewSeed(TypedDict):
@@ -343,15 +341,16 @@ def seed_run(points: int, root: str) -> PreviewSeed:
             metric = db.scalar(select(MeasurementType).where(MeasurementType.code == METRIC_CODE))
             run = retained_run(db, metric, name=f"Preview cost {points}")
             path = attach_retained_source(db, run, Path(root), quota=False)
-            job_id, segment_id = db.execute(
-                select(Measurement.ingestion_job_id, Measurement.acquisition_source_segment_id)
-                .where(Measurement.run_id == run.id)
+            template = db.scalar(
+                select(MeasurementChannel)
+                .where(MeasurementChannel.run_id == run.id)
+                .order_by(MeasurementChannel.chunk_no)
                 .limit(1)
-            ).one()
-            assert job_id is not None and segment_id is not None
-            _extend(db, job_id, points)
-            channel_rows = _write_channels(db, job_id, segment_id, points)
-            source_bytes = _write_source(db, run.id, job_id, path)
+            )
+            assert template is not None
+            channel_rows, source_bytes = _seed_channels_and_source(
+                db, run.id, template, points, path
+            )
             run_id = run.id
             db.commit()
     finally:

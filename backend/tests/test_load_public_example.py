@@ -13,7 +13,7 @@ from app.db.database import SessionLocal
 from app.db.ensure_demo_user import ensure_demo_user
 from app.db.seeds.runner import seed_metrics
 from app.main import app
-from app.models.domain import DataSource, Measurement, Run, UploadedFile, Workspace
+from app.models.domain import DataSource, MeasurementChannel, Run, UploadedFile, Workspace
 from tests.unit_resolution_support import adopt_default_units
 from tests.workbook_fixtures import Sheet, workbook
 
@@ -127,9 +127,9 @@ def test_public_example_is_idempotent_and_the_demo_reads_its_citation_and_clock_
         counts = {
             run_id: count
             for run_id, count in db.execute(
-                select(Measurement.run_id, func.count())
-                .where(Measurement.workspace_id == workspace_id)
-                .group_by(Measurement.run_id)
+                select(MeasurementChannel.run_id, func.sum(MeasurementChannel.point_count))
+                .where(MeasurementChannel.workspace_id == workspace_id)
+                .group_by(MeasurementChannel.run_id)
             )
         }
         assert counts == {runs[FIRST]: 8, runs[SECOND]: 8}

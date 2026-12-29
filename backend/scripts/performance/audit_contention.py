@@ -106,8 +106,8 @@ def _footprint(engine) -> dict[str, object]:
         ).scalar_one()
         relations = connection.exec_driver_sql(
             "SELECT relname, pg_total_relation_size(oid) FROM pg_class "
-            "WHERE oid IN ('measurements_raw'::regclass, 'measurements_normalized'::regclass, "
-            "'measurements'::regclass)"
+            "WHERE oid IN ('measurement_channels'::regclass, "
+            "'measurement_point_overrides'::regclass)"
         ).all()
         audit_bytes = connection.exec_driver_sql(
             "SELECT SUM(pg_total_relation_size(relid)) "

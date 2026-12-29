@@ -16,7 +16,7 @@ from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
     IngestionJob,
-    Measurement,
+    MeasurementChannel,
     Run,
     SourceFileSplitSeries,
     StagedSourceFile,
@@ -128,11 +128,12 @@ def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run
     ]
     with Session(engine) as db:
         for entry in outcome["series"]:
-            readings = db.scalars(
-                select(Measurement.value_numeric).where(
-                    Measurement.run_id == UUID(entry["run"]["id"])
+            channels = db.scalars(
+                select(MeasurementChannel).where(
+                    MeasurementChannel.run_id == UUID(entry["run"]["id"])
                 )
             ).all()
+            readings = [val for channel in channels for val in channel.value]
             index = wells.index(entry["series"])
             assert sorted(readings) == pytest.approx(
                 [0.1 + index / 100 + hour / 10 for hour in range(3)]
@@ -314,11 +315,12 @@ def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
         ("A01", "completed")
     ]
     with Session(engine) as db:
-        readings = db.scalars(
-            select(Measurement.value_numeric).where(
-                Measurement.run_id == UUID(outcome["series"][0]["run"]["id"])
+        channels = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.run_id == UUID(outcome["series"][0]["run"]["id"])
             )
         ).all()
+        readings = [val for channel in channels for val in channel.value]
     assert sorted(readings) == pytest.approx([0.1, 0.3])
 
 
@@ -341,9 +343,10 @@ def test_an_upload_selecting_one_well_reads_past_an_error_cell_in_another_wells_
     _drain(engine, 2, refused=1)
 
     with Session(engine) as db:
-        readings = db.scalars(
-            select(Measurement.value_numeric).where(Measurement.run_id == UUID(runs["A01"]))
+        channels = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == UUID(runs["A01"]))
         ).all()
+        readings = [val for channel in channels for val in channel.value]
     assert sorted(readings) == pytest.approx([0.1, 0.3])
     failed = client.get(f"/api/ingestions/{jobs['A02']}").json()
     assert (failed["error_code"], failed["safe_error_message"]) == (

@@ -23,10 +23,7 @@ from app.models.domain import (
     DataSource,
     Experiment,
     IngestionJob,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
-    MeasurementRaw,
     MetricMapping,
     ProcessPhase,
     Run,
@@ -98,20 +95,10 @@ def inventory_workspace(db: Session, workspace: Workspace) -> ResetInventory:
             ProcessPhase.run_id.in_(run_ids),
         ),
         "run_events": _count(db, RunEvent, RunEvent.run_id.in_(run_ids)),
-        "measurements": _count(
+        "measurement_channels": _count(
             db,
-            Measurement,
-            Measurement.workspace_id == workspace.id,
-        ),
-        "measurements_normalized": _count(
-            db,
-            MeasurementNormalized,
-            MeasurementNormalized.data_source_id.in_(source_id_query),
-        ),
-        "measurements_raw": _count(
-            db,
-            MeasurementRaw,
-            MeasurementRaw.data_source_id.in_(source_id_query),
+            MeasurementChannel,
+            MeasurementChannel.workspace_id == workspace.id,
         ),
         "metric_mappings": _count(
             db,
@@ -182,7 +169,6 @@ def reset_workspace(
         db.execute(delete(CurationAction).where(CurationAction.workspace_id == workspace.id))
         db.execute(delete(AnalysisRun).where(AnalysisRun.workspace_id == workspace.id))
         db.execute(delete(AssayResult).where(AssayResult.run_id.in_(run_ids)))
-        db.execute(delete(Measurement).where(Measurement.workspace_id == workspace.id))
         db.execute(
             delete(MeasurementChannel).where(MeasurementChannel.workspace_id == workspace.id)
         )

@@ -64,8 +64,11 @@ def test_list_runs_flagged_keeps_runs_with_a_suspect_or_bad_measurement(guarded_
     from sqlalchemy.orm import Session
 
     from app.api.endpoints.runs import list_runs
-    from app.models.domain import Measurement, MeasurementType, Workspace
-    from tests.scientific_read_fixtures import establish_scientific_read_fixture
+    from app.models.domain import MeasurementType, Workspace
+    from tests.scientific_read_fixtures import (
+        FixtureReading,
+        establish_scientific_read_fixture,
+    )
 
     engine = create_engine(guarded_database.database_url)
     workspace_id = uuid4()
@@ -87,9 +90,8 @@ def test_list_runs_flagged_keeps_runs_with_a_suspect_or_bad_measurement(guarded_
                 ]
             )
             db.flush()
-            db.add_all(
-                Measurement(
-                    id=uuid4(),
+            readings = [
+                FixtureReading(
                     workspace_id=workspace_id,
                     run_id=run_id,
                     measurement_type_id=metric.id,
@@ -105,10 +107,8 @@ def test_list_runs_flagged_keeps_runs_with_a_suspect_or_bad_measurement(guarded_
                     (clean_run, 0.0, "good"),
                     (clean_run, 1.0, "good"),
                 ]
-            )
-            establish_scientific_read_fixture(
-                db, run_ids=[suspect_run, bad_run, clean_run, empty_run]
-            )
+            ]
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             filters = replace(runs_api.TestRunEndpointsWithMocks._no_filters(), flagged=True)
             page = list_runs(

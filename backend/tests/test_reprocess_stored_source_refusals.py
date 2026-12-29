@@ -17,8 +17,7 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     AssayResult,
     IngestionJob,
-    Measurement,
-    MeasurementRaw,
+    MeasurementChannel,
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker
@@ -87,8 +86,10 @@ def _failed(client, auth: str, job_id: str) -> dict:
 
 def _measurements(run_id: str) -> list[tuple[str, float]]:
     with SessionLocal() as db:
-        rows = db.scalars(select(Measurement).where(Measurement.run_id == UUID(run_id)))
-        return sorted((str(row.ingestion_job_id), row.value_numeric) for row in rows)
+        channels = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == UUID(run_id))
+        )
+        return sorted((str(ch.ingestion_job_id), v) for ch in channels for v in ch.value)
 
 
 def test_two_readings_of_one_metric_at_one_instant_in_one_acquisition_fail_the_job(
@@ -112,7 +113,7 @@ def test_two_readings_of_one_metric_at_one_instant_in_one_acquisition_fail_the_j
     with SessionLocal() as db:
         detail = db.get_one(IngestionJob, UUID(accepted["job_id"])).error_detail
         source_id = UUID(accepted["data_source_id"])
-        stored = db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id)
+        stored = db.query(MeasurementChannel).filter(MeasurementChannel.data_source_id == source_id)
         assert stored.count() == 0
     assert (detail["metric"], detail["columns"], detail["row_indexes"]) == (
         "od_600",
@@ -149,8 +150,10 @@ def test_a_channel_token_a_release_describes_differently_fails_the_reprocess(
     assert body["error_code"] == "channel_token_collision"
     with SessionLocal() as db:
         detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
-        new_raw = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == UUID(job_id))
-        assert new_raw.count() == 0
+        new_channels = db.query(MeasurementChannel).filter(
+            MeasurementChannel.ingestion_job_id == UUID(job_id)
+        )
+        assert new_channels.count() == 0
     assert (detail["channel"], detail["stored_descriptor"], detail["declared_descriptor"]) == (
         "OD 600",
         stored,

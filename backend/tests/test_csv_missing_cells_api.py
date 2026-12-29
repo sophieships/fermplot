@@ -3,7 +3,7 @@
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, MeasurementRaw
+from app.models.domain import DataSource, MeasurementChannel
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env, upload
@@ -15,12 +15,13 @@ MISSING = ["NaN", "NA", "N/A", "", "null"]
 
 def _stored(run_id):
     with SessionLocal() as db:
-        return (
-            db.query(MeasurementRaw.value_raw, MeasurementRaw.value_numeric)
-            .join(DataSource, MeasurementRaw.data_source_id == DataSource.id)
+        channels = (
+            db.query(MeasurementChannel)
+            .join(DataSource, MeasurementChannel.data_source_id == DataSource.id)
             .filter(DataSource.run_id == run_id)
             .all()
         )
+        return [value for channel in channels for value in channel.value]
 
 
 def test_upload_stores_only_the_number_and_reads_missing_markers_as_absent(
@@ -34,7 +35,7 @@ def test_upload_stores_only_the_number_and_reads_missing_markers_as_absent(
 
     assert detail["status"] == "completed"
     assert detail["step_details"]["parse"]["rows_parsed"] == 1
-    assert _stored(run_id) == [("1.0", 1.0)]
+    assert _stored(run_id) == [1.0]
 
 
 def test_upload_refuses_a_file_with_text_in_a_value_column_and_names_the_cell(

@@ -50,7 +50,7 @@ def assay_query(
         .join(Run, Run.id == model.run_id)
         .outerjoin(Acquisition, Acquisition.id == model.acquisition_id)
     )
-    projection = model.measurement_id.is_not(None) | and_(
+    projection = and_(
         Acquisition.source_kind == "timeseries",
         model.observation_origin["kind"].astext == "source_cell",
     )

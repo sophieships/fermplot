@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, MeasurementType
+from app.models.domain import MeasurementChannel, MeasurementType
 from app.schemas.balance_roles import MetricIdentity, balance_role_problems
 from app.schemas.balance_specs import ScientificSpecV2
 from app.services.balance.kernel import (
@@ -47,16 +47,16 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
 
 def _stored_kg(run_id: str, code: str) -> Series:
     with SessionLocal() as db:
-        rows = db.execute(
-            select(Measurement.time_hours, Measurement.value_numeric)
-            .join(MeasurementType, MeasurementType.id == Measurement.measurement_type_id)
-            .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
-            .order_by(Measurement.time_hours)
+        channels = db.scalars(
+            select(MeasurementChannel)
+            .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+            .where(MeasurementChannel.run_id == UUID(run_id), MeasurementType.code == code)
         ).all()
-    points = []
-    for time, kilograms in rows:
-        assert kilograms is not None
-        points.append((time, kilograms))
+    points = sorted(
+        (time, kilograms)
+        for channel in channels
+        for time, kilograms in zip(channel.time_hours, channel.value, strict=True)
+    )
     return Series.from_points(points)
 
 

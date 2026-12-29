@@ -12,9 +12,8 @@
     }
   ],
   "ingestion": {
-    "measurements_raw": 2218,
-    "measurements_normalized": 2218,
-    "measurements": 2218,
+    "measurement_channels": 16,
+    "measurement_points": 2218,
     "expected_measurements": null,
     "jobs": [
       {
@@ -3648,79 +3647,6 @@
   },
   "catalogue": {
     "seed": {
-      "ph": {
-        "code": "ph",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": [
-          {
-            "rule": "range",
-            "params": {},
-            "severity": "warn"
-          },
-          {
-            "rule": "flatline",
-            "params": {
-              "epsilon": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "min_consecutive": 48
-            },
-            "severity": "warn"
-          },
-          {
-            "rule": "threshold",
-            "params": {
-              "max": 14,
-              "min": 0,
-              "message": "Outside the supported pH range"
-            },
-            "severity": "warn"
-          }
-        ]
-      },
-      "glucose": {
-        "code": "glucose",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": [
-          {
-            "rule": "impossible",
-            "params": {
-              "hard_min": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.999999999999ap-5"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
-      },
-      "product_concentration": {
-        "code": "product_concentration",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
       "do": {
         "code": "do",
         "version": 1,
@@ -3771,6 +3697,56 @@
           }
         ]
       },
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "ph": {
+        "code": "ph",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "flatline",
+            "params": {
+              "epsilon": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "min_consecutive": 48
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 14,
+              "min": 0,
+              "message": "Outside the supported pH range"
+            },
+            "severity": "warn"
+          }
+        ]
+      },
       "temperature": {
         "code": "temperature",
         "version": 1,
@@ -3807,6 +3783,29 @@
               "max": 150,
               "min": -5,
               "message": "Outside the supported process temperature range"
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
             },
             "severity": "warn"
           }

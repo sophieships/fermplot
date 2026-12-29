@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 from uuid import UUID, uuid4
 
@@ -10,10 +11,7 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import (
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Unit,
@@ -21,6 +19,7 @@ from app.models.domain import (
 from app.services.initiating_authority import host_operator
 from app.services.measurement_channels import write_generation_channels
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.scientific_read_fixtures import unpack_channel_points
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
@@ -61,16 +60,16 @@ def _channels(job_id) -> dict[str, MeasurementChannel]:
         }
 
 
-def _normalized_mappings(job_id) -> dict[str, set]:
+def _source_mappings(data_source_id) -> dict[str, UUID]:
     with SessionLocal() as db:
-        mappings: dict[str, set] = {}
-        for column, mapping_id in db.execute(
-            select(MetricMapping.column_name, MeasurementNormalized.metric_mapping_id)
-            .join(MetricMapping, MetricMapping.id == MeasurementNormalized.metric_mapping_id)
-            .where(MeasurementNormalized.job_id == UUID(str(job_id)))
-        ):
-            mappings.setdefault(column, set()).add(mapping_id)
-        return mappings
+        return {
+            mapping.column_name: mapping.id
+            for mapping in db.scalars(
+                select(MetricMapping).where(
+                    MetricMapping.data_source_id == UUID(str(data_source_id))
+                )
+            )
+        }
 
 
 def test_a_converted_channel_holds_the_values_the_source_reported(client, auth):
@@ -121,26 +120,20 @@ def test_a_cell_that_held_no_number_has_no_source_value(client, auth, ambr_stati
     converted = [channel for channel in _channels(job_id).values() if channel.source_value]
 
     assert {channel.unit_symbol for channel in converted} == {"dC"}
-    with SessionLocal() as db:
-        for channel in converted:
-            cells = dict(
-                db.execute(
-                    select(MeasurementRaw.row_index, MeasurementRaw.value_numeric).where(
-                        MeasurementRaw.job_id == job_id,
-                        MeasurementRaw.column_name == channel.column_name,
-                    )
-                ).all()
-            )
-            assert channel.source_value == [cells[row] for row in channel.row_index]
-            assert [reported is None for reported in channel.source_value] == [
-                code != 0 for code in channel.value_condition
-            ]
-            assert [
-                value
-                for value, reported in zip(channel.value, channel.source_value, strict=True)
-                if reported is not None
-            ] == pytest.approx([cell * 10 for cell in channel.source_value if cell is not None])
-    assert any(None in channel.source_value for channel in converted)
+    for channel in converted:
+        assert channel.value_condition is not None
+        assert channel.source_value is not None
+        assert [reported is None for reported in channel.source_value] == [
+            code != 0 for code in channel.value_condition
+        ]
+        assert [
+            value
+            for value, reported in zip(channel.value, channel.source_value, strict=True)
+            if reported is not None
+        ] == pytest.approx([cell * 10 for cell in channel.source_value if cell is not None])
+    assert any(
+        channel.source_value is not None and None in channel.source_value for channel in converted
+    )
 
 
 def test_a_channel_in_its_canonical_unit_or_without_a_source_unit_holds_no_source_values(
@@ -158,14 +151,14 @@ def test_a_channel_in_its_canonical_unit_or_without_a_source_unit_holds_no_sourc
     assert density.source_value is None
 
 
-def test_every_channel_names_the_mapping_its_normalized_rows_name(client, auth):
+def test_every_channel_names_its_metric_mapping(client, auth):
     detail = _ingest(client, auth)
 
     channels = _channels(detail["id"])
 
     assert len(channels) == 3
-    assert {column: {channel.metric_mapping_id} for column, channel in channels.items()} == (
-        _normalized_mappings(detail["id"])
+    assert {column: channel.metric_mapping_id for column, channel in channels.items()} == (
+        _source_mappings(detail["data_source_id"])
     )
 
 
@@ -187,8 +180,8 @@ def test_a_reprocess_names_the_mappings_of_the_new_generation(client, auth):
     channels = _channels(job.id)
 
     assert _channels(detail["id"]) == {}
-    assert {column: {channel.metric_mapping_id} for column, channel in channels.items()} == (
-        _normalized_mappings(job.id)
+    assert {column: channel.metric_mapping_id for column, channel in channels.items()} == (
+        _source_mappings(detail["data_source_id"])
     )
     assert all(
         channel.metric_mapping_id != first[column].metric_mapping_id
@@ -201,23 +194,19 @@ def test_a_channel_whose_points_name_two_mappings_is_refused(client, auth):
     detail = _ingest(client, auth)
     job_id = UUID(detail["id"])
     with SessionLocal() as db:
-        normalized = db.scalars(
-            select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
+        channels = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.ingestion_job_id == job_id)
         ).all()
-        curated = db.scalars(
-            select(Measurement).where(Measurement.ingestion_job_id == job_id)
-        ).all()
-        last = max(
-            (point for point in curated if point.observation_origin["column_name"] == "OD 600"),
-            key=lambda point: point.observation_origin["row_index"],
+        points = unpack_channel_points(channels)
+        last_index = max(
+            (i for i, point in enumerate(points) if point.column_name == "OD 600"),
+            key=lambda i: points[i].row_index,
         )
-        strayed = next(row for row in normalized if row.id == last.normalized_measurement_id)
-        named, other = strayed.metric_mapping_id, uuid4()
-        with db.no_autoflush:
-            strayed.metric_mapping_id = other
+        named, other = points[last_index].metric_mapping_id, uuid4()
+        points[last_index] = replace(points[last_index], metric_mapping_id=other)
 
-            with pytest.raises(ValueError, match="metric_mapping_id") as refused:
-                write_generation_channels(db, job_id, curated, normalized)
+        with pytest.raises(ValueError, match="metric_mapping_id") as refused:
+            write_generation_channels(db, uuid4(), points)
 
         db.rollback()
     assert str(named) in str(refused.value)

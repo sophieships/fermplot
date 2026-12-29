@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.models.domain import Measurement, MeasurementType, Run, RunEvent, Unit
+from app.models.domain import MeasurementType, Run, RunEvent, Unit
 from app.schemas.auth import Principal, WorkspaceAccess
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import FixtureReading, establish_scientific_read_fixture
 
 
 def _seed_metrics(db, count):
@@ -62,25 +62,23 @@ def _seed_runs(db, experiment_id, metrics, *, count, points):
         db.add(run)
         runs.append(run)
     db.flush()
-    for run in runs:
-        for metric in metrics:
-            for point in range(points):
-                db.add(
-                    Measurement(
-                        id=uuid4(),
-                        workspace_id=DEVELOPMENT_SANDBOX_ID,
-                        run_id=run.id,
-                        measurement_type_id=metric.id,
-                        measurement_type_version=1,
-                        unit_id=metric.default_unit_id,
-                        time_hours=float(point),
-                        ts_utc=origin + timedelta(hours=point),
-                        value_numeric=float(point + 1),
-                        quality="good",
-                    )
-                )
-    db.flush()
-    establish_scientific_read_fixture(db, run_ids=[run.id for run in runs])
+    readings = [
+        FixtureReading(
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            run_id=run.id,
+            measurement_type_id=metric.id,
+            measurement_type_version=1,
+            unit_id=metric.default_unit_id,
+            time_hours=float(point),
+            ts_utc=origin + timedelta(hours=point),
+            value_numeric=float(point + 1),
+            quality="good",
+        )
+        for run in runs
+        for metric in metrics
+        for point in range(points)
+    ]
+    establish_scientific_read_fixture(db, readings=readings)
     return runs
 
 
@@ -180,8 +178,7 @@ def _run(db: Session, name: str, origin: datetime | None = None) -> Run:
 
 
 def _measurement(run: Run, metric_id, time_hours: float, value: float, ts_utc: datetime | None):
-    return Measurement(
-        id=uuid4(),
+    return FixtureReading(
         workspace_id=DEVELOPMENT_SANDBOX_ID,
         run_id=run.id,
         measurement_type_id=metric_id,
@@ -226,8 +223,9 @@ def seed_comparison_cohort(
                     )
                 )
 
-            db.add_all(
-                [
+            establish_scientific_read_fixture(
+                db,
+                readings=[
                     _measurement(anchored, metric_id, 1.0, 0.5, origin + timedelta(hours=1)),
                     _measurement(anchored, metric_id, 3.0, 1.5, origin + timedelta(hours=3)),
                     _measurement(anchored, metric_id, 8.0, 2.5, origin + timedelta(hours=8)),
@@ -240,10 +238,7 @@ def seed_comparison_cohort(
                     _measurement(declared_partial, metric_id, 22.0 + file_hours_offset, 1.6, None),
                     _measurement(projected, metric_id, 2.0, 0.7, origin + timedelta(hours=2)),
                     _measurement(projected, metric_id, 6.0, 1.7, origin + timedelta(hours=6)),
-                ]
-            )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+                ],
             )
             db.commit()
             return ComparisonFrameCohort(
@@ -302,12 +297,14 @@ def seed_comparison_event_run(
                     )
                     for event_id, (event_type, hours) in zip(event_ids, events, strict=True)
                 ]
-                + [
+            )
+            establish_scientific_read_fixture(
+                db,
+                readings=[
                     _measurement(run, metric_id, hours, 0.5, origin + timedelta(hours=hours))
                     for hours in measured_hours
-                ]
+                ],
             )
-            establish_scientific_read_fixture(db, run_ids=[run.id])
             db.commit()
             return str(run.id), event_ids
     finally:

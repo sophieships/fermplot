@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
-from app.models.domain import Measurement, MeasurementType, Run
+from app.models.domain import MeasurementType, Run
 
 
 @pytest.mark.integration
@@ -24,7 +24,10 @@ def test_compare_runs_prunes_by_the_requested_metrics(
     requested_code = "mf_compare_a"
     excluded_code = "mf_compare_b"
     requested_count = 3
-    from tests.scientific_read_fixtures import establish_scientific_read_fixture
+    from tests.scientific_read_fixtures import (
+        FixtureReading,
+        establish_scientific_read_fixture,
+    )
 
     try:
         with Session(engine) as db:
@@ -43,9 +46,8 @@ def test_compare_runs_prunes_by_the_requested_metrics(
             )
             db.add_all([requested_metric, excluded_metric, run])
             db.flush()
-            db.add_all(
-                Measurement(
-                    id=uuid4(),
+            readings = [
+                FixtureReading(
                     workspace_id=DEVELOPMENT_SANDBOX_ID,
                     run_id=run.id,
                     measurement_type_id=metric.id,
@@ -59,9 +61,8 @@ def test_compare_runs_prunes_by_the_requested_metrics(
                     (excluded_metric, (20.0, 21.0)),
                 )
                 for index, value in enumerate(values)
-            )
-            db.flush()
-            establish_scientific_read_fixture(db, run_ids=[run.id])
+            ]
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             run_id = str(run.id)
     finally:

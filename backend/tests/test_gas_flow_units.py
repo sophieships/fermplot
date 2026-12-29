@@ -363,7 +363,7 @@ def test_a_setpoint_is_stored_under_the_setpoint_metric_or_not_at_all(profiling,
     ignored = _under_rules(client, headers, "Setpoint ignored", IGNORE)
 
     assert bound["mappings"][SETPOINT] == ("profile", "airflow_setpoint", STANDARD, False, None)
-    assert bound["rows"]["curated"] == Counter({FLOW: 2, SETPOINT: 2})
+    assert bound["channels"] == Counter({FLOW: 2, SETPOINT: 2})
     assert stored_unit_values(bound["run_id"], "airflow_setpoint")[1] == pytest.approx(
         [1.2 * 2.49427] * 2, abs=1e-5
     )
@@ -371,5 +371,5 @@ def test_a_setpoint_is_stored_under_the_setpoint_metric_or_not_at_all(profiling,
         [2.49427] * 2, abs=5e-6
     )
     assert ignored["mappings"][SETPOINT] == ("profile", None, None, False, "setpoint")
-    assert ignored["rows"]["curated"] == Counter({FLOW: 2})
+    assert ignored["channels"] == Counter({FLOW: 2})
     assert curated_codes(ignored["run_id"]) == {"airflow_lpm"}

@@ -8,9 +8,9 @@ from tests.profile_library_fixtures import import_library_profile
 from tests.unit_resolution_support import (
     GAS_UNITS,
     adopt_default_units,
+    channel_rows,
     choose_mapping_and_reprocess,
     mapping_for,
-    normalized_rows,
     reprocess_ingestion,
     stored_unit_values,
     unit_evidence,
@@ -182,6 +182,6 @@ def test_dasgip_measured_flow_keeps_the_operator_reference_across_two_reprocesse
     assert units == {"mol/h"}
     assert flows[:2] == pytest.approx([0.29099837838820314, 0.29099837838820314], rel=1e-9)
     assert mapping_for(run_id, measured).unit_origin == "mapping"
-    assert {unit_evidence(row)["unit_origin"] for row in normalized_rows(run_id, measured)} == {
+    assert {unit_evidence(ch)["unit_origin"] for ch in channel_rows(run_id, measured)} == {
         "mapping"
     }

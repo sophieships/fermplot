@@ -4,15 +4,16 @@ import math
 from collections import Counter
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementNormalized
-from tests.analysis_plan_fixtures import add_other_response, refresh_effects_values
+from tests.analysis_plan_fixtures import (
+    add_other_response,
+    refresh_effects_values,
+    set_retained_quality,
+)
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
 from tests.artifact_fixtures import _created_artifact, _detail
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
@@ -110,12 +111,7 @@ def near_budget_responses(study):
     spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
     run_id = study.run_ids[0]
     with Session(study.engine) as db:
-        reading = db.scalars(
-            select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
-        ).one()
-        reading.quality = "bad"
-        db.get_one(MeasurementNormalized, reading.normalized_measurement_id).quality = "bad"
-        rewrite_run_channels(db, run_id)
+        set_retained_quality(db, run_id, "bad", hours=1)
         db.commit()
     spec["selection"]["window"] = {"kind": "interval", "start_hours": 1, "end_hours": 1}
     study.write(
