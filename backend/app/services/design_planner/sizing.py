@@ -127,7 +127,13 @@ def _assess(
     errors = [s * sqrt(variance) for s in scale]
     intact = probabilities(read.inputs, fit.df, errors)
     worst = worst_variance(
-        matrix, fit.fitted_space, fit.weights, column, existing=0, cutoff=fit.cutoff
+        matrix,
+        fit.fitted_space,
+        fit.normalized_weights,
+        fit.scales,
+        column,
+        existing=0,
+        cutoff=fit.cutoff,
     )
     loss_status: LossStatus = "estimable"
     loss_errors: list[float | None] = [None] * len(errors)

@@ -8,6 +8,7 @@ import numpy as np
 from scipy import stats
 
 from app.schemas.design_planner import PlannerMetrics
+from app.services.design_conditioning import column_normalized_svd
 
 type Term = tuple[int, ...]
 TOLERANCE = 1e-12
@@ -86,23 +87,23 @@ def pointwise_power(df: int, effect: float, se: float) -> float | None:
 
 
 class Precision:
-    """Identify estimable contrasts and their standard errors from the design SVD."""
+    """Identify estimable contrasts and their standard errors from the column-normalized SVD."""
 
     def __init__(self, matrix: np.ndarray) -> None:
-        u, singular, vt = np.linalg.svd(matrix, full_matrices=False)
-        self.cutoff = singular.max(initial=0.0) * max(matrix.shape) * np.finfo(float).eps
-        self.rank = int(np.count_nonzero(singular > self.cutoff))
+        svd = column_normalized_svd(matrix, full_vt=True)
+        self.cutoff = svd.cutoff
+        self.rank = svd.rank
         # Counting discarded directions would reject estimable contrasts in aliased designs.
-        self.ill_conditioned = (
-            self.rank > 0 and singular[0] > MAX_CONDITION * singular[self.rank - 1]
-        )
+        self.ill_conditioned = svd.ill_conditioned(MAX_CONDITION)
         self.df = len(matrix) - self.rank
-        basis = vt[: self.rank]
-        self.fitted_space = u[:, : self.rank]
-        self.weights = basis.T / singular[: self.rank]
+        self.scales = svd.scales
+        basis = svd.vt[: self.rank]
+        self.fitted_space = svd.u[:, : self.rank]
+        self.normalized_weights = basis.T / svd.singular[: self.rank]
+        self.weights = self.normalized_weights / self.scales[:, None]
         # A coefficient is identifiable only when all null vectors leave it unchanged.
-        self.null = np.eye(matrix.shape[1]) - basis.T @ basis
-        self.confounded = np.linalg.norm(self.null, axis=1) > TOLERANCE
+        self._null = svd.vt[self.rank :]
+        self.confounded = np.linalg.norm(self._null, axis=0) > TOLERANCE
 
     def coefficient(
         self, column: int, noise: float, effect: float
@@ -117,7 +118,11 @@ class Precision:
 
     def estimable(self, rows: np.ndarray) -> np.ndarray:
         """Check contrasts against the null space even when the full fit is deficient."""
-        return np.linalg.norm(rows @ self.null, axis=1) <= TOLERANCE
+        if not self.confounded.any():
+            return np.ones(len(rows), dtype=bool)
+        scaled = rows[:, self.confounded] / self.scales[self.confounded]
+        residual = np.linalg.norm(scaled @ self._null[:, self.confounded].T, axis=1)
+        return residual <= TOLERANCE * np.maximum(1.0, np.linalg.norm(scaled, axis=1))
 
     def aliases(
         self, x: np.ndarray, terms: list[Term], column: int

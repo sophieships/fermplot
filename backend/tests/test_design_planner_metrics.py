@@ -5,6 +5,7 @@ from itertools import product
 import numpy as np
 import pytest
 
+from app.services.design_conditioning import column_normalized_svd
 from app.services.design_planner.generate import worst_variance
 from app.services.design_planner.metrics import (
     Precision,
@@ -26,14 +27,59 @@ def _main(x, column=1):
 
 def test_narrowing_another_factor_cannot_inflate_target_power():
     x = np.array([(1, 13), (-1, -10), (0, 0), (-1, -7), (1, 13), (-1, -7), (-1, -13), (1, 10)])
-    # Rescaling X2 leaves the X1 variance and noncentral F power unchanged.
-    result = _main(x * [1, 0.0052])
-    assert result is not None
-    assert result.standard_error == pytest.approx(1.900882894873, rel=1e-10)
-    assert result.power == pytest.approx(0.071773297656, abs=1e-10)
-    assert result.max_vif == pytest.approx(24.841820987654, rel=1e-10)
-    assert _main(x * [1, 0.005]) is None
-    assert _main(x * [1, 1e-15]) is None
+    # Rescaling X2 leaves the X1 variance, noncentral F power, and VIF unchanged.
+    for scale in (1.0, 0.0052, 0.005, 1e-15):
+        result = _main(x * [1, scale])
+        assert result is not None
+        assert result.standard_error == pytest.approx(1.900882894873, rel=1e-10)
+        assert result.power == pytest.approx(0.071773297656, abs=1e-10)
+        assert result.max_vif == pytest.approx(24.841820987654, rel=1e-10)
+
+
+def test_collinear_design_withholds_scores_above_normalized_condition_limit():
+    clear = np.array([[1.0], [1.0 - 0.047], [1.0], [1.0]])
+    collinear = np.array([[1.0], [1.0 - 0.045], [1.0], [1.0]])
+    for scale in (1.0, 1e-12, 1e6):
+        accepted = _main(clear * scale)
+        assert accepted is not None
+        assert accepted.standard_error == pytest.approx((4 / 3) ** 0.5 / (0.047 * scale), rel=1e-10)
+        assert _main(collinear * scale) is None
+
+
+def test_column_normalized_svd_handles_zero_columns_and_rescaled_estimability():
+    orthogonal = np.array([[1.0, -1e-12], [1.0, 1e-12]])
+    svd = column_normalized_svd(orthogonal)
+    assert svd.rank == 2
+    assert svd.condition == pytest.approx(1.0)
+
+    with_zero = np.array([[1.0, 1.0, 0.0], [1.0, -1.0, 0.0], [1.0, 1.0, 0.0]])
+    zero_svd = column_normalized_svd(with_zero, full_vt=True)
+    assert zero_svd.rank == 2
+    assert zero_svd.scales.tolist() == pytest.approx([3**0.5, 3**0.5, 1.0])
+
+    # Col 0 == Col 1 are confounded while tiny orthogonal Col 2 stays estimable.
+    deficient = np.array([[1.0, 1.0, -1e-15], [1.0, 1.0, 1e-15], [1.0, 1.0, 0.0]])
+    fit = Precision(deficient)
+    assert fit.rank == 2
+    assert not fit.ill_conditioned
+    assert fit.confounded.tolist() == [True, True, False]
+    contrasts = np.array([[1.0, 1.0, 1.0], [1.0, -1.0, 1.0], [0.0, 0.0, 1.0]])
+    assert fit.estimable(contrasts).tolist() == [True, False, True]
+    se, _ = fit.coefficient(2, 1.0, 1.0)
+    assert se == pytest.approx(1.0 / (2**0.5 * 1e-15), rel=1e-10)
+
+    scaled = np.array([[1.0, -1e-12], [1.0, 1e-12], [1.0, -1e-12], [1.0, 1e-12]])
+    scaled_fit = Precision(scaled)
+    variance = worst_variance(
+        scaled,
+        scaled_fit.fitted_space,
+        scaled_fit.normalized_weights,
+        scaled_fit.scales,
+        1,
+        existing=0,
+        cutoff=scaled_fit.cutoff,
+    )
+    assert variance == pytest.approx(3.0 / (8 * 1e-24), rel=1e-10)
 
 
 def test_losing_either_repeat_gives_the_variance_of_the_remaining_rows():
@@ -50,8 +96,12 @@ def test_losing_either_repeat_gives_the_variance_of_the_remaining_rows():
         ]
     )
     fit = Precision(rows)
-    variance = worst_variance(rows, fit.fitted_space, fit.weights, 1, existing=6, cutoff=fit.cutoff)
-    sensitivity = np.linalg.pinv(rows[:-1])[1]
+    variance = worst_variance(
+        rows, fit.fitted_space, fit.normalized_weights, fit.scales, 1, existing=6, cutoff=fit.cutoff
+    )
+    remaining = rows[:-1]
+    scales = np.hypot.reduce(remaining, axis=0)
+    sensitivity = np.linalg.pinv(remaining / scales)[1] / scales[1]
     assert variance == pytest.approx(sensitivity @ sensitivity, rel=1e-12)
 
 
