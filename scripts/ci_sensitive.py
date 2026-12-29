@@ -39,6 +39,7 @@ def _collect_fields(
 
     The prefix keeps a field that one variant already requires from hiding the same field
     newly required by another. A variant added to a union therefore counts as new fields.
+    A nullable schema is no union, so its fields keep the names they have without the null.
     """
     for name in schema.get("required", []):
         fields.required[prefix + name] = owner
@@ -52,7 +53,12 @@ def _collect_fields(
     for part in [*schema.get("allOf", []), *content]:
         _collect_fields(document, part, fields, prefix, owner, seen)
     for keyword in ("anyOf", "oneOf"):
-        for index, variant in enumerate(schema.get(keyword, [])):
+        variants = schema.get(keyword, [])
+        present = [variant for variant in variants if variant.get("type") != "null"]
+        if len(present) == 1 < len(variants):
+            _collect_fields(document, present[0], fields, prefix, owner, seen)
+            continue
+        for index, variant in enumerate(variants):
             name = variant.get("$ref", "").rpartition("/")[2] or variant.get("title", index)
             _collect_fields(document, variant, fields, f"{prefix}{name}.", owner, seen)
     if items := schema.get("items"):

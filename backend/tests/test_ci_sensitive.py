@@ -160,7 +160,7 @@ def _tree(edit):
                 _json_body({"anyOf": [REASON, {"type": "null"}]}, required=False),
                 Edit=REQUIRED_EDIT,
             ),
-            ["body.Edit.reason"],
+            ["body.reason"],
             id="field-of-an-optional-body",
         ),
         pytest.param(
@@ -315,7 +315,7 @@ def test_a_field_newly_required_by_one_union_variant_takes_the_full_lanes(
         (
             "AmbrUploadOptions",
             "interval",
-            {("post", "/api/upload"): ["body.ambr_options.0.interval"]},
+            {("post", "/api/upload"): ["body.ambr_options.interval"]},
         ),
     ],
     ids=["nested-object", "array-item", "multipart-field", "json-in-a-multipart-part"],
@@ -331,6 +331,20 @@ def test_a_newly_required_nested_or_multipart_field_takes_the_full_lanes(schema,
 
     assert ci_sensitive.newly_required_inputs(json.loads(before), after) == changes
     assert ci_sensitive.sensitive_reasons([golden], lambda _: (before, json.dumps(after)))
+
+
+@pytest.mark.parametrize("keyword", ["anyOf", "oneOf"])
+def test_a_property_that_becomes_optional_and_nullable_requires_nothing_new(keyword):
+    before = json.loads((ci_changed.REPO_ROOT / ci_changed.GOLDEN_OPENAPI).read_text())
+    after = json.loads(json.dumps(before))
+    revise = after["components"]["schemas"]["AnalysisPlanRevise"]
+    plan = revise["properties"]["document"]
+    assert plan["$ref"].endswith("/AnalysisPlanV1")
+    assert after["components"]["schemas"]["AnalysisPlanV1"]["required"]
+    revise["properties"]["document"] = {keyword: [plan, {"type": "null"}]}
+    revise["required"].remove("document")
+
+    assert ci_sensitive.newly_required_inputs(before, after) == {}
 
 
 def test_new_operations_and_a_new_golden_stay_bounded():

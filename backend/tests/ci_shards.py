@@ -12,6 +12,7 @@ import os
 import sys
 from collections import Counter, defaultdict
 from hashlib import sha256
+from math import fsum
 from pathlib import Path
 
 import pytest
@@ -160,15 +161,16 @@ def pytest_configure(config):
 def merge(paths):
     """Write each file's seconds per test over every shard record in ``paths``.
 
-    Records from several runs average out the runners' differing speeds.
+    Records from several runs average out the runners' differing speeds. ``fsum`` makes the
+    result independent of the order of ``paths``, so equal records always split alike.
     """
-    seconds, tests = defaultdict(float), Counter()
+    seconds, tests = defaultdict(list), Counter()
     for path in paths:
         for file, entry in json.loads(Path(path).read_text()).items():
-            seconds[file] += entry["seconds"]
+            seconds[file].append(entry["seconds"])
             tests[file] += entry["tests"]
     lines = [
-        f"{json.dumps(_key(file))}: {seconds[file] / tests[file]:.2f}"
+        f"{json.dumps(_key(file))}: {fsum(seconds[file]) / tests[file]:.2f}"
         for file in sorted(tests)
         if tests[file]
     ]

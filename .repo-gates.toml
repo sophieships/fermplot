@@ -204,6 +204,7 @@ include_hosted = true
 "Frontend (lint, typecheck, unit tests, build)" = 475
 "Frontend unit tests (1)" = 240
 "Frontend unit tests (2)" = 240
+"Integration durations" = 45
 "Metrics ratchet" = 55
 "Pull-request gate (static, selected tests, core set)" = 380
 "Pull-request gate integration (core and selected)" = 450

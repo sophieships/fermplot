@@ -1,48 +1,46 @@
 name: Previous integration durations
 description: >-
-  Find the newest three green merge-train runs that kept every shard's durations, download
-  them once, and pass them on as this run's previous-integration-durations artifact
-outputs:
-  run_ids:
-    description: The train runs the artifact's durations come from; empty when there is no artifact
-    value: ${{ steps.upload.outcome == 'success' && steps.choose.outputs.run_ids || '' }}
+  Average the shard durations of the newest three complete green merge-train runs and pass
+  the one file every shard weighs its split by on as the integration-weights artifact.
+  Without a usable run, that is the committed file.
 runs:
   using: composite
   steps:
     - name: Choose the integration durations runs
       id: choose
+      continue-on-error: true
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
         script: |
           const { chooseRuns } = require(`${process.env.GITHUB_WORKSPACE}/.github/actions/previous-durations/choose.cjs`);
           core.setOutput('run_ids', (await chooseRuns({ github, context })).join(' '));
 
-    # A download from another run spends the repository's hourly API calls, and a shard
-    # downloading this run's artifact spends none. Every run names its files alike, so each
-    # gets its own directory.
-    - name: Download the integration durations
+    # Every run names its files alike, so each gets its own directory.
+    - name: Merge the runs' durations
       if: steps.choose.outputs.run_ids != ''
       shell: bash
+      working-directory: backend
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
         RUN_IDS: ${{ steps.choose.outputs.run_ids }}
         TARGET: ${{ runner.temp }}/integration-durations
       run: |
+        mkdir -p "$TARGET"
         for run in $RUN_IDS; do
           gh run download "$run" --pattern 'integration-durations-*' --dir "$TARGET/$run" ||
             rm -rf "${TARGET:?}/$run" &
         done
         wait
+        find "$TARGET" -name '*.json' -print0 | sort -z |
+          xargs -0 --no-run-if-empty uv run --locked --only-group test python -m tests.ci_shards merge
 
-    - name: Pass the integration durations to the shards
-      id: upload
-      if: steps.choose.outputs.run_ids != ''
-      continue-on-error: true
+    - name: Pass the integration weights to the shards
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: previous-integration-durations
-        path: ${{ runner.temp }}/integration-durations
+        name: integration-weights
+        path: backend/tests/integration-durations.json
         if-no-files-found: error
+        overwrite: true
         # A failed shard can be rerun days later and needs the split its siblings used.
         retention-days: 7

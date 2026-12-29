@@ -84,7 +84,6 @@ jobs:
             (github.event_name != 'pull_request' || steps.changes.outputs.browser_journey == 'true') }}
       golden_openapi: ${{ steps.mode.outputs.mode == 'full' && steps.changes.outputs.golden_openapi }}
       dependencies: ${{ steps.mode.outputs.mode == 'full' && steps.dependencies.outputs.dependencies }}
-      integration_durations: ${{ steps.integration-durations.outputs.run_ids }}
       # Set only on a merge-train probe (test_files not empty).
       probe: ${{ steps.probe.outputs.probe }}
       probe_lanes: ${{ steps.probe.outputs.lanes }}
@@ -154,11 +153,6 @@ jobs:
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
-      - name: Previous integration durations
-        id: integration-durations
-        if: steps.changes.outputs.backend == 'true' && steps.probe.outputs.probe != 'true'
-        uses: ./.github/actions/previous-durations
-
       - name: Documentation links
         if: steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true'
         run: make ci-doc-style
@@ -193,9 +187,32 @@ jobs:
           CI_UNIT_WORKERS: "3"
           AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
 
+  # Every shard must weigh the split alike, so one job prepares the weights they share.
+  integration-durations:
+    name: Integration durations
+    needs: detect-changes
+    if: needs.detect-changes.outputs.mode == 'fast' || needs.detect-changes.outputs.full_backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+
+      - name: Previous integration durations
+        uses: ./.github/actions/previous-durations
+
   pr-gate-integration:
     name: Pull-request gate integration (core and selected) (${{ matrix.shard }})
-    needs: detect-changes
+    needs: [detect-changes, integration-durations]
     if: needs.detect-changes.outputs.mode == 'fast'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -243,9 +260,11 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SHOW fsync"
 
       - &integration-durations
-        name: Use the previous integration durations
-        if: needs.detect-changes.outputs.integration_durations != ''
-        uses: ./.github/actions/integration-durations
+        name: Use the shared integration durations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: integration-weights
+          path: backend/tests
 
       - name: Run the pull-request integration gate
         uses: ./.github/actions/pr-gate
@@ -331,10 +350,12 @@ jobs:
             tests -m "$PYTEST_MARKERS"
 
       - name: Validate production worker compose
+        if: needs.detect-changes.outputs.full_backend == 'true'
         working-directory: .
         run: python3 scripts/check-worker-compose.py
 
       - name: Committed merge-conflict markers
+        if: needs.detect-changes.outputs.full_backend == 'true'
         working-directory: .
         run: scripts/check-conflict-markers.sh
 
@@ -357,11 +378,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - &checkout
-        name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -384,7 +401,7 @@ jobs:
   # count in the matrix, CI_SHARD and CI_SHARD_COUNT together, and the budgets in .repo-gates.toml.
   backend-integration:
     name: Backend integration
-    needs: detect-changes
+    needs: [detect-changes, integration-durations]
     if: needs.detect-changes.outputs.full_backend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -766,6 +783,7 @@ jobs:
     needs:
       - detect-changes
       - pr-gate
+      - integration-durations
       - pr-gate-integration
       - backend
       - tooling
