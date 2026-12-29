@@ -98,9 +98,9 @@ def cases() -> list[Case]:
         Case("cancellation", clustered(2.0**-22), 2, 1, 0, tolerance=1e-7),
         Case("mixed", clustered(e), 2, 1, 1, "refit"),
         Case("below cutoff", clustered(2.0**-52), 2, 1, 1, "below cutoff"),
-        Case("all refit", slope(-e, e, 0, 0), 2, 1, 1),
-        Case("refit threshold", slope(-141 * 2.0**-50, 141 * 2.0**-50, 0, 0), 2, 1, 1),
-        Case("clear threshold", slope(-142 * 2.0**-50, 142 * 2.0**-50, 0, 0), 2, 1, 0),
+        Case("all refit", slope(1, 1 - e, 1, 1), 2, 1, 1, "refit"),
+        Case("refit threshold", slope(1, 1 - 488 * 2.0**-50, 1, 1), 2, 1, 1, "refit"),
+        Case("clear threshold", slope(1, 1 - 492 * 2.0**-50, 1, 1), 2, 1, 0, tolerance=1e-2),
         Case("row order", order, 2, 1, 1, "refit"),
         *(Case(f"two refits, target {t}", two, 4, t, 2, "refit") for t in (1, 2, 3)),
     ]
@@ -223,7 +223,8 @@ def planner(case: Case, weights_scale: float = 1.0) -> Observation:
         actual = generate.worst_variance(
             case.rows,
             fit.fitted_space,
-            fit.weights * weights_scale,
+            fit.normalized_weights * weights_scale,
+            fit.scales,
             case.target,
             existing=case.existing,
             cutoff=fit.cutoff,

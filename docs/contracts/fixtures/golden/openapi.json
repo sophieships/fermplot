@@ -25887,7 +25887,7 @@
         "description": "A complete ordered run sheet and the assumptions for its interpretation.",
         "properties": {
           "algorithm_version": {
-            "default": 7,
+            "default": 8,
             "title": "Algorithm Version",
             "type": "integer"
           },
