@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
-"""Run the bounded gate: static checks, the ``core`` set and the tests a diff selects.
-
-Backend tests are selected through a static import graph over ``app.*``/``scripts.*``;
-frontend tests through relative and ``@/`` imports under ``frontend/src``. If backend
-selection exceeds its cap or cannot map a backend input, run the backend unit suite and
-keep the bounded integration selection. The test files the diff adds or edits always run.
-Uncommitted changes count. ``--gate`` runs a sensitive diff's full lanes instead.
-"""
+"""Select tests from the diff and import graphs. The PR gate expands sensitive changes."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shlex
@@ -31,6 +25,7 @@ from ci_changed import (  # noqa: E402
     classify_paths,
     github_paths,
     is_action_manifest,
+    is_inert,
     sensitive_reasons,
     worktree_changed_files,
 )
@@ -49,6 +44,18 @@ SYNTH_TESTS = "backend/tests/test_synth_"
 SYNTH_INPUTS = ("backend/scripts/synth_data/", SYNTH_TESTS)
 BACKEND_SELECTION_CAP = 30
 FRONTEND_SELECTION_CAP = 25
+PR_CHECKS = (
+    "ci-compose",
+    "ci-conflict-markers",
+    "ci-doc-style",
+    "lint-session-commits",
+    "lint-fake-db-doubles",
+    "lint-http-exceptions",
+    "lint-string-refusals",
+    "lint-review-rules",
+    "ci-scientific-versions",
+    "ci-backend-docstyle",
+)
 OPENAPI_GATE_TESTS = (
     "backend/tests/test_changed_test_file_selection.py",
     "backend/tests/test_check_changed_api.py",
@@ -66,13 +73,7 @@ GATE_TEST_FILES = (
     "backend/tests/test_script_test_selection.py",
 )
 GOLDEN = "docs/contracts/fixtures/golden/"
-FRONTEND_GLOBAL_INPUTS = (
-    "frontend/vitest.config.ts",
-    "frontend/package.json",
-    "frontend/bun.lock",
-    "frontend/tsconfig.json",
-    "frontend/src/features/runs/__tests__/setup.ts",
-)
+FRONTEND_SETUP = "frontend/src/features/runs/__tests__/setup.ts"
 
 
 def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
@@ -191,7 +192,7 @@ def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple
     selected: set[str] = set()
     tests = {test for test in graph if is_frontend_test(test)}
     for raw in paths:
-        if raw in FRONTEND_GLOBAL_INPUTS or not raw.startswith("frontend/src/"):
+        if raw == FRONTEND_SETUP or not raw.startswith("frontend/src/"):
             return [], True
         if is_frontend_test(raw):
             if raw not in graph:
@@ -232,24 +233,37 @@ def unmapped_contracts(paths: list[str]) -> list[str]:
     ]
 
 
+def frontend_selection(
+    paths: list[str], graph: dict[str, set[str]], contracts: list[str]
+) -> tuple[list[str], str | None]:
+    """Return focused Vitest files or the reason to run the full suite."""
+    inputs = [
+        p for p in paths
+        if p.startswith("frontend/") and (p.endswith(FRONTEND_SOURCE_SUFFIXES) or not is_inert(p))
+    ]
+    tests, fail_open = select_frontend_tests(inputs, graph) if inputs else ([], False)
+    if fail_open or any(
+        path.startswith("docs/contracts/fixtures/") and not path.startswith(GOLDEN)
+        for path in contracts
+    ):
+        return [], "frontend or fixture change the import graph cannot classify"
+    tests = sorted({*tests, *golden_reader_tests(paths, graph)})
+    if len(tests) > FRONTEND_SELECTION_CAP:
+        return [], f"{len(tests)} frontend test files exceed the cap of {FRONTEND_SELECTION_CAP}"
+    return tests, None
+
+
+def frontend_graph_for(paths: list[str]) -> dict[str, set[str]]:
+    return frontend_graph() if any(p.startswith(("frontend/", GOLDEN)) for p in paths) else {}
+
+
 def gate_plan(
     paths: list[str],
     backend: dict[str, set[str]],
     frontend: dict[str, set[str]],
 ) -> tuple[list[str], list[str], list[str], list[str], bool]:
     """Return the lanes, selected backend tests, frontend tests, notes, and unit fallback flag."""
-    lanes = [
-        "ci-compose",
-        "ci-conflict-markers",
-        "ci-doc-style",
-        "lint-session-commits",
-        "lint-fake-db-doubles",
-        "lint-http-exceptions",
-        "lint-string-refusals",
-        "lint-review-rules",
-        "ci-scientific-versions",
-        "ci-backend-docstyle",
-    ]
+    lanes = list(PR_CHECKS)
     notes: list[str] = []
     if any(path.startswith(DEPENDENCY_FILES) for path in paths):
         lanes.append("ci-security")
@@ -308,25 +322,10 @@ def gate_plan(
     classified, unknown = classify_paths(paths)
     if paths and classified.frontend:
         lanes.append("ci-frontend-static")
-    frontend_paths = [p for p in paths if p.startswith("frontend/")]
-    frontend_tests, fail_open = (
-        select_frontend_tests(frontend_paths, frontend) if frontend_paths else ([], False)
-    )
-    frontend_tests = sorted({*frontend_tests, *golden_reader_tests(paths, frontend)})
-    fail_open = fail_open or any(
-        path.startswith("docs/contracts/fixtures/") and not path.startswith(GOLDEN)
-        for path in contracts
-    )
-    over_frontend_cap = len(frontend_tests) > FRONTEND_SELECTION_CAP
-    if fail_open or over_frontend_cap:
-        reason = (
-            "frontend or fixture change the import graph cannot classify"
-            if fail_open
-            else f"{len(frontend_tests)} frontend test files exceed the cap of {FRONTEND_SELECTION_CAP}"
-        )
-        notes.append(f"{reason}: running the whole frontend unit suite")
+    frontend_tests, fallback = frontend_selection(paths, frontend, contracts)
+    if fallback:
+        notes.append(f"{fallback}: running the whole frontend unit suite")
         lanes.append("ci-frontend-test")
-        frontend_tests = []
     else:
         frontend_tests = sorted({*frontend_tests, *changed_frontend})
         if frontend_tests:
@@ -359,7 +358,7 @@ def gate(
         env["CI_PR_DIFF"] = diff_args
     if reasons:
         lanes, _ = classify_paths(paths)
-        targets = lanes.make_targets().split()
+        targets = list(dict.fromkeys([*PR_CHECKS, *lanes.make_targets().split()]))
         if GOLDEN_OPENAPI in paths:
             targets.append("check-changed-api")
         print("ci-pr: full lanes, " + "; ".join(reasons) + ": " + " ".join(targets), file=sys.stderr)
@@ -371,7 +370,7 @@ def gate(
         print(f"{label}: no test carries the core marker; refusing an empty core set.", file=sys.stderr)
         return 1
     backend = backend_graph() if any(p.startswith("backend/") for p in paths) else {}
-    frontend = frontend_graph() if any(p.startswith(("frontend/", GOLDEN)) for p in paths) else {}
+    frontend = frontend_graph_for(paths)
     lanes, selected, frontend_tests, notes, unit_fallback = gate_plan(paths, backend, frontend)
     env["CI_UNIT_FALLBACK"] = "1" if unit_fallback else "0"
     # Without frontend lanes, the shared runner can use their CPU budget for integration.
@@ -392,8 +391,20 @@ def gate(
         env["FRONTEND_TEST_PATHS"] = " ".join(
             shlex.quote(t.removeprefix("frontend/")) for t in frontend_tests
         )
+    if sensitive_runs_full_lanes and "ci-frontend-static" in lanes:
+        lanes.append("ci-frontend-build")
+    if diff_args == "--github" and lane_filter in ("rest", "backend"):
+        print(json.dumps({
+            "mode": "fast", "changed": len(paths), "core_only": len(set(core) - set(selected)),
+            "backend": len(selected), "full_unit": unit_fallback,
+            "frontend": len(frontend_tests), "full_vitest": "ci-frontend-test" in lanes,
+            "static": "ci-frontend-static" in lanes, "split": lane_filter == "backend",
+        }), file=sys.stderr, flush=True)
     if lane_filter != "all":
         lanes = [lane for lane in lanes if (lane == "test-integration") == (lane_filter == "integration")]
+    if lane_filter == "backend":
+        # The hosted frontend job runs the entire suite, including the build and bundle budget.
+        lanes = [lane for lane in lanes if not lane.startswith(("ci-frontend-", "test-frontend"))]
     for note in notes:
         print(f"{label}: {note}; main validates the rest", file=sys.stderr)
     print(
@@ -417,8 +428,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--github", action="store_true", help="diff from the Actions event")
     parser.add_argument("--gate", action="store_true", help="run a sensitive diff's full lanes")
     parser.add_argument(
-        "--lanes", choices=("all", "integration", "rest"), default="all",
-        help="run all bounded lanes, only test-integration, or all other bounded lanes",
+        "--lanes", choices=("all", "integration", "backend", "rest"), default="all",
+        help="run all lanes, integration only, non-integration backend checks, or all except integration",
     )
     parser.add_argument("--mode", action="store_true", help="print mode=fast or mode=full")
     args = parser.parse_args(argv)
@@ -438,6 +449,11 @@ def main(argv: list[str] | None = None) -> int:
         for reason in reasons:
             print(f"full lanes: {reason}", file=sys.stderr)
         print("mode=full" if reasons else "mode=fast")
+        if args.github and paths is not None and not reasons:
+            _, fallback = frontend_selection(
+                paths, frontend_graph_for(paths), unmapped_contracts(paths)
+            )
+            print(f"full_frontend={str(bool(fallback)).lower()}")
         return 0
     if paths is None:
         if args.lanes != "all":

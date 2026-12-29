@@ -14,10 +14,12 @@ guide disagrees with source code, follow source code and update this file.
   `TEST_MIGRATION_DATABASE_URL` required; never point at dev/prod). Overlapping runs
   refuse before reset. Avoid `make test-db-prune PRUNE_ARGS='--all-test-databases --yes'`
   while other worktrees are active.
-- `CI success` runs static checks, `pytest.mark.core` invariants (visibility, lineage,
-  command guarantees, API contracts, test-DB safety), `pytest.mark.reference` scientific
-  baselines, and diff-selected tests (rules and caps live in `scripts/ci_changed.py` and
-  `scripts/test_changed.py`; run `make test-integration TEST_PATHS=...` if a cap triggers).
+- PRs run static checks, `core`, selected tests and affected scientific `reference` files.
+  Above the backend cap all units run, but integration stays bounded. Use
+  `make test-integration TEST_PATHS=...` for missed cases. Frontend diffs check the build
+  and bundle budget, with full Vitest fallbacks in a parallel job. Migrations and trains take
+  full lanes. See
+  `scripts/ci_changed.py` and `scripts/test_changed.py`.
 - Keep PRs in **draft** while iterating; push and check `gh pr checks` instead of running
   full suites locally, and end your turn when only CI is running. `main`'s state never
   blocks a PR (failed jobs rerun once). Mark ready once `CI success (draft)` is green; if
