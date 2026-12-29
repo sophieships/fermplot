@@ -36,6 +36,20 @@ def test_a_script_copied_into_the_release_fixture_selects_its_consumers(script):
     assert "backend/tests/test_ops_deploy_lock.py" in selected
 
 
+def test_a_marked_tooling_test_imports_no_application_code(cached_backend_graph):
+    graph = cached_backend_graph()
+    tests = {
+        name
+        for path in test_sets.tooling_backend_tests()
+        for name in [path.removeprefix("backend/").removesuffix(".py").replace("/", ".")]
+    }
+
+    # The compose check names the worker module inside its sample files and never runs it.
+    assert {
+        name for name in tests if any(module.split(".")[0] == "app" for module in graph[name])
+    } == {"tests.test_worker_compose_check"}
+
+
 @pytest.mark.parametrize("helper", ["check_session_commits", "backend_import_graph"])
 def test_a_shared_checker_selects_the_tests_of_both_importers(helper):
     selected = test_sets.script_tests([f"scripts/{helper}.py"])

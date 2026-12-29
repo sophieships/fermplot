@@ -90,7 +90,18 @@ def test_classifies_pass_failure_skip_and_absence_in_rerun(tmp_path):
             (
                 "cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL "
                 "UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest -n 0 "
-                "-m 'not integration and not performance and not synth' tests/test_parse.py::test_row"
+                "-m 'not tooling and not integration and not performance and not synth' "
+                "tests/test_parse.py::test_row"
+            ),
+        ),
+        (
+            "tooling",
+            'file="tests/test_ops_deploy.py" classname="tests.test_ops_deploy" name="test_lock"',
+            (
+                "cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL "
+                "UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest -n 0 "
+                "-m 'tooling and not integration and not performance and not synth' "
+                "tests/test_ops_deploy.py::test_lock"
             ),
         ),
         (
@@ -102,7 +113,7 @@ def test_classifies_pass_failure_skip_and_absence_in_rerun(tmp_path):
             ),
         ),
         (
-            "frontend",
+            "frontend-2",
             'classname="src/routes/(user)/runs.test.ts" name="Runs &gt; loads rows"',
             "cd frontend && bun run test:run 'src/routes/(user)/runs.test.ts'",
         ),

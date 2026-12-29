@@ -34,6 +34,7 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
         "ci-security",
         "ci-backend-docstyle",
         "ci-backend-unit",
+        "test-tooling",
         "ci-integration",
         "ci-frontend-static",
         "ci-frontend-test",
@@ -88,9 +89,83 @@ def test_ci_changed_fails_when_the_classifier_fails(tmp_path):
 
 
 @pytest.fixture(scope="module")
-def ci_success_steps():
-    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
-    return workflow["jobs"]["ci-success"]["steps"]
+def ci_jobs():
+    return yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+
+
+@pytest.fixture(scope="module")
+def ci_success_steps(ci_jobs):
+    return ci_jobs["ci-success"]["steps"]
+
+
+def test_ci_success_needs_every_job_that_runs_before_it(ci_jobs):
+    assert set(ci_jobs["ci-success"]["needs"]) == set(ci_jobs) - {"ci-success", "advance-train"}
+
+
+def test_ci_success_checks_the_legs_of_every_matrix_job(ci_jobs):
+    action = yaml.safe_load(
+        (REPO_ROOT / ".github/actions/check-matrix-jobs/action.yml").read_text()
+    )
+    script = action["runs"]["steps"][0]["with"]["script"]
+
+    for job in ci_jobs.values():
+        if "matrix" in job.get("strategy", {}):
+            assert f"'{job['name'].partition('(')[0]}" in script
+
+
+def test_the_vitest_legs_split_the_suite_between_them(ci_jobs):
+    job = ci_jobs["frontend-test"]
+    legs = job["strategy"]["matrix"]["shard"]
+    shards = [
+        step["env"]["SHARD"].replace("${{ matrix.shard }}", str(leg))
+        for leg in legs
+        for step in job["steps"]
+        if "SHARD" in step.get("env", {})
+    ]
+
+    assert shards == [f"{leg}/{len(legs)}" for leg in range(1, len(legs) + 1)]
+
+
+def _evaluate(expression, values):
+    """Evaluate the ``&&``, ``||``, ``==`` and ``!=`` expressions that select a job."""
+    source = expression.strip().removeprefix("${{").removesuffix("}}")
+    for name in sorted(values, key=len, reverse=True):
+        source = source.replace(name, repr(values[name]))
+    return eval(" ".join(source.split()).replace("&&", "and").replace("||", "or"))  # noqa: S307
+
+
+@pytest.mark.parametrize(
+    ("event", "mode", "probe", "selected", "tooling", "browser"),
+    [
+        ("push", "full", "", (), "test-tooling", True),
+        ("workflow_dispatch", "full", "", (), "test-tooling", True),
+        ("workflow_dispatch", "full", "true", ("tooling", "browser_journey"), None, False),
+        ("workflow_dispatch", "full", "browser", (), None, True),
+        ("pull_request", "fast", "", (), None, False),
+        ("pull_request", "fast", "", ("tooling_tree",), "test-tooling-tree", False),
+        ("pull_request", "fast", "", ("tooling", "tooling_tree"), "test-tooling", False),
+        ("pull_request", "fast", "", ("browser_journey",), None, True),
+        ("pull_request", "full", "", (), "test-tooling", False),
+    ],
+)
+def test_the_event_and_the_diff_select_the_tooling_and_browser_jobs(
+    ci_jobs, event, mode, probe, selected, tooling, browser
+):
+    values = {
+        "github.event_name": event,
+        "steps.mode.outputs.mode": mode,
+        "steps.probe.outputs.probe": "true" if probe else "",
+        "steps.probe.outputs.browser": "true" if probe == "browser" else "",
+    } | {
+        f"steps.changes.outputs.{name}": str(name in selected).lower()
+        for name in ("tooling", "tooling_tree", "browser_journey")
+    }
+    outputs = ci_jobs["detect-changes"]["outputs"]
+
+    assert _evaluate(outputs["tooling"], values) is (tooling is not None)
+    if tooling:
+        assert _evaluate(outputs["tooling_target"], values) == tooling
+    assert _evaluate(outputs["browser_journey"], values) is browser
 
 
 @pytest.fixture(scope="module")
@@ -132,6 +207,9 @@ def test_ci_success_refuses_a_plan_without_an_active_head_or_a_mode(ci_success_s
     [
         "support-proof",
         "frontend",
+        "frontend-test",
+        "browser-journey",
+        "tooling",
         "backend",
         "backend-integration",
         "backend-scale",
@@ -148,6 +226,9 @@ def test_ci_success_requires_the_jobs_that_the_diff_selects(
     for name, lane, output in (
         ("PROOF", "support-proof", "support_proof"),
         ("FRONTEND", "frontend", "frontend"),
+        ("FRONTEND_TESTS", "frontend-test", "frontend"),
+        ("BROWSER", "browser-journey", "browser_journey"),
+        ("TOOLING", "tooling", "tooling"),
         ("UNITS", "backend", "full_backend"),
         ("DATABASE", "backend-integration", "full_backend"),
         ("SCALE", "backend-scale", "full_backend"),
@@ -159,6 +240,7 @@ def test_ci_success_requires_the_jobs_that_the_diff_selects(
         if (
             job == lane
             or (job.startswith("backend") and output == "full_backend")
+            or (job.startswith("frontend") and output == "frontend")
             or (job.startswith("pr-gate") and output == "mode == 'fast'")
         ):
             selected = selection
@@ -342,16 +424,28 @@ def test_make_routes_preserve_scientific_evidence_and_isolate_performance(tmp_pa
         + """
 import json, os, sys
 with open(os.environ['CAPTURE'], 'a') as output:
-    output.write(json.dumps({'args': sys.argv[1:], 'database': os.getenv('TEST_DATABASE_URL')}) + '\\n')
+    output.write(json.dumps({'args': sys.argv[1:], 'database': os.getenv('TEST_DATABASE_URL'), 'core_only': os.getenv('CORE_ONLY_TEST_PATHS')}) + '\\n')
 """
     )
     probe.chmod(0o755)
-    for target in ("test-unit", "ci-backend-unit", "ci-performance", "coverage", "ci-scientific"):
+    suite = "not integration and not performance and not synth"
+    markers = {
+        "ci-performance": "performance",
+        "ci-backend-unit": f"not tooling and {suite}",
+        "test-tooling": f"tooling and {suite}",
+        "test-tooling-tree": f"tooling_tree and {suite}",
+    }
+    for target in ("test-unit", "coverage", "ci-scientific", *markers):
         output = tmp_path / target
         result = subprocess.run(
             ["make", "--no-print-directory", target, "CI_ENV_READY=1", "TEST_PATHS=tests/probe.py"],
             cwd=REPO_ROOT,
-            env=dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", CAPTURE=str(output)),
+            env=dict(
+                os.environ,
+                PATH=f"{tmp_path}:{os.environ['PATH']}",
+                CAPTURE=str(output),
+                CORE_ONLY_TEST_PATHS="tests/probe.py",
+            ),
             capture_output=True,
             check=False,
             text=True,
@@ -359,10 +453,10 @@ with open(os.environ['CAPTURE'], 'a') as output:
         )
         assert result.returncode == 0, result.stderr
         commands = [json.loads(line) for line in output.read_text().splitlines()]
-        unit = next(c for c in commands if c["args"][:2] == ["run", "pytest"])
+        unit = next(c for c in commands if "pytest" in c["args"][:4])
         args = [
             expanded
-            for arg in unit["args"]
+            for arg in unit["args"][unit["args"].index("pytest") + 1 :]
             for expanded in (
                 (REPO_ROOT / "backend" / arg[1:]).read_text().splitlines()
                 if arg.startswith("@")
@@ -370,13 +464,11 @@ with open(os.environ['CAPTURE'], 'a') as output:
             )
         ]
         assert unit["database"] is None
-        assert args[args.index("-m") + 1] == (
-            "performance"
-            if target == "ci-performance"
-            else "not integration and not performance and not synth"
-            if target == "ci-backend-unit"
-            else "not integration and not performance"
+        assert args[args.index("-m") + 1] == markers.get(
+            target, "not integration and not performance"
         )
+        # The gate exports the narrowing for its selected files; a whole suite must not see it.
+        assert (unit["core_only"] is None) == (target in markers and target != "ci-performance")
         if target in {"coverage", "ci-scientific"}:
             steps = [c["args"] for c in commands]
             prepare = steps.index(
