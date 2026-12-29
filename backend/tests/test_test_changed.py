@@ -670,6 +670,47 @@ def test_proposer_inputs_keep_direct_tests_beside_the_whole_unit_suite(
     assert "backend/tests/test_synth_data.py" not in selected
 
 
+@pytest.mark.parametrize(
+    ("path", "test", "hosted_unit_paths"),
+    [
+        ("backend/tests/synth_layout_fixtures.py", "tests/test_synth_layout_profiles.py", None),
+        (
+            "backend/app/services/growth_window.py",
+            "tests/test_synth_analysis_scoring.py",
+            "tests/test_synth_analysis_scoring.py",
+        ),
+    ],
+    ids=["synth-job-selected", "synth-job-not-selected"],
+)
+def test_the_hosted_gate_leaves_synthetic_unit_tests_to_the_synth_job_that_runs_them(
+    monkeypatch, use_cached_selection_graphs, path, test, hosted_unit_paths
+):
+    calls = {}
+    monkeypatch.setattr(test_changed, "github_paths", lambda: [path])
+    for lane_filter in ("all", "rest", "integration"):
+        monkeypatch.setattr(
+            test_changed,
+            "run",
+            lambda command, *, cwd, env, name=lane_filter: (
+                calls.update({name: (command[2:], env)}) or 0
+            ),
+        )
+        assert test_changed.main(["--github", "--gate", "--lanes", lane_filter]) == 0
+
+    local_lanes, local = calls["all"]
+    assert {"ci-backend-unit", "test-unit"} <= set(local_lanes)
+    assert test in local["UNIT_TEST_PATHS"].split()
+
+    lanes, hosted = calls["rest"]
+    assert "ci-backend-unit" not in lanes
+    assert ("test-unit" in lanes) == (hosted_unit_paths is not None)
+    assert hosted["UNIT_TEST_PATHS"] == (hosted_unit_paths or "")
+
+    lanes, integration = calls["integration"]
+    assert lanes == ["test-integration"]
+    assert test in integration["TEST_PATHS"].split()
+
+
 def test_a_generator_change_selects_the_analysis_scoring_with_the_other_synthetic_tests(
     cached_backend_graph,
 ):

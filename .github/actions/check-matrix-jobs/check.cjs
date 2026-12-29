@@ -1,7 +1,7 @@
 // The legs each matrix job in ci.yml runs, by job id.
 const MATRIX_JOBS = {
   'backend-integration': { name: 'Backend integration', legs: 8 },
-  'pr-gate-integration': { name: 'Pull-request gate integration (core and selected)', legs: 2 },
+  'pr-gate-integration': { name: 'Pull-request gate integration (core and selected)', legs: 4 },
   synth: { name: 'Synthetic-data generator tests', legs: 3 },
   'frontend-test': { name: 'Frontend unit tests', legs: 2 },
 };

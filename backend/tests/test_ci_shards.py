@@ -198,6 +198,88 @@ def test_merged_records_give_each_file_its_mean_seconds_per_test_over_every_run(
     }
 
 
+def test_merging_runs_weighs_each_file_over_the_runs_that_have_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(ci_shards, "DURATIONS", tmp_path / "durations.json")
+    runs = [
+        {"tests/test_steady.py": (10.0, 10), "tests/test_grown.py": (2.0, 1)},
+        {"tests/test_steady.py": (20.0, 10), "tests/test_grown.py": (4.0, 4)},
+        {"tests/test_steady.py": (60.0, 10), "tests/test_new.py": (5.0, 1)},
+        {"tests/test_empty.py": (0.0, 0)},
+    ]
+    records = []
+    for index, run in enumerate(runs):
+        # Every run names its records alike, so each keeps its own directory.
+        record = tmp_path / str(index) / "integration-durations-1.json"
+        record.parent.mkdir()
+        record.write_text(
+            json.dumps({path: {"seconds": s, "tests": n} for path, (s, n) in run.items()})
+        )
+        records.append(record)
+
+    ci_shards.merge(records)
+
+    assert ci_shards._recorded() == {
+        "tests/test_steady.py": 3.0,
+        "tests/test_grown.py": 1.2,
+        "tests/test_new.py": 5.0,
+    }
+
+
+CHOOSE_HARNESS = """
+const { chooseRuns } = require(process.argv[1]);
+const { pages, artifacts } = JSON.parse(process.argv[2]);
+const read = [];
+const paginate = async (_route, { run_id }) => { read.push(run_id); return artifacts[run_id]; };
+paginate.iterator = async function* () { for (const data of pages) yield { data }; };
+chooseRuns({ github: { paginate, rest: { actions: {} } }, context: { repo: {} } })
+  .then((chosen) => console.log(JSON.stringify({ chosen, read })));
+"""
+
+
+def _choose_runs(*pages):
+    """Return the chosen run ids and those whose artifacts were listed."""
+    artifacts = {run["id"]: run.pop("artifacts") for page in pages for run in page}
+    script = BACKEND.parent / ".github/actions/previous-durations/choose.cjs"
+    payload = json.dumps({"pages": pages, "artifacts": artifacts})
+    report = json.loads(
+        subprocess.check_output(["node", "-e", CHOOSE_HARNESS, str(script), payload], text=True)
+    )
+    return report["chosen"], report["read"]
+
+
+def _train(run_id, *, branch="train/abc", durations=2, splits=2, expired=False):
+    kept = {"integration-durations": durations, "integration-split": splits}
+    return {
+        "id": run_id,
+        "head_branch": branch,
+        "artifacts": [
+            {"name": f"{name}-{shard}", "expired": expired}
+            for name, count in kept.items()
+            for shard in range(1, count + 1)
+        ],
+    }
+
+
+def test_the_durations_come_from_the_newest_three_complete_train_runs():
+    chosen, read = _choose_runs(
+        [
+            _train(9, branch="feature"),
+            _train(8),
+            _train(7, durations=1),
+            _train(6, durations=0, splits=0),
+        ],
+        [_train(5, expired=True), _train(4), _train(3), _train(2)],
+    )
+
+    assert chosen == [8, 4, 3]
+    assert read == [8, 7, 6, 5, 4, 3]
+
+
+@pytest.mark.parametrize("runs", [[], [1], [2, 1]])
+def test_fewer_than_three_complete_train_runs_are_all_used(runs):
+    assert _choose_runs([_train(run_id) for run_id in runs])[0] == runs
+
+
 @pytest.mark.parametrize("value", ["0/3", "4/3", "1", "a/3", "1/0"])
 def test_a_shard_outside_one_to_its_count_is_refused(value):
     with pytest.raises(ValueError, match="CI_SHARD"):

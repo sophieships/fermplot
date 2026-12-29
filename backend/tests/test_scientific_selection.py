@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import test_changed  # noqa: E402
+import test_sets  # noqa: E402
 
 pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
 
@@ -95,9 +97,12 @@ HAND_KEPT_LIST = (
 
 
 def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regression(
-    cached_backend_graph,
+    monkeypatch, cached_backend_graph
 ):
     graph = cached_backend_graph()
+    modules = test_sets.scientific_modules(graph)
+    monkeypatch.setattr(test_sets, "scientific_modules", lambda _graph: modules)
+    monkeypatch.setattr(test_sets, "_marked_backend_tests", cache(test_sets._marked_backend_tests))
     tracked = subprocess.run(
         ["git", "ls-files", "backend/app", "backend/tests", "backend/sample-data"],
         cwd=REPO_ROOT,

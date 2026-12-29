@@ -120,6 +120,7 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
     assert test_changed.main(["--github", "--mode"]) == 0
     mode = dict(line.split("=") for line in capsys.readouterr().out.splitlines())
     assert mode["full_frontend"] == ("true" if frontend_lane == "ci-frontend-test" else "false")
+    assert mode["backend_unit"] == str(whole_unit).lower()
 
     assert test_changed.gate(paths, dry_run=False) == 0
     all_plan = capsys.readouterr().err
@@ -150,13 +151,15 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
     ) = calls
     assert integration == ["test-integration"]
     assert "test-integration" not in rest
-    tooling = [lane for lane in all_lanes if lane.startswith("test-tooling")]
-    assert sorted(integration + rest + tooling) == sorted(all_lanes)
+    elsewhere = [
+        lane for lane in all_lanes if lane.startswith("test-tooling") or lane == "ci-backend-unit"
+    ]
+    assert sorted(integration + rest + elsewhere) == sorted(all_lanes)
     assert [lane for lane in rest if "frontend" in lane] == (
         ["ci-frontend-static", frontend_lane, "ci-frontend-build"] if frontend_lane else []
     )
     assert backend == [lane for lane in rest if "frontend" not in lane]
-    assert ("ci-backend-unit" in rest) == whole_unit
+    assert ("ci-backend-unit" in all_lanes) == whole_unit
     assert ("test-unit" in rest) == (not whole_unit)
     assert ("exceed the cap" in all_plan) == (
         backend_graph is OVER_THE_CAP_GRAPH and len(paths) > 1

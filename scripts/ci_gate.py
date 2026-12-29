@@ -52,10 +52,7 @@ LANES: dict[str, Lane] = {
         Lane("ci-security", cpu=1, expected=15),
         Lane("ci-backend-docstyle", deps=("backend-env",), expected=1),
         Lane("check-changed-api", deps=("backend-env",), expected=3),
-        # The hosted pull-request gate lowers this so the suite shares its runner with the
-        # static checks.
-        Lane("ci-backend-unit", deps=("backend-env",),
-             cpu=int(os.environ.get("CI_UNIT_LANE_CPU", "4")), expected=75),
+        Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=75),
         Lane("test-tooling", deps=("backend-env",), cpu=4, expected=110),
         Lane("test-tooling-tree", deps=("backend-env",), cpu=4, expected=45),
         Lane("ci-integration", deps=("backend-env",),
