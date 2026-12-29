@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -13,12 +15,15 @@ from tests.ops_host_fixtures import (
     Releases,
     add_copy,
     add_image,
+    assert_seeds_unchanged,
+    build_releases,
     calls,
     commit_release,
     current,
     databases,
     hold_lock,
     image_tag,
+    private_releases,
     registry_digest,
     run_script,
     running,
@@ -28,8 +33,8 @@ from tests.ops_host_fixtures import releases as releases
 pytestmark = pytest.mark.tooling
 
 
-@pytest.fixture
-def migrated_release(releases: Releases) -> Releases:
+def _build_migrated_release(root: Path) -> Releases:
+    releases = build_releases(root)
     state = releases.host / "state"
     (state / f"head-{releases.new}").write_text("rev_02")
     completed = releases.deploy("--allow-migration", releases.new)
@@ -38,6 +43,14 @@ def migrated_release(releases: Releases) -> Releases:
     (state / "calls").write_text("")
     (state / "compose-calls").write_text("")
     return releases
+
+
+@pytest.fixture
+def migrated_release(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[Releases]:
+    yield private_releases("migrated", _build_migrated_release, tmp_path, tmp_path_factory)
+    assert_seeds_unchanged()
 
 
 @pytest.mark.parametrize(

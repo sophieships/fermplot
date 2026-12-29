@@ -11,9 +11,22 @@ import pytest
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "ci_changed.py"
 sys.path.insert(0, str(SCRIPT_PATH.parent))
+import check_changed_api  # noqa: E402
 import ci_changed  # noqa: E402
 
 pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
+
+@pytest.fixture
+def build_changed_cases(tmp_path, monkeypatch):
+    """Run the case builder's command in this process over the diff in ``tmp_path``."""
+
+    def build():
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["check_changed_api.py", "--base-ref", "main"])
+        check_changed_api.main()
+
+    return build
 
 
 def test_operation_selection_follows_transitive_refs_and_keeps_methods_separate(tmp_path, git_repo):
@@ -85,7 +98,7 @@ def test_operation_selection_follows_transitive_refs_and_keeps_methods_separate(
     ]
 
 
-def test_the_case_builder_covers_the_whole_golden(tmp_path, git_repo):
+def test_the_case_builder_covers_the_whole_golden(tmp_path, git_repo, build_changed_cases, capsys):
     path = ci_changed.GOLDEN_OPENAPI
     source = (SCRIPT_PATH.parents[1] / path).read_text()
     document = json.loads(source)
@@ -96,14 +109,8 @@ def test_the_case_builder_covers_the_whole_golden(tmp_path, git_repo):
     git_repo("commit", "-qm", "empty schema")
     golden.write_text(source)
 
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT_PATH.with_name("check_changed_api.py")), "--base-ref", "main"],
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
+    build_changed_cases()
+    lines = capsys.readouterr().out.splitlines()
 
     operations = {
         f"{method.upper()} {route}"
@@ -111,7 +118,7 @@ def test_the_case_builder_covers_the_whole_golden(tmp_path, git_repo):
         for method in ci_changed.OPENAPI_METHODS & item.keys()
     }
     valid, invalid, skipped = set(), set(), set()
-    for line in result.stdout.splitlines():
+    for line in lines:
         if line.startswith("Building a valid case for "):
             valid.add(line.removeprefix("Building a valid case for "))
         elif line.startswith("Building an invalid case for "):
@@ -128,42 +135,42 @@ def test_the_case_builder_covers_the_whole_golden(tmp_path, git_repo):
     assert invalid.isdisjoint(skipped)
     assert {"GET /health", "GET /api/runs/{run_id}", "DELETE /api/metrics/{code}"} <= skipped
     assert {"GET /api/experiments", "PUT /api/experiments/{experiment_id}/responses"} <= invalid
-    assert result.stdout.splitlines()[-1] == (
+    assert lines[-1] == (
         f"Built {len(valid)} valid and {len(invalid)} invalid cases. "
         f"Skipped {len(skipped)} invalid cases."
     )
 
 
-def test_the_case_builder_accepts_a_refused_description_change(tmp_path, git_repo):
+def test_the_case_builder_accepts_a_refused_description_change(
+    tmp_path, git_repo, build_changed_cases, capsys
+):
     path = ci_changed.GOLDEN_OPENAPI
-    source = (SCRIPT_PATH.parents[1] / path).read_text()
+    document = json.loads((SCRIPT_PATH.parents[1] / path).read_text())
+    # Every operation can answer Refused; the whole-golden case builds them all.
+    routes = ("/api/experiments", "/api/metrics/{code}", "/api/runs/{run_id}")
+    document["paths"] = {route: document["paths"][route] for route in routes}
     golden = tmp_path / path
     golden.parent.mkdir(parents=True)
-    golden.write_text(source)
+    golden.write_text(json.dumps(document))
     git_repo("add", str(golden))
     git_repo("commit", "-qm", "base schema")
-    document = json.loads(source)
     document["components"]["schemas"]["Refused"]["description"] = "The API refused the request."
     golden.write_text(json.dumps(document))
 
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT_PATH.with_name("check_changed_api.py")), "--base-ref", "main"],
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    build_changed_cases()
 
-    assert result.returncode == 0, result.stderr
-    assert "Building an invalid case for GET /api/experiments" in result.stdout
+    output = capsys.readouterr().out
+    assert "Building an invalid case for GET /api/experiments" in output
     assert (
         "Skipping invalid case for DELETE /api/metrics/{code} (no negatable request inputs)."
-        in result.stdout
+        in output
     )
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["fixed", "before-686"])
-def test_the_case_builder_detects_the_response_batch_regression(tmp_path, git_repo, legacy):
+def test_the_case_builder_detects_the_response_batch_regression(
+    tmp_path, git_repo, build_changed_cases, capsys, legacy
+):
     path = ci_changed.GOLDEN_OPENAPI
     golden = tmp_path / path
     golden.parent.mkdir(parents=True)
@@ -178,21 +185,16 @@ def test_the_case_builder_detects_the_response_batch_regression(tmp_path, git_re
     git_repo("commit", "-qm", "base schema")
     golden.write_text(json.dumps(previous if legacy else fixed))
 
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT_PATH.with_name("check_changed_api.py")), "--base-ref", "main"],
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    if legacy:
+        with pytest.raises(Exception, match="does not support this schema"):
+            build_changed_cases()
+    else:
+        build_changed_cases()
 
-    assert result.stdout.splitlines()[:2] == [
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:2] == [
         "Building a valid case for PUT /api/experiments/{experiment_id}/responses",
         "Building an invalid case for PUT /api/experiments/{experiment_id}/responses",
     ]
-    if legacy:
-        assert result.returncode != 0
-        assert "does not support this schema" in result.stderr
-    else:
-        assert result.returncode == 0, result.stderr
-        assert "Built 1 valid and 1 invalid cases. Skipped 0 invalid cases." in result.stdout
+    if not legacy:
+        assert lines[-1] == "Built 1 valid and 1 invalid cases. Skipped 0 invalid cases."
