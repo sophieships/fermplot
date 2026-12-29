@@ -314,6 +314,7 @@ class RunRetainedResultsRecord(_StrictModel):
     run_id: UUID
     analysis_runs: list[dict[str, Any]] = Field(default_factory=list)
     closure_receipts: list[RunClosureReceiptRecord] = Field(default_factory=list)
+    reprocessing_lineage: list[dict[str, Any]] = Field(default_factory=list)
 
 
 WORKSPACE_BUNDLE_SCHEMA_MODELS: dict[str, type[BaseModel]] = {

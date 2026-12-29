@@ -6,13 +6,19 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
 from app.api.bundle_response import PreparedBundleResponse as _PreparedBundleResponse
-from app.auth import active_workspace, parse_id_or_not_found, require_workspace_viewer
+from app.api.refusals import TEXT, coded_refusal, refusal_responses
+from app.auth import (
+    active_workspace,
+    parse_id_or_not_found,
+    require_workspace_admin,
+    require_workspace_viewer,
+)
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import ScientificReadUnavailable, get_db, scientific_read_session
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.roles import role_at_least
 from app.kernel.wire import NO_STORE
-from app.models.domain import TargetType
+from app.models.domain import DataSource, IngestionJob, TargetType
 from app.schemas.auth import Principal
 from app.services.export_audit import record_export_audit
 from app.services.run_commands import visible_run
@@ -25,8 +31,16 @@ from app.services.run_export import (
     parse_bundle_components,
     prepare_run_bundle,
 )
+from app.services.superseded_snapshots import (
+    SupersededSnapshotError,
+    verify_superseded_snapshot_file,
+)
 
 router = APIRouter()
+
+SUPERSEDED_SNAPSHOT_MISMATCH_MESSAGE = (
+    "The superseded generation snapshot is missing or failed SHA-256 verification."
+)
 
 
 @router.get(
@@ -104,6 +118,99 @@ def export_run_bundle(
     return _PreparedBundleResponse(
         path,
         media_type="application/zip",
+        filename=filename,
+        headers=NO_STORE,
+    )
+
+
+@router.get(
+    "/runs/{run_id}/superseded-snapshots/{job_id}",
+    response_class=FileResponse,
+    responses={
+        **refusal_responses(
+            503,
+            "The superseded generation snapshot failed integrity verification",
+            coded_refusal("superseded_snapshot_checksum_mismatch", message=TEXT),
+        ),
+    },
+    dependencies=[Depends(require_workspace_admin), Depends(demo_preparation)],
+)
+@limiter.limit(DATA_LIMIT)
+def download_superseded_snapshot(
+    request: Request,
+    run_id: str,
+    job_id: str,
+    actor: Principal = Depends(require_workspace_admin),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """Verify and stream one immutable superseded generation snapshot for a run."""
+    workspace = active_workspace(actor)
+    run_uuid = parse_id_or_not_found(run_id)
+    job_uuid = parse_id_or_not_found(job_id)
+    run = visible_run(db, workspace.id, run_uuid)
+    job = (
+        db.query(IngestionJob)
+        .join(DataSource, DataSource.id == IngestionJob.data_source_id)
+        .filter(
+            IngestionJob.id == job_uuid,
+            DataSource.run_id == run.id,
+            DataSource.workspace_id == workspace.id,
+            IngestionJob.superseded_snapshot_storage_key.is_not(None),
+        )
+        .first()
+    )
+    if (
+        job is None
+        or job.superseded_snapshot_storage_key is None
+        or job.superseded_snapshot_sha256 is None
+    ):
+        raise NotVisible()
+    storage_key = job.superseded_snapshot_storage_key
+    expected_sha256 = job.superseded_snapshot_sha256
+    expected_bytes = job.superseded_snapshot_bytes
+    row_count = job.superseded_snapshot_row_count
+    snapshot_format = job.superseded_snapshot_format
+    data_source_id = job.data_source_id
+    run_uuid = run.id
+    workspace_id = workspace.id
+    bind = db.get_bind()
+    db.close()
+
+    try:
+        path = verify_superseded_snapshot_file(
+            storage_key,
+            expected_sha256=expected_sha256,
+            expected_bytes=expected_bytes,
+        )
+    except SupersededSnapshotError as exc:
+        raise Refusal(
+            RefusalKind.UNAVAILABLE,
+            "superseded_snapshot_checksum_mismatch",
+            message=SUPERSEDED_SNAPSHOT_MISMATCH_MESSAGE,
+            headers=NO_STORE,
+        ) from exc
+
+    filename = f"superseded-{job_uuid}.jsonl.gz"
+    record_export_audit(
+        bind,
+        request=request,
+        actor=actor,
+        target_type=TargetType.INGESTION_JOB,
+        target_id=str(job_uuid),
+        workspace_id=workspace_id,
+        parameters={
+            "run_id": str(run_uuid),
+            "data_source_id": str(data_source_id),
+            "format": snapshot_format,
+            "sha256": expected_sha256,
+            "bytes": expected_bytes,
+            "row_count": row_count,
+            "filename": filename,
+        },
+    )
+    return FileResponse(
+        path,
+        media_type="application/gzip",
         filename=filename,
         headers=NO_STORE,
     )
