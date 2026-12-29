@@ -10,6 +10,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 from backend_import_graph import imported_modules
@@ -19,7 +20,8 @@ PACKAGE = "backend/tests"
 ALLOWLIST = "backend/fake-db-allowlist.txt"
 MOCK_ALLOWLIST = "backend/mock-session-allowlist.txt"
 DOUBLE_MODULES = {"db_doubles", "identity_doubles"}
-MOCKS = {"AsyncMock", "MagicMock", "Mock", "NonCallableMagicMock", "SimpleNamespace"}
+MODELS = "backend/app/models"
+MOCKS = {"AsyncMock", "MagicMock", "Mock", "NonCallableMagicMock", "SimpleNamespace", "object"}
 DATABASE_NAME = re.compile(r"(?:\w*_)?db")
 SESSION_NAME = re.compile(r"(?:\w*_)?(?:db|database|session)")
 SESSION_CLASSES = {"AsyncSession", "Session"}
@@ -38,13 +40,67 @@ BOUNDARIES = {
     "utc_now",
 }
 FAKE_CLASS = re.compile(r"_?Fake.*(?:DB|Database|Session|Query)")
+ORM_STATE = {"add", "add_all", "begin_nested", "expunge", "flush", "no_autoflush", "refresh"}
+TRANSACTION = {"commit", "rollback"}
+# A psycopg cursor or connection double, which tests driver plumbing, has one of these.
+DRIVER_CALLS = {"cursor", "fetchall", "fetchmany", "fetchone"}
+CREATED_TABLE = re.compile(
+    r"\bCREATE\s+(?:TEMP(?:ORARY)?\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"`\[]?(\w+)",
+    re.IGNORECASE,
+)
+
+
+@cache
+def _production_tables() -> frozenset[str]:
+    return frozenset(
+        value.value
+        for path in (REPO_ROOT / MODELS).rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        for targets, value in [_assignment(node)]
+        if isinstance(value, ast.Constant)
+        and isinstance(value.value, str)
+        and any(_tail(target) == "__tablename__" for target in targets)
+    )
+
+
+def _creates_production_table_in_sqlite(tree: ast.Module) -> bool:
+    created = {
+        name.lower()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        for name in CREATED_TABLE.findall(node.value)
+    }
+    return bool(created & _production_tables()) and "sqlite" in ast.unparse(tree)
+
+
+def _is_session_shaped(node: ast.ClassDef) -> bool:
+    """Return whether a class answers the calls of an ORM session, whatever its name."""
+    members = {
+        name
+        for item in node.body
+        for name in (
+            [item.name]
+            if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
+            else map(_tail, _assignment(item)[0])
+        )
+    }
+    if members & {"scalar", "scalars"}:
+        return True
+    reads = members & {"execute", "query"}
+    state = ORM_STATE if members & DRIVER_CALLS else ORM_STATE | TRANSACTION
+    return len(reads) > 1 or bool(reads and members & state)
 
 
 def _violates(path: Path, tree: ast.Module) -> bool:
     if imported_modules(path, tree) & {f"tests.{name}" for name in DOUBLE_MODULES}:
         return True
+    if _creates_production_table_in_sqlite(tree):
+        return True
     return any(
-        (isinstance(node, ast.ClassDef) and FAKE_CLASS.fullmatch(node.name))
+        (
+            isinstance(node, ast.ClassDef)
+            and (FAKE_CLASS.fullmatch(node.name) or _is_session_shaped(node))
+        )
         or (isinstance(node, ast.ImportFrom) and node.module in DOUBLE_MODULES and not node.level)
         or (isinstance(node, ast.Import) and any(item.name in DOUBLE_MODULES for item in node.names))
         for node in ast.walk(tree)
@@ -84,22 +140,50 @@ def _assignment(node: ast.AST) -> tuple[list[ast.expr], ast.expr | None]:
     return [], None
 
 
-def _patches_application(node: ast.AST) -> bool:
-    if not (isinstance(node, ast.Call) and _tail(node.func) == "patch"):
-        return False
-    for target in _arguments(node, {"target"}):
-        if isinstance(target, ast.Constant) and isinstance(target.value, str):
-            path = target.value.split(".")
-            return path[0] == "app" and not BOUNDARIES & set(path)
-    return False
+def _imported_names(tree: ast.Module) -> dict[str, str]:
+    """Map each name an import binds to the dotted path it stands for."""
+    names = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                root = item.name.partition(".")[0]
+                names[item.asname or root] = item.name if item.asname else root
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for item in node.names:
+                names[item.asname or item.name] = f"{node.module}.{item.name}"
+    return names
 
 
-def _unit_patches(node: ast.AST) -> bool:
+def _patched_path(node: ast.AST, names: dict[str, str]) -> str:
+    """Return the dotted path that a ``patch`` or ``patch.object`` call replaces, or ``""``."""
+    if not isinstance(node, ast.Call):
+        return ""
+    if _tail(node.func) == "patch":
+        for target in _arguments(node, {"target"}):
+            if isinstance(target, ast.Constant) and isinstance(target.value, str):
+                return target.value
+    elif ast.unparse(node.func).endswith("patch.object"):
+        attributes = [*node.args[1:2], *(k.value for k in node.keywords if k.arg == "attribute")]
+        for target in _arguments(node, {"target"}):
+            root, *rest = ast.unparse(target).split(".")
+            replaced = [a.value for a in attributes if isinstance(a, ast.Constant)]
+            return ".".join(map(str, [names.get(root, root), *rest, *replaced]))
+    return ""
+
+
+def _patches_application(node: ast.AST, names: dict[str, str]) -> bool:
+    path = _patched_path(node, names).split(".")
+    return path[0] == "app" and not BOUNDARIES & set(path)
+
+
+def _unit_patches(node: ast.AST, names: dict[str, str]) -> bool:
     """Return whether code outside an integration test patches an ``app`` name."""
     if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
         if _marks_integration(node.decorator_list):
             return False
-    return _patches_application(node) or any(map(_unit_patches, ast.iter_child_nodes(node)))
+    return _patches_application(node, names) or any(
+        _unit_patches(child, names) for child in ast.iter_child_nodes(node)
+    )
 
 
 def _names_session(target: ast.expr) -> bool:
@@ -151,7 +235,7 @@ def _mocks_internals(_path: Path, tree: ast.Module) -> bool:
         for targets, value in [_assignment(node)]
         if value is not None and any(_tail(target) == "pytestmark" for target in targets)
     ]
-    return not _marks_integration(module_marks) and _unit_patches(tree)
+    return not _marks_integration(module_marks) and _unit_patches(tree, _imported_names(tree))
 
 
 def _find(root: Path, violates: Callable[[Path, ast.Module], bool]) -> set[str]:
@@ -165,7 +249,7 @@ def _find(root: Path, violates: Callable[[Path, ast.Module], bool]) -> set[str]:
 
 
 def find_files(root: Path) -> set[str]:
-    """Find test files that define or import a legacy ORM double."""
+    """Find test files with an ORM double or a SQLite copy of a production table."""
     return _find(root, _violates)
 
 
@@ -225,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
             args.base,
             ALLOWLIST,
             fakes,
-            "use PostgreSQL or a unit test without a fake ORM",
+            "use PostgreSQL or a unit test without a fake ORM or a SQLite copy of a table",
         ),
         *_problems(
             args.root,
