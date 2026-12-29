@@ -1,63 +1,22 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import { experimentDesignAPI, type Factor } from '@/lib/api/endpoints/experiment-design';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import { type ResponseSummary, studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { StudyResults } from '../components/study-results';
-import { experiment, ids, preparedResponse, study, summary } from './study-results-fixtures';
+import type { ApiFetchStub, RecordedRequest } from '@/__tests__/fetch-stub';
+import type { Factor } from '@/lib/api/endpoints/experiment-design';
+import type { PreparedSummary, ResponseSummary } from '@/lib/api/endpoints/study-results';
+import { versioned } from './api-fixtures';
+import { ids, preparedResponse, summary } from './study-results-fixtures';
+import { openStudyResults, serveStudyResults } from './study-results-harness';
 
 vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="summary-chart" />,
 }));
 
-vi.mock(
-  '@/lib/api/endpoints/study-results',
-  () =>
-    ({
-      studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-responses',
-  () =>
-    ({
-      experimentResponsesAPI: {
-        list: vi.fn(),
-        jobs: vi.fn(),
-        job: vi.fn(),
-        cancelJob: vi.fn(),
-        recompute: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-actions',
-  () =>
-    ({
-      experimentActionsAPI: { references: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-design',
-  () =>
-    ({
-      experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
-);
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    can: () => true,
-    retains: () => true,
-    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
-  }),
-}));
+const SUMMARY = '/api/experiments/{experiment_id}/summary';
+let api: ApiFetchStub;
+const serveSummary = (read: PreparedSummary) => api.on('get', SUMMARY, read);
+const params = ({ query }: RecordedRequest) => Object.fromEntries(query);
+const lastParams = () => params(api.lastRequest('get', SUMMARY));
 
-const summaryRead = vi.mocked(studyResultsAPI.summary);
-const lastParams = () => summaryRead.mock.calls.at(-1)![1];
 const feedFactor: Factor = {
   id: ids.factor,
   name: 'Feed rate',
@@ -75,11 +34,10 @@ const feedFactor: Factor = {
   },
 };
 
-function mockFactors(...factors: Factor[]) {
-  vi.mocked(experimentDesignAPI.factors).mockResolvedValue({
-    data: { factors, total: factors.length, limit: 20, offset: 0 },
-    etag: `"experiment:${ids.experiment}:7"`,
-  });
+function serveFactors(...factors: Factor[]) {
+  api.on('get', '/api/experiments/{experiment_id}/factors', () =>
+    versioned({ factors, total: factors.length, limit: 20, offset: 0 }, '7')
+  );
 }
 
 // ECharts transformation inside `dynamic` can exhaust findByRole before React renders.
@@ -88,33 +46,13 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
-  summaryRead.mockResolvedValue(summary());
-  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
-    data: { responses: [], total: 0, limit: 20, offset: 0 },
-    etag: `"experiment:${ids.experiment}:7"`,
-  });
-  vi.mocked(experimentResponsesAPI.jobs).mockResolvedValue({
-    jobs: [],
-    total: 0,
-    limit: 50,
-    offset: 0,
-  });
-  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
-    data: { references: [], total: 0, limit: 20, offset: 0 },
-    etag: `"experiment:${ids.experiment}:7"`,
-  });
-  mockFactors(feedFactor);
+  api = serveStudyResults();
+  serveSummary(summary());
+  serveFactors(feedFactor);
 });
 
 async function openSummary() {
-  const user = userEvent.setup();
-  await renderWithProviders(<StudyResults experiment={experiment} active />, {
-    auth: { role: 'scientist' },
-  });
-  await screen.findByRole('row', { name: /Run A/ });
-  await user.click(screen.getByRole('tab', { name: 'Summary' }));
+  const { user } = await openStudyResults('Summary');
   await screen.findByRole('region', { name: /Eligible runs for Peak titer/ });
   return user;
 }
@@ -123,7 +61,7 @@ describe('Descriptive study summary', () => {
   it('shows all-block statistics alongside the block breakdown', async () => {
     const result = summary();
     const [entry] = result.responses;
-    summaryRead.mockResolvedValue({
+    serveSummary({
       ...result,
       responses: [
         {
@@ -151,7 +89,7 @@ describe('Descriptive study summary', () => {
     Reflect.set(entry.response, 'objective', '__proto__');
     Reflect.set(entry.blocks[0].roles[0], 'sample_role', 'constructor');
     Reflect.set(result.runs[0], 'sample_role', '__proto__');
-    summaryRead.mockResolvedValue(result);
+    serveSummary(result);
 
     await openSummary();
 
@@ -169,9 +107,9 @@ describe('Descriptive study summary', () => {
   });
 
   it('reads the same selection without a sort and reports every denominator', async () => {
-    mockFactors();
+    serveFactors();
     await openSummary();
-    expect(lastParams()).toEqual({ limit: 50, offset: 0 });
+    expect(lastParams()).toEqual({ limit: '50', offset: '0' });
     const panel = screen.getByRole('region', { name: 'Summary of Peak titer' });
     expect(panel).toHaveTextContent('2 eligible of 5 candidates');
     expect(panel).toHaveTextContent('Reference runs: 1');
@@ -199,7 +137,7 @@ describe('Descriptive study summary', () => {
   it('marks a rank tied from the server even when its equal falls on another page', async () => {
     const base = summary();
     const [first, second] = base.responses[0].members;
-    summaryRead.mockResolvedValue({
+    serveSummary({
       ...base,
       responses: [
         {
@@ -218,7 +156,7 @@ describe('Descriptive study summary', () => {
   });
 
   it('opens a one-factor study grouped by that factor and lets the user clear it', async () => {
-    mockFactors({
+    serveFactors({
       ...feedFactor,
       name: 'Methanol setpoint',
       active_version: { ...feedFactor.active_version, name: 'Methanol setpoint' },
@@ -226,21 +164,21 @@ describe('Descriptive study summary', () => {
     const user = await openSummary();
     expect(screen.getByLabelText('Group by factor')).toHaveDisplayValue('Methanol setpoint');
     expect(screen.getByLabelText('Color by second factor')).toHaveDisplayValue('No second factor');
-    expect(summaryRead.mock.calls[0][1]).toEqual({
-      limit: 50,
-      offset: 0,
+    expect(params(api.requestsTo('get', SUMMARY)[0])).toEqual({
+      limit: '50',
+      offset: '0',
       factor_id: ids.factor,
       condition_kind: 'planned',
     });
     await user.selectOptions(screen.getByLabelText('Condition values'), 'recorded');
     await waitFor(() => expect(lastParams().condition_kind).toBe('recorded'));
     await user.selectOptions(screen.getByLabelText('Group by factor'), '');
-    await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 0 }));
+    await waitFor(() => expect(lastParams()).toEqual({ limit: '50', offset: '0' }));
     expect(screen.getByLabelText('Group by factor')).toHaveDisplayValue('No factor grouping');
   });
 
   it('opens with the first factor grouped and the second coloring the plot', async () => {
-    mockFactors(feedFactor, {
+    serveFactors(feedFactor, {
       ...feedFactor,
       id: ids.metric,
       name: 'Temperature shift',
@@ -250,9 +188,9 @@ describe('Descriptive study summary', () => {
     const user = await openSummary();
     expect(screen.getByLabelText('Group by factor')).toHaveDisplayValue('Feed rate');
     expect(screen.getByLabelText('Color by second factor')).toHaveDisplayValue('Temperature shift');
-    expect(summaryRead.mock.calls[0][1]).toEqual({
-      limit: 50,
-      offset: 0,
+    expect(params(api.requestsTo('get', SUMMARY)[0])).toEqual({
+      limit: '50',
+      offset: '0',
       factor_id: ids.factor,
       second_factor_id: ids.metric,
       condition_kind: 'planned',
@@ -260,8 +198,8 @@ describe('Descriptive study summary', () => {
     await user.selectOptions(screen.getByLabelText('Color by second factor'), '');
     await waitFor(() =>
       expect(lastParams()).toEqual({
-        limit: 50,
-        offset: 0,
+        limit: '50',
+        offset: '0',
         factor_id: ids.factor,
         condition_kind: 'planned',
       })
@@ -278,21 +216,21 @@ describe('Descriptive study summary', () => {
     await user.selectOptions(screen.getByLabelText('Group by factor'), ids.metric);
     await waitFor(() =>
       expect(lastParams()).toEqual({
-        limit: 50,
-        offset: 0,
+        limit: '50',
+        offset: '0',
         factor_id: ids.metric,
         condition_kind: 'recorded',
       })
     );
     expect(screen.getByLabelText('Color by second factor')).toHaveValue('');
     await user.selectOptions(screen.getByLabelText('Group by factor'), '');
-    await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 0 }));
+    await waitFor(() => expect(lastParams()).toEqual({ limit: '50', offset: '0' }));
   });
 
   it('retains the member table beside an accessible complete plot with exact values and pins', async () => {
     const base = summary();
     const response = base.responses[0];
-    summaryRead.mockResolvedValue({
+    serveSummary({
       ...base,
       options: { factor_id: ids.factor, second_factor_id: ids.metric, condition_kind: 'recorded' },
       responses: [
@@ -344,7 +282,7 @@ describe('Descriptive study summary', () => {
 
   it('counts eligible runs with no recorded condition instead of inferring one', async () => {
     const base = summary();
-    summaryRead.mockResolvedValue({
+    serveSummary({
       ...base,
       options: { factor_id: ids.factor, condition_kind: 'recorded' },
       responses: [
@@ -388,7 +326,7 @@ describe('Descriptive study summary', () => {
 
   it('omits the rank column for a descriptive response', async () => {
     const base = summary();
-    summaryRead.mockResolvedValue({
+    serveSummary({
       ...base,
       responses: [
         {
@@ -409,7 +347,7 @@ describe('Descriptive study summary', () => {
 
   it('reports inclusive range counts for a within-range objective', async () => {
     const base = summary();
-    summaryRead.mockResolvedValue({
+    serveSummary({
       ...base,
       responses: [
         {
@@ -440,7 +378,7 @@ describe('Descriptive study summary', () => {
   it('prints run values on the side of the declared range that its counts put them', async () => {
     const base = summary();
     const [first] = base.responses;
-    summaryRead.mockResolvedValue({
+    serveSummary({
       ...base,
       responses: [
         {
@@ -554,7 +492,7 @@ describe('Descriptive study summary', () => {
     const base = summary();
     const [first] = base.responses;
     const run = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
-    summaryRead.mockResolvedValue({
+    serveSummary({
       ...base,
       responses: [
         {

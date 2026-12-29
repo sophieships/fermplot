@@ -1,14 +1,9 @@
 import { screen, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
-import { renderAt } from '@/__tests__/memory-router';
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
-import { EffectsView } from '../components/results-effects';
-
-vi.mock('@/hooks/use-analysis-choices', () => ({
-  useAnalysisChoices: () => ({ data: undefined }),
-}));
+import { renderEffects } from './study-results-harness';
 
 it('labels a failed limit and its one-sided bounds with the limited response’s own fitted unit', async () => {
   const effects = structuredClone(effectsPayload);
@@ -55,7 +50,7 @@ it('labels a failed limit and its one-sided bounds with the limited response’s
   ];
 
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
   expect(section.getByText(/Confirm search winners independently/)).toBeVisible();
   expect(section.getByRole('row', { name: /Titer/ })).toHaveTextContent(
@@ -97,7 +92,7 @@ it('identifies each block even when the settings coincide', async () => {
     blocks: ['overnight'],
   };
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
   for (const [block, estimate] of [
     ['early', '8 g/L'],
@@ -125,7 +120,7 @@ it('distinguishes unlabeled runs from a failed search in a named block', async (
   };
 
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const section = screen.getByRole('region', { name: 'Candidate for confirmation' });
   expect(section).toHaveTextContent('Give unlabeled runs a block label to predict one new run.');
   expect(section).toHaveTextContent(
@@ -155,7 +150,7 @@ it.each([
   response.fit!.candidate_refusal = { reason, response_labels: ['Max methanol'] };
 
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
   expect(section.getByText(message)).toBeVisible();
 });
@@ -192,7 +187,7 @@ it.each<{ refusal: NonNullable<EffectsFit['candidate_refusal']>; message: string
     response.fit!.candidates = undefined;
     response.fit!.candidate_refusal = refusal;
     expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-    await renderAt('/', <EffectsView effects={effects} />);
+    await renderEffects(effects);
     const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
     expect(section.getByText(message)).toBeVisible();
     expect(section.queryByRole('table')).toBeNull();
@@ -211,7 +206,7 @@ it('identifies the fitted units that made each range too narrow', async () => {
     ],
   };
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const section = screen.getByRole('region', { name: 'Candidate for confirmation' });
   expect(section).toHaveTextContent(
     'one new group average (fit uses 2–6 runs per unit) cannot fit inside the required range for Acetate'
@@ -282,7 +277,7 @@ it('distinguishes a single held-out run from the fitted group averages and expla
   response.scale = 'log';
   fit.scale = 'log';
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
   expect(section.getAllByText('95% for one group average (2 runs)')).toHaveLength(2);
   expect(section.getByText('Outside')).toBeVisible();
@@ -338,7 +333,7 @@ it.each([
       },
     ];
     expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-    await renderAt('/', <EffectsView effects={effects} />);
+    await renderEffects(effects);
     const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
     expect(section.getByText('Inside')).toBeVisible();
     if (warning) expect(section.getByText(warning)).toBeVisible();
@@ -392,7 +387,7 @@ it('shows the confirmation interval for the current runs and the result of each 
   ];
 
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
   expect(section.getByText('late')).toBeVisible();
   expect(section.getByText('6.56 g/L')).toBeVisible();
@@ -450,7 +445,7 @@ it('shows the confirmation estimate and support when the interval is unavailable
   ];
 
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
   expect(section.getByText('3 g/L')).toBeVisible();
   expect(section.getByText('Outside tested ranges or combinations: Temperature')).toBeVisible();
@@ -486,7 +481,7 @@ it.each(['future', null])(
       },
     ];
     expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-    await renderAt('/', <EffectsView effects={effects} />);
+    await renderEffects(effects);
     const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
     if (block) expect(section.getByText(block)).toBeVisible();
     expect(section.getByText('5.2 g/L')).toBeVisible();

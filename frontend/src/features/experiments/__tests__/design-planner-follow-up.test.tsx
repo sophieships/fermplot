@@ -145,7 +145,7 @@ it('counts planned units including pending runs and accepts a single center with
   expect(screen.getByText(/Prediction block · No block declared/)).toBeVisible();
   expect(screen.queryByRole('checkbox', { name: /alternative/ })).toBeNull();
   expect(requests).toHaveLength(1);
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requests[0].body).toMatchObject({
     count: 1,
     centers: 1,
     capacity: 10,
@@ -196,7 +196,7 @@ it('compares current results with a repair and the returned alternate block, pre
   field(/Reserve for confirmation/, '2');
   compare();
   expect(await screen.findByRole('radio', { name: 'Repair' })).toBeChecked();
-  expect(JSON.parse(String(requests[0].body))).toEqual({
+  expect(requests[0].body).toEqual({
     factors: [
       { factor_id: pressure, low: '100000000', high: '100000000.000000000000000002', step: null },
     ],
@@ -287,7 +287,7 @@ it('keeps missing replicates separate from lost settings and shows the repair re
   expect(
     await screen.findByText(/Repair unavailable · 2 missing results .*0 settings/)
   ).toBeVisible();
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requests[0].body).toMatchObject({
     block_label: 'Week 10',
     count: 1,
     centers: 0,

@@ -1,10 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import type { RecordedRequest } from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
-  canRead,
+  changeCapabilities,
   design,
   factors,
   field,
@@ -155,12 +156,12 @@ it('reviews and adopts only the selected saturated sheet, then refreshes the exp
   fireEvent.click(save);
   fireEvent.click(save);
   await waitFor(() => expect(writes).toHaveLength(1));
-  const headers = new Headers(writes[0].headers);
+  const headers = writes[0].headers;
   expect(headers.get('If-Match')).toBe(snapshot.etag);
   expect(headers.get('Idempotency-Key')).toBeTruthy();
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({ response_id: unit, effect: 3 });
-  expect(JSON.parse(String(writes[0].body))).toEqual({
-    request: JSON.parse(String(requests[0].body)),
+  expect(requests[0].body).toMatchObject({ response_id: unit, effect: 3 });
+  expect(writes[0].body).toEqual({
+    request: requests[0].body,
     key: 'full_factorial',
     digest: 'b'.repeat(64),
     reason,
@@ -206,9 +207,9 @@ it.each([
   compare();
   await send();
   await screen.findByText(/Design adopted/);
-  expect(JSON.parse(String(writes[1].body)).digest).toBe('c'.repeat(64));
-  expect(new Headers(writes[1].headers).get('Idempotency-Key')).not.toBe(
-    new Headers(writes[0].headers).get('Idempotency-Key')
+  expect(writes[1].body).toMatchObject({ digest: 'c'.repeat(64) });
+  expect(writes[1].headers.get('Idempotency-Key')).not.toBe(
+    writes[0].headers.get('Idempotency-Key')
   );
 });
 
@@ -240,11 +241,9 @@ it('keeps one immutable command across busy, uncertain, dismissal and later expe
   await screen.findByText(/Design adopted/);
   expect(writes).toHaveLength(3);
   for (const write of writes.slice(1)) {
-    expect(write.body).toBe(writes[0].body);
+    expect(write.body).toEqual(writes[0].body);
     for (const header of ['If-Match', 'Idempotency-Key']) {
-      expect(new Headers(write.headers).get(header)).toBe(
-        new Headers(writes[0].headers).get(header)
-      );
+      expect(write.headers.get(header)).toBe(writes[0].headers.get(header));
     }
   }
 });
@@ -252,12 +251,13 @@ it('keeps one immutable command across busy, uncertain, dismissal and later expe
 it.each(['scope', 'role', 'revision', 'context', 'capability'])(
   'withdraws the open review on a %s change',
   async (change) => {
-    const { writes, rerender } = await open();
+    const { client, writes, rerender } = await open();
     await review();
     field(/Reason for adoption/, reason);
-    if (change === 'scope') session.mockReturnValue({ scopeKey: 'other', role: 'scientist' });
-    if (change === 'role') session.mockReturnValue({ scopeKey: 'scientist', role: 'viewer' });
-    if (change === 'capability') canRead.mockImplementation((op) => op === 'experiments.read');
+    if (change === 'scope') session.user = { scopeKey: 'other', role: 'scientist' };
+    if (change === 'role') session.user = { scopeKey: 'scientist', role: 'viewer' };
+    if (change === 'capability')
+      await changeCapabilities(client, (op) => op === 'experiments.read');
     rerender(
       design({
         ...experiment,
@@ -272,8 +272,8 @@ it.each(['scope', 'role', 'revision', 'context', 'capability'])(
 );
 
 it('reads paged history without a preview using only original labels, exact settings and prior capture links', async () => {
-  const history = vi.fn((url: URL) => {
-    const offset = Number(url.searchParams.get('offset'));
+  const history = vi.fn(({ query }: RecordedRequest) => {
+    const offset = Number(query.get('offset'));
     const entry = offset ? { ...record, reason: 'Earlier choice', record_revision: '1' } : record;
     return jsonResponse({ designs: [entry], total: 6, offset, limit: 5 });
   });
@@ -300,7 +300,7 @@ it('reads paged history without a preview using only original labels, exact sett
   );
   await user.click(region.getByRole('button', { name: 'Next' }));
   expect(await region.findByText('Earlier choice')).toBeVisible();
-  expect(history.mock.calls.map(([url]) => Object.fromEntries(url.searchParams))).toEqual([
+  expect(history.mock.calls.map(([{ query }]) => Object.fromEntries(query))).toEqual([
     { limit: '5', offset: '0' },
     { limit: '5', offset: '5' },
   ]);

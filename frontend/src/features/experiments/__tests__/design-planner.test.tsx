@@ -3,9 +3,10 @@ import { expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
+import { lateBody } from './api-fixtures';
 import {
-  canRead,
   cells,
+  changeCapabilities,
   design,
   factors,
   field,
@@ -74,7 +75,7 @@ it('lets an unnamed response change scale in fixed-count comparisons', async () 
   fill();
   compare();
   await screen.findByRole('radio');
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({ analysis_scale: 'raw' });
+  expect(requests[0].body).toMatchObject({ analysis_scale: 'raw' });
   field(/Analysis scale/, '');
   expect(screen.queryByRole('radio')).toBeNull();
   expect(screen.getByLabelText(/Analysis scale/)).not.toBeRequired();
@@ -91,7 +92,7 @@ it('compares the entered count as a viewer and preserves the exact grid and run 
   compare();
   const sheet = await screen.findByRole('table', { name: 'Ordered settings' });
   expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
-  expect(JSON.parse(String(requests[0].body))).toEqual({
+  expect(requests[0].body).toEqual({
     factors: [
       { factor_id: id, low: '1', high: '2', step: null },
       {
@@ -154,7 +155,7 @@ it('keeps ranges but clears assumptions when the response or its units change', 
   field(/Meaningful/, '0.6');
   compare();
   expect(await screen.findByText(/Yield .*natural log scale .*residual SD 0.2/)).toBeVisible();
-  expect(JSON.parse(String(requests[1].body))).toMatchObject({
+  expect(requests[1].body).toMatchObject({
     noise: 0.2,
     effect: 0.3,
     response_id: pressure,
@@ -183,7 +184,7 @@ it('uses difference of differences for one interaction and the midpoint gap for 
   field(/Meaningful/, '12');
   compare();
   await screen.findByRole('radio', { name: 'Targeted search' });
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requests[0].body).toMatchObject({
     interaction_factor_ids: [id, pressure],
     term: [id, pressure],
     effect: 3,
@@ -198,7 +199,7 @@ it('uses difference of differences for one interaction and the midpoint gap for 
   field(/Meaningful/, '4');
   compare();
   await screen.findByRole('radio', { name: 'Targeted search' });
-  expect(JSON.parse(String(requests[1].body))).toMatchObject({
+  expect(requests[1].body).toMatchObject({
     interaction_factor_ids: [],
     term: [pressure, pressure],
     effect: 4,
@@ -226,7 +227,7 @@ it('keeps manual budgets across models and checks increments, center feasibility
   compare();
   await screen.findByRole('radio', { name: 'Targeted search' });
   expect(requests).toHaveLength(1);
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requests[0].body).toMatchObject({
     count: 11,
     centers: 1,
     capacity: 13,
@@ -304,10 +305,10 @@ it('distinguishes lost model rank, missing power, partial precision and unavaila
 });
 
 it('ignores late answers after editing and clears the selection on a new preview', async () => {
-  const pending = Promise.withResolvers<Response>();
+  const late = lateBody(response());
   const preview = vi
     .fn()
-    .mockReturnValueOnce(pending.promise)
+    .mockReturnValueOnce(late.response)
     .mockImplementation(() => response([proposal, { ...proposal, key: 'd_optimal' }]));
   const { requests, user } = await openPlanner(preview);
   fill();
@@ -317,7 +318,7 @@ it('ignores late answers after editing and clears the selection on a new preview
   expect(requests[0].signal?.aborted).toBe(true);
   compare();
   await user.click(await screen.findByRole('radio', { name: 'D-optimal search' }));
-  await act(async () => pending.resolve(response()));
+  await late.deliver();
   expect(screen.getByRole('radio', { name: 'D-optimal search' })).toBeChecked();
   compare();
   expect(await screen.findByRole('radio', { name: 'Targeted search' })).toBeChecked();
@@ -447,7 +448,7 @@ it('restricts larger models to one pair and starts with room for residual error'
 });
 
 it('keeps history available outside preview states and withdraws Planner on lost read access', async () => {
-  const { rerender } = await openPlanner();
+  const { client, rerender } = await openPlanner();
   for (const study of [
     { ...experiment, status: 'active' as const, run_count: 0 },
     { ...experiment, run_count: 1 },
@@ -458,7 +459,7 @@ it('keeps history available outside preview states and withdraws Planner on lost
     expect(screen.getByRole('button', { name: 'Adoption history' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
   }
-  canRead.mockReturnValue(false);
+  await changeCapabilities(client, () => false);
   rerender(design({ ...experiment, planned_unit_count: 1 }));
   expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
   expect(screen.getByRole('tab', { name: 'Factors' })).toHaveAttribute('aria-selected', 'true');

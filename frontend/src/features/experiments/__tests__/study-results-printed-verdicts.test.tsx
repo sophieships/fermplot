@@ -1,15 +1,10 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
-import { renderAt } from '@/__tests__/memory-router';
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
-import { EffectsView } from '../components/results-effects';
-
-vi.mock('@/hooks/use-analysis-choices', () => ({
-  useAnalysisChoices: () => ({ data: undefined }),
-}));
+import { renderEffects } from './study-results-harness';
 
 type Candidate = NonNullable<EffectsFit['candidates']>[number];
 type Verdict = Candidate['limits'][number]['verdict'];
@@ -21,7 +16,7 @@ async function renderFit(change: (fit: EffectsFit) => void, scale: 'raw' | 'log'
   const fit = response.fit!;
   change(fit);
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   if (scale === 'log') await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
   return within(screen.getByRole('region', { name: `Effects of ${response.label}` }));
 }

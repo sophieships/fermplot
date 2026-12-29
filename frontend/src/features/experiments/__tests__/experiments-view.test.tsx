@@ -1,33 +1,13 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderWithProviders } from '@/__tests__/test-utils';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
-import { type ExperimentsListParams, experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { APIError } from '@/lib/api/errors';
 import ExperimentsView from '../experiments-view';
+import { connectionLost, renderStudy, serveCapabilities } from './api-fixtures';
 
-vi.mock(
-  '@/lib/api/endpoints/experiments',
-  () =>
-    ({
-      experimentsAPI: { list: vi.fn(), get: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
-);
-
-const signedInAs = { role: 'scientist' } as const;
-
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    can: () => true,
-    retains: () => true,
-    writeUnavailableReason: null,
-  }),
-}));
-
-const listExperiments = vi.mocked(experimentsAPI.list);
+const LIST = '/api/experiments';
+let api: ApiFetchStub;
 
 function experiment(index: number, overrides: Partial<Experiment> = {}): Experiment {
   return {
@@ -57,16 +37,15 @@ function experiment(index: number, overrides: Partial<Experiment> = {}): Experim
 }
 
 function serveExperiments(all: readonly Experiment[]) {
-  listExperiments.mockImplementation(async (params?: ExperimentsListParams) => {
-    const offset = params?.offset ?? 0;
-    const limit = params?.limit ?? 50;
-    const search = params?.search?.toLowerCase();
+  api.on('get', LIST, ({ query }) => {
+    const offset = Number(query.get('offset') ?? 0);
+    const limit = Number(query.get('limit') ?? 50);
+    const statuses = query.getAll('status');
+    const search = query.get('search')?.toLowerCase() ?? '';
     const matching = all.filter(
       (item) =>
-        (!params?.status || params.status.includes(item.status)) &&
-        (!search ||
-          item.name.toLowerCase().includes(search) ||
-          (item.description?.toLowerCase().includes(search) ?? false))
+        (statuses.length === 0 || statuses.includes(item.status)) &&
+        [item.name, item.description ?? ''].some((text) => text.toLowerCase().includes(search))
     );
     return {
       experiments: matching.slice(offset, offset + limit),
@@ -77,30 +56,19 @@ function serveExperiments(all: readonly Experiment[]) {
   });
 }
 
-function lastListParams(): ExperimentsListParams | undefined {
-  return listExperiments.mock.lastCall?.[0];
-}
+const lastListParams = () => Object.fromEntries(api.lastRequest('get', LIST).query);
 
 const tableRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
 
-function RefreshQueries() {
-  const client = useQueryClient();
-  return (
-    <button type="button" onClick={() => void client.invalidateQueries()}>
-      Refresh queries
-    </button>
-  );
-}
-
 function renderLibrary(search = '') {
-  return renderWithProviders(<ExperimentsView />, {
-    auth: signedInAs,
+  return renderStudy(<ExperimentsView />, {
     url: search ? `/experiments?${search}` : '/experiments',
   });
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  api = stubApiFetch();
+  serveCapabilities(api);
 });
 
 describe('Experiment library', () => {
@@ -130,7 +98,7 @@ describe('Experiment library', () => {
     expect(within(first).getAllByRole('cell')[2]).toHaveTextContent('4');
     expect(within(second).getByText('Archived')).toBeInTheDocument();
     expect(screen.getByText('experiments in this workspace')).toBeInTheDocument();
-    expect(lastListParams()).toEqual({ limit: 50, offset: 0 });
+    expect(lastListParams()).toEqual({ limit: '50', offset: '0' });
   });
 
   it('searches on the server after a pause and starts again from the first page', async () => {
@@ -140,14 +108,14 @@ describe('Experiment library', () => {
     const { router } = await renderLibrary('page=2');
 
     await screen.findByRole('link', { name: 'Experiment 51' });
-    expect(lastListParams()).toEqual({ limit: 50, offset: 50 });
+    expect(lastListParams()).toEqual({ limit: '50', offset: '50' });
 
     await user.type(screen.getByRole('searchbox', { name: 'Search experiments' }), 'glucose');
 
     await waitFor(() =>
       expect(lastListParams()).toEqual({
-        limit: 50,
-        offset: 0,
+        limit: '50',
+        offset: '0',
         search: 'glucose',
       })
     );
@@ -156,7 +124,7 @@ describe('Experiment library', () => {
 
     await user.clear(screen.getByRole('searchbox', { name: 'Search experiments' }));
 
-    await waitFor(() => expect(lastListParams()).toEqual({ limit: 50, offset: 0 }));
+    await waitFor(() => expect(lastListParams()).toEqual({ limit: '50', offset: '0' }));
   });
 
   it('filters by status with the two values the server accepts', async () => {
@@ -170,16 +138,16 @@ describe('Experiment library', () => {
 
     await waitFor(() =>
       expect(lastListParams()).toEqual({
-        limit: 50,
-        offset: 0,
-        status: ['archived'],
+        limit: '50',
+        offset: '0',
+        status: 'archived',
       })
     );
     expect(router.state.location.href).toBe('/experiments?status=archived');
 
     await user.click(screen.getByRole('radio', { name: 'All' }));
 
-    await waitFor(() => expect(lastListParams()).toEqual({ limit: 50, offset: 0 }));
+    await waitFor(() => expect(lastListParams()).toEqual({ limit: '50', offset: '0' }));
     expect(router.state.location.href).toBe('/experiments');
     expect(router.history.length).toBe(1);
   });
@@ -200,7 +168,7 @@ describe('Experiment library', () => {
     await user.click(within(pages).getByRole('button', { name: 'Next' }));
 
     await screen.findByRole('link', { name: 'Experiment 51' });
-    expect(lastListParams()).toEqual({ limit: 50, offset: 50 });
+    expect(lastListParams()).toEqual({ limit: '50', offset: '50' });
     expect(router.state.location.href).toBe('/experiments?page=2');
     expect(router.history.length).toBe(2);
     expect(screen.getByText(/Showing/)).toHaveTextContent('Showing 51–100 of 120 experiments');
@@ -256,16 +224,16 @@ describe('Experiment library', () => {
 
     expect(await screen.findByTestId('experiments-no-matches')).toBeInTheDocument();
     expect(lastListParams()).toEqual({
-      limit: 50,
-      offset: 0,
+      limit: '50',
+      offset: '0',
       search: 'zzz',
-      status: ['archived'],
+      status: 'archived',
     });
     expect(screen.getByText('experiments match these filters')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
 
-    await waitFor(() => expect(lastListParams()).toEqual({ limit: 50, offset: 0 }));
+    await waitFor(() => expect(lastListParams()).toEqual({ limit: '50', offset: '0' }));
     expect(router.state.location.href).toBe('/experiments');
     expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Search experiments' })).toHaveValue('');
@@ -273,38 +241,32 @@ describe('Experiment library', () => {
 
   it('shows the failure and retries on request', async () => {
     const user = userEvent.setup();
-    listExperiments.mockRejectedValue(new Error('connection reset'));
+    api.on('get', LIST, connectionLost);
 
     await renderLibrary();
 
-    expect(await screen.findByText('connection reset')).toBeVisible();
+    expect(await screen.findByText('Network request failed')).toBeVisible();
     serveExperiments([experiment(1)]);
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeInTheDocument();
-    expect(screen.queryByText('connection reset')).toBeNull();
+    expect(screen.queryByText('Network request failed')).toBeNull();
   });
 });
 
 it('hides loaded rows when a refetch denies access', async () => {
   const user = userEvent.setup();
   serveExperiments([experiment(1)]);
-  await renderWithProviders(
-    <>
-      <ExperimentsView />
-      <RefreshQueries />
-    </>,
-    { auth: signedInAs, url: '/experiments' }
-  );
+  const { queryClient } = await renderLibrary();
   await screen.findByRole('link', { name: 'Experiment 1' });
-  listExperiments.mockRejectedValue(new APIError(404, 'Not Found'));
-  await user.click(screen.getByRole('button', { name: 'Refresh queries' }));
-  await screen.findByText('API Error: 404 Not Found');
+  api.on('get', LIST, refusal(404, 'Not Found'));
+  await act(() => queryClient.invalidateQueries());
+  await screen.findByText('Not Found');
   expect(screen.queryByRole('link', { name: 'Experiment 1' })).toBeNull();
-  listExperiments.mockImplementation(() => new Promise(() => {}));
+  api.on('get', LIST, () => new Promise<never>(() => {}));
   await user.type(screen.getByRole('searchbox'), 'another');
-  await waitFor(() => expect(lastListParams()?.search).toBe('another'));
+  await waitFor(() => expect(lastListParams().search).toBe('another'));
   expect(screen.queryByRole('link', { name: 'Experiment 1' })).toBeNull();
 });
 
@@ -313,9 +275,9 @@ it('keeps search usable after a failed filter request', async () => {
   serveExperiments([experiment(1)]);
   await renderLibrary();
   await screen.findByRole('link', { name: 'Experiment 1' });
-  listExperiments.mockRejectedValue(new Error('offline'));
+  api.on('get', LIST, connectionLost);
   await user.type(screen.getByRole('searchbox'), 'new query');
-  await screen.findByText('offline');
+  await screen.findByText('Network request failed');
   serveExperiments([experiment(1)]);
   await user.clear(screen.getByRole('searchbox'));
   expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeVisible();
@@ -334,8 +296,8 @@ it('follows external URL changes while a search write is pending', async () => {
   await waitFor(() =>
     expect(lastListParams()).toEqual({
       search: 'Experiment',
-      limit: 50,
-      offset: 50,
+      limit: '50',
+      offset: '50',
     })
   );
   expect(router.state.location.href).toBe('/experiments?search=Experiment&page=2');
