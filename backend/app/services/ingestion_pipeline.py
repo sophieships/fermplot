@@ -64,7 +64,6 @@ from app.models.domain import (
     Unit,
     UnitResolutionState,
     UploadedFile,
-    ValueCondition,
 )
 from app.services.acquisitions import (
     ASSAY_CHANNEL,
@@ -1499,9 +1498,7 @@ class IngestionPipeline:
                     ts_utc=norm.ts_utc,
                     time_source=norm.time_source,
                     timezone=norm.timezone,
-                    value_numeric=norm.value_numeric
-                    if norm.value_condition == ValueCondition.FINITE
-                    else float("nan"),
+                    value_numeric=norm.value_numeric,
                     original_value=norm.original_value,
                     value_condition=norm.value_condition,
                     quality=norm.quality,

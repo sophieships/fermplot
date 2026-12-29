@@ -141,10 +141,10 @@ def upgrade() -> None:
                 FROM public.assay_results ar
                 LEFT JOIN public.acquisitions a ON a.id = ar.acquisition_id
                 WHERE ar.measurement_id IS NOT NULL
-                  AND NOT (
+                  AND (
                       a.source_kind = 'timeseries'
                       AND ar.observation_origin->>'kind' = 'source_cell'
-                  )
+                  ) IS NOT TRUE
             ) THEN
                 RAISE EXCEPTION
                     'assay_results row with measurement_id lacks a timeseries source_cell origin';

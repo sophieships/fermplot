@@ -347,6 +347,112 @@ def test_drop_measurement_row_tables_refuses_downgrade(guarded_database):
 
 
 @pytest.mark.integration
+def test_drop_measurement_row_tables_refuses_unresolved_assay_measurement_id(guarded_database):
+    target = prepared_target(
+        guarded_database, "drop_rows_assay_guard", "audit_export_action_20261228"
+    )
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            workspace_id = connection.execute(
+                text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
+            ).scalar_one()
+            metric_id = connection.execute(
+                text("SELECT id FROM measurement_types ORDER BY code LIMIT 1")
+            ).scalar_one()
+            run_id = connection.execute(
+                text(
+                    "INSERT INTO runs (workspace_id, name) VALUES (:ws, 'Unresolved assay run') "
+                    "RETURNING id"
+                ),
+                {"ws": workspace_id},
+            ).scalar_one()
+            sample_id = connection.execute(
+                text(
+                    "INSERT INTO samples (run_id, sample_code, sample_time_hours) "
+                    "VALUES (:run_id, 'S1', 1.0) RETURNING id"
+                ),
+                {"run_id": run_id},
+            ).scalar_one()
+            source_id = connection.execute(
+                text(
+                    "INSERT INTO data_sources "
+                    "(workspace_id, run_id, source_kind, source_type, source_name, checksum) "
+                    "VALUES (:ws, :run_id, 'timeseries', 'csv_upload', 'raw.csv', :checksum) "
+                    "RETURNING id"
+                ),
+                {"ws": workspace_id, "run_id": run_id, "checksum": "a" * 64},
+            ).scalar_one()
+            job_id = connection.execute(
+                text(
+                    "INSERT INTO ingestion_jobs (data_source_id, status, completed_at) "
+                    "VALUES (:source_id, 'completed', CURRENT_TIMESTAMP) RETURNING id"
+                ),
+                {"source_id": source_id},
+            ).scalar_one()
+            raw_id = connection.execute(
+                text(
+                    "INSERT INTO measurements_raw "
+                    "(data_source_id, ingestion_job_id, row_index, column_name, raw_value) "
+                    "VALUES (:source_id, :job_id, 0, 'DO', '10.0') RETURNING id"
+                ),
+                {"source_id": source_id, "job_id": job_id},
+            ).scalar_one()
+            norm_id = connection.execute(
+                text(
+                    "INSERT INTO measurements_normalized "
+                    "(raw_measurement_id, data_source_id, ingestion_job_id, "
+                    "measurement_type_id, time_hours, value_numeric) "
+                    "VALUES (:raw_id, :source_id, :job_id, :metric_id, 1.0, 10.0) RETURNING id"
+                ),
+                {
+                    "raw_id": raw_id,
+                    "source_id": source_id,
+                    "job_id": job_id,
+                    "metric_id": metric_id,
+                },
+            ).scalar_one()
+            measurement_id = connection.execute(
+                text(
+                    "INSERT INTO measurements "
+                    "(workspace_id, run_id, data_source_id, ingestion_job_id, "
+                    "normalized_measurement_id, measurement_type_id, time_hours, value_numeric) "
+                    "VALUES (:ws, :run_id, :source_id, :job_id, :norm_id, :metric_id, 1.0, 10.0) "
+                    "RETURNING id"
+                ),
+                {
+                    "ws": workspace_id,
+                    "run_id": run_id,
+                    "source_id": source_id,
+                    "job_id": job_id,
+                    "norm_id": norm_id,
+                    "metric_id": metric_id,
+                },
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO assay_results "
+                    "(run_id, sample_id, measurement_type_id, measurement_id, value_numeric) "
+                    "VALUES (:run_id, :sample_id, :metric_id, :measurement_id, 10.0)"
+                ),
+                {
+                    "run_id": run_id,
+                    "sample_id": sample_id,
+                    "metric_id": metric_id,
+                    "measurement_id": measurement_id,
+                },
+            )
+
+        refused = _alembic(target, "upgrade", "drop_measurement_rows_20261228")
+        assert refused.returncode != 0
+        assert "assay_results row with measurement_id lacks a timeseries source_cell origin" in (
+            refused.stderr
+        )
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
 def test_unknown_revision_is_refused_with_the_history_rule(guarded_database):
     stale = guarded_database.for_sibling_database(f"{guarded_database.target.database}_stale")
     reset_test_database(stale)

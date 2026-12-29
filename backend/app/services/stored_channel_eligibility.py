@@ -123,8 +123,8 @@ def stored_channel_ineligibility(
     ``unit_resolution``, and ``unit_evidence``. They decide the base ``reason``. Only the
     review varies by point: ``unit_review`` groups the row-index ranges that share one
     review, and a range appears in ``reviewed`` only where the review changes the reason.
-    no state for ``unit_provenance_missing``, ``metric_lineage_mismatch``,
-    ``unit_lineage_mismatch`` or ``source_unit_assumed``.
+    A channel row holds no state for ``unit_provenance_missing``,
+    ``metric_lineage_mismatch``, ``unit_lineage_mismatch``, or ``source_unit_assumed``.
     """
     metric_id = str(channel.measurement_type_id)
     unit_id = None if channel.unit_id is None else str(channel.unit_id)
