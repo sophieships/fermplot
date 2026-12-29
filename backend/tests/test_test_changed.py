@@ -336,8 +336,9 @@ def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff(_cli):
     [
         ["backend/alembic/versions/0040_example.py"],
         ["backend/alembic/versions/0040_example.py", "Makefile"],
+        ["backend/app/core/data_generation.py"],
     ],
-    ids=["migration", "migration-and-gate"],
+    ids=["migration", "migration-and-gate", "stored-data-format"],
 )
 def test_storage_changes_run_full_integration_and_check_doc_style(_cli, changes):
     paths = [*changes, "docs/architecture.md"]
