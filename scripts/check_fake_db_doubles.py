@@ -21,7 +21,7 @@ ALLOWLIST = "backend/fake-db-allowlist.txt"
 MOCK_ALLOWLIST = "backend/mock-session-allowlist.txt"
 DOUBLE_MODULES = {"db_doubles", "identity_doubles"}
 MODELS = "backend/app/models"
-MOCKS = {"AsyncMock", "MagicMock", "Mock", "NonCallableMagicMock", "SimpleNamespace", "object"}
+MOCKS = {"AsyncMock", "MagicMock", "Mock", "NonCallableMagicMock", "SimpleNamespace"}
 DATABASE_NAME = re.compile(r"(?:\w*_)?db")
 SESSION_NAME = re.compile(r"(?:\w*_)?(?:db|database|session)")
 SESSION_CLASSES = {"AsyncSession", "Session"}
@@ -115,6 +115,13 @@ def _is_mock(node: ast.expr | None) -> bool:
     return isinstance(node, ast.Call) and _tail(node.func) in MOCKS
 
 
+def _stands_in(node: ast.expr | None) -> bool:
+    """Return whether an expression builds a mock or a bare ``object()``."""
+    return _is_mock(node) or (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "object"
+    )
+
+
 def _arguments(call: ast.Call, names: set[str]) -> list[ast.expr]:
     """Return the first positional argument and the keyword arguments that ``names`` holds."""
     return [*call.args[:1], *(item.value for item in call.keywords if item.arg in names)]
@@ -198,14 +205,14 @@ def _mocks_session(tree: ast.Module) -> bool:
         _tail(target)
         for node in nodes
         for targets, value in [_assignment(node)]
-        if _is_mock(value)
+        if _stands_in(value)
         for target in targets
     }
     if any(
         _names_session(target)
         for node in nodes
         for targets, value in [_assignment(node)]
-        if _is_mock(value)
+        if _stands_in(value)
         for target in targets
     ):
         return True
@@ -214,7 +221,7 @@ def _mocks_session(tree: ast.Module) -> bool:
         or (
             isinstance(node, ast.keyword)
             and node.arg in SESSION_KEYWORDS
-            and (_is_mock(node.value) or _tail(node.value) in mocked)
+            and (_stands_in(node.value) or _tail(node.value) in mocked)
         )
         or (
             isinstance(node, ast.Attribute)
