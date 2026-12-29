@@ -13,6 +13,7 @@ from pathlib import Path
 _POLL_INTERVAL = 0.05
 _ESCALATION_GRACE = 0.5
 _DUPLICATE_SIGNAL_WINDOW = 0.25
+_REAP_GRACE = 5
 _TERMINATION_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 
@@ -36,15 +37,43 @@ def _descendant_groups(pid: int) -> set[int]:
     return groups
 
 
+def _only_zombies_remain(group: int) -> bool:
+    """Return whether macOS refused a signal because every group member has already exited."""
+    if sys.platform != "darwin":
+        return False
+    output = subprocess.check_output(["ps", "-axo", "pgid=,stat="], text=True)
+    members = (line.split() for line in output.splitlines())
+    return all("Z" in state for member_group, state in members if int(member_group) == group)
+
+
 def _kill_group(group: int, signum: int) -> None:
     try:
         os.killpg(group, signum)
     except ProcessLookupError:
         pass
     except PermissionError:
-        # macOS refuses to signal a group whose members have all exited but are not reaped.
-        if sys.platform == "linux":
+        if not _only_zombies_remain(group):
             raise
+
+
+def _await_group_exit(group: int) -> None:
+    """Wait for a killed group to be reaped; zombies left at the deadline hold no resources."""
+    deadline = time.monotonic() + _REAP_GRACE
+    while True:
+        zombies = False
+        try:
+            os.killpg(group, 0)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            if not _only_zombies_remain(group):
+                raise
+            zombies = True
+        if time.monotonic() >= deadline:
+            if zombies:
+                return
+            raise TimeoutError(f"process group {group} survived SIGKILL")
+        time.sleep(_POLL_INTERVAL)
 
 
 def _reap_orphans() -> None:
@@ -147,14 +176,7 @@ class Shutdown:
                 _kill_group(group, signal.SIGKILL)
             if sys.platform != "linux":
                 for group in groups:
-                    while True:
-                        try:
-                            os.killpg(group, 0)
-                        except ProcessLookupError:
-                            break
-                        except PermissionError:
-                            pass  # Exited, not yet reaped.
-                        time.sleep(_POLL_INTERVAL)
+                    _await_group_exit(group)
 
     def run(
         self,

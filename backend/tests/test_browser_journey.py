@@ -22,6 +22,7 @@ from app.db.test_database import (
     list_disposable_databases,
     own_test_database,
 )
+from app.db.test_processes import Shutdown
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 GUARD = [sys.executable, "-m", "app.db.test_database", "run", "--reset", "--"]
@@ -395,3 +396,23 @@ def test_second_signal_stops_a_playwright_tree_that_holds_an_unreaped_server(
     assert process.wait(timeout=15) == 143
     for pid in (server, worker):
         _await_exit(pid)
+
+
+def test_a_refused_signal_to_a_live_group_ends_the_run(monkeypatch, tmp_path):
+    marker = tmp_path / "survivor.pid"
+    leader = (
+        "import subprocess, sys; from pathlib import Path; "
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"Path({str(marker)!r}).write_text(str(child.pid))"
+    )
+
+    def refuse(_group, _signum):
+        raise PermissionError
+
+    monkeypatch.setattr(os, "killpg", refuse)
+    try:
+        with pytest.raises(PermissionError):
+            Shutdown().run([sys.executable, "-c", leader])
+        os.kill(int(marker.read_text()), 0)
+    finally:
+        os.kill(int(marker.read_text()), signal.SIGKILL)
