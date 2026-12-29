@@ -28,6 +28,7 @@ from app.schemas.analysis_plans import (
     AnalysisPlanResponseOption,
     AnalysisPlanResultEvidence,
     AnalysisPlanRevise,
+    AnalysisPlanRevisionInput,
     AnalysisPlanRevisionRead,
     AnalysisPlanV1,
     EffectsFactorCodingSuggestion,
@@ -107,7 +108,7 @@ def ensure_analysis_plan(
         return stage_plan_revision(
             db,
             current,
-            AnalysisPlanRevise(document=analysis_plan_document(current)),
+            AnalysisPlanRevisionInput(document=analysis_plan_document(current)),
             change_id,
             control_change,
         )
@@ -146,7 +147,7 @@ class AnalysisPlanUpdate:
 def read_analysis_plan_update(
     db: Session,
     experiment: Experiment,
-    body: AnalysisPlanRevise,
+    body: AnalysisPlanRevisionInput,
     *,
     design_scope: RevisionCaptureScope | None = None,
 ) -> AnalysisPlanUpdate | None:
@@ -266,7 +267,7 @@ def revise_analysis_plan(
 def stage_plan_revision(
     db: Session,
     current: ExperimentAnalysisPlanRevision,
-    body: AnalysisPlanRevise,
+    body: AnalysisPlanRevisionInput,
     change_id: UUID,
     retained: RevisionEvidence,
     update: AnalysisPlanUpdate | None = None,

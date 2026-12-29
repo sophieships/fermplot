@@ -355,10 +355,29 @@ def study_api(fixture, client, experiment_id):
     root = f"/api/experiments/{experiment_id}"
 
     def write(method, path, body, status=200):
+        payload = body
+        if isinstance(body, dict) and "change_reason" not in body:
+            if method == "PUT" and path == "/analysis-plan":
+                payload = {**body, "change_reason": "protocol_update"}
+            elif (
+                method == "POST"
+                and path == "/transitions"
+                and body.get("action") in {"archive", "restore", "reopen"}
+            ):
+                payload = {**body, "change_reason": "cleanup"}
+            elif (
+                method == "PUT"
+                and path == "/responses"
+                and any(
+                    isinstance(item, dict) and item.get("id") is not None
+                    for item in body.get("responses", ())
+                )
+            ):
+                payload = {**body, "change_reason": "correction"}
         answered = client.request(
             method,
             root + path,
-            json=body,
+            json=payload,
             headers={
                 "Idempotency-Key": str(uuid4()),
                 "If-Match": _etag(client, experiment_id),

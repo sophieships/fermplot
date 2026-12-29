@@ -469,7 +469,10 @@ def test_unpublished_attempts_leave_analysis_plan_revision_unmarked(
         client,
         experiment_id,
         "analysis-plan",
-        {"document": {"schema_version": 1, "primary_question": "best_condition"}},
+        {
+            "document": {"schema_version": 1, "primary_question": "best_condition"},
+            "change_reason": "protocol_update",
+        },
     )
     assert edited.status_code == 200, edited.text
     response = client.get(f"/api/experiments/{experiment_id}/analysis-plan")

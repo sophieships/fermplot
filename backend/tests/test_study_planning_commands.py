@@ -98,21 +98,25 @@ def test_create_replay_edit_noop_and_activity_commit_as_one(planning):
     assert detail.headers["Cache-Control"] == "private, no-store"
     headers = {"Idempotency-Key": "planning-update-01", "If-Match": detail.headers["ETag"]}
     changed = client.patch(
-        f"/api/experiments/{experiment_id}", headers=headers, json={"name": "pH screen B"}
+        f"/api/experiments/{experiment_id}",
+        headers=headers,
+        json={"name": "pH screen B", "change_reason": "correction"},
     )
     assert changed.status_code == 200, changed.text
     assert changed.json()["result"]["record_revision"] == "2"
     assert changed.json()["result"]["context_revision"] == "1"
     assert (
         client.patch(
-            f"/api/experiments/{experiment_id}", headers=headers, json={"name": "pH screen B"}
+            f"/api/experiments/{experiment_id}",
+            headers=headers,
+            json={"name": "pH screen B", "change_reason": "correction"},
         ).json()
         == changed.json()
     )
     noop = client.patch(
         f"/api/experiments/{experiment_id}",
         headers={"Idempotency-Key": "planning-noop-01", "If-Match": changed.headers["ETag"]},
-        json={"name": "pH screen B"},
+        json={"name": "pH screen B", "change_reason": "correction"},
     )
     assert noop.status_code == 200
     assert noop.json()["result"]["record_revision"] == "2"
@@ -142,7 +146,9 @@ def test_edit_preconditions_fail_without_receipt(planning, header, status):
     if header is not None:
         headers["If-Match"] = header
     response = client.patch(
-        f"/api/experiments/{experiment_id}", headers=headers, json={"name": "new"}
+        f"/api/experiments/{experiment_id}",
+        headers=headers,
+        json={"name": "new", "change_reason": "correction"},
     )
     assert response.status_code == status
     assert _counts(engine) == (1, 1, 1, 1)
@@ -364,7 +370,7 @@ def test_predecessors_reject_cycles_and_self(planning):
         response = client.patch(
             first_path,
             headers={"Idempotency-Key": f"planning-{key}-01", "If-Match": first.headers["ETag"]},
-            json={"predecessor_id": predecessor},
+            json={"predecessor_id": predecessor, "change_reason": "correction"},
         )
         assert response.status_code == expected, response.text
 
@@ -451,7 +457,7 @@ def test_noneditable_studies_reject_metadata_mutation(planning, status):
     response = client.patch(
         f"/api/experiments/{experiment_id}",
         headers={"Idempotency-Key": "planning-update-01", "If-Match": detail.headers["ETag"]},
-        json={"name": "Changed"},
+        json={"name": "Changed", "change_reason": "correction"},
     )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "experiment_not_editable"

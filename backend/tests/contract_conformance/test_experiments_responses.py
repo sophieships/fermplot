@@ -229,7 +229,10 @@ def _minimal_case(operation, study, *, missing=False):
     }
     if operation.body:
         if operation.method == "put":
-            body = {"responses": [{"id": str(study.response_id), "label": "Mean"}]}
+            body = {
+                "responses": [{"id": str(study.response_id), "label": "Mean"}],
+                "change_reason": "correction",
+            }
         elif operation.path.endswith("/preview"):
             body = {"run_id": str(study.run_ids[0]), "spec": _spec(study.catalogue)}
         else:

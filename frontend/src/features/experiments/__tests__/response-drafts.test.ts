@@ -149,6 +149,8 @@ describe('scientific spec schema', () => {
   });
 });
 
+const reason = { change_reason: 'correction' as const, change_reason_note: '' };
+
 describe('response drafts', () => {
   it('round-trips a stored event-kind window through the form draft unchanged', () => {
     const stored = spec({
@@ -176,10 +178,17 @@ describe('response drafts', () => {
       objective: 'descriptive' as const,
       targetValue: '',
     };
-    expect(prepareResponses([draft], [])).toEqual({
+    expect(prepareResponses([draft], [], [], [], undefined, reason)).toEqual({
       ok: true,
-      body: { responses: [{ id: original.id, objective: 'descriptive', target_value: null }] },
+      body: {
+        responses: [{ id: original.id, objective: 'descriptive', target_value: null }],
+        change_reason: 'correction',
+      },
       labels: ['Peak titer'],
+    });
+    expect(prepareResponses([draft], [])).toEqual({
+      ok: false,
+      errors: ['Select a change reason.'],
     });
   });
 
@@ -187,7 +196,7 @@ describe('response drafts', () => {
     const original = definition();
     const draft = responseDraft(original);
     draft.spec = { ...draft.spec, includeSuspect: true };
-    const prepared = prepareResponses([draft], []);
+    const prepared = prepareResponses([draft], [], [], [], undefined, reason);
     expect(prepared).toMatchObject({
       ok: true,
       body: {
@@ -200,6 +209,7 @@ describe('response drafts', () => {
             },
           },
         ],
+        change_reason: 'correction',
       },
     });
     expect(
@@ -225,7 +235,7 @@ describe('response drafts', () => {
     };
     const edit = responseDraft(saved);
     edit.label = 'Renamed ratio';
-    const prepared = prepareResponses([edit], []);
+    const prepared = prepareResponses([edit], [], [], [], undefined, reason);
     expect(prepared.ok).toBe(true);
     if (prepared.ok) expect(prepared.body?.responses[0]).not.toHaveProperty('spec');
   });
@@ -245,13 +255,14 @@ describe('response drafts', () => {
       ['Final pH', '1'],
       ['Peak titer', '2'],
     ]);
-    const prepared = prepareResponses(moved, []);
+    const prepared = prepareResponses(moved, [], [], [], undefined, reason);
     expect(prepared).toMatchObject({
       body: {
         responses: [
           { id: second.id, position: 1 },
           { id: first.id, position: 2 },
         ],
+        change_reason: 'correction',
       },
     });
     const twoPrimaries = moved.map((row) => ({ ...row, isPrimary: true }));
@@ -290,9 +301,12 @@ describe('response drafts', () => {
     const bad = { ...responseDraft(original), targetValue: '1e100' };
     expect(prepareResponses([bad], []).ok).toBe(false);
     const retired = { ...responseDraft(original), retire: true };
-    expect(prepareResponses([retired], [])).toEqual({
+    expect(prepareResponses([retired], [], [], [], undefined, reason)).toEqual({
       ok: true,
-      body: { responses: [{ id: original.id, retire: true }] },
+      body: {
+        responses: [{ id: original.id, retire: true }],
+        change_reason: 'correction',
+      },
       labels: ['Peak titer'],
     });
   });
@@ -389,7 +403,7 @@ describe('reviewed rate specifications', () => {
     };
     const edit = responseDraft(saved);
     edit.label = 'Renamed rate';
-    const prepared = prepareResponses([edit], []);
+    const prepared = prepareResponses([edit], [], [], [], undefined, reason);
     expect(prepared.ok).toBe(true);
     if (prepared.ok) expect(prepared.body?.responses[0]).not.toHaveProperty('spec');
     edit.spec.startHours = '1';

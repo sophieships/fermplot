@@ -63,6 +63,7 @@ def _read(client, experiment_id, **params):
 
 
 def _revise(client, experiment_id, document, **fields):
+    fields.setdefault("change_reason", "protocol_update")
     return _design_edit(client, experiment_id, "analysis-plan", {"document": document, **fields})
 
 
@@ -366,7 +367,7 @@ def test_revise_enforces_scope_preconditions_and_replay(planning):
         "If-Match": _etag(client, experiment_id),
         "Idempotency-Key": "analysis-first-revision",
     }
-    body = {"document": BEST}
+    body = {"document": BEST, "change_reason": "protocol_update"}
     missing = client.put(path, headers={"If-Match": headers["If-Match"]}, json=body)
     assert missing.status_code == 422
     assert missing.json()["detail"]["code"] == "idempotency_key_required"

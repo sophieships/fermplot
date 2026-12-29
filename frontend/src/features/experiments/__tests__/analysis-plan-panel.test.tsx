@@ -107,6 +107,7 @@ it('sends the revised document and reason with the read ETag and an idempotency 
   expect(dialog.queryByRole('checkbox', { name: /Adopt version/ })).not.toBeInTheDocument();
   await user.selectOptions(dialog.getByLabelText('Primary question'), 'difference_from_control');
   await user.type(dialog.getByLabelText('Reason'), 'Compare the feed conditions with the control');
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -115,6 +116,7 @@ it('sends the revised document and reason with the read ETag and an idempotency 
   expect(JSON.parse(String(write?.body))).toEqual({
     document: { schema_version: 1, primary_question: 'difference_from_control' },
     reason: 'Compare the feed conditions with the control',
+    change_reason: 'protocol_update',
   });
   const headers = new Headers(write?.headers);
   expect(headers.get('If-Match')).toBe('"experiment:ffffffff-1111-4222-8333-444444444444:4"');
@@ -132,11 +134,13 @@ it.each([
   expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled();
 
   await user.selectOptions(select, within(select).getByRole('option', { name: label }));
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
     document: { schema_version: 1, effects_model: model },
+    change_reason: 'protocol_update',
   });
 });
 
@@ -151,6 +155,7 @@ it.each([
   const { user, dialog } = await openRevision();
   await user.selectOptions(dialog.getByLabelText('Primary question'), 'best_condition');
   await user.type(dialog.getByLabelText('Reason'), 'Use the original objective');
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   expect(await dialog.findByText(message)).toBeVisible();
   expect(await dialog.findByRole('button', { name: 'Retry revision' })).toBeEnabled();
@@ -195,6 +200,7 @@ it('refreshes the plan after a save and uses the refreshed ETag for the next rev
   });
   const { user, dialog } = await openRevision();
   await user.selectOptions(dialog.getByLabelText('Primary question'), 'best_condition');
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByText('Revision 2')).toBeVisible();
@@ -202,6 +208,7 @@ it('refreshes the plan after a save and uses the refreshed ETag for the next rev
 
   await user.click(screen.getByRole('button', { name: 'Revise' }));
   await user.selectOptions(screen.getByLabelText('Primary question'), 'difference_from_control');
+  await user.click(screen.getByRole('radio', { name: 'Correction' }));
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes().map((request) => new Headers(request?.headers).get('If-Match'))).toEqual([
@@ -228,6 +235,7 @@ it('requires a plan change and omits the declaration when the question is cleare
   expect(writes()).toHaveLength(0);
 
   await user.selectOptions(dialog.getByLabelText('Primary question'), '');
+  await user.click(dialog.getByRole('radio', { name: 'Correction' }));
   await user.click(save);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes()).toHaveLength(1);
@@ -236,6 +244,7 @@ it('requires a plan change and omits the declaration when the question is cleare
     reason: 'Remove the original declaration',
     correction: true,
     correction_evidence: 'Signed design record',
+    change_reason: 'correction',
   });
 });
 
@@ -253,6 +262,7 @@ it('requires nonblank correction evidence before sending the correction', async 
 
   await user.clear(evidence);
   await user.type(evidence, 'Signed design record');
+  await user.click(dialog.getByRole('radio', { name: 'Correction' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes()).toHaveLength(1);
@@ -260,6 +270,7 @@ it('requires nonblank correction evidence before sending the correction', async 
     document: { schema_version: 1, primary_question: 'best_condition' },
     correction: true,
     correction_evidence: 'Signed design record',
+    change_reason: 'correction',
   });
 });
 
@@ -269,6 +280,7 @@ it('offers the newer convention and sends its version when adopted', async () =>
   });
   const { user, dialog } = await openRevision();
   await user.click(dialog.getByRole('checkbox', { name: 'Adopt version 3' }));
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -277,6 +289,7 @@ it('offers the newer convention and sends its version when adopted', async () =>
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
     document: { schema_version: 1 },
     convention_version: 3,
+    change_reason: 'protocol_update',
   });
 });
 
@@ -483,6 +496,7 @@ it.each([
   setupRequests({ write: () => jsonResponse({ detail: { code } }, { status }) });
   const { user, dialog } = await openRevision();
   await user.selectOptions(dialog.getByLabelText('Primary question'), 'best_condition');
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
 
   expect(await dialog.findByText(message)).toBeVisible();
@@ -510,6 +524,7 @@ it('reloads on a stale ETag and requires review before another revision', async 
   });
   const { user, dialog } = await openRevision();
   await user.selectOptions(dialog.getByLabelText('Primary question'), 'difference_from_control');
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
 
   expect(
@@ -523,4 +538,28 @@ it('reloads on a stale ETag and requires review before another revision', async 
   expect(writes()).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: 'Revise' }));
   expect(screen.getByLabelText('Primary question')).toHaveDisplayValue('Best condition');
+});
+
+it('requires a change reason and a note for Other before saving an analysis plan revision', async () => {
+  const { writes } = setupRequests();
+  const { user, dialog } = await openRevision();
+  await user.selectOptions(dialog.getByLabelText('Primary question'), 'best_condition');
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  expect(await dialog.findByText('Select a change reason.')).toBeVisible();
+  expect(writes()).toHaveLength(0);
+
+  await user.click(dialog.getByRole('radio', { name: 'Other' }));
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  expect(await dialog.findByText('Enter a note when selecting Other.')).toBeVisible();
+  expect(writes()).toHaveLength(0);
+
+  await user.type(dialog.getByLabelText('Note (required)'), 'Adopted new screening design');
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(writes()).toHaveLength(1);
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+    document: { schema_version: 1, primary_question: 'best_condition' },
+    change_reason: 'other',
+    change_reason_note: 'Adopted new screening design',
+  });
 });

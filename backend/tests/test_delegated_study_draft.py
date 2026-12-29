@@ -155,7 +155,8 @@ DRAFT_BODIES = {
     "conditions": _conditions,
     "responses": lambda unit, factor: _responses(),
     "analysis-plan": lambda unit, factor: {
-        "document": {"schema_version": 1, "primary_question": "best_condition"}
+        "document": {"schema_version": 1, "primary_question": "best_condition"},
+        "change_reason": "protocol_update",
     },
 }
 OPENED_STUDY_EDITS = sorted(
@@ -216,7 +217,7 @@ def test_study_activity_names_the_credential_behind_each_delegated_change(drafti
     renamed = client.patch(
         f"/api/experiments/{study}",
         headers=_keyed(HUMAN, drafted.headers["ETag"]),
-        json={"name": "Reviewed screen"},
+        json={"name": "Reviewed screen", "change_reason": "correction"},
     )
     assert drafted.status_code == renamed.status_code == 200, renamed.text
 

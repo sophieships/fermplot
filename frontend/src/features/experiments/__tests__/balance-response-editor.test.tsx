@@ -313,10 +313,14 @@ it('edits an offered stored balance in the active batch and saves only a changed
   expect(gap()).toHaveValue('2');
   await user.clear(label);
   await user.type(label, 'Glucose balance');
+  await user.click(screen.getByRole('radio', { name: 'Correction' }));
   await user.click(saveButton());
   await screen.findByText('Response changes saved.');
   expect(save).toHaveBeenCalledWith(
-    { responses: [{ id: storedBalance.id, label: 'Glucose balance' }] },
+    {
+      responses: [{ id: storedBalance.id, label: 'Glucose balance' }],
+      change_reason: 'correction',
+    },
     etag
   );
 });
@@ -329,6 +333,7 @@ it('sends a changed spec and keeps the balance draft through a conflict reload',
   await user.click(edit);
   await user.clear(gap());
   await user.type(gap(), '3');
+  await user.click(screen.getByRole('radio', { name: 'Protocol update' }));
   await user.click(saveButton());
   const load = await screen.findByRole('button', { name: 'Load latest responses' });
   expect(save).toHaveBeenCalledWith(
@@ -342,6 +347,7 @@ it('sends a changed spec and keeps the balance draft through a conflict reload',
           },
         },
       ],
+      change_reason: 'protocol_update',
     },
     etag
   );

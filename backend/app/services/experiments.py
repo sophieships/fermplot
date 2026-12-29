@@ -263,7 +263,11 @@ def create_experiment(db: Session, context: CommandContext) -> CommandResult:
 
 def update_experiment(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
     """Apply one metadata edit after replay, visibility and version checks."""
-    fields = dict(context.request.body)
+    fields = {
+        key: value
+        for key, value in context.request.body.items()
+        if key not in {"change_reason", "change_reason_note"}
+    }
     initial = visible_experiment(db, context.workspace_id, experiment_id)
     predecessor_requested = "predecessor_id" in fields
     predecessor = fields.get("predecessor_id")

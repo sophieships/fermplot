@@ -30,7 +30,10 @@ def test_analysis_plan_scope(operation, missing, series_study, authed_client):
             f"/api/experiments/{experiment_id}", headers=headers
         ).headers["ETag"]
         kwargs = {
-            "body": {"document": {"schema_version": 1, "primary_question": "best_condition"}},
+            "body": {
+                "document": {"schema_version": 1, "primary_question": "best_condition"},
+                "change_reason": "protocol_update",
+            },
             "media_type": "application/json",
         }
     if operation.method == "post":

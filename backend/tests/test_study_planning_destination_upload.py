@@ -253,7 +253,7 @@ def test_destination_upload_failures_leave_no_binding(
                     "Idempotency-Key": str(uuid4()),
                     "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"],
                 },
-                json={"name": "Changed"},
+                json={"name": "Changed", "change_reason": "correction"},
             ).status_code
             == 200
         )

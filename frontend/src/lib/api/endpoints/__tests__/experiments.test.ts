@@ -117,7 +117,7 @@ describe('experimentsAPI', () => {
 
     await experimentsAPI.update(
       experimentId,
-      { name: 'Glucose screen', description: null },
+      { name: 'Glucose screen', description: null, change_reason: 'correction' },
       'metadata-edit',
       '0'
     );
@@ -128,7 +128,11 @@ describe('experimentsAPI', () => {
     expect(new Headers(request.headers).get('If-Match')).toBe(
       '"experiment:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0"'
     );
-    expect(JSON.parse(request.body)).toEqual({ name: 'Glucose screen', description: null });
+    expect(JSON.parse(request.body)).toEqual({
+      name: 'Glucose screen',
+      description: null,
+      change_reason: 'correction',
+    });
   });
 
   it('retries the keyed edit with the same revision, workspace and serialized body', async () => {
@@ -138,7 +142,7 @@ describe('experimentsAPI', () => {
 
     const receipt = await experimentsAPI.update(
       experimentId,
-      { program: null },
+      { program: null, change_reason: 'cleanup' },
       'metadata-edit',
       '0',
       {
@@ -154,7 +158,7 @@ describe('experimentsAPI', () => {
       expect(headers.get('Idempotency-Key')).toBe('metadata-edit');
       expect(headers.get('If-Match')).toBe('"experiment:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0"');
       expect(headers.get('X-Workspace-ID')).toBe('workspace-a');
-      expect(JSON.parse(request.body)).toEqual({ program: null });
+      expect(JSON.parse(request.body)).toEqual({ program: null, change_reason: 'cleanup' });
     }
   });
 
@@ -166,7 +170,12 @@ describe('experimentsAPI', () => {
       )
     );
 
-    const update = experimentsAPI.update(experimentId, { name: 'New name' }, 'metadata-edit', '0');
+    const update = experimentsAPI.update(
+      experimentId,
+      { name: 'New name', change_reason: 'correction' },
+      'metadata-edit',
+      '0'
+    );
 
     await expect(update).rejects.toBeInstanceOf(APIError);
     await expect(update).rejects.toMatchObject({

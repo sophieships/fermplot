@@ -217,9 +217,19 @@ def _etag(client, experiment_id):
 
 
 def _put_responses(client, experiment_id, body, *, key=None, etag=None):
+    payload = body
+    if (
+        isinstance(body, dict)
+        and "change_reason" not in body
+        and any(
+            isinstance(item, dict) and item.get("id") is not None
+            for item in body.get("responses", ())
+        )
+    ):
+        payload = {**body, "change_reason": "correction"}
     return client.put(
         f"/api/experiments/{experiment_id}/responses",
-        json=body,
+        json=payload,
         headers={
             "Idempotency-Key": key or str(uuid4()),
             "If-Match": etag or _etag(client, experiment_id),

@@ -270,6 +270,7 @@ it('offers an explicit restore state when the archive source state is unknown', 
   expect(screen.getByText('The prior state is unknown.')).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText('Restore as'), 'planned');
   await user.type(screen.getByLabelText('Reason'), 'Revisit study');
+  await user.click(screen.getByRole('radio', { name: 'Protocol update' }));
   await user.click(screen.getByRole('button', { name: 'Restore experiment' }));
 
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
@@ -277,6 +278,7 @@ it('offers an explicit restore state when the archive source state is unknown', 
     action: 'restore',
     reason: 'Revisit study',
     restore_as: 'planned',
+    change_reason: 'protocol_update',
   });
 });
 it('names every refused reason and resubmits only after an explicit acknowledgement', async () => {
@@ -341,6 +343,7 @@ it('replays an uncertain lifecycle command exactly and preserves the draft durin
   const view = await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
   const user = await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'Retain completed development work');
+  await user.click(screen.getByRole('radio', { name: 'Cleanup' }));
   await user.click(screen.getByRole('button', { name: 'Archive experiment' }));
   await screen.findByRole('button', { name: 'Retry saved request' });
   const [target, body, key, revision] = vi.mocked(experimentActionsAPI.transition).mock.lastCall!;
@@ -370,6 +373,8 @@ it('requires deliberate revision review after a conflict and clears scope-privat
   const view = await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
   const user = await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'My retained reason');
+  await user.click(screen.getByRole('radio', { name: 'Other' }));
+  await user.type(screen.getByLabelText('Note (required)'), 'Campaign concluded');
   await user.click(screen.getByRole('button', { name: 'Archive experiment' }));
   await user.click(await screen.findByRole('button', { name: 'Load latest experiments' }));
   await screen.findByText('Updated study');
@@ -380,7 +385,11 @@ it('requires deliberate revision review after a conflict and clears scope-privat
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
   expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
     id,
-    expect.objectContaining({ reason: 'My retained reason' }),
+    expect.objectContaining({
+      reason: 'My retained reason',
+      change_reason: 'other',
+      change_reason_note: 'Campaign concluded',
+    }),
     expect.any(String),
     '2',
     expect.any(Object)

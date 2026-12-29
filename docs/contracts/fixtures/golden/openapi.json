@@ -1416,6 +1416,22 @@
         "additionalProperties": false,
         "description": "Replace the authored document and optionally adopt the current conventions.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "convention_version": {
             "anyOf": [
               {
@@ -1459,6 +1475,7 @@
           }
         },
         "required": [
+          "change_reason",
           "document"
         ],
         "title": "AnalysisPlanRevise",
@@ -17480,6 +17497,22 @@
         "additionalProperties": false,
         "description": "Explicit metadata edits; null clears only nullable fields.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "description": {
             "anyOf": [
               {
@@ -17558,6 +17591,9 @@
             "title": "Program"
           }
         },
+        "required": [
+          "change_reason"
+        ],
         "title": "ExperimentPatch",
         "type": "object"
       },
@@ -30328,6 +30364,22 @@
             "title": "Action",
             "type": "string"
           },
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "reason": {
             "maxLength": 2000,
             "minLength": 1,
@@ -30336,6 +30388,7 @@
           }
         },
         "required": [
+          "change_reason",
           "action",
           "reason"
         ],
@@ -31456,8 +31509,31 @@
       },
       "ResponseBatch": {
         "description": "Atomic batch of response upserts and retirements.",
-        "maxProperties": 1,
+        "maxProperties": 3,
         "properties": {
+          "change_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "responses": {
             "items": {
               "anyOf": [
@@ -34023,6 +34099,22 @@
             "title": "Action",
             "type": "string"
           },
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "reason": {
             "maxLength": 2000,
             "minLength": 1,
@@ -34046,6 +34138,7 @@
           }
         },
         "required": [
+          "change_reason",
           "action",
           "reason"
         ],

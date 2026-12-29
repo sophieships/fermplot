@@ -34,7 +34,9 @@ def test_patch_requires_explicit_valid_metadata(body):
 
 
 def test_optional_blanks_clear_and_omitted_patch_fields_stay_omitted():
-    assert ExperimentPatch(program="  ").model_dump(exclude_unset=True) == {"program": None}
+    assert ExperimentPatch(program="  ", change_reason="cleanup").model_dump(
+        mode="json", exclude_unset=True
+    ) == {"program": None, "change_reason": "cleanup"}
     created = ExperimentCreate(name=" Study ", experiment_type="other", objective=" Goal ")
     assert created.name == "Study"
     assert created.objective == "Goal"

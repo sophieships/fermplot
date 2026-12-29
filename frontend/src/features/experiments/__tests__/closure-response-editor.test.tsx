@@ -332,10 +332,14 @@ it('shows stored entry details and saves a label change without a new spec', asy
   expect(screen.queryByLabelText('Carbon dioxide absent')).not.toBeInTheDocument();
   await user.clear(screen.getByLabelText('Label'));
   await user.type(screen.getByLabelText('Label'), 'Carbon balance');
+  await user.click(screen.getByRole('radio', { name: 'Correction' }));
   await user.click(save());
   await screen.findByText('Response changes saved.');
   expect(put).toHaveBeenCalledWith(
-    { responses: [{ id: storedClosure.id, label: 'Carbon balance' }] },
+    {
+      responses: [{ id: storedClosure.id, label: 'Carbon balance' }],
+      change_reason: 'correction',
+    },
     etag
   );
 });
@@ -348,10 +352,14 @@ it('saves a label change on a stored closure whose species has since lost its fo
   await editClosure(user);
   await user.clear(screen.getByLabelText('Label'));
   await user.type(screen.getByLabelText('Label'), 'Carbon balance');
+  await user.click(screen.getByRole('radio', { name: 'Correction' }));
   await user.click(save());
   await screen.findByText('Response changes saved.');
   expect(put).toHaveBeenCalledWith(
-    { responses: [{ id: storedClosure.id, label: 'Carbon balance' }] },
+    {
+      responses: [{ id: storedClosure.id, label: 'Carbon balance' }],
+      change_reason: 'correction',
+    },
     etag
   );
 });
@@ -361,6 +369,7 @@ it('preserves both gas totals and their signs when an entry is removed', async (
   await editClosure(user);
   await screen.findByRole('group', { name: 'Biomass' });
   await user.click(entry('Biomass').getByRole('button', { name: 'Remove entry' }));
+  await user.click(screen.getByRole('radio', { name: 'Data curation' }));
   await user.click(save());
   await screen.findByText('Response changes saved.');
   expect(put).toHaveBeenCalledWith(
@@ -384,6 +393,7 @@ it('preserves both gas totals and their signs when an entry is removed', async (
           }),
         },
       ],
+      change_reason: 'data_curation',
     },
     etag
   );

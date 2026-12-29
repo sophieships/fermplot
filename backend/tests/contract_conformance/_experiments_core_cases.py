@@ -262,7 +262,7 @@ FINAL_BRANCH_REQUESTS = {
     ),
     "patch-program-nul": (
         "PATCH /api/experiments/{experiment_id}",
-        {"program": "\x00"},
+        {"program": "\x00", "change_reason": "correction"},
         {},
         "body",
         "program",
@@ -281,7 +281,7 @@ FINAL_BRANCH_REQUESTS = {
     ),
     "patch-objective-nul": (
         "PATCH /api/experiments/{experiment_id}",
-        {"objective": "\x00"},
+        {"objective": "\x00", "change_reason": "correction"},
         {},
         "body",
         "objective",
@@ -304,7 +304,7 @@ FINAL_BRANCH_REQUESTS = {
     ),
     "description-nul": (
         "PATCH /api/experiments/{experiment_id}",
-        {"description": "\x00"},
+        {"description": "\x00", "change_reason": "correction"},
         {},
         "body",
         "description",
@@ -338,7 +338,7 @@ FINAL_BRANCH_REQUESTS = {
     ),
     "patch-name-nul": (
         "PATCH /api/experiments/{experiment_id}",
-        {"name": "\x00"},
+        {"name": "\x00", "change_reason": "correction"},
         {},
         "body",
         "name",
@@ -367,7 +367,7 @@ FINAL_BRANCH_REQUESTS = {
     ),
     "patch-predecessor-missing": (
         "PATCH /api/experiments/{experiment_id}",
-        {"predecessor_id": MISSING_REFERENCE_ID},
+        {"predecessor_id": MISSING_REFERENCE_ID, "change_reason": "correction"},
         {},
     ),
     "unassign-reason-long": (
