@@ -21,12 +21,12 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from app.core.audit_vocabulary import CHANGE_REASON_NOTE_MAX_LENGTH, ChangeReason
 from app.core.listing import OffsetPage
 from app.core.response_job_status import ResponseFailureCode, ResponseJobState
 from app.core.response_objective import ResponseObjective
 from app.core.response_quantities import ResponseQuantity
 from app.core.study_limits import RESPONSE_DEFINITIONS
-from app.models.domain import CHANGE_REASON_NOTE_MAX_LENGTH, ChangeReason
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.audit import OptionalChangeReasonPayload
 from app.schemas.balance_specs import ScientificSpecV2
