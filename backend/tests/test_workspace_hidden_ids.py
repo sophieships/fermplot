@@ -21,7 +21,10 @@ def test_malformed_ids_answer_the_generic_not_found(development_db):
     )
     with TestClient(app) as client:
         for method, path in requests:
-            response = client.request(method, path, headers={"Idempotency-Key": str(uuid4())})
+            payload = {"change_reason": "recalibration"} if path.endswith("/reprocess") else None
+            response = client.request(
+                method, path, headers={"Idempotency-Key": str(uuid4())}, json=payload
+            )
             assert (response.status_code, response.json()) == (
                 404,
                 {"detail": {"code": "not_found"}},

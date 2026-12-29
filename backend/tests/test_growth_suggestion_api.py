@@ -50,7 +50,7 @@ def _suggested(client, auth, run_id, **params):
 def _curate(client, auth, path, **body):
     response = client.post(
         f"/api/curation/measurements/{path}",
-        json={"reason": "Probe review", **body},
+        json={"reason": "Probe review", "change_reason": "data_curation", **body},
         headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 200, response.text

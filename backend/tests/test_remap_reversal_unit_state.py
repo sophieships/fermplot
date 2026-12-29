@@ -101,6 +101,7 @@ def test_reversing_a_unit_remap_restores_a_confirmed_unitless_mapping_and_its_ro
                 "measurement_type_code": "ph",
                 "unit_symbol": "g/L",
                 "reason": "Wrong unit",
+                "change_reason": "data_curation",
             },
             headers=keyed(headers),
         ),
@@ -112,7 +113,7 @@ def test_reversing_a_unit_remap_restores_a_confirmed_unitless_mapping_and_its_ro
         headers,
         client.post(
             f"/api/curation/actions/{remap['curation_action_id']}/reverse",
-            json={"reason": "Restore the unitless pH mapping"},
+            json={"reason": "Restore the unitless pH mapping", "change_reason": "data_curation"},
             headers=keyed(headers),
         ),
     )

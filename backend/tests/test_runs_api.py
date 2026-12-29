@@ -140,28 +140,28 @@ class TestRunSchemas:
     """Tests for run-related Pydantic schemas."""
 
     def test_run_update_trims_name_and_keeps_unset_fields_unset(self):
-        update = RunUpdate(name="  Renamed Run  ")
+        update = RunUpdate(name="  Renamed Run  ", change_reason="correction")
 
         assert update.name == "Renamed Run"
-        assert update.model_fields_set == {"name"}
+        assert update.model_fields_set == {"name", "change_reason"}
 
     def test_run_update_accepts_an_explicit_null_description(self):
-        update = RunUpdate.model_validate({"description": None})
+        update = RunUpdate.model_validate({"description": None, "change_reason": "correction"})
 
         assert update.description is None
-        assert update.model_fields_set == {"description"}
+        assert update.model_fields_set == {"description", "change_reason"}
 
     def test_run_update_rejects_an_empty_body(self):
         with pytest.raises(ValidationError, match="at least one run field"):
-            RunUpdate.model_validate({})
+            RunUpdate.model_validate({"change_reason": "correction"})
 
     @pytest.mark.parametrize("name", ["", "   ", None])
     def test_run_update_rejects_a_blank_or_null_name(self, name):
         with pytest.raises(ValidationError):
-            RunUpdate.model_validate({"name": name})
+            RunUpdate.model_validate({"name": name, "change_reason": "correction"})
 
     def test_run_update_accepts_a_name_at_the_column_width(self):
-        assert len(RunUpdate(name="x" * 255).name) == 255
+        assert RunUpdate(name="x" * 255, change_reason="correction").name == "x" * 255
 
     @pytest.mark.parametrize(
         "extra",
@@ -170,20 +170,20 @@ class TestRunSchemas:
     )
     def test_run_update_rejects_a_field_outside_the_schema(self, extra):
         with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-            RunUpdate.model_validate({"name": "Renamed", **extra})
+            RunUpdate.model_validate({"name": "Renamed", "change_reason": "correction", **extra})
 
     def test_run_update_rejects_a_name_over_the_column_width(self):
         with pytest.raises(ValidationError):
-            RunUpdate.model_validate({"name": "x" * 256})
+            RunUpdate.model_validate({"name": "x" * 256, "change_reason": "correction"})
 
     @pytest.mark.parametrize("status", ["not-a-status", None])
     def test_run_update_rejects_an_unknown_or_null_status(self, status):
         with pytest.raises(ValidationError):
-            RunUpdate.model_validate({"status": status})
+            RunUpdate.model_validate({"status": status, "change_reason": "correction"})
 
     def test_run_update_rejects_archiving_through_patch(self):
         with pytest.raises(ValidationError):
-            RunUpdate.model_validate({"status": "archived"})
+            RunUpdate.model_validate({"status": "archived", "change_reason": "correction"})
 
     def test_run_data_variable_rejects_untruthful_downsample_flag(self):
         with pytest.raises(ValidationError, match="downsampled must reflect"):

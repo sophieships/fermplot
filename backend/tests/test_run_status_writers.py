@@ -142,7 +142,9 @@ def _demote_then_archive_during_rerun(client, auth, monkeypatch, name: str) -> s
 
 def _patch_status(client, auth: str, run_id: str, status: str) -> None:
     response = client.patch(
-        f"/api/runs/{run_id}", json={"status": status}, headers=keyed({"Authorization": auth})
+        f"/api/runs/{run_id}",
+        json={"status": status, "change_reason": "correction"},
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 200, response.text
 
@@ -190,10 +192,14 @@ def test_an_archived_run_with_curated_data_restores_as_completed(auth, client):
     ingest(client, auth, "good.csv", GOOD_CSV, run_id)
     headers = {"Authorization": auth}
 
-    archived = client.delete(f"/api/runs/{run_id}", headers=keyed(headers))
+    archived = client.delete(
+        f"/api/runs/{run_id}", params={"change_reason": "cleanup"}, headers=keyed(headers)
+    )
     assert archived.status_code == 200, archived.text
     restored = client.patch(
-        f"/api/runs/{run_id}", json={"status": "completed"}, headers=keyed(headers)
+        f"/api/runs/{run_id}",
+        json={"status": "completed", "change_reason": "correction"},
+        headers=keyed(headers),
     )
 
     assert restored.status_code == 200, restored.text

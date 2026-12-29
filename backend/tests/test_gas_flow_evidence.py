@@ -98,6 +98,7 @@ def test_unchecked_setpoint_stays_withheld_when_empty_reprocessing_preserves_it(
 
     response = client.post(
         f"/api/ingestions/{detail['data_source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
         headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text

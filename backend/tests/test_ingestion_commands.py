@@ -84,7 +84,8 @@ def _audits(job_id) -> list[tuple]:
 
 
 def _post(client, headers, write, target):
-    return client.post(f"/api/ingestions/{target}/{write}", headers=headers)
+    kwargs = {"json": {"change_reason": "recalibration"}} if write == "reprocess" else {}
+    return client.post(f"/api/ingestions/{target}/{write}", headers=headers, **kwargs)
 
 
 def _retry(client, headers, job_id):

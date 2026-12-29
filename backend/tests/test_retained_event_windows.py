@@ -215,7 +215,7 @@ def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(
 
     updated = client.patch(
         f"/api/runs/{run_id}/events/{event_id}",
-        json={"event_kind": "inoculation"},
+        json={"event_kind": "inoculation", "change_reason": "correction"},
         headers={
             "Idempotency-Key": str(uuid4()),
             "If-Match": f'"run:{run_id}:{before["run_data_revision"]}"',

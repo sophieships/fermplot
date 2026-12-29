@@ -212,7 +212,9 @@ def test_reprocess_records_a_new_default_for_a_confirmed_unitless_mapping(
         db.commit()
     activate_ph_plan("adopt_canonical")
     response = client.post(
-        f"/api/ingestions/{detail['data_source_id']}/reprocess", headers=keyed(headers)
+        f"/api/ingestions/{detail['data_source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed(headers),
     )
     assert response.status_code == 202, response.text
     with SessionLocal() as db:

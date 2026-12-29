@@ -217,7 +217,7 @@ def test_declared_origin_rebases_once_and_resists_derived_candidates(
     declared = datetime(2025, 1, 1, 0, tzinfo=UTC)
     response = client.patch(
         f"/api/runs/{run_id}",
-        json={"origin_ts_utc": declared.isoformat()},
+        json={"origin_ts_utc": declared.isoformat(), "change_reason": "correction"},
         headers={"Authorization": auth, "Idempotency-Key": f"declare-{run_id}"},
     )
     assert response.status_code == 200, response.text
@@ -549,7 +549,7 @@ def test_first_origin_projects_existing_timestamp_only_sample(
         declared = client.patch(
             f"/api/runs/{run_id}",
             headers={**headers, "Idempotency-Key": f"sample-origin-{run_id}"},
-            json={"origin_ts_utc": T0.isoformat()},
+            json={"origin_ts_utc": T0.isoformat(), "change_reason": "correction"},
         )
         assert declared.status_code == 200, declared.text
     with SessionLocal() as db:
@@ -643,7 +643,7 @@ RELATIVE_DUPLICATE_CSV = "Time (h),OD 600\n0,0.1\n0.5,0.2\n0.5,0.3\n"
 def _declare_origin(auth, client, run_id: UUID, origin: datetime) -> None:
     response = client.patch(
         f"/api/runs/{run_id}",
-        json={"origin_ts_utc": origin.isoformat()},
+        json={"origin_ts_utc": origin.isoformat(), "change_reason": "correction"},
         headers={"Authorization": auth, "Idempotency-Key": f"declare-{run_id}-{origin:%s}"},
     )
     assert response.status_code == 200, response.text

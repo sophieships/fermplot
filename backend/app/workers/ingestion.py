@@ -35,6 +35,7 @@ from app.core.release import running_release
 from app.core.state_machine import transition
 from app.models.domain import (
     AuditAction,
+    ChangeReason,
     CurationAction,
     DataSource,
     IngestionJob,
@@ -243,6 +244,8 @@ def enqueue_reprocess_job(
     *,
     data_source_id: str,
     actor: str,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> IngestionJob:
     return _queue(
         db,
@@ -252,6 +255,8 @@ def enqueue_reprocess_job(
         payload=WorkerJobPayload(
             kind="reprocess",
             workspace_id=_job_workspace_id(db, data_source_id, queued_by),
+            change_reason=ChangeReason(change_reason).value if change_reason is not None else None,
+            change_reason_note=change_reason_note,
         ),
     )
 
@@ -264,6 +269,8 @@ def enqueue_audited_reprocess_job(
         context,
         data_source_id=str(source.id),
         actor=context.actor.display_name or str(context.actor.id),
+        change_reason=context.audit.change_reason,
+        change_reason_note=context.audit.change_reason_note,
     )
     log_event(
         db,
@@ -291,6 +298,8 @@ def enqueue_remap_metric_job(
     clear_unit: bool = False,
     confirm_mapping: bool = True,
     selection_query: Mapping[str, JsonValue] | None = None,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> IngestionJob:
     """Queue the single-attempt generation that remaps one mapping and reprocesses its source."""
     return _queue(
@@ -310,6 +319,8 @@ def enqueue_remap_metric_job(
             confirm_mapping=confirm_mapping,
             selection_query=selection_query,
             workspace_id=_job_workspace_id(db, mapping.data_source_id, queued_by),
+            change_reason=ChangeReason(change_reason).value if change_reason is not None else None,
+            change_reason_note=change_reason_note,
         ),
     )
 
@@ -321,6 +332,8 @@ def enqueue_reverse_remap_job(
     action: CurationAction,
     actor: str,
     reason: str,
+    change_reason: ChangeReason | str | None = None,
+    change_reason_note: str | None = None,
 ) -> IngestionJob:
     """Queue the single-attempt generation that reverses one applied remap."""
     data_source_id = (action.audit_target_metadata or {}).get("data_source_id")
@@ -337,6 +350,8 @@ def enqueue_reverse_remap_job(
             action_id=str(action.id),
             reason=reason,
             workspace_id=_job_workspace_id(db, data_source_id, queued_by),
+            change_reason=ChangeReason(change_reason).value if change_reason is not None else None,
+            change_reason_note=change_reason_note,
         ),
     )
 
@@ -499,6 +514,12 @@ class IngestionWorker:
                 pipeline_actor if payload.kind in SINGLE_ATTEMPT_KINDS else worker_actor,
                 job_id=job.id,
             )
+            if payload.change_reason is not None and ctx.change_reason is None:
+                ctx = replace(
+                    ctx,
+                    change_reason=ChangeReason(payload.change_reason),
+                    change_reason_note=payload.change_reason_note,
+                )
             pipeline = self._pipeline_cls(
                 self._db,
                 progress=(

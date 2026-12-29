@@ -184,7 +184,9 @@ def test_a_plain_reprocess_keeps_the_rules_the_source_was_read_under(profiling, 
     read = source_state(job_id)
 
     reprocess = client.post(
-        f"/api/ingestions/{read['source_id']}/reprocess", headers=keyed(headers)
+        f"/api/ingestions/{read['source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed(headers),
     )
     assert reprocess.status_code == 202, reprocess.text
     _ingest()

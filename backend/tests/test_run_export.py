@@ -454,7 +454,7 @@ def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch, 
     ]
     invalid = client.post(
         "/api/curation/measurements/mark-invalid",
-        json={"points": [points[2]], "reason": "Probe fault"},
+        json={"points": [points[2]], "reason": "Probe fault", "change_reason": "data_curation"},
         headers=keyed({"Authorization": ingest_auth}),
     )
     assert invalid.status_code == 200, invalid.text
@@ -465,6 +465,7 @@ def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch, 
             **seen_channel(accepted["data_source_id"], "Glucose (g/L)"),
             "value_numeric": 0.45,
             "reason": "Transcription",
+            "change_reason": "correction",
         },
         headers=keyed({"Authorization": ingest_auth}),
     )

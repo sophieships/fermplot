@@ -74,7 +74,7 @@ def curation_world(series_study, authed_client, tmp_path):
     action = client.post(
         "/api/curation/measurements/deviation-note",
         headers=keyed(headers),
-        json={"points": [point], "note": "Conformance seed"},
+        json={"points": [point], "note": "Conformance seed", "change_reason": "data_curation"},
     )
     assert action.status_code == 200, action.text
     return (
@@ -181,9 +181,9 @@ def test_pin_missing_resource(operation, curation_world):
     body = None
     if operation.method == "post":
         if "reverse" in operation.path:
-            body = {"reason": "0"}
+            body = {"reason": "0", "change_reason": "data_curation"}
         elif "remap" in operation.path:
-            body = {"measurement_type_code": "0", "reason": "0"}
+            body = {"measurement_type_code": "0", "reason": "0", "change_reason": "data_curation"}
             if "columns" in operation.path:
                 body["column_name"] = "fixture_probe"
         elif "edit-value" in operation.path:
@@ -193,9 +193,15 @@ def test_pin_missing_resource(operation, curation_world):
                 "unit": None,
                 "reason": "0",
                 "value_numeric": 1,
+                "change_reason": "data_curation",
             }
         else:
-            body = {"points": [_missing_point()], "reason": "0", "note": "0"}
+            body = {
+                "points": [_missing_point()],
+                "reason": "0",
+                "note": "0",
+                "change_reason": "data_curation",
+            }
     arguments = dict(path_parameters=path, headers=keyed(authorized_headers(study.actor)))
     if body is not None:
         arguments.update(body=body, media_type="application/json")
@@ -214,12 +220,12 @@ def reversed_action(curation_world):
     operation = _operation("/api/curation/actions/{action_id}/reverse")
     arguments = dict(
         path_parameters={"action_id": str(resources["action_id"])},
-        body={"reason": "0"},
+        body={"reason": "0", "change_reason": "data_curation"},
         media_type="application/json",
     )
     response = client.post(
         operation.Case(**arguments).formatted_path,
-        json={"reason": "0"},
+        json={"reason": "0", "change_reason": "data_curation"},
         headers=keyed(authorized_headers(study.actor)),
     )
     assert response.status_code == 200, response.text
@@ -258,7 +264,7 @@ def test_pin_storage_nul(path, curation_world):
         body = {"point": resources["point"], **resources["seen"], "value_numeric": 1}
     else:
         body = {"points": [resources["point"]]}
-    body[NUL_PATHS[path]] = "\0"
+    body = {**body, NUL_PATHS[path]: "\0", "change_reason": "data_curation"}
     response = check_case(
         operation.Case(
             path_parameters=parameters,
@@ -281,6 +287,7 @@ def test_pin_point_column_nul(curation_world):
                 **resources["seen"],
                 "reason": "0",
                 "value_numeric": 1,
+                "change_reason": "data_curation",
             },
             media_type="application/json",
             headers=keyed(authorized_headers(study.actor)),
@@ -300,6 +307,7 @@ def test_numeric_edit_overrides_the_value(curation_world):
                 **resources["seen"],
                 "reason": "Transcription error",
                 "value_numeric": 7.25,
+                "change_reason": "correction",
             },
             media_type="application/json",
             headers=keyed(authorized_headers(study.actor)),
@@ -324,6 +332,7 @@ def test_pin_edit_of_a_point_on_another_metric(curation_world):
                 "measurement_type_id": str(uuid4()),
                 "reason": "Stale",
                 "value_numeric": 7.25,
+                "change_reason": "correction",
             },
             media_type="application/json",
             headers=keyed(authorized_headers(study.actor)),
@@ -368,7 +377,12 @@ def test_pin_selection_nul(path, curation_world):
     operation = _operation(path)
     response = check_case(
         operation.Case(
-            body={"points": [resources["point"]], "reason": "0", "selection_query": {"\0": None}},
+            body={
+                "points": [resources["point"]],
+                "reason": "0",
+                "selection_query": {"\0": None},
+                "change_reason": "data_curation",
+            },
             media_type="application/json",
             headers=keyed(authorized_headers(study.actor)),
         ),
@@ -390,7 +404,7 @@ def test_pin_missing_remap_target(path, curation_world):
     parameters = {
         parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters
     }
-    body = {"measurement_type_code": "0", "reason": "0"}
+    body = {"measurement_type_code": "0", "reason": "0", "change_reason": "data_curation"}
     if "columns" in path:
         body["column_name"] = "0"
     response = check_case(
@@ -409,7 +423,12 @@ def test_pin_deviation_reason_nul(curation_world):
     study, client, resources = curation_world
     response = check_case(
         _operation("/api/curation/measurements/deviation-note").Case(
-            body={"points": [resources["point"]], "note": "0", "reason": "\0"},
+            body={
+                "points": [resources["point"]],
+                "note": "0",
+                "reason": "\0",
+                "change_reason": "data_curation",
+            },
             media_type="application/json",
             headers=keyed(authorized_headers(study.actor)),
         ),

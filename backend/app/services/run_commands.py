@@ -15,6 +15,7 @@ from app.core.state_machine import MoveRefused
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, Organism, ProcessPhase, Run, RunEvent, TargetType
 from app.models.run_events import EventKind, OperationMode
+from app.schemas.audit import CHANGE_REASON_FIELDS
 from app.schemas.run_facts import RunEventUpdate, RunOperationModeUpdate
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
 from app.services.audit import stage_required_audit
@@ -33,9 +34,14 @@ def run_audit_payload(run: Run) -> dict[str, object]:
     """Return the patchable run fields and derived audit fields."""
     # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
     # snapshot, plus the fields the server derives from one.
+    patch_fields = (
+        field_name
+        for field_name in RunUpdate.model_fields
+        if field_name not in CHANGE_REASON_FIELDS
+    )
     return {
         field_name: getattr(run, field_name)
-        for field_name in (*RunUpdate.model_fields, *RUN_AUDIT_SERVER_FIELDS)
+        for field_name in (*patch_fields, *RUN_AUDIT_SERVER_FIELDS)
     }
 
 
@@ -128,7 +134,7 @@ def update_run(
     run = locked_run(db, context, run_id)
     before = run_audit_payload(run)
     organism_before = _declared_organism(run)
-    updates = update.model_dump(exclude_unset=True)
+    updates = update.model_dump(exclude_unset=True, exclude=set(CHANGE_REASON_FIELDS))
     _refuse_organism(db, run, updates)
     status = updates.pop("status", None)
     if status is not None:
@@ -374,7 +380,7 @@ def update_run_phase(
     run = locked_run(db, context, run_id)
     phase = process_phase_or_404(db, run.id, phase_id)
     before = phase_audit_payload(phase)
-    updates = phase_update.model_dump(exclude_unset=True)
+    updates = phase_update.model_dump(exclude_unset=True, exclude=set(CHANGE_REASON_FIELDS))
     if "metadata" in updates:
         updates["phase_metadata"] = updates.pop("metadata")
     if "start_event_id" in updates:
@@ -462,7 +468,7 @@ def declare_event_kind(
         "trigger": event.trigger,
         "kind_origin": event.kind_origin,
     }
-    after = update.model_dump(mode="json")
+    after = update.model_dump(mode="json", exclude=set(CHANGE_REASON_FIELDS))
     after["kind_origin"] = event.kind_origin
     revision = run.data_revision
     if before != after or event.kind_origin["kind"] != "person":

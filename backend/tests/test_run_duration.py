@@ -44,7 +44,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
         }
         response = client.post(
             f"/api/curation/measurements/{route}",
-            json={"points": [point], "reason": "Probe drift"},
+            json={"points": [point], "reason": "Probe drift", "change_reason": "data_curation"},
             headers=keyed(headers),
         )
         assert response.status_code == 200, response.text
@@ -84,7 +84,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
 
     reversed_invalid = client.post(
         f"/api/curation/actions/{actions['mark-invalid']}/reverse",
-        json={"reason": "Probe was fine"},
+        json={"reason": "Probe was fine", "change_reason": "data_curation"},
         headers=keyed(headers),
     )
     assert reversed_invalid.status_code == 200, reversed_invalid.text
@@ -122,7 +122,9 @@ def _duration(client, headers, run_id: str) -> float | None:
 
 def _declare_origin(client, headers, run_id: str, origin: str) -> None:
     response = client.patch(
-        f"/api/runs/{run_id}", json={"origin_ts_utc": origin}, headers=keyed(headers)
+        f"/api/runs/{run_id}",
+        json={"origin_ts_utc": origin, "change_reason": "correction"},
+        headers=keyed(headers),
     )
     assert response.status_code == 200, response.text
 
@@ -165,7 +167,7 @@ def _mark_invalid(client, headers, source_id: str, row_index: int) -> None:
     point = {"data_source_id": source_id, "column_name": "Glucose (g/L)", "row_index": row_index}
     response = client.post(
         "/api/curation/measurements/mark-invalid",
-        json={"points": [point], "reason": "Drift"},
+        json={"points": [point], "reason": "Drift", "change_reason": "data_curation"},
         headers=keyed(headers),
     )
     assert response.status_code == 200, response.text

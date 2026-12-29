@@ -80,6 +80,7 @@ def test_edit_value_request_rejects_non_finite_value(bad):
             unit=None,
             reason="calibration drift",
             value_numeric=bad,
+            change_reason="correction",
         )
 
 
@@ -94,7 +95,7 @@ def test_a_curation_write_replays_its_key_and_refuses_a_missing_or_reused_one(
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
     stored = listing.json()["measurements"][0]
     point = {key: stored[key] for key in ("data_source_id", "column_name", "row_index")}
-    body = {"points": [point], "reason": "Probe drift"}
+    body = {"points": [point], "reason": "Probe drift", "change_reason": "data_curation"}
     route = "/api/curation/measurements/mark-suspect"
     key = f"curation-{uuid4()}"
 

@@ -264,7 +264,9 @@ def choose_mapping_and_reprocess(client, auth, run_id, column, data_source_id, b
 def reprocess_ingestion(client, auth, data_source_id) -> None:
     """Queue a public reprocess and require the worker to complete it."""
     response = client.post(
-        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"Authorization": auth})
+        f"/api/ingestions/{data_source_id}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code in {200, 202}, response.text
     job = run_ingestion_worker()

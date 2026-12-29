@@ -277,6 +277,7 @@ def test_reprocess_reads_the_stored_profile_into_the_same_records(ingest_env, cl
 
     response = client.post(
         f"/api/ingestions/{first['data_source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
         headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text

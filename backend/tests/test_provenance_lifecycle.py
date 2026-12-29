@@ -56,7 +56,11 @@ def _correct(lab, value):
 
 
 def _reprocess(lab, source):
-    response = lab.client.post(f"/api/ingestions/{source}/reprocess", headers=keyed({}))
+    response = lab.client.post(
+        f"/api/ingestions/{source}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed({}),
+    )
     assert response.status_code == 202, response.text
     job = response.json()["id"]
     assert _ingested(lab, job) == source

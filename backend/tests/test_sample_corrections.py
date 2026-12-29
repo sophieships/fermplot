@@ -188,7 +188,9 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
         ingested["data_source_id"], ASSAY_HEADER + "S-1,8,100,glucose,5500,mg/L\n", "assay.csv"
     )
     replayed_source = client.post(
-        f"/api/ingestions/{ingested['data_source_id']}/reprocess", headers=keyed(headers)
+        f"/api/ingestions/{ingested['data_source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed(headers),
     )
     assert replayed_source.status_code == 202, replayed_source.text
     run_ingestion_worker()
@@ -270,7 +272,11 @@ def test_replacement_reconciles_corrected_assay_results(client, headers, omit):
     assert corrected.status_code == 200, corrected.text
     replacement = ASSAY_HEADER + ("" if omit else recorded) + retained
     _replace_stored_source(source_id, replacement, "assay.csv")
-    job = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
+    job = client.post(
+        f"/api/ingestions/{source_id}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed(headers),
+    )
     assert job.status_code == 202, job.text
     if omit:
         run_ingestion_worker()
@@ -305,7 +311,9 @@ def test_an_hours_only_correction_stays_anchored_when_the_run_origin_moves(clien
     run_id = create_run("corrected collection instant")
     run_path = f"/api/runs/{run_id}"
     first_origin = client.patch(
-        run_path, headers=keyed(headers), json={"origin_ts_utc": "2025-01-01T00:00:00Z"}
+        run_path,
+        headers=keyed(headers),
+        json={"origin_ts_utc": "2025-01-01T00:00:00Z", "change_reason": "correction"},
     )
     assert first_origin.status_code == 200, first_origin.text
     created = client.post(
@@ -322,7 +330,9 @@ def test_an_hours_only_correction_stays_anchored_when_the_run_origin_moves(clien
     )
     assert corrected.status_code == 200, corrected.text
     moved = client.patch(
-        run_path, headers=keyed(headers), json={"origin_ts_utc": "2025-01-01T01:00:00Z"}
+        run_path,
+        headers=keyed(headers),
+        json={"origin_ts_utc": "2025-01-01T01:00:00Z", "change_reason": "correction"},
     )
     assert moved.status_code == 200, moved.text
     sample = client.get(path, headers=headers).json()

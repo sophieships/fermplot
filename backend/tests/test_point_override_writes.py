@@ -43,7 +43,9 @@ class Curation:
 
     def post(self, path: str, **body) -> str:
         response = self._client.post(
-            f"/api/curation/{path}", json=body, headers=keyed(self._headers)
+            f"/api/curation/{path}",
+            json={"change_reason": "data_curation", **body},
+            headers=keyed(self._headers),
         )
         assert response.status_code == 200, response.text
         return response.json()["id"]
@@ -64,7 +66,13 @@ class Curation:
         """Send a value edit that names the metric and unit the caller read earlier."""
         return self._client.post(
             "/api/curation/measurements/edit-value",
-            json={"point": point, **seen, "reason": "Transcription fix", "value_numeric": value},
+            json={
+                "point": point,
+                **seen,
+                "reason": "Transcription fix",
+                "value_numeric": value,
+                "change_reason": "correction",
+            },
             headers=keyed(self._headers),
         )
 

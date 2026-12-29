@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Self
+from typing import Annotated, Any, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.models.domain import CHANGE_REASON_NOTE_MAX_LENGTH, AuditAction, ChangeReason, TargetType
+from app.core.audit_vocabulary import (
+    CHANGE_REASON_NOTE_MAX_LENGTH,
+    AuditAction,
+    ChangeReason,
+    TargetType,
+)
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import ResponseModel
 
 
@@ -34,10 +40,12 @@ def _validate_change_reason_pair(
 class OptionalChangeReasonPayload(BaseModel):
     """Reusable mixin carrying an optional structured change reason and note."""
 
-    change_reason: ChangeReason | None = None
-    change_reason_note: str | None = Field(
-        default=None, min_length=1, max_length=CHANGE_REASON_NOTE_MAX_LENGTH
-    )
+    change_reason: Annotated[
+        ChangeReason | None, NotAChoice("Records the audit change reason for a mutation.")
+    ] = None
+    change_reason_note: Annotated[
+        str | None, NotAChoice("Records the optional audit change-reason note.")
+    ] = Field(default=None, min_length=1, max_length=CHANGE_REASON_NOTE_MAX_LENGTH)
 
     @field_validator("change_reason_note", mode="before")
     @classmethod
@@ -53,10 +61,12 @@ class OptionalChangeReasonPayload(BaseModel):
 class ChangeReasonPayload(BaseModel):
     """Reusable mixin requiring a structured change reason and optional note."""
 
-    change_reason: ChangeReason
-    change_reason_note: str | None = Field(
-        default=None, min_length=1, max_length=CHANGE_REASON_NOTE_MAX_LENGTH
-    )
+    change_reason: Annotated[
+        ChangeReason, NotAChoice("Records the audit change reason for a mutation.")
+    ]
+    change_reason_note: Annotated[
+        str | None, NotAChoice("Records the optional audit change-reason note.")
+    ] = Field(default=None, min_length=1, max_length=CHANGE_REASON_NOTE_MAX_LENGTH)
 
     @field_validator("change_reason_note", mode="before")
     @classmethod
@@ -67,6 +77,9 @@ class ChangeReasonPayload(BaseModel):
     def _check_change_reason(self) -> Self:
         _validate_change_reason_pair(self.change_reason, self.change_reason_note)
         return self
+
+
+CHANGE_REASON_FIELDS = frozenset(ChangeReasonPayload.model_fields)
 
 
 class AuditLogEntry(ResponseModel):

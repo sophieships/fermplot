@@ -270,7 +270,7 @@ def test_only_the_consumed_model_version_stales_effects(
             study.write("PUT", "/design-units", {"units": [{"id": unit["id"], "retire": True}]})
         if design == "archived":
             _planning_role(study.engine, scalar_fixture.actor, "admin")
-            archived = study.client.delete(f"/api/runs/{run}")
+            archived = study.client.delete(f"/api/runs/{run}", params={"change_reason": "cleanup"})
             assert archived.status_code == 200, archived.text
     artifact_id = _created_artifact(study, effects_artifact_spec(study))
     head = _head(study, artifact_id)

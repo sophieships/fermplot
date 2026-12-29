@@ -129,7 +129,7 @@ def test_update_run_phase_hides_foreign_event_existence(
         response = client.put(
             f"/api/runs/{run_id}/phases/{phase_id}",
             headers=keyed(technician_headers),
-            json={"start_event_id": str(requested_event)},
+            json={"start_event_id": str(requested_event), "change_reason": "correction"},
         )
         assert response.status_code == 422, response.text
         assert response.json()["detail"] == {
@@ -148,7 +148,11 @@ def test_update_run_phase_audits_description_and_metadata(
     response = api_client().put(
         f"/api/runs/{run_id}/phases/{phase_id}",
         headers=keyed(technician_headers),
-        json={"description": "new note", "metadata": {"operator": "b"}},
+        json={
+            "description": "new note",
+            "metadata": {"operator": "b"},
+            "change_reason": "correction",
+        },
     )
 
     assert response.status_code == 200, response.text

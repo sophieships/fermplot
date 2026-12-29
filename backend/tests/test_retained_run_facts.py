@@ -184,6 +184,7 @@ def test_run_volume_accounting_keeps_a_quality_exclusion(lab):
                 {"data_source_id": source, "column_name": "Vessel Volume (L)", "row_index": 1}
             ],
             "reason": "The probe was being adjusted.",
+            "change_reason": "data_curation",
         },
     )
     assert curated.status_code == 200, curated.text

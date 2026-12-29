@@ -15,7 +15,7 @@ pytestmark = pytest.mark.integration
 def _patch(auth, client, run_id, body):
     return client.patch(
         f"/api/runs/{run_id}",
-        json=body,
+        json={"change_reason": "correction", **body},
         headers={"Authorization": auth, "Idempotency-Key": f"organism-{uuid4()}"},
     )
 

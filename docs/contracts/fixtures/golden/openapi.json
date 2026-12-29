@@ -7280,6 +7280,32 @@
         "title": "ChangeReason",
         "type": "string"
       },
+      "ChangeReasonPayload": {
+        "description": "Reusable mixin requiring a structured change reason and optional note.",
+        "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          }
+        },
+        "required": [
+          "change_reason"
+        ],
+        "title": "ChangeReasonPayload",
+        "type": "object"
+      },
       "ChannelBindingRead": {
         "additionalProperties": false,
         "description": "The metric and unit normalisation binds a channel to.",
@@ -10554,6 +10580,22 @@
       "DataSourceColumnMetricRemapRequest": {
         "description": "Request body for remapping a source column without a mapping ID.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "clear_unit": {
             "default": false,
             "title": "Clear Unit",
@@ -10605,6 +10647,7 @@
           }
         },
         "required": [
+          "change_reason",
           "measurement_type_code",
           "reason",
           "column_name"
@@ -11404,6 +11447,22 @@
       "DeviationNoteRequest": {
         "description": "Request body for ledger-only deviation notes.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "note": {
             "minLength": 1,
             "title": "Note",
@@ -11443,6 +11502,7 @@
           }
         },
         "required": [
+          "change_reason",
           "points",
           "note"
         ],
@@ -11671,6 +11731,22 @@
       "EditValueRequest": {
         "description": "Request body for editing the value of one stored point.\n\n``measurement_type_id`` and ``unit`` are the ones the listing gave for the point, so\nthe edit is refused when the point's column has since been given another metric or unit.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "measurement_type_id": {
             "format": "uuid",
             "title": "Measurement Type Id",
@@ -11701,6 +11777,7 @@
           }
         },
         "required": [
+          "change_reason",
           "point",
           "measurement_type_id",
           "unit",
@@ -21809,6 +21886,22 @@
       "MeasurementSelectionRequest": {
         "description": "Request body for correction actions that select stored points.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "points": {
             "items": {
               "$ref": "#/components/schemas/PointAddress"
@@ -21836,6 +21929,7 @@
           }
         },
         "required": [
+          "change_reason",
           "points",
           "reason"
         ],
@@ -23113,6 +23207,22 @@
       "MetricRemapRequest": {
         "description": "Request body for remapping one persisted metric mapping.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "clear_unit": {
             "default": false,
             "title": "Clear Unit",
@@ -23159,6 +23269,7 @@
           }
         },
         "required": [
+          "change_reason",
           "measurement_type_code",
           "reason"
         ],
@@ -28582,6 +28693,22 @@
       "ProcessPhaseUpdate": {
         "description": "Schema for updating a process phase interval.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "description": {
             "anyOf": [
               {
@@ -28682,6 +28809,9 @@
             "title": "Start Ts Utc"
           }
         },
+        "required": [
+          "change_reason"
+        ],
         "title": "ProcessPhaseUpdate",
         "type": "object"
       },
@@ -36234,6 +36364,22 @@
       "ReverseActionRequest": {
         "description": "Request body for reversing a curation action.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "reason": {
             "minLength": 1,
             "title": "Reason",
@@ -36241,6 +36387,7 @@
           }
         },
         "required": [
+          "change_reason",
           "reason"
         ],
         "title": "ReverseActionRequest",
@@ -39606,6 +39753,22 @@
         "additionalProperties": false,
         "description": "Replace the event's kind and optional trigger as one declaration.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "event_kind": {
             "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Event Kind",
@@ -39638,6 +39801,7 @@
           }
         },
         "required": [
+          "change_reason",
           "event_kind"
         ],
         "title": "RunEventUpdate",
@@ -40371,6 +40535,22 @@
         "additionalProperties": false,
         "description": "Declare or clear the run's operation mode.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "operation_mode": {
             "anyOf": [
               {
@@ -40385,6 +40565,7 @@
           }
         },
         "required": [
+          "change_reason",
           "operation_mode"
         ],
         "title": "RunOperationModeUpdate",
@@ -41414,6 +41595,22 @@
         "additionalProperties": false,
         "description": "Request body for the run PATCH route, gated at workspace scientist or above.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "description": {
             "anyOf": [
               {
@@ -41477,6 +41674,9 @@
             "title": "Strain"
           }
         },
+        "required": [
+          "change_reason"
+        ],
         "title": "RunUpdate",
         "type": "object"
       },
@@ -80772,6 +80972,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeReasonPayload"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "202": {
             "content": {
@@ -80782,6 +80992,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "403": {
             "content": {
@@ -86737,7 +86957,7 @@
     },
     "/api/runs/{run_id}": {
       "delete": {
-        "description": "Archive a run. Nothing is hard-deleted, so the run stays restorable.\n\n``reason`` is audit trail only, and optional on the wire so a client that predates\nthe field can still archive.",
+        "description": "Archive a run. Nothing is hard-deleted, so the run stays restorable.",
         "operationId": "archive_run_api_runs__run_id__delete",
         "parameters": [
           {
@@ -86747,6 +86967,32 @@
             "schema": {
               "title": "Run Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "change_reason",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ChangeReason"
+            }
+          },
+          {
+            "in": "query",
+            "name": "change_reason_note",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Change Reason Note"
             }
           },
           {

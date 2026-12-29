@@ -171,6 +171,9 @@ def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
     if operation.method in {"patch", "put"}:
         kwargs["body"] = {"kind": "run_zero"} if operation.method == "put" else {}
         kwargs["media_type"] = "application/json"
+    elif operation.path == "/api/ingestions/{data_source_id}/reprocess":
+        kwargs["body"] = {"change_reason": "recalibration"}
+        kwargs["media_type"] = "application/json"
     response = check_case(operation.Case(**kwargs), authed_client(study))
     if operation_key(operation) in LOOKED_UP_FIRST:
         assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
@@ -278,6 +281,8 @@ def test_pin_reprocess_active(ingestion_study, authed_client):
     operation = schema["/api/ingestions/{data_source_id}/reprocess"]["post"]
     case = operation.Case(
         path_parameters={"data_source_id": str(study.data_source_id)},
+        body={"change_reason": "recalibration"},
+        media_type="application/json",
         headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
     )
     first = client.request(**case.as_transport_kwargs(base_url="http://testserver"))

@@ -14,7 +14,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"end_ts_utc": 30},
+        "body": {"end_ts_utc": 30, "change_reason": "correction"},
         "missing": False,
     },
     {
@@ -22,7 +22,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"start_time_hours": False},
+        "body": {"start_time_hours": False, "change_reason": "correction"},
         "missing": False,
     },
     {
@@ -30,7 +30,7 @@ PINS = [
         "method": "PUT",
         "path": "/api/runs/{run_id}/phases/{phase_id}",
         "query": [],
-        "body": {"start_ts_utc": 0.0},
+        "body": {"start_ts_utc": 0.0, "change_reason": "correction"},
         "missing": False,
     },
     {

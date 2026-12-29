@@ -33,13 +33,14 @@ EDIT = {
     "unit": None,
     "reason": "typo",
     "value_numeric": 1,
+    "change_reason": "correction",
 }
 SERIES = {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [str(IDENTITY)]}
 NUMBER_FIELDS = [
     (ProcessPhaseCreate, PHASE, "start_time_hours"),
     (ProcessPhaseCreate, PHASE, "end_time_hours"),
-    (ProcessPhaseUpdate, {}, "start_time_hours"),
-    (ProcessPhaseUpdate, {}, "end_time_hours"),
+    (ProcessPhaseUpdate, {"change_reason": "correction"}, "start_time_hours"),
+    (ProcessPhaseUpdate, {"change_reason": "correction"}, "end_time_hours"),
     (SampleCreateRequest, SAMPLE, "sample_time_hours"),
     (AssayResultCreateRequest, ASSAY, "value_numeric"),
     (AssayResultCreateRequest, ASSAY, "dilution_factor"),
@@ -56,12 +57,12 @@ NUMBER_FIELDS = [
 TIMESTAMP_FIELDS = [
     (ProcessPhaseCreate, PHASE, "start_ts_utc"),
     (ProcessPhaseCreate, PHASE, "end_ts_utc"),
-    (ProcessPhaseUpdate, {}, "start_ts_utc"),
-    (ProcessPhaseUpdate, {}, "end_ts_utc"),
+    (ProcessPhaseUpdate, {"change_reason": "correction"}, "start_ts_utc"),
+    (ProcessPhaseUpdate, {"change_reason": "correction"}, "end_ts_utc"),
     (SampleCreateRequest, SAMPLE, "sample_ts_utc"),
     (SampleCorrectRequest, {"reason": "Checked collection log"}, "sample_ts_utc"),
     (RunEventCreate, {"event_type": "note"}, "event_ts_utc"),
-    (RunUpdate, {}, "origin_ts_utc"),
+    (RunUpdate, {"change_reason": "correction"}, "origin_ts_utc"),
 ]
 
 
@@ -105,8 +106,8 @@ def test_body_instants_require_an_offset_and_normalize_to_utc(model, body, field
             {"description": None},
             ("display_name", "is_timeseries", "alternative_names"),
         ),
-        (RunUpdate, {"description": None}, ("name", "status")),
-        (ProcessPhaseUpdate, {"description": None}, ("phase_type",)),
+        (RunUpdate, {"description": None, "change_reason": "correction"}, ("name", "status")),
+        (ProcessPhaseUpdate, {"description": None, "change_reason": "correction"}, ("phase_type",)),
         (ExperimentPatch, {"description": None}, ("name", "experiment_type")),
         (FactorUpsert, {"id": IDENTITY}, ("name", "kind", "position", "dimensionless")),
         (
@@ -131,8 +132,11 @@ def test_update_fields_allow_omission_and_refuse_explicit_null(model, body, fiel
 
 def test_nullable_update_fields_still_clear_with_explicit_null():
     assert MetricUpdate(description=None).model_dump(exclude_unset=True) == {"description": None}
-    assert ProcessPhaseUpdate(description=None).model_dump(exclude_unset=True) == {
+    assert ProcessPhaseUpdate(description=None, change_reason="correction").model_dump(
+        mode="json", exclude_unset=True
+    ) == {
         "description": None,
+        "change_reason": "correction",
     }
 
 

@@ -111,7 +111,9 @@ def test_a_typo_needs_confirmation_and_cannot_change_after_review(client, previe
         assert channel.column_name == wrong
         assert channel.value == [23.0]
     reprocess = client.post(
-        f"/api/ingestions/{stored['source_id']}/reprocess", headers=keyed(previewing)
+        f"/api/ingestions/{stored['source_id']}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed(previewing),
     )
     assert reprocess.status_code in {200, 202}, reprocess.text
     _ingest()

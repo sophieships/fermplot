@@ -342,7 +342,8 @@ def _reactivate(client, run_id, content, failed, operation):
             force_reprocess="true",
         )
     target = failed["id"] if operation == "retry" else failed["data_source_id"]
-    return client.post(f"/api/ingestions/{target}/{operation}", headers=keyed({}))
+    kwargs = {"json": {"change_reason": "recalibration"}} if operation == "reprocess" else {}
+    return client.post(f"/api/ingestions/{target}/{operation}", headers=keyed({}), **kwargs)
 
 
 def _assert_only_active_job(engine, run_id, job_id, source_id):

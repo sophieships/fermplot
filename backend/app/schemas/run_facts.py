@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field
 
+from app.schemas.audit import ChangeReasonPayload
 from app.schemas.choice_coverage import choice_bearing
 from app.schemas.common import Closed, FiniteNumber
 
@@ -75,7 +76,7 @@ EventTrigger = Annotated[TimeTrigger | CriterionTrigger, Field(discriminator="ki
 
 
 @choice_bearing()
-class RunEventUpdate(Closed):
+class RunEventUpdate(ChangeReasonPayload, Closed):
     """Replace the event's kind and optional trigger as one declaration."""
 
     event_kind: CatalogCode
@@ -83,7 +84,7 @@ class RunEventUpdate(Closed):
 
 
 @choice_bearing()
-class RunOperationModeUpdate(Closed):
+class RunOperationModeUpdate(ChangeReasonPayload, Closed):
     """Declare or clear the run's operation mode."""
 
     operation_mode: CatalogCode | None

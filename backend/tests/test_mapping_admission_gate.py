@@ -38,7 +38,9 @@ def _reasons(run_id):
 
 def _reprocess(client, auth, data_source_id):
     response = client.post(
-        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"Authorization": auth})
+        f"/api/ingestions/{data_source_id}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db:

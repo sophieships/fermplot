@@ -32,6 +32,7 @@ from app.core.run_event_limits import (
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
 from app.schemas.analysis_choice_records import DefaultOrigin
+from app.schemas.audit import CHANGE_REASON_FIELDS, ChangeReasonPayload
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import (
     CommandReceiptRead,
@@ -218,12 +219,12 @@ class RunCommandReceiptRead(CommandReceiptRead[RunCommandResultRead]):
     """Receipt of a run command, identical on first execution and replay."""
 
 
-class RunUpdate(BaseModel):
+class RunUpdate(ChangeReasonPayload):
     """Request body for the run PATCH route, gated at workspace scientist or above."""
 
     # extra="forbid": values are set straight onto the ORM row, and a body-supplied
     # owner must not reach the write.
-    model_config = {"extra": "forbid"}
+    model_config = ConfigDict(extra="forbid")
 
     name: Annotated[str, Field(min_length=1, max_length=255)] | MISSING = MISSING
     description: Optional[str] = None
@@ -255,7 +256,7 @@ class RunUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _require_one_field(self) -> "RunUpdate":
-        if not self.model_fields_set:
+        if not (self.model_fields_set - CHANGE_REASON_FIELDS):
             raise ValueError("at least one run field must be provided")
         return self
 
@@ -862,7 +863,7 @@ class ProcessPhaseCreate(BaseModel):
         return normalized
 
 
-class ProcessPhaseUpdate(BaseModel):
+class ProcessPhaseUpdate(ChangeReasonPayload):
     """Schema for updating a process phase interval."""
 
     phase_type: str | MISSING = Field(default=MISSING, min_length=1, max_length=50)
@@ -885,7 +886,7 @@ class ProcessPhaseUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _validate_fields_present(self) -> "ProcessPhaseUpdate":
-        if not self.model_fields_set:
+        if not (self.model_fields_set - CHANGE_REASON_FIELDS):
             raise ValueError("at least one process phase field must be provided")
         return self
 

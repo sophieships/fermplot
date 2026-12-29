@@ -338,7 +338,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 ),
                 client.patch(
                     f"/api/runs/{company_run_id}",
-                    json={"name": "Hijacked run name"},
+                    json={"name": "Hijacked run name", "change_reason": "correction"},
                     headers=_keyed(),
                 ),
                 client.patch(
@@ -353,6 +353,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 ),
                 client.post(
                     f"/api/ingestions/{company_source_id}/reprocess",
+                    json={"change_reason": "recalibration"},
                     headers=_keyed(),
                 ),
             )
@@ -366,6 +367,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 json={
                     "points": [sandbox_point, company_point],
                     "reason": "Cross-workspace probe",
+                    "change_reason": "data_curation",
                 },
             )
             assert mixed_curation.status_code == 404
@@ -377,6 +379,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 json={
                     "points": [company_point],
                     "reason": "Company review",
+                    "change_reason": "data_curation",
                 },
             )
             assert company_action_response.status_code == 200
@@ -385,7 +388,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
             hidden_reverse = client.post(
                 f"/api/curation/actions/{company_action_id}/reverse",
                 headers=_keyed(),
-                json={"reason": "Cross-workspace probe"},
+                json={"reason": "Cross-workspace probe", "change_reason": "data_curation"},
             )
             assert hidden_reverse.status_code == 404
             assert hidden_reverse.json() == {"detail": {"code": "not_found"}}
@@ -450,16 +453,18 @@ def test_run_rename_and_archive_stay_workspace_local(
         with TestClient(app) as client:
             hidden_archive = client.delete(
                 f"/api/runs/{run_id}",
+                params={"change_reason": "cleanup"},
                 headers=_keyed(sandbox_admin),
             )
             malformed_archive = client.delete(
                 "/api/runs/not-a-uuid",
+                params={"change_reason": "cleanup"},
                 headers=_keyed(company_admin),
             )
             malformed_patch = client.patch(
                 "/api/runs/not-a-uuid",
                 headers=_keyed(COMPANY_HEADERS),
-                json={"name": "Probe"},
+                json={"name": "Probe", "change_reason": "correction"},
             )
             for response in (hidden_archive, malformed_archive, malformed_patch):
                 assert response.status_code == 404, response.text
@@ -485,6 +490,7 @@ def test_run_rename_and_archive_stay_workspace_local(
                 json={
                     "name": "Company rename target v2",
                     "description": "Typo fixed",
+                    "change_reason": "correction",
                 },
             )
             assert renamed.status_code == 200, renamed.text
@@ -496,13 +502,25 @@ def test_run_rename_and_archive_stay_workspace_local(
             facets_before = client.get("/api/runs/facets", headers=COMPANY_HEADERS)
             assert facets_before.status_code == 200, facets_before.text
 
-            denied = client.delete(f"/api/runs/{run_id}", headers=_keyed(COMPANY_HEADERS))
+            denied = client.delete(
+                f"/api/runs/{run_id}",
+                params={"change_reason": "cleanup"},
+                headers=_keyed(COMPANY_HEADERS),
+            )
             assert denied.status_code == 403, denied.text
             assert denied.json()["detail"] == {"code": "workspace_permission_denied"}
 
-            archived = client.delete(f"/api/runs/{run_id}", headers=_keyed(company_admin))
+            archived = client.delete(
+                f"/api/runs/{run_id}",
+                params={"change_reason": "cleanup"},
+                headers=_keyed(company_admin),
+            )
             assert archived.status_code == 200, archived.text
-            repeat = client.delete(f"/api/runs/{run_id}", headers=_keyed(company_admin))
+            repeat = client.delete(
+                f"/api/runs/{run_id}",
+                params={"change_reason": "cleanup"},
+                headers=_keyed(company_admin),
+            )
             assert repeat.status_code == 200, repeat.text
 
             listed = client.get("/api/runs", headers=COMPANY_HEADERS)
@@ -529,14 +547,14 @@ def test_run_rename_and_archive_stay_workspace_local(
             noop = client.patch(
                 f"/api/runs/{run_id}",
                 headers=_keyed(COMPANY_HEADERS),
-                json={"name": detail.json()["name"]},
+                json={"name": detail.json()["name"], "change_reason": "correction"},
             )
             assert noop.status_code == 200, noop.text
 
             restored = client.patch(
                 f"/api/runs/{run_id}",
                 headers=_keyed(COMPANY_HEADERS),
-                json={"status": "draft"},
+                json={"status": "draft", "change_reason": "correction"},
             )
             assert restored.status_code == 200, restored.text
             restored_detail = client.get(f"/api/runs/{run_id}", headers=COMPANY_HEADERS)
@@ -600,7 +618,7 @@ def test_curation_write_below_scientist_is_refused(
             refused = client.post(
                 "/api/curation/measurements/mark-suspect",
                 headers=_keyed(COMPANY_HEADERS),
-                json={"points": [point], "reason": "Review"},
+                json={"points": [point], "reason": "Review", "change_reason": "data_curation"},
             )
             assert refused.status_code == 403, refused.text
             assert refused.json()["detail"] == {"code": "workspace_permission_denied"}
@@ -752,7 +770,9 @@ def test_owned_upload_reprocesses_from_its_durable_path(
         _run_next_ingestion()
 
         response = client.post(
-            f"/api/ingestions/{payload['data_source_id']}/reprocess", headers=_keyed()
+            f"/api/ingestions/{payload['data_source_id']}/reprocess",
+            json={"change_reason": "recalibration"},
+            headers=_keyed(),
         )
         assert response.status_code == 202, response.text
         _run_next_ingestion()

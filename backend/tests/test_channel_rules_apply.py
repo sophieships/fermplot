@@ -355,7 +355,11 @@ def test_applying_rules_races_a_source_then_run_writer(profiling, client, shape)
     active_job_id = None
     with ThreadPoolExecutor(max_workers=1) as pool, Session(engine) as other:
         if worker:
-            queued = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
+            queued = client.post(
+                f"/api/ingestions/{source_id}/reprocess",
+                json={"change_reason": "recalibration"},
+                headers=keyed(headers),
+            )
             assert queued.status_code == 202, queued.text
             active_job_id = queued.json()["id"]
             claim = job_queue.claim(other, INGESTION_KIND, owner="channel-rules-test")

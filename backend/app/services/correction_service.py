@@ -197,6 +197,8 @@ class CorrectionService:
             clear_unit=target.clear_unit,
             confirm_mapping=target.confirm_mapping,
             selection_query=target.selection_query,
+            change_reason=ctx.change_reason,
+            change_reason_note=ctx.change_reason_note,
         )
 
     def load_action(self, action_id: str | UUID, *, for_update: bool = False) -> CurationAction:
@@ -234,6 +236,8 @@ class CorrectionService:
                 action=action,
                 actor=ctx.actor_name,
                 reason=reason,
+                change_reason=ctx.change_reason,
+                change_reason_note=ctx.change_reason_note,
             )
 
         points = reversal_targets(

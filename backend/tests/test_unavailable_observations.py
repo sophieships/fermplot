@@ -230,7 +230,7 @@ def test_unavailable_value_breaks_the_line_whatever_its_quality(
     ]
     marked = client.post(
         "/api/curation/measurements/mark-suspect",
-        json={"points": finite, "reason": "Probe review"},
+        json={"points": finite, "reason": "Probe review", "change_reason": "data_curation"},
         headers=keyed({"Authorization": ingest_auth}),
     )
     assert marked.status_code == 200, marked.text
@@ -241,6 +241,7 @@ def test_unavailable_value_breaks_the_line_whatever_its_quality(
             **seen_channel(accepted["data_source_id"], "Glucose (g/L)"),
             "reason": "Fill the missing reading",
             "value_numeric": 0.2,
+            "change_reason": "correction",
         },
         headers=keyed({"Authorization": ingest_auth}),
     )
