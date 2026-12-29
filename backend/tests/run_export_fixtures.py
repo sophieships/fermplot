@@ -91,6 +91,7 @@ class FakeQuery:
     filter = _same
     join = _same
     outerjoin = _same
+    options = _same
     select_from = _same
     order_by = _same
     distinct = _same
@@ -121,6 +122,7 @@ class FakeExportDB(FakeLookupDB):
             "MeasurementChannel.measurement_type_version",
         ): "metric_versions",
         ("AssayResult",): "assay_projections",
+        ("Sample",): "samples",
         ("RunEvent",): "events",
         ("ProcessPhase",): "phases",
         ("CurationAction",): "curation_actions",

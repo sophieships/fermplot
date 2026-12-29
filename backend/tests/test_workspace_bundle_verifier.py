@@ -26,6 +26,7 @@ from app.portable.fermplot.workspace_bundle_models import (
     EVENTS_HEADER,
     MANIFEST_MEMBER,
     PHASES_HEADER,
+    SAMPLES_HEADER,
     SERIES_HEADER,
     TIMESERIES_HEADER,
     WORKSPACE_MEMBER,
@@ -50,6 +51,7 @@ from app.portable.fermplot.workspace_bundle_models import (
     RunDeclarationsRecord,
     RunRetainedResultsRecord,
     WorkspaceBundleCounts,
+    WorkspaceBundleIncludedSource,
     WorkspaceBundleManifest,
     WorkspaceBundleMember,
     WorkspaceBundleWorkspaceRef,
@@ -202,6 +204,7 @@ def _write_valid_bundle(
         if timeseries_bytes is not None
         else _csv_bytes(TIMESERIES_HEADER, _default_timeseries_rows())
     )
+    files[f"{run_prefix}/samples.csv"] = _csv_bytes(SAMPLES_HEADER, [])
     files[f"{run_prefix}/assays.csv"] = _csv_bytes(ASSAYS_HEADER, [])
     files[f"{run_prefix}/events.csv"] = _csv_bytes(EVENTS_HEADER, [])
     files[f"{run_prefix}/phases.csv"] = _csv_bytes(PHASES_HEADER, [])
@@ -933,6 +936,7 @@ def _write_complete_outputs_bundle(
     files[f"{run_prefix}/curation_actions.json"] = b"[]\n"
     files[f"{run_prefix}/series.csv"] = _csv_bytes(SERIES_HEADER, [])
     files[f"{run_prefix}/timeseries.csv"] = _csv_bytes(TIMESERIES_HEADER, [])
+    files[f"{run_prefix}/samples.csv"] = _csv_bytes(SAMPLES_HEADER, [])
     files[f"{run_prefix}/assays.csv"] = _csv_bytes(ASSAYS_HEADER, [])
     files[f"{run_prefix}/events.csv"] = _csv_bytes(EVENTS_HEADER, [])
     files[f"{run_prefix}/phases.csv"] = _csv_bytes(PHASES_HEADER, [])
@@ -1103,3 +1107,98 @@ def test_verifier_reports_corrupt_compressed_member_without_crashing(tmp_path):
     report = verify_workspace_bundle(corrupt_path)
     assert report.ok is False
     assert report.errors
+
+
+def test_verifier_validates_samples_count_and_included_source_lineage(tmp_path):
+    source_bytes = b"time_h,glucose\n0,1.0\n"
+    source_sha = sha256_hex(source_bytes)
+    run_id_box: list[str] = []
+
+    def add_sample_and_source(files: dict[str, bytes], ctx: dict[str, Any]) -> None:
+        run_prefix = next(
+            path.removesuffix("/run.json")
+            for path in files
+            if path.startswith("runs/") and path.endswith("/run.json")
+        )
+        run_id_box.append(run_prefix.split("/")[1])
+        files[f"{run_prefix}/samples.csv"] = _csv_bytes(
+            SAMPLES_HEADER,
+            [
+                (
+                    str(uuid4()),
+                    "S-001",
+                    "",
+                    "12.0",
+                    "",
+                    "",
+                    "",
+                    "manual",
+                    "manual",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "25.0",
+                    "analytical_sample",
+                    "{}",
+                    "",
+                    "[]",
+                    NOW.isoformat(),
+                )
+            ],
+        )
+        files[f"{run_prefix}/sources/input.csv"] = source_bytes
+
+    base_zip = _write_complete_outputs_bundle(
+        tmp_path / "base-lineage.zip", mutate_files=add_sample_and_source
+    )
+    # _write_complete_outputs_bundle leaves counts.samples=0 and counts.sources=0, so the
+    # verifier must flag both the sample count mismatch and unlisted source member.
+    mismatch_report = verify_workspace_bundle(base_zip)
+    assert mismatch_report.ok is False
+    assert any("sample count does not match" in err for err in mismatch_report.errors)
+    assert any("source member count does not match" in err for err in mismatch_report.errors)
+    assert any("missing from manifest.included_sources" in err for err in mismatch_report.errors)
+
+    # Rewrite manifest with matching counts and included_sources lineage -> passes.
+    run_id = run_id_box[0]
+    member_path = f"runs/{run_id}/sources/input.csv"
+    valid_zip = tmp_path / "valid-lineage.zip"
+    with zipfile.ZipFile(base_zip, "r") as src, zipfile.ZipFile(valid_zip, "w") as dst:
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        manifest_doc["counts"]["samples"] = 1
+        manifest_doc["counts"]["sources"] = 1
+        manifest_doc["included_sources"] = [
+            WorkspaceBundleIncludedSource(
+                run_id=run_id,
+                data_source_id=uuid4(),
+                member=member_path,
+                filename="input.csv",
+                source_type="csv_upload",
+                checksum_sha256=source_sha,
+                integrity="verified_sha256",
+            ).model_dump(mode="json")
+        ]
+        for info in src.infolist():
+            if info.filename == MANIFEST_MEMBER:
+                continue
+            dst.writestr(info, src.read(info.filename))
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+
+    ok_report = verify_workspace_bundle(valid_zip)
+    assert ok_report.ok is True, ok_report.errors
+
+    # Corrupt checksum_sha256 in included_sources -> verifier rejects.
+    bad_sha_zip = tmp_path / "bad-source-sha.zip"
+    with zipfile.ZipFile(valid_zip, "r") as src, zipfile.ZipFile(bad_sha_zip, "w") as dst:
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        manifest_doc["included_sources"][0]["checksum_sha256"] = "0" * 64
+        for info in src.infolist():
+            if info.filename == MANIFEST_MEMBER:
+                continue
+            dst.writestr(info, src.read(info.filename))
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+
+    bad_report = verify_workspace_bundle(bad_sha_zip)
+    assert bad_report.ok is False
+    assert any("included source checksum_sha256 mismatch" in err for err in bad_report.errors)

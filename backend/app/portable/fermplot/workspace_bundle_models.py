@@ -42,6 +42,27 @@ TIMESERIES_HEADER = (
     "ineligibility_reason",
     "reading_notes",
 )
+SAMPLES_HEADER = (
+    "id",
+    "sample_code",
+    "sample_name",
+    "sample_time_hours",
+    "sample_ts_utc",
+    "sample_ts_raw",
+    "timezone",
+    "time_source",
+    "source_type",
+    "data_source_id",
+    "ingestion_job_id",
+    "run_event_id",
+    "phase_label",
+    "volume_ml",
+    "withdrawal_kind",
+    "kind_origin",
+    "storage_condition",
+    "correction_history",
+    "created_at",
+)
 ASSAYS_HEADER = (
     "sample_code",
     "sample_time_hours",
@@ -94,6 +115,7 @@ PHASES_HEADER = (
 CSV_MEMBER_HEADERS: dict[str, tuple[str, ...]] = {
     "series.csv": SERIES_HEADER,
     "timeseries.csv": TIMESERIES_HEADER,
+    "samples.csv": SAMPLES_HEADER,
     "assays.csv": ASSAYS_HEADER,
     "events.csv": EVENTS_HEADER,
     "phases.csv": PHASES_HEADER,
@@ -103,6 +125,7 @@ REQUIRED_RUN_MEMBERS: tuple[str, ...] = (
     "curation_actions.json",
     "series.csv",
     "timeseries.csv",
+    "samples.csv",
     "assays.csv",
     "events.csv",
     "phases.csv",
@@ -121,6 +144,20 @@ class WorkspaceBundleMember(_StrictModel):
     path: str
     sha256: Digest
     bytes: NonNegativeInt
+
+
+class WorkspaceBundleIncludedSource(_StrictModel):
+    """Lineage metadata for one source upload embedded under ``runs/<id>/sources/``."""
+
+    run_id: UUID
+    data_source_id: UUID
+    member: str
+    filename: str
+    source_type: str
+    checksum_sha256: Digest | None = None
+    integrity: Literal["verified_sha256", "unverified_source"]
+    sheet: str | None = None
+    source_profile: dict[str, Any] | None = None
 
 
 class WorkspaceBundleOmittedSource(_StrictModel):
@@ -148,6 +185,7 @@ class WorkspaceBundleCounts(_StrictModel):
     experiments: NonNegativeInt
     runs: NonNegativeInt
     vessels: NonNegativeInt
+    samples: NonNegativeInt = 0
     sources: NonNegativeInt
     omitted_sources: NonNegativeInt
     audit_events: NonNegativeInt
@@ -170,6 +208,7 @@ class WorkspaceBundleManifest(_StrictModel):
     counts: WorkspaceBundleCounts
     schemas: list[str]
     members: list[WorkspaceBundleMember]
+    included_sources: list[WorkspaceBundleIncludedSource] = Field(default_factory=list)
     omitted_sources: list[WorkspaceBundleOmittedSource] = Field(default_factory=list)
 
 

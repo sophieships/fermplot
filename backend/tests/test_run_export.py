@@ -175,6 +175,7 @@ def test_default_bundle_carries_every_component(principal_factory):
         "curation_actions.json",
         "series.csv",
         "timeseries.csv",
+        "samples.csv",
         "assays.csv",
         "events.csv",
         "phases.csv",
@@ -694,3 +695,47 @@ def test_parse_bundle_components_rejects_unknown_components(include):
 
 def test_parse_bundle_components_accepts_known_components():
     assert parse_bundle_components(" timeseries , audit ") == {"timeseries", "audit"}
+
+
+def test_run_bundle_exports_samples_without_assay_results(principal_factory):
+    run = export_run()
+    sample_id = uuid4()
+    db = FakeExportDB(
+        samples=[
+            SimpleNamespace(
+                id=sample_id,
+                sample_code="W-012",
+                sample_name="Mid-run withdrawal",
+                sample_time_hours=12.0,
+                sample_ts_utc=NOW,
+                sample_ts_raw="2026-08-16T09:00:00Z",
+                timezone="UTC",
+                time_source="manual",
+                source_type="manual",
+                data_source_id=None,
+                ingestion_job_id=None,
+                run_event_id=None,
+                phase_label="feed",
+                volume_ml=25.0,
+                withdrawal_kind="analytical_sample",
+                kind_origin={"kind": "person", "actor": "Scientist"},
+                storage_condition={"kind": "temperature_c", "celsius": -80.0},
+                correction_history=[{"field": "volume_ml", "before": 20.0, "after": 25.0}],
+                created_at=NOW,
+            )
+        ],
+        assays=[],
+    )
+
+    _, archive = _bundle(principal_factory, db, run, {"assays"})
+
+    rows = list(csv.DictReader(io.StringIO(archive.read("samples.csv").decode())))
+    assert len(rows) == 1
+    assert rows[0]["id"] == str(sample_id)
+    assert rows[0]["sample_code"] == "W-012"
+    assert rows[0]["volume_ml"] == "25.0"
+    assert json.loads(rows[0]["storage_condition"]) == {"celsius": -80.0, "kind": "temperature_c"}
+    assert json.loads(rows[0]["correction_history"]) == [
+        {"after": 25.0, "before": 20.0, "field": "volume_ml"}
+    ]
+    assert list(csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))) == []

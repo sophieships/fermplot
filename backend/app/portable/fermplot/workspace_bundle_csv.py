@@ -19,16 +19,22 @@ def _check_csv_header(
     member: str,
     expected: tuple[str, ...],
     errors: list[str],
-) -> None:
+    *,
+    count_rows: bool = False,
+) -> int:
     try:
         with archive.open(member, "r") as raw:
             reader = csv.reader(io.TextIOWrapper(raw, encoding="utf-8", newline=""))
             header = next(reader, None)
+            if header is None or tuple(header) != expected:
+                errors.append(f"{member}: CSV header mismatch")
+                return 0
+            if not count_rows:
+                return 0
+            return sum(1 for _ in reader)
     except (UnicodeDecodeError, csv.Error, KeyError) as exc:
         errors.append(f"{member}: unreadable CSV ({exc})")
-        return
-    if header is None or tuple(header) != expected:
-        errors.append(f"{member}: CSV header mismatch")
+        return 0
 
 
 def _read_and_validate_series_csv(
@@ -116,13 +122,23 @@ def verify_run_csvs(
     prefix: str,
     rel_members: set[str],
     errors: list[str],
-) -> None:
-    """Verify Run Bundle v4 Shape E CSV headers and ``series.csv``/``timeseries.csv`` integrity."""
+) -> int:
+    """Verify Run Bundle v4 Shape E CSV headers, series integrity, and return sample row count."""
     series_meta: dict[str, tuple[str, str]] | None = None
     if "series.csv" in rel_members:
         series_meta = _read_and_validate_series_csv(archive, f"{prefix}/series.csv", errors)
     if "timeseries.csv" in rel_members:
         _validate_timeseries_csv(archive, f"{prefix}/timeseries.csv", series_meta, errors)
+    sample_count = 0
+    if "samples.csv" in rel_members:
+        sample_count = _check_csv_header(
+            archive,
+            f"{prefix}/samples.csv",
+            CSV_MEMBER_HEADERS["samples.csv"],
+            errors,
+            count_rows=True,
+        )
     for csv_name in ("assays.csv", "events.csv", "phases.csv"):
         if csv_name in rel_members:
             _check_csv_header(archive, f"{prefix}/{csv_name}", CSV_MEMBER_HEADERS[csv_name], errors)
+    return sample_count

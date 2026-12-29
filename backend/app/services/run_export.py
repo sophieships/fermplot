@@ -14,7 +14,7 @@ from typing import cast as type_cast
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, tuple_
-from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased
+from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased, undefer
 from sqlalchemy.orm.query import RowReturningQuery
 
 from app.core.clock import utc_now
@@ -40,6 +40,7 @@ from app.portable.fermplot.workspace_bundle_models import (
     MANIFEST_MEMBER,
     PHASES_HEADER,
     RUN_BUNDLE_FORMAT_VERSION,
+    SAMPLES_HEADER,
 )
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
@@ -79,7 +80,7 @@ BUNDLE_PREPARATION_SECONDS = 10
 COMPONENT_MEMBERS: dict[str, tuple[str, ...]] = {
     "metadata": ("run.json", "curation_actions.json"),
     "timeseries": ("series.csv", "timeseries.csv"),
-    "assays": ("assays.csv",),
+    "assays": ("samples.csv", "assays.csv"),
     "events": ("events.csv",),
     "phases": ("phases.csv",),
     "sources": (),
@@ -337,6 +338,9 @@ def _iter_members(
             yield from _write_timeseries(archive, buffer, db, actor, run)
         if "assays" in include:
             yield from _write_csv(
+                archive, buffer, "samples.csv", SAMPLES_HEADER, _sample_rows(db, run)
+            )
+            yield from _write_csv(
                 archive, buffer, "assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
             )
         if "events" in include:
@@ -552,17 +556,17 @@ def _keyset_rows[Columns: tuple[object, ...]](
 
 
 @overload
-def _keyset_rows[Model: RunEvent | ProcessPhase | CurationAction | AuditLog](
+def _keyset_rows[Model: Sample | RunEvent | ProcessPhase | CurationAction | AuditLog](
     query: Query[Model],
     *keys: _KeysetColumn,
 ) -> Iterator[Model]: ...
 
 
 def _keyset_rows(
-    query: Query[RunEvent | ProcessPhase | CurationAction | AuditLog]
+    query: Query[Sample | RunEvent | ProcessPhase | CurationAction | AuditLog]
     | RowReturningQuery[tuple[object, ...]],
     *keys: _KeysetColumn,
-) -> Iterator[RunEvent | ProcessPhase | CurationAction | AuditLog | tuple[object, ...]]:
+) -> Iterator[Sample | RunEvent | ProcessPhase | CurationAction | AuditLog | tuple[object, ...]]:
     single = query.is_single_entity
     # Text transport preserves PostgreSQL timestamp infinities outside Python's datetime range.
     columns = [cast(key, String) if isinstance(key.type, DateTime) else key for key in keys]
@@ -580,6 +584,52 @@ def _keyset_rows(
         cursor = [
             cast(value, key.type) for key, value in zip(keys, rows[-1][-len(keys) :], strict=True)
         ]
+
+
+def _sample_rows(
+    db: Session,
+    run: Run,
+    counter: list[int] | None = None,
+) -> Iterator[tuple[Any, ...]]:
+    """Export every physical sample on ``run``, including samples without assay results."""
+    query = (
+        db.query(Sample).options(undefer(Sample.correction_history)).filter(Sample.run_id == run.id)
+    )
+    for sample in _keyset_rows(
+        query,
+        func.coalesce(Sample.sample_time_hours, float("-inf")),
+        Sample.sample_code,
+        Sample.id,
+    ):
+        if counter is not None:
+            counter[0] += 1
+        yield (
+            sample.id,
+            sample.sample_code,
+            sample.sample_name,
+            sample.sample_time_hours,
+            sample.sample_ts_utc,
+            sample.sample_ts_raw,
+            sample.timezone,
+            sample.time_source,
+            sample.source_type,
+            sample.data_source_id,
+            sample.ingestion_job_id,
+            sample.run_event_id,
+            sample.phase_label,
+            sample.volume_ml,
+            sample.withdrawal_kind,
+            json.dumps(sample.kind_origin, sort_keys=True)
+            if sample.kind_origin is not None
+            else None,
+            json.dumps(sample.storage_condition, sort_keys=True)
+            if sample.storage_condition is not None
+            else None,
+            json.dumps(sample.correction_history, sort_keys=True)
+            if sample.correction_history is not None
+            else "[]",
+            sample.created_at,
+        )
 
 
 def _assay_projection() -> ColumnElement[bool]:
