@@ -10,6 +10,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import test_changed  # noqa: E402
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 
 

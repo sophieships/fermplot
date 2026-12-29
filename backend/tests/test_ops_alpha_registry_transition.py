@@ -9,6 +9,8 @@ import pytest
 from tests.ops_host_fixtures import Releases, calls, commit_release, image_tag
 from tests.ops_host_fixtures import releases as releases
 
+pytestmark = pytest.mark.tooling
+
 
 @pytest.mark.parametrize("cached", [True, False], ids=["cached", "pruned"])
 def test_going_back_uses_the_private_digest_from_the_deploy_log(releases: Releases, cached: bool):

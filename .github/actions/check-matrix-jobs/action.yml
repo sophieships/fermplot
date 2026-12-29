@@ -1,0 +1,22 @@
+name: Check matrix jobs
+description: Fail unless every leg of each CI matrix job that ran succeeded
+inputs:
+  needs:
+    description: The calling job's `needs` context as JSON
+    required: true
+runs:
+  using: composite
+  steps:
+    # A matrix leg cancelled before runner pickup can leave its needs result at `success`.
+    - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        NEEDS: ${{ inputs.needs }}
+      with:
+        retries: 3
+        script: |
+          const { check } = require(`${process.env.GITHUB_WORKSPACE}/.github/actions/check-matrix-jobs/check.cjs`);
+          await check({
+            github, context, core,
+            needs: JSON.parse(process.env.NEEDS),
+            attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+          });

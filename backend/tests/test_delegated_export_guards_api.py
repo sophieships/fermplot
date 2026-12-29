@@ -198,3 +198,43 @@ def test_revocation_during_export_preparation_unlinks_temp_zip(delegated, monkey
         assert refused.status_code == 401, refused.text
         assert len(seen_paths) == 1
         assert not seen_paths[0].exists()
+
+
+def test_admin_demotion_during_export_preparation_refuses_and_unlinks_temp_zip(
+    delegated, monkeypatch
+):
+    client, engine = delegated
+    _sign_in(client, ADMIN)
+    secret, _ = _mint(
+        client,
+        name="demote-mid-workspace-export",
+        scopes=["export:read"],
+        role_ceiling="scientist",
+        resource_mode="workspace",
+    )
+    seen_paths = []
+    original = ws_export_ep.prepare_workspace_bundle
+
+    def _prepare_and_demote(*args, **kwargs):
+        result = original(*args, **kwargs)
+        seen_paths.append(result.path)
+        with Session(engine) as db:
+            scientist_role_id = db.query(Role.id).filter(Role.name == "scientist").scalar()
+            membership = (
+                db.query(WorkspaceMembership)
+                .filter(
+                    WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+                    WorkspaceMembership.user_id == WORKSPACE_ADMIN_USER_ID,
+                )
+                .one()
+            )
+            membership.role_id = scientist_role_id
+            db.commit()
+        return result
+
+    monkeypatch.setattr(ws_export_ep, "prepare_workspace_bundle", _prepare_and_demote)
+    refused = client.get("/api/workspace-export", headers=_bearer(secret))
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"] == {"code": "workspace_permission_denied"}
+    assert len(seen_paths) == 1
+    assert not seen_paths[0].exists()

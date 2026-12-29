@@ -16,6 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import build_release_evidence as evidence  # noqa: E402
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "release-evidence.yml"
 
 
@@ -319,6 +321,16 @@ def test_release_evidence_workflow_structure() -> None:
     assert "backend/uv.lock" in syft_step["run"]
     assert "frontend/bun.lock" in syft_step["run"]
 
+    unit_step = next(s for s in steps if s.get("name") == "Run unit reference tests")
+    assert "--ignore=tests/test_study_effects_nist.py" in unit_step["run"]
+
+    upload_step = next(s for s in steps if s.get("name") == "Upload validation evidence artifact")
+    assert "sanitized_ref" in upload_step["with"]["name"]
+
     attach_job = workflow["jobs"]["attach-release"]
     assert attach_job["permissions"]["contents"] == "write"
+    download_step = next(
+        s for s in attach_job["steps"] if s.get("name") == "Download validation evidence artifact"
+    )
+    assert "sanitized_ref" in download_step["with"]["name"]
     assert any("gh release upload" in step.get("run", "") for step in attach_job["steps"])

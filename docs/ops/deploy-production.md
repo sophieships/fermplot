@@ -139,11 +139,12 @@ storage directory mounted at `/app/storage` (which holds `UPLOAD_STORAGE_DIR`, d
 to `/app/storage/uploads`, and sibling lock files).
 
 ```bash
-set -o pipefail
-# 1. Database dump (fail on non-zero pg_dump exit; verify archive integrity)
+set -euo pipefail
+# 1. Database dump (fail on non-zero pg_dump exit; verify archive before publishing)
 dcp exec -T db pg_dump -U "${POSTGRES_USER:-fermplot}" -d "${POSTGRES_DB:-fermplot}" \
-  | gzip > fermplot-db.sql.gz
-gzip -t fermplot-db.sql.gz
+  | gzip > fermplot-db.sql.gz.tmp
+gzip -t fermplot-db.sql.gz.tmp
+mv fermplot-db.sql.gz.tmp fermplot-db.sql.gz
 
 # 2. Uploaded and retained files (back up the /app/storage host bind or fermplot_storage volume)
 tar -czf fermplot-storage.tar.gz -C "${FERMPLOT_DATA_ROOT:-/srv/fermplot}" storage

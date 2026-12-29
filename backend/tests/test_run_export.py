@@ -120,6 +120,7 @@ def test_default_bundle_carries_every_component(export_run):
         "curation_actions.json",
         "series.csv",
         "timeseries.csv",
+        "samples.csv",
         "assays.csv",
         "events.csv",
         "phases.csv",
@@ -581,3 +582,40 @@ def test_parse_bundle_components_rejects_unknown_components(include):
 
 def test_parse_bundle_components_accepts_known_components():
     assert parse_bundle_components(" timeseries , audit ") == {"timeseries", "audit"}
+
+
+@pytest.mark.integration
+def test_run_bundle_exports_samples_without_assay_results(export_run):
+    sample = export_run.sample(
+        sample_code="W-012",
+        sample_name="Mid-run withdrawal",
+        sample_time_hours=12.0,
+        sample_ts_utc=NOW,
+        sample_ts_raw="2026-08-16T09:00:00Z",
+        timezone="UTC",
+        time_source="manual",
+        source_type="manual",
+        phase_label="feed",
+        volume_ml=25.0,
+        withdrawal_kind="analytical_sample",
+        kind_origin={"kind": "person", "actor": "Scientist", "at": NOW.isoformat()},
+        storage_condition={"temperature_c": -80.0, "origin": "measured"},
+        correction_history=[{"field": "volume_ml", "before": 20.0, "after": 25.0}],
+        created_at=NOW,
+    )
+
+    _, archive = export_run.bundle({"assays"})
+
+    rows = _csv_rows(archive, "samples.csv")
+    assert len(rows) == 1
+    assert rows[0]["id"] == str(sample.id)
+    assert rows[0]["sample_code"] == "W-012"
+    assert rows[0]["volume_ml"] == "25.0"
+    assert json.loads(rows[0]["storage_condition"]) == {
+        "origin": "measured",
+        "temperature_c": -80.0,
+    }
+    assert json.loads(rows[0]["correction_history"]) == [
+        {"after": 25.0, "before": 20.0, "field": "volume_ml"}
+    ]
+    assert _csv_rows(archive, "assays.csv") == []

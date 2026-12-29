@@ -4,6 +4,10 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "check_session_commits.py"
 SPEC = importlib.util.spec_from_file_location("check_session_commits", SCRIPT_PATH)

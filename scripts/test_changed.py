@@ -18,14 +18,12 @@ from ci_changed import (  # noqa: E402
     CONFIG_TESTS,
     DEPENDENCY_FILES,
     FRONTEND_SOURCE_SUFFIXES,
-    GATE_DEFINITION,
     GOLDEN_OPENAPI,
     PROPOSER_INPUTS,
     SCIENTIFIC_SPECIFICATIONS,
     classify_paths,
     diff_sides,
     github_paths,
-    is_action_manifest,
     is_inert,
     worktree_changed_files,
 )
@@ -38,6 +36,7 @@ from test_sets import (  # noqa: E402
     fixture_reader_tests,
     reference_backend_tests,
     script_tests,
+    tooling_backend_tests,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -57,23 +56,6 @@ PR_CHECKS = (
     "ci-scientific-versions",
     "ci-backend-docstyle",
 )
-OPENAPI_GATE_TESTS = (
-    "backend/tests/test_changed_test_file_selection.py",
-    "backend/tests/test_check_changed_api.py",
-    "backend/tests/test_conformance_selection.py",
-    "backend/tests/test_scientific_selection.py",
-    "backend/tests/test_test_changed.py",
-)
-GATE_TEST_FILES = (
-    *OPENAPI_GATE_TESTS,
-    "backend/tests/test_ci_changed.py",
-    "backend/tests/test_ci_gate.py",
-    "backend/tests/test_ci_sensitive.py",
-    "backend/tests/test_core_selection.py",
-    "backend/tests/test_github_action_pins.py",
-    "backend/tests/test_golden_fixture_selection.py",
-    "backend/tests/test_script_test_selection.py",
-)
 GOLDEN = "docs/contracts/fixtures/golden/"
 # Vitest loads these before every test, so no test imports them.
 FRONTEND_GLOBAL_INPUTS = {
@@ -81,7 +63,7 @@ FRONTEND_GLOBAL_INPUTS = {
     "frontend/src/__tests__/setup.node.ts",
 }
 # A session or engine setting changes how every read ends, and an over-cap selection drops
-# the tests that show it.
+# the integration tests that show it.
 DATABASE_SESSION_INPUTS = {"backend/app/db/database.py", "backend/app/db/engines.py"}
 DATABASE_SESSION_TESTS = (
     "backend/tests/test_database_timezone.py",
@@ -226,8 +208,12 @@ def gate_plan(
     paths: list[str],
     backend: dict[str, set[str]],
     frontend: dict[str, set[str]],
-) -> tuple[list[str], list[str], list[str], list[str], bool]:
-    """Return the lanes, selected backend tests, frontend tests, notes, and unit fallback flag."""
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Return the lanes, selected backend tests, frontend tests and notes.
+
+    A backend or contract change runs every product unit test, so the selection bounds only
+    its integration and synthetic-data tests. Tooling tests run in their own lane.
+    """
     lanes = list(PR_CHECKS)
     notes: list[str] = []
     if any(path.startswith(DEPENDENCY_FILES) for path in paths):
@@ -235,47 +221,39 @@ def gate_plan(
     if GOLDEN_OPENAPI in paths:
         lanes.append("check-changed-api")
     changed_backend, changed_frontend = changed_test_files(paths)
-    backend_paths = [p for p in paths if p.startswith("backend/")]
+    backend_paths = [p for p in paths if p.startswith("backend/") and not is_inert(p)]
     selected, fail_open = select_backend_tests(backend_paths, backend) if backend_paths else ([], False)
-    selected = sorted({*selected, *script_tests(paths)})
+    tooling = set(tooling_backend_tests())
+    selected = sorted({*selected, *script_tests(paths)} - tooling)
     contracts = unmapped_contracts(paths)
-    fail_open = fail_open or bool(contracts)
-    over_cap = len(selected) > BACKEND_SELECTION_CAP
-    unit_fallback = fail_open or over_cap
-    if unit_fallback:
-        reasons = []
-        if fail_open:
-            reasons.append("backend or contract change the import graph cannot classify")
-        if over_cap:
-            reasons.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}")
+    if fail_open or contracts:
         notes.append(
-            f"{', '.join(reasons)}: running the whole backend unit suite; integration stays bounded"
+            "backend or contract change the import graph cannot classify: integration stays bounded"
         )
-        # An unclassified change can still accompany a bounded integration selection.
-        if over_cap:
-            selected.clear()
-        # The unit fallback skips synth, and the separate synth job skips integration.
-        inputs = {module_name(REPO_ROOT / path) for path in PROPOSER_INPUTS.intersection(paths)}
-        selected.extend(
-            f"backend/{name.replace('.', '/')}.py"
-            for name, imports in backend.items()
-            if name.startswith("tests.test_synth_") and ":" not in name and inputs & imports
+    over_cap = len(selected) > BACKEND_SELECTION_CAP
+    if over_cap:
+        notes.append(
+            f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: "
+            "integration runs the core set and the tests selected by rule"
         )
+        selected.clear()
+    # The unit suite skips synth, and the separate synth job skips integration.
+    inputs = {module_name(REPO_ROOT / path) for path in PROPOSER_INPUTS.intersection(paths)}
+    selected.extend(
+        f"backend/{name.replace('.', '/')}.py"
+        for name, imports in backend.items()
+        if name.startswith("tests.test_synth_") and ":" not in name and inputs & imports
+    )
     # Over the cap or not, a scientific input change runs the reference suites and analysis
     # scoring it can move, and a route change runs the strict-xfail pins it can flip.
     conformance, note = conformance_tests(paths, backend)
     if note:
         notes.append(note)
-    gate_tests = {CONFIG_TESTS[path] for path in paths if path in CONFIG_TESTS}
-    if any(path.startswith(GATE_DEFINITION) for path in paths):
-        gate_tests.update(GATE_TEST_FILES)
-    if any(is_action_manifest(path) for path in paths):
-        gate_tests.add("backend/tests/test_github_action_pins.py")
+    rule_tests = {CONFIG_TESTS[path] for path in paths if path in CONFIG_TESTS}
     if GOLDEN_OPENAPI in paths:
-        gate_tests.update(OPENAPI_GATE_TESTS)
-        gate_tests.add("backend/tests/contract_conformance/test_registry.py")
+        rule_tests.add("backend/tests/contract_conformance/test_registry.py")
     if DATABASE_SESSION_INPUTS.intersection(paths):
-        gate_tests.update(DATABASE_SESSION_TESTS)
+        rule_tests.update(DATABASE_SESSION_TESTS)
     selected = sorted({
         *selected,
         *fixture_reader_tests([*contracts, *backend_paths]),
@@ -283,10 +261,19 @@ def gate_plan(
         *analysis_scoring_tests(paths, backend),
         *conformance,
         *changed_backend,
-        *gate_tests,
-    })
-    lanes += ["test-unit", "test-integration"]
+        *rule_tests,
+    } - tooling)
+    # An over-cap script selection has dropped unit tests too, so it also runs the whole suite.
+    if backend_paths or contracts or over_cap:
+        lanes.append("ci-backend-unit")
+        if any(test.startswith(SYNTH_TESTS) for test in selected):
+            lanes.append("test-unit")
+    else:
+        lanes.append("test-unit")
+    lanes.append("test-integration")
     classified, unknown = classify_paths(paths)
+    if paths:
+        lanes += classified.tooling_targets()
     if paths and classified.frontend:
         lanes.append("ci-frontend-static")
     frontend_tests, fallback = frontend_selection(paths, frontend, contracts)
@@ -299,7 +286,7 @@ def gate_plan(
             lanes.append("test-frontend")
     if unknown:
         notes.append("unclassified paths: " + ", ".join(unknown))
-    return lanes, selected, frontend_tests, notes, unit_fallback
+    return lanes, selected, frontend_tests, notes
 
 
 def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> int:
@@ -326,6 +313,8 @@ def gate(
         env["CI_PR_DIFF"] = diff_args
     if reasons:
         lanes, _ = classify_paths(paths)
+        # Hosted full mode runs every tooling test whatever the diff selects.
+        lanes.enable("tooling")
         targets = list(dict.fromkeys([*PR_CHECKS, *lanes.make_targets().split()]))
         if GOLDEN_OPENAPI in paths:
             targets.append("check-changed-api")
@@ -339,8 +328,7 @@ def gate(
         return 1
     backend = backend_graph() if any(p.startswith("backend/") for p in paths) else {}
     frontend = frontend_graph_for(paths)
-    lanes, selected, frontend_tests, notes, unit_fallback = gate_plan(paths, backend, frontend)
-    env["CI_UNIT_FALLBACK"] = "1" if unit_fallback else "0"
+    lanes, selected, frontend_tests, notes = gate_plan(paths, backend, frontend)
     # Without frontend lanes, the shared runner can use their CPU budget for integration.
     if (
         lane_filter == "all"
@@ -354,6 +342,12 @@ def gate(
     env["CORE_ONLY_TEST_PATHS"] = " ".join(
         t.removeprefix("backend/") for t in sorted(set(core) - set(selected))
     )
+    # Beside the whole unit suite, test-unit runs only the synthetic-data tests it skips.
+    env.pop("UNIT_TEST_PATHS", None)
+    if "ci-backend-unit" in lanes:
+        env["UNIT_TEST_PATHS"] = " ".join(
+            t.removeprefix("backend/") for t in selected if t.startswith(SYNTH_TESTS)
+        )
     env.pop("FRONTEND_TEST_PATHS", None)
     if frontend_tests:
         env["FRONTEND_TEST_PATHS"] = " ".join(
@@ -364,12 +358,17 @@ def gate(
     if diff_args == "--github" and lane_filter in ("rest", "backend"):
         print(json.dumps({
             "mode": "fast", "changed": len(paths), "core_only": len(set(core) - set(selected)),
-            "backend": len(selected), "full_unit": unit_fallback,
+            "backend": len(selected), "full_unit": "ci-backend-unit" in lanes,
             "frontend": len(frontend_tests), "full_vitest": "ci-frontend-test" in lanes,
             "static": "ci-frontend-static" in lanes, "split": lane_filter == "backend",
         }), file=sys.stderr, flush=True)
     if lane_filter != "all":
-        lanes = [lane for lane in lanes if (lane == "test-integration") == (lane_filter == "integration")]
+        # The hosted tooling job runs the tooling lanes.
+        lanes = [
+            lane for lane in lanes
+            if (lane == "test-integration") == (lane_filter == "integration")
+            and not lane.startswith("test-tooling")
+        ]
     if lane_filter == "backend":
         # The hosted frontend job runs the entire suite, including the build and bundle budget.
         lanes = [lane for lane in lanes if not lane.startswith(("ci-frontend-", "test-frontend"))]

@@ -84,6 +84,8 @@ markers = [
     "reference: scientific baselines and numeric reference cases selected outside the cap for changes to scientific modules or case inputs",
     "synth: synthetic-data generator tests (backend/scripts/synth_data); run by `make test-synth`, excluded from `make ci-backend-unit`",
     "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration`",
+    "tooling: CI, ops, deploy, lint, and repository-script tests that import no application code; run by `make test-tooling`, excluded from `make ci-backend-unit`",
+    "tooling_tree: tooling tests that read the application, test or frontend sources, so a product change runs them too",
 ]
 testpaths = ["tests"]
 asyncio_mode = "auto"

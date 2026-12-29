@@ -62,7 +62,7 @@ def verify_run_members(
 ) -> None:
     """Verify per-run members, metadata references, declarations, retained results, and CSVs."""
     runs_members: dict[str, set[str]] = {}
-    source_count = 0
+    source_members: set[str] = set()
     for name in sorted(member_names):
         if not name.startswith("runs/"):
             continue
@@ -73,8 +73,11 @@ def verify_run_members(
         run_dir_id = parts[1]
         rel = "/".join(parts[2:])
         runs_members.setdefault(run_dir_id, set()).add(rel)
-        if len(parts) == 4 and parts[2] == "sources":
-            source_count += 1
+        if parts[2] == "sources":
+            if len(parts) != 4:
+                errors.append(f"unexpected source member path: {name}")
+            else:
+                source_members.add(name)
         elif parts[2] == "superseded":
             if manifest.export_scope == "scientific":
                 errors.append(f"unexpected superseded snapshot in scientific export: {name}")
@@ -83,10 +86,14 @@ def verify_run_members(
 
     if len(runs_members) != manifest.counts.runs:
         errors.append("run count does not match manifest.counts.runs")
-    if source_count != manifest.counts.sources:
+    if len(source_members) != manifest.counts.sources:
         errors.append("source member count does not match manifest.counts.sources")
+    if len(manifest.included_sources) != manifest.counts.sources:
+        errors.append("included_sources count does not match manifest.counts.sources")
     if len(manifest.omitted_sources) != manifest.counts.omitted_sources:
         errors.append("omitted_sources count does not match manifest.counts.omitted_sources")
+
+    total_samples = 0
 
     for run_dir_id, rel_members in sorted(runs_members.items()):
         prefix = f"runs/{run_dir_id}"
@@ -151,8 +158,44 @@ def verify_run_members(
                             errors.append(f"{ret_member}: snapshot sha256 mismatch for {bundled}")
                         if snapshot.get("bytes") != member_entry.bytes:
                             errors.append(f"{ret_member}: snapshot size mismatch for {bundled}")
-        verify_run_csvs(archive, prefix, rel_members, errors)
+        total_samples += verify_run_csvs(archive, prefix, rel_members, errors)
+
+    if total_samples != manifest.counts.samples:
+        errors.append("sample count does not match manifest.counts.samples")
+
+    seen_included_members: set[str] = set()
+    seen_data_source_ids: set[str] = set()
+    for included in manifest.included_sources:
+        if str(included.run_id) not in runs_members:
+            errors.append(f"included source references unknown run_id {included.run_id}")
+        expected_prefix = f"runs/{included.run_id}/sources/"
+        if not included.member.startswith(expected_prefix):
+            errors.append(
+                f"included source member {included.member!r} does not match run {included.run_id}"
+            )
+        if included.member in seen_included_members:
+            errors.append(f"duplicate included source member: {included.member}")
+        seen_included_members.add(included.member)
+        source_id = str(included.data_source_id)
+        if source_id in seen_data_source_ids:
+            errors.append(f"duplicate data_source_id in source manifest: {source_id}")
+        seen_data_source_ids.add(source_id)
+        if (included.integrity == "verified_sha256") != (included.checksum_sha256 is not None):
+            errors.append(f"included source integrity/checksum mismatch for {included.member}")
+        member_entry = manifest_map.get(included.member)
+        if member_entry is None:
+            errors.append(f"included source references missing archive member: {included.member}")
+        elif (
+            included.checksum_sha256 is not None and included.checksum_sha256 != member_entry.sha256
+        ):
+            errors.append(f"included source checksum_sha256 mismatch for {included.member}")
+    for unlisted_source in sorted(source_members - seen_included_members):
+        errors.append(f"source member missing from manifest.included_sources: {unlisted_source}")
 
     for omitted in manifest.omitted_sources:
         if str(omitted.run_id) not in runs_members:
             errors.append(f"omitted source references unknown run_id {omitted.run_id}")
+        source_id = str(omitted.data_source_id)
+        if source_id in seen_data_source_ids:
+            errors.append(f"duplicate data_source_id in source manifest: {source_id}")
+        seen_data_source_ids.add(source_id)

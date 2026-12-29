@@ -21,6 +21,8 @@ from tests.ops_host_fixtures import (
     stub_slot,
 )
 
+pytestmark = pytest.mark.tooling
+
 PREVIOUS = "20261118T120000Z"
 
 

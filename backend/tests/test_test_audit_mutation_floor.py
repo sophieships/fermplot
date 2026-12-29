@@ -4,6 +4,8 @@ import pytest
 
 from scripts.test_audit.mutation_floor import main
 
+pytestmark = pytest.mark.tooling
+
 
 @pytest.mark.parametrize(
     ("floor", "output", "fails"),

@@ -10,6 +10,8 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import test_changed  # noqa: E402
 import test_sets  # noqa: E402
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 CONFORMANCE = "backend/tests/contract_conformance/"
 
 
@@ -49,7 +51,7 @@ def test_a_missing_case_file_preserves_the_tags_from_the_remaining_imports(tmp_p
 
 
 def test_a_route_helper_change_runs_the_conformance_pins_for_its_route(cached_backend_graph):
-    _, selected, _, notes, _ = test_changed.gate_plan(
+    _, selected, _, notes = test_changed.gate_plan(
         ["backend/app/api/run_discovery.py"], cached_backend_graph(), {}
     )
 
@@ -104,7 +106,7 @@ def test_pins_named_in_a_decorator_or_a_shared_case_file_are_selected(
 def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why(
     cached_backend_graph,
 ):
-    _, selected, _, notes, _ = test_changed.gate_plan(
+    _, selected, _, notes = test_changed.gate_plan(
         ["backend/app/api/command_routes.py"], cached_backend_graph(), {}
     )
 
@@ -117,7 +119,7 @@ def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why
 
 
 def test_a_change_no_route_reaches_runs_no_conformance_module(cached_backend_graph):
-    _, selected, _, notes, _ = test_changed.gate_plan(
+    _, selected, _, notes = test_changed.gate_plan(
         ["backend/scripts/gf07.py"], cached_backend_graph(), {}
     )
 

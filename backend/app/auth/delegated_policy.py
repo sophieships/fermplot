@@ -81,6 +81,36 @@ def matched_operation(scope: Scope) -> str | None:
     return None
 
 
+def _active_workspace_role(db: Session, *, user_id: object, workspace_id: object) -> str | None:
+    return (
+        db.query(Role.name)
+        .join(WorkspaceMembership, WorkspaceMembership.role_id == Role.id)
+        .join(Workspace, Workspace.id == WorkspaceMembership.workspace_id)
+        .filter(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.user_id == user_id,
+            WorkspaceMembership.is_active.is_(True),
+            Workspace.status == "active",
+        )
+        .scalar()
+    )
+
+
+def _assert_export_admin_still_live(principal: Principal, grant: DelegatedGrant) -> None:
+    authority = SessionLocal()
+    try:
+        bound_credential_session(authority)
+        role = _active_workspace_role(
+            authority, user_id=principal.id, workspace_id=grant.workspace_id
+        )
+    finally:
+        authority.close()
+    if role not in WORKSPACE_ROLES:
+        raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
+    if not role_at_least(role, "admin"):
+        raise Refusal(RefusalKind.FORBIDDEN, "workspace_permission_denied", headers=NO_STORE)
+
+
 def _assert_live_workspace(
     db: Session,
     request: Request,
@@ -106,18 +136,7 @@ def _assert_live_workspace(
     selected = _parse_workspace_id(request.headers.get(WORKSPACE_ID_HEADER))
     if selected is not None and selected != grant.workspace_id:
         raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
-    role = (
-        db.query(Role.name)
-        .join(WorkspaceMembership, WorkspaceMembership.role_id == Role.id)
-        .join(Workspace, Workspace.id == WorkspaceMembership.workspace_id)
-        .filter(
-            WorkspaceMembership.workspace_id == grant.workspace_id,
-            WorkspaceMembership.user_id == principal.id,
-            WorkspaceMembership.is_active.is_(True),
-            Workspace.status == "active",
-        )
-        .scalar()
-    )
+    role = _active_workspace_role(db, user_id=principal.id, workspace_id=grant.workspace_id)
     if role not in WORKSPACE_ROLES:
         raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
     allowance = allowance_for(operation) if operation is not None else None
@@ -232,9 +251,12 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
         raise invalid_token_error()
     operation = matched_operation(request.scope) if "route" in request.scope else None
     _authorize(operation, principal.delegated)
+    allowance = allowance_for(operation) if operation is not None else None
     yield
     try:
         assert_credential_undisturbed(principal.delegated.credential_id)
+        if allowance is not None and DelegatedScope.EXPORT_READ.value in allowance.scopes:
+            _assert_export_admin_still_live(principal, principal.delegated)
     except BaseException:
         for prepared_path in getattr(request.state, "prepared_bundle_paths", ()):
             prepared_path.unlink(missing_ok=True)

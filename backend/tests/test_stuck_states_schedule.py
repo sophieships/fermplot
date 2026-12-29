@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.tooling
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ops" / "stuck-states-to-cloudwatch.sh"
 INSTANCE = "i-0529101d9d28d56be"
 

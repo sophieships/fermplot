@@ -20,6 +20,8 @@ from tests.ops_host_fixtures import (
     stub_host,
 )
 
+pytestmark = pytest.mark.tooling
+
 
 @pytest.fixture
 def host(tmp_path: Path) -> Path:

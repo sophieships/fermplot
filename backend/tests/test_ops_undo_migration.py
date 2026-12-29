@@ -24,6 +24,8 @@ from tests.ops_host_fixtures import (
     stub_host,
 )
 
+pytestmark = pytest.mark.tooling
+
 PREVIOUS = "sha-abcdef123"
 
 

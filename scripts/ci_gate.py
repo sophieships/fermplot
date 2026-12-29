@@ -52,7 +52,12 @@ LANES: dict[str, Lane] = {
         Lane("ci-security", cpu=1, expected=15),
         Lane("ci-backend-docstyle", deps=("backend-env",), expected=1),
         Lane("check-changed-api", deps=("backend-env",), expected=3),
-        Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=18),
+        # The hosted pull-request gate lowers this so the suite shares its runner with the
+        # static checks.
+        Lane("ci-backend-unit", deps=("backend-env",),
+             cpu=int(os.environ.get("CI_UNIT_LANE_CPU", "4")), expected=75),
+        Lane("test-tooling", deps=("backend-env",), cpu=4, expected=110),
+        Lane("test-tooling-tree", deps=("backend-env",), cpu=4, expected=45),
         Lane("ci-integration", deps=("backend-env",),
              after=("test-integration",), cpu=4, expected=40),
         Lane("test-unit", deps=("backend-env",), cpu=1, expected=15),
@@ -71,8 +76,8 @@ LANES: dict[str, Lane] = {
 
 # Run only by `make ci-pr`, which passes the test paths they need.
 PATH_SCOPED = {"test-unit", "test-integration", "test-frontend", "check-changed-api"}
-# Hosted CI runs these in their own jobs; locally they run only when a selection names them.
-NAMED_ONLY = {"test-synth", "ci-scale"}
+# Locally these run only when a selection names them.
+NAMED_ONLY = {"test-synth", "ci-scale", "test-tooling-tree"}
 
 GATES: dict[str, tuple[str, ...]] = {
     "ci": tuple(
@@ -90,7 +95,7 @@ GATES: dict[str, tuple[str, ...]] = {
 # Aliases from scripts/ci_changed.py --format targets.
 ALIASES: dict[str, tuple[str, ...]] = {
     "ci-frontend": ("ci-frontend-static", "ci-frontend-test", "ci-frontend-build"),
-    "ci-backend": ("ci-backend-unit", "ci-backend-docstyle"),
+    "ci-backend": ("ci-backend-unit", "test-tooling", "ci-backend-docstyle"),
 }
 
 

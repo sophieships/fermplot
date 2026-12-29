@@ -565,8 +565,15 @@ def effects_prediction_fit(monkeypatch):
 
 
 @pytest.fixture
-def git_repo(tmp_path):
+def git_repo(tmp_path, monkeypatch):
     """Return a git runner for a new repository in ``tmp_path`` with one base commit on main."""
+    # Git exports these to hooks, and any of them would send the commands below to the
+    # repository whose hook runs the tests.
+    repository_variables = subprocess.run(
+        ["git", "rev-parse", "--local-env-vars"], check=True, capture_output=True, text=True
+    ).stdout.split()
+    for name in repository_variables:
+        monkeypatch.delenv(name, raising=False)
 
     def git(*args):
         return subprocess.run(

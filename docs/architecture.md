@@ -92,10 +92,12 @@ sequenceDiagram
 
 ### Audit trail
 
-Commands stage append-only `audit_logs` rows with their changes (and, when supplied,
-a closed-vocabulary `change_reason` plus optional `change_reason_note` required when
-`change_reason` is `other`); an accepted command that changes nothing adds no entry,
-while refused system commands and pre-workspace refusals record refusal entries. The
+Commands stage append-only `audit_logs` rows with their changes (with a mandatory
+closed-vocabulary `change_reason` plus optional `change_reason_note` required when
+`change_reason` is `other` on governed existing-record run, curation, reprocessing,
+experiment, plan, and response mutations; initial creations remain exempt); an accepted
+command that changes nothing adds no entry, while refused system commands and pre-workspace
+refusals record refusal entries. The
 application database role holds `INSERT` and `SELECT` privileges on `audit_logs` and its
 partitions, with no `UPDATE` or `DELETE`.
 
@@ -131,7 +133,8 @@ flowchart LR
   `(created_at, id)` order, writes an immutable `channel_jsonl_gz_v1` columnar snapshot
   of the superseded `measurement_channels` under
   `UPLOAD_STORAGE_DIR/superseded_generations/<workspace_id>/<job_id>.jsonl.gz` (recording
-  its SHA-256 and metadata on `ingestion_jobs` and cleaning up on transaction rollback),
+  its SHA-256 and metadata on `ingestion_jobs` and cleaning up on transaction rollback;
+  assay-source reprocessing replaces assay rows without writing a channel snapshot),
   deletes the prior generation, and marks prior terminal jobs `superseded`.
   `GET /api/workspace-export` carries the lightweight lineage ledger by default
   (`include_superseded_snapshots=true` bundles verified snapshots), and workspace admins

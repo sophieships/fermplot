@@ -66,6 +66,17 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       synth: ${{ steps.changes.outputs.synth }}
       support_proof: ${{ steps.probe.outputs.probe != 'true' && steps.changes.outputs.support_proof }}
+      # A full run takes every tooling test, whatever the diff selects.
+      tooling: >-
+        ${{ steps.probe.outputs.probe != 'true' && (steps.mode.outputs.mode == 'full' ||
+            steps.changes.outputs.tooling == 'true' || steps.changes.outputs.tooling_tree == 'true') }}
+      tooling_target: >-
+        ${{ (steps.mode.outputs.mode == 'full' || steps.changes.outputs.tooling == 'true') &&
+            'test-tooling' || 'test-tooling-tree' }}
+      # A probe runs the journey only when one of its specs is named.
+      browser_journey: >-
+        ${{ steps.probe.outputs.browser == 'true' || steps.probe.outputs.probe != 'true' &&
+            (github.event_name != 'pull_request' || steps.changes.outputs.browser_journey == 'true') }}
       golden_openapi: ${{ steps.changes.outputs.golden_openapi }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
       integration_durations_run: ${{ steps.integration-durations.outputs.run_id }}
@@ -74,7 +85,6 @@ jobs:
       probe_lanes: ${{ steps.probe.outputs.lanes }}
       probe_backend: ${{ steps.probe.outputs.backend }}
       probe_frontend: ${{ steps.probe.outputs.frontend }}
-      probe_browser: ${{ steps.probe.outputs.browser }}
     steps:
       - name: Check the live pull request and event head
         id: live
@@ -177,7 +187,8 @@ jobs:
         with:
           lanes: ${{ needs.detect-changes.outputs.frontend == 'true' && 'backend' || 'rest' }}
         env:
-          CI_UNIT_WORKERS: "2"
+          CI_UNIT_WORKERS: "3"
+          CI_UNIT_LANE_CPU: "1"
           AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
 
   pr-gate-integration:
@@ -253,7 +264,7 @@ jobs:
         working-directory: backend
     env:
       UV_NO_SYNC: "1"
-      PYTEST_MARKERS: not integration and not performance and not synth
+      PYTEST_MARKERS: not tooling and not integration and not performance and not synth
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -333,6 +344,36 @@ jobs:
           junit: ${{ runner.temp }}/backend.xml
           rerun: ${{ runner.temp }}/backend-rerun.xml
 
+  tooling:
+    name: Tooling (CI, ops and repository scripts)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.tooling == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+
+      - name: Run the tooling tests
+        env:
+          TARGET: ${{ needs.detect-changes.outputs.tooling_target }}
+        run: >-
+          make "$TARGET" BACKEND_GROUPS="--group test --group lint" TOOLING_PYTEST_ARGS="--durations=20
+          -p tests.ci_rerun -o junit_family=xunit1 --junitxml=$RUNNER_TEMP/tooling.xml"
+
+      - name: Report tooling test failures
+        if: failure()
+        uses: ./.github/actions/ci-failure-report
+        with:
+          job: tooling
+          junit: ${{ runner.temp }}/tooling.xml
+
   # Whole test files split into balanced shards by tests/ci_shards.py. Change the shard
   # count in the matrix, CI_SHARD and CI_SHARD_COUNT together, and the budgets in .repo-gates.toml.
   backend-integration:
@@ -361,11 +402,7 @@ jobs:
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend-${{ matrix.shard }}
       RATE_LIMIT_UPLOAD: 100/minute
     steps:
-      - &checkout
-        name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -495,23 +532,16 @@ jobs:
 
       # Bun installs and runs the JS gates; Node runs the build, matching
       # docker/frontend/Dockerfile. Both versions are pinned to what that image resolves to.
-      - name: Toolchain
+      - &frontend-toolchain
+        name: Toolchain
         uses: ./.github/actions/toolchain
         with:
           bun: "true"
           node: "true"
 
-      - name: Install dependencies
+      - &frontend-install
+        name: Install dependencies
         run: bun install --frozen-lockfile
-
-      - name: Unit tests
-        id: unit-tests
-        background: true
-        env:
-          # Three workers plus lint and tsc fit the runner's 4 CPUs and 16 GB.
-          VITEST_MAX_WORKERS: "3"
-        run: >-
-          bun run test:run --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/frontend.xml"
 
       - name: Lint
         run: bun run lint
@@ -528,23 +558,45 @@ jobs:
       - name: Bundle budget
         run: bun run check:bundle-budget
 
-      - name: Wait for unit tests
-        wait: unit-tests
+  frontend-test:
+    name: Frontend unit tests (${{ matrix.shard }})
+    needs: detect-changes
+    if: needs.detect-changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - *checkout
+
+      - *frontend-toolchain
+
+      - *frontend-install
+
+      - name: Unit tests
+        env:
+          SHARD: ${{ matrix.shard }}/2
+          VITEST_MAX_WORKERS: "4"
+        run: >-
+          bun run test:run --shard="$SHARD"
+          --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/frontend.xml"
 
       - name: Report frontend test failures
         if: failure()
         uses: ./.github/actions/ci-failure-report
         with:
-          job: frontend
+          job: frontend-${{ matrix.shard }}
           junit: ${{ runner.temp }}/frontend.xml
 
   browser-journey:
     name: Browser journey (production build)
     needs: detect-changes
-    # A probe runs the journey only when one of its specs is named.
-    if: >-
-      github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full' &&
-      (needs.detect-changes.outputs.probe != 'true' || needs.detect-changes.outputs.probe_browser == 'true')
+    if: needs.detect-changes.outputs.browser_journey == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     services:
@@ -552,11 +604,7 @@ jobs:
     steps:
       - *checkout
 
-      - name: Toolchain
-        uses: ./.github/actions/toolchain
-        with:
-          bun: "true"
-          node: "true"
+      - *frontend-toolchain
 
       - name: Run the browser journey
         run: make ci-browser-journey
@@ -686,11 +734,7 @@ jobs:
     steps:
       - *full-checkout
 
-      - name: Toolchain
-        uses: ./.github/actions/toolchain
-        with:
-          bun: "true"
-          node: "true"
+      - *frontend-toolchain
 
       # knip counts an import of the gitignored generated API types as unresolved until they
       # exist, as `make metrics-ratchet` notes.
@@ -745,8 +789,10 @@ jobs:
       - pr-gate
       - pr-gate-integration
       - backend
+      - tooling
       - backend-integration
       - frontend
+      - frontend-test
       - synth
       - support-proof
       - backend-scale
@@ -799,6 +845,9 @@ jobs:
         env:
           PROOF: ${{ needs.detect-changes.outputs.support_proof }}:${{ needs.support-proof.result }}
           FRONTEND: ${{ needs.detect-changes.outputs.frontend }}:${{ needs.frontend.result }}
+          FRONTEND_TESTS: ${{ needs.detect-changes.outputs.frontend }}:${{ needs.frontend-test.result }}
+          BROWSER: ${{ needs.detect-changes.outputs.browser_journey }}:${{ needs.browser-journey.result }}
+          TOOLING: ${{ needs.detect-changes.outputs.tooling }}:${{ needs.tooling.result }}
           UNITS: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend.result }}
           DATABASE: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend-integration.result }}
           SCALE: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend-scale.result }}
@@ -806,50 +855,17 @@ jobs:
           GATE_DATABASE: ${{ needs.detect-changes.outputs.mode == 'fast' }}:${{ needs.pr-gate-integration.result }}
           METRICS: ${{ needs.detect-changes.outputs.probe != 'true' }}:${{ needs.metrics-ratchet.result }}
         run: |
-          for job in PROOF FRONTEND UNITS DATABASE SCALE GATE GATE_DATABASE METRICS; do
+          for job in PROOF FRONTEND FRONTEND_TESTS BROWSER TOOLING UNITS DATABASE SCALE GATE GATE_DATABASE METRICS; do
             case "${!job}" in
               true:success|false:skipped) ;;
               *) echo "::error::$job selected:result is '${!job}'."; exit 1 ;;
             esac
           done
 
-      # A matrix leg cancelled before runner pickup can leave its needs result at `success`.
-      # A leg that started can still read `in_progress` while the jobs API lags.
       - name: Fail if any matrix job did not succeed
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: ./.github/actions/check-matrix-jobs
         with:
-          retries: 3
-          script: |
-            const matrixPrefixes = [
-              'Backend integration (', 'Pull-request gate integration (', 'Synthetic-data generator tests (',
-            ];
-            const listMatrixJobs = async () => {
-              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                run_id: context.runId,
-                attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
-                per_page: 100,
-              });
-              return jobs.filter((job) => matrixPrefixes.some((prefix) => job.name.startsWith(prefix)));
-            };
-            const pollInterval = 5_000;
-            const deadline = performance.now() + 60_000;
-            let jobs = await listMatrixJobs();
-            while (jobs.some((job) => job.status !== 'completed') && performance.now() + pollInterval <= deadline) {
-              await new Promise((resolve) => setTimeout(resolve, pollInterval));
-              jobs = await listMatrixJobs();
-            }
-            let failures = 0;
-            for (const job of jobs) {
-              if (job.status === 'in_progress') {
-                core.warning(`${job.name}: in_progress after needs finished; the jobs API lagged.`);
-              } else if (job.status !== 'completed' || !['success', 'skipped'].includes(job.conclusion)) {
-                core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
-                failures += 1;
-              }
-            }
-            if (failures) core.setFailed(`${failures} matrix job(s) did not succeed.`);
+          needs: ${{ toJSON(needs) }}
 
       - name: Download the integration splits
         if: always() && needs.backend-integration.result != 'skipped'
