@@ -32,13 +32,20 @@ def move(study, scalar_fixture):
     _planning_role(study.engine, scalar_fixture.actor, "admin")
 
     def send(action, run_id):
-        method, body = ("DELETE", None) if action == "archive" else ("PATCH", {"status": "draft"})
-        answered = study.client.request(
-            method,
-            f"/api/runs/{run_id}",
-            headers={"Idempotency-Key": str(uuid4())},
-            json=body,
-        )
+        if action == "archive":
+            answered = study.client.request(
+                "DELETE",
+                f"/api/runs/{run_id}",
+                headers={"Idempotency-Key": str(uuid4())},
+                params={"change_reason": "cleanup"},
+            )
+        else:
+            answered = study.client.request(
+                "PATCH",
+                f"/api/runs/{run_id}",
+                headers={"Idempotency-Key": str(uuid4())},
+                json={"status": "draft", "change_reason": "correction"},
+            )
         assert answered.status_code == 200, answered.text
 
     return send

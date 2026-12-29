@@ -107,8 +107,11 @@ def test_concurrent_reactivations_name_the_active_generation(guarded_database, c
             retry = pool.submit(
                 client.post, f"/api/ingestions/{first_job}/retry", headers=keyed(auth)
             )
+            other_kwargs: dict[str, object] = {"headers": keyed(auth)}
+            if operation == "reprocess":
+                other_kwargs["json"] = {"change_reason": "recalibration"}
             other = pool.submit(
-                client.post, f"/api/ingestions/{second_target}/{operation}", headers=keyed(auth)
+                client.post, f"/api/ingestions/{second_target}/{operation}", **other_kwargs
             )
             wait_for_lock_waiters(blocker, minimum_waiters=2)
             blocker.commit()

@@ -100,6 +100,7 @@ test('signs in, opens a run, and keeps the new name after reload', async ({
   await scan(page, 'rename dialog', '[role="dialog"]');
 
   await name.fill('Renamed by the browser journey');
+  await dialog.getByRole('radio', { name: 'Correction', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
   await page.reload();
