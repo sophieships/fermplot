@@ -12,8 +12,6 @@ from sqlalchemy.orm import Session
 from app.models.domain import (
     AnalysisRun,
     ExperimentResponseResult,
-    Measurement,
-    MeasurementNormalized,
     ResponseJob,
     RetainedStorageCapacity,
     Run,
@@ -23,7 +21,7 @@ from app.services import response_history, response_jobs, retained_execution
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_control
-from tests.channel_eligibility_fixtures import rewrite_run_channels
+from tests.analysis_plan_fixtures import set_retained_peak
 from tests.planning_fixtures import _transition
 from tests.response_fixtures import (
     _etag,
@@ -131,16 +129,7 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     assert before["science"]["input_evidence"]["observation_count"] == 4
     assert len(before["science"]["units"]) == 1
     with Session(fixture.engine) as db:
-        measurement = db.scalar(
-            select(Measurement).where(
-                Measurement.run_id == fixture.run_id,
-                Measurement.time_hours == 0,
-            )
-        )
-        measurement.value_numeric = 2.0
-        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
-        normalized.value_numeric = 2.0
-        rewrite_run_channels(db, fixture.run_id)
+        set_retained_peak(db, fixture.run_id, 2.0, hours=0)
         db.get_one(Run, fixture.run_id).data_revision += 1
         db.commit()
     _admit(fixture)
@@ -278,8 +267,7 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
     def no_input_scans(_connection, _cursor, statement, *_args):
         sql = statement.lower()
         assert not any(
-            f"from {table}" in sql or f"join {table}" in sql
-            for table in ("measurements", "measurements_normalized", "measurements_raw")
+            f"from {table}" in sql or f"join {table}" in sql for table in ("measurement_channels",)
         )
 
     from app.db import database

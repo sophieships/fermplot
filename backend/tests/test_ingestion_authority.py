@@ -10,12 +10,12 @@ from app.models.domain import CurationAction, Role, Run, WorkspaceMembership
 from tests.ingestion_job_fixtures import ingestion_job_loop
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
+    channel_rows,
     create_run,
     ingest,
     ingest_session,
     keyed,
     mapping_for,
-    normalized_rows,
     prepare_ingest_env,
     remove_ingest_membership,
     session_user,
@@ -51,7 +51,7 @@ def test_reprocess_refuses_revoked_authority_and_another_member_can_retry(client
     headers, run_id, ingested = ingested_source
     retrying = {"Authorization": ingest_session("technician")}
     original_revision = int(ingested["result"]["data_revision"])
-    original_rows = [row.id for row in normalized_rows(run_id, GLUCOSE)]
+    original_rows = [row.id for row in channel_rows(run_id, GLUCOSE)]
     assert original_rows
     queued = client.post(
         f"/api/ingestions/{ingested['data_source_id']}/reprocess", headers=keyed(headers)
@@ -70,7 +70,7 @@ def test_reprocess_refuses_revoked_authority_and_another_member_can_retry(client
         None,
     )
     assert outcome["retry_allowed"] is True
-    assert [row.id for row in normalized_rows(run_id, GLUCOSE)] == original_rows
+    assert [row.id for row in channel_rows(run_id, GLUCOSE)] == original_rows
     with SessionLocal() as db:
         assert db.get_one(Run, UUID(run_id)).data_revision == original_revision
 

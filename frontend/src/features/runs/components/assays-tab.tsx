@@ -243,8 +243,7 @@ export function AssaysTab({ runId, dataRevision, onAssaysChanged }: AssaysTabPro
   }
 
   function resultAction(row: AssayRow) {
-    if (row.result.measurement_id || row.result.observation_origin?.kind === 'source_cell')
-      return null;
+    if (row.result.observation_origin?.kind === 'source_cell') return null;
     return (
       <AssayCorrectionDialog
         runId={runId}

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from time import monotonic
 from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -18,15 +19,14 @@ from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     Acquisition,
     AcquisitionSourceSegment,
     AssayResult,
     DataSource,
     DataSourceOriginProvenance,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     ProcessPhase,
@@ -255,11 +255,12 @@ def fixture_setup(engine, root, case, monkeypatch):
         )
         assert bool(jobs) == (case.kind != "censoring")
         assert all(job.status == "completed" for job in jobs)
+        channels = list(db.scalars(select(MeasurementChannel)))
         counts = {
-            model.__tablename__: db.query(model).count()
-            for model in (MeasurementRaw, MeasurementNormalized, Measurement)
+            "measurement_channels": len(channels),
+            "measurement_points": sum(channel.point_count for channel in channels),
+            "expected_measurements": expected_measurements,
         }
-        counts["expected_measurements"] = expected_measurements
         counts["jobs"] = [
             {
                 "status": job.status,
@@ -283,31 +284,36 @@ def fixture_setup(engine, root, case, monkeypatch):
             }
             for job in jobs
         ]
-        counts["quality_flags"] = [
-            {
-                "metric": db.get_one(MeasurementType, row.measurement_type_id).code,
-                "origin": {
-                    "column_name": db.get_one(MeasurementRaw, row.raw_measurement_id).column_name,
-                    "row_index": db.get_one(MeasurementRaw, row.raw_measurement_id).row_index,
-                },
-                "time_hours": row.time_hours,
-                "quality": row.quality,
-                "flags": row.validation_flags,
-            }
-            for row in db.scalars(
-                select(MeasurementNormalized)
-                .where(MeasurementNormalized.validation_flags.is_not(None))
-                .order_by(MeasurementNormalized.time_hours, MeasurementNormalized.id)
-            )
-            if row.validation_flags
-        ]
-        counts["quality_flags"].sort(
+        metric_codes = {metric.id: code for code, metric in metrics.items()}
+        quality_flags: list[dict[str, Any]] = []
+        for channel in channels:
+            if not channel.flag_detail:
+                continue
+            qualities = channel.quality or [0] * channel.point_count
+            code = metric_codes[channel.measurement_type_id]
+            for pos, row_idx in enumerate(channel.row_index):
+                flags = channel.flag_detail.get(str(row_idx))
+                if flags:
+                    quality_flags.append(
+                        {
+                            "metric": code,
+                            "origin": {
+                                "column_name": channel.column_name,
+                                "row_index": row_idx,
+                            },
+                            "time_hours": channel.time_hours[pos],
+                            "quality": CHANNEL_QUALITY_CODES[qualities[pos]],
+                            "flags": flags,
+                        }
+                    )
+        quality_flags.sort(
             key=lambda item: (
                 item["metric"],
                 item["origin"]["column_name"],
                 item["origin"]["row_index"],
             )
         )
+        counts["quality_flags"] = quality_flags
         quota = hashlib.sha256(b"Synthetic regression storage allowance").hexdigest()
         db.add(
             RetainedStorageCapacity(

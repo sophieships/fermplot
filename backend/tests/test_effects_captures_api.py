@@ -16,13 +16,13 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
 )
 from app.models.analysis_plans import ExperimentAnalysisPlanRevision
-from app.models.domain import CommandReceipt, Measurement, MeasurementNormalized, Run
+from app.models.domain import CommandReceipt, Run
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.services.effects.retained import captures as effects_captures
 from app.services.effects.retained import inputs as study_effects_inputs
 from app.services.scientific_admission import admit_preparation, finish_preparation
+from tests.analysis_plan_fixtures import set_retained_peak
 from tests.analysis_plan_fixtures import study as study
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.migration_fixtures import _refused
 from tests.response_fixtures import _etag, _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -284,16 +284,8 @@ def test_completion_freezes_fits_and_refusals_and_survives_a_data_change(study):
         },
     )
     with Session(study.engine) as db:
-        for measurement in db.scalars(
-            select(Measurement).where(
-                Measurement.run_id == study.run_ids[0], Measurement.time_hours < 2
-            )
-        ):
-            measurement.value_numeric = 0
-            db.get_one(
-                MeasurementNormalized, measurement.normalized_measurement_id
-            ).value_numeric = 0
-        rewrite_run_channels(db, study.run_ids[0])
+        for hours in (0, 1):
+            set_retained_peak(db, study.run_ids[0], 0, hours=hours)
         db.get_one(Run, study.run_ids[0]).data_revision += 1
         db.commit()
     for label in ("Peak", "Yield", "Log peak"):
@@ -326,14 +318,7 @@ def test_completion_freezes_fits_and_refusals_and_survives_a_data_change(study):
         assert fetched.json() == captured
 
     with Session(study.engine) as db:
-        reading = db.scalars(
-            select(Measurement).where(
-                Measurement.run_id == study.run_ids[0], Measurement.time_hours == 1
-            )
-        ).one()
-        reading.value_numeric = 5
-        db.get_one(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = 5
-        rewrite_run_channels(db, study.run_ids[0])
+        set_retained_peak(db, study.run_ids[0], 5)
         db.get_one(Run, study.run_ids[0]).data_revision += 1
         db.commit()
     live = _effects(study)[peak["response_id"]]

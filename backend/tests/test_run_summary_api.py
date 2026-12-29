@@ -16,7 +16,6 @@ from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
     DataSource,
-    Measurement,
     MeasurementType,
     MetricMapping,
     Run,
@@ -28,7 +27,11 @@ from app.services import run_summaries
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from tests.database_synchronization import _count_statements
 from tests.downsample_reference import downsample_series
-from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
+from tests.scientific_read_fixtures import (
+    FixtureReading,
+    establish_scientific_read_fixture,
+    unavailable_condition,
+)
 from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import adopt_default_units, ingest_session, prepare_catalog
@@ -130,9 +133,10 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                 for index in range(2)
             )
 
-            for run, workspace_id, file_id in (
-                (visible, DEVELOPMENT_SANDBOX_ID, uploaded.id),
-                (hidden, COMPANY_HISTORY_ID, None),
+            readings = []
+            for run, workspace_id in (
+                (visible, DEVELOPMENT_SANDBOX_ID),
+                (hidden, COMPANY_HISTORY_ID),
             ):
                 for index in range(SERIES_POINTS):
                     quality = "good"
@@ -140,11 +144,9 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                         quality = "suspect"
                     elif index == 7:
                         quality = "bad"
-                    db.add(
-                        Measurement(
-                            id=uuid4(),
+                    readings.append(
+                        FixtureReading(
                             workspace_id=workspace_id,
-                            file_id=file_id,
                             run_id=run.id,
                             measurement_type_id=vcd.id,
                             measurement_type_version=1,
@@ -153,11 +155,9 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                             value_numeric=float(index),
                         )
                     )
-                db.add(
-                    Measurement(
-                        id=uuid4(),
+                readings.append(
+                    FixtureReading(
                         workspace_id=workspace_id,
-                        file_id=file_id,
                         run_id=run.id,
                         measurement_type_id=titer.id,
                         measurement_type_version=1,
@@ -167,11 +167,9 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                         value_numeric=14.82,
                     )
                 )
-                db.add(
-                    Measurement(
-                        id=uuid4(),
+                readings.append(
+                    FixtureReading(
                         workspace_id=workspace_id,
-                        file_id=file_id,
                         run_id=run.id,
                         measurement_type_id=titer.id,
                         measurement_type_version=1,
@@ -184,11 +182,9 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
             # One row under a unit and one under none, on one metric of one run. SQL
             # aggregates skip NULLs, so min == max would call this agreement.
             for unit_id in (gram_per_litre.id, None):
-                db.add(
-                    Measurement(
-                        id=uuid4(),
+                readings.append(
+                    FixtureReading(
                         workspace_id=DEVELOPMENT_SANDBOX_ID,
-                        file_id=uploaded.id,
                         run_id=half_united.id,
                         measurement_type_id=half.id,
                         measurement_type_version=1,
@@ -198,9 +194,7 @@ def _seed_summary_rows(database_url: str) -> dict[str, str]:
                         value_numeric=2.5,
                     )
                 )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             return {
                 "visible": str(visible.id),
@@ -239,9 +233,8 @@ def _seed_sparkline_rows(
             )
             db.add_all([metric, run])
             db.flush()
-            db.add_all(
-                Measurement(
-                    id=uuid4(),
+            readings = [
+                FixtureReading(
                     workspace_id=DEVELOPMENT_SANDBOX_ID,
                     run_id=run.id,
                     measurement_type_id=metric.id,
@@ -251,10 +244,9 @@ def _seed_sparkline_rows(
                     value_numeric=value,
                 )
                 for index, value in enumerate(values)
-            )
-            db.add_all(
-                Measurement(
-                    id=uuid4(),
+            ]
+            readings.extend(
+                FixtureReading(
                     workspace_id=DEVELOPMENT_SANDBOX_ID,
                     run_id=run.id,
                     measurement_type_id=metric.id,
@@ -266,9 +258,8 @@ def _seed_sparkline_rows(
                 )
                 for index in range(text_rows)
             )
-            db.add_all(
-                Measurement(
-                    id=uuid4(),
+            readings.extend(
+                FixtureReading(
                     workspace_id=DEVELOPMENT_SANDBOX_ID,
                     run_id=run.id,
                     measurement_type_id=metric.id,
@@ -280,9 +271,7 @@ def _seed_sparkline_rows(
                 )
                 for index in range(nan_rows)
             )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             return str(run.id), code
     finally:
@@ -311,27 +300,24 @@ def _seed_nan_headline_rows(database_url: str) -> tuple[str, str, str]:
             )
             db.add_all([nan_metric, real_metric, run])
             db.flush()
-            for metric, values in (
-                (nan_metric, [float("nan")] * 3),
-                (real_metric, [2.0, 4.0, 8.0]),
-            ):
-                db.add_all(
-                    Measurement(
-                        id=uuid4(),
-                        workspace_id=DEVELOPMENT_SANDBOX_ID,
-                        run_id=run.id,
-                        measurement_type_id=metric.id,
-                        measurement_type_version=1,
-                        time_hours=index * 0.5,
-                        quality="good",
-                        value_numeric=value,
-                        value_condition=unavailable_condition(value),
-                    )
-                    for index, value in enumerate(values)
+            readings = [
+                FixtureReading(
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=index * 0.5,
+                    quality="good",
+                    value_numeric=value,
+                    value_condition=unavailable_condition(value),
                 )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+                for metric, values in (
+                    (nan_metric, [float("nan")] * 3),
+                    (real_metric, [2.0, 4.0, 8.0]),
+                )
+                for index, value in enumerate(values)
+            ]
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             return str(run.id), nan_code, real_code
     finally:
@@ -793,21 +779,20 @@ def test_run_list_default_science_excludes_bad_extrema(guarded_database, monkeyp
     run_id, code = _seed_sparkline_rows(guarded_database.database_url, [2.0, 3.0, 4.0])
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
-        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == code))
-        db.add(
-            Measurement(
-                id=uuid4(),
-                run_id=UUID(run_id),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                measurement_type_id=metric.id,
-                measurement_type_version=1,
-                time_hours=1000.0,
-                quality="bad",
-                value_numeric=1_000_000.0,
-            )
-        )
+        metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
         establish_scientific_read_fixture(
-            db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+            db,
+            readings=[
+                FixtureReading(
+                    run_id=UUID(run_id),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    measurement_type_id=metric.id,
+                    measurement_type_version=1,
+                    time_hours=1000.0,
+                    quality="bad",
+                    value_numeric=1_000_000.0,
+                )
+            ],
         )
         refresh_run_temporal_boundaries(db, db.get(Run, UUID(run_id)))
         db.commit()

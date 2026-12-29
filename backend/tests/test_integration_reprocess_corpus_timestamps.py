@@ -2,7 +2,7 @@
 
 A corpus source parses as a relative frame and gets its absolute instants from the
 declared origin the manifest supplies, so a rerun that reads the persisted origin
-has to land on exactly the same ``ts_utc`` and ``time_hours`` in all three layers.
+has to land on the same channel time frame and run boundaries.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.corpus.loader import load_corpus
-from app.models.domain import DataSource, Measurement, MeasurementNormalized, MeasurementRaw, Run
+from app.models.domain import DataSource, MeasurementChannel, Run
 from app.services.ingestion_pipeline import IngestionPipeline
 from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
 
@@ -24,24 +24,21 @@ def _session():
     return sessionmaker(bind=engine)()
 
 
-def _layers(db, source_id, run_id) -> dict[str, list[tuple]]:
-    """Every layer's records with their time coordinates, ordered for comparison."""
-    return {
-        "raw": sorted(
-            (row.time_hours, row.ts_utc, row.column_name)
-            for row in db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id)
-        ),
-        "normalized": sorted(
-            (row.time_hours, row.ts_utc, row.measurement_type_id)
-            for row in db.query(MeasurementNormalized).filter(
-                MeasurementNormalized.data_source_id == source_id
-            )
-        ),
-        "curated": sorted(
-            (row.time_hours, row.ts_utc, row.measurement_type_id)
-            for row in db.query(Measurement).filter(Measurement.run_id == run_id)
-        ),
-    }
+def _channels(db, source_id, run_id) -> list[tuple]:
+    """Channel time coordinates ordered for exact comparison across reprocess."""
+    return sorted(
+        (
+            ch.column_name,
+            ch.measurement_type_id,
+            ch.time_source,
+            ch.ts_utc,
+            tuple(ch.time_hours),
+        )
+        for ch in db.query(MeasurementChannel).filter(
+            MeasurementChannel.data_source_id == source_id,
+            MeasurementChannel.run_id == run_id,
+        )
+    )
 
 
 @pytest.mark.integration
@@ -63,13 +60,14 @@ def test_reprocess_reproduces_a_corpus_run_time_frame(requires_postgres, tmp_pat
         source = db.query(DataSource).filter_by(source_kind="timeseries").one()
         assert source.origin_provenance == "relative_frame"
         assert run.origin_kind == "declared"
-        before = _layers(db, source.id, run.id)
+        before = _channels(db, source.id, run.id)
         boundaries = (run.origin_ts_utc, run.run_start_ts_utc, run.run_end_ts_utc)
+        assert before
         assert all(
-            time_hours is not None and ts_utc is not None
-            for rows in before.values()
-            for time_hours, ts_utc, _ in rows
+            time_source == "projected" and ts_utc is None and len(time_hours) > 0
+            for _, _, time_source, ts_utc, time_hours in before
         )
+        assert all(boundary is not None for boundary in boundaries)
 
         IngestionPipeline(db).reprocess(
             data_source_id=str(source.id),
@@ -80,7 +78,7 @@ def test_reprocess_reproduces_a_corpus_run_time_frame(requires_postgres, tmp_pat
 
         db.expire_all()
         run = db.query(Run).one()
-        assert _layers(db, source.id, run.id) == before
+        assert _channels(db, source.id, run.id) == before
         assert (run.origin_ts_utc, run.run_start_ts_utc, run.run_end_ts_utc) == boundaries
     finally:
         db.close()

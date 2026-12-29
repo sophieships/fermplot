@@ -46,7 +46,6 @@ DIRECT_OWNER_TABLES = frozenset(
         "experiments",
         "factor_definition_versions",
         "factor_definitions",
-        "measurements",
         "measurement_channels",
         "measurement_point_overrides",
         "runs",

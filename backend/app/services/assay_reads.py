@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
-from sqlalchemy import ColumnElement, and_, false, func, or_
+from sqlalchemy import ColumnElement, and_, false, func
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query, Session, aliased
 
@@ -37,12 +37,9 @@ class AssayReadings:
 def assay_projection() -> ColumnElement[bool]:
     """Identify assay aliases for observations already represented as measurements."""
     return func.coalesce(
-        or_(
-            AssayResult.measurement_id.isnot(None),
-            and_(
-                Acquisition.source_kind == "timeseries",
-                AssayResult.observation_origin["kind"].astext == "source_cell",
-            ),
+        and_(
+            Acquisition.source_kind == "timeseries",
+            AssayResult.observation_origin["kind"].astext == "source_cell",
         ),
         false(),
     )
@@ -123,7 +120,6 @@ def assay_result_read(
         canonical_unit_id=result.canonical_unit_id,
         canonical_unit_symbol=canonical_unit.symbol if canonical_unit is not None else None,
         canonical_status=canonical_status(result, metric),
-        measurement_id=result.measurement_id,
         acquisition_id=result.acquisition_id,
         acquisition_source_segment_id=result.acquisition_source_segment_id,
         observation_origin=result.observation_origin,

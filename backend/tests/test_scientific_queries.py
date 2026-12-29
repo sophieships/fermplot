@@ -14,7 +14,6 @@ from app.db import database as database_module
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
-    Measurement,
     MeasurementType,
     ProcessPhase,
     Run,
@@ -32,15 +31,15 @@ from app.services.scientific_admission import (
     finish_preparation,
 )
 from tests.scientific_query_fixtures import _seed_metrics, _seed_runs, seeded_query_fixture
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import (
+    FixtureReading,
+    establish_scientific_read_fixture,
+)
 
 pytestmark = pytest.mark.integration
 
 OBSERVATION_TABLES = (
     "measurement_channels",
-    "measurements",
-    "measurements_raw",
-    "measurements_normalized",
     "assay_results",
 )
 
@@ -427,10 +426,10 @@ def test_prepared_queries_never_scan_observations_and_cost_the_same_as_density_g
         with Session(queries.engine) as db:
             metric_id = queries.metric_ids[0]
             unit_id = db.get_one(MeasurementType, metric_id).default_unit_id
-            for point in range(200):
-                db.add(
-                    Measurement(
-                        id=uuid4(),
+            establish_scientific_read_fixture(
+                db,
+                readings=[
+                    FixtureReading(
                         workspace_id=DEVELOPMENT_SANDBOX_ID,
                         run_id=queries.run_ids[0],
                         measurement_type_id=metric_id,
@@ -440,7 +439,10 @@ def test_prepared_queries_never_scan_observations_and_cost_the_same_as_density_g
                         value_numeric=float(point),
                         quality="good",
                     )
-                )
+                    for point in range(200)
+                ],
+                new_acquisition=True,
+            )
             db.commit()
 
         with ObservationTrap() as repeat:
@@ -563,8 +565,12 @@ def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(querie
                             phase_type="production",
                             start_time_hours=1,
                         ),
-                        Measurement(
-                            id=uuid4(),
+                    ]
+                )
+                establish_scientific_read_fixture(
+                    writer,
+                    readings=[
+                        FixtureReading(
                             workspace_id=DEVELOPMENT_SANDBOX_ID,
                             run_id=run_id,
                             measurement_type_id=metric_id,
@@ -573,14 +579,13 @@ def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(querie
                             time_hours=99.0,
                             value_numeric=99.0,
                             quality="good",
-                        ),
-                    ]
+                        )
+                    ],
                 )
                 writer.get_one(MeasurementType, metric_id).name = "Renamed after the snapshot"
                 bump_run_data_revisions(
                     writer, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[run_id]
                 )
-                establish_scientific_read_fixture(writer, run_ids=[run_id])
                 writer.commit()
             published["done"] = True
         return original(db, actor, **kwargs)
@@ -872,10 +877,10 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
         )
         db.add(run)
         db.flush()
-        for version in (2, 10):
-            db.add(
-                Measurement(
-                    id=uuid4(),
+        establish_scientific_read_fixture(
+            db,
+            readings=[
+                FixtureReading(
                     workspace_id=DEVELOPMENT_SANDBOX_ID,
                     run_id=run.id,
                     measurement_type_id=metric.id,
@@ -887,9 +892,10 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
                     value_numeric=float(version),
                     quality="good",
                 )
-            )
-        db.flush()
-        establish_scientific_read_fixture(db, run_ids=[run.id], one_acquisition=True)
+                for version in (2, 10)
+            ],
+            one_acquisition=True,
+        )
         run_id, metric_id = str(run.id), str(metric.id)
         db.commit()
 

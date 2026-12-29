@@ -14,9 +14,9 @@ from app.models.domain import (
     AuditLog,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
+    MetricMapping,
     Run,
     Sample,
     UploadedFile,
@@ -44,15 +44,15 @@ def test_loaded_assays_are_an_audited_assay_upload_of_the_run(guarded_database, 
         for assay in assays:
             acquisition = db.get_one(Acquisition, assay.acquisition_id)
             segment = db.get_one(AcquisitionSourceSegment, assay.acquisition_source_segment_id)
-            assert (assay.data_source_id, assay.measurement_id) == (source.id, None)
+            assert assay.data_source_id == source.id
             assert acquisition.source_kind == "assay"
             assert (segment.data_source_id, segment.channel_kind) == (source.id, "assay_results")
             assert assay.observation_origin["kind"] == "assay_result"
         online = {
             code
             for (code,) in db.query(MeasurementType.code)
-            .join(Measurement, Measurement.measurement_type_id == MeasurementType.id)
-            .filter(Measurement.run_id == run.id)
+            .join(MeasurementChannel, MeasurementChannel.measurement_type_id == MeasurementType.id)
+            .filter(MeasurementChannel.run_id == run.id)
         }
         offline = {
             code
@@ -116,7 +116,7 @@ def test_an_assay_column_whose_unit_reaches_the_cut_loads_no_assay(guarded_datab
             )
         }
         assert loaded and "acetate_conc" not in loaded
-        assert db.query(MeasurementRaw).filter_by(column_name=renamed["Acetate (g/L)"]).count() > 0
+        assert db.query(MetricMapping).filter_by(column_name=renamed["Acetate (g/L)"]).count() == 1
     finally:
         db.close()
         engine.dispose()

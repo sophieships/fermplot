@@ -9,7 +9,7 @@ from app.models.analysis_plans import ExperimentAnalysisPlanRevision
 from app.models.domain import ExperimentChange
 from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
-from tests.migration_fixtures import _alembic, _refused, insert_backfilled_plan
+from tests.migration_fixtures import _refused, insert_backfilled_plan
 from tests.planning_fixtures import (
     _binding_command,
     _design_edit,
@@ -248,16 +248,6 @@ def test_new_control_slots_in_run_commands_revise_the_destination(planning, move
     assert first["control"]["status"] == "none"
     assert latest["control"]["status"] == "ambiguous"
     assert _values(latest["control"]) == {"pH": None}
-
-
-def test_rollback_protects_a_recorded_absence_of_controls(planning, guarded_database):
-    client, _, _ = planning
-    experiment = _new_experiment(client)
-    assert _design_edit(client, experiment, "factors", FACTORS).status_code == 200
-    refused = _alembic(guarded_database, "downgrade", "workspace_citation_20261209")
-    assert refused.returncode != 0
-    assert "cannot retain analysis plan controls" in refused.stderr
-    assert _read(client, experiment)["current"]["control"] == {"status": "none", "factors": []}
 
 
 def test_legacy_history_stays_unknown_until_a_real_change(planning):

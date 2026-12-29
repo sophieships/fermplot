@@ -30,9 +30,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Job,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
     MeasurementPointOverride,
     MeasurementType,
     MetricMapping,
@@ -219,8 +217,8 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                         assert unknown_mapping.measurement_type_id is None
                         assert unknown_mapping.resolution_method == "unresolved"
                         assert (
-                            db.query(MeasurementNormalized)
-                            .filter(MeasurementNormalized.metric_mapping_id == unknown_mapping.id)
+                            db.query(MeasurementChannel)
+                            .filter(MeasurementChannel.metric_mapping_id == unknown_mapping.id)
                             .count()
                             == 0
                         )
@@ -768,10 +766,12 @@ def test_owned_upload_reprocesses_from_its_durable_path(
             uploaded_file = db.get_one(UploadedFile, UUID(payload["file_id"]))
             assert uploaded_file.workspace_id == DEVELOPMENT_SANDBOX_ID
             assert uploaded_file.file_path.endswith("/durable-reprocess.csv")
-            measurements = (
-                db.query(Measurement).filter(Measurement.run_id == UUID(payload["run_id"])).all()
+            channels = (
+                db.query(MeasurementChannel)
+                .filter(MeasurementChannel.run_id == UUID(payload["run_id"]))
+                .all()
             )
-            assert measurements
-            assert {row.workspace_id for row in measurements} == {DEVELOPMENT_SANDBOX_ID}
+            assert channels
+            assert {row.workspace_id for row in channels} == {DEVELOPMENT_SANDBOX_ID}
     finally:
         engine.dispose()

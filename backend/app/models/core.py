@@ -19,7 +19,6 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
-    LargeBinary,
     SmallInteger,
     String,
     Text,
@@ -48,16 +47,6 @@ from app.models.source_profiles import (
     LAYOUT_FINGERPRINT_CHECK,
     ChannelIgnoreReason,
 )
-
-
-def no_infinity_check(column: str, *, nullable: bool) -> str:
-    """Build a CHECK rejecting ±Infinity on a float8 column while allowing NaN (#649).
-
-    NaN must stay admissible: ``docs/contracts/fixtures/run-data-bounded-selection.json``
-    locks it as a stored "no reading" marker, and ``NaN <> 'Infinity'`` is true in PostgreSQL.
-    """
-    bounded = f"{column} <> 'Infinity'::float8 AND {column} <> '-Infinity'::float8"
-    return f"{column} IS NULL OR ({bounded})" if nullable else bounded
 
 
 def vocabulary_check(column: str, values: Iterable[str]) -> str:
@@ -100,39 +89,7 @@ class ValueCondition(StrEnum):
     INVALID_LEXICAL = "invalid_lexical"
 
 
-def value_condition_checks(table: str) -> tuple[CheckConstraint, CheckConstraint]:
-    return (
-        CheckConstraint(
-            vocabulary_check("value_condition", ValueCondition),
-            name=f"chk_{table}_value_condition",
-        ),
-        CheckConstraint(
-            "(value_condition = 'finite') = (value_numeric IS NOT NULL)",
-            name=f"chk_{table}_value_condition_numeric",
-        ),
-    )
-
-
-CURATED_FINITE_VALUE_SQL = (
-    "(value_numeric IS NOT NULL AND value_numeric <> 'NaN'::double precision)"
-)
-
-
-def curated_value_condition_checks() -> tuple[CheckConstraint, CheckConstraint]:
-    """Pair ``finite`` with a finite curated value; NaN is the curated no-reading marker."""
-    return (
-        CheckConstraint(
-            vocabulary_check("value_condition", ValueCondition),
-            name="chk_measurements_value_condition",
-        ),
-        CheckConstraint(
-            f"(value_condition = 'finite') = {CURATED_FINITE_VALUE_SQL}",
-            name="chk_measurements_value_condition_numeric",
-        ),
-    )
-
-
-# `incompatible` is a normalized row's record of a conversion that was refused; a mapping
+# `incompatible` is a normalized point's record of a conversion that was refused; a mapping
 # never holds it (docs/contracts/metric-identity.md, "Where the state is persisted").
 MAPPING_UNIT_RESOLUTION_STATES = tuple(
     state for state in UNIT_RESOLUTION_STATES if state != UnitResolutionState.INCOMPATIBLE
@@ -797,191 +754,6 @@ class UploadedFile(Base):
         nullable=True,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-
-
-class Measurement(Base):
-    """Curated time-series measurement rows: the public read surface for run data.
-
-    The quality vocabulary is locked by ``docs/contracts/measurement-rw.md``.
-
-    Attributes:
-        workspace_id: Direct workspace owner.
-        file_id: Source uploaded file, or NULL for manual entries.
-        run_id: Parent run, nullable for legacy rows.
-        measurement_type_id: Canonical metric definition.
-        measurement_type_version: Metric definition version used to create the row.
-        acquisition_id: Recorded observation stream, or NULL for unresolved legacy lineage.
-        acquisition_source_segment_id: Source channel that supplied the observation.
-        observation_origin: Stable source coordinates or manual-entry identity.
-        time_hours: Time point in hours since experiment start.
-        ts_utc: Absolute UTC timestamp, or NULL for hours-only data.
-        time_source: Time origin (controller, historian, export, manual, projected, unknown).
-        unit_id: Measurement unit, if resolved.
-        quality: Locked quality indicator (``good``, ``suspect``, ``bad``).
-        value_numeric: Numeric measurement value (exactly one value column is set).
-        value_text: Text measurement value.
-        value_json: Structured measurement value.
-        binary_data: Binary measurement data.
-    """
-
-    __tablename__ = "measurements"
-    __table_args__ = (
-        CheckConstraint(
-            "((value_numeric IS NOT NULL)::integer + "
-            "(value_text IS NOT NULL)::integer + "
-            "(value_json IS NOT NULL)::integer + "
-            "(binary_data IS NOT NULL)::integer) = 1",
-            name="chk_measurements_one_value",
-        ),
-        CheckConstraint(
-            "quality IN ('good','suspect','bad')",
-            name="chk_measurements_quality",
-        ),
-        CheckConstraint(
-            no_infinity_check("time_hours", nullable=False),
-            name="chk_measurements_time_hours_not_infinite",
-        ),
-        CheckConstraint(
-            no_infinity_check("value_numeric", nullable=True),
-            name="chk_measurements_value_numeric_not_infinite",
-        ),
-        *curated_value_condition_checks(),
-        Index(
-            "idx_measurements_run_type_time",
-            "run_id",
-            "measurement_type_id",
-            text("time_hours DESC"),
-        ),
-        Index(
-            "idx_measurements_file_type_time",
-            "file_id",
-            "measurement_type_id",
-            text("time_hours DESC"),
-        ),
-        Index(
-            "idx_measurements_run_quality",
-            "run_id",
-            "quality",
-            postgresql_include=["workspace_id"],
-        ),
-        Index("idx_measurements_normalized_measurement_id", "normalized_measurement_id"),
-        Index("idx_measurements_ingestion_job_id", "ingestion_job_id"),
-        Index(
-            "uq_measurements_generation_normalized",
-            "ingestion_job_id",
-            "normalized_measurement_id",
-            unique=True,
-            postgresql_where=text(
-                "ingestion_job_id IS NOT NULL AND normalized_measurement_id IS NOT NULL"
-            ),
-        ),
-        Index(
-            "uq_measurements_generation_acquisition_metric_instant",
-            "ingestion_job_id",
-            "acquisition_id",
-            "measurement_type_id",
-            "ts_utc",
-            unique=True,
-            postgresql_where=text(
-                "ts_utc IS NOT NULL AND time_source IS DISTINCT FROM 'projected'"
-            ),
-        ),
-        Index("idx_measurements_metadata_gin", "metadata", postgresql_using="gin"),
-        Index("idx_measurements_run_time", "run_id", text("time_hours DESC")),
-        Index("idx_measurements_ts_utc", "ts_utc"),
-        Index("idx_measurements_run_id_ts_utc", "run_id", "ts_utc"),
-        Index(
-            "idx_measurements_type_time",
-            "measurement_type_id",
-            text("time_hours DESC"),
-        ),
-        UniqueConstraint("id", "workspace_id", name="uq_measurements_id_workspace"),
-        Index("idx_measurements_workspace_time", "workspace_id", text("time_hours DESC")),
-        ForeignKeyConstraint(
-            ["file_id", "workspace_id"],
-            ["uploaded_files.id", "uploaded_files.workspace_id"],
-            name="measurements_file_id_fkey",
-        ),
-        ForeignKeyConstraint(
-            ["run_id", "workspace_id"],
-            ["runs.id", "runs.workspace_id"],
-            name="measurements_run_id_fkey",
-            ondelete="RESTRICT",
-        ),
-        ForeignKeyConstraint(
-            ["acquisition_id", "workspace_id", "run_id"],
-            ["acquisitions.id", "acquisitions.workspace_id", "acquisitions.run_id"],
-            name="measurements_acquisition_id_fkey",
-            deferrable=True,
-            initially="IMMEDIATE",
-        ),
-        ForeignKeyConstraint(
-            ["acquisition_source_segment_id", "acquisition_id"],
-            ["acquisition_source_segments.id", "acquisition_source_segments.acquisition_id"],
-            name="measurements_acquisition_source_segment_id_fkey",
-            deferrable=True,
-            initially="IMMEDIATE",
-        ),
-        CheckConstraint(
-            "acquisition_id IS NULL OR (run_id IS NOT NULL AND observation_origin IS NOT NULL)",
-            name="chk_measurements_acquisition_origin",
-        ),
-        Index("idx_measurements_acquisition_id", "acquisition_id"),
-        Index("idx_measurements_acquisition_source_segment_id", "acquisition_source_segment_id"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    workspace_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
-    file_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    acquisition_source_segment_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
-    observation_origin: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
-    )
-    measurement_type_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    time_hours: Mapped[float] = mapped_column(Float, nullable=False)
-    ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    time_source: Mapped[str | None] = mapped_column(
-        String(20), nullable=True, server_default="export"
-    )
-    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    unit_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
-    )
-    quality: Mapped[str] = mapped_column(String(20), nullable=False, server_default="good")
-    measurement_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
-    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
-    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    binary_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
-    normalized_measurement_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("measurements_normalized.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    value_condition: Mapped[str] = mapped_column(
-        String(20), nullable=False, server_default=ValueCondition.FINITE.value
-    )
-    ingestion_job_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-
-    @validates("quality")
-    def _validate_quality(self, key: str, value: str | None) -> str:
-        return validate_quality_value(value)
 
 
 class CurationAction(Base):
@@ -1757,269 +1529,6 @@ class MetricMapping(Base):
     )
 
 
-class MeasurementRaw(Base):
-    """Raw parsed measurement data before metric resolution.
-
-    Attributes:
-        job_id: Ingestion job that parsed the row.
-        data_source_id: Owning data source.
-        acquisition_id: Recorded stream, or NULL for unresolved legacy lineage.
-        acquisition_source_segment_id: Source channel supplying this row.
-        row_index: Row position in the source CSV.
-        column_name: Persisted parser column token, including parser duplicate suffixes.
-        time_hours: Parsed relative time in hours.
-        ts_utc: Parsed absolute timestamp in UTC.
-        value_numeric: Parsed numeric value, present iff ``value_condition`` is ``finite``.
-        value_condition: Source value condition (``ValueCondition``).
-        unit_raw: Unit string extracted from the column header.
-    """
-
-    __tablename__ = "measurements_raw"
-    __table_args__ = (
-        CheckConstraint(
-            no_infinity_check("time_hours", nullable=True),
-            name="chk_measurements_raw_time_hours_not_infinite",
-        ),
-        CheckConstraint(
-            no_infinity_check("value_numeric", nullable=True),
-            name="chk_measurements_raw_value_numeric_not_infinite",
-        ),
-        *value_condition_checks("measurements_raw"),
-        Index("idx_raw_job_id", "job_id"),
-        Index("idx_raw_data_source_id", "data_source_id"),
-        Index("idx_raw_ds_col_time", "data_source_id", "column_name", "time_hours"),
-        Index("idx_raw_ds_col_row", "data_source_id", "column_name", "row_index"),
-        Index(
-            "uq_measurements_raw_generation_row",
-            "job_id",
-            "row_index",
-            "column_name",
-            unique=True,
-        ),
-        ForeignKeyConstraint(
-            ["acquisition_source_segment_id", "acquisition_id"],
-            ["acquisition_source_segments.id", "acquisition_source_segments.acquisition_id"],
-            name="measurements_raw_acquisition_source_segment_id_fkey",
-            deferrable=True,
-            initially="IMMEDIATE",
-        ),
-        CheckConstraint(
-            "(acquisition_id IS NULL) = (acquisition_source_segment_id IS NULL)",
-            name="chk_measurements_raw_acquisition_pair",
-        ),
-        Index("idx_raw_acquisition_id", "acquisition_id"),
-        Index("idx_raw_acquisition_source_segment_id", "acquisition_source_segment_id"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    job_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("ingestion_jobs.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    data_source_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("data_sources.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
-    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True
-    )
-    acquisition_source_segment_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
-    column_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    time_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
-    ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    value_raw: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
-    value_condition: Mapped[str] = mapped_column(
-        String(20), nullable=False, server_default=ValueCondition.FINITE.value
-    )
-    unit_raw: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    raw_metadata: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        "created_at",
-        TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-    )
-
-
-class MeasurementNormalized(Base):
-    """Normalized measurement data with resolved metrics and validation.
-
-    The quality vocabulary is locked by ``docs/contracts/measurement-rw.md``.
-
-    Attributes:
-        raw_measurement_id: Source raw measurement.
-        job_id: Ingestion job.
-        data_source_id: Owning data source.
-        acquisition_id: Recorded stream inherited from the raw row.
-        acquisition_source_segment_id: Source channel inherited from the raw row.
-        measurement_type_id: Resolved measurement type.
-        measurement_type_version: Metric definition version used to normalize the row.
-        metric_mapping_id: Metric mapping applied.
-        unit_id: Resolved unit.
-        unit_resolution: Persisted ``UnitResolutionState`` behind this row's units.
-        original_unit_id: Source unit captured before normalization, never a default.
-        value_numeric: Normalized numeric value.
-        original_value: Numeric value captured before normalization.
-        value_condition: Source value condition inherited from the raw row.
-        quality: Locked quality indicator (``good``, ``suspect``, ``bad``).
-        validation_flags: Validation results from the validate step.
-    """
-
-    __tablename__ = "measurements_normalized"
-    __table_args__ = (
-        CheckConstraint(
-            "quality IN ('good','suspect','bad')",
-            name="chk_measurements_normalized_quality",
-        ),
-        CheckConstraint(
-            unit_resolution_check("unit_resolution"),
-            name="chk_measurements_normalized_unit_resolution",
-        ),
-        CheckConstraint(
-            "fermplot_validation_flags_are_valid(validation_flags)",
-            name="chk_measurements_normalized_validation_flags",
-        ),
-        CheckConstraint(
-            no_infinity_check("time_hours", nullable=False),
-            name="chk_measurements_normalized_time_hours_not_infinite",
-        ),
-        CheckConstraint(
-            no_infinity_check("value_numeric", nullable=True),
-            name="chk_measurements_normalized_value_numeric_not_infinite",
-        ),
-        *value_condition_checks("measurements_normalized"),
-        Index(
-            "idx_measurements_normalized_catalogue_fingerprint",
-            text("((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint')"),
-            postgresql_where=text(
-                "((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint') "
-                "IS NOT NULL"
-            ),
-        ),
-        Index(
-            "idx_norm_source_catalogue_fingerprint",
-            "data_source_id",
-            text("((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint')"),
-            postgresql_where=text(
-                "((norm_metadata -> 'scientific_unit_evidence') ->> 'catalogue_fingerprint') "
-                "IS NOT NULL"
-            ),
-        ),
-        Index("idx_norm_job_id", "job_id"),
-        Index("idx_norm_data_source_id", "data_source_id"),
-        Index("idx_norm_raw_id", "raw_measurement_id"),
-        Index("idx_norm_type_time", "measurement_type_id", "time_hours"),
-        Index(
-            "uq_measurements_normalized_generation_raw",
-            "job_id",
-            "raw_measurement_id",
-            unique=True,
-        ),
-        ForeignKeyConstraint(
-            ["acquisition_source_segment_id", "acquisition_id"],
-            ["acquisition_source_segments.id", "acquisition_source_segments.acquisition_id"],
-            name="measurements_normalized_acquisition_source_segment_id_fkey",
-            deferrable=True,
-            initially="IMMEDIATE",
-        ),
-        CheckConstraint(
-            "(acquisition_id IS NULL) = (acquisition_source_segment_id IS NULL)",
-            name="chk_measurements_normalized_acquisition_pair",
-        ),
-        Index("idx_norm_acquisition_id", "acquisition_id"),
-        Index("idx_norm_acquisition_source_segment_id", "acquisition_source_segment_id"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    raw_measurement_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("measurements_raw.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True
-    )
-    acquisition_source_segment_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
-    job_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("ingestion_jobs.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    data_source_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("data_sources.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("measurement_types.id"),
-        nullable=False,
-    )
-    measurement_type_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    metric_mapping_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("metric_mappings.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    time_hours: Mapped[float] = mapped_column(Float, nullable=False)
-    ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    time_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="export")
-    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    unit_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
-    )
-    unit_resolution: Mapped[str] = mapped_column(
-        String(20),
-        nullable=False,
-        default=UnitResolutionState.ABSENT.value,
-        server_default="absent",
-    )
-    original_unit_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("units.id", name="fk_measurements_normalized_original_unit_id_units"),
-        nullable=True,
-    )
-    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
-    original_value: Mapped[float | None] = mapped_column(Float, nullable=True)
-    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    value_condition: Mapped[str] = mapped_column(
-        String(20), nullable=False, server_default=ValueCondition.FINITE.value
-    )
-    quality: Mapped[str] = mapped_column(String(20), nullable=False, server_default="good")
-    validation_flags: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    norm_metadata: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        "created_at",
-        TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-    )
-
-    @validates("quality")
-    def _validate_quality(self, key: str, value: str | None) -> str:
-        return validate_quality_value(value)
-
-    @validates("validation_flags")
-    def _validate_validation_flags(
-        self, key: str, value: Sequence[Mapping[str, object]] | None
-    ) -> list[ValidationFlag] | None:
-        return validate_validation_flags(value)
-
-
 class Sample(Base):
     """Offline or at-line sample collected during a run, before assay results are produced.
 
@@ -2152,7 +1661,6 @@ class AssayResult(Base):
         measurement_type_version: Metric definition version used for the result.
         unit_id: Reported unit identity, if any.
         canonical_unit_id: Analyte's canonical unit, set iff ``canonical_value_numeric`` is set.
-        measurement_id: Curated measurement materialization, if any.
         value_numeric: Reported numeric assay value.
         censoring: left for a true value below value_numeric, right for one above it, or NULL
             for a measured value or curated projection.
@@ -2183,7 +1691,8 @@ class AssayResult(Base):
         ),
         CheckConstraint(
             "censoring IS NULL OR (censoring IN ('left', 'right') AND value_numeric IS NOT NULL "
-            "AND measurement_id IS NULL)",
+            "AND (observation_origin IS NULL "
+            "OR observation_origin->>'kind' IS DISTINCT FROM 'source_cell'))",
             name="chk_assay_results_censoring",
         ),
         CheckConstraint(
@@ -2193,7 +1702,6 @@ class AssayResult(Base):
         CheckConstraint("repeat_ordinal > 0", name="chk_assay_results_repeat_ordinal"),
         Index("idx_assay_results_sample_id", "sample_id"),
         Index("idx_assay_results_run_type", "run_id", "measurement_type_id"),
-        Index("idx_assay_results_measurement_id", "measurement_id"),
         Index("idx_assay_results_ingestion_job_id", "ingestion_job_id"),
         Index(
             "uq_assay_results_generation_identity",
@@ -2268,9 +1776,6 @@ class AssayResult(Base):
         UUID(as_uuid=True),
         ForeignKey("units.id", name="fk_assay_results_canonical_unit_id_units"),
         nullable=True,
-    )
-    measurement_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("measurements.id", ondelete="SET NULL"), nullable=True
     )
     value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
     censoring: Mapped[Literal["left", "right"] | None] = mapped_column(Text, nullable=True)

@@ -2,6 +2,7 @@
 
 import io
 import json
+import math
 from datetime import datetime, timezone
 from fractions import Fraction
 from uuid import UUID, uuid4
@@ -16,10 +17,7 @@ from app.models.domain import (
     CommandReceipt,
     DataSource,
     IngestionJob,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Run,
@@ -303,20 +301,21 @@ def mapping_for(run_id: str, column_name: str) -> MetricMapping:
         )
 
 
-def unit_evidence(row: MeasurementNormalized) -> dict:
-    """Return the scientific unit evidence a normalized row records."""
-    assert row.norm_metadata is not None
-    return row.norm_metadata["scientific_unit_evidence"]
+def unit_evidence(channel: MeasurementChannel) -> dict:
+    """Return the scientific unit evidence a channel row records."""
+    assert channel.unit_evidence is not None
+    return channel.unit_evidence
 
 
-def normalized_rows(run_id: str, column_name: str) -> list[MeasurementNormalized]:
+def channel_rows(run_id: str, column_name: str) -> list[MeasurementChannel]:
     with SessionLocal() as db:
         return (
-            db.query(MeasurementNormalized)
-            .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
-            .join(DataSource, MeasurementNormalized.data_source_id == DataSource.id)
-            .filter(DataSource.run_id == run_id, MeasurementRaw.column_name == column_name)
-            .order_by(MeasurementRaw.row_index)
+            db.query(MeasurementChannel)
+            .filter(
+                MeasurementChannel.run_id == UUID(str(run_id)),
+                MeasurementChannel.column_name == column_name,
+            )
+            .order_by(MeasurementChannel.chunk_no)
             .all()
         )
 
@@ -325,8 +324,8 @@ def curated_codes(run_id: str) -> set[str]:
     with SessionLocal() as db:
         rows = (
             db.query(MeasurementType.code)
-            .join(Measurement, Measurement.measurement_type_id == MeasurementType.id)
-            .filter(Measurement.run_id == run_id)
+            .join(MeasurementChannel, MeasurementChannel.measurement_type_id == MeasurementType.id)
+            .filter(MeasurementChannel.run_id == UUID(str(run_id)))
             .distinct()
             .all()
         )
@@ -337,17 +336,20 @@ def stored_unit_values(run_id: str, code: str) -> tuple[set[str], list[float]]:
     """Return the stored units and values for a curated metric, in time order."""
     with SessionLocal() as db:
         rows = db.execute(
-            select(Unit.symbol, Measurement.value_numeric)
-            .join(MeasurementType, MeasurementType.id == Measurement.measurement_type_id)
-            .join(Unit, Unit.id == Measurement.unit_id)
-            .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
-            .order_by(Measurement.time_hours)
+            select(Unit.symbol, MeasurementChannel.time_hours, MeasurementChannel.value)
+            .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+            .join(Unit, Unit.id == MeasurementChannel.unit_id)
+            .where(MeasurementChannel.run_id == UUID(str(run_id)), MeasurementType.code == code)
         ).all()
-    values = []
-    for _, number in rows:
-        assert number is not None
-        values.append(number)
-    return {symbol for symbol, _ in rows}, values
+    symbols: set[str] = set()
+    points: list[tuple[float, float]] = []
+    for symbol, times, values in rows:
+        symbols.add(symbol)
+        for time_hours, number in zip(times, values, strict=True):
+            assert not math.isnan(number)
+            points.append((time_hours, number))
+    points.sort(key=lambda item: item[0])
+    return symbols, [number for _, number in points]
 
 
 def prepare_ingest_env(monkeypatch, tmp_path) -> str:

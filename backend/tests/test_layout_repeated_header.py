@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.db.database import engine
-from app.models.domain import MeasurementRaw
+from app.models.domain import MeasurementChannel
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import create_run
 from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged
@@ -59,5 +59,7 @@ def test_a_header_chosen_at_its_second_row_is_refused_and_neither_block_is_store
         NAMED,
     )
     with Session(engine) as db:
-        stored = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == UUID(job_id))
+        stored = db.query(MeasurementChannel).filter(
+            MeasurementChannel.ingestion_job_id == UUID(job_id)
+        )
         assert stored.count() == 0

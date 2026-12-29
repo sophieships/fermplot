@@ -16,9 +16,8 @@
     }
   ],
   "ingestion": {
-    "measurements_raw": 12630,
-    "measurements_normalized": 12630,
-    "measurements": 12630,
+    "measurement_channels": 19,
+    "measurement_points": 12630,
     "expected_measurements": 12734,
     "jobs": [
       {
@@ -481,6 +480,18 @@
           }
         ]
       },
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
       "glucose": {
         "code": "glucose",
         "version": 1,
@@ -544,18 +555,6 @@
             "severity": "warn"
           }
         ]
-      },
-      "product_concentration": {
-        "code": "product_concentration",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
       }
     },
     "fixture_approvals": {

@@ -50,7 +50,9 @@ guide disagrees with source code, follow source code and update this file.
   (plausible lab data, user actions, or real system states — not extreme inputs like
   `>10^12` dynamic range, subnormals, or `<10^-6` SD ties) and **Proportionality** (fix is
   smaller and cleaner than a simple refusal or documented limit). Other findings become
-  follow-up issues or fixtures.
+  follow-up issues or fixtures. New production code must also pass this Realism and
+  Proportionality check before merging. Any numerical change must state its maximum effect
+  on a reported number and the plausible inputs that trigger it.
 - **No silent escalation (defer by default):** never add unplanned subsystems, new UI/API
   surfaces, or contract shifts during review, and never more than double the production
   diff on your own. Leave a truly blocked PR off `queue`, finish unblocked work, and batch

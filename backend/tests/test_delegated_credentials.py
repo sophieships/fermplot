@@ -28,7 +28,7 @@ from app.core.delegated_inventory import ALLOWED_OPERATIONS, allowance_for, gran
 from app.core.rate_limit import _request_budget_key
 from app.main import app
 from app.middleware.delegated_policy import DelegatedPolicyMiddleware
-from app.models.domain import DelegatedScope, Experiment, Measurement, Run
+from app.models.domain import DelegatedScope, Experiment, MeasurementChannel, Run
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
@@ -248,17 +248,17 @@ def test_a_fixed_run_credential_narrows_a_run_owned_model_by_lineage():
     engine = create_engine("sqlite://")
     try:
         with Session(engine) as db:
-            db.execute(text("CREATE TABLE measurements (id CHAR(32), run_id CHAR(32))"))
+            db.execute(text("CREATE TABLE measurement_channels (id CHAR(32), run_id CHAR(32))"))
             db.execute(
-                text("INSERT INTO measurements (id, run_id) VALUES (:id, :run_id)"),
+                text("INSERT INTO measurement_channels (id, run_id) VALUES (:id, :run_id)"),
                 [
                     {"id": granted_id.hex, "run_id": run_id.hex},
                     {"id": excluded_id.hex, "run_id": excluded_run_id.hex},
                 ],
             )
-            assert {row.id for row in db.query(Measurement.id)} == {granted_id, excluded_id}
+            assert {row.id for row in db.query(MeasurementChannel.id)} == {granted_id, excluded_id}
             restricted = restrict_delegated_resources(
-                db.query(Measurement.id), Measurement.workspace_id, principal
+                db.query(MeasurementChannel.id), MeasurementChannel.workspace_id, principal
             )
             assert [row.id for row in restricted] == [granted_id]
     finally:

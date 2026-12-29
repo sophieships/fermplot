@@ -24,7 +24,7 @@ from tests.planning_fixtures import _destination_upload
 from tests.response_fixtures import _etag, _versions
 from tests.retained_execution_fixtures import attach_retained_source
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.scientific_read_fixtures import curated_measurement
+from tests.scientific_read_fixtures import curated_measurement, stage_fixture_readings
 from tests.test_effects_artifact_api import _invalidate
 
 pytestmark = pytest.mark.integration
@@ -89,8 +89,9 @@ def _publish(study, root, run_id, value):
     with Session(study.engine) as db, db.begin():
         metric = db.scalars(select(MeasurementType).where(MeasurementType.code == "glucose")).one()
         run = db.get_one(Run, run_id)
-        db.add(curated_measurement(run, metric, time_hours=1, value=value, quality="good"))
-        db.flush()
+        stage_fixture_readings(
+            db, curated_measurement(run, metric, time_hours=1, value=value, quality="good")
+        )
         attach_retained_source(db, run, root, quota=False)
         run.data_revision += 1
     study.refresh([run_id])

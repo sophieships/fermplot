@@ -78,7 +78,6 @@ const assayResultRead: AssayResultRead = {
   canonical_unit_symbol: null,
   canonical_value_numeric: null,
   censoring: null,
-  measurement_id: null,
   value_numeric: 4.2,
   value_text: null,
   value_json: null,

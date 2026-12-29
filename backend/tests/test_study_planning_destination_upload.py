@@ -11,7 +11,7 @@ from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event, text
+from sqlalchemy import event, func, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -28,7 +28,7 @@ from app.models.domain import (
     ExperimentUnitBinding,
     IngestionJob,
     IngestionUploadDestination,
-    Measurement,
+    MeasurementChannel,
     RetainedStorageCapacity,
     Role,
     Run,
@@ -168,7 +168,7 @@ def test_destination_upload_publishes_binding_with_science(
         assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id is None
         assert db.get_one(Run, run_id).experiment_id is None
         assert db.query(ExperimentUnitBinding).count() == 0
-        assert db.query(Measurement).count() == 0
+        assert db.query(MeasurementChannel).count() == 0
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
     with Session(engine) as db:
         experiment = db.get_one(Experiment, experiment_id)
@@ -179,7 +179,12 @@ def test_destination_upload_publishes_binding_with_science(
         assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id == run_id
         assert db.query(ExperimentUnitBinding).count() == 1
         if file_kind == "timeseries":
-            assert db.query(Measurement).filter_by(run_id=run_id).count() == 2
+            assert (
+                db.query(func.coalesce(func.sum(MeasurementChannel.point_count), 0))
+                .filter(MeasurementChannel.run_id == run_id)
+                .scalar()
+                == 2
+            )
         else:
             assert db.query(AssayResult).join(Sample).filter(Sample.run_id == run_id).count() == 2
         assert db.get_one(IngestionJob, job_id).status == "completed"
@@ -315,7 +320,7 @@ def test_destination_upload_failures_leave_no_binding(
         assert db.get_one(Run, run_id).experiment_id is None
         assert db.get_one(Run, run_id).data_revision == 0
         assert db.query(ExperimentUnitBinding).count() == 0
-        assert db.query(Measurement).filter_by(run_id=run_id).count() == 0
+        assert db.query(MeasurementChannel).filter_by(run_id=run_id).count() == 0
         assert db.get_one(Experiment, experiment_id).status == (
             "archived" if failure == "archived" else "planned"
         )
@@ -379,7 +384,7 @@ def test_destination_upload_rechecks_original_credential(
         assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id is None
         assert db.get_one(Run, run_id).experiment_id is None
         assert db.get_one(Run, run_id).data_revision == 0
-        assert db.query(Measurement).filter_by(run_id=run_id).count() == 0
+        assert db.query(MeasurementChannel).filter_by(run_id=run_id).count() == 0
 
 
 def test_destination_upload_intent_and_lineage_are_immutable(planning, monkeypatch, tmp_path):
@@ -443,8 +448,13 @@ def test_destination_upload_competing_queue_keeps_one_binding(planning, monkeypa
         assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id == first_run
         assert db.get_one(Run, second_run).experiment_id is None
         assert db.query(ExperimentUnitBinding).count() == 1
-        assert db.query(Measurement).filter_by(run_id=first_run).count() == 2
-        assert db.query(Measurement).filter_by(run_id=second_run).count() == 0
+        assert (
+            db.query(func.coalesce(func.sum(MeasurementChannel.point_count), 0))
+            .filter(MeasurementChannel.run_id == first_run)
+            .scalar()
+            == 2
+        )
+        assert db.query(MeasurementChannel).filter_by(run_id=second_run).count() == 0
 
 
 @pytest.mark.parametrize("mismatch", ["principal_id", "result_id", "operation"])

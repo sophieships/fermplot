@@ -43,8 +43,8 @@ from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import (
     adopt_default_units,
+    channel_rows,
     keyed,
-    normalized_rows,
     remove_ingest_membership,
     unit_evidence,
 )
@@ -105,7 +105,7 @@ def test_applying_a_newer_revision_repins_the_rules_reprocesses_and_keeps_a_manu
         GLUCOSE: ("manual", "glucose", "g/L", False, None),
         SETPOINT: ("profile", "temperature", "C", False, None),
     }
-    assert source["rows"]["normalized"] == Counter({GLUCOSE: 2, SETPOINT: 2})
+    assert source["channels"] == Counter({GLUCOSE: 2, SETPOINT: 2})
     assert source["evidence"] == {("manual", None), ("profile", second)}
     with Session(engine) as db:
         audited = db.scalars(
@@ -134,7 +134,7 @@ def test_channel_rules_reprocess_refuses_a_revoked_initiator(profiling, client):
     job_id = applied.json()["id"]
     before = source_state(job_id)
     run_id = before["run_id"]
-    original_rows = [row.id for row in normalized_rows(run_id, GLUCOSE)]
+    original_channels = [ch.id for ch in channel_rows(run_id, GLUCOSE)]
     with Session(engine) as db:
         original_revision = db.get_one(Run, UUID(run_id)).data_revision
     remove_ingest_membership(headers["Authorization"])
@@ -143,10 +143,10 @@ def test_channel_rules_reprocess_refuses_a_revoked_initiator(profiling, client):
 
     after = source_state(job_id)
     assert after["job"][:2] == ("dead_letter", "authority_revoked")
-    assert {key: after[key] for key in ("mappings", "rows", "evidence")} == {
-        key: before[key] for key in ("mappings", "rows", "evidence")
+    assert {key: after[key] for key in ("mappings", "channels", "evidence")} == {
+        key: before[key] for key in ("mappings", "channels", "evidence")
     }
-    assert [row.id for row in normalized_rows(run_id, GLUCOSE)] == original_rows
+    assert [ch.id for ch in channel_rows(run_id, GLUCOSE)] == original_channels
     assert pins(source_id) == (first, second, 2)
     with Session(engine) as db:
         assert db.get_one(Run, UUID(run_id)).data_revision == original_revision
@@ -423,7 +423,7 @@ def test_rules_that_ignore_every_channel_a_source_holds_are_refused_and_keep_its
     )
     assert pins(source_id) == (first, first, 1)
     with Session(engine) as db:
-        assert _counted(db, source_id, "curated") == Counter({"One": 2})
+        assert _counted(db, source_id) == Counter({"One": 2})
 
 
 def test_rules_that_read_a_channel_the_pinned_rules_ignored_are_applied(profiling, client):
@@ -505,8 +505,8 @@ def test_a_kept_profile_unit_keeps_its_original_provenance_under_a_metric_only_r
     assert (after["is_confirmed"], after["unit"]["symbol"]) == (True, "SL/min 20°C 1 atm")
     assert [
         (
-            unit_evidence(row)["unit_origin"],
-            unit_evidence(row)["source_profile_revision_id"],
+            unit_evidence(ch)["unit_origin"],
+            unit_evidence(ch)["source_profile_revision_id"],
         )
-        for row in normalized_rows(source["run_id"], air)
-    ] == [("profile", first), ("profile", first)]
+        for ch in channel_rows(source["run_id"], air)
+    ] == [("profile", first)]

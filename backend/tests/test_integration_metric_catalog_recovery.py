@@ -21,8 +21,7 @@ from app.models.domain import (
     AuditLog,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
+    MeasurementChannel,
     MeasurementType,
     Run,
     Unit,
@@ -110,7 +109,10 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             assert run.status == "draft"
             assert run.data_revision == 0
             assert run.run_start_ts_utc is None
-            assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0
+            assert (
+                db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count()
+                == 0
+            )
 
     comparison = client.post(
         "/api/runs/compare",
@@ -168,8 +170,8 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
         for payload in payloads:
             data_source_id = UUID(payload["data_source_id"])
             assert (
-                db.query(MeasurementNormalized)
-                .filter(MeasurementNormalized.data_source_id == data_source_id)
+                db.query(MeasurementChannel)
+                .filter(MeasurementChannel.data_source_id == data_source_id)
                 .count()
                 > 0
             )
@@ -202,7 +204,9 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             assert run.run_end_ts_utc is None
             source = db.get_one(DataSource, data_source_id)
             assert source.origin_provenance == "relative_frame"
-            assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0
+            assert (
+                db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count() > 0
+            )
 
     comparison = client.post(
         "/api/runs/compare",
@@ -243,7 +247,7 @@ def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monke
         run = db.get_one(Run, UUID(payload["run_id"]))
         assert run.status == "completed"
         assert run.data_revision == 1
-        assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0
+        assert db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count() > 0
         source = db.get(DataSource, UUID(payload["data_source_id"]))
         assert source is not None
 

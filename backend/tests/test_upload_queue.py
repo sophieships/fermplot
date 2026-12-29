@@ -17,9 +17,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Job,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     Run,
     TargetType,
     UploadedFile,
@@ -121,8 +119,7 @@ def test_plain_upload_worker_refuses_publication_after_the_uploader_loses_member
         assert db.get_one(UploadedFile, UUID(payload["file_id"])).status == "failed"
         run = db.get_one(Run, UUID(payload["run_id"]))
         assert (run.status, run.data_revision) == ("draft", 0)
-        for model in (MeasurementRaw, MeasurementNormalized, Measurement):
-            assert db.query(model).count() == 0
+        assert db.query(MeasurementChannel).count() == 0
 
 
 def test_assay_upload_queues_an_assay_job(uploads, tmp_path):

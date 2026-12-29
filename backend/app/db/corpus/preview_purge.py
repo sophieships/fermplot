@@ -29,11 +29,8 @@ from app.models.domain import (
     ExperimentResponseResult,
     ExperimentUnitBinding,
     Job,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
     MeasurementPointOverride,
-    MeasurementRaw,
     PreviewJob,
     ProcessPhase,
     ResponseJob,
@@ -114,10 +111,8 @@ def _purge_runs(db: Session, workspace_id: UUID, run_ids: list[UUID], storage_ro
 
     _delete_computations(db, workspace_id, run_ids)
     # Restores can fire the acquisition cascade before the source cascade.
-    for model in (AssayResult, Measurement, MeasurementChannel, ProcessPhase):
+    for model in (AssayResult, MeasurementChannel, ProcessPhase):
         db.execute(delete(model).where(model.run_id.in_(run_ids)))
-    for model in (MeasurementNormalized, MeasurementRaw):
-        db.execute(delete(model).where(model.data_source_id.in_(source_ids)))
     db.execute(delete(DataSource).where(DataSource.id.in_(source_ids)))
     db.execute(delete(Acquisition).where(Acquisition.run_id.in_(run_ids)))
     db.execute(delete(Run).where(Run.id.in_(run_ids)))
@@ -125,7 +120,6 @@ def _purge_runs(db: Session, workspace_id: UUID, run_ids: list[UUID], storage_ro
         delete(UploadedFile).where(
             UploadedFile.id.in_(upload_ids),
             ~select(DataSource.id).where(DataSource.uploaded_file_id == UploadedFile.id).exists(),
-            ~select(Measurement.id).where(Measurement.file_id == UploadedFile.id).exists(),
         )
     )
 
@@ -134,22 +128,16 @@ def _exclusive_uploads(
     db: Session, workspace_id: UUID, run_ids: list[UUID], source_ids: list[UUID]
 ) -> list[UUID]:
     source_uploads = select(DataSource.uploaded_file_id).where(DataSource.id.in_(source_ids))
-    measurement_uploads = select(Measurement.file_id).where(Measurement.run_id.in_(run_ids))
     other_sources = select(DataSource.id).where(
         DataSource.uploaded_file_id == UploadedFile.id, DataSource.id.not_in(source_ids)
-    )
-    other_measurements = select(Measurement.id).where(
-        Measurement.file_id == UploadedFile.id,
-        or_(Measurement.run_id.is_(None), Measurement.run_id.not_in(run_ids)),
     )
     return list(
         db.scalars(
             select(UploadedFile.id)
             .where(
                 UploadedFile.workspace_id == workspace_id,
-                UploadedFile.id.in_(source_uploads.union(measurement_uploads)),
+                UploadedFile.id.in_(source_uploads),
                 ~other_sources.exists(),
-                ~other_measurements.exists(),
             )
             .with_for_update()
         )

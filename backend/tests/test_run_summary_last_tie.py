@@ -20,13 +20,14 @@ def _add_readings(fixture, readings):
         run = db.get_one(Run, fixture.run_id)
         metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
         for time_hours, value, quality in readings:
-            db.add(
-                curated_measurement(
-                    run, metric, time_hours=time_hours, value=value, quality=quality
-                )
+            establish_scientific_read_fixture(
+                db,
+                readings=[
+                    curated_measurement(
+                        run, metric, time_hours=time_hours, value=value, quality=quality
+                    )
+                ],
             )
-            db.flush()
-            establish_scientific_read_fixture(db, run_ids=[run.id])
         db.commit()
         return metric.code
 

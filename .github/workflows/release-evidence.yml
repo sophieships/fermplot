@@ -1,0 +1,220 @@
+name: Release validation evidence
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref (tag, branch, or commit SHA) to generate validation evidence for
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ref || github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  evidence:
+    name: Build validation evidence pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: fermplot_test
+          POSTGRES_USER: fermplot
+          POSTGRES_PASSWORD: fermplot_ci_9f8a2b3c7d
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U fermplot -d fermplot_test"
+          --health-interval 1s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
+      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-release-evidence
+    outputs:
+      evidence_ref: ${{ steps.ref.outputs.evidence_ref }}
+      archive_name: ${{ steps.pack.outputs.archive_name }}
+      archive_sha256_name: ${{ steps.pack.outputs.archive_sha256_name }}
+    steps:
+      - name: Resolve release ref
+        id: ref
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_REF: ${{ inputs.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "release" ]; then
+            evidence_ref="$RELEASE_TAG"
+          elif [ -n "$INPUT_REF" ]; then
+            evidence_ref="$INPUT_REF"
+          else
+            evidence_ref="$GITHUB_REF_NAME"
+          fi
+          echo "evidence_ref=$evidence_ref" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.event.release.tag_name || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+        with:
+          lean: "true"
+
+      - name: Relax durability on the disposable Postgres service
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for setting in fsync synchronous_commit full_page_writes; do
+            docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "ALTER SYSTEM SET $setting = off"
+          done
+          docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SELECT pg_reload_conf()"
+          docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SHOW fsync"
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --locked --no-dev --group test --group reference --group mcp
+
+      - name: Run unit reference tests
+        working-directory: backend
+        run: |
+          env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 \
+            uv run python -m pytest -n 4 --dist=worksteal \
+            -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/reference-unit.junit.xml" \
+            tests -m "reference and not integration and not performance and not synth"
+
+      - name: Run NIST StRD reference tests
+        working-directory: backend
+        run: |
+          env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 \
+            uv run python -m pytest -n 0 \
+            -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/nist-strd.junit.xml" \
+            tests/test_study_effects_nist.py
+
+      - name: Run integration reference tests
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+        run: |
+          set -euo pipefail
+          UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
+          DATABASE_URL="$TEST_DATABASE_URL" MIGRATION_DATABASE_URL="$TEST_MIGRATION_DATABASE_URL" \
+            RATE_LIMIT_UPLOAD=100/minute UV_NO_SYNC=1 \
+            uv run python -m app.db.test_database run --reset -- \
+            uv run python -m pytest -n 4 --dist=worksteal \
+            -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/reference-integration.junit.xml" \
+            tests -m "reference and integration and not scale and not conformance_sweep"
+          UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
+
+      - name: Run Lean balance closure proof replay
+        run: |
+          set -euo pipefail
+          make ci-support-proof CI_ENV_READY=1 2>&1 | tee "$RUNNER_TEMP/lean-support-proof.log"
+
+      - name: Generate pinned Syft SBOM over lockfiles
+        env:
+          # Linux amd64 tarball digest from anchore/syft v1.58.0 checksums.txt.
+          SYFT_VERSION: "1.58.0"
+          SYFT_SHA256: 8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+          echo "${SYFT_SHA256}  ${archive}" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/syft" "$RUNNER_TEMP/sbom-inputs/backend" "$RUNNER_TEMP/sbom-inputs/frontend"
+          tar --extract --gzip --file="$archive" --directory="$RUNNER_TEMP/syft" syft
+          cp backend/uv.lock "$RUNNER_TEMP/sbom-inputs/backend/uv.lock"
+          cp frontend/bun.lock "$RUNNER_TEMP/sbom-inputs/frontend/bun.lock"
+          "$RUNNER_TEMP/syft/syft" scan "dir:$RUNNER_TEMP/sbom-inputs" \
+            --output "cyclonedx-json=$RUNNER_TEMP/sbom.cdx.json"
+
+      - name: Assemble and verify validation evidence archive
+        id: pack
+        env:
+          EVIDENCE_REF: ${{ steps.ref.outputs.evidence_ref }}
+        run: |
+          set -euo pipefail
+          dist_dir="$RUNNER_TEMP/evidence-dist"
+          python3 scripts/build_release_evidence.py \
+            --ref "$EVIDENCE_REF" \
+            --output-dir "$dist_dir" \
+            --reference-unit-junit "$RUNNER_TEMP/reference-unit.junit.xml" \
+            --reference-integration-junit "$RUNNER_TEMP/reference-integration.junit.xml" \
+            --nist-strd-junit "$RUNNER_TEMP/nist-strd.junit.xml" \
+            --lean-replay-log "$RUNNER_TEMP/lean-support-proof.log" \
+            --sbom "$RUNNER_TEMP/sbom.cdx.json"
+          zip_path="$(ls "$dist_dir"/fermplot-validation-evidence-*.zip)"
+          sha_path="${zip_path}.sha256"
+          python3 scripts/build_release_evidence.py --verify-zip "$zip_path"
+          {
+            echo "archive_name=$(basename "$zip_path")"
+            echo "archive_sha256_name=$(basename "$sha_path")"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "## Validation evidence pack"
+            echo
+            echo "- Ref: \`$EVIDENCE_REF\`"
+            echo "- Archive: \`$(basename "$zip_path")\`"
+            echo "- SHA-256: \`$(cut -d' ' -f1 "$sha_path")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload validation evidence artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-evidence-${{ steps.ref.outputs.evidence_ref }}
+          path: |
+            ${{ runner.temp }}/evidence-dist/fermplot-validation-evidence-*.zip
+            ${{ runner.temp }}/evidence-dist/fermplot-validation-evidence-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+  attach-release:
+    name: Attach evidence pack to GitHub Release
+    needs: evidence
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download validation evidence artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: validation-evidence-${{ needs.evidence.outputs.evidence_ref }}
+          path: ${{ runner.temp }}/evidence-dist
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          ARCHIVE_NAME: ${{ needs.evidence.outputs.archive_name }}
+          ARCHIVE_SHA256_NAME: ${{ needs.evidence.outputs.archive_sha256_name }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" \
+            "$RUNNER_TEMP/evidence-dist/$ARCHIVE_NAME" \
+            "$RUNNER_TEMP/evidence-dist/$ARCHIVE_SHA256_NAME" \
+            --clobber

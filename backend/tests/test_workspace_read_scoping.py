@@ -24,9 +24,6 @@ from app.models.domain import (
     CurationAction,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     ProcessPhase,
@@ -34,10 +31,11 @@ from app.models.domain import (
     RunEvent,
     Sample,
     UploadedFile,
+    ValueCondition,
     Workspace,
 )
-from app.services.acquisitions import ensure_source_segment, source_cell_origin
-from app.services.measurement_channels import write_generation_channels
+from app.services.acquisitions import ensure_source_segment
+from app.services.measurement_channels import ChannelPoint, write_generation_channels
 
 pytestmark = pytest.mark.core
 
@@ -130,38 +128,6 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     coordinate_frame="source_relative",
                 )
 
-                raw = MeasurementRaw(
-                    id=uuid4(),
-                    job_id=job.id,
-                    data_source_id=source.id,
-                    acquisition_id=segment.acquisition_id,
-                    acquisition_source_segment_id=segment.id,
-                    row_index=0,
-                    column_name=mapping.column_name,
-                    time_raw="1",
-                    time_hours=1.0,
-                    value_raw="1.5",
-                    value_numeric=1.5,
-                )
-                measurement = Measurement(
-                    id=uuid4(),
-                    workspace_id=workspace_id,
-                    file_id=uploaded_file.id,
-                    run_id=run.id,
-                    ingestion_job_id=job.id,
-                    acquisition_id=segment.acquisition_id,
-                    acquisition_source_segment_id=segment.id,
-                    observation_origin=source_cell_origin(source.id, 0, mapping.column_name),
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    time_hours=1.0,
-                    quality="good",
-                    measurement_metadata={
-                        "variable_name": "workspace_read_test",
-                        "variable_display_name": "Workspace Read Test",
-                    },
-                    value_numeric=1.5,
-                )
                 phase = ProcessPhase(
                     id=uuid4(),
                     run_id=run.id,
@@ -188,28 +154,43 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     reason="Verify workspace read isolation",
                     audit_target_metadata={"run_ids": [str(run.id)]},
                 )
-                db.add_all([raw, measurement, phase, assay, curation])
+                db.add_all([phase, assay, curation])
                 db.flush()
 
-                normalized = MeasurementNormalized(
-                    id=uuid4(),
-                    raw_measurement_id=raw.id,
-                    job_id=job.id,
-                    data_source_id=source.id,
-                    acquisition_id=segment.acquisition_id,
-                    acquisition_source_segment_id=segment.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    metric_mapping_id=mapping.id,
-                    time_hours=1.0,
-                    value_numeric=1.5,
-                    original_value=1.5,
-                    quality="good",
+                write_generation_channels(
+                    db,
+                    job.id,
+                    [
+                        ChannelPoint(
+                            workspace_id=workspace_id,
+                            run_id=run.id,
+                            data_source_id=source.id,
+                            acquisition_id=segment.acquisition_id,
+                            acquisition_source_segment_id=segment.id,
+                            row_index=0,
+                            column_name=mapping.column_name,
+                            measurement_type_id=metric.id,
+                            measurement_type_version=1,
+                            variable_name="workspace_read_test",
+                            variable_display_name="Workspace Read Test",
+                            unit_symbol=None,
+                            unit_id=None,
+                            source_unit_id=None,
+                            unit_resolution="absent",
+                            unit_evidence=None,
+                            metric_mapping_id=mapping.id,
+                            time_hours=1.0,
+                            ts_utc=None,
+                            time_source="export",
+                            timezone=None,
+                            value_numeric=1.5,
+                            original_value=1.5,
+                            value_condition=ValueCondition.FINITE,
+                            quality="good",
+                            validation_flags=None,
+                        )
+                    ],
                 )
-                db.add(normalized)
-                db.flush()
-                measurement.normalized_measurement_id = normalized.id
-                write_generation_channels(db, job.id, [measurement], [normalized])
                 bundles[label] = {
                     "run": run,
                     "file": uploaded_file,
@@ -220,9 +201,6 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     "event": event,
                     "phase": phase,
                     "analysis": analysis,
-                    "raw": raw,
-                    "measurement": measurement,
-                    "normalized": normalized,
                     "assay": assay,
                     "curation": curation,
                 }

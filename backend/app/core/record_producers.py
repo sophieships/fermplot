@@ -34,7 +34,7 @@ def unit_may_be_cut(unit_raw: str | None) -> bool:
 
 
 class RawRecord(TypedDict):
-    """One source observation, persisted as one ``measurements_raw`` row."""
+    """One source observation parsed from an uploaded file."""
 
     row_index: int
     column_name: str

@@ -7,11 +7,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementNormalized, Run, Unit
+from app.models.domain import Run, Unit
 from app.services.effects.fit import Scale, StudyEffects, StudyUnit, fit_study_effects
-from tests.analysis_plan_fixtures import insert_convention_version_three
+from tests.analysis_plan_fixtures import insert_convention_version_three, set_retained_peak
 from tests.analysis_plan_fixtures import study as study
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.response_fixtures import _versions, claim_response
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
@@ -43,15 +42,7 @@ def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(stud
     assert fitted["output_unit"] is not None
     assert [term["f_statistic"] for term in fitted["fit"]["terms"]] == [None]
     with Session(study.engine) as db:
-        reading = db.scalar(
-            select(Measurement).where(
-                Measurement.run_id == study.run_ids[0],
-                Measurement.time_hours == 1,
-            )
-        )
-        reading.value_numeric = 5.0
-        db.get_one(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = 5.0
-        rewrite_run_channels(db, study.run_ids[0])
+        set_retained_peak(db, study.run_ids[0], 5.0)
         db.get_one(Run, study.run_ids[0]).data_revision += 1
         db.commit()
     assert study.effects()["withheld"] == "responses_not_current"
@@ -120,14 +111,7 @@ def test_the_control_pair_leads_when_it_also_compares_the_best_and_runner_up(stu
     )
     with Session(study.engine) as db:
         for run_id, value in zip(study.run_ids, (4.0, 5.0, 6.0, 3.5), strict=True):
-            reading = db.scalars(
-                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
-            ).one()
-            reading.value_numeric = value
-            assert reading.normalized_measurement_id is not None
-            normalized = db.get_one(MeasurementNormalized, reading.normalized_measurement_id)
-            normalized.value_numeric = value
-            rewrite_run_channels(db, run_id)
+            set_retained_peak(db, run_id, value)
         db.commit()
     study.refresh(study.run_ids)
 

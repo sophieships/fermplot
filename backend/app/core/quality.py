@@ -29,7 +29,7 @@ def classify_reading(value: float | None) -> ReadingClass:
 
 
 class ValidationFlag(TypedDict):
-    """Structured validation flag payload persisted on normalized rows."""
+    """Structured validation flag payload recorded on channel rows and assay results."""
 
     rule: str
     severity: str

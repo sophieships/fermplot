@@ -37,9 +37,7 @@ from app.models.domain import (
     ExperimentCompletionSnapshot,
     ExperimentDesignUnit,
     ExperimentResponseResult,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
     MeasurementType,
     ProcessPhase,
     Run,
@@ -84,7 +82,6 @@ from app.services.scientific_catalog import (
 )
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.planning_fixtures import _transition
 from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import (
@@ -99,7 +96,9 @@ from tests.retained_execution_fixtures import (
 from tests.retained_matrix_fixtures import retained_matrix as retained_matrix
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import (
+    FixtureReading,
     establish_scientific_read_fixture,
+    insert_legacy_assay_projection,
     legacy_manual_acquisition,
 )
 
@@ -184,7 +183,6 @@ def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_chan
     shutil.copytree(fixture.root, restored_root)
     with Session(fixture.engine) as db:
         db.execute(delete(MeasurementChannel).where(MeasurementChannel.run_id == fixture.run_id))
-        db.execute(delete(Measurement).where(Measurement.run_id == fixture.run_id))
         db.get_one(Run, fixture.run_id).data_revision += 1
         db.get_one(MeasurementType, fixture.spec.input.metric_id).name = "Changed current catalogue"
         db.commit()
@@ -466,19 +464,21 @@ def test_manual_assay_zero_text_and_projection_alias_keep_distinct_meaning(scala
                 result, metric, unit, unit, catalogue_fingerprint=fingerprint
             )
             db.add(result)
-        measurement = db.scalar(
-            select(Measurement).where(Measurement.run_id == run.id).order_by(Measurement.time_hours)
-        )
-        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
+        channel = db.scalar(select(MeasurementChannel).where(MeasurementChannel.run_id == run.id))
+        assert channel is not None
         alias = AssayResult(
             id=uuid4(),
             run_id=run.id,
             sample_id=sample.id,
-            data_source_id=normalized.data_source_id,
-            acquisition_id=measurement.acquisition_id,
-            acquisition_source_segment_id=measurement.acquisition_source_segment_id,
-            observation_origin=measurement.observation_origin,
-            measurement_id=measurement.id,
+            data_source_id=channel.data_source_id,
+            acquisition_id=channel.acquisition_id,
+            acquisition_source_segment_id=channel.acquisition_source_segment_id,
+            observation_origin={
+                "kind": "source_cell",
+                "data_source_id": str(channel.data_source_id),
+                "column_name": channel.column_name,
+                "row_index": int(channel.row_index[0]),
+            },
             measurement_type_id=metric.id,
             measurement_type_version=metric.current_version,
             unit_id=unit.id,
@@ -489,7 +489,7 @@ def test_manual_assay_zero_text_and_projection_alias_keep_distinct_meaning(scala
             quality="good",
         )
         record_assay_unit_evidence(alias, metric, unit, unit, catalogue_fingerprint=fingerprint)
-        db.add(alias)
+        insert_legacy_assay_projection(db, alias)
         db.commit()
     for method in ("zero", "censored", "projection"):
         payload = fixture.spec.model_dump(mode="json")
@@ -520,14 +520,14 @@ def test_retained_limits_reject_complete_inputs_without_truncation(scalar_fixtur
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
         if oversized == "record":
-            measurement = db.scalar(select(Measurement).where(Measurement.run_id == fixture.run_id))
-            metadata = dict(measurement.measurement_metadata)
-            metadata["scientific_unit_review"] = {
-                **metadata["scientific_unit_review"],
+            channel = db.scalar(
+                select(MeasurementChannel).where(MeasurementChannel.run_id == fixture.run_id)
+            )
+            assert channel is not None
+            channel.unit_evidence = {
+                **(channel.unit_evidence or {}),
                 "oversized_evidence": "x" * (5 * 1024**2),
             }
-            measurement.measurement_metadata = metadata
-            rewrite_run_channels(db, fixture.run_id)
         else:
             db.get_one(MeasurementType, fixture.spec.input.metric_id).description = "x" * (
                 6 * 1024**2
@@ -568,16 +568,15 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         db.add(unit)
         db.flush()
         fingerprints = unit_evidence_fingerprints(db)
-        for row in db.scalars(select(Measurement).where(Measurement.run_id == fixture.run_id)):
-            metadata = dict(row.measurement_metadata)
-            metadata["scientific_unit_review"] = {
-                **metadata["scientific_unit_review"],
-                "catalogue_fingerprint": fingerprints[str(row.measurement_type_id)],
-            }
-            row.measurement_metadata = metadata
-            if overflow and row.value_numeric == 1:
-                row.value_numeric = 1e308
-        rewrite_run_channels(db, fixture.run_id)
+        for channel in db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == fixture.run_id)
+        ):
+            _refresh_review_fp(channel, fingerprints)
+            if overflow:
+                values = [1e308 if v == 1 else v for v in channel.value]
+                channel.value = values
+                finite = [v for v in values if not math.isnan(v)]
+                channel.max_value = max(finite) if finite else None
         db.commit()
         definitions = catalogue_snapshot(*load_bounded_catalogue(db))
         fixture.plan = fixture.plan.model_copy(
@@ -995,10 +994,10 @@ def test_republished_and_stale_values_preserve_completion_history(
     assert read().rows[0].cells[0].freshness_reasons == ["catalogue_changed"]
     baseline_queries = len(queries)
     with Session(fixture.engine) as db:
-        for index in range(100):
-            db.add(
-                Measurement(
-                    id=uuid4(),
+        establish_scientific_read_fixture(
+            db,
+            readings=[
+                FixtureReading(
                     workspace_id=DEVELOPMENT_SANDBOX_ID,
                     run_id=fixture.run_id,
                     measurement_type_id=fixture.spec.input.metric_id,
@@ -1007,7 +1006,10 @@ def test_republished_and_stale_values_preserve_completion_history(
                     time_hours=10.0 + index,
                     quality="good",
                 )
-            )
+                for index in range(100)
+            ],
+            new_acquisition=True,
+        )
         db.get_one(Run, fixture.run_id).data_revision += 1
         db.get_one(Run, fixture.run_id).name = "Renamed execution"
         db.get_one(Experiment, experiment_id).name = "Renamed after completion"
@@ -1520,6 +1522,38 @@ def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape(
     }
 
 
+def _refresh_review_fp(channel: MeasurementChannel, fingerprints: dict[str, str]) -> None:
+    if not channel.unit_review:
+        return
+    fp = fingerprints[str(channel.measurement_type_id)]
+    channel.unit_review = {
+        **channel.unit_review,
+        "groups": [{**g, "catalogue_fingerprint": fp} for g in channel.unit_review["groups"]],
+    }
+
+
+def _set_channel_points(db, run_id, new_times, new_values):
+    channel = db.scalar(select(MeasurementChannel).where(MeasurementChannel.run_id == run_id))
+    order = sorted(range(channel.point_count), key=lambda i: channel.time_hours[i])
+    times, values = list(channel.time_hours), list(channel.value)
+    quals = list(channel.quality) if channel.quality is not None else [0] * channel.point_count
+    conds = (
+        list(channel.value_condition)
+        if channel.value_condition is not None
+        else [0] * channel.point_count
+    )
+    for pos, t, v in zip(order, new_times, new_values, strict=False):
+        times[pos], values[pos], quals[pos], conds[pos] = t, v, 0, 0
+    channel.time_hours, channel.value = times, values
+    channel.quality = None if all(q == 0 for q in quals) else quals
+    channel.value_condition = None if all(c == 0 for c in conds) else conds
+    channel.first_time_hours, channel.last_time_hours = min(times), max(times)
+    finite = [v for v in values if not math.isnan(v)]
+    channel.min_value = min(finite) if finite else None
+    channel.max_value = max(finite) if finite else None
+    return channel, order
+
+
 @pytest.mark.integration
 def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
     from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
@@ -1536,15 +1570,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
         set_rate_unit(db, pin, operator="Fixture author", rationale="Independent rate golden")
         assert read_catalog_epoch(db) == epoch + 1
         assert scientific_catalog_fingerprint(db) == fingerprint
-        rows = db.scalars(
-            select(Measurement)
-            .where(Measurement.run_id == fixture.run_id)
-            .order_by(Measurement.time_hours)
-        ).all()
-        for row, time, value in zip(rows[:3], [0.0, 1.0, 3.0], [1.0, 2.0, 2.0], strict=True):
-            row.time_hours, row.value_numeric, row.quality = time, value, "good"
-            row.value_condition = "finite"
-        rewrite_run_channels(db, fixture.run_id)
+        _set_channel_points(db, fixture.run_id, [0.0, 1.0, 3.0], [1.0, 2.0, 2.0])
         db.get_one(Run, fixture.run_id).data_revision += 1
         db.commit()
     rate = RateApproval(
@@ -1617,24 +1643,11 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
         pin = RateUnitPin(output_unit_id=inverse.id, numerator_unit_id=None)
         set_rate_unit(db, pin, operator="Fixture author", rationale="Reviewed inverse-hour fixture")
         fingerprints = unit_evidence_fingerprints(db)
-        rows = db.scalars(
-            select(Measurement)
-            .where(Measurement.run_id == fixture.run_id)
-            .order_by(Measurement.time_hours)
-        ).all()
-        for row, time, value in zip(
-            rows, [0.0, 1.0, 3.0, 2.0], [1.0, 2.0, 8.0, 100.0], strict=True
-        ):
-            row.time_hours, row.value_numeric, row.quality = time, value, "good"
-            row.value_condition = "finite"
-            metadata = dict(row.measurement_metadata)
-            metadata["scientific_unit_review"] = {
-                **metadata["scientific_unit_review"],
-                "catalogue_fingerprint": fingerprints[str(row.measurement_type_id)],
-            }
-            row.measurement_metadata = metadata
-        shifted_column(db, rows[-1], shifted.id)
-        rewrite_run_channels(db, fixture.run_id)
+        channel, order = _set_channel_points(
+            db, fixture.run_id, [0.0, 1.0, 3.0, 2.0], [1.0, 2.0, 8.0, 100.0]
+        )
+        _refresh_review_fp(channel, fingerprints)
+        shifted_column(db, channel, channel.row_index[order[-1]], shifted.id)
         db.get_one(Run, fixture.run_id).data_revision += 1
         db.flush()
         digest = catalogue_snapshot(*load_bounded_catalogue(db))["catalogue_digest"]

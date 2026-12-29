@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, MeasurementNormalized, MetricMapping
+from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MetricMapping
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
@@ -23,12 +23,9 @@ def _mapping(db, source_id: str) -> MetricMapping:
 def _state(source_id: str, run_id: UUID) -> dict:
     with SessionLocal() as db:
         mapping = _mapping(db, source_id)
-        normalized = db.query(MeasurementNormalized).filter(
-            MeasurementNormalized.metric_mapping_id == mapping.id
-        )
-        curated = db.query(Measurement).filter(
-            Measurement.run_id == run_id,
-            Measurement.measurement_type_id == mapping.measurement_type_id,
+        channels = db.query(MeasurementChannel).filter(
+            MeasurementChannel.run_id == run_id,
+            MeasurementChannel.metric_mapping_id == mapping.id,
         )
         return {
             "mapping": {
@@ -41,19 +38,17 @@ def _state(source_id: str, run_id: UUID) -> dict:
                 "candidates": mapping.candidates_json or [],
                 "is_confirmed": mapping.is_confirmed,
             },
-            "normalized": sorted(
+            "points": sorted(
                 (
-                    row.time_hours,
-                    row.value_numeric,
-                    row.unit_id,
-                    row.unit_resolution,
-                    row.quality,
-                    row.validation_flags,
+                    ch.time_hours[i],
+                    ch.value[i],
+                    ch.unit_id,
+                    ch.unit_resolution,
+                    CHANNEL_QUALITY_CODES[ch.quality[i]] if ch.quality is not None else "good",
+                    (ch.flag_detail or {}).get(str(ch.row_index[i])),
                 )
-                for row in normalized
-            ),
-            "curated": sorted(
-                (row.time_hours, row.value_numeric, row.unit_id, row.quality) for row in curated
+                for ch in channels
+                for i in range(ch.point_count)
             ),
         }
 
@@ -94,7 +89,7 @@ def test_reversing_a_unit_remap_restores_a_confirmed_unitless_mapping_and_its_ro
     before = _state(source_id, run_id)
     assert before["mapping"]["unit_id"] is None
     assert before["mapping"]["is_confirmed"] is True
-    assert before["curated"]
+    assert before["points"]
 
     remap = _completed(
         client,

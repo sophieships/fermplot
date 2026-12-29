@@ -233,7 +233,6 @@ def _refuse_duplicate_manual_assay(
             AssayResult.data_source_id.is_(None),
             AssayResult.ingestion_job_id.is_(None),
             AssayResult.acquisition_source_segment_id.is_(None),
-            AssayResult.measurement_id.is_(None),
             func.public.fermplot_manual_assay_method_key(AssayResult.method)
             == func.public.fermplot_manual_assay_method_key(method),
         )
@@ -430,10 +429,7 @@ def correct_assay_result(
     visible = visible_assay_result(db, context.workspace_id, result_id)
     run = locked_run(db, context, visible.run_id)
     result = visible_assay_result(db, context.workspace_id, result_id)
-    if (
-        result.measurement_id is not None
-        or (result.observation_origin or {}).get("kind") == "source_cell"
-    ):
+    if (result.observation_origin or {}).get("kind") == "source_cell":
         raise Refusal(
             RefusalKind.INVALID,
             "assay_projection",

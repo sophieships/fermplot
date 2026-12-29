@@ -7,11 +7,11 @@ import pytest
 from sqlalchemy import select, update
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementChannel, MeasurementRaw, MeasurementType
+from app.models.domain import MeasurementChannel, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from tests.channel_eligibility_fixtures import point_reasons
+from tests.channel_eligibility_fixtures import channel_point_reasons
 from tests.channel_rules_fixtures import source_state
-from tests.unit_resolution_support import create_run, keyed, run_data_admission
+from tests.unit_resolution_support import create_run, keyed, mapping_for, run_data_admission
 from tests.upload_fixtures import _ingest, _promote, _staged
 from tests.upload_fixtures import previewing as previewing
 from tests.workbook_fixtures import Sheet, one_sheet, workbook
@@ -32,9 +32,8 @@ def _review(client, headers, staged, **choices):
 def _admitted(run, digest, count):
     with SessionLocal() as db:
         run_id = UUID(run)
-        stored, rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
+        stored = channel_point_reasons(db, run_id, unit_evidence_fingerprints(db))
         assert list(stored.values()) == [None] * count
-        assert rows == stored
         channels = db.scalars(select(MeasurementChannel).where(MeasurementChannel.run_id == run_id))
         for channel in channels:
             assert channel.unit_evidence is not None
@@ -67,7 +66,7 @@ def test_review_binds_by_header_and_unit_and_a_promotion_replays(client, preview
     _ingest()
     stored = source_state(sent.json()["job_id"])
     assert stored["job"][0] == "completed", stored
-    assert stored["rows"]["curated"] == {"Temperature [°C]": 1, "ph [pH]": 1}
+    assert stored["channels"] == {"Temperature [°C]": 1, "ph [pH]": 1}
     _admitted(run_id, checked["upload"]["preview_digest"], 2)
     assert run_data_admission(client, previewing["Authorization"], run_id) == (
         {"temperature": [24], "ph": [6.5]},
@@ -100,15 +99,17 @@ def test_a_typo_needs_confirmation_and_cannot_change_after_review(client, previe
     _ingest()
     stored = source_state(sent.json()["job_id"])
     assert stored["mappings"][wrong][:3] == ("profile", "temperature", "C")
-    assert stored["rows"]["curated"] == {wrong: 1}
+    assert stored["channels"] == {wrong: 1}
     _admitted(run, upload["preview_digest"], 1)
+    assert mapping_for(run, wrong).unit_symbol_raw == "°C"
     with SessionLocal() as db:
-        raw = db.scalars(
-            select(MeasurementRaw).where(MeasurementRaw.data_source_id == stored["source_id"])
+        channel = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.data_source_id == stored["source_id"]
+            )
         ).one()
-        assert raw.column_name == wrong
-        assert raw.unit_raw == ("°c" if wrong == "Temperature [°c]" else "°C")
-        assert raw.value_numeric == 23
+        assert channel.column_name == wrong
+        assert channel.value == [23.0]
     reprocess = client.post(
         f"/api/ingestions/{stored['source_id']}/reprocess", headers=keyed(previewing)
     )
@@ -177,7 +178,7 @@ def test_a_catalog_change_after_promotion_keeps_the_receipt_but_stops_ingestion(
     _ingest(refusal="catalog has changed")
     stored = source_state(submitted.json()["job_id"])
     assert stored["job"][:2] == ("dead_letter", "source_profile_rules_stale")
-    assert not stored["rows"]["curated"]
+    assert not stored["channels"]
     job = client.get(f"/api/ingestions/{submitted.json()['job_id']}", headers=previewing).json()
     assert job["safe_error_message"] == (
         "A metric or unit changed after you reviewed this file. Choose Specified schema, "

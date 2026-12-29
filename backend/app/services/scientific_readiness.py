@@ -415,7 +415,7 @@ class ReadinessInventory:
         else:
             assay = record.assay
             source_unit_id = assay.unit_id
-            projection = assay.measurement_id is not None or (
+            projection = (
                 record.acquisition is not None
                 and record.acquisition.source_kind == "timeseries"
                 and (assay.observation_origin or {}).get("kind") == "source_cell"

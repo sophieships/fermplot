@@ -8,17 +8,20 @@ from sqlalchemy import select
 
 from app.models.domain import (
     AssayResult,
-    Measurement,
-    MeasurementNormalized,
+    MeasurementChannel,
     ProcessPhase,
     RunEvent,
     Unit,
 )
+from app.services.acquisitions import source_cell_origin
 from app.services.sample_writes import convert_assay_value, create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
-from tests.scientific_read_fixtures import legacy_manual_acquisition
+from tests.scientific_read_fixtures import (
+    insert_legacy_assay_projection,
+    legacy_manual_acquisition,
+)
 from tests.scientific_regression.profile import FIXTURES
 
 ABSENT_RUN = UUID("10000000-0000-4000-8000-000000000001")
@@ -142,30 +145,36 @@ def create_manual_edges(db, run, metric):
         )
         convert_assay_value(recorded, metric, unit, resolver, fingerprint, None)
         db.add(recorded)
-    measurement = db.scalar(
-        select(Measurement)
-        .where(Measurement.run_id == run.id, Measurement.measurement_type_id == metric.id)
-        .order_by(Measurement.time_hours, Measurement.id)
+    channel = db.scalar(
+        select(MeasurementChannel)
+        .where(
+            MeasurementChannel.run_id == run.id,
+            MeasurementChannel.measurement_type_id == metric.id,
+        )
+        .order_by(MeasurementChannel.first_time_hours, MeasurementChannel.chunk_no)
     )
-    normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
+    earliest = min(
+        range(channel.point_count),
+        key=lambda i: (channel.time_hours[i], channel.row_index[i]),
+    )
     alias = AssayResult(
         id=uuid4(),
         run_id=run.id,
         sample_id=sample.id,
-        data_source_id=normalized.data_source_id,
-        acquisition_id=measurement.acquisition_id,
-        acquisition_source_segment_id=measurement.acquisition_source_segment_id,
-        observation_origin=measurement.observation_origin,
-        measurement_id=measurement.id,
+        data_source_id=channel.data_source_id,
+        acquisition_id=channel.acquisition_id,
+        acquisition_source_segment_id=channel.acquisition_source_segment_id,
+        observation_origin=source_cell_origin(
+            channel.data_source_id, channel.row_index[earliest], channel.column_name
+        ),
         measurement_type_id=metric.id,
         measurement_type_version=metric.current_version,
         unit_id=unit.id,
         canonical_unit_id=unit.id,
-        value_numeric=measurement.value_numeric,
-        canonical_value_numeric=measurement.value_numeric,
+        value_numeric=channel.value[earliest],
+        canonical_value_numeric=channel.value[earliest],
         method="projection",
         quality="good",
     )
     record_assay_unit_evidence(alias, metric, unit, unit, catalogue_fingerprint=fingerprint)
-    db.add(alias)
-    db.flush()
+    insert_legacy_assay_projection(db, alias)

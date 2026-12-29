@@ -23,7 +23,7 @@ def test_corpus_run_keeps_its_site_and_regains_an_empty_profile_on_downgrade(gua
                 """)
             )
         parameters = {"id": run_id}
-        upgraded = _alembic(target, "upgrade", "head")
+        upgraded = _alembic(target, "upgrade", "run_anomaly_profile_20261209")
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.connect() as db:
             assert (

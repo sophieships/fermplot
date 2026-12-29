@@ -1,6 +1,6 @@
 """PostgreSQL coverage for the default and diagnostic run-data quality reads."""
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,8 +10,11 @@ from sqlalchemy.orm import Session
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
-from app.models.domain import Measurement, MeasurementType, Run
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from app.models.domain import MeasurementType, Run
+from tests.scientific_read_fixtures import (
+    FixtureReading,
+    establish_scientific_read_fixture,
+)
 
 METRIC_CODE = "quality_default_alpha"
 INVALIDATED_METRIC_CODE = "quality_default_invalidated"
@@ -57,9 +60,8 @@ def _seed_quality_rows(database_url: str) -> str:
             rows.append((metric.id, SUSPECT_TIME_HOURS, SUSPECT_TIME_HOURS, "suspect"))
             rows.append((metric.id, BAD_TIME_HOURS, BAD_VALUE, "bad"))
             rows.extend((invalidated.id, hour, hour, "bad") for hour in (0.0, 1.0))
-            db.add_all(
-                Measurement(
-                    id=UUID(f"eeeeeeee-eeee-4eee-8eee-{index:012d}"),
+            readings = [
+                FixtureReading(
                     workspace_id=DEVELOPMENT_SANDBOX_ID,
                     run_id=run.id,
                     measurement_type_id=metric_id,
@@ -68,10 +70,9 @@ def _seed_quality_rows(database_url: str) -> str:
                     quality=quality,
                     value_numeric=value,
                 )
-                for index, (metric_id, time_hours, value, quality) in enumerate(rows, start=1)
-            )
-            db.flush()
-            establish_scientific_read_fixture(db, run_ids=[run.id])
+                for metric_id, time_hours, value, quality in rows
+            ]
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             return str(run.id)
     finally:

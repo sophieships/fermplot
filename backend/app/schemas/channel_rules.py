@@ -41,7 +41,7 @@ class MetricRule(Closed, ResponseModel):
 
 
 class IgnoreRule(Closed):
-    """The channel is not wanted: it keeps its raw rows and normalises to nothing."""
+    """The channel is not wanted: the upload stays retained and no channel rows are stored."""
 
     action: Annotated[Literal["ignore"], NotAChoice("Identifies a channel exclusion rule.")]
     reason: Annotated[ChannelIgnoreReason, NotAChoice("Records why ingestion ignores the channel.")]

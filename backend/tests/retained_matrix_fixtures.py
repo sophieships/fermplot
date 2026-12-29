@@ -146,9 +146,8 @@ def retained_matrix(scalar_fixture, monkeypatch):
         assert not any(
             f"from {table}" in lowered or f"join {table}" in lowered
             for table in (
-                "measurements",
-                "measurements_raw",
-                "measurements_normalized",
+                "measurement_channels",
+                "measurement_point_overrides",
                 "assay_results",
                 "scientific_manifest_chunks",
                 "scientific_manifest_sources",
