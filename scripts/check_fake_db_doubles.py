@@ -19,7 +19,6 @@ PACKAGE = "backend/tests"
 ALLOWLIST = "backend/fake-db-allowlist.txt"
 MOCK_ALLOWLIST = "backend/mock-session-allowlist.txt"
 DOUBLE_MODULES = {"db_doubles", "identity_doubles"}
-SHARED_DOUBLES = {f"{PACKAGE}/{name}.py" for name in DOUBLE_MODULES}
 MOCKS = {"AsyncMock", "MagicMock", "Mock", "NonCallableMagicMock", "SimpleNamespace"}
 DATABASE_NAME = re.compile(r"(?:\w*_)?db")
 SESSION_NAME = re.compile(r"(?:\w*_)?(?:db|database|session)")
@@ -159,8 +158,6 @@ def _find(root: Path, violates: Callable[[Path, ast.Module], bool]) -> set[str]:
     found = set()
     for path in (root / PACKAGE).rglob("*.py"):
         relative = path.relative_to(root)
-        if relative.as_posix() in SHARED_DOUBLES:
-            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(relative))
         if violates(REPO_ROOT / relative, tree):
             found.add(relative.as_posix())

@@ -53,10 +53,19 @@ def test_new_fake_orm_double_is_rejected(tmp_path, source):
     assert f"{SOURCE}: use PostgreSQL" in result.stderr
 
 
-def test_listed_legacy_files_and_shared_modules_are_accepted(tmp_path):
+@pytest.mark.parametrize("module", ["db_doubles", "identity_doubles"])
+def test_a_shared_double_module_cannot_return(tmp_path, module):
+    _write(tmp_path, f"backend/tests/{module}.py", "class FakeQuery: pass")
+    _write(tmp_path, ALLOWLIST, "")
+
+    result = _check(tmp_path)
+
+    assert result.returncode == 1
+    assert f"backend/tests/{module}.py: use PostgreSQL" in result.stderr
+
+
+def test_listed_legacy_files_are_accepted(tmp_path):
     _write(tmp_path, SOURCE, "class FakeRunDB: pass")
-    _write(tmp_path, "backend/tests/db_doubles.py", "class FakeQuery: pass")
-    _write(tmp_path, "backend/tests/identity_doubles.py", "class FakeSession: pass")
     _write(tmp_path, ALLOWLIST, f"# Legacy sites\n\n{SOURCE}\n")
 
     assert _check(tmp_path).returncode == 0
