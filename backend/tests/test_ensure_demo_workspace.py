@@ -1,139 +1,121 @@
-"""Tests for the demo-workspace half of demo seeding."""
-
-from uuid import uuid4
+"""The demo-workspace half of demo seeding, against the migrated schema."""
 
 import pytest
+from sqlalchemy import delete, func, select
 
 from app.core.demo_access import DEMO_WORKSPACE_SLUG
+from app.db.database import SessionLocal
 from app.db.ensure_demo_workspace import (
     DEMO_WORKSPACE_NAME,
     DemoWorkspaceError,
+    DemoWorkspaceResult,
     ensure_demo_workspace,
 )
-from app.models.domain import User, Workspace, WorkspaceMembership
-from tests.identity_doubles import ADMIN_ROLE_ID, FakeIdentityDB
+from app.models.domain import Role, Workspace
+from tests.factories.access_requests import commit_workspace
+from tests.factories.users import (
+    OPERATOR_EMAIL,
+    commit_membership,
+    commit_user,
+    identity_state,
+    memberships,
+)
 
-OPERATOR_EMAIL = "operator@example.com"
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("requires_postgres")]
 
 
-def _operator(email=OPERATOR_EMAIL, is_active=True):
-    return User(
-        id=uuid4(),
-        email=email,
-        display_name="Platform Administrator",
-        is_active=is_active,
-    )
+def _ensure(email: str = OPERATOR_EMAIL) -> DemoWorkspaceResult:
+    with SessionLocal() as db:
+        return ensure_demo_workspace(db, email=email)
+
+
+def _workspace_count() -> int:
+    with SessionLocal() as db:
+        return db.scalar(select(func.count()).select_from(Workspace)) or 0
+
+
+def _refused(match: str, email: str = OPERATOR_EMAIL) -> None:
+    before = (identity_state(), _workspace_count())
+    with pytest.raises(DemoWorkspaceError, match=match):
+        _ensure(email)
+    assert (identity_state(), _workspace_count()) == before
 
 
 def test_creates_the_workspace_and_the_admin_membership():
-    user = _operator()
-    db = FakeIdentityDB(users=[user])
+    user_id = commit_user(OPERATOR_EMAIL)
 
-    result = ensure_demo_workspace(db, email=OPERATOR_EMAIL)
+    result = _ensure()
 
-    workspace = db.tables[Workspace][0]
-    assert workspace.slug == DEMO_WORKSPACE_SLUG
-    assert workspace.name == DEMO_WORKSPACE_NAME
-    assert workspace.status == "active"
-
-    membership = db.tables[WorkspaceMembership][0]
-    assert membership.workspace_id == workspace.id
-    assert membership.user_id == user.id
-    assert membership.role_id == ADMIN_ROLE_ID
-    assert membership.is_active is True
-
-    assert result.workspace_id == workspace.id
-    assert result.user_id == user.id
+    assert (result.user_id, result.workspace_slug) == (user_id, DEMO_WORKSPACE_SLUG)
     assert result.changes == ("workspace demo-lab", "workspace admin membership")
-    assert db.committed == 1
+    with SessionLocal() as db:
+        workspace = db.get_one(Workspace, result.workspace_id)
+        assert (workspace.slug, workspace.name, workspace.status) == (
+            DEMO_WORKSPACE_SLUG,
+            DEMO_WORKSPACE_NAME,
+            "active",
+        )
+    assert memberships(user_id) == {result.workspace_id: ("admin", True)}
 
 
 def test_normalizes_the_operator_address():
-    db = FakeIdentityDB(users=[_operator()])
+    commit_user(OPERATOR_EMAIL)
 
-    result = ensure_demo_workspace(db, email="  Operator@Example.COM ")
-
-    assert result.email == OPERATOR_EMAIL
+    assert _ensure("  Operator@Example.COM ").email == OPERATOR_EMAIL
 
 
 def test_a_second_run_writes_nothing():
-    db = FakeIdentityDB(users=[_operator()])
-    first = ensure_demo_workspace(db, email=OPERATOR_EMAIL)
+    commit_user(OPERATOR_EMAIL)
+    first = _ensure()
+    before = (identity_state(), _workspace_count())
 
-    repeat = ensure_demo_workspace(db, email=OPERATOR_EMAIL)
+    repeat = _ensure()
 
-    assert repeat.changes == ()
-    assert repeat.workspace_id == first.workspace_id
-    assert len(db.tables[Workspace]) == 1
-    assert len(db.tables[WorkspaceMembership]) == 1
+    assert (repeat.changes, repeat.workspace_id) == ((), first.workspace_id)
+    assert (identity_state(), _workspace_count()) == before
 
 
 def test_repairs_a_demoted_membership():
-    user = _operator()
-    workspace = Workspace(id=uuid4(), slug=DEMO_WORKSPACE_SLUG, name="Demo Lab", status="active")
-    membership = WorkspaceMembership(
-        id=uuid4(),
-        workspace_id=workspace.id,
-        user_id=user.id,
-        role_id=uuid4(),
-        is_active=False,
-    )
-    db = FakeIdentityDB(users=[user], workspaces=[workspace], memberships=[membership])
+    user_id = commit_user(OPERATOR_EMAIL)
+    workspace_id = commit_workspace(DEMO_WORKSPACE_SLUG, "Demo Lab")
+    commit_membership(user_id, workspace_id, "viewer", is_active=False)
 
-    result = ensure_demo_workspace(db, email=OPERATOR_EMAIL)
+    result = _ensure()
 
     assert result.changes == ("workspace admin membership",)
-    assert membership.is_active is True
-    assert membership.role_id == ADMIN_ROLE_ID
-    assert len(db.tables[WorkspaceMembership]) == 1
+    assert memberships(user_id) == {workspace_id: ("admin", True)}
 
 
 def test_refuses_an_address_with_no_account():
-    db = FakeIdentityDB()
-
-    with pytest.raises(DemoWorkspaceError, match="bootstrap_admin"):
-        ensure_demo_workspace(db, email=OPERATOR_EMAIL)
-
-    assert db.tables[Workspace] == []
-    assert db.committed == 0
+    _refused("bootstrap_admin")
 
 
 def test_refuses_a_deactivated_account():
-    db = FakeIdentityDB(users=[_operator(is_active=False)])
+    commit_user(OPERATOR_EMAIL, is_active=False)
 
-    with pytest.raises(DemoWorkspaceError, match="deactivated"):
-        ensure_demo_workspace(db, email=OPERATOR_EMAIL)
-
-    assert db.tables[Workspace] == []
+    _refused("deactivated")
 
 
 def test_refuses_a_value_that_is_not_an_address():
-    db = FakeIdentityDB(users=[_operator()])
+    commit_user(OPERATOR_EMAIL)
 
-    with pytest.raises(DemoWorkspaceError, match="Not an email address"):
-        ensure_demo_workspace(db, email="not-an-address")
-
-    assert db.committed == 0
+    _refused("Not an email address", "not-an-address")
 
 
 def test_refuses_an_archived_workspace_on_the_slug():
-    workspace = Workspace(
-        id=uuid4(),
-        slug=DEMO_WORKSPACE_SLUG,
-        name="Demo Lab",
-        status="archived",
-    )
-    db = FakeIdentityDB(users=[_operator()], workspaces=[workspace])
+    commit_user(OPERATOR_EMAIL)
+    workspace_id = commit_workspace(DEMO_WORKSPACE_SLUG, "Demo Lab")
+    with SessionLocal() as db:
+        db.get_one(Workspace, workspace_id).status = "archived"
+        db.commit()
 
-    with pytest.raises(DemoWorkspaceError, match="archived"):
-        ensure_demo_workspace(db, email=OPERATOR_EMAIL)
-
-    assert db.tables[WorkspaceMembership] == []
-    assert db.committed == 0
+    _refused("archived")
 
 
-def test_refuses_an_unmigrated_database():
-    db = FakeIdentityDB(users=[_operator()], roles=[])
+def test_refuses_a_database_without_the_role_vocabulary():
+    commit_user(OPERATOR_EMAIL)
+    with SessionLocal() as db:
+        db.execute(delete(Role).where(Role.name == "admin"))
+        db.commit()
 
-    with pytest.raises(DemoWorkspaceError, match="schema baseline"):
-        ensure_demo_workspace(db, email=OPERATOR_EMAIL)
+    _refused("schema baseline")

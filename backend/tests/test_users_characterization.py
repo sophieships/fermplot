@@ -81,6 +81,7 @@ def test_create_answers_the_account_and_records_it(operator_client):
     assert MEMBER_PASSWORD not in str(row.after_json)
 
 
+@pytest.mark.core
 @pytest.mark.parametrize("caught_at", ["pre_check", "unique_index"])
 def test_a_duplicate_create_is_refused_and_writes_nothing(operator_client, caught_at):
     commit_user("member@example.com")
