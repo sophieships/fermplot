@@ -15,6 +15,7 @@ from tests.scientific_read_fixtures import revision_zero_viewer, seed_revision_z
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(
     guarded_database, monkeypatch
 ):
@@ -46,6 +47,9 @@ def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(
         assert unpinned.headers["cache-control"] == "private, no-store"
         before, pinned = read(first.catalog_fingerprint)
         assert pinned.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert {"authorization", "cookie", "x-workspace-id"} <= {
+            name.strip().lower() for name in pinned.headers["vary"].split(",")
+        }
         for field, value in [
             ("name", "Renamed"),
             ("description", "Updated"),

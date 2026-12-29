@@ -130,6 +130,7 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     assert _published(study) == published
 
 
+@pytest.mark.core
 def test_one_response_version_reports_the_missing_phase_without_fallback(
     responses, guarded_database, tmp_path
 ):
@@ -199,6 +200,26 @@ def test_one_response_version_reports_the_missing_phase_without_fallback(
         for cell in row["cells"]
     }
     assert cells[run_ids[1], definitions["Last"]["id"]]["scalar"]["value"] == 3
+
+    history = client.get("/api/analysis-runs", params={"run_id": run_ids[0]})
+    assert history.status_code == 200, history.text
+    assert history.json()["total"] == 1
+    assert not history.json()["has_more"]
+    [analysis] = history.json()["analysis_runs"]
+    assert analysis["run_id"] == run_ids[0]
+    detail = client.get(f"/api/analysis-runs/{analysis['id']}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["id"] == analysis["id"]
+    [result] = detail.json()["results"]
+    assert result["scalar_outputs"]["value"] == 2
+    assert result["scalar_outputs"]["unit"] == "g/L-synthetic"
+
+    absent = client.get("/api/analysis-runs", params={"run_id": str(uuid4())})
+    assert absent.status_code == 200, absent.text
+    assert absent.json()["analysis_runs"] == []
+    assert absent.json()["total"] == 0
+    assert not absent.json()["has_more"]
+
     with_phase, without_phase = (
         cells[run_id, definitions["Phase mean"]["id"]] for run_id in run_ids
     )

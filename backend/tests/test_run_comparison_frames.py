@@ -263,6 +263,7 @@ def test_the_earliest_timestamped_anchor_event_sets_the_frame(guarded_database, 
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_partial_timestamps_without_an_origin_exclude_the_whole_series(
     guarded_database,
     compare_env,
@@ -272,11 +273,22 @@ def test_partial_timestamps_without_an_origin_exclude_the_whole_series(
     with TestClient(app) as client:
         response = compare_cohort(client, [cohort.partial])
         strict = compare_cohort(client, [cohort.partial], compatibility_mode="strict")
+        absolute = compare_cohort(
+            client, [cohort.partial], event_anchor_kind=None, alignment="absolute"
+        )
 
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["series"] == []
     assert _missing(body) == [(cohort.partial, "missing_absolute_timestamps")]
+
+    assert absolute.status_code == 200, absolute.text
+    assert absolute.json()["alignment"]["x_field"] == "timestamps"
+    assert absolute.json()["series"] == []
+    [missing] = absolute.json()["missing_series"]
+    assert missing["reason"] == "missing_absolute_timestamps"
+    assert missing["descriptor"]["view"]["frame"] == "absolute"
+    assert absolute.json()["warnings"][0]["detail"]["missing_point_count"] == 1
 
     assert strict.status_code == 422, strict.text
     assert strict.json()["detail"]["warnings"][0]["code"] == "missing_absolute_timestamps"

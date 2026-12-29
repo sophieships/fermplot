@@ -1,6 +1,8 @@
 """The bounded gate runs the test files a diff adds or edits, whatever the selection does."""
 
 import io
+import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -50,23 +52,34 @@ def test_repository_inputs_run_their_readers_without_a_full_suite(path, reader):
 
 
 @pytest.mark.parametrize(
-    ("paths", "backend_graph", "has_frontend", "fallback"),
+    ("paths", "backend_graph", "frontend_lane", "fallback"),
     [
-        pytest.param(["frontend/src/lib/units.ts"], {}, True, "0", id="frontend-only"),
+        pytest.param(["frontend/src/lib/units.ts"], {}, "test-frontend", "0", id="frontend-only"),
+        pytest.param(["frontend/src/globals.css"], {}, "ci-frontend-test", "0", id="full-frontend"),
+        pytest.param(
+            ["frontend/README.md", "frontend/e2e/README.md"], {}, None, "0", id="frontend-docs"
+        ),
+        pytest.param(
+            ["frontend/src/README.md", "frontend/src/lib/units.ts"],
+            {},
+            "test-frontend",
+            "0",
+            id="docs-and-source",
+        ),
         pytest.param(
             ["backend/app/core/units.py", "frontend/src/lib/units.ts"],
             OVER_THE_CAP_GRAPH,
-            True,
+            "test-frontend",
             "1",
             id="backend-over-cap",
         ),
         pytest.param(
-            ["backend/tests/test_ci_changed.py"], OVER_THE_CAP_GRAPH, False, "0", id="backend-only"
+            ["backend/tests/test_ci_changed.py"], OVER_THE_CAP_GRAPH, None, "0", id="backend-only"
         ),
     ],
 )
 def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
-    monkeypatch, capsys, paths, backend_graph, has_frontend, fallback
+    monkeypatch, capsys, paths, backend_graph, frontend_lane, fallback
 ):
     calls = []
 
@@ -85,27 +98,59 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
     monkeypatch.setenv("CI_INTEGRATION_WORKERS", "3")
     monkeypatch.setenv("CI_VITEST_WORKERS", "2")
 
+    monkeypatch.setenv("EVENT_NAME", "pull_request")
+    monkeypatch.setattr(test_changed, "github_paths", lambda: paths)
+    assert test_changed.main(["--github", "--mode"]) == 0
+    mode = dict(line.split("=") for line in capsys.readouterr().out.splitlines())
+    assert mode["full_frontend"] == ("true" if frontend_lane == "ci-frontend-test" else "false")
+
     assert test_changed.gate(paths, dry_run=False) == 0
     all_plan = capsys.readouterr().err
     filtered_plans = []
-    for lane_filter in ("integration", "rest"):
-        assert test_changed.gate(paths, dry_run=False, lane_filter=lane_filter) == 0
-        filtered_plans.append(capsys.readouterr().err)
+    for lane_filter in ("integration", "rest", "backend"):
+        assert test_changed.main(["--github", "--gate", "--lanes", lane_filter]) == 0
+        plan = capsys.readouterr().err
+        if lane_filter != "integration":
+            summary, plan = plan.split("\n", 1)
+            facts = json.loads(summary)
+            env = calls[-1][1]
+            core = set(env["CORE_ONLY_TEST_PATHS"].split())
+            assert facts["core_only"] == len(core)
+            assert facts["backend"] == len(set(env["TEST_PATHS"].split()) - core)
+            assert facts["frontend"] == len(shlex.split(env.get("FRONTEND_TEST_PATHS", "")))
+            assert facts["changed"] == len(paths)
+            assert facts["full_unit"] == (fallback == "1")
+            assert facts["full_vitest"] == (frontend_lane == "ci-frontend-test")
+            assert facts["static"] == bool(frontend_lane)
+            assert facts["split"] == (lane_filter == "backend")
+        filtered_plans.append(plan)
 
-    (all_lanes, all_env), (integration, integration_env), (rest, rest_env) = calls
+    (
+        (all_lanes, all_env),
+        (integration, integration_env),
+        (rest, rest_env),
+        (backend, backend_env),
+    ) = calls
     assert integration == ["test-integration"]
     assert "test-integration" not in rest
     assert sorted(integration + rest) == sorted(all_lanes)
-    assert ("ci-frontend-static" in rest) == has_frontend
-    assert ("test-frontend" in rest) == has_frontend
+    assert [lane for lane in rest if "frontend" in lane] == (
+        ["ci-frontend-static", frontend_lane, "ci-frontend-build"] if frontend_lane else []
+    )
+    assert backend == [lane for lane in rest if "frontend" not in lane]
     assert all_env["CI_UNIT_FALLBACK"] == fallback
     assert ("exceed the cap" in all_plan) == (fallback == "1")
     assert all_env["TEST_PATHS"]
     assert all_env["CORE_ONLY_TEST_PATHS"]
     for name in ("TEST_PATHS", "CORE_ONLY_TEST_PATHS", "CI_UNIT_FALLBACK", "FRONTEND_TEST_PATHS"):
-        assert integration_env.get(name) == rest_env.get(name) == all_env.get(name)
+        assert (
+            integration_env.get(name)
+            == rest_env.get(name)
+            == backend_env.get(name)
+            == all_env.get(name)
+        )
     assert integration_env["CI_INTEGRATION_WORKERS"] == "3"
-    for plan, lanes in zip(filtered_plans, (integration, rest), strict=True):
+    for plan, lanes in zip(filtered_plans, (integration, rest, backend), strict=True):
         assert plan == all_plan.replace(" ".join(all_lanes), " ".join(lanes))
 
 

@@ -109,7 +109,7 @@ def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regres
     assert [
         path
         for path in listed
-        if SCIENTIFIC_REGRESSION not in test_changed.gate_plan([path], graph, {})[1]
+        if SCIENTIFIC_REGRESSION not in test_changed.reference_backend_tests([path], graph)
     ] == []
 
 

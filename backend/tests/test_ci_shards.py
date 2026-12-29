@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -12,7 +13,6 @@ from tests import ci_shards
 from tests.ci_shards import ANCHORED, assign, parse_shard
 
 BACKEND = Path(__file__).resolve().parents[1]
-FILES = ["tests/test_assay_csv.py", "tests/test_core_selection.py", "tests/test_ci_shards.py"]
 
 
 def _pytest(*args, **env):
@@ -39,68 +39,114 @@ def _pytest(*args, **env):
     ).stdout
 
 
-def _collected(*paths, **env):
-    output = _pytest("--collect-only", *(paths or FILES), **env)
-    return [line for line in output.splitlines() if "::" in line]
+@pytest.fixture
+def collect_shard(tmp_path):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_scientific_regression.py").write_text(
+        "import pytest\n"
+        "@pytest.mark.integration\n"
+        "def test_profile(): pass\n"
+        "@pytest.mark.integration\n"
+        "@pytest.mark.scale\n"
+        "def test_scale(): pass\n"
+    )
+    (tests / "test_reads.py").write_text(
+        "from pytest import mark\n"
+        "@mark.integration\n"
+        "@mark.core\n"
+        "@mark.parametrize('sample', [1, 2])\n"
+        "def test_visible(sample): pass\n"
+        "@mark.integration\n"
+        "def test_unselected(): pass\n"
+        "@mark.core\n"
+        "def test_unit(): pass\n"
+    )
 
-
-def test_the_shards_together_collect_every_test_once_and_never_split_a_file(tmp_path):
-    targets = [tmp_path / name for name in ("first.json", "second.json")]
-    shards = [
-        _collected(CI_SHARD=f"{index}/2", CI_SHARD_SPLIT_OUT=str(target))
-        for index, target in enumerate(targets, start=1)
-    ]
-    full_collection = _collected()
-
-    assert sorted(shards[0] + shards[1]) == sorted(full_collection)
-    files = [{nodeid.split("::")[0] for nodeid in shard} for shard in shards]
-    assert files[0] and files[1] and not files[0] & files[1]
-    assert targets[0].read_bytes() == targets[1].read_bytes()
-    record = json.loads(targets[0].read_text())
-    assert record["shard_count"] == 2
-    assert record["test_count"] == len(full_collection)
-
-
-def test_the_split_record_changes_when_a_different_case_in_the_same_file_is_collected(tmp_path):
-    target = tmp_path / "split.json"
-    records = []
-    for case in ("reads_rows_and_metadata", "supports_timestamp_anchor"):
-        _pytest(
-            "--collect-only", FILES[0], "-k", case, CI_SHARD="1/2", CI_SHARD_SPLIT_OUT=str(target)
+    def collect(index, *args):
+        target = tmp_path / f"split-{index}.json"
+        output = _pytest(
+            "--noconftest",
+            "-p",
+            "tests.ci_shards",
+            "-p",
+            "tests.core_selection",
+            "--rootdir",
+            str(tmp_path),
+            "--collect-only",
+            str(tests),
+            "-m",
+            "integration and not scale and not conformance_sweep",
+            *args,
+            CORE_ONLY_TEST_PATHS=os.path.relpath(tests / "test_reads.py", BACKEND),
+            CI_SHARD=f"{index}/2",
+            CI_SHARD_SPLIT_OUT=str(target),
         )
-        records.append(json.loads(target.read_text()))
+        return [line for line in output.splitlines() if "::" in line], json.loads(
+            target.read_text()
+        )
 
-    first, second = records
-    assert first["test_count"] == second["test_count"] == 1
+    return collect
+
+
+def test_shards_partition_the_filtered_collection_by_file(collect_shard):
+    first, record = collect_shard(1)
+    second, other = collect_shard(2)
+
+    assert first == ["tests/test_scientific_regression.py::test_profile"]
+    assert second == [
+        "tests/test_reads.py::test_visible[1]",
+        "tests/test_reads.py::test_visible[2]",
+    ]
+    assert record == other
+    assert record["shard_count"] == 2
+    assert record["test_count"] == 3
+
+
+def test_the_split_fingerprints_the_cases_even_when_the_file_assignment_is_unchanged(collect_shard):
+    _, first = collect_shard(2, "-k", "profile or visible[1]")
+    _, second = collect_shard(2, "-k", "profile or visible[2]")
+
+    assert first["test_count"] == second["test_count"] == 2
     assert first["assignment_sha256"] == second["assignment_sha256"]
     assert first["collection_sha256"] != second["collection_sha256"]
 
 
-def test_bounded_integration_shards_cover_the_filtered_gate_collection(tmp_path):
-    paths = ("tests/test_audit.py", "tests/test_scientific_regression.py")
-    args = (*paths, "-m", "integration and not scale and not conformance_sweep")
-    env = {"CORE_ONLY_TEST_PATHS": paths[0]}
-    unsharded = _collected(*args, **env)
-    shards = []
+def test_the_repository_records_durations_for_core_and_selected_tests(tmp_path):
+    core = "tests/test_command_responses.py"
+    selected = "tests/test_assay_csv.py"
+    record, cases, splits = {}, [], []
     for index in (1, 2):
-        record = tmp_path / f"split-{index}.json"
-        shards.append(
-            _collected(*args, **env, CI_SHARD=f"{index}/2", CI_SHARD_SPLIT_OUT=str(record))
+        target = tmp_path / f"durations-{index}.json"
+        junit = tmp_path / f"report-{index}.xml"
+        split = tmp_path / f"split-{index}.json"
+        _pytest(
+            core,
+            selected,
+            f"--junitxml={junit}",
+            CORE_ONLY_TEST_PATHS=core,
+            CI_SHARD=f"{index}/2",
+            CI_SHARD_DURATIONS_OUT=str(target),
+            CI_SHARD_SPLIT_OUT=str(split),
         )
-        assert json.loads(record.read_text())["test_count"] == len(unsharded)
+        shard = json.loads(target.read_text())
+        assert shard and record.keys().isdisjoint(shard)
+        record.update(shard)
+        cases.extend(ElementTree.parse(junit).findall(".//testcase"))
+        splits.append(json.loads(split.read_text()))
 
-    assert shards[0] and shards[1]
-    assert sorted(shards[0] + shards[1]) == sorted(unsharded)
-
-
-def test_a_shard_records_the_seconds_and_tests_of_each_file_it_ran(tmp_path):
-    target = tmp_path / "durations.json"
-    summary = _pytest(FILES[0], CI_SHARD_DURATIONS_OUT=str(target)).splitlines()[-1]
-
-    record = json.loads(target.read_text())
-    assert list(record) == [FILES[0]]
-    assert summary.startswith(f"{record[FILES[0]]['tests']} passed")
-    assert record[FILES[0]]["seconds"] > 0
+    assert splits[0] == splits[1]
+    assert splits[0]["test_count"] == len(cases)
+    assert splits[0]["shard_count"] == 2
+    assert set(record) == {core, selected}
+    assert record[core]["tests"] == 1
+    assert record[selected]["seconds"] > 0
+    assert [
+        case.get("name")
+        for case in cases
+        if case.get("classname") == "tests.test_command_responses"
+    ] == ["test_a_refusal_detail_starts_with_its_own_code_over_a_context_code"]
+    assert record[selected]["tests"] == len(cases) - 1
 
 
 def test_the_split_balances_recorded_seconds_and_keeps_the_scientific_files_on_the_first_shard():

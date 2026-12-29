@@ -1,6 +1,6 @@
 name: CI time audit
 
-# Compares each CI job's median time over the last 60 pull-request runs with its budget
+# Compares each CI job's median time over the last 60 CI runs with its budget
 # in `.repo-gates.toml` (`[ci_budget.jobs."ci.yml"]`) and opens or comments on the
 # `CI over budget` issue when a job is over.
 on:
