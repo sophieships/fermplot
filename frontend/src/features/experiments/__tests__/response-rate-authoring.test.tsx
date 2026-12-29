@@ -2,50 +2,31 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
 import { responseAuthoring, selectedMetricFixture } from '@/__tests__/fixtures/response';
+import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { components } from '@/lib/api/generated/openapi';
 import { ResponseSpecFields } from '../components/response-spec-fields';
 import { buildSpec, type SpecDraft, specDraft } from '../lib/response-spec-drafts';
+import { glucose } from './balance-response-fixtures';
+import { openResponses } from './response-editor-harness';
 import { ids } from './study-results-fixtures';
 
-vi.mock(
-  '@/lib/api/endpoints/response-input-discovery',
-  () =>
-    ({ responseInputAPI: { metrics: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/response-input-discovery')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
-
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({ runsAPI: { eventKinds: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/runs')
-    >
-);
+type SelectedMetric = components['schemas']['SelectedMetric'];
 
 const selectedMetric = selectedMetricFixture({ id: ids.metric, is_active: false });
 
+let api: ApiFetchStub;
+function serveSelected(...metrics: SelectedMetric[]) {
+  api.on('get', '/api/metric-types/selected', { metrics, catalogue_epoch: '9' });
+}
+
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(responseInputAPI.metrics).mockReset();
-  vi.mocked(metricsAPI.list).mockReset();
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [selectedMetric],
-    catalogue_epoch: '9',
-  });
-  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 51 });
+  api = stubApiFetch();
+  serveSelected(selectedMetric);
+  api.on('get', '/api/metrics', { metrics: [], total: 51, limit: 50, offset: 0 });
+  api.on('get', '/api/event-kinds', []);
 });
 
 const basisId = '11111111-1111-4222-8333-444444444444';
@@ -119,7 +100,7 @@ function RateFields({
 }
 
 it('authors a window with separate start and end event kinds', async () => {
-  vi.mocked(runsAPI.eventKinds).mockResolvedValue([
+  api.on('get', '/api/event-kinds', [
     { code: 'inoculation', label: 'Inoculation', position: 1, aliases: [], retired_at: null },
     { code: 'feed_start', label: 'Feed start', position: 2, aliases: [], retired_at: null },
   ]);
@@ -152,23 +133,18 @@ it('authors a window with separate start and end event kinds', async () => {
 
 describe('Reviewed rate authoring', () => {
   it('keeps an unknown fit selected until the user chooses a supported fit', async () => {
-    vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-      metrics: [
+    serveSelected({
+      ...selectedMetric,
+      rate_choices: [
         {
-          ...selectedMetric,
-          rate_choices: [
-            {
-              ...rateChoices[0],
-              approval: {
-                ...rateChoices[0].approval,
-                fit: 'robust' as (typeof rateChoices)[number]['approval']['fit'],
-              },
-            },
-            ...rateChoices,
-          ],
+          ...rateChoices[0],
+          approval: {
+            ...rateChoices[0].approval,
+            fit: 'robust' as (typeof rateChoices)[number]['approval']['fit'],
+          },
         },
+        ...rateChoices,
       ],
-      catalogue_epoch: '10',
     });
     const user = userEvent.setup();
     await renderWithProviders(<RateFields />);
@@ -182,10 +158,7 @@ describe('Reviewed rate authoring', () => {
   });
 
   it('uses only selected-metric approvals and resets invalid method, basis and output transitions', async () => {
-    vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-      metrics: [{ ...selectedMetric, rate_choices: rateChoices }],
-      catalogue_epoch: '10',
-    });
+    serveSelected({ ...selectedMetric, rate_choices: rateChoices });
     const user = userEvent.setup();
     await renderWithProviders(<RateFields />);
     await screen.findByRole('option', { name: 'Rate' });
@@ -245,21 +218,20 @@ describe('Response metric discovery', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive')
     );
-    expect(responseInputAPI.metrics).toHaveBeenCalledWith([selectedMetric.id], expect.anything());
+    expect(api.lastRequest('get', '/api/metric-types/selected').query.getAll('ids')).toEqual([
+      selectedMetric.id,
+    ]);
+    const lastSearch = () => Object.fromEntries(api.lastRequest('get', '/api/metrics').query);
     await user.click(screen.getByLabelText('Metric'));
     await user.click(await screen.findByRole('button', { name: 'Next' }));
-    await waitFor(() =>
-      expect(metricsAPI.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ offset: 50, limit: 50 }),
-        expect.objectContaining({ signal: expect.any(AbortSignal) })
-      )
-    );
+    await waitFor(() => expect(lastSearch()).toMatchObject({ offset: '50', limit: '50' }));
     await user.type(screen.getByLabelText('Search metrics'), 'ethanol');
     await waitFor(() =>
-      expect(metricsAPI.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: 'ethanol', offset: 0, include_unreviewed: true }),
-        expect.anything()
-      )
+      expect(lastSearch()).toMatchObject({
+        search: 'ethanol',
+        offset: '0',
+        include_unreviewed: 'true',
+      })
     );
     await user.keyboard('{Escape}');
     expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive');
@@ -276,4 +248,71 @@ it('lets a custom event response replace the served default tolerance', async ()
   await user.clear(tolerance);
   await user.type(tolerance, '3');
   expect(screen.getByLabelText('Tolerance (hours, inclusive)')).toHaveValue('3');
+});
+
+it('requests eligible metrics and authors a harvest titer with source-specific tolerance', async () => {
+  const metric = {
+    ...glucose,
+    code: 'titer',
+    display_name: 'Titer',
+    species: 'product',
+    analysis_role: 'product',
+  };
+  const substrate = {
+    ...glucose,
+    id: 'aaaaaaaa-1111-4222-8333-444444444447',
+    analysis_role: 'substrate',
+  };
+  const { api, user, saves } = await openResponses({ metrics: [metric] });
+  api.on('get', '/api/metrics', ({ query }) => {
+    const metrics =
+      query.get('response_quantity') === 'harvest_titer' ? [metric] : [substrate, metric];
+    return jsonResponse({ metrics, total: metrics.length });
+  });
+  await user.click(await screen.findByRole('button', { name: 'Product at harvest' }));
+  const draft = within(screen.getByRole('group', { name: 'New response 1' }));
+  expect(draft.getByLabelText('Label')).toHaveValue('Product at harvest');
+  expect(draft.getByLabelText('Calculation')).toBeDisabled();
+  expect(draft.getByLabelText('Event kind')).toBeDisabled();
+  expect(draft.getByLabelText('Observation to take')).toBeDisabled();
+  const tolerance = draft.getByLabelText('Tolerance (hours, inclusive) · Default');
+  expect(tolerance).toBeDisabled();
+  expect(tolerance).toHaveValue('6');
+  await user.click(draft.getByLabelText('Primary response'));
+  await user.click(draft.getByLabelText('Metric'));
+  const product = await screen.findByRole('option', { name: /Titer/ });
+  expect(api.lastRequest('get', '/api/metrics').query.get('response_quantity')).toBe(
+    'harvest_titer'
+  );
+  expect(screen.queryByRole('option', { name: /Glucose/ })).not.toBeInTheDocument();
+  await user.click(product);
+  await user.selectOptions(draft.getByLabelText('Source'), 'measurements');
+  expect(tolerance).toHaveValue('0.5');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await screen.findByText('Response changes saved.');
+
+  expect(saves()[0][0]).toMatchObject({
+    responses: [
+      {
+        label: 'Product at harvest',
+        quantity: 'harvest_titer',
+        spec: {
+          input: {
+            metric_id: ids.metric,
+            source_kind: 'measurements',
+            titer_basis: 'concentration',
+          },
+          selection: { window: { kind: 'event', event: { event_kind: 'final_harvest' } } },
+          calculation: {
+            method: 'event_value:v1',
+            parameters: {
+              selection: 'prior',
+              tolerance_hours: 0.5,
+              tolerance_rule: 'event_value_tolerance_by_source:v1',
+            },
+          },
+        },
+      },
+    ],
+  });
 });

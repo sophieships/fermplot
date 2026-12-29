@@ -116,7 +116,7 @@ it('keeps allocation order independent from the first-minus-second comparison on
   field(/Numeric center runs/, '1');
   compare();
   const sheet = await screen.findByRole('table', { name: 'Ordered settings' });
-  expect(JSON.parse(String(requests[0].body))).toEqual({
+  expect(requests[0].body).toEqual({
     factors: [{ factor_id: pressure, low: '2', high: '4', step: null }],
     categorical: { factor_id: id, levels: ['10', '01', '1'], pair: ['01', '1'] },
     analysis_scale: 'log',
@@ -297,7 +297,7 @@ it('sends a whole numeric contrast with equal label weights and no pair or coeff
   );
   compare();
   expect(await screen.findByText(/No complete crossed layout fits/)).toBeVisible();
-  expect(JSON.parse(String(requests[0].body))).toEqual({
+  expect(requests[0].body).toEqual({
     factors: [{ factor_id: pressure, low: '2', high: '4', step: null }],
     categorical: { factor_id: id, levels: ['1', '01', '10'] },
     response_id: id,
@@ -327,7 +327,7 @@ it('defines the ordered label difference at numeric midpoints and clears assumpt
   );
   compare();
   await screen.findByText(/No complete crossed layout fits/);
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requests[0].body).toMatchObject({
     term: [id],
     categorical: { pair: ['10', '01'] },
     contrast_size: 2,
@@ -512,7 +512,7 @@ it('adopts by intact mixed rank and revisits the original label contrast after t
   field(/Reason for adoption/, saved.reason);
   await user.click(dialog.getByRole('button', { name: 'Adopt design' }));
   await screen.findByText(/Design adopted/);
-  expect(JSON.parse(String(writes[0].body))).toMatchObject({
+  expect(writes[0].body).toMatchObject({
     key: 'crossed_factorial',
     request: {
       analysis_scale: 'raw',

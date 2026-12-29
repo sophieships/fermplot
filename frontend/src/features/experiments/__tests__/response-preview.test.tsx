@@ -2,16 +2,13 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { selectedMetricFixture } from '@/__tests__/fixtures/response';
+import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import {
-  type ResponseInputRun,
-  responseInputAPI,
-} from '@/lib/api/endpoints/response-input-discovery';
-import { type ResponsePreview, responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
-import { APIError } from '@/lib/api/errors';
+import type { ResponseInputRun } from '@/lib/api/endpoints/response-input-discovery';
+import type { ResponsePreview } from '@/lib/api/endpoints/response-preview';
 import { RunStatus } from '@/lib/run-status';
 import type { Outcome, ReasonCode } from '@/lib/validation/prepared-study.schema';
 import { PREVIEW_TOTAL_SECONDS } from '@/lib/validation/response-preview.schema';
@@ -19,34 +16,8 @@ import { ResponseEditor } from '../components/response-editor';
 import type { ResponseDraft } from '../lib/response-drafts';
 import type { MetricChoice, SpecDraft } from '../lib/response-spec-drafts';
 
-vi.mock(
-  '@/lib/api/endpoints/response-preview',
-  () =>
-    ({
-      responsePreviewAPI: { preview: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-preview')>
-);
-vi.mock(
-  '@/lib/api/endpoints/response-input-discovery',
-  () =>
-    ({
-      responseInputAPI: {
-        runs: vi.fn(),
-        acquisitions: vi.fn(),
-        events: vi.fn(),
-        phases: vi.fn(),
-        metrics: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
-);
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
-
+const PREVIEW = '/api/experiments/{experiment_id}/responses/preview';
+let api: ApiFetchStub;
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const RUN_ID = 'aaaaaaaa-1111-4222-8333-444444444444';
 const METRIC_ID = 'bbbbbbbb-1111-4222-8333-444444444444';
@@ -292,15 +263,32 @@ async function openWithRun(drafts = [draft('one', 'Peak titer')], units = [unit]
   return user;
 }
 
-function refuse(status: number, detail: Record<string, unknown>) {
-  vi.mocked(responsePreviewAPI.preview).mockRejectedValue(
-    new APIError(status, 'Refused', { detail })
-  );
+async function previewResult() {
+  const user = await openWithRun();
+  await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+  return screen.findByRole('region', { name: 'Preview result' });
 }
+
+const previews = () => api.requestsTo('post', PREVIEW);
+const serveSelectedMetric = (
+  overrides: Partial<Parameters<typeof selectedMetricFixture>[0]> = {}
+) =>
+  api.on('get', '/api/metric-types/selected', {
+    catalogue_epoch: '9',
+    metrics: [
+      selectedMetricFixture({
+        id: METRIC_ID,
+        default_unit_id: UNIT_ID,
+        is_reviewed: true,
+        ...overrides,
+      }),
+    ],
+  });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(responseInputAPI.runs).mockResolvedValue({
+  api = stubApiFetch();
+  api.on('get', '/api/experiments/{experiment_id}/response-input-runs', {
     study,
     runs: [run],
     total: 1,
@@ -308,27 +296,8 @@ beforeEach(() => {
     offset: 0,
     selection_mode: 'page',
   });
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [
-      {
-        id: METRIC_ID,
-        code: 'titer',
-        display_name: 'Titer',
-        measurement_category: null,
-        default_unit_id: UNIT_ID,
-        method: null,
-        basis: null,
-        wavelength: null,
-        assay_type: null,
-        is_timeseries: true,
-        is_active: true,
-        is_reviewed: true,
-        updated_at: '2026-09-01T00:00:00Z',
-      },
-    ],
-    catalogue_epoch: '9',
-  });
-  vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 });
+  serveSelectedMetric();
+  api.on('get', '/api/metrics', () => jsonResponse({ metrics: [], total: 0 }));
 });
 
 afterEach(() => {
@@ -337,15 +306,13 @@ afterEach(() => {
 
 describe('Response preview request', () => {
   it('sends the draft specification and the one chosen run', async () => {
-    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(previewOf('value', 1.234, null));
+    api.on('post', PREVIEW, previewOf('value', 1.234, null));
     const user = await openWithRun();
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     await screen.findByRole('region', { name: 'Preview result' });
-    expect(responsePreviewAPI.preview).toHaveBeenCalledWith(
-      EXPERIMENT_ID,
-      { run_id: RUN_ID, spec: expectedSpec },
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    const { pathParams, body } = api.lastRequest('post', PREVIEW);
+    expect(pathParams).toEqual({ experiment_id: EXPERIMENT_ID });
+    expect(body).toEqual({ run_id: RUN_ID, spec: expectedSpec });
   });
 
   it('refuses to send a draft the closed grammar rejects', async () => {
@@ -355,7 +322,7 @@ describe('Response preview request', () => {
     expect(screen.getByRole('button', { name: 'Preview on this run' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent('Choose an output unit.');
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-    expect(responsePreviewAPI.preview).not.toHaveBeenCalled();
+    expect(previews()).toHaveLength(0);
   });
 });
 
@@ -363,16 +330,7 @@ describe('Response preview in flight', () => {
   it('counts elapsed time to the deadline, holds the editor to one preview and cancels the request', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    let signal: AbortSignal | undefined;
-    vi.mocked(responsePreviewAPI.preview).mockImplementation(
-      (_id, _body, config) =>
-        new Promise((_resolve, reject) => {
-          signal = config?.signal ?? undefined;
-          signal?.addEventListener('abort', () =>
-            reject(new DOMException('Request aborted', 'AbortError'))
-          );
-        })
-    );
+    api.on('post', PREVIEW, () => new Promise<never>(() => {}));
     await renderWithProviders(
       <Harness drafts={[draft('one', 'Peak titer'), draft('two', 'Final pH')]} />
     );
@@ -394,12 +352,12 @@ describe('Response preview in flight', () => {
     });
     expect(seconds()).toBeGreaterThanOrEqual(3);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(20_000);
     });
     expect(seconds()).toBe(PREVIEW_TOTAL_SECONDS);
 
     await user.click(screen.getByRole('button', { name: 'Cancel preview' }));
-    expect(signal?.aborted).toBe(true);
+    expect(previews()[0].signal?.aborted).toBe(true);
     expect(screen.getByRole('alert')).toHaveTextContent(
       'The preview was canceled. Nothing was computed.'
     );
@@ -412,10 +370,8 @@ describe('Response preview in flight', () => {
 
 describe('Response preview result', () => {
   it('marks the value as unsaved and shows the accounting, window, acquisition and sources', async () => {
-    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(previewOf('value', 1.234, null));
-    const user = await openWithRun();
-    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-    const panel = await screen.findByRole('region', { name: 'Preview result' });
+    api.on('post', PREVIEW, previewOf('value', 1.234, null));
+    const panel = await previewResult();
     expect(panel).toHaveTextContent('Preview, not saved');
     expect(panel).toHaveTextContent('1.234 g/L');
     expect(panel).toHaveTextContent('Included41');
@@ -430,10 +386,8 @@ describe('Response preview result', () => {
     const preview = previewOf('value', 1.234, null);
     preview.snapshot.window.kind = 'cycle' as ResponsePreview['snapshot']['window']['kind'];
     preview.sources[0].role = 'external_source' as ResponsePreview['sources'][number]['role'];
-    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(preview);
-    const user = await openWithRun();
-    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-    const panel = await screen.findByRole('region', { name: 'Preview result' });
+    api.on('post', PREVIEW, preview);
+    const panel = await previewResult();
     expect(panel).toHaveTextContent('Unknown window');
     expect(panel).toHaveTextContent('Unknown source role · 20,480 bytes');
     expect(panel).toHaveTextContent('1.234 g/L');
@@ -442,16 +396,14 @@ describe('Response preview result', () => {
   it('names a resolver exclusion reason in words', async () => {
     const preview = previewOf('value', 1.234, null);
     preview.snapshot.resolver_exclusions = { acquisition_not_selected: 2 };
-    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(preview);
-    const user = await openWithRun();
-    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-    const panel = await screen.findByRole('region', { name: 'Preview result' });
+    api.on('post', PREVIEW, preview);
+    const panel = await previewResult();
     expect(panel).toHaveTextContent('Acquisition not selected2');
   });
 
   it('names the time interval a windowed evaluation used, not every observation', async () => {
     const preview = previewOf('value', 1.234, null);
-    vi.mocked(responsePreviewAPI.preview).mockResolvedValue({
+    api.on('post', PREVIEW, {
       ...preview,
       snapshot: {
         ...preview.snapshot,
@@ -466,9 +418,7 @@ describe('Response preview result', () => {
         },
       },
     });
-    const user = await openWithRun();
-    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-    const panel = await screen.findByRole('region', { name: 'Preview result' });
+    const panel = await previewResult();
     expect(panel).toHaveTextContent('Time interval, 8 h to 48 h');
     expect(panel).not.toHaveTextContent('Every observation in the run');
   });
@@ -490,10 +440,8 @@ describe('Response preview result', () => {
   ] as Array<[Outcome, string, string, ReasonCode]>)(
     'reports a %s outcome with its recorded reason and no value',
     async (outcome, label, detail, reason) => {
-      vi.mocked(responsePreviewAPI.preview).mockResolvedValue(previewOf(outcome, null, reason));
-      const user = await openWithRun();
-      await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-      const panel = await screen.findByRole('region', { name: 'Preview result' });
+      api.on('post', PREVIEW, previewOf(outcome, null, reason));
+      const panel = await previewResult();
       expect(panel).toHaveTextContent(label);
       expect(panel).toHaveTextContent(detail);
       expect(panel).not.toHaveTextContent('g/L');
@@ -513,7 +461,7 @@ describe('Response preview refusals', () => {
     [422, 'dimensionless_unsupported', 'No approved plan covers a dimensionless value.'],
     [500, 'preview_internal_error', 'The preview returned no result.'],
   ])('names the %s refusal %s in words', async (status, code, text) => {
-    refuse(status, { code });
+    api.on('post', PREVIEW, refusal(status, { code }));
     const user = await openWithRun();
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
@@ -538,7 +486,7 @@ describe('Response preview refusals', () => {
       'This output unit or rate input basis is not covered by the approved plan',
     ],
   ])('invites a reload after the %s conflict', async (code, text) => {
-    refuse(409, { code });
+    api.on('post', PREVIEW, refusal(409, { code }));
     const user = await openWithRun();
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
@@ -550,14 +498,18 @@ describe('Response preview refusals', () => {
     ['workspace', 2, 'This workspace has reached its limit of 2 interactive preparations'],
     ['principal', 6, 'You have reached your limit of 6 interactive preparations'],
   ])('shows the %s admission limit a 429 names', async (scope, limit, text) => {
-    refuse(429, { code: 'preparation_concurrency_exceeded', scope, limit });
+    api.on(
+      'post',
+      PREVIEW,
+      refusal(429, { code: 'preparation_concurrency_exceeded', scope, limit })
+    );
     const user = await openWithRun();
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
   });
 
   it.each([403, 404])('unmounts the draft through the denied path on %s', async (status) => {
-    refuse(status, { code: 'preview_authority_revoked' });
+    api.on('post', PREVIEW, refusal(status, { code: 'preview_authority_revoked' }));
     const user = await openWithRun();
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     await waitFor(() => expect(onDenied).toHaveBeenCalledTimes(1));
@@ -568,7 +520,7 @@ describe('Response preview refusals', () => {
 
 describe('Response preview discarding', () => {
   it('drops the result once the draft specification changes', async () => {
-    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(previewOf('value', 1.234, null));
+    api.on('post', PREVIEW, previewOf('value', 1.234, null));
     const user = await openWithRun();
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     await screen.findByRole('region', { name: 'Preview result' });
@@ -592,11 +544,7 @@ describe('Rate preview', () => {
       approval,
       relation: { output_unit_id: rateUnit.id, numerator_unit_id: UNIT_ID },
     };
-    const metadata = await responseInputAPI.metrics([METRIC_ID]);
-    vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-      ...metadata,
-      metrics: metadata.metrics.map((row) => ({ ...row, rate_choices: [rate] })),
-    });
+    serveSelectedMetric({ rate_choices: [rate] });
     const response = previewOf('value', 2 / 7, null);
     response.snapshot.spec = {
       ...response.snapshot.spec,
@@ -635,7 +583,7 @@ describe('Rate preview', () => {
       start_hours: -1,
       end_hours: 4,
     };
-    vi.mocked(responsePreviewAPI.preview).mockResolvedValue(response);
+    api.on('post', PREVIEW, response);
     const row = draft('rate', 'Titer rate');
     row.spec = {
       ...row.spec,
@@ -655,10 +603,9 @@ describe('Rate preview', () => {
     expect(screen.getByText('0 h to 3 h (native time)')).toBeVisible();
     expect(screen.getByText('Time interval, -1 h to 4 h')).toBeVisible();
     expect(screen.getByText('0.5714285714285714')).toBeVisible();
-    expect(responsePreviewAPI.preview).toHaveBeenCalledWith(
-      EXPERIMENT_ID,
-      { run_id: RUN_ID, spec: response.snapshot.spec },
-      expect.anything()
-    );
+    expect(api.lastRequest('post', PREVIEW).body).toEqual({
+      run_id: RUN_ID,
+      spec: response.snapshot.spec,
+    });
   });
 });

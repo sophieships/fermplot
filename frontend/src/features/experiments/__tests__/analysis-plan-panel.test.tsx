@@ -1,13 +1,12 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse } from '@/__tests__/json-response';
-import { renderAt } from '@/__tests__/memory-router';
-import { testQueryWrapper } from '@/__tests__/query-client';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
 import type { AnalysisPlanRevision } from '@/lib/api/endpoints/experiment-analysis-plan';
 import { makeQueryClient } from '@/lib/query-client';
-import type { SessionOperation } from '@/lib/validation/capabilities.schema';
 import { ExperimentDesign } from '../components/experiment-design';
 import {
   experiment,
@@ -17,37 +16,16 @@ import {
   revisionReceipt,
   setupRequests,
 } from './analysis-plan-fixtures';
-
-const session = vi.hoisted(() => ({ role: 'scientist', canPlan: true }));
-
-const signedInAs = () => ({ role: session.role });
-vi.mock('@/hooks/use-session-capabilities', () => {
-  const permits = (operation: SessionOperation) =>
-    operation !== 'experiments.design.write' || session.canPlan;
-  return {
-    useSessionCapabilities: () => ({
-      can: permits,
-      retains: permits,
-      writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
-    }),
-  };
-});
-
-beforeEach(() => {
-  session.role = 'scientist';
-  session.canPlan = true;
-});
-afterEach(() => vi.unstubAllGlobals());
+import { settle, studyEtag } from './api-fixtures';
 
 function design(row = experiment, active = true) {
   return <ExperimentDesign experiment={row} active={active} onAssignRuns={vi.fn()} />;
 }
 
-function renderDesign(row = experiment) {
-  return renderAt('/', design(row), {
-    auth: signedInAs,
-    wrapper: testQueryWrapper(makeQueryClient()),
-  });
+async function renderDesign(row = experiment, role: TestUser['role'] = 'scientist') {
+  const view = await renderApp(design(row), { auth: { role }, queryClient: makeQueryClient() });
+  await settle(view.queryClient);
+  return view;
 }
 
 async function openRevision() {
@@ -111,13 +89,13 @@ it('sends the revised document and reason with the read ETag and an idempotency 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes()).toHaveLength(1);
   const [write] = writes();
-  expect(JSON.parse(String(write?.body))).toEqual({
+  expect(write.body).toEqual({
     document: { schema_version: 1, primary_question: 'difference_from_control' },
     reason: 'Compare the feed conditions with the control',
     change_reason: 'protocol_update',
   });
-  const headers = new Headers(write?.headers);
-  expect(headers.get('If-Match')).toBe('"experiment:ffffffff-1111-4222-8333-444444444444:4"');
+  const headers = write.headers;
+  expect(headers.get('If-Match')).toBe(studyEtag('4'));
   expect(headers.get('Idempotency-Key')).toMatch(/^ui-[\da-f-]{36}$/);
 });
 
@@ -136,7 +114,7 @@ it.each([
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
 
   await waitFor(() => expect(writes()).toHaveLength(1));
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: { schema_version: 1, effects_model: model },
     change_reason: 'protocol_update',
   });
@@ -165,12 +143,12 @@ it.each([
 
   expect(writes()).toHaveLength(2);
   const [first, retry] = writes();
-  const originalHeaders = new Headers(first?.headers);
-  const retryHeaders = new Headers(retry?.headers);
+  const originalHeaders = first.headers;
+  const retryHeaders = retry.headers;
   expect(originalHeaders.get('Idempotency-Key')).toMatch(/^ui-[\da-f-]{36}$/);
   expect(retryHeaders.get('Idempotency-Key')).toBe(originalHeaders.get('Idempotency-Key'));
-  expect(retryHeaders.get('If-Match')).toBe('"experiment:ffffffff-1111-4222-8333-444444444444:4"');
-  expect(retry?.body).toBe(first?.body);
+  expect(retryHeaders.get('If-Match')).toBe(studyEtag('4'));
+  expect(retry.body).toEqual(first.body);
 });
 
 it('refreshes the plan after a save and uses the refreshed ETag for the next revision', async () => {
@@ -188,7 +166,7 @@ it('refreshes the plan after a save and uses the refreshed ETag for the next rev
       saved
         ? respond(
             { ...plan, current, revisions: [current, initial], total: 2, missing_declarations: [] },
-            '"experiment:ffffffff-1111-4222-8333-444444444444:5"'
+            studyEtag('5')
           )
         : respond(plan),
     write: () => {
@@ -209,9 +187,9 @@ it('refreshes the plan after a save and uses the refreshed ETag for the next rev
   await user.click(screen.getByRole('radio', { name: 'Correction' }));
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(writes().map((request) => new Headers(request?.headers).get('If-Match'))).toEqual([
-    '"experiment:ffffffff-1111-4222-8333-444444444444:4"',
-    '"experiment:ffffffff-1111-4222-8333-444444444444:5"',
+  expect(writes().map((request) => request.headers.get('If-Match'))).toEqual([
+    studyEtag('4'),
+    studyEtag('5'),
   ]);
 });
 
@@ -237,7 +215,7 @@ it('requires a plan change and omits the declaration when the question is cleare
   await user.click(save);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes()).toHaveLength(1);
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: { schema_version: 1 },
     reason: 'Remove the original declaration',
     correction: true,
@@ -264,7 +242,7 @@ it('requires nonblank correction evidence before sending the correction', async 
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes()).toHaveLength(1);
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: { schema_version: 1, primary_question: 'best_condition' },
     correction: true,
     correction_evidence: 'Signed design record',
@@ -284,7 +262,7 @@ it('offers the newer convention and sends its version when adopted', async () =>
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(screen.getByText('Version 2')).toBeVisible();
   expect(screen.getByText('Version 3 available')).toBeVisible();
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: { schema_version: 1 },
     convention_version: 3,
     change_reason: 'protocol_update',
@@ -333,8 +311,8 @@ it('pages newest-first history with field changes, authorship, and the evidence 
     first_use_operation: null,
   }));
   const { reads } = setupRequests({
-    read: (url) => {
-      const offset = Number(url.searchParams.get('offset'));
+    read: ({ query }) => {
+      const offset = Number(query.get('offset'));
       return respond({
         ...plan,
         current,
@@ -460,10 +438,8 @@ it.each([
   ['viewer', true],
   ['scientist', false],
 ] as const)('hides Revise for a %s when design write availability is %s', async (role, canPlan) => {
-  session.role = role;
-  session.canPlan = canPlan;
-  setupRequests();
-  await renderDesign();
+  setupRequests({ canPlan });
+  await renderDesign(experiment, role);
 
   expect(await screen.findByText('Revision 1')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Revise' })).not.toBeInTheDocument();
@@ -482,7 +458,7 @@ it('waits for a fresh read before offering Revise on a revisited Design tab', as
   expect(screen.getByText('Revision 1')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Revise' })).not.toBeInTheDocument();
 
-  refreshed.resolve(respond(plan, '"experiment:ffffffff-1111-4222-8333-444444444444:5"'));
+  refreshed.resolve(respond(plan, studyEtag('5')));
   expect(await screen.findByRole('button', { name: 'Revise' })).toBeEnabled();
 });
 
@@ -512,7 +488,7 @@ it('reloads on a stale ETag and requires review before another revision', async 
       stale
         ? respond(
             { ...plan, current, revisions: [current], missing_declarations: [] },
-            '"experiment:ffffffff-1111-4222-8333-444444444444:5"'
+            studyEtag('5')
           )
         : respond(plan),
     write: () => {
@@ -555,7 +531,7 @@ it('requires a change reason and a note for Other before saving an analysis plan
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes()).toHaveLength(1);
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: { schema_version: 1, primary_question: 'best_condition' },
     change_reason: 'other',
     change_reason_note: 'Adopted new screening design',

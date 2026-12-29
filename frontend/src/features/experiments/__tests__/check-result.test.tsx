@@ -2,19 +2,19 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { materializationRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { kpiMaterialization } from '@/__tests__/fixtures/board-test-fixtures';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { checkResult, type ResultReview } from '@/lib/api/endpoints/artifacts';
-import { APIError } from '@/lib/api/errors';
+import type { ResultReview } from '@/lib/api/endpoints/artifacts';
 import { KpiPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { CheckResult } from '../components/check-result';
 import ResultComparison from '../components/result-comparison';
 import { ids } from './study-results-fixtures';
 
 const signedInAs = { workspaceId: 'w' } as const;
-vi.mock('@/lib/api/endpoints/artifacts', () => ({ checkResult: vi.fn() }));
+const REVIEW = '/api/artifacts/review';
 
 function draftReview(): ResultReview {
   const kpi = KpiPayloadSchema.parse(artifactFixture('kpi-v1'));
@@ -61,13 +61,15 @@ function draftReview(): ResultReview {
 it('keeps author prose separate from native values and only widens the selection on request', async () => {
   const user = userEvent.setup();
   const review = draftReview();
-  vi.mocked(checkResult)
-    .mockResolvedValueOnce(review)
-    .mockResolvedValueOnce({
+  stubApiFetch().on(
+    'post',
+    REVIEW,
+    inTurn<ResultReview>(review, {
       ...review,
       whole_current: true,
       effects: effectsPayload.responses[0],
-    });
+    })
+  );
   await renderWithProviders(<CheckResult experimentId={ids.experiment} />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'Open analysis draft' }));
   const file = new File(['{}'], 'draft.json', { type: 'application/json' });
@@ -89,13 +91,17 @@ it('keeps author prose separate from native values and only widens the selection
 it('offers a whole-study preview only when planned conditions are available there', async () => {
   const user = userEvent.setup();
   const refused = (can_preview_whole: boolean, message: string) =>
-    new APIError(409, 'Conflict', {
-      detail: { code: 'review_conditions_unsupported', can_preview_whole, message },
-    });
-  vi.mocked(checkResult)
-    .mockRejectedValueOnce(refused(false, 'No planned conditions.'))
-    .mockRejectedValueOnce(refused(true, 'Only the whole study has planned conditions.'))
-    .mockRejectedValueOnce(refused(false, 'The plan changed.'));
+    refusal(409, { code: 'review_conditions_unsupported', can_preview_whole, message });
+  const api = stubApiFetch();
+  api.on(
+    'post',
+    REVIEW,
+    inTurn<ResultReview>(
+      refused(false, 'No planned conditions.'),
+      refused(true, 'Only the whole study has planned conditions.'),
+      refused(false, 'The plan changed.')
+    )
+  );
   const saved = kpiMaterialization();
   await renderWithProviders(<CheckResult saved={saved} />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'Check this result' }));
@@ -104,10 +110,11 @@ it('offers a whole-study preview only when planned conditions are available ther
   expect(screen.queryByRole('button', preview)).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   await user.click(await screen.findByRole('button', preview));
-  expect(checkResult).toHaveBeenLastCalledWith(
-    { materialization_id: saved.id, whole_current: true },
-    expect.anything()
-  );
+  expect(await screen.findByText('The plan changed.')).toBeVisible();
+  expect(api.lastRequest('post', REVIEW).body).toEqual({
+    materialization_id: saved.id,
+    whole_current: true,
+  });
 });
 
 const versions: Record<string, string> = {

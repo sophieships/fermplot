@@ -1,36 +1,40 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import type { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
+import { type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
+import type { SessionOperation } from '@/lib/validation/capabilities.schema';
 import { ExperimentDesign } from '../components/experiment-design';
 import { experiment, plan, respond } from './analysis-plan-fixtures';
+import { serveCapabilities, settle, versioned } from './api-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
-export const session = vi.fn(() => ({ scopeKey: 'viewer', role: 'viewer' }));
-export const canRead = vi.fn((operation: string) => operation === 'experiments.read');
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    can: canRead,
-    retains: canRead,
-    writeUnavailableReason: 'Writes unavailable.',
-  }),
-}));
-afterEach(() => {
-  canRead.mockReset();
-  session.mockReset();
-  vi.unstubAllGlobals();
+/** The signed-in user and the operations their workspace serves, which a test may change. */
+export const session: { user: TestUser; can: (operation: SessionOperation) => boolean } = {
+  user: {},
+  can: () => false,
+};
+const READS: SessionOperation[] = ['experiments.read'];
+beforeEach(() => {
+  session.user = { scopeKey: 'viewer', role: 'viewer' };
+  session.can = (operation) => READS.includes(operation);
 });
 
 export function scientist() {
-  session.mockReturnValue({ scopeKey: 'scientist', role: 'scientist' });
-  canRead.mockImplementation((operation) =>
-    ['experiments.read', 'experiments.design.write'].includes(operation)
-  );
+  session.user = { scopeKey: 'scientist', role: 'scientist' };
+  session.can = (operation) => [...READS, 'experiments.design.write'].includes(operation);
+}
+
+/** Serves `can` from now on and has the open page read it. */
+export function changeCapabilities(client: QueryClient, can: typeof session.can) {
+  session.can = can;
+  return act(() => client.invalidateQueries({ queryKey: ['session-capabilities'] }));
 }
 
 export const pressure = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -175,57 +179,48 @@ export async function renderPlanner(
     archivedRuns?: number;
     unavailable?: RegExp;
     apply?: () => Response | Promise<Response>;
-    history?: (url: URL) => Response;
+    history?: (request: RecordedRequest) => Response;
   } = {}
 ) {
-  const requests: RequestInit[] = [];
-  const writes: RequestInit[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async (input, init) => {
-      const path = new URL(String(input)).pathname;
-      if (path.endsWith('/analysis-plan')) return respond(analysis, snapshot.etag);
-      if (path.endsWith('/response-input-runs')) {
-        const params = new URL(String(input)).searchParams;
-        return jsonResponse(
-          homePage(
-            study,
-            study.run_count + (params.get('include_archived') === 'true' ? archivedRuns : 0)
-          )
-        );
-      }
-      if (path.endsWith('/design-units'))
-        return jsonResponse(
-          { units: planned, total: planned.length, limit: 200, offset: 0 },
-          { headers: { ETag: snapshot.etag } }
-        );
-      if (path.endsWith('/factors'))
-        return jsonResponse(
-          { ...snapshot.data, factors: axes, total: axes.length },
-          { headers: { ETag: snapshot.etag } }
-        );
-      if (path === '/api/units') return jsonResponse([{ id: unit, symbol: 'kPa' }]);
-      if (path === `/api/experiments/${id}/design-proposals/${route}` && init?.method === 'POST') {
-        requests.push(init);
-        return preview();
-      }
-      if (path === `/api/experiments/${id}/design-proposals/apply` && init?.method === 'POST') {
-        writes.push(init);
-        if (apply) return apply();
-      }
-      if (path === `/api/experiments/${id}/design-proposals/history` && init?.method === 'GET') {
-        return history
-          ? history(new URL(String(input)))
-          : jsonResponse({ designs: [], total: 0, limit: 5, offset: 0 });
-      }
-      throw new Error(`Unexpected request to ${path}`);
-    })
+  const requests: RecordedRequest[] = [];
+  const writes: RecordedRequest[] = [];
+  const api = stubApiFetch();
+  serveCapabilities(api, (operation) => session.can(operation));
+  api.on('get', '/api/experiments/{experiment_id}/analysis-plan', () =>
+    respond(analysis, snapshot.etag)
   );
-  const client = createTestQueryClient();
-  const view = await renderAt('/', design(study), {
-    auth: session,
-    wrapper: testQueryWrapper(client),
+  api.on('get', '/api/experiments/{experiment_id}/response-input-runs', ({ query }) =>
+    jsonResponse(
+      homePage(
+        study,
+        study.run_count + (query.get('include_archived') === 'true' ? archivedRuns : 0)
+      )
+    )
+  );
+  api.on('get', '/api/experiments/{experiment_id}/design-units', () =>
+    versioned({ units: planned, total: planned.length, limit: 200, offset: 0 })
+  );
+  api.on('get', '/api/experiments/{experiment_id}/factors', () =>
+    versioned({ ...snapshot.data, factors: axes, total: axes.length })
+  );
+  api.on('get', '/api/units', () => jsonResponse([{ id: unit, symbol: 'kPa' }]));
+  api.on('post', `/api/experiments/{experiment_id}/design-proposals/${route}`, (request) => {
+    requests.push(request);
+    return preview();
   });
+  if (apply)
+    api.on('post', '/api/experiments/{experiment_id}/design-proposals/apply', (request) => {
+      writes.push(request);
+      return apply();
+    });
+  api.on(
+    'get',
+    '/api/experiments/{experiment_id}/design-proposals/history',
+    history ?? { designs: [], total: 0, limit: 5, offset: 0 }
+  );
+  const view = await renderApp(design(study), { auth: () => session.user });
+  const client = view.queryClient;
+  await settle(client);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('tab', { name: 'Planner' }));
   if (unavailable) await screen.findByText(unavailable);

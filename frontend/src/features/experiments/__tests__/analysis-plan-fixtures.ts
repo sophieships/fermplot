@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse } from '@/__tests__/json-response';
 import type {
@@ -7,10 +7,12 @@ import type {
 } from '@/lib/api/endpoints/experiment-analysis-plan';
 import type { PlannedUnitPage } from '@/lib/api/endpoints/experiment-design';
 import type { components } from '@/lib/api/generated/openapi';
+import { serveCapabilities, studyEtag, versioned } from './api-fixtures';
 import { snapshot } from './experiment-design-fixtures';
 
 export const experiment = experimentFixture();
-const etag = '"experiment:ffffffff-1111-4222-8333-444444444444:4"';
+const PLAN = '/api/experiments/{experiment_id}/analysis-plan';
+const etag = studyEtag('4');
 const createdAt = '2026-09-12T18:00:00Z';
 export const initial: AnalysisPlanRevision = {
   id: 'eeeeeeee-1111-4222-8333-444444444444',
@@ -67,45 +69,30 @@ export function revisionReceipt() {
   } satisfies components['schemas']['CommandReceiptRead']);
 }
 
+/** Serves the study's design. `canPlan: false` withholds design writes. */
 export function setupRequests({
   read = () => respond(plan),
   write = revisionReceipt,
   units = [],
+  canPlan = true,
 }: {
-  read?: (url: URL) => Response | Promise<Response>;
+  read?: (request: RecordedRequest) => Response | Promise<Response>;
   write?: () => Response;
   units?: PlannedUnitPage['units'];
+  canPlan?: boolean;
 } = {}) {
-  const experimentPath = `/api/experiments/${experiment.id}`;
-  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
-    const url = new URL(String(input));
-    switch (url.pathname) {
-      case `${experimentPath}/analysis-plan`:
-        return init?.method === 'PUT' ? write() : read(url);
-      case `${experimentPath}/factors`:
-        return jsonResponse(snapshot.data, { headers: { ETag: snapshot.etag } });
-      case `${experimentPath}/design-units`:
-        return jsonResponse(
-          { units, total: units.length, limit: 20, offset: 0 },
-          {
-            headers: { ETag: snapshot.etag },
-          }
-        );
-      case '/api/units':
-        return jsonResponse([]);
-      default:
-        throw new Error(`Unexpected request to ${url.pathname}`);
-    }
-  });
-  vi.stubGlobal('fetch', fetch);
+  const api = stubApiFetch();
+  serveCapabilities(api, (operation) => operation !== 'experiments.design.write' || canPlan);
+  api.on('get', PLAN, read);
+  api.on('put', PLAN, write);
+  api.on('get', '/api/experiments/{experiment_id}/factors', () => versioned(snapshot.data));
+  api.on('get', '/api/experiments/{experiment_id}/design-units', () =>
+    versioned({ units, total: units.length, limit: 20, offset: 0 })
+  );
+  api.on('get', '/api/units', []);
   return {
-    writes: () =>
-      fetch.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => init),
-    reads: () =>
-      fetch.mock.calls
-        .filter(
-          ([input, init]) => String(input).includes('/analysis-plan?') && init?.method === 'GET'
-        )
-        .map(([input]) => new URL(String(input)).searchParams),
+    api,
+    writes: () => api.requestsTo('put', PLAN),
+    reads: () => api.requestsTo('get', PLAN).map(({ query }) => query),
   };
 }

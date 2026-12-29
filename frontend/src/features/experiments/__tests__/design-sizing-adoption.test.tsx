@@ -67,7 +67,7 @@ it('recovers only the reviewed loss-protected allocation after a lost receipt', 
   fireEvent.click(save);
   fireEvent.click(save);
   await waitFor(() => expect(writes).toHaveLength(1));
-  expect(JSON.parse(String(writes[0].body))).toEqual({
+  expect(writes[0].body).toEqual({
     request: requestedInputs(requests),
     policy: 'any_one_loss',
     digest: '13'.padStart(64, '0'),
@@ -83,13 +83,11 @@ it('recovers only the reviewed loss-protected allocation after a lost receipt', 
   await user.click(screen.getByRole('button', { name: 'Retry adoption' }));
   await screen.findByText(/Design adopted/);
   expect(writes).toHaveLength(2);
-  expect(writes[1].body).toBe(writes[0].body);
-  const headers = new Headers(writes[0].headers);
+  expect(writes[1].body).toEqual(writes[0].body);
+  const headers = writes[0].headers;
   expect(headers.get('If-Match')).toBe(snapshot.etag);
   expect(headers.get('Idempotency-Key')).toBeTruthy();
-  expect(new Headers(writes[1].headers).get('Idempotency-Key')).toBe(
-    headers.get('Idempotency-Key')
-  );
+  expect(writes[1].headers.get('Idempotency-Key')).toBe(headers.get('Idempotency-Key'));
 });
 
 it('reviews a named precision target and invalidates both policies after a stale write', async () => {
@@ -151,7 +149,7 @@ it('reviews a named precision target and invalidates both policies after a stale
   field(/Reason for adoption/, 'Meet the interval width target.');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Adopt design' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(/Find run counts again/);
-  expect(JSON.parse(String(writes[0].body))).toMatchObject({
+  expect(writes[0].body).toMatchObject({
     policy: 'intact',
     digest: '25'.padStart(64, '0'),
     request: {
