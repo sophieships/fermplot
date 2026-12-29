@@ -58,6 +58,7 @@
     "assays": {
       "included": true,
       "members": [
+        "samples.csv",
         "assays.csv"
       ]
     },

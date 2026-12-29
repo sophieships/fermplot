@@ -718,8 +718,8 @@ def test_run_bundle_exports_samples_without_assay_results(principal_factory):
                 phase_label="feed",
                 volume_ml=25.0,
                 withdrawal_kind="analytical_sample",
-                kind_origin={"kind": "person", "actor": "Scientist"},
-                storage_condition={"kind": "temperature_c", "celsius": -80.0},
+                kind_origin={"kind": "person", "actor": "Scientist", "at": NOW.isoformat()},
+                storage_condition={"temperature_c": -80.0, "origin": "measured"},
                 correction_history=[{"field": "volume_ml", "before": 20.0, "after": 25.0}],
                 created_at=NOW,
             )
@@ -734,7 +734,10 @@ def test_run_bundle_exports_samples_without_assay_results(principal_factory):
     assert rows[0]["id"] == str(sample_id)
     assert rows[0]["sample_code"] == "W-012"
     assert rows[0]["volume_ml"] == "25.0"
-    assert json.loads(rows[0]["storage_condition"]) == {"celsius": -80.0, "kind": "temperature_c"}
+    assert json.loads(rows[0]["storage_condition"]) == {
+        "origin": "measured",
+        "temperature_c": -80.0,
+    }
     assert json.loads(rows[0]["correction_history"]) == [
         {"after": 25.0, "before": 20.0, "field": "volume_ml"}
     ]

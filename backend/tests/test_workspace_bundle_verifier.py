@@ -1202,3 +1202,63 @@ def test_verifier_validates_samples_count_and_included_source_lineage(tmp_path):
     bad_report = verify_workspace_bundle(bad_sha_zip)
     assert bad_report.ok is False
     assert any("included source checksum_sha256 mismatch" in err for err in bad_report.errors)
+
+    # Contradictory integrity/checksum combinations -> verifier rejects both.
+    for integrity, checksum in (("verified_sha256", None), ("unverified_source", source_sha)):
+        contradiction_zip = tmp_path / f"contradiction-{integrity}.zip"
+        with zipfile.ZipFile(valid_zip, "r") as src, zipfile.ZipFile(contradiction_zip, "w") as dst:
+            manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+            manifest_doc["included_sources"][0]["integrity"] = integrity
+            manifest_doc["included_sources"][0]["checksum_sha256"] = checksum
+            for info in src.infolist():
+                if info.filename == MANIFEST_MEMBER:
+                    continue
+                dst.writestr(info, src.read(info.filename))
+            dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+        contradiction_report = verify_workspace_bundle(contradiction_zip)
+        assert contradiction_report.ok is False
+        assert any("integrity/checksum mismatch" in err for err in contradiction_report.errors), (
+            contradiction_report.errors
+        )
+
+    # Duplicate data_source_id across two source members -> verifier rejects.
+    dup_source_zip = tmp_path / "dup-data-source.zip"
+    second_member = f"runs/{run_id}/sources/input-2.csv"
+    with zipfile.ZipFile(valid_zip, "r") as src, zipfile.ZipFile(dup_source_zip, "w") as dst:
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        first_inc = dict(manifest_doc["included_sources"][0])
+        second_inc = {**first_inc, "member": second_member, "filename": "input-2.csv"}
+        manifest_doc["included_sources"].append(second_inc)
+        manifest_doc["counts"]["sources"] = 2
+        manifest_doc["members"].append(
+            {"path": second_member, "sha256": source_sha, "bytes": len(source_bytes)}
+        )
+        for info in src.infolist():
+            if info.filename == MANIFEST_MEMBER:
+                continue
+            dst.writestr(info, src.read(info.filename))
+        dst.writestr(second_member, source_bytes)
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+    dup_report = verify_workspace_bundle(dup_source_zip)
+    assert dup_report.ok is False
+    assert any("duplicate data_source_id" in err for err in dup_report.errors), dup_report.errors
+
+    # Truncated samples.csv row -> verifier rejects instead of counting it.
+    short_sample_zip = tmp_path / "short-sample-row.zip"
+    bad_samples_bytes = _csv_bytes(SAMPLES_HEADER, [("only-one-cell",)])
+    with zipfile.ZipFile(valid_zip, "r") as src, zipfile.ZipFile(short_sample_zip, "w") as dst:
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        samples_path = f"runs/{run_id}/samples.csv"
+        for member in manifest_doc["members"]:
+            if member["path"] == samples_path:
+                member["sha256"] = sha256_hex(bad_samples_bytes)
+                member["bytes"] = len(bad_samples_bytes)
+        for info in src.infolist():
+            if info.filename in (MANIFEST_MEMBER, samples_path):
+                continue
+            dst.writestr(info, src.read(info.filename))
+        dst.writestr(samples_path, bad_samples_bytes)
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+    short_report = verify_workspace_bundle(short_sample_zip)
+    assert short_report.ok is False
+    assert any("expected 19 columns" in err for err in short_report.errors), short_report.errors

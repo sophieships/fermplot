@@ -428,8 +428,12 @@ def test_offline_recomputation_from_exported_workspace_bundle(
                 sample_time_hours=1.5,
                 volume_ml=15.0,
                 withdrawal_kind="analytical_sample",
-                kind_origin={"kind": "person", "actor": "Scientist"},
-                storage_condition={"kind": "temperature_c", "celsius": -20.0},
+                kind_origin={
+                    "kind": "person",
+                    "actor": "Scientist",
+                    "at": "2026-01-01T00:00:00+00:00",
+                },
+                storage_condition={"temperature_c": -20.0, "origin": "measured"},
                 correction_history=[{"field": "volume_ml", "before": 10.0, "after": 15.0}],
             )
         )
@@ -500,8 +504,8 @@ def test_offline_recomputation_from_exported_workspace_bundle(
         assert sample_rows[0]["sample_code"] == "W-NO-ASSAY"
         assert sample_rows[0]["volume_ml"] == "15.0"
         assert json.loads(sample_rows[0]["storage_condition"]) == {
-            "celsius": -20.0,
-            "kind": "temperature_c",
+            "origin": "measured",
+            "temperature_c": -20.0,
         }
         assert json.loads(sample_rows[0]["correction_history"]) == [
             {"after": 15.0, "before": 10.0, "field": "volume_ml"}

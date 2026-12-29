@@ -73,8 +73,11 @@ def verify_run_members(
         run_dir_id = parts[1]
         rel = "/".join(parts[2:])
         runs_members.setdefault(run_dir_id, set()).add(rel)
-        if len(parts) == 4 and parts[2] == "sources":
-            source_members.add(name)
+        if parts[2] == "sources":
+            if len(parts) != 4:
+                errors.append(f"unexpected source member path: {name}")
+            else:
+                source_members.add(name)
         elif parts[2] == "superseded":
             if manifest.export_scope == "scientific":
                 errors.append(f"unexpected superseded snapshot in scientific export: {name}")
@@ -161,6 +164,7 @@ def verify_run_members(
         errors.append("sample count does not match manifest.counts.samples")
 
     seen_included_members: set[str] = set()
+    seen_data_source_ids: set[str] = set()
     for included in manifest.included_sources:
         if str(included.run_id) not in runs_members:
             errors.append(f"included source references unknown run_id {included.run_id}")
@@ -172,6 +176,12 @@ def verify_run_members(
         if included.member in seen_included_members:
             errors.append(f"duplicate included source member: {included.member}")
         seen_included_members.add(included.member)
+        source_id = str(included.data_source_id)
+        if source_id in seen_data_source_ids:
+            errors.append(f"duplicate data_source_id in source manifest: {source_id}")
+        seen_data_source_ids.add(source_id)
+        if (included.integrity == "verified_sha256") != (included.checksum_sha256 is not None):
+            errors.append(f"included source integrity/checksum mismatch for {included.member}")
         member_entry = manifest_map.get(included.member)
         if member_entry is None:
             errors.append(f"included source references missing archive member: {included.member}")
@@ -185,3 +195,7 @@ def verify_run_members(
     for omitted in manifest.omitted_sources:
         if str(omitted.run_id) not in runs_members:
             errors.append(f"omitted source references unknown run_id {omitted.run_id}")
+        source_id = str(omitted.data_source_id)
+        if source_id in seen_data_source_ids:
+            errors.append(f"duplicate data_source_id in source manifest: {source_id}")
+        seen_data_source_ids.add(source_id)

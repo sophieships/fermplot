@@ -31,7 +31,18 @@ def _check_csv_header(
                 return 0
             if not count_rows:
                 return 0
-            return sum(1 for _ in reader)
+            rows = 0
+            for line_no, row in enumerate(reader, start=2):
+                if len(row) != len(expected):
+                    errors.append(
+                        f"{member}:{line_no}: expected {len(expected)} columns, got {len(row)}"
+                    )
+                    return rows
+                if not row[0] or not row[1]:
+                    errors.append(f"{member}:{line_no}: missing required sample id or sample_code")
+                    return rows
+                rows += 1
+            return rows
     except (UnicodeDecodeError, csv.Error, KeyError) as exc:
         errors.append(f"{member}: unreadable CSV ({exc})")
         return 0
