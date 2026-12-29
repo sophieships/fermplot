@@ -21,6 +21,7 @@ from app.services.effects.fit import model as effects_model
 from app.services.effects.retained import inputs as study_effects_inputs
 from app.services.effects.retained import read as effects_read
 from tests.analysis_plan_fixtures import (
+    StudyCase,
     add_other_response,
     effects_artifact_spec,
     set_retained_peak,
@@ -42,9 +43,12 @@ from tests.report_publication_fixtures import BOARD, _pin, _place, _publish, _pu
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import _new_experiment
 from tests.test_effects_captures_api import _capture_path, _complete
+from tests.test_study_effects_split_plot_api import SPLIT_PLOT
 from tests.test_study_effects_split_plot_api import split_plot as split_plot
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("enable_effects_artifacts")]
+
+SEEDED = StudyCase(values="seeded")
 
 
 def _head(study, artifact_id):
@@ -87,8 +91,8 @@ def _bump_model(monkeypatch, *, split=False):
         monkeypatch.setattr(module, name, getattr(module, name) + 1)
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_effects_artifact_fit_can_outlast_the_snapshot_budget(study, monkeypatch):
-    study.refresh(study.run_ids)
     spec = effects_artifact_spec(study)
     expected = _head(study, _created_artifact(study, spec))
 
@@ -111,8 +115,8 @@ def test_effects_artifact_fit_can_outlast_the_snapshot_budget(study, monkeypatch
     assert actual["input_vector_hash"] == expected["input_vector_hash"]
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_template_previews_and_publishes_effects_after_the_shared_snapshot(study, monkeypatch):
-    study.refresh(study.run_ids)
     spec = effects_artifact_spec(study)
     base = starter_templates.named_template("study-response-review:v4")
     table, indicator, narrative = base.items
@@ -171,9 +175,10 @@ def test_template_previews_and_publishes_effects_after_the_shared_snapshot(study
     assert elapsed == 3 * 3600
 
 
-@pytest.mark.parametrize("study", ["raw", "lenth"], indirect=True)
+@pytest.mark.parametrize(
+    "study", [SEEDED, StudyCase("lenth", values="seeded")], ids=["raw", "lenth"], indirect=True
+)
 def test_saving_a_fit_pins_the_live_outcome_and_reuses_the_capture_and_refresh(study):
-    study.refresh(study.run_ids)
     live = study.effects()
     spec = effects_artifact_spec(study)
     preview = study.client.post("/api/artifacts/preview", json={"spec": spec})
@@ -219,8 +224,8 @@ def test_saving_a_fit_pins_the_live_outcome_and_reuses_the_capture_and_refresh(s
     assert _counts(study) == (2, 2, 2, 1)
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_saving_after_completion_keeps_the_first_capture_provenance(study):
-    study.refresh(study.run_ids)
     [capture] = _complete(study, acknowledge_incomplete=True, reason="No reference result")[
         "effects_captures"
     ]
@@ -232,7 +237,7 @@ def test_saving_after_completion_keeps_the_first_capture_provenance(study):
     assert _counts(study) == (1, 1, 1, 1)
 
 
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize("study", [SPLIT_PLOT], indirect=True)
 @pytest.mark.parametrize(
     ("design", "split"),
     [
@@ -328,8 +333,8 @@ def test_a_refusal_before_model_inputs_are_formed_still_reuses_its_capture(study
     assert _head(study, artifact_id) == before
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_cell_and_plan_changes_and_archival_leave_the_payload_frozen(study, scalar_fixture):
-    study.refresh(study.run_ids)
     artifact_id = _created_artifact(study, effects_artifact_spec(study))
     path = f"/api/artifact-materializations/{_head(study, artifact_id)['id']}"
     frozen = study.client.get(path).json()
@@ -472,8 +477,8 @@ def test_a_refused_fit_is_saved_and_a_retired_response_is_unavailable(study):
     assert "source_removed" in head["freshness"]["reasons"]
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_capture_edge_and_reads_are_workspace_scoped(study, api_client, principal_factory):
-    study.refresh(study.run_ids)
     artifact_id = _created_artifact(study, effects_artifact_spec(study))
     head = _head(study, artifact_id)
     outsider = api_client(
@@ -516,11 +521,11 @@ def test_capture_edge_and_reads_are_workspace_scoped(study, api_client, principa
     ) == ("23503", "artifact_dependencies_effects_capture_fkey")
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_a_document_board_publishes_effects_and_its_retained_inputs(
     study, scalar_fixture, monkeypatch
 ):
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
-    study.refresh(study.run_ids)
     artifact = _detail(study, _created_artifact(study, effects_artifact_spec(study)))
     head = artifact["head_materialization"]
     with Session(study.engine) as db, db.begin():
@@ -558,9 +563,9 @@ def test_a_document_board_publishes_effects_and_its_retained_inputs(
     assert refused.json()["detail"]["reasons"] == ["method_changed"]
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 @pytest.mark.parametrize("change", ["result", "model"])
 def test_a_change_between_preparation_and_the_fence_publishes_nothing(study, monkeypatch, change):
-    study.refresh(study.run_ids)
     spec = effects_artifact_spec(study)
     prepare = artifacts.prepare
 
