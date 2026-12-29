@@ -44,7 +44,7 @@ def _problems(cases: list[ET.Element]) -> list[ET.Element]:
 
 
 def _repro(job: str, node_id: str, file: str) -> str:
-    if job == "frontend":
+    if job.startswith("frontend"):
         command = "cd frontend && bun run test:run"
         return f"{command} {shlex.quote(file)}" if file else command
     if job.startswith("backend-integration-"):
@@ -54,10 +54,11 @@ def _repro(job: str, node_id: str, file: str) -> str:
         target = shlex.quote(node_id).replace("$", "$$")
         assignment = shlex.quote(f"TEST_PATHS={target}")
         return f"make test-integration {assignment} CI_INTEGRATION_WORKERS=0"
+    tooling = "tooling" if job == "tooling" else "not tooling"
     command = (
         "cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL "
         "UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest -n 0 "
-        "-m 'not integration and not performance and not synth'"
+        f"-m '{tooling} and not integration and not performance and not synth'"
     )
     return f"{command} {shlex.quote(node_id if file else 'tests')}"
 
@@ -71,7 +72,7 @@ def _status(cases: list[ET.Element]) -> str:
 
 
 def _report(job: str, initial: Path, rerun: Path | None) -> list[dict[str, str]]:
-    frontend = job == "frontend"
+    frontend = job.startswith("frontend")
     retries = _cases(rerun, frontend)
     failures = []
     for key, cases in sorted(_cases(initial, frontend).items()):
@@ -120,7 +121,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     report = commands.add_parser("report")
-    report.add_argument("job", help="backend, backend-integration-<shard>, or frontend")
+    report.add_argument("job", help="backend, tooling, backend-integration-<shard>, or frontend-<shard>")
     report.add_argument("initial", type=Path)
     report.add_argument("output", type=Path)
     report.add_argument("--rerun", type=Path)

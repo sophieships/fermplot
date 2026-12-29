@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit test-tooling test-tooling-tree ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -16,8 +16,9 @@ help:
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: the ci-pr bounded gate for the diff"
 	@echo "                             (incl. uncommitted); a sensitive diff stays bounded"
 	@echo "  make ci-fast               The no-services subset of ci (skips integration, security)"
-	@echo "  make ci-backend            Run backend unit, lint, format and type checks"
-	@echo "  make ci-backend-unit       Run backend non-integration tests"
+	@echo "  make ci-backend            Run backend unit, tooling, lint, format and type checks"
+	@echo "  make ci-backend-unit       Run backend non-integration product tests"
+	@echo "  make test-tooling          Run the CI, ops, lint and repository-script tests (marker: tooling)"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks, the format check and the type check"
 	@echo "  make format-backend        Sort imports and format backend Python with ruff"
 	@echo "  make format-frontend       Sort imports and format frontend code with Biome"
@@ -174,15 +175,28 @@ layout-skeleton:
 frontend-env:
 	cd frontend && bun install --frozen-lockfile
 
-ci-backend: ci-backend-unit ci-backend-docstyle
+ci-backend: ci-backend-unit test-tooling ci-backend-docstyle
 
 # `env -u`: backend/tests/conftest.py switches to integration mode at import time
 # when TEST_DATABASE_URL is set, so an exported DSN would silently change this lane.
 CI_UNIT_WORKERS ?= 4
 UNIT_PYTEST_ARGS := -n $(CI_UNIT_WORKERS) --dist=worksteal
+# CORE_ONLY_TEST_PATHS narrows the gate's selected files, never a whole suite.
+WHOLE_UNIT_ENV := env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL -u CORE_ONLY_TEST_PATHS UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute
 ci-backend-unit:
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) tests -m "not integration and not performance and not synth"
+	cd backend && $(WHOLE_UNIT_ENV) uv run pytest $(UNIT_PYTEST_ARGS) tests -m "not tooling and not integration and not performance and not synth"
+
+# Collecting only the marked files skips importing the product tests.
+TOOLING_MARKER := tooling
+TOOLING_PYTEST_ARGS ?=
+test-tooling:
+	$(BACKEND_SYNC)
+	cd backend && $(WHOLE_UNIT_ENV) uv run python -m pytest $(UNIT_PYTEST_ARGS) $(TOOLING_PYTEST_ARGS) $$(grep -rlw --include='test_*.py' 'pytest.mark.$(TOOLING_MARKER)' tests) -m "$(TOOLING_MARKER) and not integration and not performance and not synth"
+
+# The tooling tests that read the application, test and frontend sources.
+test-tooling-tree: TOOLING_MARKER := tooling_tree
+test-tooling-tree: test-tooling
 
 test-synth:
 	$(BACKEND_SYNC)

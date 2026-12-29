@@ -23,6 +23,8 @@ from tests.ops_host_fixtures import (
     stub_host,
 )
 
+pytestmark = pytest.mark.tooling
+
 BACKEND = "ghcr.io/sophieships/fermplot/backend"
 FRONTEND = "ghcr.io/sophieships/fermplot/frontend"
 

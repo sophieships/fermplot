@@ -10,6 +10,9 @@ import pytest
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "ci_changed.py"
 sys.path.insert(0, str(SCRIPT_PATH.parent))
 import ci_changed  # noqa: E402
+import ci_job_inputs  # noqa: E402
+
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
 
 
 @pytest.mark.parametrize(
@@ -19,7 +22,6 @@ import ci_changed  # noqa: E402
         "frontend/vitest.config.ts",
         "frontend/vite.config.ts",
         "frontend/index.html",
-        "docker/frontend/nginx.conf",
     ],
 )
 def test_frontend_only_selects_the_frontend_and_doc_style_lanes(path):
@@ -34,7 +36,8 @@ def test_database_change_selects_backend_and_style_lanes():
 
     assert unknown == []
     assert lanes.make_targets() == (
-        "ci-doc-style ci-backend-unit ci-compose ci-backend-docstyle ci-integration ci-security"
+        "ci-doc-style ci-backend-unit ci-compose test-tooling-tree ci-backend-docstyle "
+        "ci-integration ci-security"
     )
 
 
@@ -197,6 +200,65 @@ def test_a_proof_change_adds_no_other_test_lane_and_no_local_lean_target():
     assert unknown == []
     assert lanes == ci_changed.LaneSelection(support_proof=True, docs_prose=True)
     assert lanes.make_targets() == "ci-doc-style"
+
+
+@pytest.mark.parametrize(
+    ("path", "targets"),
+    [
+        ("scripts/ops/deploy.sh", ["test-tooling"]),
+        ("scripts/check_doc_style.py", ["test-tooling"]),
+        (".github/workflows/coverage.yml", ["test-tooling"]),
+        ("make/gates.mk", ["test-tooling"]),
+        ("docker/frontend/nginx.conf", ["test-tooling"]),
+        ("docker-compose.prod.yml", ["test-tooling"]),
+        ("infra/alpha/bootstrap-host.sh", ["test-tooling"]),
+        ("backend/pyproject.toml", ["test-tooling"]),
+        ("backend/docker-entrypoint.sh", ["test-tooling"]),
+        ("backend/tests/test_ops_deploy.py", ["test-tooling"]),
+        ("backend/tests/ops_host_fixtures.py", ["test-tooling"]),
+        ("backend/tests/ci_shards.py", ["test-tooling"]),
+        ("backend/tests/conftest.py", ["test-tooling"]),
+        ("backend/app/services/boards.py", ["test-tooling-tree"]),
+        ("backend/tests/test_runs_api.py", ["test-tooling-tree"]),
+        ("frontend/src/router.tsx", ["test-tooling-tree"]),
+        ("docs/contracts/fixtures/golden/openapi.json", ["test-tooling-tree"]),
+        ("frontend/package.json", []),
+        ("docs/architecture.md", []),
+        ("scripts/doc-style-exempt.txt", []),
+    ],
+)
+def test_the_slow_tooling_tests_run_for_their_own_inputs_only(path, targets):
+    lanes, _ = ci_changed.classify_paths([path])
+
+    assert lanes.tooling_targets() == targets
+
+
+@pytest.mark.parametrize(
+    ("path", "journey"),
+    [
+        ("frontend/e2e/runs.spec.ts", True),
+        ("frontend/src/router.tsx", True),
+        ("frontend/src/providers/auth-provider.tsx", True),
+        ("frontend/src/components/session-boundary.tsx", True),
+        ("frontend/src/components/workspace-app-shell.tsx", True),
+        ("frontend/src/lib/api/auth-session.ts", True),
+        ("backend/tests/browser_journey.py", True),
+        ("frontend/e2e/README.md", False),
+        ("frontend/src/features/runs/runs-view.tsx", False),
+        ("backend/app/main.py", False),
+    ],
+)
+def test_the_app_shell_and_its_specs_select_the_browser_journey(path, journey):
+    assert ci_job_inputs.selects_browser_journey([path]) == journey
+
+
+def test_every_named_tooling_and_browser_input_exists():
+    named = (*ci_job_inputs.TOOLING_INPUTS, *ci_job_inputs.BROWSER_JOURNEY_INPUTS)
+    tracked = subprocess.check_output(["git", "ls-files"], cwd=ci_changed.REPO_ROOT, text=True)
+
+    assert [
+        name for name in named if not any(p.startswith(name) for p in tracked.splitlines())
+    ] == []
 
 
 def test_an_unchecked_document_selects_only_the_doc_style_lane():
@@ -393,24 +455,24 @@ def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path, git
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
-        (
-            "frontend/vitest.config.ts",
-            "backend=false\nfrontend=true\ndocstyle=false\nsynth=false\nsupport_proof=false",
-        ),
-        (
-            "verification/support/Joint.lean",
-            "backend=false\nfrontend=false\ndocstyle=false\nsynth=false\nsupport_proof=true",
-        ),
-        (
-            "backend/app/db/test_database.py",
-            "backend=true\nfrontend=false\ndocstyle=true\nsynth=false\nsupport_proof=false",
-        ),
+        ("frontend/vitest.config.ts", {"frontend"}),
+        ("frontend/e2e/runs.spec.ts", {"frontend", "browser_journey"}),
+        ("verification/support/Joint.lean", {"support_proof"}),
+        ("scripts/ops/maintenance-page-rehearsal.sh", {"tooling"}),
+        ("backend/app/db/test_database.py", {"backend", "docstyle", "tooling_tree"}),
         (
             "frontend/eslint-rules/no-swallowed-errors.test.mjs",
-            "backend=true\nfrontend=true\ndocstyle=false\nsynth=false\nsupport_proof=false",
+            {"backend", "frontend", "tooling_tree"},
         ),
     ],
-    ids=["frontend-only", "support-proof", "backend-only", "shared-test-input"],
+    ids=[
+        "frontend-only",
+        "browser-journey",
+        "support-proof",
+        "tooling-only",
+        "backend-only",
+        "shared-test-input",
+    ],
 )
 def test_train_dispatch_selects_lanes_from_the_batch_diff(
     github_diff, tmp_path, monkeypatch, capsys, path, expected
@@ -422,7 +484,11 @@ def test_train_dispatch_selects_lanes_from_the_batch_diff(
     monkeypatch.setattr(sys, "argv", [str(SCRIPT_PATH), "--github"])
 
     assert ci_changed.main() == 0
-    assert capsys.readouterr().out.strip() == expected + "\ngolden_openapi=false"
+    outputs = dict(line.split("=") for line in capsys.readouterr().out.splitlines())
+    assert outputs == {
+        name: str(name in expected).lower()
+        for name in (*ci_changed.LANE_NAMES, "golden_openapi", "browser_journey")
+    }
 
 
 def test_train_dispatch_runs_backend_when_a_shared_test_file_is_renamed(
@@ -506,7 +572,8 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
 
     assert (
         result.stdout.strip() == "backend=true\nfrontend=true\ndocstyle=true\nsynth=true\n"
-        "support_proof=true\ngolden_openapi=false"
+        "support_proof=true\ntooling=true\ntooling_tree=true\n"
+        "golden_openapi=false\nbrowser_journey=true"
     )
     assert mode.stdout.strip() == "mode=full"
 

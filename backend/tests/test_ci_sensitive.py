@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import ci_changed
 import ci_sensitive
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 GENERATION_FILE = '"""Stored data shape."""\n\nDATA_GENERATION = 4\n'
 
 

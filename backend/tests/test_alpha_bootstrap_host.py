@@ -6,6 +6,10 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.tooling
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP_SCRIPT = REPO_ROOT / "infra" / "alpha" / "bootstrap-host.sh"
 DROP_IN = "/etc/systemd/system/docker.service.d/require-data-volume.conf"

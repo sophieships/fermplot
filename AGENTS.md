@@ -15,12 +15,16 @@ guide disagrees with source code, follow source code and update this file.
   refuse before reset. Avoid `make test-db-prune PRUNE_ARGS='--all-test-databases --yes'`
   while other worktrees are active.
 - PRs run static checks, `core`, selected tests and affected scientific `reference` files.
-  Above the backend cap all units run, but integration stays bounded. Use
+  A `backend/` change runs every product unit test, but integration stays bounded. Use
   `make test-integration TEST_PATHS=...` for missed cases. Frontend diffs check the build
-  and bundle budget, with full Vitest fallbacks in a parallel job. Migrations, a changed
+  and bundle budget, with full Vitest fallbacks in parallel jobs. Migrations, a changed
   `DATA_GENERATION` value, request inputs newly required by an existing API operation, and
   trains take full lanes. See `scripts/ci_changed.py`, `scripts/ci_sensitive.py` and
   `scripts/test_changed.py`.
+- Mark tests of CI, ops, lint or `scripts/` code that import no `app` module
+  `pytest.mark.tooling` (`make test-tooling`), plus `pytest.mark.tooling_tree` if they read
+  the backend or frontend sources. A PR runs them when it changes `TOOLING_INPUTS`
+  (`scripts/ci_job_inputs.py`); full runs always do.
 - Keep PRs in **draft** while iterating; push and check `gh pr checks` instead of running
   full suites locally, and end your turn when only CI is running. `main`'s state never
   blocks a PR (failed jobs rerun once). Mark ready once `CI success (draft)` is green; if

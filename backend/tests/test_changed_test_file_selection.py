@@ -11,6 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import test_changed
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 CHANGED_BACKEND_TESTS = [
     "backend/tests/test_profiled_table_upload.py",
     "backend/tests/test_ci_changed.py",
@@ -34,52 +36,67 @@ FRONTEND_OVER_THE_CAP_GRAPH = {
 @pytest.mark.parametrize(
     ("path", "reader"),
     [
-        (".github/actions/pr-gate/action.yml", "backend/tests/test_github_action_pins.py"),
-        (".github/actions/toolchain/action.yaml", "backend/tests/test_github_action_pins.py"),
         (".gitignore", "backend/tests/test_operator_database.py"),
-        (".repo-gates.toml", "backend/tests/test_review_rules_check.py"),
         ("docs/run-bundle-pandas.md", "backend/tests/test_run_bundle_pandas.py"),
-        ("infra/alpha/bootstrap-host.sh", "backend/tests/test_alpha_bootstrap_host.py"),
-        ("verification/support/replay_deletion.py", "backend/tests/test_ci_changed.py"),
-        ("verification/support/replay_joint.py", "backend/tests/test_ci_changed.py"),
     ],
 )
 def test_repository_inputs_run_their_readers_without_a_full_suite(path, reader):
-    _, selected, _, _, fallback = test_changed.gate_plan([path], {}, {})
+    lanes, selected, *_ = test_changed.gate_plan([path], {}, {})
 
     assert reader in selected
-    assert not fallback
+    assert "ci-backend-unit" not in lanes
 
 
 @pytest.mark.parametrize(
-    ("paths", "backend_graph", "frontend_lane", "fallback"),
+    ("path", "lane"),
     [
-        pytest.param(["frontend/src/lib/units.ts"], {}, "test-frontend", "0", id="frontend-only"),
-        pytest.param(["frontend/src/globals.css"], {}, "ci-frontend-test", "0", id="full-frontend"),
+        (".github/actions/pr-gate/action.yml", "test-tooling"),
+        (".repo-gates.toml", "test-tooling"),
+        ("infra/alpha/bootstrap-host.sh", "test-tooling"),
+        ("scripts/ops/deploy.sh", "test-tooling"),
+        ("backend/tests/test_ops_deploy.py", "test-tooling"),
+        ("verification/support/replay_joint.py", "test-tooling-tree"),
+        ("backend/app/core/units.py", "test-tooling-tree"),
+    ],
+)
+def test_a_tooling_test_runs_in_its_own_lane_only(path, lane):
+    lanes, selected, *_ = test_changed.gate_plan([path], {}, {})
+
+    assert [name for name in lanes if name.startswith("test-tooling")] == [lane]
+    assert not set(selected) & set(test_changed.tooling_backend_tests())
+
+
+@pytest.mark.parametrize(
+    ("paths", "backend_graph", "frontend_lane", "whole_unit"),
+    [
+        pytest.param(["frontend/src/lib/units.ts"], {}, "test-frontend", False, id="frontend-only"),
         pytest.param(
-            ["frontend/README.md", "frontend/e2e/README.md"], {}, None, "0", id="frontend-docs"
+            ["frontend/src/globals.css"], {}, "ci-frontend-test", False, id="full-frontend"
+        ),
+        pytest.param(
+            ["frontend/README.md", "frontend/e2e/README.md"], {}, None, False, id="frontend-docs"
         ),
         pytest.param(
             ["frontend/src/README.md", "frontend/src/lib/units.ts"],
             {},
             "test-frontend",
-            "0",
+            False,
             id="docs-and-source",
         ),
         pytest.param(
             ["backend/app/core/units.py", "frontend/src/lib/units.ts"],
             OVER_THE_CAP_GRAPH,
             "test-frontend",
-            "1",
+            True,
             id="backend-over-cap",
         ),
         pytest.param(
-            ["backend/tests/test_ci_changed.py"], OVER_THE_CAP_GRAPH, None, "0", id="backend-only"
+            ["backend/tests/test_ci_changed.py"], OVER_THE_CAP_GRAPH, None, True, id="backend-only"
         ),
     ],
 )
 def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
-    monkeypatch, capsys, paths, backend_graph, frontend_lane, fallback
+    monkeypatch, capsys, paths, backend_graph, frontend_lane, whole_unit
 ):
     calls = []
 
@@ -119,7 +136,7 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
             assert facts["backend"] == len(set(env["TEST_PATHS"].split()) - core)
             assert facts["frontend"] == len(shlex.split(env.get("FRONTEND_TEST_PATHS", "")))
             assert facts["changed"] == len(paths)
-            assert facts["full_unit"] == (fallback == "1")
+            assert facts["full_unit"] == whole_unit
             assert facts["full_vitest"] == (frontend_lane == "ci-frontend-test")
             assert facts["static"] == bool(frontend_lane)
             assert facts["split"] == (lane_filter == "backend")
@@ -133,16 +150,20 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
     ) = calls
     assert integration == ["test-integration"]
     assert "test-integration" not in rest
-    assert sorted(integration + rest) == sorted(all_lanes)
+    tooling = [lane for lane in all_lanes if lane.startswith("test-tooling")]
+    assert sorted(integration + rest + tooling) == sorted(all_lanes)
     assert [lane for lane in rest if "frontend" in lane] == (
         ["ci-frontend-static", frontend_lane, "ci-frontend-build"] if frontend_lane else []
     )
     assert backend == [lane for lane in rest if "frontend" not in lane]
-    assert all_env["CI_UNIT_FALLBACK"] == fallback
-    assert ("exceed the cap" in all_plan) == (fallback == "1")
+    assert ("ci-backend-unit" in rest) == whole_unit
+    assert ("test-unit" in rest) == (not whole_unit)
+    assert ("exceed the cap" in all_plan) == (
+        backend_graph is OVER_THE_CAP_GRAPH and len(paths) > 1
+    )
     assert all_env["TEST_PATHS"]
     assert all_env["CORE_ONLY_TEST_PATHS"]
-    for name in ("TEST_PATHS", "CORE_ONLY_TEST_PATHS", "CI_UNIT_FALLBACK", "FRONTEND_TEST_PATHS"):
+    for name in ("TEST_PATHS", "CORE_ONLY_TEST_PATHS", "UNIT_TEST_PATHS", "FRONTEND_TEST_PATHS"):
         assert (
             integration_env.get(name)
             == rest_env.get(name)
@@ -157,7 +178,7 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
 @pytest.mark.parametrize(
     ("other_paths", "graph", "note"),
     [
-        (["backend/app/core/units.py"], OVER_THE_CAP_GRAPH, "33 backend test files exceed the cap"),
+        (["backend/app/core/units.py"], OVER_THE_CAP_GRAPH, "32 backend test files exceed the cap"),
         (
             ["backend/tests/conftest.py", "backend/tests/test_removed_by_this_diff.py"],
             CONFTEST_GRAPH,
@@ -169,20 +190,17 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
 def test_the_diffs_own_backend_test_files_run_when_the_selection_falls_back(
     other_paths, graph, note
 ):
-    lanes, selected, _, notes, _ = test_changed.gate_plan(
+    lanes, selected, _, notes = test_changed.gate_plan(
         [*other_paths, *CHANGED_BACKEND_TESTS], graph, {}
     )
 
-    assert selected == [
-        "backend/tests/test_ci_changed.py",
-        "backend/tests/test_profiled_table_upload.py",
-    ]
-    assert {"test-unit", "test-integration"} <= set(lanes)
+    assert selected == ["backend/tests/test_profiled_table_upload.py"]
+    assert {"ci-backend-unit", "test-tooling", "test-integration"} <= set(lanes)
     assert [n for n in notes if note in n]
 
 
 def test_an_unmapped_input_does_not_hide_the_integration_cap():
-    _, _, _, notes, _ = test_changed.gate_plan(
+    _, _, _, notes = test_changed.gate_plan(
         ["backend/app/core/units.py", "backend/pyproject.toml"], OVER_THE_CAP_GRAPH, {}
     )
 
@@ -203,44 +221,39 @@ def test_a_conftest_helper_or_deleted_test_selects_no_test_file():
 
 
 @pytest.mark.parametrize(
-    ("path", "graph", "fallback"),
+    ("path", "graph", "selected"),
     [
-        ("backend/tests/conftest.py", CONFTEST_GRAPH, True),
-        ("backend/app/core/units.py", OVER_THE_CAP_GRAPH, True),
+        ("backend/tests/conftest.py", CONFTEST_GRAPH, []),
+        ("backend/app/core/units.py", OVER_THE_CAP_GRAPH, []),
         (
             "backend/app/core/units.py",
             {"app.core.units": set(), "tests.test_case_0": {"app.core.units"}},
-            False,
+            ["tests/test_case_0.py"],
         ),
     ],
     ids=["unclassifiable", "over-cap", "classified"],
 )
-def test_unit_fallback_preserves_integration_scope(monkeypatch, capsys, path, graph, fallback):
+def test_a_backend_change_runs_every_product_unit_test_and_bounds_integration(
+    monkeypatch, path, graph, selected
+):
+    synth = "tests/test_synth_analysis_scoring.py"
+    core = "tests/test_workspace_invariants.py"
     monkeypatch.setattr(
         test_changed, "backend_graph", lambda: {**graph, "tests.test_synth_analysis_scoring": set()}
     )
-    monkeypatch.setattr(
-        test_changed, "core_backend_tests", lambda: ["backend/tests/test_workspace_invariants.py"]
-    )
-    monkeypatch.setenv("CI_UNIT_WORKERS", "1")
-    monkeypatch.delenv("CI_UNIT_FALLBACK_WORKERS", raising=False)
-    monkeypatch.setenv("MAKEFLAGS", "")
+    monkeypatch.setattr(test_changed, "core_backend_tests", lambda: [f"backend/{core}"])
     calls = []
     monkeypatch.setattr(
         test_changed, "run", lambda command, **options: calls.append((command, options["env"])) or 0
     )
 
-    assert test_changed.gate([path, "backend/tests/test_synth_analysis_scoring.py"], False) == 0
+    assert test_changed.gate([path, f"backend/{synth}"], False) == 0
 
     command, env = calls[0]
-    assert {"test-unit", "test-integration"} <= set(command)
-    files = [] if fallback else ["tests/test_case_0.py"]
-    files.extend(["tests/test_synth_analysis_scoring.py", "tests/test_workspace_invariants.py"])
-    assert env["TEST_PATHS"].split() == files
-    assert env["CORE_ONLY_TEST_PATHS"] == "tests/test_workspace_invariants.py"
-    assert env.get("CI_UNIT_FALLBACK") == ("1" if fallback else "0")
-    if fallback:
-        assert "running the whole backend unit suite" in capsys.readouterr().err
+    assert {"ci-backend-unit", "test-unit", "test-integration"} <= set(command)
+    assert env["TEST_PATHS"].split() == [*selected, synth, core]
+    assert env["CORE_ONLY_TEST_PATHS"] == core
+    assert env["UNIT_TEST_PATHS"] == synth
 
 
 @pytest.mark.parametrize(
@@ -259,7 +272,7 @@ def test_the_whole_frontend_unit_suite_runs_when_the_selection_falls_back(paths,
         "frontend/src/__tests__/removed-by-this-diff.test.ts",
     ]
 
-    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(paths, {}, graph)
+    lanes, _, frontend_tests, notes = test_changed.gate_plan(paths, {}, graph)
 
     assert frontend_tests == []
     assert {"ci-frontend-static", "ci-frontend-test"} <= set(lanes)
@@ -292,7 +305,7 @@ def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_b
     assert test_changed.main(["--paths-from-stdin", "--gate"]) == 0
 
     command, kwargs = calls[0]
-    assert {"test-unit", "test-integration", "ci-frontend-test"} <= set(command)
+    assert {"ci-backend-unit", "test-integration", "ci-frontend-test"} <= set(command)
     assert "tests/test_workspace_invariants.py" in kwargs["env"]["TEST_PATHS"].split()
     assert "tests/test_workspace_invariants.py" not in kwargs["env"]["CORE_ONLY_TEST_PATHS"].split()
     assert "FRONTEND_TEST_PATHS" not in kwargs["env"]

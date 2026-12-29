@@ -4,9 +4,13 @@ import io
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import test_changed  # noqa: E402
+
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
 
 COMMAND_RESPONSES = "tests/test_command_responses.py"
 

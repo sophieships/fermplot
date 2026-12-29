@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+pytestmark = pytest.mark.tooling
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "check-worker-compose.py"
 SPEC = importlib.util.spec_from_file_location("check_worker_compose", SCRIPT_PATH)

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.tooling
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKUP_SCRIPT = REPO_ROOT / "scripts" / "ops" / "pg-backup-to-s3.sh"
 RESTORE_SCRIPT = REPO_ROOT / "scripts" / "ops" / "pg-restore-rehearsal.sh"

@@ -72,7 +72,7 @@ def script_tests(paths: list[str]) -> list[str]:
 
 
 def fixture_reader_tests(paths: list[str]) -> list[str]:
-    """Keep direct readers of backend and contract fixtures during unit fallback."""
+    """Return the direct readers of changed backend and contract fixtures."""
     names = {
         Path(path).name for path in paths
         if path.startswith(("backend/tests/fixtures/", "docs/contracts/fixtures/"))
@@ -98,6 +98,11 @@ def _marked_backend_tests(marker: str) -> list[str]:
 def core_backend_tests() -> list[str]:
     """Return the test files that carry the ``core`` marker."""
     return _marked_backend_tests("core")
+
+
+def tooling_backend_tests() -> list[str]:
+    """Return the test files that carry the ``tooling`` marker."""
+    return _marked_backend_tests("tooling")
 
 
 def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
