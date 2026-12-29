@@ -122,6 +122,9 @@ export function useResponseRefresh(
       void client.invalidateQueries({
         queryKey: ['experiment', scopeKey, experiment.id, 'summary'],
       });
+      void client.invalidateQueries({
+        queryKey: ['experiment', scopeKey, experiment.id, 'effects'],
+      });
     }
   }, [study, client, scopeKey, experiment.id]);
 
