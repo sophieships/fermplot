@@ -20,5 +20,3 @@ export const TerminalIngestionJobStatusSchema = IngestionJobStatusSchema.extract
   'superseded',
   'dead_letter',
 ]);
-
-export type IngestionJobStatus = z.infer<typeof IngestionJobStatusSchema>;
