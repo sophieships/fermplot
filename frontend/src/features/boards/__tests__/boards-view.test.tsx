@@ -12,9 +12,8 @@ import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
-import { pending, sent } from '@/features/artifacts/__tests__/artifact-api-stub';
 import BoardsView from '../boards-view';
-import { BOARDS, stubBoardApi, TEMPLATES } from './board-api-stub';
+import { BOARDS, pending, sent, stubBoardApi, TEMPLATES } from './board-api-stub';
 
 let api: ReturnType<typeof stubBoardApi>;
 const reads = () => api.requestsTo('get', BOARDS);

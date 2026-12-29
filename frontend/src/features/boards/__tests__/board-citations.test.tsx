@@ -10,10 +10,9 @@ import {
   narrativeMaterialization,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { renderApp } from '@/__tests__/test-app';
-import { MATERIALIZATION } from '@/features/artifacts/__tests__/artifact-api-stub';
 import type { BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
-import { stubBoardApi } from './board-api-stub';
+import { MATERIALIZATION, stubBoardApi } from './board-api-stub';
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,

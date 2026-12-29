@@ -13,18 +13,12 @@ import {
   templatePreview,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
-import {
-  METRIC_ID,
-  pending,
-  sent,
-  stubPickers,
-} from '@/features/artifacts/__tests__/artifact-api-stub';
 import TemplatesView from '../templates-view';
-import { catalogue, stubBoardApi, TEMPLATES } from './board-api-stub';
+import { catalogue, pending, sent, stubBoardApi, TEMPLATES } from './board-api-stub';
+import { METRIC_ID, RUN_A, RUN_B, serveExperiments, stubPickers } from './template-picker-stub';
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
@@ -32,20 +26,13 @@ vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
 
 const PREVIEW = '/api/templates/{key}/preview';
 const INSTANTIATE = '/api/templates/{key}/instantiate';
-const RUN_A = '64810e7e-e135-4bac-88bb-76d9e68a1663';
-const RUN_B = '7f2bcdaa-787f-49f6-8a05-9d44dd3f7699';
 
 let api: ReturnType<typeof stubBoardApi>;
 const previews = () => api.requestsTo('post', PREVIEW);
 const creations = () => api.requestsTo('post', INSTANTIATE).map(sent);
-const runs = [
-  runListItemFixture({ id: RUN_A, name: 'Fed-batch 12' }),
-  runListItemFixture({ id: RUN_B, name: 'Fed-batch 13' }),
-];
-
 beforeEach(() => {
   api = stubBoardApi();
-  stubPickers(api, { runs });
+  stubPickers(api);
   api.on('post', PREVIEW, templatePreview());
   api.on(
     'post',
@@ -221,13 +208,11 @@ describe('binding, preview and instantiation', () => {
 
   it('picks a response from the chosen experiment and clears it when the experiment changes', async () => {
     api.on('get', TEMPLATES, catalogue(studyResponseTemplate()));
-    stubPickers(api, {
-      runs,
-      experiments: [
-        experimentFixture({ id: ids.experiment, name: 'Titer study' }),
-        experimentFixture({ id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' }),
-      ],
-    });
+    serveExperiments(
+      api,
+      experimentFixture({ id: ids.experiment, name: 'Titer study' }),
+      experimentFixture({ id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' })
+    );
     await bind();
     const experiment = screen.getByRole('combobox', { name: /^Experiment/ });
     const response = screen.getByRole('combobox', { name: /^Response/ });

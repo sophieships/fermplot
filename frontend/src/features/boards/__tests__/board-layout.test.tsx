@@ -17,10 +17,9 @@ import {
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { Theme } from '@/components/theme-provider';
-import { MATERIALIZATION, unavailable } from '@/features/artifacts/__tests__/artifact-api-stub';
 import { KpiPayloadSchema } from '@/lib/validation/artifacts.schema';
 import BoardEditorView from '../board-editor-view';
-import { BOARD, boardReply, stubBoardApi } from './board-api-stub';
+import { BOARD, boardReply, MATERIALIZATION, stubBoardApi, unavailable } from './board-api-stub';
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,

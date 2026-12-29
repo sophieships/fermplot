@@ -13,38 +13,29 @@ import {
   narrativeMaterialization,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { jsonResponse } from '@/__tests__/json-response';
-import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderApp } from '@/__tests__/test-app';
-import { sent, VERSIONS, versionPage } from '@/features/artifacts/__tests__/artifact-api-stub';
-import { BOARD, stubBoardApi } from '@/features/boards/__tests__/board-api-stub';
 import { PublicationDialog } from '@/features/boards/components/publication-dialog';
-import type { ReportPublishRequest } from '@/lib/validation/reports.schema';
+import {
+  BOARD,
+  PUBLISH,
+  stubPublicationApi,
+  unavailable,
+  VERSIONS,
+  versionPage,
+} from './report-api-stub';
 import { publishReceipt } from './report-test-fixtures';
 
-const PUBLISH = '/api/boards/{board_id}/publish';
-let api: ReturnType<typeof stubBoardApi>;
+let api: ReturnType<typeof stubPublicationApi>;
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div>Chart</div>,
 }));
 
 beforeEach(() => {
-  api = stubBoardApi();
-  api.on(
-    'get',
-    VERSIONS,
-    versionPage([
-      versionRead({ id: boardIds.narrativeVersion, artifact_id: boardIds.narrativeArtifact }),
-    ])
-  );
-  api.on('post', PUBLISH, publishReceipt());
+  api = stubPublicationApi();
 });
 
 const boardReads = () => api.requestsTo('get', BOARD).length;
-const publications = () =>
-  api
-    .requestsTo('post', PUBLISH)
-    .map((request) => ({ ...sent(request), body: request.body as ReportPublishRequest }));
 
 async function renderDialog() {
   const { queryClient } = await renderApp(
@@ -100,7 +91,7 @@ describe('publication dialog', () => {
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
     expect(screen.getByRole('status')).not.toHaveTextContent(/[0-9a-f]{8}-[0-9a-f]{4}-/);
-    expect(publications()).toEqual([
+    expect(api.publications()).toEqual([
       {
         path: `/api/boards/${boardIds.board}/publish`,
         body: {
@@ -164,7 +155,7 @@ describe('publication dialog', () => {
     expect(screen.getAllByText('Preview')).toHaveLength(2);
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
-    expect(publications()[0].body.items.map((item) => item.materialization_id)).toEqual([
+    expect(api.publications()[0].body.items.map((item) => item.materialization_id)).toEqual([
       boardIds.refreshedChart,
       boardIds.rewrittenNarrative,
     ]);
@@ -180,7 +171,7 @@ describe('publication dialog', () => {
     expect(await screen.findByRole('checkbox')).toBeChecked();
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
-    expect(publications()[0].body.items[0].materialization_id).toBe(boardIds.chart);
+    expect(api.publications()[0].body.items[0].materialization_id).toBe(boardIds.chart);
   });
 
   it('shows the exact reviewed narrative author under delegation', async () => {
@@ -230,7 +221,7 @@ describe('publication dialog', () => {
   });
 
   it('says the board could not be loaded when the board request fails', async () => {
-    api.on('get', BOARD, new Response(null, { status: 503 }));
+    api.on('get', BOARD, unavailable());
     await renderDialog();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Publish' }));
@@ -389,7 +380,7 @@ describe('publication dialog', () => {
     expect(screen.queryByRole('checkbox', { name: /I have reviewed/ })).toBeNull();
     expect(publishButton()).toBeDisabled();
     await user.click(publishButton());
-    expect(publications()).toEqual([]);
+    expect(api.publications()).toEqual([]);
   });
 
   it('lists captured warnings without blocking', async () => {
@@ -408,14 +399,7 @@ describe('publication dialog', () => {
   });
 
   it('says why a viewer cannot publish', async () => {
-    api.on(
-      'get',
-      '/api/capabilities',
-      sessionCapabilities({
-        workspaceId: 'w',
-        capabilities: { reports: { enabled: true, operations: ['reports.read'] } },
-      })
-    );
+    api.serveReportOperations('reports.read');
     await openReview();
     expect(
       screen.getByText('You do not have permission to publish in this workspace.')
@@ -474,8 +458,8 @@ describe('publication dialog', () => {
     expect(screen.getByRole('checkbox')).toHaveAccessibleName(/original submission/);
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
-    const [first] = publications();
-    expect(publications()).toEqual([first, first, first, first]);
+    const [first] = api.publications();
+    expect(api.publications()).toEqual([first, first, first, first]);
   });
 
   it.each([

@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { unavailable } from '@/features/artifacts/__tests__/artifact-api-stub';
 import type { ReportPublicationDetail } from '@/lib/api/endpoints/reports';
 import ReportsView from '../reports-view';
+import { unavailable } from './report-api-stub';
 import { reportDetail } from './report-test-fixtures';
 
 const REPORTS = '/api/report-publications';

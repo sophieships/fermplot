@@ -12,12 +12,11 @@ import {
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
-import { ARTIFACT, ARTIFACTS, versioned } from '@/features/artifacts/__tests__/artifact-api-stub';
 import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import type { BoardReceipt } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
-import { BOARD, chartItems, stubBoardApi } from './board-api-stub';
+import { ARTIFACT, ARTIFACTS, BOARD, chartItems, stubBoardApi, versioned } from './board-api-stub';
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,

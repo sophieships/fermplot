@@ -14,14 +14,21 @@ import {
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
-import { ARTIFACTS, unavailable } from '@/features/artifacts/__tests__/artifact-api-stub';
 import type { ArtifactPage } from '@/lib/api/endpoints/artifacts';
 import { BOARD_ITEM_LIMIT } from '@/lib/validation/boards.schema';
 import { AddToBoard } from '../components/add-to-board';
 import { BoardAddItem } from '../components/board-add-item';
 import { BoardTextCell } from '../components/board-text-cell';
 import { draftItem } from '../lib/board-document';
-import { BOARD, BOARDS, boardReply, chartItems, stubBoardApi } from './board-api-stub';
+import {
+  ARTIFACTS,
+  BOARD,
+  BOARDS,
+  boardReply,
+  chartItems,
+  stubBoardApi,
+  unavailable,
+} from './board-api-stub';
 
 const UNAVAILABLE = 'The server is unavailable. Try again shortly.';
 const OTHER_CHART = '30000000-0000-4000-8000-000000000001';

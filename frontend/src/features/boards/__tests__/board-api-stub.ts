@@ -1,4 +1,4 @@
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { inTurn, type RecordedRequest, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -9,21 +9,32 @@ import {
   runComparisonTemplate,
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import { jsonResponse } from '@/__tests__/json-response';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
-import {
-  ARTIFACTS,
-  MATERIALIZATION,
-  sent,
-  versioned,
-} from '@/features/artifacts/__tests__/artifact-api-stub';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type { BoardDetail, TemplateRead } from '@/lib/api/endpoints/boards';
 import type { BoardDocument } from '@/lib/validation/boards.schema';
 
+export const ARTIFACTS = '/api/artifacts';
+export const ARTIFACT = '/api/artifacts/{artifact_id}';
+export const MATERIALIZATION = '/api/artifact-materializations/{materialization_id}';
 export const BOARDS = '/api/boards';
 export const BOARD = '/api/boards/{board_id}';
 export const ARCHIVE_BOARD = '/api/boards/{board_id}/archive';
 export const TEMPLATES = '/api/templates';
+
+export const pending = () => new Promise<never>(() => undefined);
+export const unavailable = () => new Response(null, { status: 503 });
+
+/** Answers a read with the revision its next command must name in `If-Match`. */
+export function versioned({ data, etag }: { data: unknown; etag: string }): Response {
+  return jsonResponse(data, { headers: { ETag: etag } });
+}
+
+/** What a command sent: its target, body, idempotency key and revision precondition. */
+export function sent({ path, body, headers }: RecordedRequest) {
+  return { path, body, key: headers.get('Idempotency-Key'), etag: headers.get('If-Match') };
+}
 
 export const boardReply = (detail?: BoardDetail) => versioned(versionedBoard(detail));
 

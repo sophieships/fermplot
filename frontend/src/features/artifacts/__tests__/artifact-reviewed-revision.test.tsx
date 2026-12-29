@@ -115,7 +115,7 @@ describe('committing against a reviewed revision', () => {
       version_id: nextVersion.id,
     });
     const running = requestRead({ target_version_id: nextVersion.id });
-    api.on('post', VERSIONS, () => {
+    api.on('post', VERSIONS, (): ArtifactReceipt => {
       serveArtifact({ artifact: artifactRead({ record_revision: 4, version_count: 3 }) });
       serveJobs(running);
       return {
@@ -180,7 +180,7 @@ describe('committing against a reviewed revision', () => {
       id: '88888888-8888-4888-8888-888888888888',
       version_id: nextVersion.id,
     });
-    api.on('post', VERSIONS, () => {
+    api.on('post', VERSIONS, (): ArtifactReceipt => {
       serveArtifact({
         artifact: artifactRead({
           title: 'Revised titer',

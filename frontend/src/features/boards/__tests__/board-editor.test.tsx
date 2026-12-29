@@ -21,12 +21,20 @@ import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
-import { pending, sent, unavailable } from '@/features/artifacts/__tests__/artifact-api-stub';
 import type { BoardReceipt } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
 import { useBoardCommand } from '../hooks/use-board-command';
-import { ARCHIVE_BOARD, BOARD, boardReply, chartItems, stubBoardApi } from './board-api-stub';
+import {
+  ARCHIVE_BOARD,
+  BOARD,
+  boardReply,
+  chartItems,
+  pending,
+  sent,
+  stubBoardApi,
+  unavailable,
+} from './board-api-stub';
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({

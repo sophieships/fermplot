@@ -42,14 +42,10 @@ export function versionPage(items: ArtifactVersionRead[], next: string | null = 
 }
 
 /** Answers what the run, metric, experiment and response pickers of a definition form read. */
-export function stubPickers(
-  api: ApiFetchStub,
-  {
-    runs = [runListItemFixture({ id: ids.run, name: 'Fed-batch 12' })],
-    experiments = [experimentFixture({ id: ids.experiment, name: 'Titer study' })],
-  } = {}
-) {
-  api.on('get', '/api/runs', { runs, total: runs.length, limit: 50, offset: 0 });
+export function stubPickers(api: ApiFetchStub) {
+  const runs = [runListItemFixture({ id: ids.run, name: 'Fed-batch 12' })];
+  const experiments = [experimentFixture({ id: ids.experiment, name: 'Titer study' })];
+  api.on('get', '/api/runs', { runs, total: 1, limit: 50, offset: 0 });
   api.on(
     'get',
     '/api/runs/{run_id}/acquisitions',
@@ -67,7 +63,7 @@ export function stubPickers(
   });
   api.on('get', '/api/experiments', {
     experiments,
-    total: experiments.length,
+    total: 1,
     limit: 50,
     offset: 0,
   });

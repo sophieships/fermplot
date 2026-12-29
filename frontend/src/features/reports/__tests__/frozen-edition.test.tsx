@@ -5,11 +5,11 @@ import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { unavailable, versioned } from '@/features/artifacts/__tests__/artifact-api-stub';
 import { ResponseTablePayloadSchema } from '@/lib/validation/artifacts.schema';
 import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
 import { SourceStatus } from '../components/source-status';
 import ReportDetailView, { FrozenEdition } from '../report-detail-view';
+import { unavailable, versioned } from './report-api-stub';
 import { manifestFixture, versionedReport } from './report-test-fixtures';
 
 const signedInAs = { role: 'technician' } as const;
