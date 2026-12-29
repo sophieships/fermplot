@@ -1,28 +1,9 @@
-import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
-import { promisify } from 'node:util';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, type Response } from '@playwright/test';
 import { test } from './browser-errors';
 import { deniesFraming } from './frame-ancestors';
-
-const runFixture = promisify(execFile);
-const csvFixtures = resolve('../backend/tests/fixtures/scientific_regression');
-
-async function uploadRuns(
-  workspace = 'browser-journey',
-  ...filenames: string[]
-): Promise<{ id: string; name: string }[]> {
-  if (!process.env.BACKEND_URL) {
-    throw new Error('Run the browser journey with make ci-browser-journey');
-  }
-  const { stdout } = await runFixture(
-    'uv',
-    ['run', 'python', '-m', 'tests.browser_journey', 'upload', workspace, ...filenames],
-    { cwd: resolve('../backend'), timeout: 30_000 }
-  );
-  return JSON.parse(stdout);
-}
+import { csvFixtures, uploadRuns } from './workspace-fixtures';
 
 async function signIn(page: Page) {
   const password = process.env.BROWSER_JOURNEY_PASSWORD;
@@ -72,7 +53,7 @@ test('signs in, opens a run, and keeps the new name after reload', async ({
   page,
   expectResponseDuring,
 }) => {
-  const [run] = await uploadRuns();
+  const [run] = await uploadRuns('browser-journey');
   expectSecurityHeaders(
     await expectResponseDuring('Open sign-in while signed out', '/api/auth/me', 401, () =>
       openSignIn(page)
@@ -116,7 +97,7 @@ test('signs in, opens a run, and keeps the new name after reload', async ({
 });
 
 test('redirects a signed-out run visit to sign-in', async ({ page, expectResponseDuring }) => {
-  const [run] = await uploadRuns();
+  const [run] = await uploadRuns('browser-journey');
   await expectResponseDuring(
     'Follow the signed-out run redirect',
     '/api/auth/me',
