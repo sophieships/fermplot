@@ -4,32 +4,32 @@ version = "0.1.0"
 description = "FastAPI backend for fermPlot bioprocess data analysis platform"
 requires-python = ">=3.13"
 dependencies = [
-    "fastapi==0.165.1",
-    "uvicorn[standard]==0.55.0",
+    "fastapi==0.168.4",
+    "uvicorn[standard]==0.58.0",
     "pandas==3.1.2",
     "numpy==2.5.5",
-    "sqlalchemy==2.1.9",
-    "python-multipart==0.0.34",
+    "sqlalchemy==2.1.10",
+    "python-multipart==0.0.37",
     "pydantic>=2.14",
     "python-dotenv==1.2.4",
     "scipy==1.18.1",
     "alembic==1.20.1",
-    "psycopg[binary]==3.3.9",
+    "psycopg[binary]==3.3.10",
     "rapidfuzz>=3.0.0",
     "click>=8.0.0",
     "slowapi>=0.1.9",
     "python-magic>=0.4.27",
-    "passlib[argon2]==1.9.5",
+    "passlib[argon2]==1.9.6",
     "pyjwt==2.15.1",
     "boto3>=1.43.78",
     "requests==2.34.2",
-    "python-calamine==0.10.0",
+    "python-calamine==0.11.0",
 ]
 
 [dependency-groups]
 test = [
-    "schemathesis==4.34.4",
-    "hypothesis==6.170.27",
+    "schemathesis==4.36.5",
+    "hypothesis==6.177.1",
     "pytest==9.2.0",
     "pytest-cov>=6.0",
     "pytest-asyncio>=0.24",
@@ -44,20 +44,20 @@ dev = [
 ]
 lint = [
     { include-group = "reference" },
-    "grimp==3.20",
-    "import-linter==2.17",
+    "grimp==3.21",
+    "import-linter==2.18",
     "ruff>=0.16",
     "ty==0.0.100",
     "vulture==2.16",
 ]
 mcp = [
-    "mcp==2.3.0",
+    "mcp==2.4.0",
 ]
 reference = [
     "statsmodels==0.15.0",
 ]
 test-audit = [
-    "mutmut==3.9.0",
+    "mutmut==3.10.0",
 ]
 
 [tool.marimo.runtime]
