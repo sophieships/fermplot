@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +21,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
+import {
+  type ChangeReason,
+  toRequiredChangeReasonPayload,
+  validateChangeReason,
+} from '@/lib/change-reason';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { useOrganisms } from '../hooks/use-organisms';
 import { useRunCommand } from '../hooks/use-run-command';
@@ -65,12 +71,27 @@ function RunOrganismForm({ run, onClose }: { run: RunDetail; onClose: () => void
   const organisms = useOrganisms();
   const [code, setCode] = useState(run.organism?.code ?? NO_ORGANISM);
   const [strain, setStrain] = useState(run.strain ?? '');
+  const [reason, setReason] = useState<ChangeReason | null>(null);
+  const [note, setNote] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const none = code === NO_ORGANISM;
   const choices = organismChoices(organisms.data ?? [], run.organism ?? null);
 
   function save() {
+    const value = { change_reason: reason, change_reason_note: note };
+    const validation = validateChangeReason(value, { required: true });
+    const payload = toRequiredChangeReasonPayload(value);
+    if (validation || !payload) {
+      setReasonError(validation);
+      return;
+    }
+    setReasonError(null);
     command
-      .update({ organism_code: none ? null : code, strain: none ? null : strain.trim() || null })
+      .update({
+        organism_code: none ? null : code,
+        strain: none ? null : strain.trim() || null,
+        ...payload,
+      })
       .then((receipt) => {
         if (receipt) onClose();
       })
@@ -109,6 +130,22 @@ function RunOrganismForm({ run, onClose }: { run: RunDetail; onClose: () => void
             onChange={(event) => setStrain(event.target.value)}
           />
         </div>
+        <ChangeReasonField
+          idPrefix="run-organism-reason"
+          required
+          disabled={command.busy}
+          reason={reason}
+          note={note}
+          error={reasonError}
+          onReasonChange={(next) => {
+            setReason(next);
+            if (reasonError) setReasonError(null);
+          }}
+          onNoteChange={(next) => {
+            setNote(next);
+            if (reasonError) setReasonError(null);
+          }}
+        />
         {command.error && <p className="text-sm text-destructive">{command.error}</p>}
       </div>
       <DialogFooter>

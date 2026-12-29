@@ -24,6 +24,42 @@ export const DatetimeSchema = z.string().datetime({ offset: true });
 
 export const QualitySchema = z.enum(['good', 'suspect', 'bad']);
 
+export const ChangeReasonSchema = z.enum([
+  'correction',
+  'recalibration',
+  'data_curation',
+  'protocol_update',
+  'cleanup',
+  'other',
+]);
+
+export const changeReasonPayloadShape = {
+  change_reason: ChangeReasonSchema,
+  change_reason_note: z
+    .string()
+    .trim()
+    .max(500)
+    .transform((value) => (value.length > 0 ? value : undefined))
+    .optional(),
+};
+
+export function validateRequiredChangeReason(
+  value: { change_reason: z.infer<typeof ChangeReasonSchema>; change_reason_note?: string },
+  context: z.RefinementCtx
+): void {
+  if (value.change_reason === 'other' && !value.change_reason_note) {
+    context.addIssue({
+      code: 'custom',
+      path: ['change_reason_note'],
+      message: "change_reason_note is required when change_reason is 'other'",
+    });
+  }
+}
+
+export const ChangeReasonPayloadSchema = z
+  .object(changeReasonPayloadShape)
+  .superRefine(validateRequiredChangeReason);
+
 export type Quality = z.infer<typeof QualitySchema>;
 export type DataRevision = z.infer<typeof DataRevisionSchema>;
 

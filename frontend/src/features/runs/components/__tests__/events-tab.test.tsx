@@ -116,11 +116,12 @@ describe('EventsTab', () => {
     expect(screen.queryByLabelText('Trigger')).not.toBeInTheDocument();
     await user.selectOptions(kind, 'transfer');
     await user.selectOptions(screen.getByLabelText('Trigger'), 'time');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(runsAPI.updateEvent).toHaveBeenCalledWith(
       'run-a',
       'run-a-event',
-      { event_kind: 'transfer', trigger: { kind: 'time' } },
+      { event_kind: 'transfer', trigger: { kind: 'time' }, change_reason: 'correction' },
       '1',
       expect.any(String)
     );

@@ -144,10 +144,16 @@ describe('CurationPanel', () => {
     );
     await selectEarlyOd(user);
     await pasteInto(user, screen.getByLabelText('Reason'), 'Review point');
+    await user.click(screen.getByRole('radio', { name: 'Data curation' }));
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.markSuspect).toHaveBeenCalledWith(
-      { points: [earlyPoint], reason: 'Review point', selection_query: earlyOdQuery },
+      {
+        points: [earlyPoint],
+        reason: 'Review point',
+        selection_query: earlyOdQuery,
+        change_reason: 'data_curation',
+      },
       expect.any(String)
     );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
@@ -164,6 +170,7 @@ describe('CurationPanel', () => {
     );
     await selectEarlyOd(user);
     await pasteInto(user, screen.getByLabelText('Reason'), 'Review point');
+    await user.click(screen.getByRole('radio', { name: 'Data curation' }));
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText(/The result could not be confirmed\./)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Apply' }));
@@ -188,6 +195,7 @@ describe('CurationPanel', () => {
     await choose(user, 'Action', actionLabel);
     await choose(user, 'Metric', 'OD 600 (AU)');
     await pasteInto(user, screen.getByLabelText('Reason'), 'Review point');
+    await user.click(screen.getByRole('radio', { name: 'Data curation' }));
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(apiMethod).toHaveBeenCalledWith(
@@ -195,6 +203,7 @@ describe('CurationPanel', () => {
         points: [earlyPoint, latePoint],
         reason: 'Review point',
         selection_query: { measurement_type_id: odTypeId, start_hours: null, end_hours: null },
+        change_reason: 'data_curation',
       },
       expect.any(String)
     );
@@ -213,6 +222,7 @@ describe('CurationPanel', () => {
     await selectEarlyOd(user);
     await pasteInto(user, screen.getByLabelText('Note'), 'Fed-batch deviation observed');
     await pasteInto(user, screen.getByLabelText('Reason'), 'Deviation review');
+    await user.click(screen.getByRole('radio', { name: 'Data curation' }));
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.addDeviationNote).toHaveBeenCalledWith(
@@ -221,6 +231,7 @@ describe('CurationPanel', () => {
         note: 'Fed-batch deviation observed',
         reason: 'Deviation review',
         selection_query: earlyOdQuery,
+        change_reason: 'data_curation',
       },
       expect.any(String)
     );
@@ -244,6 +255,7 @@ describe('CurationPanel', () => {
     await choose(user, 'Measurement', '5.0 h · 2 AU · good');
     await user.type(within(dialog).getByLabelText('Numeric value'), '42.5');
     await pasteInto(user, within(dialog).getByLabelText('Reason'), 'Calibration correction');
+    await user.click(within(dialog).getByRole('radio', { name: 'Correction' }));
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
     expect(curationAPI.editValue).toHaveBeenCalledWith(
@@ -253,6 +265,7 @@ describe('CurationPanel', () => {
         unit: 'AU',
         reason: 'Calibration correction',
         value_numeric: 42.5,
+        change_reason: 'correction',
       },
       expect.any(String)
     );
@@ -285,6 +298,7 @@ describe('CurationPanel', () => {
     await choose(user, 'Measurement', '5.0 h · 2 AU · good');
     await user.type(within(dialog).getByLabelText('Numeric value'), '42.5');
     await pasteInto(user, within(dialog).getByLabelText('Reason'), 'Calibration correction');
+    await user.click(within(dialog).getByRole('radio', { name: 'Correction' }));
     const readsBefore = vi.mocked(curationAPI.listMetricMeasurements).mock.calls.length;
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 

@@ -345,7 +345,7 @@ describe('runsAPI.update', () => {
 
     const result = await runsAPI.update(
       runAId,
-      { name: '  Renamed run  ', description: 'A description' },
+      { name: '  Renamed run  ', description: 'A description', change_reason: 'correction' },
       'ui-rename'
     );
 
@@ -353,6 +353,7 @@ describe('runsAPI.update', () => {
     expect(JSON.parse(String(mockFetch.mock.lastCall![1]?.body))).toEqual({
       name: 'Renamed run',
       description: 'A description',
+      change_reason: 'correction',
     });
     expect(new Headers(mockFetch.mock.lastCall![1]?.headers).get('Idempotency-Key')).toBe(
       'ui-rename'
@@ -371,7 +372,11 @@ describe('runsAPI.update', () => {
       })
       .mockResolvedValueOnce(jsonResponse(runReceipt('run.update')));
 
-    await runsAPI.update(runAId, { name: 'Renamed after refresh' }, 'ui-rename');
+    await runsAPI.update(
+      runAId,
+      { name: 'Renamed after refresh', change_reason: 'correction' },
+      'ui-rename'
+    );
 
     expect(mockFetch).toHaveBeenCalledTimes(3);
     expect(mockFetch).toHaveBeenNthCalledWith(
@@ -385,14 +390,17 @@ describe('runsAPI.update', () => {
       expect(request?.method).toBe('PATCH');
       expect(new Headers(request?.headers).get('X-Workspace-ID')).toBe('workspace-a');
       expect(new Headers(request?.headers).get('Idempotency-Key')).toBe('ui-rename');
-      expect(JSON.parse(String(request?.body))).toEqual({ name: 'Renamed after refresh' });
+      expect(JSON.parse(String(request?.body))).toEqual({
+        name: 'Renamed after refresh',
+        change_reason: 'correction',
+      });
     }
   });
 
   it('encodes the run id into the path', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(runReceipt('run.update')));
 
-    await runsAPI.update('a/b?c', { status: 'completed' }, 'ui-key');
+    await runsAPI.update('a/b?c', { status: 'completed', change_reason: 'correction' }, 'ui-key');
 
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:3100/api/runs/a%2Fb%3Fc',
@@ -403,24 +411,42 @@ describe('runsAPI.update', () => {
   it('measures the name the server will see, not the one that was typed', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(runReceipt('run.update')));
 
-    await runsAPI.update(runAId, { name: `${'a'.repeat(255)}   ` }, 'ui-key');
+    await runsAPI.update(
+      runAId,
+      { name: `${'a'.repeat(255)}   `, change_reason: 'correction' },
+      'ui-key'
+    );
 
     expect(mockFetch).toHaveBeenCalledWith(
       expect.any(String),
-      expect.objectContaining({ body: JSON.stringify({ name: 'a'.repeat(255) }) })
+      expect.objectContaining({
+        body: JSON.stringify({ name: 'a'.repeat(255), change_reason: 'correction' }),
+      })
     );
   });
 
   it.each([
     ['an empty body', {}],
-    ['a body whose only key is explicitly undefined', { name: undefined }],
-    ['a name the server would refuse as too long', { name: 'a'.repeat(256) }],
-    ['a blank rename', { name: '   ' }],
-    ['a status the PATCH route does not accept', { status: 'archived' }],
-    ['an unknown field the server would 422', { nickname: 'x' }],
+    ['a body with only change_reason', { change_reason: 'correction' }],
+    ['a body without change_reason', { name: 'Valid name' }],
+    ['other without a note', { name: 'Valid name', change_reason: 'other' }],
+    [
+      'a body whose only key is explicitly undefined',
+      { name: undefined, change_reason: 'correction' },
+    ],
+    [
+      'a name the server would refuse as too long',
+      { name: 'a'.repeat(256), change_reason: 'correction' },
+    ],
+    ['a blank rename', { name: '   ', change_reason: 'correction' }],
+    [
+      'a status the PATCH route does not accept',
+      { status: 'archived', change_reason: 'correction' },
+    ],
+    ['an unknown field the server would 422', { nickname: 'x', change_reason: 'correction' }],
   ])('rejects %s before reaching the network', async (_name, body) => {
     await expect(
-      runsAPI.update(runAId, body as unknown as { name: string }, 'ui-key')
+      runsAPI.update(runAId, body as unknown as Parameters<typeof runsAPI.update>[1], 'ui-key')
     ).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });
@@ -518,11 +544,20 @@ describe('runsAPI.archive', () => {
   it('deletes the run route with the key and the reason and answers the receipt', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(runReceipt('run.archive')));
 
-    const result = await runsAPI.archive(runAId, 'ui-archive', 'Superseded');
+    const result = await runsAPI.archive(
+      runAId,
+      'ui-archive',
+      { change_reason: 'cleanup', change_reason_note: 'Superseded' },
+      'Superseded'
+    );
 
     const request = requestUrl(mockFetch.mock.lastCall![0]);
     expect(request.path).toBe(`/api/runs/${runAId}`);
-    expect(request.params.reason).toBe('Superseded');
+    expect(request.params).toEqual({
+      change_reason: 'cleanup',
+      change_reason_note: 'Superseded',
+      reason: 'Superseded',
+    });
     expect(mockFetch.mock.lastCall![1].method).toBe('DELETE');
     expect(new Headers(mockFetch.mock.lastCall![1].headers).get('Idempotency-Key')).toBe(
       'ui-archive'
@@ -533,10 +568,10 @@ describe('runsAPI.archive', () => {
   it('encodes the run id into the path', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(runReceipt('run.archive')));
 
-    await runsAPI.archive('a/b?c', 'ui-key');
+    await runsAPI.archive('a/b?c', 'ui-key', { change_reason: 'cleanup' });
 
     expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3100/api/runs/a%2Fb%3Fc',
+      'http://localhost:3100/api/runs/a%2Fb%3Fc?change_reason=cleanup',
       expect.any(Object)
     );
   });

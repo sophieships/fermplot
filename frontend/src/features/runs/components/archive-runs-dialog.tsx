@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -9,8 +10,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import {
+  type ChangeReason,
+  type RequiredChangeReason,
+  toRequiredChangeReasonPayload,
+} from '@/lib/change-reason';
 import { countLabel, pluralize } from '@/lib/count-label';
 import type { RunView } from '@/lib/run-types';
 
@@ -21,7 +25,7 @@ interface ArchiveRunsDialogProps {
   onOpenChange: (open: boolean) => void;
   runs: readonly RunView[];
   archiving: boolean;
-  onConfirm: (reason: string) => void;
+  onConfirm: (changeReason: RequiredChangeReason) => void;
 }
 
 // Never "Delete": `DELETE /runs/{id}` sets `status = 'archived'` and hard-deletes nothing.
@@ -32,18 +36,25 @@ export function ArchiveRunsDialog({
   archiving,
   onConfirm,
 }: ArchiveRunsDialogProps) {
-  const [reason, setReason] = useState('');
-  const reasonId = useId();
-  const hintId = useId();
+  const [reason, setReason] = useState<ChangeReason | null>(null);
+  const [note, setNote] = useState('');
+  const fieldId = useId();
 
   const [wasOpen, setWasOpen] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
-    if (open) setReason('');
+    if (open) {
+      setReason(null);
+      setNote('');
+    }
   }
 
   const count = runs.length;
   const overflow = count - ARCHIVE_NAMES_SHOWN;
+  const payload = toRequiredChangeReasonPayload({
+    change_reason: reason,
+    change_reason_note: note,
+  });
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -66,30 +77,24 @@ export function ArchiveRunsDialog({
           ) : null}
         </ul>
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={reasonId}>Reason</Label>
-          <Input
-            id={reasonId}
-            type="text"
-            value={reason}
-            required
-            aria-describedby={hintId}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="Superseded by the repeat campaign"
-          />
-          <span id={hintId} className="text-muted-foreground text-xs">
-            Recorded in the audit trail beside your name.
-          </span>
-        </div>
+        <ChangeReasonField
+          idPrefix={fieldId}
+          required
+          disabled={archiving}
+          reason={reason}
+          note={note}
+          onReasonChange={setReason}
+          onNoteChange={setNote}
+        />
 
         <AlertDialogFooter>
           <AlertDialogCancel disabled={archiving}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            disabled={archiving || reason.trim().length === 0}
+            disabled={archiving || payload === null}
             // The action closes the dialog by default; archiving is asynchronous, so the caller owns `open`.
             onClick={(event) => {
               event.preventDefault();
-              onConfirm(reason.trim());
+              if (payload) onConfirm(payload);
             }}
           >
             {archiving ? 'Archiving…' : `Archive ${pluralize(count, 'run')}`}

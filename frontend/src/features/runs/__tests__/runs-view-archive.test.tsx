@@ -88,11 +88,20 @@ describe('RunsViewContent bulk archive', () => {
 
   async function openArchiveDialog(
     user: ReturnType<typeof userEvent.setup>,
-    reason = 'Superseded'
+    reasonLabel = 'Cleanup',
+    note = 'Superseded'
   ) {
     await user.click(screen.getByTestId('archive-runs-button'));
     const dialog = await screen.findByRole('alertdialog');
-    await user.type(within(dialog).getByLabelText('Reason'), reason);
+    await user.click(within(dialog).getByRole('radio', { name: reasonLabel }));
+    if (note) {
+      await user.type(
+        within(dialog).getByLabelText(
+          reasonLabel === 'Other' ? 'Note (required)' : 'Note (optional)'
+        ),
+        note
+      );
+    }
     return dialog;
   }
 
@@ -154,12 +163,14 @@ describe('RunsViewContent bulk archive', () => {
       1,
       'run-0',
       expect.stringMatching(/^ui-/),
+      { change_reason: 'cleanup', change_reason_note: 'Superseded' },
       'Superseded'
     );
     expect(runsAPI.archive).toHaveBeenNthCalledWith(
       2,
       'run-1',
       expect.stringMatching(/^ui-/),
+      { change_reason: 'cleanup', change_reason_note: 'Superseded' },
       'Superseded'
     );
     await waitFor(() =>
@@ -226,13 +237,13 @@ describe('RunsViewContent bulk archive', () => {
       await waitFor(() =>
         expect(screen.queryByRole('link', { name: 'Run Two' })).not.toBeInTheDocument()
       );
-    const retry = await openArchiveDialog(user, reason);
+    const retry = await openArchiveDialog(user, 'Cleanup', reason);
     expect(retry).toHaveAccessibleName('Archive 2 runs?');
     await user.click(within(retry).getByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Archived 2 runs.'));
     const retries = archive.mock.calls.slice(3);
-    expect(retries.map(([id, , reason]) => [id, reason])).toEqual([
+    expect(retries.map(([id, , , reason]) => [id, reason])).toEqual([
       ['run-1', reason],
       ['run-2', reason],
     ]);
@@ -256,7 +267,7 @@ describe('RunsViewContent bulk archive', () => {
       expect(screen.queryByRole('checkbox', { name: 'Select Run One' })).not.toBeInTheDocument()
     );
 
-    await openArchiveDialog(user, 'Probe drift');
+    await openArchiveDialog(user, 'Other', 'Probe drift');
     list.mockResolvedValue(listOf(['Run One']));
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Archived 1 run.'));
@@ -266,7 +277,7 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
-    expect(archive.mock.calls.map(([id, , reason]) => [id, reason])).toEqual([
+    expect(archive.mock.calls.map(([id, , , reason]) => [id, reason])).toEqual([
       ['run-0', 'Superseded'],
       ['run-0', 'Probe drift'],
       ['run-0', 'Superseded'],
@@ -359,7 +370,7 @@ describe('RunsViewContent bulk archive', () => {
     expect(placement()).toBe('docked');
   });
 
-  it('keeps the confirm disabled until a reason is given', async () => {
+  it('keeps the confirm disabled until a valid change reason is given', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
     await renderRuns();
@@ -368,7 +379,10 @@ describe('RunsViewContent bulk archive', () => {
 
     expect(await screen.findByRole('button', { name: 'Archive run' })).toBeDisabled();
 
-    await user.click(screen.getByLabelText('Reason'));
+    await user.click(screen.getByRole('radio', { name: 'Other' }));
+    expect(screen.getByRole('button', { name: 'Archive run' })).toBeDisabled();
+
+    await user.click(screen.getByLabelText('Note (required)'));
     await user.paste('Superseded');
     expect(screen.getByRole('button', { name: 'Archive run' })).toBeEnabled();
   });

@@ -14,6 +14,7 @@ import {
   type RunsListParams,
   runsAPI,
 } from '@/lib/api/endpoints/runs';
+import type { RequiredChangeReason } from '@/lib/change-reason';
 import { countLabel } from '@/lib/count-label';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { dynamic } from '@/lib/dynamic';
@@ -346,7 +347,7 @@ function RunsViewContent() {
   const archiveReplay = useCommandReplay();
 
   const archiveSelected = useCallback(
-    async (reason: string) => {
+    async (changeReason: RequiredChangeReason) => {
       if (archiveInFlight.current) return;
       archiveInFlight.current = true;
       setArchiving(true);
@@ -358,12 +359,19 @@ function RunsViewContent() {
           const results = await Promise.all(
             batch.map(async ({ id, name }) => {
               const replay = archiveReplay.forTarget(id);
-              const attempt = replay.begin(runArchiveSignature(id, reason));
+              const attempt = replay.begin(
+                runArchiveSignature(id, changeReason, changeReason.change_reason_note)
+              );
               if (!attempt) {
                 return { id, name, reason: 'An archive is already in progress for this run.' };
               }
               try {
-                await runsAPI.archive(id, attempt.key, reason);
+                await runsAPI.archive(
+                  id,
+                  attempt.key,
+                  changeReason,
+                  changeReason.change_reason_note
+                );
                 replay.confirm(attempt);
                 return null;
               } catch (error) {

@@ -1,5 +1,6 @@
 import { type FormEvent, useId, useState } from 'react';
 import { z } from 'zod';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,6 +15,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
 import type { ClassifiedRunEvent } from '@/lib/api/endpoints/runs';
+import {
+  type ChangeReason,
+  toRequiredChangeReasonPayload,
+  validateChangeReason,
+} from '@/lib/change-reason';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useRunCommand } from '../hooks/use-run-command';
 
@@ -41,6 +47,9 @@ export function RunFactDialog({
   const [revision] = useState(dataRevision);
   const [code, setCode] = useState(initialCode);
   const [trigger, setTrigger] = useState(event?.trigger?.kind ?? '');
+  const [reason, setReason] = useState<ChangeReason | null>(null);
+  const [note, setNote] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const command = useRunCommand(runId, 'Editing run facts needs the scientist role.');
   const id = useId();
   const existing = event?.trigger?.kind === 'criterion' ? event.trigger : null;
@@ -52,8 +61,23 @@ export function RunFactDialog({
   const [invalidCriterion, setInvalidCriterion] = useState(false);
 
   async function submit(form: HTMLFormElement) {
+    const value = { change_reason: reason, change_reason_note: note };
+    const validation = validateChangeReason(value, { required: true });
+    const reasonPayload = toRequiredChangeReasonPayload(value);
+    if (validation || !reasonPayload) {
+      setReasonError(validation);
+      return;
+    }
+    setReasonError(null);
     if (!event) {
-      if (await command.updateOperationMode({ operation_mode: code || null }, revision)) onClose();
+      if (
+        await command.updateOperationMode(
+          { operation_mode: code || null, ...reasonPayload },
+          revision
+        )
+      ) {
+        onClose();
+      }
       return;
     }
     const criterion = criterionSchema.safeParse(Object.fromEntries(new FormData(form)));
@@ -68,7 +92,11 @@ export function RunFactDialog({
           ? { kind: 'time' as const }
           : null;
     if (
-      await command.updateEvent(event.id, { event_kind: code, trigger: eventTrigger }, revision)
+      await command.updateEvent(
+        event.id,
+        { event_kind: code, trigger: eventTrigger, ...reasonPayload },
+        revision
+      )
     ) {
       onClose();
     }
@@ -161,6 +189,22 @@ export function RunFactDialog({
           {needsCriterion && invalidCriterion && (
             <p role="alert">Enter a metric and a finite value.</p>
           )}
+          <ChangeReasonField
+            idPrefix={`${id}-reason`}
+            required
+            disabled={command.busy}
+            reason={reason}
+            note={note}
+            error={reasonError}
+            onReasonChange={(next) => {
+              setReason(next);
+              if (reasonError) setReasonError(null);
+            }}
+            onNoteChange={(next) => {
+              setNote(next);
+              if (reasonError) setReasonError(null);
+            }}
+          />
           {command.error && (
             <p role="alert" className="text-sm text-destructive">
               {command.error}

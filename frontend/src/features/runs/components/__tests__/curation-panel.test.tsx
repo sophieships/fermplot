@@ -139,11 +139,12 @@ describe('CurationPanel reversal UX', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Reverse Mark suspect' }));
       const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
       await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Data curation' }));
       await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
       expect(curationAPI.reverseAction).toHaveBeenCalledWith(
         curationAction.id,
-        { reason: 'Entered on wrong row' },
+        { reason: 'Entered on wrong row', change_reason: 'data_curation' },
         expect.any(String)
       );
       await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
@@ -171,12 +172,14 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
     await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
     await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
+    await userEvent.click(screen.getByRole('radio', { name: 'Data curation' }));
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.markSuspect).toHaveBeenCalledWith(
       expect.objectContaining({
         points: [{ data_source_id: sourceId, column_name: 'OD 600 (AU)', row_index: 0 }],
         reason: 'Review point',
+        change_reason: 'data_curation',
       }),
       expect.any(String)
     );
@@ -262,6 +265,7 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
     await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
     await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
+    await userEvent.click(screen.getByRole('radio', { name: 'Data curation' }));
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
@@ -301,6 +305,7 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
     await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
     await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
+    await userEvent.click(screen.getByRole('radio', { name: 'Data curation' }));
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(

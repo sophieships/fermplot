@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
+import { ValidationError } from '../../errors';
 import type { IngestionJobListResponse } from '../ingestions';
 import { ingestionsAPI } from '../ingestions';
 import { ingestionJob, ingestionResult } from './ingestion-fixtures';
@@ -60,4 +61,38 @@ it('fills the job detail and result defaults for responses that omit them', asyn
     warnings: [],
     resolution_status: { unresolved: [] },
   });
+});
+
+it('posts change_reason on reprocess and rejects other without a note', async () => {
+  mockFetch.mockResolvedValueOnce(
+    jsonResponse({
+      id: 'job-2',
+      data_source_id: 'ds-1',
+      run_id: 'run-1',
+      status: 'pending',
+      current_step: null,
+      created_at: '2026-10-28T00:00:00Z',
+      completed_at: null,
+    })
+  );
+
+  await ingestionsAPI.reprocess(
+    'ds-1',
+    { change_reason: 'other', change_reason_note: '  Re-check unit scaling  ' },
+    'ui-reprocess-key'
+  );
+
+  expect(mockFetch).toHaveBeenCalledWith(
+    'http://localhost:3100/api/ingestions/ds-1/reprocess',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        change_reason: 'other',
+        change_reason_note: 'Re-check unit scaling',
+      }),
+    })
+  );
+  expect(() =>
+    ingestionsAPI.reprocess('ds-1', { change_reason: 'other' }, 'ui-reprocess-key')
+  ).toThrow(ValidationError);
 });

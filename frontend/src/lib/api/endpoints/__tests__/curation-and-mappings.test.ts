@@ -53,7 +53,7 @@ describe('curation and metric mapping API clients', () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(actionResponse));
 
     const result = await curationAPI.markSuspect(
-      { points: [point], reason: 'Review point' },
+      { points: [point], reason: 'Review point', change_reason: 'data_curation' },
       'ui-curation-key'
     );
 
@@ -61,7 +61,11 @@ describe('curation and metric mapping API clients', () => {
       'http://localhost:3100/api/curation/measurements/mark-suspect',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ points: [point], reason: 'Review point' }),
+        body: JSON.stringify({
+          points: [point],
+          reason: 'Review point',
+          change_reason: 'data_curation',
+        }),
       })
     );
     expect(new Headers(mockFetch.mock.lastCall![1].headers).get('Idempotency-Key')).toBe(
@@ -83,7 +87,10 @@ describe('curation and metric mapping API clients', () => {
     );
 
     await expect(
-      curationAPI.markSuspect({ points: [point], reason: 'Review point' }, 'ui-curation-key')
+      curationAPI.markSuspect(
+        { points: [point], reason: 'Review point', change_reason: 'data_curation' },
+        'ui-curation-key'
+      )
     ).rejects.toMatchObject({
       name: 'ValidationError',
       errors: { issues: [{ path: ['run_data_revisions', 0, 'data_revision'] }] },
@@ -148,6 +155,7 @@ describe('curation and metric mapping API clients', () => {
       unit: null,
       reason: 'Transcription error',
       value_numeric: 1.5,
+      change_reason: 'correction' as const,
     };
     await curationAPI.editValue(edit, 'ui-edit-key');
 
@@ -169,6 +177,7 @@ describe('curation and metric mapping API clients', () => {
           unit: 'AU',
           reason: 'Bad payload',
           value_numeric: Number.NaN,
+          change_reason: 'correction',
         },
         'ui-edit-key'
       )

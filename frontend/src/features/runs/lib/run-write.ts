@@ -2,6 +2,7 @@ import { commandSignature } from '@/hooks/use-command-replay';
 import type { CommandRefusal } from '@/hooks/use-receipt-command';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
+import type { RequiredChangeReason } from '@/lib/change-reason';
 import { getApiErrorMessage } from '@/lib/error-utils';
 
 export const RENAME_DENIED = 'Renaming a run needs the scientist role in this workspace.';
@@ -19,8 +20,12 @@ export const CURATION_DENIED = 'Curating data quality needs the scientist role i
 export const ENTRY_DENIED = 'Entering assay results needs the technician role in this workspace.';
 export const ALIGNMENT_DENIED = 'Aligning a clock needs the technician role in this workspace.';
 
-export function runArchiveSignature(runId: string, reason: string): string {
-  return commandSignature('run.archive', [runId, reason]);
+export function runArchiveSignature(
+  runId: string,
+  changeReason: RequiredChangeReason,
+  reason?: string
+): string {
+  return commandSignature('run.archive', [runId, changeReason, reason ?? null]);
 }
 
 // The 403 from `require_workspace_role` carries a dict detail no generic extractor renders.
