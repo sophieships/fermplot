@@ -257,6 +257,8 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
         ".github/actions/check-changed-api/action.yml",
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
+        "scripts/ci_sensitive.py",
+        "scripts/frontend_import_graph.py",
         "scripts/check_changed_api.py",
         "scripts/test_changed.py",
         "scripts/test_sets.py",

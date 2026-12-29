@@ -172,6 +172,14 @@ def test_frontend_global_inputs_and_assets_fail_open():
         assert test_changed.select_frontend_tests([path], FRONTEND_GRAPH) == ([], True), path
 
 
+def test_the_vitest_setup_files_run_the_whole_frontend_suite():
+    # The dom setup imports the node setup, and two node tests import the dom setup.
+    graph = test_changed.frontend_graph()
+    for path in test_changed.FRONTEND_GLOBAL_INPUTS:
+        assert path in graph
+        assert test_changed.select_frontend_tests([path], graph) == ([], True)
+
+
 def test_application_changes_reach_tests_through_shared_helpers():
     graph = {
         "app.services.selector": set(),
@@ -296,6 +304,7 @@ def test_a_gate_definition_change_takes_the_bounded_gate_with_its_own_tests(_cli
         "backend/tests/test_check_changed_api.py",
         "backend/tests/test_ci_changed.py",
         "backend/tests/test_ci_gate.py",
+        "backend/tests/test_ci_sensitive.py",
         "backend/tests/test_conformance_selection.py",
         "backend/tests/test_core_selection.py",
         "backend/tests/test_github_action_pins.py",
@@ -398,6 +407,25 @@ def test_a_selection_within_the_cap_runs_with_the_core_set():
     assert len(selected) == 30
     assert {"test-unit", "test-integration"} <= set(lanes)
     assert notes == []
+
+
+@pytest.mark.parametrize("module", ["database", "engines"])
+@pytest.mark.parametrize("width", [1, 31], ids=["bounded", "over-cap"])
+def test_a_database_session_change_always_runs_the_timeout_and_timezone_tests(module, width):
+    graph = {
+        f"app.db.{module}": set(),
+        **{f"tests.test_case_{i}": {f"app.db.{module}"} for i in range(width)},
+    }
+
+    _, selected, _, _, unit_fallback = test_changed.gate_plan(
+        [f"backend/app/db/{module}.py"], graph, {}
+    )
+
+    assert unit_fallback == (width > test_changed.BACKEND_SELECTION_CAP)
+    assert {
+        "backend/tests/test_run_data_snapshot_race.py",
+        "backend/tests/test_database_timezone.py",
+    } <= set(selected)
 
 
 def test_a_scientific_dependency_change_selects_reference_files_over_the_cap():
