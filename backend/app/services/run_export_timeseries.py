@@ -13,6 +13,12 @@ from sqlalchemy.orm import Session
 from app.auth import active_workspace
 from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run
+from app.portable.fermplot.workspace_bundle_models import (
+    SERIES_HEADER as SERIES_HEADER,
+)
+from app.portable.fermplot.workspace_bundle_models import (
+    TIMESERIES_HEADER as TIMESERIES_HEADER,
+)
 from app.schemas.auth import Principal
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.channel_fetch import StoredChannel, fetch_stored_channels
@@ -21,29 +27,6 @@ from app.services.csv_safety import SafeCsvWriter
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
-)
-
-SERIES_HEADER = (
-    "series_key",
-    "variable_code",
-    "variable_display_name",
-    "unit",
-    "acquisition_id",
-    "series_id",
-    "data_source_id",
-    "column_name",
-    "series_descriptor",
-)
-TIMESERIES_HEADER = (
-    "series_key",
-    "variable_code",
-    "unit",
-    "time_hours",
-    "value",
-    "quality",
-    "source_row_index",
-    "ineligibility_reason",
-    "reading_notes",
 )
 
 ROW_BATCH = 1000

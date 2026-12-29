@@ -25,7 +25,7 @@ NO_SOURCE_PATH = "no durable path recorded for the upload"
 UNSAFE_SOURCE_PATH = "recorded path resolves outside the upload storage root"
 NO_DURABLE_UPLOAD = "data source has no retained upload"
 _NOT_PROFILED: dict[str, Any] = {"sheet": None, "source_profile": None}
-_CONTROL_OR_SEPARATOR = re.compile(r"[\\\x00-\x1f\x7f]")
+_CONTROL_OR_SEPARATOR = re.compile(r"[\\:\x00-\x1f\x7f]")
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,12 @@ class SourceSelection:
     omitted: list[dict[str, Any]]
 
 
-def resolve_sources(db: Session, run: Run) -> SourceSelection:
+def resolve_sources(
+    db: Session,
+    run: Run,
+    *,
+    member_prefix: str = SOURCES_PREFIX,
+) -> SourceSelection:
     """Split the run's data sources into files the bundle carries and reasons."""
     included: list[Source] = []
     omitted: list[dict[str, Any]] = []
@@ -82,7 +87,7 @@ def resolve_sources(db: Session, run: Run) -> SourceSelection:
             continue
         included.append(
             Source(
-                member=f"{SOURCES_PREFIX}{_unique_member(used, uploaded.filename)}",
+                member=f"{member_prefix}{_unique_member(used, uploaded.filename)}",
                 filename=uploaded.filename,
                 data_source_id=str(data_source.id),
                 read_under=read_under,

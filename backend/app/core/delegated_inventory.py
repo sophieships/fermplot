@@ -331,6 +331,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/users/{user_id}/memberships",
         "DELETE /api/users/{user_id}/memberships/{workspace_id}",
         "GET /api/workspace-audit-logs",
+        "GET /api/workspace-export",
         "POST /api/workspace-api-tokens/{token_id}/revoke",
     }
 )

@@ -71,7 +71,10 @@ def get_db() -> Iterator[Session]:
 
 @contextmanager
 def scientific_read_session(
-    bind: Engine | Connection, *, operation: str = "scientific_read"
+    bind: Engine | Connection,
+    *,
+    operation: str = "scientific_read",
+    timeout_ms: int = SCIENTIFIC_READ_TIMEOUT_MS,
 ) -> Generator[Session]:
     """Build a complete scientific response in one short, read-only snapshot."""
     started = monotonic()
@@ -88,7 +91,7 @@ def scientific_read_session(
             with Session(bind=connection, autoflush=False) as db:
                 with transaction_budget(
                     db.connection(),
-                    timeout_ms=SCIENTIFIC_READ_TIMEOUT_MS,
+                    timeout_ms=timeout_ms,
                     statement_timeout_ms=SCIENTIFIC_STATEMENT_TIMEOUT_MS,
                     lock_timeout_ms=SCIENTIFIC_LOCK_TIMEOUT_MS,
                 ):

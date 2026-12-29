@@ -129,7 +129,7 @@ def _principal(study, operation):
     actor = study.actor
     if operation.path.startswith(("/api/audit-logs", "/api/docs/")) or operation.method == "put":
         return commit_platform_admin("conformance-misc")
-    if operation.path == "/api/workspace-audit-logs":
+    if operation.path in {"/api/workspace-audit-logs", "/api/workspace-export"}:
         with Session(study.engine) as db:
             membership = db.scalars(
                 select(WorkspaceMembership).where(

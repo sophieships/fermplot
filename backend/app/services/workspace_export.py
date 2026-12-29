@@ -1,0 +1,340 @@
+"""Bounded Workspace Bundle v1 ZIP export service."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import tempfile
+import zipfile
+from collections.abc import Buffer, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO, Literal
+from typing import cast as type_cast
+from uuid import UUID
+
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.auth import active_workspace
+from app.core.clock import utc_now
+from app.core.digests import Sha256Stream
+from app.kernel.refusals import NotVisible
+from app.models.domain import AuditLog, Run, Workspace
+from app.portable.fermplot.workspace_bundle_models import (
+    ASSAYS_HEADER,
+    AUDIT_MEMBER,
+    EVENTS_HEADER,
+    MANIFEST_MEMBER,
+    PHASES_HEADER,
+    RUN_BUNDLE_FORMAT_VERSION,
+    WORKSPACE_BUNDLE_FORMAT_VERSION,
+    WORKSPACE_BUNDLE_MAX_BYTES,
+    WORKSPACE_MEMBER,
+    WorkspaceBundleCounts,
+    WorkspaceBundleManifest,
+    WorkspaceBundleMember,
+    WorkspaceBundleOmittedSource,
+    WorkspaceBundleWorkspaceRef,
+    bundle_json_schemas,
+)
+from app.schemas.auth import Principal
+from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
+from app.services.run_detail import run_detail_read
+from app.services.run_export import (
+    _assay_rows,
+    _BudgetedArchive,
+    _BudgetedMember,
+    _ChunkedBuffer,
+    _curation_actions,
+    _drain,
+    _event_rows,
+    _keyset_rows,
+    _open_text,
+    _phase_rows,
+    _write_csv,
+    _write_json_array,
+    _write_json_lines,
+    _write_source,
+    _write_timeseries,
+)
+from app.services.run_export_sources import resolve_sources
+from app.services.scientific_catalog import (
+    run_data_catalog_fingerprint,
+    scientific_catalog_fingerprint,
+)
+from app.services.workspace_export_catalog import build_workspace_meta
+from app.services.workspace_export_runs import build_run_declarations, build_run_retained_results
+
+logger = logging.getLogger(__name__)
+
+WORKSPACE_BUNDLE_PREPARATION_SECONDS = 30
+
+
+@dataclass(frozen=True)
+class PreparedWorkspaceBundle:
+    """Prepared temporary archive path and metadata ready for HTTP delivery."""
+
+    path: Path
+    filename: str
+    counts: WorkspaceBundleCounts
+
+
+class _HashedBudgetedMember(_BudgetedMember):
+    """Wrap a ZIP member stream to track SHA-256 and exact byte count while enforcing budget."""
+
+    def __init__(
+        self,
+        member: IO[bytes],
+        budget: _ChunkedBuffer,
+        member_path: str,
+        recorded: list[WorkspaceBundleMember],
+    ) -> None:
+        super().__init__(member, budget)
+        self._member_path = member_path
+        self._recorded = recorded
+        self._digest = Sha256Stream()
+        self._size = 0
+        self._finished = False
+
+    def write(self, data: Buffer) -> int:
+        with memoryview(data) as view:
+            self._digest.update(view)
+            self._size += view.nbytes
+        return super().write(data)
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            if not self._finished:
+                self._finished = True
+                self._recorded.append(
+                    WorkspaceBundleMember(
+                        path=self._member_path,
+                        sha256=self._digest.hexdigest(),
+                        bytes=self._size,
+                    )
+                )
+
+
+class _TrackedBudgetedArchive(_BudgetedArchive):
+    """Budgeted ZIP archive that records SHA-256 and byte length of every non-manifest member."""
+
+    def __init__(self, budget: _ChunkedBuffer) -> None:
+        super().__init__(budget, "w", zipfile.ZIP_DEFLATED)
+        self.members: list[WorkspaceBundleMember] = []
+
+    def open(
+        self,
+        name: str | zipfile.ZipInfo,
+        mode: Literal["r", "w"] = "r",
+        pwd: bytes | None = None,
+        *,
+        force_zip64: bool = False,
+    ) -> IO[bytes]:
+        member = zipfile.ZipFile.open(self, name, mode, pwd, force_zip64=force_zip64)
+        if mode != "w":
+            return member
+        member_name = name.filename if isinstance(name, zipfile.ZipInfo) else name
+        if member_name == MANIFEST_MEMBER:
+            return type_cast(IO[bytes], _BudgetedMember(member, self.budget))
+        return type_cast(
+            IO[bytes], _HashedBudgetedMember(member, self.budget, member_name, self.members)
+        )
+
+
+def workspace_bundle_filename(workspace: Workspace) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", (workspace.slug or workspace.name).lower()).strip("-")
+    prefix = (slug or "workspace")[:60]
+    return f"{prefix}-{str(workspace.id)[:8]}-workspace.zip"
+
+
+def _write_model_json(
+    archive: _TrackedBudgetedArchive,
+    buffer: _ChunkedBuffer,
+    member: str,
+    model: BaseModel,
+    *,
+    by_alias: bool = False,
+) -> Iterator[bytes]:
+    payload = model.model_dump_json(indent=2, by_alias=by_alias).encode("utf-8")
+    with archive.open(member, "w", force_zip64=True) as stream:
+        stream.write(payload)
+    yield from _drain(buffer)
+
+
+def _write_dict_json(
+    archive: _TrackedBudgetedArchive,
+    buffer: _ChunkedBuffer,
+    member: str,
+    payload: dict[str, object],
+) -> Iterator[bytes]:
+    with _open_text(archive, member) as stream:
+        json.dump(payload, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+    yield from _drain(buffer)
+
+
+def _workspace_audit_rows(
+    db: Session,
+    workspace_id: UUID,
+    counter: list[int],
+) -> Iterator[dict[str, object]]:
+    query = db.query(AuditLog).filter(AuditLog.workspace_id == workspace_id)
+    for log in _keyset_rows(query, AuditLog.event_time, AuditLog.id):
+        counter[0] += 1
+        payload = audit_log_export_payload(log)
+        yield {field: payload[field] for field in AUDIT_EXPORT_FIELDS}
+
+
+def prepare_workspace_bundle(db: Session, actor: Principal) -> PreparedWorkspaceBundle:
+    """Write a bounded Workspace Bundle v1 ZIP to a temp file inside the read snapshot."""
+    workspace_ref = active_workspace(actor)
+    workspace = db.get(Workspace, workspace_ref.id)
+    if workspace is None:
+        raise NotVisible()
+    filename = workspace_bundle_filename(workspace)
+    counts_out: list[WorkspaceBundleCounts] = []
+    stored = tempfile.NamedTemporaryFile(prefix="fermplot-workspace-", suffix=".zip", delete=False)
+    path = Path(stored.name)
+    try:
+        with stored:
+            for chunk in iter_workspace_bundle(db, actor, workspace, counts_out=counts_out):
+                stored.write(chunk)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return PreparedWorkspaceBundle(path=path, filename=filename, counts=counts_out[0])
+
+
+def iter_workspace_bundle(
+    db: Session,
+    actor: Principal,
+    workspace: Workspace,
+    *,
+    counts_out: list[WorkspaceBundleCounts] | None = None,
+) -> Iterator[bytes]:
+    """Stream Workspace Bundle v1 ZIP chunks inside the caller's scientific read snapshot."""
+    buffer = _ChunkedBuffer(
+        max_bytes=WORKSPACE_BUNDLE_MAX_BYTES,
+        preparation_seconds=WORKSPACE_BUNDLE_PREPARATION_SECONDS,
+    )
+    buffer.check()
+    try:
+        yield from _iter_workspace_members(db, actor, workspace, buffer, counts_out=counts_out)
+    except Exception:
+        logger.exception(
+            "Workspace export bundle preparation failed",
+            extra={"workspace_id": str(workspace.id), "actor": actor.display_name},
+        )
+        raise
+
+
+def _iter_workspace_members(
+    db: Session,
+    actor: Principal,
+    workspace: Workspace,
+    buffer: _ChunkedBuffer,
+    *,
+    counts_out: list[WorkspaceBundleCounts] | None = None,
+) -> Iterator[bytes]:
+    catalog_fp = scientific_catalog_fingerprint(db)
+    run_catalog_fp = run_data_catalog_fingerprint(db)
+    schemas = bundle_json_schemas()
+    workspace_meta = build_workspace_meta(db, workspace)
+    runs = (
+        db.query(Run)
+        .filter(Run.workspace_id == workspace.id)
+        .order_by(Run.created_at, Run.id)
+        .all()
+    )
+
+    omitted_sources: list[WorkspaceBundleOmittedSource] = []
+    source_count = 0
+    audit_counter = [0]
+
+    with _TrackedBudgetedArchive(buffer) as archive:
+        for schema_path, schema_doc in schemas.items():
+            yield from _write_dict_json(archive, buffer, schema_path, schema_doc)
+
+        yield from _write_model_json(archive, buffer, WORKSPACE_MEMBER, workspace_meta)
+
+        for run in runs:
+            prefix = f"runs/{run.id}"
+            detail = run_detail_read(db, actor, run, catalog_fingerprint=run_catalog_fp)
+            yield from _write_model_json(
+                archive, buffer, f"{prefix}/run.json", detail, by_alias=True
+            )
+            yield from _write_json_array(
+                archive, buffer, f"{prefix}/curation_actions.json", _curation_actions(db, run)
+            )
+            yield from _write_timeseries(
+                archive, buffer, db, actor, run, member_prefix=f"{prefix}/"
+            )
+            yield from _write_csv(
+                archive, buffer, f"{prefix}/assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
+            )
+            yield from _write_csv(
+                archive, buffer, f"{prefix}/events.csv", EVENTS_HEADER, _event_rows(db, run)
+            )
+            yield from _write_csv(
+                archive, buffer, f"{prefix}/phases.csv", PHASES_HEADER, _phase_rows(db, run)
+            )
+            declarations = build_run_declarations(db, run)
+            yield from _write_model_json(
+                archive, buffer, f"{prefix}/declarations.json", declarations
+            )
+            retained = build_run_retained_results(db, run)
+            yield from _write_model_json(
+                archive, buffer, f"{prefix}/retained_results.json", retained
+            )
+            sources = resolve_sources(db, run, member_prefix=f"{prefix}/sources/")
+            for source in sources.included:
+                yield from _write_source(archive, buffer, source)
+                source_count += 1
+            for omitted in sources.omitted:
+                omitted_sources.append(
+                    WorkspaceBundleOmittedSource(
+                        run_id=run.id,
+                        data_source_id=UUID(omitted["data_source_id"]),
+                        filename=omitted["filename"],
+                        source_type=omitted["source_type"],
+                        reason=omitted["reason"],
+                        sheet=omitted.get("sheet"),
+                        source_profile=omitted.get("source_profile"),
+                    )
+                )
+
+        yield from _write_json_lines(
+            archive,
+            buffer,
+            AUDIT_MEMBER,
+            _workspace_audit_rows(db, workspace.id, audit_counter),
+        )
+
+        counts = WorkspaceBundleCounts(
+            experiments=0,
+            runs=len(runs),
+            vessels=len(workspace_meta.vessels),
+            sources=source_count,
+            omitted_sources=len(omitted_sources),
+            audit_events=audit_counter[0],
+        )
+        manifest = WorkspaceBundleManifest(
+            bundle_format_version=WORKSPACE_BUNDLE_FORMAT_VERSION,
+            run_bundle_format_version=RUN_BUNDLE_FORMAT_VERSION,
+            generated_at=utc_now(),
+            catalog_fingerprint=catalog_fp,
+            workspace=WorkspaceBundleWorkspaceRef(id=workspace.id, name=workspace.name),
+            counts=counts,
+            schemas=list(schemas),
+            members=archive.members,
+            omitted_sources=omitted_sources,
+        )
+        yield from _write_model_json(archive, buffer, MANIFEST_MEMBER, manifest)
+
+    if counts_out is not None:
+        counts_out.append(counts)
+    yield buffer.take()
