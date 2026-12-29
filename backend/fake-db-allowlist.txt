@@ -1,6 +1,2 @@
 # One line per file with a legacy fake ORM double; scripts/check_fake_db_doubles.py enforces it.
 # Delete the line when the file no longer defines or imports one.
-backend/tests/test_analysis_results_api.py
-backend/tests/test_experiments_api.py
-backend/tests/test_metric_mapping_api.py
-backend/tests/test_runs_api.py

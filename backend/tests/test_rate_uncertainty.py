@@ -31,7 +31,8 @@ def _autocorrelation(points):
     )
 
 
-def test_a_hand_computed_fit_reports_its_standard_error():
+@pytest.mark.reference
+def test_a_hand_computed_fit_reports_its_standard_error_and_interval():
     fit_result = _rate([(0, 0), (1, 1), (2, 1), (3, 2)])
     fit = fit_result.fit
     # Sxx = 5, Sxy = 3, Syy = 2: slope 3/5, RSS = 2 - 9/5 = 1/5, variance 1/5 / 2 / 5 = 1/50.
@@ -41,6 +42,13 @@ def test_a_hand_computed_fit_reports_its_standard_error():
     # Residuals -0.1, 0.3, -0.3, 0.1: lagged sum -0.03 - 0.09 - 0.03 = -0.15 over 0.2.
     assert fit.residual_autocorrelation == -0.75
     assert fit.standard_error_reason is None
+    interval = rate_interval(RetainedScalarResult.from_result(fit_result))
+    assert interval is not None
+    # With two degrees of freedom the quantile has the closed form (2p - 1) / sqrt(2p(1 - p)).
+    quantile = 0.95 / math.sqrt(2 * 0.975 * 0.025)
+    half_width = quantile * math.sqrt(1 / 50)
+    assert interval.interval_low == pytest.approx(0.6 - half_width, abs=1e-9)
+    assert interval.interval_high == pytest.approx(0.6 + half_width, abs=1e-9)
 
 
 def test_a_log_fit_measures_scatter_in_log_space():
@@ -128,16 +136,6 @@ def test_the_interval_covers_the_true_slope_at_its_nominal_rate():
         interval = rate_interval(scalar)
         covered += interval.interval_low <= true_slope <= interval.interval_high
     assert 0.92 * 400 <= covered <= 0.98 * 400
-
-
-def test_the_interval_is_the_t_quantile_times_the_standard_error():
-    scalar = RetainedScalarResult.from_result(_rate([(0, 0), (1, 1), (2, 1), (3, 2)]))
-    interval = rate_interval(scalar)
-    # With two degrees of freedom the quantile has the closed form (2p - 1) / sqrt(2p(1 - p)).
-    quantile = 0.95 / math.sqrt(2 * 0.975 * 0.025)
-    half_width = quantile * math.sqrt(1 / 50)
-    assert interval.interval_low == pytest.approx(0.6 - half_width, abs=1e-9)
-    assert interval.interval_high == pytest.approx(0.6 + half_width, abs=1e-9)
 
 
 def test_a_withheld_standard_error_has_no_interval():
