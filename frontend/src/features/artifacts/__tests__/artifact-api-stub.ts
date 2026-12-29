@@ -16,7 +16,6 @@ export const PREVIEW = '/api/artifacts/preview';
 export const REQUESTS = '/api/artifact-materialization-requests';
 export const REQUEST = '/api/artifact-materialization-requests/{request_id}';
 export const CANCEL_REQUEST = '/api/artifact-materialization-requests/{request_id}/cancel';
-export const MATERIALIZATION = '/api/artifact-materializations/{materialization_id}';
 
 export const METRIC_ID = '88888888-8888-4888-8888-888888888888';
 
