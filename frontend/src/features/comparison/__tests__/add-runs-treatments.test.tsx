@@ -1,35 +1,12 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { expect, it, vi } from 'vitest';
+import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
-import { jsonResponse } from '@/__tests__/json-response';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { TestAuthProvider } from '@/__tests__/test-app';
-import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { AddRunsSheet } from '../components/add-runs-sheet';
 
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { list: vi.fn(), facets: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/experiments',
-  () =>
-    ({
-      experimentsAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
-);
-
 const EXPERIMENT = 'experiment-doe';
-
-afterEach(() => vi.unstubAllGlobals());
 
 it('can add a replicate at 12 treatments and refuses an additional treatment', async () => {
   const rows = Array.from({ length: 14 }, (_, index) =>
@@ -39,48 +16,41 @@ it('can add a replicate at 12 treatments and refuses an additional treatment', a
       experiment_id: EXPERIMENT,
     })
   );
-  vi.mocked(experimentsAPI.list).mockResolvedValue({
-    experiments: [],
+  const treatments = rows.slice(0, 13).map((row, index) => ({
+    id: `setpoint-${row.id}`,
+    kind: 'planned' as const,
+    label: row.name,
+    factor_values: [],
+    run_ids: index === 0 ? [row.id, rows[13].id] : [row.id],
+  }));
+  const api = stubApiFetch();
+  api.on('get', '/api/experiments', { experiments: [], limit: 200, offset: 0, total: 0 });
+  api.on('get', '/api/runs/facets', { total: 14, facets: emptyRunFacets });
+  api.on('get', '/api/runs', { runs: rows, total: 14, limit: 50, offset: 0 });
+  api.on('get', '/api/experiments/{experiment_id}/treatments', {
+    treatments,
     limit: 200,
     offset: 0,
-    total: 0,
+    total: 13,
   });
-  vi.mocked(runsAPI.facets).mockResolvedValue({ total: 14, facets: emptyRunFacets });
-  vi.mocked(runsAPI.list).mockResolvedValue({ runs: rows, total: 14, limit: 50, offset: 0 });
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => {
-      const treatments = rows.slice(0, 13).map((row, index) => ({
-        id: `setpoint-${row.id}`,
-        kind: 'planned',
-        label: row.name,
-        factor_values: [],
-        run_ids: index === 0 ? [row.id, rows[13].id] : [row.id],
-      }));
-      return jsonResponse({ treatments, limit: 200, offset: 0, total: 13 });
-    })
-  );
   const onApply = vi.fn();
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <TestAuthProvider>
-        <AddRunsSheet
-          open
-          onOpenChange={vi.fn()}
-          cohort={rows.slice(0, 12).map(({ id, name }, slot) => ({
-            id,
-            name,
-            slot,
-            dash: 0,
-            condition: null,
-          }))}
-          cap={48}
-          group="treatment"
-          experimentId={EXPERIMENT}
-          onApply={onApply}
-        />
-      </TestAuthProvider>
-    </QueryClientProvider>
+    <AddRunsSheet
+      open
+      onOpenChange={vi.fn()}
+      cohort={rows.slice(0, 12).map(({ id, name }, slot) => ({
+        id,
+        name,
+        slot,
+        dash: 0,
+        condition: null,
+      }))}
+      cap={48}
+      group="treatment"
+      experimentId={EXPERIMENT}
+      onApply={onApply}
+    />,
+    { wrapper: testQueryWrapper() }
   );
   const user = userEvent.setup();
   const extra = await screen.findByRole('checkbox', { name: 'run_10013' });

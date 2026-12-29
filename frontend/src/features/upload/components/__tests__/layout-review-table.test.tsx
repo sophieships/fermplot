@@ -1,91 +1,59 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { TestAuthProvider } from '@/__tests__/test-app';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it } from 'vitest';
+import {
+  type ApiFetchStub,
+  deferredReply,
+  inTurn,
+  type RecordedRequest,
+  refusal,
+} from '@/__tests__/fetch-stub';
 import {
   headerRowOutOfRange,
   offlineTableInspection,
   previewOf,
   readmeInspection,
-  stagedReceipt,
   workbookInspection,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
-import { answerProfileCommands } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
 import type {
   LayoutQuestion,
-  SourceFileInspection,
-  TableChoice,
+  SourceFilePreview,
   WorkbookSheet,
 } from '@/lib/api/endpoints/source-files';
-import { APIError } from '@/lib/api/errors';
-import { LayoutReview } from '../layout-review';
+import {
+  createdProfiles,
+  INSPECTION,
+  inspectedTables,
+  inspectionReply,
+  PREVIEW,
+  previewed,
+  settle,
+} from '../../__tests__/upload-api';
+import { STAGED } from './layout-review-fixtures';
+import {
+  approveButton,
+  onUpload,
+  openReview,
+  serveInspection,
+  stubReviewApi,
+} from './layout-review-harness';
 
-const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
-vi.mock(
-  '@/lib/api/endpoints/source-files',
-  () =>
-    ({ sourceFilesAPI: api }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/source-files')
-    >
-);
-const profiles = vi.hoisted(() => ({
-  create: vi.fn(),
-  get: vi.fn(),
-  propose: vi.fn(),
-  approve: vi.fn(),
-  revision: vi.fn(),
-}));
-vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
-  sourceProfilesAPI: profiles,
-}));
+type Inspection = ReturnType<typeof inspectionReply>;
 
-const STAGED = workbookInspection.id;
-const readings = previewOf();
-const onUpload = vi.fn();
+let api: ApiFetchStub;
 
 async function approvedLayout() {
   await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(1));
-  return profiles.create.mock.calls[0][0].layout;
+  return createdProfiles(api)[0].layout;
 }
 
-function inspected(choice: TableChoice) {
-  if (choice.headerRow === 99) {
-    return Promise.reject(new APIError(422, 'Unprocessable Content', headerRowOutOfRange));
-  }
-  if (choice.sheet === 'Readme') return Promise.resolve(readmeInspection);
-  return Promise.resolve(choice.headerRow === 1 ? offlineTableInspection : workbookInspection);
+function inspectedTable({ query }: RecordedRequest) {
+  const row = query.get('header_row');
+  if (row === '99') return refusal(422, headerRowOutOfRange.detail);
+  if (query.get('sheet') === 'Readme') return inspectionReply(readmeInspection);
+  return inspectionReply(row === '1' ? offlineTableInspection : workbookInspection);
 }
 
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
-}
-
-const approveButton = () => screen.getByRole('button', { name: 'Approve' });
-
-function openReview(inspection?: SourceFileInspection) {
-  if (inspection) api.inspect.mockResolvedValueOnce(inspection);
-  render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <TestAuthProvider>
-        <LayoutReview
-          file={new File(['PK'], 'Run 7.xlsx')}
-          timezone="UTC"
-          busy={false}
-          blockedReason={null}
-          onUpload={onUpload}
-        />
-      </TestAuthProvider>
-    </QueryClientProvider>
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));
-}
+const openWorkbook = () => openReview('Run 7.xlsx');
 
 function setHeaderRow(row: string) {
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Header row' }), {
@@ -95,15 +63,13 @@ function setHeaderRow(row: string) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  api.stage.mockResolvedValue(stagedReceipt(STAGED));
-  api.inspect.mockImplementation((_id: string, choice: TableChoice) => inspected(choice));
-  api.preview.mockResolvedValue(readings);
-  answerProfileCommands(profiles);
+  api = stubReviewApi();
+  api.on('get', INSPECTION, inspectedTable);
+  api.on('post', PREVIEW, previewOf());
 });
 
 it('names the bound of a header row past the sheet and keeps the table it had', async () => {
-  openReview();
+  openWorkbook();
   expect(await screen.findByRole('spinbutton', { name: 'Header row' })).toHaveValue(8);
 
   setHeaderRow('99');
@@ -114,22 +80,22 @@ it('names the bound of a header row past the sheet and keeps the table it had', 
     expect(within(alert).getByText(text)).toBeVisible();
   }
   expect(screen.getByRole('cell', { name: 'Temp (°C)' })).toBeVisible();
-  expect(api.inspect).toHaveBeenLastCalledWith(
-    STAGED,
-    { sheet: 'Vessel 1', headerRow: 99 },
-    expect.anything()
-  );
+  expect(inspectedTables(api).at(-1)).toEqual({
+    source_file_id: STAGED,
+    sheet: 'Vessel 1',
+    header_row: '99',
+  });
 });
 
 it('drafts from a header row set by hand and approves what it reads', async () => {
-  openReview();
+  openWorkbook();
   await screen.findByRole('spinbutton', { name: 'Header row' });
 
   setHeaderRow('1');
 
   expect(await screen.findByRole('cell', { name: 'OD600' })).toBeVisible();
   expect(screen.getByRole('spinbutton', { name: 'Header row' })).toHaveValue(1);
-  const approve = screen.getByRole('button', { name: 'Approve' });
+  const approve = approveButton();
   await waitFor(() => expect(approve).toBeEnabled());
   fireEvent.click(approve);
 
@@ -149,7 +115,8 @@ it('marks hidden, unlikely and chart sheets and keeps unreadable ones unchosen',
     tables: [],
     refusal: { code: 'layout_workbook_invalid', message: 'Sheet Raw is unreadable.', context: {} },
   };
-  openReview({ ...workbookInspection, sheets: [...workbookInspection.sheets, broken] });
+  serveInspection(api, { ...workbookInspection, sheets: [...workbookInspection.sheets, broken] });
+  openWorkbook();
 
   const sheets = within(await screen.findByRole('group', { name: 'Sheet' }));
   expect(sheets.getByRole('radio', { name: /^Vessel 1\s+Layout 1$/ })).toBeChecked();
@@ -175,10 +142,11 @@ it('asks for the table before any other question and reads the drafted one', asy
     ],
   };
   const { proposal } = workbookInspection;
-  openReview({
+  serveInspection(api, {
     ...workbookInspection,
     proposal: { ...proposal, questions: [...proposal.questions, decimal] },
   });
+  openWorkbook();
 
   const tables = within(await screen.findByRole('group', { name: 'Table' }));
   const drafted = tables.getByRole('radio', { name: /^A8:C48\s+Times$/ });
@@ -193,24 +161,24 @@ it('asks for the table before any other question and reads the drafted one', asy
   await waitFor(() => expect(approveButton()).toBeEnabled());
   fireEvent.click(approveButton());
 
-  expect(api.inspect).toHaveBeenCalledTimes(1);
+  expect(inspectedTables(api)).toHaveLength(1);
   const profile = await approvedLayout();
   expect(profile.container).toEqual({ kind: 'workbook', sheet: 'Vessel 1', header_rows: 1 });
   expect(profile.header).toEqual({ find: ['Time (h)', 'Temp (°C)', 'pH'] });
 });
 
 it('inspects again from another table and drafts from it', async () => {
-  openReview();
+  openWorkbook();
   const tables = within(await screen.findByRole('group', { name: 'Table' }));
 
   fireEvent.click(tables.getByRole('radio', { name: /^A1:B6/ }));
 
   expect(await screen.findByRole('cell', { name: 'OD600' })).toBeVisible();
-  expect(api.inspect).toHaveBeenLastCalledWith(
-    STAGED,
-    { sheet: 'Vessel 1', headerRow: 1 },
-    expect.anything()
-  );
+  expect(inspectedTables(api).at(-1)).toEqual({
+    source_file_id: STAGED,
+    sheet: 'Vessel 1',
+    header_row: '1',
+  });
   expect(screen.getByRole('radio', { name: /^A1:B6/ })).toBeChecked();
   await waitFor(() => expect(approveButton()).toBeEnabled());
   fireEvent.click(approveButton());
@@ -218,7 +186,7 @@ it('inspects again from another table and drafts from it', async () => {
 });
 
 it('shows why a chosen sheet has no table and keeps the other sheets to choose', async () => {
-  openReview();
+  openWorkbook();
   fireEvent.click(await screen.findByRole('radio', { name: /^Readme/ }));
 
   const alert = await screen.findByRole('alert');
@@ -230,59 +198,54 @@ it('shows why a chosen sheet has no table and keeps the other sheets to choose',
 
   fireEvent.click(screen.getByRole('radio', { name: /^Vessel 1/ }));
   expect(await screen.findByRole('group', { name: 'Table' })).toBeVisible();
-  expect(api.inspect).toHaveBeenLastCalledWith(
-    STAGED,
-    { sheet: 'Vessel 1', headerRow: null },
-    expect.anything()
-  );
+  expect(inspectedTables(api).at(-1)).toEqual({ source_file_id: STAGED, sheet: 'Vessel 1' });
 });
 
 it('moves the header row on the sheet being switched to, not the one last read', async () => {
-  const switched = deferred<typeof workbookInspection>();
-  openReview();
+  const switched = deferredReply<Inspection>();
+  openWorkbook();
   await screen.findByRole('group', { name: 'Table' });
 
-  api.inspect.mockReturnValueOnce(switched.promise);
+  api.on('get', INSPECTION, inTurn(switched.promise, inspectionReply(workbookInspection)));
   fireEvent.click(screen.getByRole('radio', { name: /^Vessel 2/ }));
   await waitFor(() => expect(screen.getByRole('radio', { name: /^Vessel 2/ })).toBeChecked());
   setHeaderRow('1');
 
   await waitFor(() =>
-    expect(api.inspect).toHaveBeenLastCalledWith(
-      STAGED,
-      { sheet: 'Vessel 2', headerRow: 1 },
-      expect.anything()
-    )
+    expect(inspectedTables(api).at(-1)).toEqual({
+      source_file_id: STAGED,
+      sheet: 'Vessel 2',
+      header_row: '1',
+    })
   );
-  switched.resolve(workbookInspection);
+  switched.resolve(inspectionReply(workbookInspection));
+  await settle();
 });
 
 it('holds Approve while the readings shown are of another table', async () => {
-  const offline = deferred<typeof offlineTableInspection>();
-  const offlineReadings = deferred<typeof readings>();
-  api.preview.mockImplementation((_id: string, body: { layout_profile: { header: object } }) =>
-    JSON.stringify(body.layout_profile.header).includes('OD600')
-      ? offlineReadings.promise
-      : Promise.resolve(readings)
+  const offline = deferredReply<Inspection>();
+  const offlineReadings = deferredReply<SourceFilePreview>();
+  api.on('post', PREVIEW, ({ body }) =>
+    JSON.stringify(body).includes('OD600') ? offlineReadings.promise : previewOf()
   );
-  openReview();
+  openWorkbook();
   fireEvent.click(await screen.findByRole('radio', { name: /^A8:C48/ }));
   await waitFor(() => expect(approveButton()).toBeEnabled());
 
-  api.inspect.mockReturnValueOnce(offline.promise);
+  api.on('get', INSPECTION, offline.promise);
   fireEvent.click(screen.getByRole('radio', { name: /^A1:B6/ }));
   await waitFor(() =>
     expect(approveButton()).toHaveAccessibleDescription('Reading the chosen table…')
   );
   expect(screen.getByRole('region', { name: 'Readings' })).toHaveAttribute('aria-busy', 'true');
 
-  offline.resolve(offlineTableInspection);
+  offline.resolve(inspectionReply(offlineTableInspection));
   expect(await screen.findByRole('cell', { name: 'OD600' })).toBeVisible();
   expect(approveButton()).toHaveAccessibleDescription('Reading the file under these answers…');
   fireEvent.click(approveButton());
-  expect(profiles.create).not.toHaveBeenCalled();
+  expect(createdProfiles(api)).toEqual([]);
 
-  offlineReadings.resolve(readings);
+  offlineReadings.resolve(previewOf());
   await waitFor(() => expect(approveButton()).toBeEnabled());
   fireEvent.click(approveButton());
   expect((await approvedLayout()).header).toEqual({ find: ['Time (h)', 'OD600'] });
@@ -290,7 +253,12 @@ it('holds Approve while the readings shown are of another table', async () => {
 
 it('counts a two-row header from its first row, not as preamble', async () => {
   const { container } = workbookInspection;
-  openReview({ ...workbookInspection, container: { ...container, header_rows: 2 }, header_row: 7 });
+  serveInspection(api, {
+    ...workbookInspection,
+    container: { ...container, header_rows: 2 },
+    header_row: 7,
+  });
+  openWorkbook();
 
   expect(await screen.findByRole('rowheader', { name: '1–6' })).toBeVisible();
   expect(screen.getByRole('spinbutton', { name: 'Header row' })).toHaveValue(7);
@@ -301,7 +269,8 @@ it('shows an unrecognized sheet type as unavailable and describes an unrecognize
   Reflect.set(sheets[0], 'kind', 'macro');
   Reflect.set(sheets[1], 'unlikely', '__proto__');
 
-  openReview({ ...workbookInspection, sheets });
+  serveInspection(api, { ...workbookInspection, sheets });
+  openWorkbook();
 
   expect(await screen.findByText('This sheet type cannot be selected.')).toBeVisible();
   expect(screen.getByRole('radio', { name: /^Readme/ })).toBeDisabled();
@@ -314,10 +283,12 @@ it.each(['__proto__', 'external_workbook'])(
     const unfamiliar = structuredClone(offlineTableInspection);
     if (unfamiliar.container === null) throw new Error('Workbook container missing');
     Reflect.set(unfamiliar.container, 'kind', kind);
-    api.inspect.mockImplementation((_id: string, choice: TableChoice) =>
-      choice.sheet === 'Vessel 2' ? Promise.resolve(unfamiliar) : inspected(choice)
+    api.on('get', INSPECTION, (request) =>
+      request.query.get('sheet') === 'Vessel 2'
+        ? inspectionReply(unfamiliar)
+        : inspectedTable(request)
     );
-    openReview();
+    openWorkbook();
 
     const sheets = within(await screen.findByRole('group', { name: 'Sheet' }));
     expect(sheets.getByRole('radio', { name: /^Vessel 1/ })).toBeChecked();
@@ -332,8 +303,8 @@ it.each(['__proto__', 'external_workbook'])(
     const approve = approveButton();
     expect(approve).toBeDisabled();
     fireEvent.click(approve);
-    expect(api.preview).not.toHaveBeenCalled();
-    expect(profiles.create).not.toHaveBeenCalled();
+    expect(previewed(api)).toEqual([]);
+    expect(createdProfiles(api)).toEqual([]);
     expect(onUpload).not.toHaveBeenCalled();
   }
 );

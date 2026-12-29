@@ -1,35 +1,43 @@
 import { render, renderHook, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { describe, expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { seriesOf } from '@/__tests__/chart-series';
+import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
+import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
+import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import type { components } from '@/lib/api/generated/openapi';
 import { UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
 import { artifactChartOption } from '@/lib/render/artifact-chart-option';
 import type { RenderOptions } from '@/lib/render/artifact-rendering';
 import { renderArtifact } from '@/lib/render/render-artifact';
 import { assignRunColorSlots, assignRunStyles } from '@/lib/run-styles';
 import { RENDERER_PROFILE, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
-
-vi.mock(
-  '@/lib/api/endpoints/experiment-design',
-  () =>
-    ({
-      experimentDesignAPI: { units: vi.fn(), conditions: vi.fn(), catalogUnits: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
-);
-
-import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
-import type { components } from '@/lib/api/generated/openapi';
 import { CohortStrip } from '../components/cohort-strip';
 import { useRunConditions } from '../hooks/use-run-conditions';
 
+type Assignment = components['schemas']['ConditionRead'];
+
+const CONDITIONS = '/api/experiments/{experiment_id}/conditions';
 const STUDY = 'study-1';
 const ETAG = '"experiment:study-1:3"';
 const GRAMS_PER_LITER = 'unit-g-per-l';
 
-function assignment(unit: number, setpoint: string): components['schemas']['ConditionRead'] {
+/** Serves `assignments` page by page, as read at `etag`. */
+function serveConditions(api: ApiFetchStub, assignments: Assignment[], etag = ETAG) {
+  api.on('get', CONDITIONS, ({ query }) => {
+    const offset = Number(query.get('offset') ?? 0);
+    const limit = Number(query.get('limit') ?? 50);
+    const page = assignments.slice(offset, offset + limit);
+    return jsonResponse(
+      { assignments: page, total: assignments.length, limit, offset },
+      { headers: { ETag: etag } }
+    );
+  });
+}
+
+function assignment(unit: number, setpoint: string): Assignment {
   return {
     id: `assignment-${unit}`,
     unit_id: `unit-${unit}`,
@@ -73,31 +81,26 @@ function study(unitCount: number, setpointOf: (unit: number) => string, pageEtag
     })
   );
   const assignments = units.map((_, index) => assignment(index + 1, setpointOf(index + 1)));
-  vi.mocked(experimentDesignAPI.catalogUnits).mockResolvedValue([
-    {
+  const api = stubApiFetch();
+  api.on('get', '/api/units', [
+    unitFixture({
       id: GRAMS_PER_LITER,
       name: 'Gram per liter',
       symbol: 'g/L',
       unit_type: 'concentration',
       base_unit_id: null,
-    },
+    }),
   ]);
-  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
-    data: { units, total: unitCount, limit: 200, offset: 0 },
-    etag: ETAG,
+  api.on('get', '/api/experiments/{experiment_id}/design-units', ({ query }) => {
+    const offset = Number(query.get('offset') ?? 0);
+    const limit = Number(query.get('limit') ?? 50);
+    return jsonResponse(
+      { units: units.slice(offset, offset + limit), total: unitCount, limit, offset },
+      { headers: { ETag: ETAG } }
+    );
   });
-  vi.mocked(experimentDesignAPI.conditions).mockImplementation(async (_id, params) => {
-    const offset = params.offset ?? 0;
-    return {
-      data: {
-        assignments: assignments.slice(offset, offset + (params.limit ?? 50)),
-        total: assignments.length,
-        limit: params.limit ?? 50,
-        offset,
-      },
-      etag: pageEtag,
-    };
-  });
+  serveConditions(api, assignments, pageEtag);
+  return api;
 }
 
 function compared(runNumbers: number[], client = createTestQueryClient()) {
@@ -109,12 +112,8 @@ function compared(runNumbers: number[], client = createTestQueryClient()) {
 }
 
 describe('useRunConditions', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it('labels twelve runs of one study from a single conditions request', async () => {
-    study(12, (unit) => ['0.5', '1.5', '3', '5'][(unit - 1) % 4]);
+    const api = study(12, (unit) => ['0.5', '1.5', '3', '5'][(unit - 1) % 4]);
 
     const { result } = compared([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
@@ -123,34 +122,26 @@ describe('useRunConditions', () => {
     expect(result.current.get('run-7')?.label).toBe('Methanol setpoint: 3 g/L');
     expect(result.current.get('run-12')?.label).toBe('Methanol setpoint: 5 g/L');
     expect(result.current.get('run-5')?.key).toBe(result.current.get('run-1')?.key);
-    expect(experimentDesignAPI.conditions).toHaveBeenCalledTimes(1);
+    expect(api.requestsTo('get', CONDITIONS)).toHaveLength(1);
   });
 
   it('renders numeric condition labels with a unit only where the factor has one', async () => {
-    study(2, () => '3');
+    const api = study(2, () => '3');
     const shift = assignment(2, '5');
-    vi.mocked(experimentDesignAPI.conditions).mockResolvedValueOnce({
-      data: {
-        assignments: [
-          assignment(1, '3'),
-          {
-            ...shift,
-            factor_id: 'shift',
-            factor_version: {
-              ...shift.factor_version,
-              id: 'shift-v1',
-              name: 'Temperature shift day',
-              unit_id: null,
-              dimensionless: true,
-            },
-          },
-        ],
-        total: 2,
-        limit: 200,
-        offset: 0,
+    serveConditions(api, [
+      assignment(1, '3'),
+      {
+        ...shift,
+        factor_id: 'shift',
+        factor_version: {
+          ...shift.factor_version,
+          id: 'shift-v1',
+          name: 'Temperature shift day',
+          unit_id: null,
+          dimensionless: true,
+        },
       },
-      etag: ETAG,
-    });
+    ]);
     const { result } = compared([1, 2]);
     await waitFor(() => expect(result.current.size).toBe(2));
     const ids = ['run-1', 'run-2'];
@@ -176,7 +167,7 @@ describe('useRunConditions', () => {
   });
 
   it('matches the captured chart colors when factor names sort differently by case', async () => {
-    study(3, () => '1');
+    const api = study(3, () => '1');
     const levels = [
       [1, 'pH', '8'],
       [1, 'Temperature', '25'],
@@ -198,10 +189,7 @@ describe('useRunConditions', () => {
         },
       };
     });
-    vi.mocked(experimentDesignAPI.conditions).mockResolvedValueOnce({
-      data: { assignments, total: 4, limit: 200, offset: 0 },
-      etag: ETAG,
-    });
+    serveConditions(api, assignments);
     const { result } = compared([1, 2, 3]);
     await waitFor(() => expect(result.current.size).toBe(2));
 
@@ -228,17 +216,9 @@ describe('useRunConditions', () => {
   });
 
   it('uses the planned value when the first assignment has an unknown kind', async () => {
-    study(1, () => '2');
-    const inferred = 'inferred' as components['schemas']['ConditionRead']['kind'];
-    vi.mocked(experimentDesignAPI.conditions).mockResolvedValueOnce({
-      data: {
-        assignments: [{ ...assignment(1, '99'), kind: inferred }, assignment(1, '2')],
-        total: 2,
-        limit: 50,
-        offset: 0,
-      },
-      etag: ETAG,
-    });
+    const api = study(1, () => '2');
+    const inferred = 'inferred' as Assignment['kind'];
+    serveConditions(api, [{ ...assignment(1, '99'), kind: inferred }, assignment(1, '2')]);
 
     const { result } = compared([1]);
     await waitFor(() =>
@@ -257,12 +237,12 @@ describe('useRunConditions', () => {
   });
 
   it('gives no conditions when the study changed between the unit and condition reads', async () => {
-    study(2, () => '1', '"experiment:study-1:4"');
+    const api = study(2, () => '1', '"experiment:study-1:4"');
 
     const client = createTestQueryClient();
     const { result } = compared([1, 2], client);
 
-    await waitFor(() => expect(experimentDesignAPI.conditions).toHaveBeenCalled());
+    await waitFor(() => expect(api.requestsTo('get', CONDITIONS)).not.toEqual([]));
     await waitFor(() => expect(client.isFetching()).toBe(0));
     expect(result.current.size).toBe(0);
   });

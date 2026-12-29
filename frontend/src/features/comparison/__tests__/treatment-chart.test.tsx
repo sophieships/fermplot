@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { buildCompareOverlayOption, OVERLAY_CHART_HEIGHT_PX } from '../lib/compare-overlay-option';
 import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
-import { mockTreatments } from './compare-view-fixtures';
+import { treatmentCohort } from './compare-view-fixtures';
 
 echarts.use([
   CustomChart,
@@ -18,7 +18,7 @@ echarts.use([
 ]);
 
 it('breaks the shaded band at a single-run time and clips it after zoom', () => {
-  const { grouped: comparison } = mockTreatments([3]);
+  const { grouped: comparison } = treatmentCohort([3]);
   const [grid] = comparison.treatment_grids!;
   const [line] = comparison.treatment_series!;
   grid.times = [0, 1, 2, 3, 4];
