@@ -162,9 +162,13 @@ it('saves a label change without a spec', async () => {
   await user.click(edit);
   await user.clear(screen.getByLabelText('Label'));
   await user.type(screen.getByLabelText('Label'), 'Mass balance');
+  await user.click(screen.getByRole('radio', { name: 'Correction' }));
   await user.click(save());
   await screen.findByText('Response changes saved.');
-  expect(put).toHaveBeenCalledWith({ responses: [{ id: storedMass.id, label: 'Mass balance' }] });
+  expect(put).toHaveBeenCalledWith({
+    responses: [{ id: storedMass.id, label: 'Mass balance' }],
+    change_reason: 'correction',
+  });
 });
 
 it('preserves the saved gas form when changing the bracket gap', async () => {
@@ -181,6 +185,7 @@ it('preserves the saved gas form when changing the bracket gap', async () => {
   const gap = screen.getByLabelText('Maximum bracket gap (hours)');
   await user.clear(gap);
   await user.type(gap, '5');
+  await user.click(screen.getByRole('radio', { name: 'Protocol update' }));
   await user.click(save());
   await screen.findByText('Response changes saved.');
   expect(put).toHaveBeenCalledWith({
@@ -206,6 +211,7 @@ it('preserves the saved gas form when changing the bracket gap', async () => {
         }),
       },
     ],
+    change_reason: 'protocol_update',
   });
 });
 

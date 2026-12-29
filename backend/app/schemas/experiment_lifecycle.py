@@ -18,6 +18,7 @@ from pydantic import (
 
 from app.core.digests import ASCII_SPACED, canonical_bytes
 from app.core.listing import OffsetPage
+from app.schemas.audit import ChangeReasonPayload
 from app.schemas.common import Closed, ResponseModel, Revision
 from app.schemas.experiments import _trim
 from app.schemas.prepared_study import PreparedStudy
@@ -46,7 +47,7 @@ class CompleteExperiment(BaseModel):
     completed_at: AwareDatetime | MISSING = MISSING
 
 
-class ReasonedTransition(BaseModel):
+class ReasonedTransition(ChangeReasonPayload):
     """Reopen or archive a retained study with an authored reason."""
 
     model_config = ConfigDict(extra="forbid")
@@ -54,7 +55,7 @@ class ReasonedTransition(BaseModel):
     reason: Reason
 
 
-class RestoreExperiment(BaseModel):
+class RestoreExperiment(ChangeReasonPayload):
     """Restore a study, explicitly classifying an unknown historical archive state."""
 
     model_config = ConfigDict(extra="forbid")

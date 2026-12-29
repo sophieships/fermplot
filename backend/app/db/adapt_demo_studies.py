@@ -503,7 +503,7 @@ def _author_responses(
             prefix + ":analysis-plan",
             "PUT",
             path + "/analysis-plan",
-            {"document": document},
+            {"document": document, "change_reason": "protocol_update"},
             experiment_id,
         )
     api.request("POST", "/api/auth/refresh")

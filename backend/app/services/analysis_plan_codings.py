@@ -15,7 +15,7 @@ from app.models.domain import (
     FactorDefinition,
     FactorKind,
 )
-from app.schemas.analysis_plans import AnalysisPlanRevise, AnalysisPlanV1, EffectsModel
+from app.schemas.analysis_plans import AnalysisPlanRevisionInput, AnalysisPlanV1, EffectsModel
 from app.services.analysis_plan_equivalence import planned_conditions
 
 
@@ -42,7 +42,7 @@ def validate_model_factors(
     raise Refusal(RefusalKind.INVALID, "analysis_plan_model_factors_invalid", message=reason)
 
 
-def validate_model_reason(before: AnalysisPlanV1, body: AnalysisPlanRevise) -> None:
+def validate_model_reason(before: AnalysisPlanV1, body: AnalysisPlanRevisionInput) -> None:
     after = body.document
     if (
         (after.model_factor_ids or after.interaction_factor_ids)

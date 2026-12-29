@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.core]
 NOT_FOUND = {"detail": {"code": "not_found"}}
 STUDY = "/api/experiments/{study}"
 STUDY_COMMANDS = {
-    "update": ("patch", STUDY, lambda run: {"name": "Renamed"}),
+    "update": ("patch", STUDY, lambda run: {"name": "Renamed", "change_reason": "correction"}),
     "factors": (
         "put",
         STUDY + "/factors",
@@ -49,7 +49,10 @@ STUDY_COMMANDS = {
     "responses": (
         "put",
         STUDY + "/responses",
-        lambda run: {"responses": [{"id": str(uuid4()), "retire": True}]},
+        lambda run: {
+            "responses": [{"id": str(uuid4()), "retire": True}],
+            "change_reason": "cleanup",
+        },
     ),
     "recompute": (
         "post",

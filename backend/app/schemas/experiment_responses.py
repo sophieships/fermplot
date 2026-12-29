@@ -1,7 +1,7 @@
 """Bounded response definition authoring, spec version projections and job requests."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -26,7 +26,9 @@ from app.core.response_job_status import ResponseFailureCode, ResponseJobState
 from app.core.response_objective import ResponseObjective
 from app.core.response_quantities import ResponseQuantity
 from app.core.study_limits import RESPONSE_DEFINITIONS
+from app.models.domain import CHANGE_REASON_NOTE_MAX_LENGTH, ChangeReason
 from app.schemas.analysis_choice_records import ChoiceRecord
+from app.schemas.audit import OptionalChangeReasonPayload
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import CommandReceiptRead, JsonInteger, ResponseModel, Revision
@@ -131,17 +133,38 @@ def _response_batch_schema(schema: dict[str, JsonValue]) -> None:
     # Same bodies as additionalProperties: false, which makes the conformance generator negate
     # the response item schema, and that negation cannot be canonicalised (#565).
     del schema["additionalProperties"]
-    schema["maxProperties"] = 1
+    schema["maxProperties"] = 3
 
 
 @choice_bearing()
-class ResponseBatch(BaseModel):
+class ResponseBatch(OptionalChangeReasonPayload):
     """Atomic batch of response upserts and retirements."""
 
     model_config = ConfigDict(extra="forbid", json_schema_extra=_response_batch_schema)
     responses: list[Annotated[ResponseUpsert, Tag("ResponseUpsert")] | RetireDesignItem] = Field(
         min_length=1, max_length=RESPONSE_DEFINITIONS
     )
+    change_reason: Annotated[
+        ChangeReason | None,
+        NotAChoice("Records audit change reason for modifying or retiring existing responses."),
+    ] = None
+    change_reason_note: Annotated[
+        str | None,
+        NotAChoice("Records optional audit change reason note."),
+    ] = Field(default=None, min_length=1, max_length=CHANGE_REASON_NOTE_MAX_LENGTH)
+
+    @model_validator(mode="after")
+    def _require_change_reason_for_existing_responses(self) -> Self:
+        if (
+            any(
+                isinstance(item, RetireDesignItem) or item.id is not None for item in self.responses
+            )
+            and self.change_reason is None
+        ):
+            raise ValueError(
+                "change_reason is required when modifying or retiring existing responses"
+            )
+        return self
 
 
 class _SpecVersionRead[Spec: ResponseSpec, Method: MethodName, Metric: UUID | None](BaseModel):

@@ -67,9 +67,13 @@ it('shows the suggested quadratic and numeric coding and lets the scientist repl
   expect(select).toHaveDisplayValue('Number (suggested)');
   await user.selectOptions(model, 'main_effects');
   await user.selectOptions(select, 'categories');
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({ document });
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+    document,
+    change_reason: 'protocol_update',
+  });
   expect(await screen.findByText('Factor coding: Not set → Dose (Categories)')).toBeVisible();
 
   await user.click(await screen.findByRole('button', { name: 'Revise' }));
@@ -81,9 +85,13 @@ it('shows the suggested quadratic and numeric coding and lets the scientist repl
   await user.selectOptions(savedModel, '');
   await user.selectOptions(coding, '');
   expect(coding).toHaveDisplayValue('Number (suggested)');
+  await user.click(reopened.getByRole('radio', { name: 'Cleanup' }));
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[1]?.body))).toEqual({ document: { schema_version: 1 } });
+  expect(JSON.parse(String(writes()[1]?.body))).toEqual({
+    document: { schema_version: 1 },
+    change_reason: 'cleanup',
+  });
 });
 
 it('adds a ratio target to the selected response and removes it in the next revision', async () => {
@@ -132,6 +140,7 @@ it('adds a ratio target to the selected response and removes it in the next revi
   await user.type(editor.getByLabelText('Upper ratio'), '1.25');
   await user.click(editor.getByRole('button', { name: 'Add target' }));
   expect(editor.getByText('Titer · Dose High vs Low · 0.8 to 1.25×')).toBeVisible();
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
@@ -148,14 +157,19 @@ it('adds a ratio target to the selected response and removes it in the next revi
         },
       ],
     },
+    change_reason: 'protocol_update',
   });
 
   await user.click(await screen.findByRole('button', { name: 'Revise' }));
   const reopened = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
   await user.click(reopened.getByRole('button', { name: /Remove target Titer/ }));
+  await user.click(reopened.getByRole('radio', { name: 'Cleanup' }));
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[1]?.body))).toEqual({ document: { schema_version: 1 } });
+  expect(JSON.parse(String(writes()[1]?.body))).toEqual({
+    document: { schema_version: 1 },
+    change_reason: 'cleanup',
+  });
 });
 
 it('sets a one-sided response limit and removes it in the next revision', async () => {
@@ -206,6 +220,7 @@ it('sets a one-sided response limit and removes it in the next revision', async 
   await user.type(upper, '5.25');
   await user.click(setLimits);
   expect(editor.getByText('Titer · Upper 5.25 g/L')).toBeVisible();
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   expect(
     await screen.findByText('Response limits: Not set → Titer (Upper 5.25 g/L)')
@@ -213,13 +228,18 @@ it('sets a one-sided response limit and removes it in the next revision', async 
   expect(screen.getByText('Titer · Upper 5.25 g/L')).toBeVisible();
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
     document: { schema_version: 1, response_limits: [{ response_id: 'titer', upper: 5.25 }] },
+    change_reason: 'protocol_update',
   });
 
   await user.click(await screen.findByRole('button', { name: 'Revise' }));
   await user.click(screen.getByRole('button', { name: 'Remove limits for Titer' }));
+  await user.click(screen.getByRole('radio', { name: 'Cleanup' }));
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[1]?.body))).toEqual({ document: { schema_version: 1 } });
+  expect(JSON.parse(String(writes()[1]?.body))).toEqual({
+    document: { schema_version: 1 },
+    change_reason: 'cleanup',
+  });
 });
 
 it('labels retired responses in both editors and lets their declarations be removed', async () => {
@@ -265,9 +285,13 @@ it('labels retired responses in both editors and lets their declarations be remo
   }
   await user.click(dialog.getByRole('button', { name: 'Remove limits for Titer (retired)' }));
   await user.click(dialog.getByRole('button', { name: /Remove target Titer \(retired\)/ }));
+  await user.click(dialog.getByRole('radio', { name: 'Cleanup' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({ document: { schema_version: 1 } });
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+    document: { schema_version: 1 },
+    change_reason: 'cleanup',
+  });
 });
 
 it('authors factor strata and reads the labels stored on planned units', async () => {
@@ -304,6 +328,7 @@ it('authors factor strata and reads the labels stored on planned units', async (
   await user.click(dialog.getByText('Whole-plot labels'));
   expect(await dialog.findByText('Media batch 3')).toBeVisible();
   expect(dialog.getByText('Reactor 1')).toBeVisible();
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
@@ -311,6 +336,7 @@ it('authors factor strata and reads the labels stored on planned units', async (
       schema_version: 1,
       factor_strata: [{ factor_id: factor.id, stratum: 'whole_plot' }],
     },
+    change_reason: 'protocol_update',
   });
 });
 
@@ -365,6 +391,7 @@ it('saves one pair with a subset and keeps the selection through an unrelated ed
   const save = dialog.getByRole('button', { name: 'Save changes' });
   expect(save).toBeDisabled();
   await user.type(dialog.getByLabelText('Reason (required)'), 'Check dose by temperature');
+  await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(save);
   expect(await screen.findByText('Model factors: All factors → Dose, Temperature')).toBeVisible();
   expect(
@@ -373,15 +400,18 @@ it('saves one pair with a subset and keeps the selection through an unrelated ed
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
     document: { ...document, model_factor_ids: [factor.id, dose] },
     reason: 'Check dose by temperature',
+    change_reason: 'protocol_update',
   });
   await user.click(await screen.findByRole('button', { name: 'Revise' }));
   const reopened = within(screen.getByRole('dialog'));
   expect(reopened.getByLabelText('Interaction')).toHaveDisplayValue('Temperature × Dose');
   expect(reopened.getByRole('checkbox', { name: 'Feed' })).not.toBeChecked();
   await user.selectOptions(reopened.getByLabelText('Primary question'), 'best_condition');
+  await user.click(reopened.getByRole('radio', { name: 'Correction' }));
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(JSON.parse(String(writes()[1]?.body))).toEqual({
     document: { ...document, primary_question: 'best_condition' },
+    change_reason: 'correction',
   });
 });

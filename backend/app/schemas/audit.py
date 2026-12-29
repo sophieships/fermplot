@@ -53,7 +53,7 @@ class OptionalChangeReasonPayload(BaseModel):
 class ChangeReasonPayload(BaseModel):
     """Reusable mixin requiring a structured change reason and optional note."""
 
-    change_reason: ChangeReason
+    change_reason: ChangeReason = Field(strict=False)
     change_reason_note: str | None = Field(
         default=None, min_length=1, max_length=CHANGE_REASON_NOTE_MAX_LENGTH
     )

@@ -1,5 +1,6 @@
 import { type FormEvent, useId, useState } from 'react';
 import { z } from 'zod';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,8 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { AnalysisPlanRevise } from '@/lib/api/endpoints/experiment-analysis-plan';
-import type { components } from '@/lib/api/generated/openapi';
+import { validateChangeReason } from '@/lib/change-reason';
 import { effectsModelLabels } from '@/lib/choice-display';
 import { useReviseAnalysisPlan } from '../hooks/use-analysis-plan';
 import {
@@ -24,54 +24,19 @@ import {
   factorCodingSuggestionLabel,
   primaryQuestionLabels,
 } from '../lib/analysis-plan-display';
+import {
+  buildRevisionPayload,
+  initialRevisionDraft,
+  isRevisionUnchanged,
+  type RevisionDraft,
+  RevisionForm,
+  type RevisionTarget,
+  sameIds,
+} from '../lib/analysis-plan-draft';
 import { designSelectClass } from '../lib/design-utils';
 import { AnalysisPlanEquivalenceEditor } from './analysis-plan-equivalence-editor';
 import { AnalysisPlanLimitsEditor } from './analysis-plan-limits-editor';
 import { AnalysisPlanSplitPlot } from './analysis-plan-split-plot';
-
-const RevisionForm = z
-  .object({
-    primaryQuestion: z.enum(['', 'difference_from_control', 'best_condition']),
-    effectsModel: z.enum(['', 'main_effects', 'two_factor_interactions', 'full_quadratic']),
-    adoptVersion: z.boolean(),
-    reason: z.string().trim(),
-    correction: z.boolean(),
-    evidence: z.string().trim(),
-  })
-  .refine(({ correction, evidence }) => !correction || evidence !== '', {
-    path: ['evidence'],
-    message: 'Enter evidence for the correction.',
-  });
-
-type RevisionTarget = Pick<
-  components['schemas']['AnalysisPlanRead'],
-  'equivalence_factors' | 'response_options'
-> & {
-  etag: string;
-  document: AnalysisPlanRevise['document'];
-  availableVersion: number | null;
-  factors: components['schemas']['AnalysisPlanRead']['model_factors'];
-  effectsSuggestion: components['schemas']['EffectsModelSuggestion'] | null;
-  codingSuggestions: components['schemas']['EffectsFactorCodingSuggestion'][];
-};
-type RevisionDraft = RevisionTarget &
-  Omit<z.input<typeof RevisionForm>, 'primaryQuestion' | 'effectsModel'> & {
-    equivalenceTargets: components['schemas']['AnalysisPlanEquivalenceTarget'][];
-    responseLimits: components['schemas']['AnalysisPlanResponseLimit'][];
-    primaryQuestion: string;
-    effectsModel: string;
-    selected: string[];
-    pair: string[];
-    factorCodings: Record<string, components['schemas']['FactorCoding']>;
-    factorStrata: Record<string, components['schemas']['FactorStratum']>;
-  };
-
-const emptyTargets: components['schemas']['AnalysisPlanEquivalenceTarget'][] = [];
-const emptyLimits: components['schemas']['AnalysisPlanResponseLimit'][] = [];
-
-function sameIds(left: string[], right: string[] = []) {
-  return left.length === right.length && left.every((id) => right.includes(id));
-}
 
 export default function AnalysisPlanRevisionDialog({
   experimentId,
@@ -90,26 +55,24 @@ export default function AnalysisPlanRevisionDialog({
     attempted && parsed && !parsed.success
       ? z.flattenError(parsed.error).fieldErrors.evidence?.[0]
       : undefined;
+  const changeReasonError =
+    attempted && draft
+      ? validateChangeReason(
+          { change_reason: draft.changeReason, change_reason_note: draft.changeReasonNote },
+          { required: true }
+        )
+      : null;
   const blocked = command.busy || command.conflict || (!target && !command.uncertain);
-  const savedCodings = draft?.document.factor_codings ?? [];
-  const savedStrata = draft?.document.factor_strata ?? [];
-  const termsChanged =
+  const termsChanged = Boolean(
     draft &&
-    (!sameIds(draft.selected, draft.document.model_factor_ids) ||
-      !sameIds(draft.pair, draft.document.interaction_factor_ids) ||
-      draft.effectsModel !== (draft.document.effects_model ?? ''));
-  const needsReason = Boolean(termsChanged && (draft.selected.length || draft.pair.length));
-  const unchanged =
-    draft &&
-    draft.primaryQuestion === (draft.document.primary_question ?? '') &&
-    !termsChanged &&
-    savedCodings.length === Object.keys(draft.factorCodings).length &&
-    savedCodings.every(({ factor_id, coding }) => draft.factorCodings[factor_id] === coding) &&
-    savedStrata.length === Object.keys(draft.factorStrata).length &&
-    savedStrata.every(({ factor_id, stratum }) => draft.factorStrata[factor_id] === stratum) &&
-    draft.equivalenceTargets === (draft.document.equivalence_targets ?? emptyTargets) &&
-    draft.responseLimits === (draft.document.response_limits ?? emptyLimits) &&
-    !draft.adoptVersion;
+      (!sameIds(draft.selected, draft.document.model_factor_ids) ||
+        !sameIds(draft.pair, draft.document.interaction_factor_ids) ||
+        draft.effectsModel !== (draft.document.effects_model ?? ''))
+  );
+  const needsReason = Boolean(
+    draft && termsChanged && (draft.selected.length || draft.pair.length)
+  );
+  const unchanged = draft ? isRevisionUnchanged(draft, termsChanged) : false;
   const modeled =
     draft?.factors.filter(({ id }) => !draft.selected.length || draft.selected.includes(id)) ?? [];
   const unavailable =
@@ -121,28 +84,7 @@ export default function AnalysisPlanRevisionDialog({
   function changeOpen(next: boolean) {
     if (command.busy) return;
     if (next && !command.uncertain && target) {
-      setDraft({
-        ...target,
-        equivalenceTargets: target.document.equivalence_targets ?? emptyTargets,
-        responseLimits: target.document.response_limits ?? emptyLimits,
-        primaryQuestion: target.document.primary_question ?? '',
-        effectsModel: target.document.effects_model ?? '',
-        selected: target.document.model_factor_ids ?? [],
-        pair: target.document.interaction_factor_ids ?? [],
-        factorCodings: Object.fromEntries(
-          (target.document.factor_codings ?? []).map(({ factor_id, coding }) => [factor_id, coding])
-        ),
-        factorStrata: Object.fromEntries(
-          (target.document.factor_strata ?? []).map(({ factor_id, stratum }) => [
-            factor_id,
-            stratum,
-          ])
-        ),
-        adoptVersion: false,
-        reason: '',
-        correction: false,
-        evidence: '',
-      });
+      setDraft(initialRevisionDraft(target));
       setAttempted(false);
       command.reset();
     }
@@ -162,36 +104,13 @@ export default function AnalysisPlanRevisionDialog({
     event.preventDefault();
     if (!draft || !parsed || !canSave) return;
     setAttempted(true);
-    if (!parsed.success) return;
-    const { primaryQuestion, effectsModel, adoptVersion, reason, correction, evidence } =
-      parsed.data;
-    const factorCodings = Object.entries(draft.factorCodings).map(([factor_id, coding]) => ({
-      factor_id,
-      coding,
-    }));
-    const factorStrata = Object.entries(draft.factorStrata).map(([factor_id, stratum]) => ({
-      factor_id,
-      stratum,
-    }));
+    const reasonIssue = validateChangeReason(
+      { change_reason: draft.changeReason, change_reason_note: draft.changeReasonNote },
+      { required: true }
+    );
+    if (!parsed.success || reasonIssue || draft.changeReason === null) return;
     const receipt = await command.revise(
-      {
-        document: {
-          ...draft.document,
-          primary_question: primaryQuestion || undefined,
-          effects_model: effectsModel || undefined,
-          model_factor_ids: draft.selected.length ? draft.selected : undefined,
-          interaction_factor_ids: draft.pair.length ? draft.pair : undefined,
-          factor_codings: factorCodings.length ? factorCodings : undefined,
-          factor_strata: factorStrata.length ? factorStrata : undefined,
-          equivalence_targets: draft.equivalenceTargets.length
-            ? draft.equivalenceTargets
-            : undefined,
-          response_limits: draft.responseLimits.length ? draft.responseLimits : undefined,
-        },
-        ...(adoptVersion && { convention_version: draft.availableVersion }),
-        ...(reason && { reason }),
-        ...(correction && { correction, correction_evidence: evidence }),
-      },
+      buildRevisionPayload(draft, parsed.data, draft.changeReason),
       draft.etag
     );
     if (receipt) setOpen(false);
@@ -416,6 +335,16 @@ export default function AnalysisPlanRevisionDialog({
                   )}
                 </div>
               )}
+              <ChangeReasonField
+                required
+                reason={draft.changeReason}
+                note={draft.changeReasonNote}
+                error={changeReasonError}
+                disabled={blocked || command.uncertain}
+                idPrefix={`${id}-change-reason`}
+                onReasonChange={(next) => setDraft({ ...draft, changeReason: next })}
+                onNoteChange={(next) => setDraft({ ...draft, changeReasonNote: next })}
+              />
             </fieldset>
             {command.error && (
               <Alert variant="error">
