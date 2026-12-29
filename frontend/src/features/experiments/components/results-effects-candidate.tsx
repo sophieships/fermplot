@@ -97,9 +97,13 @@ function PredictionCell({
   return (
     <>
       <div className="font-mono tabular-nums">{format(prediction.estimate, unit)}</div>
-      <div className="font-mono tabular-nums">{boundsText(bounds, unit, format)}</div>
+      <div className="font-mono tabular-nums">
+        {bounds ? boundsText(bounds, unit, format) : '—'}
+      </div>
       <div className="text-muted-foreground text-xs">
-        {confidence} {singleBound && 'one-sided '}bounds for {predictionTarget(sizes)}
+        {bounds
+          ? `${confidence} ${singleBound ? 'one-sided ' : ''}bounds for ${predictionTarget(sizes)}`
+          : 'Withheld · no measurable residual variation'}
       </div>
       <div className="text-muted-foreground text-xs">{supportText(prediction.support)}</div>
     </>

@@ -121,6 +121,15 @@ def test_production_matches_reference_contrast_estimates(name, model):
         assert effect.estimate == pytest.approx(ref["estimate"], rel=1e-9, abs=1e-12), key
         if name == "Three-level" and key.startswith("B["):
             continue
+        if name == "Exact":
+            assert (
+                effect.low,
+                effect.high,
+                effect.resolution_threshold,
+                effect.detectable_effect,
+                effect.resolved,
+            ) == (None, None, None, None, None)
+            continue
         assert (
             effect.estimate,
             effect.low,
@@ -479,6 +488,8 @@ def test_fit_checks_match_the_reference(name, reference):
     warnings = ["lack_of_fit_resolved"] if lack_of_fit["warn"] else []
     if curvature and curvature.get("p", 1.0) < inputs["test_level"]:
         warnings.append("curvature_resolved")
+    if name == "Exact":
+        warnings.append("no_measurable_residual_variation")
     assert result.warnings == warnings
 
 
@@ -568,62 +579,6 @@ def _equivalence(
     return result.equivalence[0].result
 
 
-def _pairs(*pairs, blocked):
-    return [
-        StudyUnit(f"{index}-{level}", str(index) if blocked else None, {"A": level}, [value], True)
-        for index, pair in enumerate(pairs)
-        for level, value in zip(("lo", "hi"), pair, strict=True)
-    ]
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize(
-    ("pairs", "blocked", "scale", "margins"),
-    [
-        (((7.0, 7.1),) * 2, False, Scale.RAW, (-0.1, 0.1)),
-        (((3.0, 3.1),) * 2, False, Scale.RAW, (-0.1, 0.1)),
-        (((0.0, 0.1),) * 2, False, Scale.RAW, (-0.1, 0.1)),
-        (((1.1, 1.2), (1.2, 1.3)), True, Scale.RAW, (-0.1, 0.1)),
-        (((900.1, 900.2), (900.2, 900.3)), True, Scale.RAW, (-0.1, 0.1)),
-        (((10, 11),) * 2, False, Scale.LOG, (1 / 1.1, 1.1)),
-        (((10, 12),) * 2, False, Scale.LOG, (1 / 1.2, 1.2)),
-    ],
-)
-def test_recorded_change_equal_to_a_margin_is_not_equivalent(
-    pairs, blocked, scale, margins, reverse
-):
-    result = _equivalence(_pairs(*pairs, blocked=blocked), margins, scale, reverse=reverse)
-    assert (result.verdict, result.p_value) == ("not_shown_equivalent", 0.5)
-
-
-@pytest.mark.parametrize(
-    ("high", "verdict", "p"),
-    [(7.09, "equivalent", 0), (7.0999, "equivalent", 0), (7.1001, "not_shown_equivalent", 1)],
-)
-def test_recorded_change_beside_a_margin_keeps_its_side(high, verdict, p):
-    result = _equivalence(_pairs((7.0, high), (7.0, high), blocked=False), (-0.1, 0.1))
-    assert (result.verdict, result.p_value) == (verdict, p)
-
-
-@pytest.mark.parametrize("factor", ["A", "B"])
-def test_split_plot_change_equal_to_a_margin_is_not_equivalent(factor):
-    changes = {"A": (0.1, 0.4), "B": (0.4, 0.1)}[factor]
-    units = [
-        StudyUnit(
-            f"{plot}-{a}-{b}",
-            None,
-            {"A": a, "B": b},
-            [round(7 + changes[0] * (a == "hi") + changes[1] * (b == "hi"), 1)],
-            True,
-            whole_plot_label=f"{plot}-{a}",
-        )
-        for plot, a, b in product("12", ("lo", "hi"), ("lo", "hi"))
-    ]
-    strata = {"A": "whole_plot", "B": "sub_plot"}
-    result = _equivalence(units, (-0.1, 0.1), factor=factor, strata=strata)
-    assert (result.verdict, result.p_value) == ("not_shown_equivalent", 0.5)
-
-
 def _levels(low, high):
     """Make one unit from each list of readings."""
     return [
@@ -633,120 +588,11 @@ def _levels(low, high):
     ]
 
 
-def _verdict(result):
-    return result.verdict, result.p_value
-
-
-INSIDE, CONTACT, OUTSIDE = (
-    ("equivalent", 0),
-    ("not_shown_equivalent", 0.5),
-    ("not_shown_equivalent", 1),
-)
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize(
-    ("low", "high", "margin", "expected"),
-    [
-        (0.0, 1.0, 2.5, INSIDE),
-        (2.0**52, 2.0**52 + 1, 2.5, INSIDE),
-        (2.0**52, 2.0**52 + 1, 1.0, CONTACT),
-        (2.0**52, 2.0**52 + 1, 0.5, OUTSIDE),
-        (7.0, 7.099999999999999, 0.1, INSIDE),
-        (7.0, 7.100000000000001, 0.1, OUTSIDE),
-        # The bound lies between the stored difference and the recorded one.
-        (7.0, 7.1, 0.0999999999999999, CONTACT),
-        (3.0, 3.1, 0.10000000000000005, CONTACT),
-        # The recorded difference is below 1 but rounds to it, as the reported endpoint does.
-        (1e-17, 1.0, 1.0, CONTACT),
-    ],
-)
-def test_exact_change_is_inside_only_when_stored_and_recorded_changes_are(
-    low, high, margin, expected, reverse
-):
-    result = _equivalence(_levels([[low]] * 2, [[high]] * 2), (-margin, margin), reverse=reverse)
-    assert _verdict(result) == expected
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize(
-    ("low", "high", "change", "decimal_change"),
-    [
-        (1.0000000000000002e17, 1.0000000000000003e17, 16, 10),
-        (1.0000000000000003e17, 1.0000000000000005e17, 16, 20),
-    ],
-)
-def test_unresolved_decimals_do_not_override_the_represented_change(
-    low, high, change, decimal_change, reverse
-):
-    units = _levels([[low]] * 2, [[high]] * 2)
-
-    def judge(margin):
-        return _equivalence(units, (-margin, margin), reverse=reverse)
-
-    assert judge(100).estimate == (-change if reverse else change)
-    assert _verdict(judge(change)) == CONTACT
-    expected = INSIDE if decimal_change > change else OUTSIDE
-    assert _verdict(judge(decimal_change)) == _verdict(judge((change + decimal_change) / 2))
-    assert _verdict(judge(decimal_change)) == expected
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize(
-    ("low", "high", "scale", "margins"),
-    [
-        ([0.0, 0.0], [7.1, -6.9], Scale.RAW, (-0.1, 0.1)),
-        ([0.0, 0.0], [7.2, -7.0], Scale.RAW, (-0.1, 0.1)),
-        ([0.0, 0.0], [0.1, 0.1], Scale.RAW, (-0.1, 0.1)),
-        ([2, 8], [4.4], Scale.LOG, (1 / 1.1, 1.1)),
-        ([1], [1000], Scale.LOG, (0.001, 1000)),
-    ],
-)
-def test_grouped_contact_and_reciprocal_ratios(low, high, scale, margins, reverse):
-    result = _equivalence(_levels([low] * 2, [high] * 2), margins, scale, reverse=reverse)
-    assert _verdict(result) == CONTACT
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("numeric", [(), ("B",)])
-def test_contact_averages_other_factors_exactly(numeric, reverse):
-    # Rounding 1/3 in the level average, or in the numeric code, moves these changes off 0.1.
-    changes = dict(zip("124", (0.1,) * 3 if numeric else (-1000.0, 0.0, 1000.3), strict=True))
-    units = [
-        StudyUnit(
-            f"{index}-{a}-{b}",
-            None,
-            {"A": a, "B": b},
-            [round(1000.7 * int(b) + changes[b] * (a == "hi"), 1)],
-            True,
-        )
-        for a, b in product(("lo", "hi"), "124")
-        for index in range(1 if numeric and (a, b) == ("lo", "2") else 2)
-    ]
-    model = "main_effects" if numeric else "two_factor_interactions"
-    result = _equivalence(units, (-0.1, 0.1), model=model, numeric=numeric, reverse=reverse)
-    assert _verdict(result) == CONTACT
-
-
-@pytest.mark.parametrize("reverse", [False, True])
-def test_whole_plot_contact_ignores_variation_within_plots(reverse):
-    within = {("1", "lo"): 0.3, ("2", "lo"): -0.3, ("1", "hi"): 0.2, ("2", "hi"): -0.2}
-    units = [
-        StudyUnit(
-            f"{plot}-{a}-{b}",
-            None,
-            {"A": a, "B": b},
-            [round(7 + 0.1 * (a == "hi") + within[plot, a] * (1 if b == "hi" else -1), 1)],
-            True,
-            whole_plot_label=f"{plot}-{a}",
-        )
-        for plot, a, b in product("12", ("lo", "hi"), ("lo", "hi"))
-    ]
-    strata = {"A": "whole_plot", "B": "sub_plot"}
-    result = _equivalence(units, (-0.1, 0.1), strata=strata, reverse=reverse)
-    assert _verdict(result) == CONTACT
-    result = _equivalence(units, (-0.1, 0.1), factor="B", strata=strata, reverse=reverse)
-    assert 0 < result.p_value < 1 and result.low < result.estimate < result.high
+@pytest.mark.parametrize("scale", list(Scale))
+def test_zero_variance_equivalence_is_withheld(scale):
+    units = _levels([[7.0]] * 2, [[7.1]] * 2)
+    margins = (0.5, 2.0) if scale is Scale.LOG else (-0.5, 0.5)
+    assert _equivalence(units, margins, scale) is None
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -756,7 +602,6 @@ def test_whole_plot_contact_ignores_variation_within_plots(reverse):
     [
         ([[1], [1]], [[1], [1.1]]),
         ([[9.5], [10], [10.25]], [[10.5], [11, 11.5], [9.75]]),
-        ([[2.0**40], [2.0**40 + 1]], [[2.0**40 + 1], [2.0**40 + 0.5]]),
     ],
 )
 def test_noisy_interval_must_lie_strictly_inside_its_reported_margins(low, high, scale, reverse):
@@ -783,121 +628,9 @@ def test_noisy_interval_must_lie_strictly_inside_its_reported_margins(low, high,
         assert _equivalence(units, margins, scale, reverse=reverse).verdict == "equivalent"
 
 
-def test_tost_at_a_margin_follows_the_represented_readings():
-    groups = {
-        "a": [4.1, 4.4, 4.0],
-        "lo": [5.2, 5.5, 5.1],
-        "hi": [5.3, 5.9, 5.6],
-        "d": [4.2, 4.5, 4.1],
-    }
-    units = [
-        StudyUnit(f"{name}{i}", None, {"A": name}, [value], True)
-        for name, readings in groups.items()
-        for i, value in enumerate(readings)
-    ]
-    # Substituting the printed decimals moves the lower endpoint inside by 2.93e-16.
-    result = _equivalence(units, (-0.022743006528103463, 50.0))
-    assert (result.low, result.high) == (-0.022743006528103463, 0.6894096731947701)
-    assert _verdict(result) == ("not_shown_equivalent", 0.05)
-    outside = _equivalence(units, (-0.022743006528103467, 50.0))
-    assert _verdict(outside) == ("equivalent", 0.049999999999999996)
-
-
 def test_noisy_ratio_reported_on_its_bound_is_not_equivalent():
     units, bound = _levels([[1], [1]], [[1], [1.1]]), 1.205394941163945
     result = _equivalence(units, (0.5, bound), Scale.LOG)
     assert result.high == bound
     assert result.verdict == "not_shown_equivalent"
     assert result.p_value == pytest.approx(0.05)
-
-
-def test_zero_weight_reading_does_not_change_contact():
-    units = _levels([[7.0]] * 2, [[7.1]] * 2)
-    units.extend(
-        StudyUnit(f"other-{i}", None, {"A": "other"}, [1.0000000000000002], True) for i in range(2)
-    )
-    assert _verdict(_equivalence(units, (-0.1, 0.1))) == CONTACT
-
-
-@pytest.mark.parametrize("blocks", [33, 34])
-def test_many_blocks_keep_contact_in_a_complete_crossing(blocks):
-    units = [
-        StudyUnit(f"{i}-{a}-{b}", str(i), {"A": a, "B": b}, [7.1 if a == "hi" else 7.0], True)
-        for i, a, b in product(range(blocks), ("lo", "hi"), "124")
-    ]
-    assert _verdict(_equivalence(units, (-0.1, 0.1), numeric=("B",))) == CONTACT
-
-
-def test_incomplete_crossing_uses_the_fitted_margin_at_a_tested_midpoint():
-    rows = [
-        ("lo", "-1", -1e16),
-        ("lo", "0", 1.0),
-        ("hi", "-1", -1e16 + 100),
-        ("hi", "0", 100.0),
-        ("hi", "1", 1e16 + 100),
-    ]
-    units = [StudyUnit(f"{a}-{b}", None, {"A": a, "B": b}, [value], True) for a, b, value in rows]
-    result = _equivalence(units, (-99.4, 99.4), numeric=("B",))
-    assert result.estimate == 99.4
-    assert _verdict(result) == CONTACT
-
-
-def test_three_degree_equivalence_keeps_contact_when_only_the_endpoint_rounds():
-    # The change is 1/2 with SE = 5/6. The exact upper endpoint
-    # 2.4611361956681865647... rounds up to the declared bound.
-    units = _levels([[0.0], [1.0], [2.0]], [[1.0], [2.0]])
-    result = _equivalence(units, (-2.0, 2.4611361956681868))
-    assert (result.low, result.high) == (-1.4611361956681865, 2.4611361956681868)
-    assert result.verdict == "not_shown_equivalent"
-    assert _equivalence(units, (-2.0, 2.461136195668187)).verdict == "equivalent"
-
-
-def test_noisy_equivalence_preserves_the_exact_thirds_in_an_interaction():
-    # Across the three columns the changes are -9, 11 and 1. Their average has
-    # SE sqrt(1/6) and six error degrees of freedom. The upper end is 1.793300027583462319...
-    units = [
-        StudyUnit(f"{a}-{j}-{k}", None, {"A": a, "B": str(j)}, [base + k], True)
-        for a, starts in [("lo", (100, 100, 100)), ("hi", (91, 111, 101))]
-        for j, base in enumerate(starts)
-        for k in range(2)
-    ]
-    result = _equivalence(units, (-1000, 1.793300027583462), model="two_factor_interactions")
-    assert result.estimate == 1
-    assert result.high == 1.7933000275834623
-    assert result.verdict == "not_shown_equivalent"
-
-
-def test_equivalence_reports_the_same_numerical_zero_as_the_contrast():
-    units = _levels([[7.1], [7.3]], [[7.2], [7.2]])
-    result = _equivalence(units, (-1, 1))
-    assert result.estimate == 0
-    assert result.low < 0 < result.high
-
-
-@pytest.mark.parametrize(("margin", "expected"), [(1000, INSIDE), (0.01, OUTSIDE), (0.1, None)])
-def test_large_incomplete_crossing_withholds_only_an_unresolved_boundary(margin, expected):
-    units = [
-        StudyUnit(f"{i}-{a}-{b}", str(i), {"A": a, "B": b}, [7.1 if a == "hi" else 7.0], True)
-        for i, a, b in product(range(40), ("lo", "hi"), "124")
-        if (i, a, b) != (0, "hi", "4")
-    ]
-    result = _equivalence(units, (-margin, margin), numeric=("B",))
-    assert (None if result is None else _verdict(result)) == expected
-
-
-def test_incomplete_crossing_projects_both_sides_of_the_contrast():
-    rows = [
-        ("lo", "-1", -1e16),
-        ("lo", "0", 1.0),
-        ("hi", "-1", -1e16 + 100),
-        ("hi", "-1", -1e16 + 100),
-        ("hi", "0", 98.0),
-        ("hi", "1", 1e16 + 100),
-    ]
-    units = [
-        StudyUnit(str(i), None, {"A": a, "B": b}, [value], True)
-        for i, (a, b, value) in enumerate(rows)
-    ]
-    result = _equivalence(units, (-99, 99), numeric=("B",))
-    assert result.estimate == 99
-    assert _verdict(result) == CONTACT

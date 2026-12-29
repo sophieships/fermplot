@@ -6,7 +6,7 @@ first real user the remedy is a slot rebuild
 (``docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy``).
 """
 
-DATA_GENERATION = 3
+DATA_GENERATION = 4
 
 
 if __name__ == "__main__":

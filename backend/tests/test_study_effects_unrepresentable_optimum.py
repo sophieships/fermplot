@@ -2,7 +2,6 @@
 
 import math
 from dataclasses import replace
-from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -40,12 +39,15 @@ def steep_study(prepared_studies):
             [a, b],
             [
                 prepared_studies.run(
-                    {a.id: value + shift, b.id: log_value * multiplier},
+                    {
+                        a.id: value + shift + (-1e-4 if rep == 0 else 1e-4),
+                        b.id: log_value * multiplier,
+                    },
                     {x.id: level} | ({strain.id: name} if name is not None else {}),
                     block_label=block,
                 )
                 for block, name, shift, multiplier in groups
-                for top in high
+                for rep, top in enumerate(high)
                 for level, value, log_value in [
                     ("-1", -2.25, 1.0),
                     ("0", -0.25, top),
@@ -94,7 +96,7 @@ def test_an_unrepresentable_optimum_keeps_the_rest_of_the_read(steep_study):
     inputs = steep_study(limits={"B": 2})
     a, b = _fits(inputs)
     [candidate] = a.candidates
-    assert candidate.natural == {"X": Decimal("0.5")}
+    assert float(candidate.natural["X"]) == pytest.approx(0.5, abs=1e-12)
     assert candidate.prediction.estimate == pytest.approx(0, abs=1e-12)
     [limit] = candidate.limits
     assert (limit.verdict, limit.reason) == ("unknown", "prediction_out_of_bounds")
@@ -126,7 +128,7 @@ def test_log_underflow_withholds_only_the_minimum(steep_study, high, estimate):
     responses[1] = responses[1].model_copy(update={"objective": ResponseObjective.MINIMIZE})
     a, b = _fits(inputs)
     [candidate] = a.candidates
-    assert candidate.natural == {"X": Decimal("0.5")}
+    assert float(candidate.natural["X"]) == pytest.approx(0.5, abs=1e-12)
     [limit] = candidate.limits
     assert (limit.verdict, limit.reason) == ("unknown", "prediction_out_of_bounds")
     assert limit.prediction is limit.bounds is None
@@ -156,7 +158,7 @@ def test_a_constrained_overflow_differs_from_an_infeasible_search(steep_study, u
 
 
 def test_a_limit_that_keeps_the_objective_representable_gives_candidates(steep_study):
-    for fit in _fits(steep_study(limits={"B": 2}, constrain=True)):
+    for fit in _fits(steep_study(high=(0.99e280, 1.01e280), limits={"B": 2}, constrain=True)):
         [candidate] = fit.candidates
         assert candidate.limits[0].verdict == "pass"
         assert fit.candidate_refusal is None

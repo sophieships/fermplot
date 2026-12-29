@@ -211,7 +211,7 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
 
     assert (fitted["analysis_plan_revision"], fitted["convention_version"]) == (1, 2)
     assert (fitted["fit"]["test_level"], fitted["fit"]["power"]) == (0.05, 0.80)
-    assert fitted["fit"]["effects"][0]["adjustment"] == "pointwise"
+    assert fitted["fit"]["effects"][0]["adjustment"] is None
     register = study.client.get("/api/analysis-choices").json()["choices"]
     assert register["effects_test_level_and_power"]["settable_at"] == ["organisation"]
     assert register["effects_test_level_and_power"]["made_before_results"]
@@ -249,7 +249,7 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
     fit = fitted["fit"]
     assert fit["fit_checks"]["pure_error"]["reason"] == "zero_pure_error"
     assert fit["fit_checks"]["lack_of_fit"]["reason"] == "no_lack_of_fit_df"
-    assert fit["warnings"] == []
+    assert fit["warnings"] == ["no_measurable_residual_variation"]
     assert choices["one_definition_per_response"]["origin"] == {"kind": "guarantee"}
     assert all(not choice["non_default"] for choice in choices.values())
     for key in (

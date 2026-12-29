@@ -110,7 +110,9 @@ function PredictionResult({
           <div className="grid gap-x-4 gap-y-1 text-pretty sm:grid-cols-2">
             <p>
               {confidence} confidence interval for the mean ·{' '}
-              {boundsText(prediction.confidence, unit, format)}
+              {prediction.confidence
+                ? boundsText(prediction.confidence, unit, format)
+                : 'Withheld · no measurable residual variation'}
             </p>
             {prediction.prediction && (
               <p>
@@ -125,7 +127,12 @@ function PredictionResult({
           {confirmationReason ? (
             <p>Confirmation unavailable · {confirmationUnavailable[confirmationReason]}</p>
           ) : (
-            prediction.prediction === null && <p>Choose a block to predict {target}.</p>
+            prediction.prediction === null &&
+            (prediction.confidence === null ? (
+              <p>Prediction interval withheld · no measurable residual variation.</p>
+            ) : (
+              <p>Choose a block to predict {target}.</p>
+            ))
           )}
         </>
       )}

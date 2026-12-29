@@ -8,7 +8,8 @@ const text = z.string();
 const label = text.nullable();
 const labels = z.array(text);
 const scale = z.enum(['raw', 'log']);
-const interval = { estimate: number, low: number, high: number };
+const strictInterval = { estimate: number, low: number, high: number };
+const interval = { estimate: number, low: number.nullable(), high: number.nullable() };
 const unit = { unit_id: text, unit_name: text };
 const member = { ...unit, run_ids: z.array(UuidSchema) };
 const cell = z.strictObject({ ...interval, levels: labels, units: integer, run: z.boolean() });
@@ -53,9 +54,9 @@ const limit = {
 const candidatePrediction = z.strictObject({
   runs_per_unit: runsPerUnit.optional(),
   estimate: number,
-  confidence: bounds,
-  prediction: bounds,
-  one_sided: bounds,
+  confidence: bounds.nullable(),
+  prediction: bounds.nullable(),
+  one_sided: bounds.nullable(),
   support,
   runs: z.literal(1),
   block: label,
@@ -180,20 +181,17 @@ const fit = z.strictObject({
   residual_sd: number,
   residual_df: integer,
   residual_sum_of_squares: number,
-  level_sensitivity_checked: z.boolean().nullable().optional(),
-  residual_level_sensitive: z.boolean().nullable().optional(),
   whole_plot_error: z.strictObject({ sum_of_squares: number, df: integer }).optional(),
   terms: z.array(
     z.strictObject({
       factors: labels,
-      level_sensitive: z.boolean().optional(),
       sum_of_squares: number,
       numerator_df: integer,
       denominator_df: integer,
       error_stratum: z.enum(['whole_plot', 'sub_plot']).optional(),
       f_statistic: number.nullable(),
-      p_value: number,
-      resolved: z.boolean(),
+      p_value: number.nullable(),
+      resolved: z.boolean().nullable(),
     })
   ),
   omitted_main_effects: z
@@ -222,7 +220,7 @@ const fit = z.strictObject({
       standard_error: number.optional(),
       resolution_threshold: number.nullable(),
       detectable_effect: number.nullable(),
-      resolved: z.boolean(),
+      resolved: z.boolean().nullable(),
       adjustment: z.enum(['dunnett', 'hsu', 'tukey_kramer', 'pointwise']).optional(),
       priority: z.enum(['primary', 'secondary']).optional(),
       best_vs_runner_up: z.boolean().optional(),
@@ -245,7 +243,7 @@ const fit = z.strictObject({
       after_results: z.boolean(),
       result: z
         .strictObject({
-          ...interval,
+          ...strictInterval,
           interval_level: number,
           p_value: number,
           verdict: z.enum(['equivalent', 'not_shown_equivalent']),
@@ -272,7 +270,6 @@ const fit = z.strictObject({
       adjusted_p_value: number,
       significance_level: number,
       flagged: z.boolean(),
-      level_sensitive: z.boolean().nullable().optional(),
     }),
     z.strictObject({
       kind: z.literal('unavailable'),
@@ -314,7 +311,16 @@ const fit = z.strictObject({
       estimates: z.array(number.nullable()),
     })
     .optional(),
-  warnings: z.array(z.enum(['lack_of_fit_resolved', 'curvature_resolved', 'blocks_differ'])),
+  warnings: z.array(
+    z.enum([
+      'lack_of_fit_resolved',
+      'curvature_resolved',
+      'blocks_differ',
+      'collinear_design',
+      'no_measurable_residual_variation',
+    ])
+  ),
+  collinear_factors: labels.optional(),
   supported_region: z
     .strictObject({
       tested_ranges: z.record(text, bounds),
@@ -424,6 +430,7 @@ const refusal = z.strictObject({
     'empty_cell',
     'no_residual_degrees_of_freedom',
     'rank_deficient',
+    'collinear_design',
     'omitted_factor_confounded',
     'interaction_not_estimable',
     'comparison_family_too_large',

@@ -58,6 +58,8 @@ const REFUSAL_TEXT: Record<
     'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
   rank_deficient: (refusal) =>
     `The design cannot estimate ${termLabel(refusal.factors)} separately from earlier terms.`,
+  collinear_design: (refusal) =>
+    `Severe collinearity prevents reliable estimates for ${refusal.factors.join(', ')}.`,
   omitted_factor_confounded: (refusal, _, choices) => {
     const terms = choices.find((choice) => choice.key === 'effects_model_terms')?.value;
     const model = terms && typeof terms === 'object' && 'model' in terms ? terms.model : terms;

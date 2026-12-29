@@ -12133,50 +12133,71 @@
             "title": "Block"
           },
           "confidence": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Confidence",
-            "type": "array"
+            "title": "Confidence"
           },
           "estimate": {
             "title": "Estimate",
             "type": "number"
           },
           "one_sided": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "One Sided",
-            "type": "array"
+            "title": "One Sided"
           },
           "prediction": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Prediction",
-            "type": "array"
+            "title": "Prediction"
           },
           "runs": {
             "const": 1,
@@ -12413,8 +12434,15 @@
             "type": "number"
           },
           "high": {
-            "title": "High",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
           },
           "levels": {
             "items": {
@@ -12424,8 +12452,15 @@
             "type": "array"
           },
           "low": {
-            "title": "Low",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
           },
           "run": {
             "title": "Run",
@@ -12920,8 +12955,15 @@
             "title": "Factor"
           },
           "high": {
-            "title": "High",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
           },
           "level": {
             "anyOf": [
@@ -12935,8 +12977,15 @@
             "title": "Level"
           },
           "low": {
-            "title": "Low",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
           },
           "priority": {
             "anyOf": [
@@ -12976,8 +13025,15 @@
             "title": "Resolution Threshold"
           },
           "resolved": {
-            "title": "Resolved",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
           },
           "standard_error": {
             "anyOf": [
@@ -13295,6 +13351,13 @@
             "title": "Cells",
             "type": "array"
           },
+          "collinear_factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Collinear Factors",
+            "type": "array"
+          },
           "comparison_family": {
             "enum": [
               "by_factor",
@@ -13386,17 +13449,6 @@
             "title": "Left Out",
             "type": "array"
           },
-          "level_sensitivity_checked": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Level Sensitivity Checked"
-          },
           "margins": {
             "items": {
               "$ref": "#/components/schemas/EffectsMargin"
@@ -13479,17 +13531,6 @@
             "title": "Residual Df",
             "type": "integer"
           },
-          "residual_level_sensitive": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Residual Level Sensitive"
-          },
           "residual_sd": {
             "title": "Residual Sd",
             "type": "number"
@@ -13550,7 +13591,9 @@
               "enum": [
                 "lack_of_fit_resolved",
                 "curvature_resolved",
-                "blocks_differ"
+                "blocks_differ",
+                "collinear_design",
+                "no_measurable_residual_variation"
               ],
               "type": "string"
             },
@@ -13830,8 +13873,15 @@
             "title": "Factor"
           },
           "high": {
-            "title": "High",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
           },
           "level": {
             "anyOf": [
@@ -13845,8 +13895,15 @@
             "title": "Level"
           },
           "low": {
-            "title": "Low",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
           }
         },
         "required": [
@@ -13921,18 +13978,25 @@
             "type": "object"
           },
           "confidence": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Confidence",
-            "type": "array"
+            "title": "Confidence"
           },
           "estimate": {
             "title": "Estimate",
@@ -14340,17 +14404,6 @@
             "title": "Kind",
             "type": "string"
           },
-          "level_sensitive": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Level Sensitive"
-          },
           "p_value": {
             "title": "P Value",
             "type": "number"
@@ -14562,6 +14615,7 @@
                   "empty_cell",
                   "no_residual_degrees_of_freedom",
                   "rank_deficient",
+                  "collinear_design",
                   "omitted_factor_confounded",
                   "interaction_not_estimable",
                   "comparison_family_too_large",
@@ -14745,6 +14799,7 @@
               "empty_cell",
               "no_residual_degrees_of_freedom",
               "rank_deficient",
+              "collinear_design",
               "omitted_factor_confounded",
               "interaction_not_estimable",
               "comparison_family_too_large",
@@ -15251,7 +15306,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the error sum of squares is exactly zero.",
+            "description": "Null when the error stratum has no measurable residual variation.",
             "title": "F Statistic"
           },
           "factors": {
@@ -15261,22 +15316,31 @@
             "title": "Factors",
             "type": "array"
           },
-          "level_sensitive": {
-            "default": false,
-            "title": "Level Sensitive",
-            "type": "boolean"
-          },
           "numerator_df": {
             "title": "Numerator Df",
             "type": "integer"
           },
           "p_value": {
-            "title": "P Value",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
           },
           "resolved": {
-            "title": "Resolved",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
           },
           "sum_of_squares": {
             "title": "Sum Of Squares",

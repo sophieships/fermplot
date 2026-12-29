@@ -16,8 +16,8 @@ class CellMean:
     levels: tuple[str, ...]
     units: int
     estimate: float
-    low: float
-    high: float
+    low: float | None
+    high: float | None
 
     @property
     def run(self) -> bool:
@@ -25,7 +25,7 @@ class CellMean:
         return self.units > 0
 
 
-def _fitted_grid(
+def _cell_grid(
     design: EffectsDesign,
     fit: EffectsOLS,
     cells: Sequence[tuple[Level, ...]],
@@ -49,8 +49,8 @@ def fitted_cell_means(
     interaction_pairs: Sequence[tuple[int, int]],
 ) -> tuple[tuple[CellMean, ...], dict[tuple[str, str], tuple[CellMean, ...]]]:
     """Return the categorical cell means and each separate two-factor grid."""
-    return _fitted_grid(design, fit, cells, design.categorical), {
-        (design.factors[a - design.offset], design.factors[b - design.offset]): _fitted_grid(
+    return _cell_grid(design, fit, cells, design.categorical), {
+        (design.factors[a - design.offset], design.factors[b - design.offset]): _cell_grid(
             design, fit, cells, (a, b)
         )
         for a, b in interaction_pairs

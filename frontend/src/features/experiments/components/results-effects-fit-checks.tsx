@@ -14,17 +14,33 @@ const FIT_CHECK_LABELS: Record<keyof FitChecks, string> = {
 const FIT_CHECK_REASONS: Record<NonNullable<FitChecks['pure_error']['reason']>, string> = {
   no_repeated_design_points: 'No repeated design points',
   no_pure_error_df: 'No pure error degrees of freedom after fitting blocks',
-  zero_pure_error: 'Pure error is zero',
+  zero_pure_error: 'No measurable residual variation',
   no_lack_of_fit_df: 'No lack-of-fit degrees of freedom',
   curvature_not_applicable: 'Requires two non-center levels per numeric factor and a center run',
   curvature_not_estimable: 'The design and model cannot isolate curvature',
   split_plot: 'Unavailable for split plots',
 };
 
-const FIT_WARNINGS: Record<Exclude<EffectsFit['warnings'][number], 'blocks_differ'>, string> = {
+const FIT_WARNINGS: Record<
+  Exclude<EffectsFit['warnings'][number], 'blocks_differ' | 'collinear_design'>,
+  string
+> = {
   lack_of_fit_resolved: 'Lack of fit detected. Model estimates may miss systematic variation.',
   curvature_resolved: 'Curvature detected. Center responses differ from the adjusted corner mean.',
+  no_measurable_residual_variation:
+    'No measurable residual variation. Hypothesis tests and intervals are withheld for affected strata.',
 };
+
+function warningText(
+  warning: Exclude<EffectsFit['warnings'][number], 'blocks_differ'>,
+  fit: EffectsFit
+): string {
+  if (warning === 'collinear_design') {
+    const factors = fit.collinear_factors?.length ? ` (${fit.collinear_factors.join(', ')})` : '';
+    return `Collinear design${factors}. Standard errors may be inflated.`;
+  }
+  return FIT_WARNINGS[warning];
+}
 
 export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string }) {
   const spread = fit.blocks_differ;
@@ -62,7 +78,7 @@ export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string 
           {fit.warnings
             .filter((warning) => warning !== 'blocks_differ')
             .map((warning) => (
-              <li key={warning}>{FIT_WARNINGS[warning]}</li>
+              <li key={warning}>{warningText(warning, fit)}</li>
             ))}
           {spread && (
             <li>

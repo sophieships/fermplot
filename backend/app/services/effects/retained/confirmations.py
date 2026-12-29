@@ -194,7 +194,9 @@ def _prediction(
         except OverflowError:
             reason = "prediction_out_of_bounds"
         else:
-            if all(map(math.isfinite, bounds)):
+            if bounds is None:
+                pass
+            elif all(map(math.isfinite, bounds)):
                 interval = bounds
             else:
                 reason = "prediction_out_of_bounds"

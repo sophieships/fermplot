@@ -2,8 +2,12 @@
 
 import pytest
 
-from app.services.effects.fit.predictions import block_spread, limit_verdict, predict_setting
+from app.services.effects.fit.predictions import EffectsPredictor, block_spread, limit_verdict
 from tests.test_study_effects_reference import _fixture
+
+
+def predict_setting(design, fit, fitted_settings, setting, *, block=None, runs=1):
+    return EffectsPredictor(design, fit, fitted_settings).predict(setting, block=block, runs=runs)
 
 
 @pytest.fixture
@@ -153,6 +157,7 @@ def test_acetate_upper_limit_uses_the_one_sided_bounds(predictor, bounds, verdic
 def test_range_limits_use_strict_pass_and_inclusive_fail_boundaries(predictor):
     fit, _, _ = predictor("E2", "quadratic")
     result = predict_setting(*fit, {"A": 0, "B": 0})
+    assert result["prediction"] is not None
     low, high = result["prediction"]
 
     assert limit_verdict(result, lower=low, upper=6)["verdict"] == "unknown"

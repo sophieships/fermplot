@@ -13,9 +13,7 @@ from app.schemas.study_effects_candidates import (
 )
 from app.services.effects.fit.design import EffectsDesign, natural_value, planned_value
 from app.services.effects.fit.ols import EffectsOLS
-
-COORDINATE_TOLERANCE = 1e-9
-RIDGE_RELATIVE_TOLERANCE = 1e-9
+from app.services.effects.fit.tolerances import COORDINATE_TOLERANCE, RIDGE_RELATIVE_TOLERANCE
 
 
 def _coordinate(
@@ -30,13 +28,6 @@ def _coordinate(
             min(levels) - COORDINATE_TOLERANCE <= coded <= max(levels) + COORDINATE_TOLERANCE
         ),
     )
-
-
-def surface_coefficients(design: EffectsDesign, fit: EffectsOLS) -> np.ndarray:
-    """Avoid subtracting rounded category slopes when a flatter cell needs the low bits."""
-    if design.codes and design.categorical:
-        return np.array(fit.boundary.coefficients())
-    return fit.beta
 
 
 def quadratic_coefficients(
@@ -74,10 +65,8 @@ def surface_scale(
     design: EffectsDesign, fit: EffectsOLS, cells: Sequence[tuple[str, ...]]
 ) -> float:
     """Normalize limit slacks by numeric coefficients after applying category offsets."""
-    beta = fit.beta
     if design.categorical and any((i, i) in design.terms for i in design.codes):
-        beta = surface_coefficients(design, fit)
-        quadratic, slopes = quadratic_coefficients(design, beta, cells)
+        quadratic, slopes = quadratic_coefficients(design, fit.beta, cells)
         quadratic[np.triu_indices(len(quadratic), 1)] *= 2
         return float(max(abs(quadratic).max(), np.abs(slopes).max()))
     columns = [
@@ -86,7 +75,7 @@ def surface_scale(
         if any(variable in design.codes for variable in term)
         for column in design.columns(index)
     ]
-    return float(np.abs(beta[columns]).max())
+    return float(np.abs(fit.beta[columns]).max())
 
 
 def is_ridge(eigenvalues: np.ndarray, *, scale: float, floor: float) -> bool:
@@ -114,15 +103,15 @@ def canonical_analysis(
         return None
     quadratic, slopes = quadratic_coefficients(design, beta, cells)
     eigenvalues = np.linalg.eigvalsh(quadratic)
-    classification: Literal["maximum", "minimum", "saddle", "ridge"]
-    if is_ridge(eigenvalues, scale=curvature_scale(quadratic, slopes), floor=floor):
-        classification = "ridge"
-    elif eigenvalues[-1] < 0:
-        classification = "maximum"
-    elif eigenvalues[0] > 0:
-        classification = "minimum"
-    else:
-        classification = "saddle"
+    classification: Literal["maximum", "minimum", "saddle", "ridge"] = (
+        "ridge"
+        if is_ridge(eigenvalues, scale=curvature_scale(quadratic, slopes), floor=floor)
+        else "maximum"
+        if eigenvalues[-1] < 0
+        else "minimum"
+        if eigenvalues[0] > 0
+        else "saddle"
+    )
     surfaces = []
     for cell, slope in zip(cells, slopes, strict=True):
         point = None

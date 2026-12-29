@@ -17,22 +17,25 @@ tests.
   and axial points to `±α` per Myers, Montgomery, and Anderson-Cook (*Response Surface
   Methodology*, 3rd ed., Ch. 7); hierarchy and aliasing follow Montgomery (*Design and
   Analysis of Experiments*, 8th ed., Ch. 6 & 8).
-- **Rank, conditioning, QR preconditioning, and refinement:** nonzero design columns are
-  scaled to unit Euclidean norm before SVD or QR conditioning per Belsley, Kuh, and
-  Welsch (*Regression Diagnostics*, 1980, Ch. 3; [Wicklin][wicklin]). The design planner
-  gates prospective scores at column-normalized condition number `κ ≤ 100` on the retained
-  rank to bound collinearity-driven variance inflation rather than binary64 floating-point
-  rounding, then transforms weights, variances, and estimability back to original design
-  coordinates. Numerical rank and right-preconditioned QR follow
-  [Golub and Van Loan (4th ed., Ch. 5)][golub] with iterative residual refinement
-  ([Björck, 1967][bjorck]).
-- **Exact checks and numerical bounds:** exact tie, contact, and normal-equation checks
-  use fraction-free elimination ([Bareiss, 1968][bareiss]) and p-adic lifting
-  ([Dixon, 1982][dixon]; [Monagan, 2004][monagan]). Floating-point bounds and special
-  functions follow [Goldberg (1991)][goldberg], [Higham][higham], [Horn and Johnson][horn],
-  [Moore, Kearfott, and Cloud][moore], [Stewart (1977)][stewart], Abramowitz and Stegun
-  (§§6.6, 26.6), and [NIST DLMF 4.24.E3][dlmf-4-24-3] /
-  [8.17.E20][dlmf-8-17-20]–[E21][dlmf-8-17-21].
+- **Rank, conditioning, and binary64 QR:** nonzero design columns are scaled to unit
+  Euclidean norm before SVD conditioning (`column_normalized_svd`) and QR factorization per
+  Belsley, Kuh, and Welsch (*Regression Diagnostics*, 1980, Ch. 3; [Wicklin][wicklin]) and
+  [Golub and Van Loan (4th ed., Ch. 5)][golub]. The design planner gates prospective scores
+  at column-normalized condition number `κ ≤ 100` on the retained rank to bound
+  collinearity-driven variance inflation, then transforms weights, variances, and estimability
+  back to original design coordinates. Experiment Effects fits centered responses (`y - origin`,
+  with `math.fsum` for order-independent replicate means) using IEEE 754 binary64
+  column-scaled QR (`numpy.linalg.qr` and triangular solve), warns above `κ = 100` naming the
+  collinear factors, and refuses above `κ = 10^6` (`collinear_design`) so plain binary64 QR
+  keeps coefficient, standard-error, and leverage errors within `10^-9`.
+- **Zero-variance floor and decision boundaries:** in every error stratum (overall residual,
+  pure error, split-plot whole-plot residual, and leave-one-out deleted outlier residual),
+  residual SD `≤ 10^-9 × spread` is reported as no measurable residual variation; point
+  estimates are kept while hypothesis tests and intervals for that stratum are withheld.
+  Hypothesis tests use standard strict `< α` on binary64 QR without rational tie-breaking.
+  Floating-point interval bounds and special functions follow [Goldberg (1991)][goldberg],
+  [Higham][higham], [Horn and Johnson][horn], [Moore, Kearfott, and Cloud][moore],
+  [Stewart (1977)][stewart], and Abramowitz and Stegun (§§6.6, 26.6).
 
 ## Inference and model families
 
@@ -79,18 +82,11 @@ tests.
 
 [wicklin]: https://blogs.sas.com/content/iml/2020/01/29/collinearity-diagnostics-centering.html
 [golub]: https://www.press.jhu.edu/books/title/10678/matrix-computations
-[bjorck]: https://doi.org/10.1007/BF01939321
-[bareiss]: https://doi.org/10.1090/S0025-5718-1968-0226829-0
-[dixon]: https://doi.org/10.1007/BF01459082
-[monagan]: https://doi.org/10.1145/1005285.1005321
 [goldberg]: https://doi.org/10.1145/103162.103163
 [higham]: https://doi.org/10.1137/1.9780898718027
 [horn]: https://doi.org/10.1017/CBO9781139020411
 [moore]: https://doi.org/10.1137/1.9780898717716
 [stewart]: https://doi.org/10.1137/1019104
-[dlmf-4-24-3]: https://dlmf.nist.gov/4.24.E3
-[dlmf-8-17-20]: https://dlmf.nist.gov/8.17.E20
-[dlmf-8-17-21]: https://dlmf.nist.gov/8.17.E21
 [langsrud]: https://doi.org/10.1023/A:1023260610025
 [searle]: https://doi.org/10.1080/00031305.1980.10483031
 [lenth]: https://stat.cmu.edu/technometrics/80-89/VOL-31-04/v3104469.pdf

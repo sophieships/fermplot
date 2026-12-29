@@ -3,7 +3,6 @@
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
 from itertools import combinations
 from typing import NamedTuple
 
@@ -30,49 +29,76 @@ from app.services.effects.fit.critical_values import (
     HsuFamilies,
 )
 from app.services.effects.fit.design import CellBudgetExceeded, EffectsDesign, Level
-from app.services.effects.fit.margins import Margin, ranked_levels, variable_margin
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.optimum import ResponseConstraint
 from app.services.effects.fit.predictions import EffectsPredictor
-from app.services.effects.fit.term_precision import RECHECK
+
+
+@dataclass(frozen=True, slots=True)
+class Margin:
+    """The rows of one variable's levels and the error stratum of their contrasts."""
+
+    fit: EffectsOLS
+    rows: np.ndarray
+
+    def contrast(self, level: int, reference: int) -> tuple[float, float]:
+        """Return a difference between two levels and its standard error."""
+        row = self.rows[level] - self.rows[reference]
+        return self.fit.centered_estimate(row), self.fit.standard_error(row)
+
+    def reported(self, value: float) -> float:
+        """Return a contrast value on the reporting scale."""
+        return self.fit.back(value)
+
+
+def variable_margin(design: EffectsDesign, error_fit: EffectsOLS, variable: int) -> Margin:
+    """Average a variable's levels over the others, with the error stratum of its contrasts."""
+    return Margin(
+        error_fit, np.array([design.row({variable: level}) for level in design.variables[variable]])
+    )
+
+
+def ranked_levels(margin: Margin, *, maximize: bool) -> tuple[int, ...]:
+    """Rank levels by their centered marginal means."""
+    scores = [margin.fit.centered_estimate(row) for row in margin.rows]
+    return tuple(sorted(range(len(scores)), key=scores.__getitem__, reverse=maximize))
 
 
 @dataclass(frozen=True, slots=True)
 class LevelMean:
     """The model's mean at one level of the block or a factor, over every other term.
 
-    ``factor`` is ``None`` for the block.
+    ``factor`` is ``None`` for the block. ``low`` and ``high`` are ``None`` when the
+    relevant error stratum has no measurable residual variation.
     """
 
     factor: str | None
     level: Level
     estimate: float
-    low: float
-    high: float
+    low: float | None
+    high: float | None
 
 
 @dataclass(frozen=True, slots=True)
 class Effect:
     """A margin compared with a reference or with the best of the other margins.
 
-    ``factor`` is ``None`` for the block.
+    ``factor`` is ``None`` for the block. Interval and test fields are ``None`` when the
+    error stratum has no measurable residual variation.
     """
 
     factor: str | None
     level: Level
     reference: Level
     estimate: float
-    low: float
-    high: float
-    resolution_threshold: float | None
-    detectable_effect: float | None
-    resolved: bool
-    standard_error: float
-    adjustment: EffectAdjustment
-    critical: float
-    analysis_estimate: float
-    minimize: bool = False
+    low: float | None = None
+    high: float | None = None
+    resolution_threshold: float | None = None
+    detectable_effect: float | None = None
+    resolved: bool | None = None
+    standard_error: float | None = None
+    adjustment: EffectAdjustment | None = None
     priority: EffectPriority | None = None
     best_vs_runner_up: bool = False
     best_call: EffectBestCall | None = None
@@ -116,12 +142,13 @@ class ComparisonPlan:
                 unrestricted and self.optimizing and self.response_limit is None and len(levels) > 2
             )
             if remaining is not None:
-                if use_mcb:
-                    remaining -= len(levels)
-                elif unrestricted:
-                    remaining -= math.comb(len(levels), 2)
-                else:
-                    remaining -= len(levels) - 1
+                remaining -= (
+                    len(levels)
+                    if use_mcb
+                    else math.comb(len(levels), 2)
+                    if unrestricted
+                    else len(levels) - 1
+                )
                 if remaining < 0:
                     raise CellBudgetExceeded
             declared.append(_Family(factor, levels, control, use_mcb))
@@ -150,18 +177,19 @@ class ComparisonPlan:
                 level = setting[factor]
                 if by_level.setdefault(level, verdict) != verdict:
                     by_level[level] = "unknown"
-        result = {}
-        for factor, verdicts in levels.items():
-            remaining = sum(value != "fail" for value in verdicts.values())
-            result[factor] = EffectsRankingLimits(
+        return {
+            factor: EffectsRankingLimits(
                 verdicts=verdicts,
-                reason="all_levels_failed"
-                if not remaining
-                else "one_eligible_level"
-                if remaining == 1
-                else None,
+                reason=(
+                    "all_levels_failed"
+                    if not (remaining := sum(value != "fail" for value in verdicts.values()))
+                    else "one_eligible_level"
+                    if remaining == 1
+                    else None
+                ),
             )
-        return result
+            for factor, verdicts in levels.items()
+        }
 
 
 def _control_correlation(fit: EffectsOLS, rows: np.ndarray, control: int) -> np.ndarray:
@@ -189,11 +217,22 @@ def _compare_with_best(
         return margin.contrast(other, level) if minimize else margin.contrast(level, other)
 
     contrasts = [{j: lead(i, j) for j in indices if j != i} for i in indices]
+    if margin.fit.zero_variance:
+        return [
+            Effect(
+                factor,
+                levels[i],
+                levels[ref := next(j for j in order if j != i)],
+                margin.reported(direction * pairs[ref][0]),
+                priority="primary" if i == best else None,
+            )
+            for i, pairs in enumerate(contrasts)
+        ]
+
     upper = [
         min(estimate + critical * se for estimate, se in pairs.values())
         for critical, pairs in zip(criticals, contrasts, strict=True)
     ]
-    # Equal model rows can give a zero-width contrast even when other pairs have error.
     candidates = [
         i
         for i, pairs in enumerate(contrasts)
@@ -204,33 +243,33 @@ def _compare_with_best(
         reference = next(j for j in order if j != i)
         estimate, se = pairs[reference]
         low = min(
-            (pairs[j][0] - criticals[j] * pairs[j][1] for j in candidates if j != i), default=0
+            0.0,
+            min(
+                (pairs[j][0] - criticals[j] * pairs[j][1] for j in candidates if j != i),
+                default=0.0,
+            ),
         )
-        low, high = min(0.0, low), max(0.0, upper[i])
-        call: EffectBestCall = "could_be_best"
-        if low == 0 < high:
-            call = "best"
-        elif low < 0 == high and i not in candidates:
-            call = "not_best"
+        high = max(0.0, upper[i])
+        call: EffectBestCall = (
+            "best"
+            if low == 0 < high
+            else "not_best"
+            if low < 0 == high and i not in candidates
+            else "could_be_best"
+        )
         if minimize:
             low, high = -high, -low
-        report = partial(margin.reported, level=i, reference=reference)
         effects.append(
             Effect(
                 factor,
                 levels[i],
                 levels[reference],
-                report(direction * estimate),
-                report(low),
-                report(high),
-                None,
-                None,
-                call != "could_be_best",
-                se,
-                "hsu",
-                critical=criticals[i],
-                analysis_estimate=direction * estimate,
-                minimize=minimize,
+                margin.reported(direction * estimate),
+                low=margin.reported(low),
+                high=margin.reported(high),
+                resolved=call != "could_be_best",
+                standard_error=se,
+                adjustment="hsu",
                 priority="primary" if i == best else None,
                 best_call=call,
             )
@@ -291,51 +330,33 @@ def fitted_margins(
     comparisons = []
 
     def compare(
-        level: int,
-        reference: int,
-        adjustment: EffectAdjustment,
-        critical: float,
+        level: int, reference: int, adjustment: EffectAdjustment, critical: float
     ) -> Effect:
-        key = (error_fit.df, critical)
-        # Two strata can share degrees of freedom while only one has zero error.
-        if error_fit.sd and key not in multipliers:
-            multipliers[key] = _detectable_multiplier(error_fit, power, critical)
-        multiplier = multipliers[key] if error_fit.sd else 0.0
         estimate, error = margin.contrast(level, reference)
+        if error_fit.zero_variance:
+            return Effect(factor, levels[level], levels[reference], margin.reported(estimate))
+        key = (error_fit.df, critical)
+        multiplier = multipliers.setdefault(key, _detectable_multiplier(error_fit, power, critical))
         width = critical * error
-        low, high = estimate - width, estimate + width
-        resolved = abs(estimate) > width
-        if (
-            adjustment == "pointwise"
-            and error
-            and (error_fit.recheck_inference or math.isclose(abs(estimate), width, rel_tol=RECHECK))
-        ):
-            row = design.exact_contrast(variable, levels[level], levels[reference])
-            checked = error_fit.boundary.pointwise(row, fit.test_level)
-            if checked is not None:
-                estimate, error, width, low, high, resolved = checked
-        report = partial(margin.reported, level=level, reference=reference)
         return Effect(
             factor,
             levels[level],
             levels[reference],
-            report(estimate),
-            report(low),
-            report(high),
+            margin.reported(estimate),
+            margin.reported(estimate - width),
+            margin.reported(estimate + width),
             fit.back(width),
             fit.back(multiplier * error),
-            resolved,
+            abs(estimate) > width,
             error,
             adjustment,
-            critical=critical,
-            analysis_estimate=estimate,
         )
 
     for variable, (factor, levels, control, use_mcb) in enumerate(declared):
         error_fit = contrast_fit(factor) if contrast_fit is not None else fit
         criticals = criticals_by_df.setdefault(error_fit.df, critical_values(error_fit))
         indices = range(len(levels))
-        margin = variable_margin(design, fit, error_fit, variable)
+        margin = variable_margin(design, error_fit, variable)
         rows = margin.rows
         order: tuple[int, ...] = ()
         best = None
@@ -361,23 +382,21 @@ def fitted_margins(
             if max_contrasts < 0:
                 raise CellBudgetExceeded
         family: CriticalFamily | HsuFamilies | None = None
-        if factor is not None and error_fit.sd > 0 and len(levels) > 2:
+        if factor is not None and not error_fit.zero_variance and len(levels) > 2:
             if use_mcb:
                 family = criticals.admit_hsu(
                     (_control_correlation(error_fit, rows, index) for index in indices),
                     rows @ error_fit.r_inv,
                 )
-                if family is None:
-                    return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
             elif control is not None:
                 family = criticals.admit(
                     _control_correlation(error_fit, rows, control), one_sided=False
                 )
-                if family is None:
-                    return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
-            if not use_mcb and (control is None or separate_lead):
-                if not criticals.admit_tukey(len(levels)):
-                    return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
+            needs_tukey = not use_mcb and (control is None or separate_lead)
+            if ((use_mcb or control is not None) and family is None) or (
+                needs_tukey and not criticals.admit_tukey(len(levels))
+            ):
+                return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
         comparisons.append(
             _MarginComparisons(margin, order, best, best_pair, control, use_mcb, family)
         )
@@ -418,18 +437,18 @@ def fitted_margins(
             )
             continue
 
-        adjusted = error_fit.sd > 0 and len(levels) > 2
+        adjusted = not error_fit.zero_variance and len(levels) > 2
         all_pairs_adjustment: EffectAdjustment = "tukey_kramer" if adjusted else "pointwise"
         tukey = error_fit.critical
         if adjusted and (control is None or separate_lead):
             tukey = criticals.tukey_critical(len(levels))
         if control is not None:
             control_adjustment: EffectAdjustment = "dunnett" if adjusted else "pointwise"
-            critical = error_fit.critical
-            if adjusted:
-                family = comparison.family
-                assert isinstance(family, tuple)
-                critical = criticals.critical(family)
+            critical = (
+                criticals.critical(comparison.family)
+                if adjusted and isinstance(comparison.family, tuple)
+                else error_fit.critical
+            )
             controls = [
                 compare(level, control, control_adjustment, critical)
                 for level in range(len(levels))
@@ -445,10 +464,9 @@ def fitted_margins(
                     best_vs_runner_up=not separate_lead,
                 )
                 if separate_lead:
-                    lead = compare(winner, runner_up, all_pairs_adjustment, tukey)
                     effects.append(
                         replace(
-                            lead,
+                            compare(winner, runner_up, all_pairs_adjustment, tukey),
                             priority="secondary" if control_first else "primary",
                             best_vs_runner_up=True,
                         )

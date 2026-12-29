@@ -17,7 +17,7 @@ from app.schemas.study_effects import (
 )
 from app.schemas.study_effects_anova import EffectsWholePlotError
 from app.schemas.study_effects_screening import EffectsScreeningFit
-from app.services.effects.fit.canonical import canonical_analysis, surface_coefficients
+from app.services.effects.fit.canonical import canonical_analysis
 from app.services.effects.fit.cell_means import fitted_cell_means
 from app.services.effects.fit.contrasts import (
     ComparisonPlan,
@@ -31,10 +31,10 @@ from app.services.effects.fit.design import (
 )
 from app.services.effects.fit.equivalence import judge_equivalence
 from app.services.effects.fit.fit_checks import study_fit_checks
-from app.services.effects.fit.level_sensitivity import level_sensitivity
 from app.services.effects.fit.matrix import (
     Refusal,
     RefusalReason,
+    conditioning_warning_factors,
     design_matrix,
     model_matrix,
 )
@@ -44,15 +44,14 @@ from app.services.effects.fit.outliers import (
     study_outlier_test,
 )
 from app.services.effects.fit.predictions import EffectsPredictor, block_spread, unit_size_range
-from app.services.effects.fit.replicate_cycles import Replicates
 from app.services.effects.fit.result import Scale, StudyEffects, UnitFit, response_units
 from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.selection import StudyEffectsDesign, effects_coding_defaults
 from app.services.effects.fit.split_plot import SplitPlotOLS
-from app.services.effects.fit.term_tests import align_with_contrasts, term_tests
+from app.services.effects.fit.term_tests import term_tests
 
-INDEPENDENT_MODEL_VERSION = 47
-STUDY_MODEL_VERSION = 44
+INDEPENDENT_MODEL_VERSION = 48
+STUDY_MODEL_VERSION = 45
 
 
 def fit_study_effects(
@@ -70,15 +69,7 @@ def fit_study_effects(
     model_factors: Collection[str] = (),
     interaction_factors: Collection[str] = (),
 ) -> StudyEffects | EffectsScreeningFit | Refusal:
-    """Return the study effects model of one response, or why it gives no number.
-
-    Use the requested model or the design's suggestion, and fit to the units with values.
-
-    Raises:
-        ValueError: no factor, a factor named twice, a repeated unit id, a unit without
-            exactly one level per factor, an invalid scale, or an invalid test level or power.
-        CellBudgetExceeded: cells and contrasts exceed ``max_cells``.
-    """
+    """Return the study effects model of one response, or why it gives no number."""
     check_study_units(units, tuple(factors))
     shape, numeric = effects_coding_defaults(units, factors, declared_numeric, model)
     design = StudyEffectsDesign(
@@ -119,23 +110,19 @@ def fit_effects_design(
     scale = Scale(scale)
     if not 0 < test_level <= power < 1:
         raise ValueError("Require 0 < test level <= power < 1")
-    split = selection.split_plot
-    if isinstance(split, Refusal):
+    if isinstance(split := selection.split_plot, Refusal):
         return split
     if selection.interaction_refusal is not None:
         return selection.interaction_refusal
     design = selection.design
-    responses = response_units(selection.units, values, scale)
-    if isinstance(responses, Refusal):
+    if isinstance(responses := response_units(selection.units, values, scale), Refusal):
         return selection.deferred_interaction_refusal or responses
     used, left_out, means = responses
     if split is not None and left_out:
         return Refusal(RefusalReason.SPLIT_PLOT_MISSING_UNIT, unit_id=left_out[0].unit_id)
-    missing = {unit.unit_id for unit in left_out}
+    missing = {u.unit_id for u in left_out}
     cells = [
-        cell
-        for unit, cell in zip(selection.units, selection.cells, strict=True)
-        if unit.unit_id not in missing
+        c for u, c in zip(selection.units, selection.cells, strict=True) if u.unit_id not in missing
     ]
     x = model_matrix(design, cells) if left_out else selection.matrix
     if left_out and isinstance(x, Refusal) and selection.default_quadratic:
@@ -153,21 +140,17 @@ def fit_effects_design(
         x = model_matrix(design, cells) if isinstance(full, Refusal) else full
     settings = selection.settings_design
     contributing = [
-        point
-        for unit, point in zip(selection.units, selection.planned, strict=True)
-        if unit.unit_id not in missing
+        p
+        for u, p in zip(selection.units, selection.planned, strict=True)
+        if u.unit_id not in missing
     ]
-    setting_cells = (
-        [settings.values(*point) for point in contributing] if selection.uses_subset else cells
-    )
+    setting_cells = [settings.values(*p) for p in contributing] if selection.uses_subset else cells
     if isinstance(x, Refusal):
         if split is None and x.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM:
-            basis = screening_basis(design, cells)
-            if basis is not None:
+            if (basis := screening_basis(design, cells)) is not None:
                 if max_cells is not None and basis.shape[1] > max_cells:
                     raise CellBudgetExceeded
-                aliases = selection.aliases(setting_cells, None)
-                if isinstance(aliases, Refusal):
+                if isinstance(aliases := selection.aliases(setting_cells, None), Refusal):
                     return aliases
                 assert means is not None
                 return fit_screening(
@@ -211,29 +194,21 @@ def fit_effects_design(
                 means.centered,
                 split,
                 origin=means.origin,
+                spread=means.spread,
                 log_scale=scale is Scale.LOG,
                 test_level=test_level,
-                means=means,
             )
-            if split is not None
+            if split
             else None
         )
         fit = split_fit or EffectsOLS(
             x,
             means.centered,
             origin=means.origin,
+            spread=means.spread,
             log_scale=scale is Scale.LOG,
             test_level=test_level,
-            means=means,
-            replicates=Replicates(means, setting_cells, settings.offset),
         )
-        if (
-            split_fit is None
-            and selection.model == "full_quadratic"
-            and design.codes
-            and not fit.boundary.support_solvable
-        ):
-            raise CellBudgetExceeded
         tests = (
             term_tests(
                 design,
@@ -247,9 +222,6 @@ def fit_effects_design(
     except OverflowError:
         return Refusal(RefusalReason.NON_FINITE_RESPONSE)
     contrast_fit = split_fit.contrast_fit if split_fit is not None else None
-
-    exact = fit.represented
-    assert exact is not None
     predictor = (
         None
         if split_fit is not None
@@ -277,17 +249,10 @@ def fit_effects_design(
             return comparisons_result
         margins, effects, best_levels = comparisons_result
         if fit.log_scale and design.blocked:
-            # The ratio of the extreme blocks can overflow even when every ratio
-            # to the reference block is finite.
             block_spread(settings, fit)
         fits = [
-            UnitFit(
-                unit.unit_id,
-                response,
-                count,
-                fit.standardized(index) if split_fit is None else None,
-            )
-            for index, (unit, response, count) in enumerate(used)
+            UnitFit(u.unit_id, resp, count, fit.standardized(i) if split_fit is None else None)
+            for i, (u, resp, count) in enumerate(used)
         ]
         cell_means, interaction_means = fitted_cell_means(design, fit, cells, pairs)
         verdicts = (
@@ -295,18 +260,20 @@ def fit_effects_design(
                 design,
                 fit,
                 equivalence,
-                [unit.levels for unit in selection.units if not unit.center],
-                exact,
+                [u.levels for u in selection.units if not u.center],
                 contrast_fit,
             )
             if equivalence
             else []
         )
-        tests = align_with_contrasts(design, fit, tests, contrast_fit)
-        fit_checks, warnings = (
-            _split_plot_checks()
-            if split_fit
-            else study_fit_checks(
+        if split_fit:
+            unavail = EffectsFitCheck(reason="split_plot")
+            fit_checks = EffectsFitChecks(
+                pure_error=unavail, lack_of_fit=unavail, curvature=unavail
+            )
+            warnings: list[FitWarning] = []
+        else:
+            fit_checks, warnings = study_fit_checks(
                 fit,
                 settings,
                 setting_cells,
@@ -320,17 +287,19 @@ def fit_effects_design(
                     else design_matrix(selection.full_design, cells)
                 ),
             )
-        )
+        if collinear := conditioning_warning_factors(design, x):
+            warnings.append("collinear_design")
         outlier_test = (
             OutlierUnavailableReason.SPLIT_PLOT
             if split_fit
-            else study_outlier_test(
-                ((unit.unit_id, unit.standardised_residual) for unit in fits),
-                fit=fit,
-                design=design,
-                cells=cells,
-            )
+            else study_outlier_test(((u.unit_id, u.standardised_residual) for u in fits), fit=fit)
         )
+        if (
+            (split_fit.any_zero_variance if split_fit else fit.zero_variance)
+            or fit_checks.pure_error.reason == "zero_pure_error"
+            or outlier_test is OutlierUnavailableReason.EXACT_FIT_WITHOUT_ONE_UNIT
+        ):
+            warnings.append("no_measurable_residual_variation")
     except OverflowError:
         return Refusal(RefusalReason.NON_FINITE_RESPONSE)
     return StudyEffects(
@@ -345,20 +314,19 @@ def fit_effects_design(
         factor_coding=settings.coding,
         design_points=tuple(
             EffectsDesignPoint(
-                unit_id=unit.unit_id,
+                unit_id=u.unit_id,
                 block=block,
-                center=unit.center,
+                center=u.center,
                 levels=list(levels),
                 coded=settings.coded_point(levels),
-                whole_plot_label=unit.whole_plot_label,
+                whole_plot_label=u.whole_plot_label,
             )
-            for unit, (block, levels) in zip(selection.units, selection.planned, strict=True)
+            for u, (block, levels) in zip(selection.units, selection.planned, strict=True)
         ),
         residual_sd=fit.sd,
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,
         terms=tests,
-        level_sensitivity=level_sensitivity(design, cells, fit, tests, effects),
         omitted_interactions=aliases.interactions,
         omitted_main_effects=aliases.mains,
         omitted_squares=aliases.squares,
@@ -374,27 +342,16 @@ def fit_effects_design(
         outlier_test=outlier_test,
         fit_checks=fit_checks,
         canonical_analysis=(
-            canonical_analysis(
-                design,
-                surface_coefficients(design, fit),
-                [cell.levels for cell in cell_means],
-                floor=fit.floor,
-            )
+            canonical_analysis(design, fit.beta, [c.levels for c in cell_means], floor=fit.floor)
             if selection.model == "full_quadratic" and split_fit is None
             else None
         ),
         warnings=warnings,
+        collinear_factors=collinear,
         predictor=predictor,
-        whole_plot_error=EffectsWholePlotError(
-            sum_of_squares=split_fit.whole.rss, df=split_fit.whole.df
-        )
-        if split_fit
-        else None,
+        whole_plot_error=(
+            EffectsWholePlotError(sum_of_squares=split_fit.whole.rss, df=split_fit.whole.df)
+            if split_fit
+            else None
+        ),
     )
-
-
-def _split_plot_checks() -> tuple[EffectsFitChecks, list[FitWarning]]:
-    unavailable = EffectsFitCheck(reason="split_plot")
-    return EffectsFitChecks(
-        pure_error=unavailable, lack_of_fit=unavailable, curvature=unavailable
-    ), []

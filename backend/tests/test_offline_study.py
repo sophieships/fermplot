@@ -96,6 +96,7 @@ def test_run_means_and_effects_answer_different_questions(
         assert cells["A"].estimate == pytest.approx(estimate)
         assert cells["B"].estimate == pytest.approx(8.1)
         assert cells["A"].units == (2 if kind == "grouped" else 3)
+        assert cells["A"].low is not None and cells["A"].high is not None
         assert cells["A"].low < 8.1 < cells["A"].high
     elif effects.refusal:
         assert effects.refusal.reason == estimate

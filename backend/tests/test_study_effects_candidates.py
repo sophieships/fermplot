@@ -160,7 +160,8 @@ def constrained_fit(prepared_studies):
 
         runs = []
         for i, (a, b, c) in enumerate(box_behnken()):
-            y = 5 - 2 * a + b + c + a * b
+            y_noise = (-1e-6, 0.0, 1e-6)[i - 12] if i >= 12 else 0.0
+            y = 5 - 2 * a + b + c + a * b + y_noise
             z = 3 + a + b + c if i < 12 else (2.9, 3.0, 3.1)[i - 12]
             runs.append(
                 prepared_studies.run(
@@ -321,11 +322,12 @@ def blocked_fit(prepared_studies):
         for block, shift in [(first, 0), ("late", 0.5)]:
             for i, (a, b, c) in enumerate(box_behnken()):
                 omit = (missing == "late" and block == "late") or (missing == "high" and a == 1)
+                z_noise = (-1e-7, 0.0, 1e-7)[i - 12] if i >= 12 else 0.0
                 runs.append(
                     prepared_studies.run(
                         {
                             primary.id: float(8 + shift - (a - 0.65) ** 2 - b**2 - c**2),
-                            other.id: None if omit else reported(2 + shift + a),
+                            other.id: None if omit else reported(2 + shift + a + z_noise),
                         },
                         {f.id: str(v) for f, v in zip(factors, (a, b, c), strict=True)},
                         design_role="factorial" if i < 12 else "center_point",
@@ -433,22 +435,14 @@ def _coding_author():
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize(
-    "levels, values, lower",
-    [
-        (("0", "1", "2"), (-1.0000000000000284, 0.0, -0.9999999999999716), 1.4210854715202e-14),
-        (
-            (
-                "10000000000000000000.000000000000000001",
-                "10000000000000000000.000000000000000002",
-                "10000000000000000000.000000000000000003",
-            ),
-            (-1.0, 0.0, -1.0),
-            -2.0,
-        ),
-    ],
-)
-def test_a_serialized_setting_passes_its_limit_on_replay(prepared_studies, levels, values, lower):
+def test_a_serialized_setting_passes_its_limit_on_replay(prepared_studies):
+    levels = (
+        "10000000000000000000.000000000000000001",
+        "10000000000000000000.000000000000000002",
+        "10000000000000000000.000000000000000003",
+    )
+    values = (-1.0, 0.0, -1.0)
+    lower = -2.0
     factor = ActiveFactor(uuid4(), "X", 1, "numeric")
     primary = prepared_studies.response("A").model_copy(
         update={"objective": ResponseObjective.MAXIMIZE}
@@ -458,7 +452,7 @@ def test_a_serialized_setting_passes_its_limit_on_replay(prepared_studies, level
     )
     runs = [
         prepared_studies.run(
-            {primary.id: value, other.id: x - 1},
+            {primary.id: value, other.id: x - 1 + (-0.05 if copy == 1 else 0.05)},
             {factor.id: levels[x]},
             design_role="factorial",
             id=UUID(int=2 * x + copy),
@@ -608,7 +602,12 @@ def test_limited_responses_do_not_constrain_the_search(read_box):
 
 def test_constrained_search_stays_inside_the_other_responses_smaller_box(read_box):
     rows = _fixture("F")["inputs"]["units"]
-    values = [None if row["levels"][0] == "3.25" else 1.6 for row in rows]
+    values = [
+        None
+        if row["levels"][0] == "3.25"
+        else 1.6 + (0.0 if i < 12 else (-0.01, 0.0, 0.01)[i - 12])
+        for i, row in enumerate(rows)
+    ]
     optimized, _ = read_box(values, constrain=True)
 
     [candidate] = optimized["fit"]["candidates"]
@@ -622,7 +621,12 @@ def test_constrained_search_stays_inside_the_other_responses_smaller_box(read_bo
 @pytest.mark.reference
 def test_missing_acetate_value_moves_the_candidate_to_the_acetate_leverage_boundary(read_box):
     rows = _fixture("F")["inputs"]["units"]
-    values = [None if row["levels"] == ["3.25", "0.35", "6.15"] else 1.6 for row in rows]
+    values = [
+        None
+        if row["levels"] == ["3.25", "0.35", "6.15"]
+        else 1.6 + (0.0 if i < 12 else (-0.01, 0.0, 0.01)[i - 12])
+        for i, row in enumerate(rows)
+    ]
     optimized, _ = read_box(values, constrain=True)
 
     [candidate] = optimized["fit"]["candidates"]
@@ -835,7 +839,7 @@ def test_an_overflowing_limit_keeps_the_candidate_and_safe_settings(
     assert predict(response.response_id, 0).prediction.estimate == pytest.approx(250_000)
     safe = predict(limit.response_id, 0)
     assert safe.prediction.estimate == pytest.approx(math.sqrt(second_zero))
-    assert safe.limit.verdict == "pass"
+    assert safe.limit.verdict == ("unknown" if second_zero == 1.0 else "pass")
     with pytest.raises(Refusal) as refused:
         predict(limit.response_id, 500)
     assert isinstance(refused.value.detail, dict)

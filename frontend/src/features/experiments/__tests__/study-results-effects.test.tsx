@@ -381,7 +381,7 @@ describe('Study effects', () => {
     },
     {
       test: { kind: 'unavailable', reason: 'exact_fit_without_one_unit' },
-      message: 'Outlier test unavailable: the other runs fit the model exactly',
+      message: 'Outlier test unavailable: no measurable residual variation without one unit',
     },
   ])('renders $message from the outlier test result', async ({ test, message }) => {
     const effects = read();

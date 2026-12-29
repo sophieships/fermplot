@@ -1,9 +1,7 @@
 """Check omitted main effects for confounding and report omitted term aliases."""
 
-import math
 from collections import defaultdict
 from dataclasses import dataclass
-from fractions import Fraction
 from itertools import combinations, product
 
 import numpy as np
@@ -20,7 +18,7 @@ from app.schemas.study_effects_screening import (
 )
 from app.services.effects.fit.design import EffectsDesign, Level
 from app.services.effects.fit.matrix import Refusal, RefusalReason, design_matrix
-from app.services.effects.fit.ols import ROUNDING
+from app.services.effects.fit.tolerances import PROJECTION_ZERO_TOLERANCE as ROUNDING
 
 type _Column = tuple[list[str], list[Level]]
 
@@ -40,13 +38,18 @@ def _normalize(matrix: np.ndarray) -> np.ndarray:
     return np.divide(centered, norms, out=np.zeros_like(centered), where=np.ptp(matrix, axis=0) > 0)
 
 
-def _numeric_contrast(
-    cells: list[tuple[Level, ...]], variable: int, coding: EffectsNumericCoding
-) -> np.ndarray:
-    origin = Fraction(coding.center)
-    centered = [Fraction(str(cell[variable])) - origin for cell in cells]
-    denominator = math.lcm(*(value.denominator for value in centered))
-    return np.array([[int(value * denominator)] for value in centered], dtype=object)
+def _direction_key(column: np.ndarray) -> tuple[tuple[int, ...], int] | None:
+    """Return a sign-canonical rounded unit vector key for exact omitted-interaction aliasing."""
+    centered = column - column.mean()
+    norm = float(np.linalg.norm(centered))
+    if norm <= ROUNDING * float(np.linalg.norm(column) or 1.0):
+        return None
+    unit = centered / norm
+    nonzero = np.flatnonzero(np.abs(unit) > ROUNDING)
+    if not nonzero.size:
+        return None
+    sign = 1 if unit[nonzero[0]] > 0 else -1
+    return tuple(np.rint(sign * unit * 1e9).astype(int).tolist()), sign
 
 
 class _Projection:
@@ -74,23 +77,22 @@ class _Projection:
         if correlations is not None:
             report[self.first :] |= correlations != 0
         residual = coded - self.u @ (self.u.T @ coded)
-        shifts = []
-        for index in np.flatnonzero(report):
-            factors, column_levels = self.columns[index]
-            shifts.append(
-                EffectsAliasShift(
-                    factor=factors[0] if factors else None,
-                    level=column_levels[0],
-                    second_factor=factors[1] if len(factors) == 2 else None,
-                    second_level=column_levels[1] if len(factors) == 2 else None,
-                    coefficient=float(coefficients[index]),
-                    correlation=(
-                        float(correlations[index - self.first])
-                        if factors and correlations is not None
-                        else None
-                    ),
-                )
+        shifts = [
+            EffectsAliasShift(
+                factor=factors[0] if factors else None,
+                level=column_levels[0],
+                second_factor=factors[1] if len(factors) == 2 else None,
+                second_level=column_levels[1] if len(factors) == 2 else None,
+                coefficient=float(coefficients[index]),
+                correlation=(
+                    float(correlations[index - self.first])
+                    if factors and correlations is not None
+                    else None
+                ),
             )
+            for index in np.flatnonzero(report)
+            for factors, column_levels in (self.columns[index],)
+        ]
         return EffectsAliasProjection(
             levels=levels,
             exactly_confounded=bool(np.linalg.norm(residual) <= ROUNDING * np.linalg.norm(coded)),
@@ -136,12 +138,11 @@ def confounded_mains(
 
 def _diagnostics(
     design: EffectsDesign,
-    cells: list[tuple[Level, ...]],
     x: np.ndarray,
     omitted: dict[int, np.ndarray],
 ) -> dict[tuple[str, ...], EffectsAliasDiagnostics]:
     """Compute correlations and shifts in the same centered factor coordinates."""
-    exact, contrasts, labels = [], [], []
+    contrasts, labels = [], []
     columns: list[_Column] = [([], [None])]
     if design.blocked:
         columns.extend(([], [level]) for level in design.variables[0][1:])
@@ -152,14 +153,11 @@ def _diagnostics(
         values = design.variables[index]
         basis = omitted[index] if index in omitted else x[:, design.columns(mains[index])]
         if isinstance(coding, EffectsNumericCoding):
-            exact.append(_numeric_contrast(cells, index, coding))
             contrasts.append(basis)
             labels.append((None,))
         else:
             # Center over planned levels so missing responses cannot redefine an interaction.
-            indicators = basis.astype(int) * len(values) - 1
-            exact.append(indicators)
-            contrasts.append(indicators)
+            contrasts.append(basis.astype(int) * len(values) - 1)
             labels.append(values[1:])
         if index not in omitted:
             model.append(contrasts[-1])
@@ -171,8 +169,7 @@ def _diagnostics(
             included.add((a, b))
             names = list(design.names(term))
             columns.extend((names, list(levels)) for levels in product(labels[a], labels[b]))
-            pair_columns = contrasts[a][:, :, None] * contrasts[b][:, None, :]
-            model.append(pair_columns.reshape(len(x), -1))
+            model.append((contrasts[a][:, :, None] * contrasts[b][:, None, :]).reshape(len(x), -1))
     coded = np.column_stack(model)
     projection = _Projection(coded, columns)
     fitted = _normalize(coded[:, projection.first :])
@@ -212,34 +209,30 @@ def _diagnostics(
             correlations[np.abs(correlations) <= ROUNDING] = 0
             full = np.abs(correlations) >= 1 - ROUNDING
             correlations[full] = np.sign(correlations[full])
-            exact_products = exact[a][:, i, None] * exact[b]
             for j, level_b in enumerate(labels[b]):
                 pair = [level_a, level_b]
-                for index in np.flatnonzero(correlations[:, j]):
-                    with_factors, with_levels = columns[projection.first + index]
-                    interaction.aliases.append(
-                        EffectsAlias(
-                            levels=pair,
-                            with_factors=with_factors,
-                            with_levels=with_levels,
-                            correlation=float(correlations[index, j]),
-                            kind="full" if full[index, j] else "partial",
-                        )
+                interaction.aliases.extend(
+                    EffectsAlias(
+                        levels=pair,
+                        with_factors=self_f,
+                        with_levels=self_l,
+                        correlation=float(correlations[index, j]),
+                        kind="full" if full[index, j] else "partial",
                     )
-                result = projection.project(
-                    pair,
-                    products[:, j],
-                    correlations[:, j] if np.ptp(products[:, j]) > 0 else None,
+                    for index in np.flatnonzero(correlations[:, j])
+                    for self_f, self_l in (columns[projection.first + index],)
                 )
-                if result is not None:
+                if (
+                    result := projection.project(
+                        pair,
+                        products[:, j],
+                        correlations[:, j] if np.ptp(products[:, j]) > 0 else None,
+                    )
+                ) is not None:
                     interaction.projections.append(result)
-                column = exact_products[:, j]
-                centered = len(column) * column - column.sum()
-                nonzero = np.flatnonzero(centered)
-                if nonzero.size == 0:
+                if (direction := _direction_key(products[:, j])) is None:
                     continue
-                sign = int(np.sign(centered[nonzero[0]]))
-                key = tuple(centered // (sign * math.gcd(*centered)))
+                key, sign = direction
                 for other, other_pair, other_sign in groups[key]:
                     if other != names:
                         results[other].aliases.append(
@@ -268,41 +261,35 @@ def omitted_terms(
     omitted = omitted_mains(design, fitted)
     if refusal := confounded_mains(design, x, omitted):
         return refusal
-    observed = _diagnostics(design, fitted, x, omitted)
-    baseline = {}
-    if len(planned) != len(fitted):
-        baseline = _diagnostics(
-            design, planned, design_matrix(design, planned), omitted_mains(design, planned)
-        )
+    observed = _diagnostics(design, x, omitted)
+    baseline = (
+        _diagnostics(design, design_matrix(design, planned), omitted_mains(design, planned))
+        if len(planned) != len(fitted)
+        else {}
+    )
     return OmittedTerms(
         interactions=tuple(
             EffectsOmittedInteraction(
-                factors=list(names),
-                aliases=diagnostics.aliases,
-                projections=diagnostics.projections,
-                planned=baseline.get(names),
+                factors=list(n),
+                aliases=d.aliases,
+                projections=d.projections,
+                planned=baseline.get(n),
             )
-            for names, diagnostics in observed.items()
-            if len(names) == 2 and names[0] != names[1]
+            for n, d in observed.items()
+            if len(n) == 2 and n[0] != n[1]
         ),
         squares=tuple(
             EffectsOmittedSquare(
-                factors=list(names),
-                aliases=[],
-                projections=diagnostics.projections,
-                planned=baseline.get(names),
+                factors=list(n), aliases=[], projections=d.projections, planned=baseline.get(n)
             )
-            for names, diagnostics in observed.items()
-            if len(names) == 2 and names[0] == names[1]
+            for n, d in observed.items()
+            if len(n) == 2 and n[0] == n[1]
         ),
         mains=tuple(
             EffectsOmittedMainEffect(
-                factors=list(names),
-                aliases=[],
-                projections=diagnostics.projections,
-                planned=baseline.get(names),
+                factors=list(n), aliases=[], projections=d.projections, planned=baseline.get(n)
             )
-            for names, diagnostics in observed.items()
-            if len(names) == 1
+            for n, d in observed.items()
+            if len(n) == 1
         ),
     )
