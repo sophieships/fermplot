@@ -184,8 +184,3 @@ src/hooks/__tests__/use-pending-access-request-count.test.tsx 1
 src/hooks/__tests__/use-session-capabilities.test.tsx 1
 src/hooks/__tests__/use-session-revocation.test.tsx 1
 src/lib/__tests__/run-export.test.ts 1
-src/providers/__tests__/auth-provider-context.test.tsx 2
-src/providers/__tests__/auth-provider-identity-load.test.tsx 2
-src/providers/__tests__/auth-provider-session.test.tsx 1
-src/providers/__tests__/auth-provider-transitions.test.tsx 2
-src/providers/__tests__/auth-provider.test.tsx 2
