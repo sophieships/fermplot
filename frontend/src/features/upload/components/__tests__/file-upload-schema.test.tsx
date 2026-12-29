@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { apiClient } from '@/lib/api/client';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import {
@@ -16,10 +17,6 @@ import { unitsAPI } from '@/lib/api/endpoints/units';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { APIError } from '@/lib/api/errors';
 import FileUpload from '../file-upload';
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 const review = vi.fn<typeof fetch>();
 const header = 'Temprature [°C]';
@@ -117,7 +114,9 @@ const correction = () => screen.findByRole('button', { name: 'Did you mean Tempe
 async function select(...names: string[]) {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <FileUpload scopeKey="user:workspace" />
+      <TestAuthProvider auth={{ scopeKey: 'user:workspace' }}>
+        <FileUpload scopeKey="user:workspace" />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   fireEvent.change(screen.getByLabelText('Browse for files'), {

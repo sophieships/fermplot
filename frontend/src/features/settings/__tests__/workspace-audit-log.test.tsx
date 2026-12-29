@@ -27,13 +27,13 @@ vi.mock(
 
 vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: access.scopeKey,
-    isSwitching: access.isSwitching,
-    principal: { active_workspace: { id: 'w-1', role: access.role, name: 'Upstream' } },
-  }),
-}));
+const signedInAs = () => ({
+  scopeKey: access.scopeKey,
+  isSwitching: access.isSwitching,
+  role: access.role,
+  workspaceId: 'w-1',
+  workspaceName: 'Upstream',
+});
 
 const updateEntry: AuditLogEntry = {
   id: 101,
@@ -86,7 +86,7 @@ describe('WorkspaceAuditLogView', () => {
     'guards the view for non-admin role %s without querying the API',
     async (role) => {
       access.role = role;
-      await renderWithProviders(<WorkspaceAuditLogView />);
+      await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
 
       expect(
         screen.getByText('Only an admin of this workspace can view or export workspace audit logs.')
@@ -98,7 +98,7 @@ describe('WorkspaceAuditLogView', () => {
   );
 
   it('renders audit rows with time, actor, action, target, change reason, and request ID', async () => {
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
 
     const updateRow = await screen.findByRole('row', { name: /alice@lab\.org/ });
     expect(updateRow).toHaveTextContent('Update');
@@ -117,7 +117,7 @@ describe('WorkspaceAuditLogView', () => {
 
   it('expands and collapses before/after JSON snapshots for a row', async () => {
     const user = userEvent.setup();
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
 
     await screen.findByRole('row', { name: /alice@lab\.org/ });
     const expandUpdate = screen.getByRole('button', { name: 'Expand snapshot for event 101' });
@@ -146,7 +146,7 @@ describe('WorkspaceAuditLogView', () => {
 
   it('applies actor, action, target type, target ID, change reason, and date filters and clears them', async () => {
     const user = userEvent.setup();
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
     await user.type(screen.getByLabelText('Actor'), 'alice@lab.org');
@@ -186,7 +186,7 @@ describe('WorkspaceAuditLogView', () => {
 
   it('refuses an inverted date range before sending a request', async () => {
     const user = userEvent.setup();
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
     await screen.findByRole('row', { name: /alice@lab\.org/ });
     const callsBefore = vi.mocked(workspaceAuditLogsAPI.list).mock.calls.length;
 
@@ -206,7 +206,7 @@ describe('WorkspaceAuditLogView', () => {
       logs: [updateEntry],
     });
 
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
     const pagination = screen.getByRole('navigation', { name: 'Audit log pages' });
@@ -287,7 +287,7 @@ describe('WorkspaceAuditLogView', () => {
       filename: 'workspace_audit_logs.csv',
     });
 
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
     await user.selectOptions(screen.getByLabelText('Action'), 'export');
@@ -328,7 +328,7 @@ describe('WorkspaceAuditLogView', () => {
       new APIError(429, 'Too Many Requests')
     );
 
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
@@ -341,7 +341,7 @@ describe('WorkspaceAuditLogView', () => {
 
   it('shows LoadError on read failure and retries cleanly', async () => {
     vi.mocked(workspaceAuditLogsAPI.list).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
 
     expect(
       await screen.findByText('The server is unavailable. Try again shortly.')
@@ -354,7 +354,7 @@ describe('WorkspaceAuditLogView', () => {
 
   it('keeps requests closed during a workspace switch', async () => {
     access.isSwitching = true;
-    await renderWithProviders(<WorkspaceAuditLogView />);
+    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
     expect(screen.getByText('Loading audit log…')).toBeInTheDocument();
     expect(workspaceAuditLogsAPI.list).not.toHaveBeenCalled();
   });

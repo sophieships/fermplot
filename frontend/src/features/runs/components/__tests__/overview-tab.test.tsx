@@ -4,10 +4,6 @@ import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { OverviewTab } from '@/features/runs/components/overview-tab';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
-
 vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: {
     list: vi.fn().mockResolvedValue({ analysis_runs: [] }),

@@ -20,12 +20,6 @@ import { experiment, ids } from './study-results-fixtures';
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
 
 const responsesUrl = `/api/experiments/${experiment.id}/responses`;
 const etag = `"experiment:${experiment.id}:1"`;
@@ -137,6 +131,7 @@ async function setup(
     }
   });
   await renderAt('/', <ExperimentResponses experiment={experiment} active />, {
+    auth: { role: 'scientist' },
     wrapper: testQueryWrapper(),
   });
   return { user: userEvent.setup(), put, post };

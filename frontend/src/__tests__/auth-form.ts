@@ -1,15 +1,8 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
-import { useCurrentUser } from '@/providers/auth-provider';
 
 export const signIn = vi.fn();
-
-export function mockCurrentUser(fields: Partial<ReturnType<typeof useCurrentUser>> = {}): void {
-  vi.mocked(useCurrentUser).mockReturnValue({ signIn, ...fields } as ReturnType<
-    typeof useCurrentUser
-  >);
-}
 
 export async function submitPasswords(
   button: string,

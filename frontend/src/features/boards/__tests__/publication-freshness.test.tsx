@@ -22,7 +22,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/reports')
     >
 );
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
+
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ enabled: () => true, can: () => true, isLoading: false }),
 }));

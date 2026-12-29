@@ -71,9 +71,6 @@ vi.mock(
     >
 );
 vi.mock('@/lib/download', () => ({ downloadFile: download }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
-}));
 
 const STUDY = '55555555-5555-4555-8555-555555555555';
 const UNIT = '66666666-6666-4666-8666-666666666666';

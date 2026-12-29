@@ -11,7 +11,6 @@ import type { components } from '@/lib/api/generated/openapi';
 import { StudyResponseClosureCards } from '../closure-distribution-card';
 import { carbonLedger, studyClosure, terms } from './analysis-tab-fixtures';
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock('@/components/charts/echart', () => ({
   EChart: ({ option }: { option: echarts.EChartsCoreOption }) => {
     const container = useRef<HTMLDivElement>(null);

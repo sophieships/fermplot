@@ -12,10 +12,6 @@ import type { components } from '@/lib/api/generated/openapi';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import { RunActionsMenu } from '../components/run-actions-menu';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 const run = runDetailFixture({ data_revision: '7' });
 const declaredRun = runDetailFixture({ data_revision: '7', has_gas_source: true });
 const metrics = [

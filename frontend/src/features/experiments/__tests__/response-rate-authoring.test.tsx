@@ -12,7 +12,6 @@ import { ResponseSpecFields } from '../components/response-spec-fields';
 import { buildSpec, type SpecDraft, specDraft } from '../lib/response-spec-drafts';
 import { ids } from './study-results-fixtures';
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock(
   '@/lib/api/endpoints/response-input-discovery',
   () =>

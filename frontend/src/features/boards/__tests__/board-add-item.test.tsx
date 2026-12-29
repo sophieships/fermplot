@@ -15,7 +15,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/artifacts')
     >
 );
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 async function openPicker(artifact: ReturnType<typeof artifactRead>) {
   vi.mocked(artifactsAPI.list).mockResolvedValue(page([artifact]));

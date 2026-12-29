@@ -15,9 +15,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/reports')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
-}));
+
 beforeEach(() => {
   vi.clearAllMocks();
 });

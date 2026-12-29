@@ -23,9 +23,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/ingestions')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
 
 const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');
 const getIngestion = vi.mocked(ingestionsAPI.get);

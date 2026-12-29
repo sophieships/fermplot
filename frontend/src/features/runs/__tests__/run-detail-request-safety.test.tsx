@@ -39,9 +39,6 @@ vi.mock(
       analysisAPI: { list: state.listAnalysisRuns },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
-}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

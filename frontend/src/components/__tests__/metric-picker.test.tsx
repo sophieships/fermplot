@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { APIError } from '@/lib/api/errors';
@@ -16,20 +17,19 @@ vi.mock(
       typeof import('@/lib/api/endpoints/metrics')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
 
 it('shows a failed metric search and lists the metrics on retry', async () => {
   vi.mocked(metricsAPI.list).mockRejectedValue(new APIError(503, 'Unavailable'));
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <MetricSearchList
-        toItems={(metrics) =>
-          metrics.map((metric) => ({ id: metric.id, label: metric.display_name }))
-        }
-        onSelect={vi.fn()}
-      />
+      <TestAuthProvider>
+        <MetricSearchList
+          toItems={(metrics) =>
+            metrics.map((metric) => ({ id: metric.id, label: metric.display_name }))
+          }
+          onSelect={vi.fn()}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   expect(

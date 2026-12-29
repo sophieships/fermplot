@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { APIError } from '@/lib/api/errors';
 import { useCurationJob } from '../use-curation-job';
 
@@ -14,9 +15,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/ingestions')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace-a' }),
-}));
 
 const JOB_ID = '11111111-1111-1111-1111-111111111111';
 
@@ -27,7 +25,9 @@ function job(status: string) {
 function setup(jobId: string | null, onSettled = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      <TestAuthProvider>{children}</TestAuthProvider>
+    </QueryClientProvider>
   );
   const view = renderHook(({ id }) => useCurationJob(id, onSettled), {
     wrapper,

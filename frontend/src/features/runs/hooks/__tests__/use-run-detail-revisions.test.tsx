@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import type { ConditionalGetResult } from '@/lib/api/client';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -12,10 +13,6 @@ import { APIError } from '@/lib/api/errors';
 import { RUN_DATA_REVISION_CHANNEL } from '@/lib/run-data-revision-sync';
 import { runKeys } from '@/lib/run-query-keys';
 import { useRunDetail } from '../use-run-detail';
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
-}));
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -52,7 +49,11 @@ class FakeBroadcastChannel {
 
 function wrapperFor(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    return (
+      <QueryClientProvider client={client}>
+        <TestAuthProvider auth={{ scopeKey: 'workspace-1' }}>{children}</TestAuthProvider>
+      </QueryClientProvider>
+    );
   };
 }
 

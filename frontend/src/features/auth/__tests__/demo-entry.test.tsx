@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
+import { signIn } from '@/__tests__/auth-form';
 import {
   artifactRead,
   page,
@@ -10,9 +10,10 @@ import {
 } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { principalFixture } from '@/__tests__/fixtures/principal';
 import { renderAt } from '@/__tests__/memory-router';
+import { type TestUser } from '@/__tests__/test-auth';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
+import { authAPI } from '@/lib/api/endpoints/auth';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { APIError } from '@/lib/api/errors';
 import { DemoEntry } from '../components/demo-entry';
@@ -40,10 +41,6 @@ vi.mock(
       metricsAPI: { list: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
 );
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: vi.fn(),
-}));
 
 const principal = principalFixture({
   id: '00000000-0000-0000-0000-000000000300',
@@ -83,14 +80,12 @@ function metricItem(id: string, code: string) {
   return metricFixture(code, code, { id, updated_at: '2026-09-01T00:00:00Z' });
 }
 
-function signedIn(current: Principal | null, isLoading = false): void {
-  mockCurrentUser({ principal: current, isLoading });
-}
+let signedInAs: TestUser;
 
 describe('DemoEntry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    signedIn(null);
+    signedInAs = { signIn, principal: null };
   });
 
   afterEach(() => {
@@ -113,7 +108,7 @@ describe('DemoEntry', () => {
       metrics: [metricItem(lead.biomass, 'biomass'), metricItem(lead.glucose, 'glucose')],
       total: 2,
     });
-    const { router } = await renderAt('/demo', <DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/analytics/compare'));
     expect(router.history.length).toBe(1);
@@ -131,7 +126,7 @@ describe('DemoEntry', () => {
   it('goes to the runs when the workspace has no overlay', async () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
     vi.mocked(artifactsAPI.list).mockResolvedValue(page([]));
-    const { router } = await renderAt('/demo', <DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     expect(router.history.length).toBe(1);
@@ -142,7 +137,7 @@ describe('DemoEntry', () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
     vi.mocked(artifactsAPI.list).mockResolvedValue(page([artifactRead({ id: lead.id })]));
     vi.mocked(artifactsAPI.get).mockResolvedValue(overlay(lead.id, runIds.slice(0, 1), null));
-    const { router } = await renderAt('/demo', <DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
   });
@@ -150,15 +145,18 @@ describe('DemoEntry', () => {
   it('goes to the runs when the artifacts cannot be read', async () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
     vi.mocked(artifactsAPI.list).mockRejectedValue(new APIError(503, 'Service Unavailable'));
-    const { router } = await renderAt('/demo', <DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('sends a signed-in user to the app without starting a demo session', async () => {
-    signedIn({ ...principal, demo: false, email: 'scientist@fermplot.com' });
-    const { router } = await renderAt('/demo', <DemoEntry />);
+    signedInAs = {
+      signIn,
+      principal: { ...principal, demo: false, email: 'scientist@fermplot.com' },
+    };
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     expect(router.history.length).toBe(1);
@@ -168,11 +166,11 @@ describe('DemoEntry', () => {
 
   it('waits for the current identity before starting the demo', async () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
-    signedIn(null, true);
-    const { rerender } = await renderAt('/demo', <DemoEntry />);
+    signedInAs = { signIn, principal: null, isLoading: true };
+    const { rerender } = await renderAt('/demo', <DemoEntry />, { auth: () => signedInAs });
     expect(authAPI.startDemo).not.toHaveBeenCalled();
 
-    signedIn(null);
+    signedInAs = { signIn, principal: null };
     rerender(<DemoEntry />);
 
     await waitFor(() => expect(signIn).toHaveBeenCalledWith(principal));
@@ -181,7 +179,7 @@ describe('DemoEntry', () => {
 
   it('sends a user the server reports as signed in to the app', async () => {
     vi.mocked(authAPI.startDemo).mockRejectedValue(new APIError(409, 'Conflict'));
-    const { router } = await renderAt('/demo', <DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs'));
     expect(signIn).not.toHaveBeenCalled();
@@ -193,7 +191,7 @@ describe('DemoEntry', () => {
     [503, 'Service Unavailable'],
   ])('says the demo is unavailable on %i and links onward', async (status, text) => {
     vi.mocked(authAPI.startDemo).mockRejectedValue(new APIError(status, text));
-    const { router } = await renderAt('/demo', <DemoEntry />);
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The demo is not available right now'

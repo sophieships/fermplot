@@ -29,14 +29,6 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    isWorkspaceReady: true,
-    principal: null,
-  }),
-}));
-
 // happy-dom cannot paint a canvas, so the options handed to ECharts are what gets asserted.
 const charted = vi.hoisted(() => ({ options: [] as unknown[] }));
 vi.mock('echarts-for-react/lib/core', async () => {

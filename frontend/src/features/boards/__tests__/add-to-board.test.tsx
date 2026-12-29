@@ -34,17 +34,11 @@ vi.mock(
       templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 
 const update = vi.mocked(boardsAPI.update);
 const renderWithProviders = (ui: ReactElement) =>
-  renderAt('/', ui, { wrapper: testQueryWrapper() });
+  renderAt('/', ui, { auth: signedInAs, wrapper: testQueryWrapper() });
 const OTHER_CHART = '30000000-0000-4000-8000-000000000001';
 
 function submitted(): BoardDocument {

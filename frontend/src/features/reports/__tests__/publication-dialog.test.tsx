@@ -43,9 +43,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/reports')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
-}));
+
 const caps = vi.hoisted(() => ({
   enabled: true,
   can: true,

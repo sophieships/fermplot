@@ -71,12 +71,7 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
+const signedInAs = { role: 'scientist' } as const;
 
 const { experiment: id, metric, unit } = ids;
 const definition: ResponseDefinition = {
@@ -162,7 +157,9 @@ beforeEach(() => {
 });
 
 function render(study = experiment) {
-  return renderWithProviders(<ExperimentResponses experiment={study} active />);
+  return renderWithProviders(<ExperimentResponses experiment={study} active />, {
+    auth: signedInAs,
+  });
 }
 
 async function editPeakTiter(study = experiment) {

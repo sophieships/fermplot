@@ -7,12 +7,7 @@ import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures'
 import { MappingReviewPanel } from '../components/mapping-review-panel';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: auth.role } },
-  }),
-}));
+const signedInAs = () => ({ role: auth.role });
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -33,7 +28,7 @@ it.each(['viewer', 'technician'])('shows mapping edit permissions for a %s', asy
     if (path.endsWith('/units')) return jsonResponse([]);
     throw new Error(`Unexpected request to ${path}`);
   });
-  await renderWithProviders(<MappingReviewPanel runId={mapping.run_id} />);
+  await renderWithProviders(<MappingReviewPanel runId={mapping.run_id} />, { auth: signedInAs });
 
   const metric = await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' });
   const confirm = screen.getByRole('button', { name: 'Confirm' });

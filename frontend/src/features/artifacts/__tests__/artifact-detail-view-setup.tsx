@@ -26,15 +26,9 @@ vi.mock(
 );
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: session.role } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = () => ({ role: session.role });
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-vi.mock('../components/artifact-chart-canvas', () => ({
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
     <div data-testid="chart">
       {chart.metricName}
@@ -67,6 +61,7 @@ afterEach(() => vi.useRealTimers());
 
 export function render() {
   return renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
+    auth: signedInAs,
     url: `/artifacts/${ids.artifact}`,
   });
 }

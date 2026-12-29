@@ -7,10 +7,6 @@ import { renderWithProviders as render } from '@/__tests__/test-utils';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunOpeningAmountsDialog } from '../components/run-opening-amounts-dialog';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 const runId = 'run-1';
 const path = `/api/runs/${runId}/opening-amounts`;
 const declaration = {
@@ -99,7 +95,7 @@ it.each([
       return jsonResponse({ detail }, { status: 409 });
     })
   );
-  await render(<RunOpeningAmountsDialog runId={runId} canEdit onClose={vi.fn()} />);
+  await render(<RunOpeningAmountsDialog runId={runId} canEdit onClose={vi.fn()} />, {});
   await user.type(screen.getByRole('textbox', { name: 'Species code' }), 'product');
   await user.click(screen.getByRole('button', { name: 'Check opening' }));
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(message));

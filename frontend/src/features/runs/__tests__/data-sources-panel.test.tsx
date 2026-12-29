@@ -7,12 +7,7 @@ import { DataSourcesPanel } from '../components/data-sources-panel';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: auth.role } },
-  }),
-}));
+const signedInAs = () => ({ role: auth.role });
 
 vi.mock(
   '@/lib/api/endpoints/data-sources',
@@ -83,7 +78,9 @@ function receipt(operation: string): DataSourceReceipt {
 
 async function renderPanel() {
   const onRunDataChanged = vi.fn();
-  await render(<DataSourcesPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+  await render(<DataSourcesPanel runId={runId} onRunDataChanged={onRunDataChanged} />, {
+    auth: signedInAs,
+  });
   return onRunDataChanged;
 }
 

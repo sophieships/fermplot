@@ -46,7 +46,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/metrics')
     >
 );
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const RUN_ID = 'aaaaaaaa-1111-4222-8333-444444444444';

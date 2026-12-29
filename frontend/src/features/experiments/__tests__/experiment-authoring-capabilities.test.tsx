@@ -4,18 +4,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { ValidationError } from '@/lib/api/errors';
 import { ExperimentAuthoring } from '../components/experiment-authoring';
 
 const workspaceId = 'ffffffff-1111-4222-8333-444444444444';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'scientist:workspace',
-    principal: { active_workspace: { id: workspaceId, role: 'scientist' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = () => ({ workspaceId, role: 'scientist' });
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -31,7 +26,9 @@ it('keeps New experiment unavailable for an unsupported capabilities version', a
   const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <ExperimentAuthoring />
+      <TestAuthProvider auth={signedInAs}>
+        <ExperimentAuthoring />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
 

@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
@@ -27,13 +28,7 @@ import { transitionAvailable } from '../lib/lifecycle';
 import { type MoveDraft, prepareMoves } from '../lib/move-drafts';
 
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace', unavailable: false }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: auth.scopeKey,
-    principal: { active_workspace: { role: 'admin' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = () => ({ scopeKey: auth.scopeKey, role: 'admin' });
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: () => !auth.unavailable,
@@ -228,7 +223,7 @@ async function chooseLifecycle(label: string) {
   return user;
 }
 it('completes on a conclusion alone while the server raises no incomplete evidence', async () => {
-  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />, { auth: signedInAs });
   const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
   expect(screen.queryByRole('checkbox')).toBeNull();
@@ -248,7 +243,9 @@ it('offers completion without runs and shows the server refusal', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
     new APIError(409, 'Conflict', { detail: { code: 'completion_requires_home_execution' } })
   );
-  await renderWithProviders(<ExperimentLifecycle experiment={{ ...experiment, run_count: 0 }} />);
+  await renderWithProviders(<ExperimentLifecycle experiment={{ ...experiment, run_count: 0 }} />, {
+    auth: signedInAs,
+  });
   const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Nothing ran');
   await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
@@ -264,7 +261,8 @@ it('offers an explicit restore state when the archive source state is unknown', 
         editable: false,
         archived_from_status: 'paused' as ExperimentDetail['archived_from_status'],
       })}
-    />
+    />,
+    { auth: signedInAs }
   );
   const user = await chooseLifecycle('Restore experiment');
   expect(screen.getByText('The prior state is unknown.')).toBeInTheDocument();
@@ -290,7 +288,7 @@ it('names every refused reason and resubmits only after an explicit acknowledgem
       },
     })
   );
-  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />, { auth: signedInAs });
   const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
   await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
@@ -327,7 +325,7 @@ it('retries completion with the same request after its Effects inputs change', a
   transition.mockRejectedValueOnce(
     new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
   );
-  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />, { auth: signedInAs });
   const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
   await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
@@ -340,7 +338,9 @@ it('replays an uncertain lifecycle command exactly and preserves the draft durin
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
     new NetworkError('Lost response')
   );
-  const view = await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const view = await renderWithProviders(<ExperimentLifecycle experiment={experiment} />, {
+    auth: signedInAs,
+  });
   const user = await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'Retain completed development work');
   await user.click(screen.getByRole('radio', { name: 'Cleanup' }));
@@ -370,7 +370,9 @@ it('requires deliberate revision review after a conflict and clears scope-privat
     name: 'Updated study',
     record_revision: '2',
   });
-  const view = await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const view = await renderWithProviders(<ExperimentLifecycle experiment={experiment} />, {
+    auth: signedInAs,
+  });
   const user = await chooseLifecycle('Archive experiment');
   await user.type(screen.getByLabelText('Reason'), 'My retained reason');
   await user.click(screen.getByRole('radio', { name: 'Other' }));
@@ -402,7 +404,9 @@ it('requires deliberate revision review after a conflict and clears scope-privat
   expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument();
 });
 it('adds separately labeled references with an explicit display order', async () => {
-  await renderWithProviders(<ExperimentReferences experiment={experiment} active />);
+  await renderWithProviders(<ExperimentReferences experiment={experiment} active />, {
+    auth: signedInAs,
+  });
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Add reference run' }));
   await user.click(await screen.findByRole('button', { name: 'Select Reference run' }));
@@ -427,7 +431,9 @@ it('says why Add reference run is unavailable at the reference limit', async () 
     data: { references: [], total: 12, limit: 20, offset: 0 },
     etag: `"experiment:${id}:1"`,
   });
-  await renderWithProviders(<ExperimentReferences experiment={experiment} active />);
+  await renderWithProviders(<ExperimentReferences experiment={experiment} active />, {
+    auth: signedInAs,
+  });
   await waitFor(() =>
     expect(screen.getByRole('region', { name: 'Reference runs' })).toHaveTextContent(
       'An experiment can have at most 12 active references. Remove one to add another.'
@@ -436,7 +442,7 @@ it('says why Add reference run is unavailable at the reference limit', async () 
   expect(screen.getByRole('button', { name: 'Add reference run' })).toBeDisabled();
 });
 it('names what a follow-up copies and what stays with the source', async () => {
-  await renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+  await renderWithProviders(<ExperimentDuplicate experiment={experiment} />, { auth: signedInAs });
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
   const scope = screen.getByTestId('follow-up-scope');
@@ -449,6 +455,7 @@ it('names what a follow-up copies and what stays with the source', async () => {
 });
 it('duplicates planned units only after explicit legacy role classification and reference choice', async () => {
   const { router } = await renderWithProviders(<ExperimentDuplicate experiment={experiment} />, {
+    auth: signedInAs,
     url: `/experiments/${id}`,
   });
   const user = userEvent.setup();
@@ -569,7 +576,9 @@ it('exports an explicit historical source and exposes bounded selection metadata
     completion: { id },
   };
   vi.mocked(experimentActionsAPI.export).mockResolvedValue(manifest);
-  await renderWithProviders(<ExperimentDesignExport experimentId={id} snapshot={snapshot} />);
+  await renderWithProviders(<ExperimentDesignExport experimentId={id} snapshot={snapshot} />, {
+    auth: signedInAs,
+  });
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Export retained design' }));
   expect(screen.getByText(/Downloads up to 50 units/)).toBeInTheDocument();
@@ -596,7 +605,8 @@ it('shows completion names and exact pinned condition decimals from retained evi
       pinsLoading={false}
       onPinOffsetChange={vi.fn()}
       onDenied={vi.fn()}
-    />
+    />,
+    { auth: signedInAs }
   );
   expect(screen.getByText(/Design retained as Name retained at completion/)).toBeInTheDocument();
   expect(screen.getByText('Pinned feed concentration')).toBeInTheDocument();
@@ -617,7 +627,9 @@ it('sends one action when the same render submits twice', async () => {
     () => useExperimentAction({ allowed: true, write, onDenied: vi.fn() }),
     {
       wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <TestAuthProvider auth={signedInAs}>{children}</TestAuthProvider>
+        </QueryClientProvider>
       ),
     }
   );

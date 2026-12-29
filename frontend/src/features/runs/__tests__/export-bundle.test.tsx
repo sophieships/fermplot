@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
+import { signedIn } from '@/__tests__/test-auth';
 import { toast } from '@/__tests__/toast-mock';
 import { renderPage } from '@/features/runs/__tests__/run-detail-page';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
@@ -47,12 +48,7 @@ vi.mock(
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: state.role } },
-  }),
-}));
+const signedInAs = () => ({ role: state.role });
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('@/lib/download', () => ({ downloadFile: state.downloadFile }));
 
@@ -62,7 +58,7 @@ function run(): RunDetail {
 
 async function openDialog() {
   const user = userEvent.setup();
-  await renderPage(`/runs/${runId}`);
+  await renderPage(`/runs/${runId}`, { auth: signedInAs });
   await user.click(await screen.findByTestId('export-bundle-button'));
   return user;
 }
@@ -164,7 +160,9 @@ describe('export bundle dialog', () => {
   it('keeps every component ticked when the role resolves after mount', async () => {
     // Rendered directly so the role can change under a mounted dialog.
     const user = userEvent.setup();
-    const { rerender } = render(<ExportBundleDialog run={run()} workspaceRole={undefined} />);
+    const { rerender } = render(<ExportBundleDialog run={run()} workspaceRole={undefined} />, {
+      wrapper: signedIn(signedInAs),
+    });
     await user.click(screen.getByTestId('export-bundle-button'));
     expect(screen.queryByLabelText('Audit trail')).not.toBeInTheDocument();
 

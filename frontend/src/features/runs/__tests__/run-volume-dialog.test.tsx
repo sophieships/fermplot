@@ -9,10 +9,6 @@ import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures'
 import { makeQueryClient } from '@/lib/query-client';
 import { RunVolumeDialog } from '../components/run-volume-dialog';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 vi.mock(
   '@/lib/api/endpoints/run-volumes',
   () =>

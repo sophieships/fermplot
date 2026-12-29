@@ -22,13 +22,6 @@ vi.mock('@/lib/api/endpoints/artifacts', () => ({
 vi.mock('@/lib/api/endpoints/analysis-choices', () => ({
   analysisChoicesAPI: { list: vi.fn() },
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'viewer' } },
-    isSwitching: false,
-  }),
-}));
 
 const read = vi.mocked(artifactsAPI.get);
 
@@ -43,6 +36,7 @@ beforeEach(() => {
 
 function render() {
   return renderAt(`/artifacts/${ids.artifact}`, <ArtifactDetailView artifactId={ids.artifact} />, {
+    auth: { role: 'viewer' },
     wrapper: testQueryWrapper(),
   });
 }

@@ -5,12 +5,7 @@ import { metricMapping as mapping, renderWithProviders as render } from '@/__tes
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'technician' } },
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 
 vi.mock(
   '@/lib/api/endpoints/metric-mappings',
@@ -125,7 +120,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
   it('names the profile revision instead of Confirm and still offers Confirm on a resolver mapping', async () => {
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue(listing(glucose, setpoint, mapping));
 
-    await render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />, { auth: signedInAs });
 
     expect(await screen.findByText('GLC')).toBeInTheDocument();
     for (const column of ['GLC', 'Temp SP']) {
@@ -144,7 +139,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
       listing({ ...glucose, source_profile: null })
     );
 
-    await render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />, { auth: signedInAs });
 
     expect(await screen.findByText('GLC')).toBeInTheDocument();
     expect(screen.queryByText(/^From /)).not.toBeInTheDocument();
@@ -161,7 +156,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
     };
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue(listing({ ...glucose, unit: grams }));
 
-    await render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />, { auth: signedInAs });
 
     await user.click(await screen.findByRole('combobox', { name: 'Unit for GLC' }));
     await user.click(await screen.findByRole('option', { name: /^g\/L/ }));
@@ -182,7 +177,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
       source_profile: null,
     });
 
-    await render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />, { auth: signedInAs });
 
     expect(await screen.findByRole('combobox', { name: 'Unit for GLC' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Metric for GLC' }));

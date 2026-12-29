@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { mockCurrentUser, signIn, submitPasswords } from '@/__tests__/auth-form';
+import { signIn, submitPasswords } from '@/__tests__/auth-form';
 import { principalFixture } from '@/__tests__/fixtures/principal';
 import { renderAt } from '@/__tests__/memory-router';
 import { authAPI } from '@/lib/api/endpoints/auth';
@@ -16,10 +16,6 @@ vi.mock(
       authAPI: { invitePreview: vi.fn(), acceptInvite: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
 );
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: vi.fn(),
-}));
 
 const principal = principalFixture({
   display_name: 'New Person',
@@ -35,7 +31,6 @@ const setPasswords = (password: string, confirm = password) =>
 describe('AcceptInviteForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockCurrentUser();
     vi.mocked(authAPI.invitePreview).mockResolvedValue({
       email: 'new@example.com',
       display_name: 'New Person',
@@ -48,7 +43,7 @@ describe('AcceptInviteForm', () => {
 
   it('previews the invite, sets the password, seeds the provider and goes to /runs', async () => {
     vi.mocked(authAPI.acceptInvite).mockResolvedValue(principal);
-    const { router } = await renderAt(INVITE_URL, <AcceptInviteForm />);
+    const { router } = await renderAt(INVITE_URL, <AcceptInviteForm />, { auth: { signIn } });
 
     expect(await screen.findByText('Welcome, New Person')).toBeInTheDocument();
     expect(authAPI.invitePreview).toHaveBeenCalledWith('abc.def');
@@ -64,7 +59,7 @@ describe('AcceptInviteForm', () => {
 
   it('shows both recovery paths for a 400 preview', async () => {
     vi.mocked(authAPI.invitePreview).mockRejectedValue(new APIError(400, 'Bad Request'));
-    await renderAt(INVITE_URL, <AcceptInviteForm />);
+    await renderAt(INVITE_URL, <AcceptInviteForm />, { auth: { signIn } });
 
     expect(await screen.findByText(/removed during the beta/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Email me a new sign-in link' })).toHaveAttribute(
@@ -78,14 +73,14 @@ describe('AcceptInviteForm', () => {
   });
 
   it('treats a missing token as invalid without calling the server', async () => {
-    await renderAt('/invite/accept', <AcceptInviteForm />);
+    await renderAt('/invite/accept', <AcceptInviteForm />, { auth: { signIn } });
 
     expect(await screen.findByText(/removed during the beta/)).toBeInTheDocument();
     expect(authAPI.invitePreview).not.toHaveBeenCalled();
   });
 
   it('refuses a short or mismatched password before submitting', async () => {
-    await renderAt(INVITE_URL, <AcceptInviteForm />);
+    await renderAt(INVITE_URL, <AcceptInviteForm />, { auth: { signIn } });
     await screen.findByText('Welcome, New Person');
 
     await setPasswords('short');
@@ -105,7 +100,7 @@ describe('AcceptInviteForm', () => {
         detail: { code: 'password_policy', message: 'Password is too common.' },
       })
     );
-    await renderAt(INVITE_URL, <AcceptInviteForm />);
+    await renderAt(INVITE_URL, <AcceptInviteForm />, { auth: { signIn } });
     await screen.findByText('Welcome, New Person');
 
     await setPasswords(STRONG);
@@ -116,7 +111,7 @@ describe('AcceptInviteForm', () => {
 
   it('switches to the invalid state when acceptance answers 400', async () => {
     vi.mocked(authAPI.acceptInvite).mockRejectedValue(new APIError(400, 'Bad Request'));
-    await renderAt(INVITE_URL, <AcceptInviteForm />);
+    await renderAt(INVITE_URL, <AcceptInviteForm />, { auth: { signIn } });
     await screen.findByText('Welcome, New Person');
 
     await setPasswords(STRONG);

@@ -1,11 +1,9 @@
 // @vitest-environment happy-dom
-import { QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
-import { createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { createTestQueryClient } from '@/__tests__/query-client';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { activityAPI } from '@/lib/api/endpoints/activity';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -47,17 +45,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/experiments')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
-
-function withQueryClient() {
-  const client = createTestQueryClient();
-  function QueryWrapper({ children }: { children: ReactNode }) {
-    return createElement(QueryClientProvider, { client }, children);
-  }
-  return QueryWrapper;
-}
 
 describe('utcDayKeys', () => {
   it('ends on the day of `now` and runs oldest first', () => {
@@ -119,7 +106,7 @@ describe('useDashboardExperiments', () => {
     });
 
     const { result } = renderHook(() => useDashboardExperiments(), {
-      wrapper: withQueryClient(),
+      wrapper: testQueryWrapper(),
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
@@ -146,7 +133,7 @@ describe('useDashboardExperiments', () => {
     });
 
     const { result } = renderHook(() => useDashboardExperiments(), {
-      wrapper: withQueryClient(),
+      wrapper: testQueryWrapper(),
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
@@ -171,7 +158,7 @@ describe('useDashboardExperiments', () => {
     });
 
     const { result } = renderHook(() => useDashboardExperiments(), {
-      wrapper: withQueryClient(),
+      wrapper: testQueryWrapper(),
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
@@ -220,7 +207,7 @@ describe('useNeedsAttention', () => {
       ],
     });
 
-    const { result } = renderHook(() => useNeedsAttention(), { wrapper: withQueryClient() });
+    const { result } = renderHook(() => useNeedsAttention(), { wrapper: testQueryWrapper() });
     await waitFor(() => expect(result.current.flaggedRuns[0]?.quality).toBeTruthy());
 
     expect(ingestionsAPI.list).toHaveBeenCalledWith({
@@ -255,7 +242,7 @@ describe('useNeedsAttention', () => {
       offset: 0,
     } as Awaited<ReturnType<typeof runsAPI.list>>);
 
-    const { result } = renderHook(() => useNeedsAttention(), { wrapper: withQueryClient() });
+    const { result } = renderHook(() => useNeedsAttention(), { wrapper: testQueryWrapper() });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     result.current.refetch();
@@ -270,7 +257,7 @@ describe('useDashboardActivity', () => {
   it('surfaces a failure instead of an empty list', async () => {
     vi.mocked(activityAPI.get).mockRejectedValue(new Error('Activity unreachable'));
 
-    const { result } = renderHook(() => useDashboardActivity(), { wrapper: withQueryClient() });
+    const { result } = renderHook(() => useDashboardActivity(), { wrapper: testQueryWrapper() });
     await waitFor(() => expect(result.current.isError).toBe(true));
 
     expect(result.current.events).toEqual([]);

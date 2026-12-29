@@ -50,12 +50,8 @@ vi.mock(
       analysisAPI: { list: state.listAnalysisRuns },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: state.role } },
-  }),
-}));
+
+const signedInAs = () => ({ role: state.role });
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 const ECOLI = {
@@ -126,7 +122,7 @@ beforeEach(() => {
 describe('set organism from run detail', () => {
   it('reports a failed organism list and reads it again on retry', async () => {
     state.listOrganisms.mockRejectedValueOnce(new Error('Organisms are offline.'));
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = await openOrganismDialog();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Organisms are offline.');
@@ -141,7 +137,7 @@ describe('set organism from run detail', () => {
       state.get.mockResolvedValue(run({ organism: ECOLI, strain: 'K-12', data_revision: '1' }));
       return receipt();
     });
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = await openOrganismDialog();
 
     await chooseOption(organismField(), 'Escherichia coli', user);
@@ -163,7 +159,7 @@ describe('set organism from run detail', () => {
   it('sends both fields as null for None and disables the strain', async () => {
     state.get.mockResolvedValue(run({ organism: ECOLI, strain: 'K-12' }));
     state.update.mockResolvedValue(receipt());
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = await openOrganismDialog();
 
     expect(screen.getByLabelText('Strain')).toHaveValue('K-12');
@@ -184,7 +180,7 @@ describe('set organism from run detail', () => {
   it('sends an emptied strain as null', async () => {
     state.get.mockResolvedValue(run({ organism: ECOLI, strain: 'K-12' }));
     state.update.mockResolvedValue(receipt());
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = await openOrganismDialog();
 
     await user.clear(screen.getByLabelText('Strain'));
@@ -203,7 +199,7 @@ describe('set organism from run detail', () => {
   it('offers the run’s inactive organism as its current value', async () => {
     state.get.mockResolvedValue(run({ organism: HUMAN, strain: 'HEK293' }));
     state.update.mockResolvedValue(receipt());
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = await openOrganismDialog();
 
     expect(organismField()).toHaveTextContent('Homo sapiens');
@@ -235,7 +231,7 @@ describe('set organism from run detail', () => {
     state.listOrganisms
       .mockResolvedValueOnce(page(ACTIVE, ACTIVE.length + 1))
       .mockResolvedValueOnce(page([more], ACTIVE.length + 1, ACTIVE.length));
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = await openOrganismDialog();
 
     await user.click(organismField());
@@ -256,7 +252,7 @@ describe('set organism from run detail', () => {
         },
       })
     );
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = await openOrganismDialog();
 
     await chooseOption(organismField(), 'Escherichia coli', user);
@@ -273,7 +269,7 @@ describe('set organism from run detail', () => {
 
   it('explains a 403', async () => {
     state.update.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = await openOrganismDialog();
 
     await user.click(screen.getByRole('radio', { name: 'Correction' }));
@@ -286,7 +282,7 @@ describe('set organism from run detail', () => {
 
   it('is disabled for a viewer, who is told why', async () => {
     state.role = 'viewer';
-    await renderPage(`/runs/${runId}`);
+    await renderPage(`/runs/${runId}`, { auth: signedInAs });
     const user = userEvent.setup();
     await user.click(await screen.findByTestId('run-actions-menu'));
 

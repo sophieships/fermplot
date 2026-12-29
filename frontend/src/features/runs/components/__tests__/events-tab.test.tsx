@@ -7,7 +7,6 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
 import { EventsTab } from '../events-tab';
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock(
   '@/lib/api/endpoints/runs',
   () =>
@@ -17,6 +16,7 @@ vi.mock(
 );
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 
 function eventsFor(runId: string, eventType: string) {
@@ -48,7 +48,9 @@ function eventsFor(runId: string, eventType: string) {
 function renderTab(ui: ReactNode) {
   const client = createTestQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      <TestAuthProvider>{children}</TestAuthProvider>
+    </QueryClientProvider>
   );
   return render(ui, { wrapper });
 }

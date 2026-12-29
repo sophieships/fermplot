@@ -23,11 +23,8 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
-
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import type { components } from '@/lib/api/generated/openapi';
@@ -94,13 +91,15 @@ function renderSheet(cohort: CohortRun[], onApply = vi.fn()) {
   const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <AddRunsSheet
-        open={true}
-        onOpenChange={vi.fn()}
-        cohort={cohort}
-        cap={CAP}
-        onApply={onApply}
-      />
+      <TestAuthProvider>
+        <AddRunsSheet
+          open={true}
+          onOpenChange={vi.fn()}
+          cohort={cohort}
+          cap={CAP}
+          onApply={onApply}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   return onApply;

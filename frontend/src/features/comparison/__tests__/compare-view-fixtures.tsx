@@ -1,7 +1,6 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type ReactElement, type ReactNode, useLayoutEffect } from 'react';
+import { type ReactElement, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import {
@@ -10,8 +9,6 @@ import {
   runDetailFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { ThemeProvider } from '@/components/theme-provider';
 import type { metricsAPI } from '@/lib/api/endpoints/metrics';
 import type {
   RunComparisonResponse,
@@ -239,17 +236,10 @@ export function treatmentZoomProps(showMembers: boolean) {
 }
 
 export async function renderView(ui: ReactElement, search = `runs=${RUN_A},${RUN_B}`) {
-  const { renderAt } = await import('@/__tests__/memory-router');
-  const client = createTestQueryClient();
-  function Wrapper({ children }: { children: ReactNode }) {
-    return (
-      <QueryClientProvider client={client}>
-        <ThemeProvider defaultTheme="light">{children}</ThemeProvider>
-      </QueryClientProvider>
-    );
-  }
-  return renderAt(search ? `/analytics/compare?${search}` : '/analytics/compare', ui, {
-    wrapper: Wrapper,
+  const { renderWithProviders } = await import('@/__tests__/test-utils');
+  return renderWithProviders(ui, {
+    url: search ? `/analytics/compare?${search}` : '/analytics/compare',
+    auth: () => session,
   });
 }
 
@@ -269,14 +259,6 @@ export const mockCompareMetrics = {
 } satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>;
 
 export const session = { role: undefined as string | undefined };
-
-export const mockCompareAuth = {
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    isWorkspaceReady: true,
-    principal: session.role ? { active_workspace: { id: 'w', role: session.role } } : null,
-  }),
-};
 
 // happy-dom cannot paint a canvas, so the options handed to ECharts, and the patches merged
 // into a live chart through its instance, are what gets asserted.

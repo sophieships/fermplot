@@ -43,13 +43,7 @@ vi.mock(
       artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
@@ -72,7 +66,7 @@ beforeEach(() => {
 
 describe('board editor layout', () => {
   it('keeps every item, its evidence and its controls reachable', async () => {
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
@@ -81,7 +75,7 @@ describe('board editor layout', () => {
   });
 
   it('names a document narrative and links to its artifact from its options', async () => {
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
     const narrative = await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
 
     expect(within(narrative).getByRole('heading', { name: 'Interpretation' })).toBeInTheDocument();
@@ -93,7 +87,7 @@ describe('board editor layout', () => {
   });
 
   it("reads as a document: no provenance, and status folded under each item's options", async () => {
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
     const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
     await screen.findByTestId('chart');
 
@@ -113,7 +107,7 @@ describe('board editor layout', () => {
     const user = userEvent.setup();
     vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([kpiItem()])));
     vi.mocked(artifactsAPI.materialization).mockResolvedValue(kpiMaterialization());
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
 
     const kpi = await screen.findByRole('article', { name: 'Board item 1: Mean titer' });
     const table = await within(kpi).findByRole('table');
@@ -164,7 +158,7 @@ describe('board editor layout', () => {
         unit_symbol: 'g/L',
       },
     });
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
 
     const statistic = await screen.findByRole('region', { name: 'Reported statistic' });
     expect(statistic).toHaveTextContent('2.859 g/L · KOM510-OPT03-U03');
@@ -200,7 +194,10 @@ describe.each(['light', 'dark'] as const)('board editor in the %s theme', (initi
         ? narrativeMaterialization()
         : chartMaterialization({ payload: flaggedSeriesFixture() })
     );
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { initialTheme });
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, {
+      auth: signedInAs,
+      initialTheme,
+    });
 
     const narrative = await screen.findByRole('article', {
       name: 'Board item 2: Interpretation',
@@ -236,7 +233,7 @@ it('renders the frozen response label, terms and means on the board', async () =
     })
   );
 
-  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
   const card = within(await screen.findByRole('article', { name: 'Board item 1: Saved fit' }));
   expect(await card.findByRole('heading', { name: 'Frozen titer' })).toBeVisible();
   expect(card.getByRole('region', { name: 'Terms for Frozen titer' })).toHaveTextContent(

@@ -17,7 +17,6 @@ vi.mock(
       artifactsAPI: { get: vi.fn(), create: vi.fn(), request: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const create = vi.mocked(artifactsAPI.create);
 

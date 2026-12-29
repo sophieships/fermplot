@@ -13,12 +13,6 @@ import { ids } from './study-results-fixtures';
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -81,6 +75,7 @@ it('requests eligible metrics and authors a harvest titer with source-specific t
   );
   const user = userEvent.setup();
   await renderAt('/', <ExperimentResponses experiment={experiment} active />, {
+    auth: { role: 'scientist' },
     wrapper: testQueryWrapper(),
   });
   await user.click(await screen.findByRole('button', { name: 'Product at harvest' }));

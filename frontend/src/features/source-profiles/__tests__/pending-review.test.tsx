@@ -43,12 +43,7 @@ vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
   sourceProfilesAPI: profiles,
 }));
 vi.mock('@/lib/api/endpoints/units', () => ({ unitsAPI: { list: async () => [] } }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'reviewer:workspace',
-    principal: { active_workspace: { role: auth.role } },
-  }),
-}));
+const signedInAs = () => ({ role: auth.role });
 
 const profile = sourceProfile();
 const revision = {
@@ -106,7 +101,8 @@ async function review(id = REVISION_ID) {
     `/data-library/source-profiles/${PROFILE_ID}?revision=${id}`,
     <QueryClientProvider client={createTestQueryClient()}>
       <SourceProfileView profileId={PROFILE_ID} revisionId={id} />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { auth: signedInAs }
   );
 }
 

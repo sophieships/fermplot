@@ -39,10 +39,6 @@ vi.mock('@/lib/api/endpoints/boards', () => ({ boardsAPI: { list: mocks.listBoar
 vi.mock('@/lib/api/endpoints/artifacts', () => ({ artifactsAPI: { list: mocks.listArtifacts } }));
 vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { list: mocks.listReports } }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
-
 vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   useKeyboardShortcuts: () => ({
     isModalOpen: (modalId: string) => modalId === 'search',
@@ -122,7 +118,7 @@ async function renderPalette() {
     <QueryClientProvider client={client}>
       <SearchModal />
     </QueryClientProvider>,
-    { route: '/_dashboard' }
+    { auth: { scopeKey: 'principal:workspace' }, route: '/_dashboard' }
   );
   return { input: screen.getByRole('combobox') as HTMLInputElement, router };
 }

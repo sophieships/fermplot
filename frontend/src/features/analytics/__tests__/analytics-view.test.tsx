@@ -36,9 +36,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/runs')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
 
 const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
 const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');

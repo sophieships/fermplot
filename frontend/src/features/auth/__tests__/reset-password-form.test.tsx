@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { mockCurrentUser, signIn, submitPasswords } from '@/__tests__/auth-form';
+import { signIn, submitPasswords } from '@/__tests__/auth-form';
 import { principalFixture } from '@/__tests__/fixtures/principal';
 import { renderAt } from '@/__tests__/memory-router';
 import { authAPI } from '@/lib/api/endpoints/auth';
@@ -16,10 +16,6 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: vi.fn(),
-}));
-
 const principal = principalFixture();
 const preview = { email: 'ada@example.com', display_name: 'Ada' };
 
@@ -31,7 +27,6 @@ const setPasswords = (password: string) =>
 describe('ResetPasswordForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockCurrentUser();
     vi.mocked(authAPI.passwordResetPreview).mockResolvedValue(preview);
   });
 
@@ -41,7 +36,7 @@ describe('ResetPasswordForm', () => {
 
   it('previews the link, sets the password, seeds the provider and goes to /runs', async () => {
     vi.mocked(authAPI.resetPassword).mockResolvedValue(principal);
-    const { router } = await renderAt(RESET_URL, <ResetPasswordForm />);
+    const { router } = await renderAt(RESET_URL, <ResetPasswordForm />, { auth: { signIn } });
 
     expect(await screen.findByText('Choose a new password, Ada')).toBeInTheDocument();
     expect(authAPI.passwordResetPreview).toHaveBeenCalledWith('abc.def');
@@ -57,7 +52,7 @@ describe('ResetPasswordForm', () => {
 
   it('shows the invalid state for a 400 preview with a way to ask for a new link', async () => {
     vi.mocked(authAPI.passwordResetPreview).mockRejectedValue(new APIError(400, 'Bad Request'));
-    await renderAt(RESET_URL, <ResetPasswordForm />);
+    await renderAt(RESET_URL, <ResetPasswordForm />, { auth: { signIn } });
 
     expect(await screen.findByText(INVALID_RESET_MESSAGE)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Request a new link' })).toHaveAttribute(
@@ -71,7 +66,7 @@ describe('ResetPasswordForm', () => {
     vi.mocked(authAPI.passwordResetPreview)
       .mockRejectedValueOnce(new APIError(503, 'Service Unavailable'))
       .mockResolvedValue(preview);
-    await renderAt(RESET_URL, <ResetPasswordForm />);
+    await renderAt(RESET_URL, <ResetPasswordForm />, { auth: { signIn } });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
 
@@ -81,7 +76,7 @@ describe('ResetPasswordForm', () => {
 
   it('offers sign-in from the unavailable state', async () => {
     vi.mocked(authAPI.passwordResetPreview).mockRejectedValue(new TypeError('Failed to fetch'));
-    await renderAt(RESET_URL, <ResetPasswordForm />);
+    await renderAt(RESET_URL, <ResetPasswordForm />, { auth: { signIn } });
 
     expect(await screen.findByRole('link', { name: 'Back to sign in' })).toHaveAttribute(
       'href',

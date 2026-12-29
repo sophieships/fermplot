@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { STAGED_ID, stagedReceipt } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import { APIError } from '@/lib/api/errors';
@@ -60,9 +61,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/metrics')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 const RUN_ID = '44444444-4444-4444-8444-444444444444';
 const CEDEX_KEYS = [
@@ -78,7 +76,9 @@ async function settle(): Promise<void> {
 async function choose(name: string): Promise<void> {
   render(<FileUpload scopeKey="user:workspace" />, {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={createTestQueryClient()}>{children}</QueryClientProvider>
+      <QueryClientProvider client={createTestQueryClient()}>
+        <TestAuthProvider auth={{ scopeKey: 'user:workspace' }}>{children}</TestAuthProvider>
+      </QueryClientProvider>
     ),
   });
   await settle();

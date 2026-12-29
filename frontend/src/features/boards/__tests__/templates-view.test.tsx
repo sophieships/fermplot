@@ -77,13 +77,7 @@ vi.mock(
 );
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: session.role } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = () => ({ role: session.role });
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -139,7 +133,10 @@ beforeEach(() => {
 });
 
 async function bind() {
-  const { router } = await renderWithProviders(<TemplatesView />, { url: '/templates' });
+  const { router } = await renderWithProviders(<TemplatesView />, {
+    auth: signedInAs,
+    url: '/templates',
+  });
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
   return router;
 }
@@ -161,7 +158,7 @@ describe('starter template library', () => {
 
 describe('binding, preview and instantiation', () => {
   it('opens and closes the binder from one button that reports its state', async () => {
-    await renderWithProviders(<TemplatesView />);
+    await renderWithProviders(<TemplatesView />, { auth: signedInAs });
     const toggle = await screen.findByRole('button', { name: 'Bind this template' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
 

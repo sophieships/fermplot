@@ -12,9 +12,6 @@ vi.mock(
       experimentsAPI: { activity: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
 
 it('labels recorded design and assignment fields in words', async () => {
   vi.mocked(experimentsAPI.activity).mockResolvedValue({

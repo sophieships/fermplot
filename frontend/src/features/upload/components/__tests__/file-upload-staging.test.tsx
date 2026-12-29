@@ -5,6 +5,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionStore } from '@/__tests__/session-storage';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import {
   seriesListing,
   splitOutcome,
@@ -50,9 +51,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/source-files')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: scope.key, principal: null }),
-}));
+const signedInAs = () => ({ scopeKey: scope.key });
 
 function select(...files: File[]) {
   const input = document.getElementById('file-browse-input') as HTMLInputElement;
@@ -71,7 +70,9 @@ function renderUpload() {
   const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <FileUpload scopeKey="user:workspace" />
+      <TestAuthProvider auth={signedInAs}>
+        <FileUpload scopeKey="user:workspace" />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
 }
@@ -129,8 +130,11 @@ async function openLayout(selected: File) {
   const view = await renderAt(
     '/',
     <QueryClientProvider client={createTestQueryClient()}>
-      <FileUpload scopeKey={scope.key} />
-    </QueryClientProvider>
+      <TestAuthProvider auth={signedInAs}>
+        <FileUpload scopeKey={scope.key} />
+      </TestAuthProvider>
+    </QueryClientProvider>,
+    { auth: signedInAs }
   );
   await act(async () => select(selected));
   const review = await screen.findByRole('button', { name: 'Review layout' });

@@ -11,8 +11,6 @@ import { usePlannerAdoption } from '@/features/experiments/hooks/use-planner-ado
 import { useMappingCommand } from '@/features/runs/hooks/use-mapping-command';
 import { useIngestionCommand } from '../use-ingestion-command';
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });

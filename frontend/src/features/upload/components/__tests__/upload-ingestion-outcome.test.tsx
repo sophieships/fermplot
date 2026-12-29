@@ -11,9 +11,6 @@ import { SourceProfileLine, UploadQueuedAlert } from '../upload-ingestion-outcom
 const count = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/api/endpoints/source-files', () => ({ sourceFilesAPI: { count } }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', isSwitching: false }),
-}));
 
 it('counts the staged files again for the next outcome, after one was consumed', async () => {
   const profile = profileMatch('exact').profile;

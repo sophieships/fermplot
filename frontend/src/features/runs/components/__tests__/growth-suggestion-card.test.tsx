@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { APIError } from '@/lib/api/errors';
 import { GrowthSuggestionCard } from '../growth-suggestion-card';
 import {
@@ -26,7 +27,6 @@ const GLUCOSE_METRIC = {
   name: 'Glucose concentration',
 };
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock(
   '@/lib/api/endpoints/runs',
   () =>
@@ -40,11 +40,13 @@ const read = vi.mocked(runsAPI.growthSuggestion);
 function renderCard() {
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <GrowthSuggestionCard
-        runId={SUGGESTION_RUN_ID}
-        dataRevision="3"
-        catalogFingerprint={'a'.repeat(64)}
-      />
+      <TestAuthProvider>
+        <GrowthSuggestionCard
+          runId={SUGGESTION_RUN_ID}
+          dataRevision="3"
+          catalogFingerprint={'a'.repeat(64)}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
 }

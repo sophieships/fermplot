@@ -42,10 +42,6 @@ vi.mock('@/lib/api/endpoints/curation', async (importOriginal) => {
   };
 });
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
-}));
-
 it('lists automatic and manual flags and opens the selected reading in Data', async () => {
   const automatic: FlaggedPoint = {
     metric_code: 'ph',

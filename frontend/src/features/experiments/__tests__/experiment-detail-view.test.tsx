@@ -15,7 +15,7 @@ import ExperimentDetailView from '../experiment-detail-view';
 import { serveTreatments } from './experiment-treatment-fixtures';
 
 const auth = vi.hoisted(() => ({
-  principal: null as { active_workspace: { role: string } } | null,
+  role: undefined as string | undefined,
   loadingCapabilities: false,
 }));
 
@@ -58,9 +58,7 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: auth.principal }),
-}));
+const signedInAs = () => ({ role: auth.role });
 
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 const getExperiment = vi.mocked(experimentsAPI.get);
@@ -139,7 +137,7 @@ function RefreshQueries() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  auth.principal = null;
+  auth.role = undefined;
   auth.loadingCapabilities = false;
   getExperiment.mockResolvedValue(experiment());
   vi.mocked(experimentsAPI.activity).mockResolvedValue({
@@ -168,14 +166,16 @@ describe('Experiment page', () => {
   it.each(['__proto__', 'paused'])(
     'keeps metadata and run writes unavailable for study state %s',
     async (status) => {
-      auth.principal = { active_workspace: { role: 'scientist' } };
+      auth.role = 'scientist';
       getExperiment.mockResolvedValue(
         experiment({
           status: status as ExperimentDetail['status'],
           editable: true,
         })
       );
-      await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+      await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+        auth: signedInAs,
+      });
       const user = userEvent.setup();
 
       expect(await screen.findByText('Unknown', { exact: true })).toBeVisible();
@@ -192,7 +192,9 @@ describe('Experiment page', () => {
   );
 
   it('shows the identity, description, status and run count', async () => {
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     expect(await screen.findByTestId('experiment-detail-title')).toHaveTextContent(
       'Glucose feed screen'
@@ -214,13 +216,16 @@ describe('Experiment page', () => {
     auth.loadingCapabilities = true;
     const page = <ExperimentDetailView experimentId={experimentId} />;
     await renderWithProviders(page, {
+      auth: signedInAs,
       url: `/experiments/${experimentId}?tab=results`,
     });
     expect(await screen.findByRole('tab', { name: 'Results', selected: true })).toBeVisible();
   });
 
   it('lists the linked runs with a way into each one and into Compare', async () => {
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(await screen.findByRole('link', { name: 'Run 1' })).toHaveAttribute(
@@ -247,7 +252,7 @@ describe('Experiment page', () => {
     const user = userEvent.setup();
     const { router } = await renderWithProviders(
       <ExperimentDetailView experimentId={experimentId} />,
-      { url: `/experiments/${experimentId}` }
+      { auth: signedInAs, url: `/experiments/${experimentId}` }
     );
 
     await user.click(await screen.findByRole('tab', { name: 'Runs' }));
@@ -269,7 +274,8 @@ describe('Experiment page', () => {
     serveRuns(runs);
     serveTreatments(experimentId, sizes);
     const { router } = await renderWithProviders(
-      <ExperimentDetailView experimentId={experimentId} />
+      <ExperimentDetailView experimentId={experimentId} />,
+      { auth: signedInAs }
     );
     await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(runRows()).toHaveLength(25);
@@ -290,7 +296,9 @@ describe('Experiment page', () => {
   ])('disables Compare by treatment for $name', async ({ runCount, sizes }) => {
     serveRuns(Array.from({ length: runCount }, (_, index) => run(index + 1)));
     serveTreatments(experimentId, sizes);
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
     await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     const action = await screen.findByRole('button', { name: 'Compare by treatment' });
     expect(action).toBeDisabled();
@@ -302,7 +310,9 @@ describe('Experiment page', () => {
   it('never hands Compare a subset when the experiment has more runs than it takes', async () => {
     serveRuns(Array.from({ length: 13 }, (_, index) => run(index + 1)));
 
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     const cap = await screen.findByTestId('experiment-compare-cap');
@@ -318,7 +328,9 @@ describe('Experiment page', () => {
     getExperiment.mockResolvedValue(experiment({ run_count: 0 }));
     serveRuns([]);
 
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(await screen.findByTestId('experiment-runs-empty')).toBeInTheDocument();
@@ -330,7 +342,9 @@ describe('Experiment page', () => {
     const user = userEvent.setup();
     serveRuns(Array.from({ length: 30 }, (_, index) => run(index + 1)));
 
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     await user.click(await screen.findByRole('tab', { name: 'Runs' }));
     await user.click(await screen.findByRole('tab', { name: 'Runs' }));
@@ -353,7 +367,9 @@ describe('Experiment page', () => {
   it('reads as not found on a 404 and asks for no runs', async () => {
     getExperiment.mockRejectedValue(new APIError(404, 'Not Found'));
 
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     expect(await screen.findByText('Experiment not found')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to experiments' })).toHaveAttribute(
@@ -365,7 +381,9 @@ describe('Experiment page', () => {
   });
 
   it('reads a malformed id as not found without asking the server', async () => {
-    await renderWithProviders(<ExperimentDetailView experimentId="not-an-experiment" />);
+    await renderWithProviders(<ExperimentDetailView experimentId="not-an-experiment" />, {
+      auth: signedInAs,
+    });
 
     expect(screen.getByText('Experiment not found')).toBeInTheDocument();
     expect(getExperiment).not.toHaveBeenCalled();
@@ -375,7 +393,9 @@ describe('Experiment page', () => {
   it('falls back to a prefix of the id for a blank name', async () => {
     getExperiment.mockResolvedValue(experiment({ name: '   ', description: null }));
 
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     expect(await screen.findByTestId('experiment-detail-title')).toHaveTextContent('ffffffff');
     expect(screen.getByText('No description.')).toBeInTheDocument();
@@ -385,7 +405,9 @@ describe('Experiment page', () => {
     const user = userEvent.setup();
     listRuns.mockRejectedValue(new Error('connection reset'));
 
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     await user.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(await screen.findByText('connection reset')).toBeVisible();
@@ -403,7 +425,9 @@ describe('Experiment page', () => {
       .mockRejectedValueOnce(new Error('connection reset'))
       .mockRejectedValueOnce(new Error('connection reset'));
 
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+      auth: signedInAs,
+    });
 
     // One automatic retry comes first; the button is the second chance.
     await user.click(await screen.findByRole('button', { name: 'Retry' }));
@@ -417,13 +441,14 @@ describe('Experiment page', () => {
 });
 
 it('clears assignment editors and denied run data after a successful load', async () => {
-  auth.principal = { active_workspace: { role: 'scientist' } };
+  auth.role = 'scientist';
   const user = userEvent.setup();
   await renderWithProviders(
     <>
       <ExperimentDetailView experimentId={experimentId} />
       <RefreshQueries />
-    </>
+    </>,
+    { auth: signedInAs }
   );
   await user.click(await screen.findByRole('tab', { name: 'Runs' }));
   await screen.findByRole('button', { name: 'Compare 3 runs' });
@@ -438,14 +463,16 @@ it('clears assignment editors and denied run data after a successful load', asyn
 });
 
 it('says in the row why a running or archived run cannot be unassigned', async () => {
-  auth.principal = { active_workspace: { role: 'scientist' } };
+  auth.role = 'scientist';
   serveRuns([
     run(1),
     { ...run(2), status: RunStatus.RUNNING },
     { ...run(3), status: RunStatus.ARCHIVED },
   ]);
   const user = userEvent.setup();
-  await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+  await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
+    auth: signedInAs,
+  });
   await user.click(await screen.findByRole('tab', { name: 'Runs' }));
   await screen.findByRole('link', { name: 'Run 1' });
 
@@ -463,7 +490,8 @@ it('warns when a run refetch fails and recovers through Retry', async () => {
     <>
       <ExperimentDetailView experimentId={experimentId} />
       <RefreshQueries />
-    </>
+    </>,
+    { auth: signedInAs }
   );
   await user.click(await screen.findByRole('tab', { name: 'Runs' }));
   await screen.findByRole('link', { name: 'Run 1' });
@@ -484,7 +512,8 @@ it('returns to the last valid run page when the cohort shrinks', async () => {
     <>
       <ExperimentDetailView experimentId={experimentId} />
       <RefreshQueries />
-    </>
+    </>,
+    { auth: signedInAs }
   );
   await user.click(await screen.findByRole('tab', { name: 'Runs' }));
   await screen.findByRole('link', { name: 'Run 1' });

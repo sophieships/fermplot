@@ -1,15 +1,11 @@
 import { renderHook } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import { gasFlowUnits } from '@/__tests__/test-utils';
 import { metricQuery } from '@/hooks/use-metric-search';
 import type { UnitSummary } from '@/lib/api/endpoints/units';
 import { unitsKey } from '@/lib/run-query-keys';
 import { useCompatibleUnits } from '../use-compatible-units';
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
 
 it('offers hourly references for an hourly column even when minute references share the root', () => {
   const client = createTestQueryClient();

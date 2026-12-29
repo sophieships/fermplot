@@ -27,13 +27,7 @@ vi.mock(
       artifactsAPI: { get: vi.fn(), materialization: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    isSwitching: false,
-    principal: { principal_type: 'user', active_workspace: { role: 'technician' } },
-  }),
-}));
+const signedInAs = { role: 'technician' };
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     enabled: () => true,
@@ -52,7 +46,7 @@ beforeEach(() => {
 describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) => {
   it('renders all frozen items, retained values and narrative citations without live artifact reads', async () => {
     const manifest = manifestFixture(name);
-    await renderWithProviders(<FrozenEdition manifest={manifest} />);
+    await renderWithProviders(<FrozenEdition manifest={manifest} />, { auth: signedInAs });
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(
       name === 'four-kinds' ? 4 : 24
     );
@@ -78,7 +72,7 @@ it('names each frozen condition and groups together runs without a condition', a
     ...manifest,
     items: [{ ...item, payload: artifactFixture('timeseries-v1-conditions') }, ...rest],
   });
-  await renderWithProviders(<FrozenEdition manifest={edition} />);
+  await renderWithProviders(<FrozenEdition manifest={edition} />, { auth: signedInAs });
   const chart = within(screen.getByRole('region', { name: 'timeseries-v1 1' }));
 
   expect(
@@ -117,7 +111,7 @@ it.each([
     ...manifest,
     items: [manifest.items[0], { ...item, payload }, ...manifest.items.slice(2)],
   });
-  await renderWithProviders(<FrozenEdition manifest={edition} />);
+  await renderWithProviders(<FrozenEdition manifest={edition} />, { auth: signedInAs });
 
   const evidence = within(screen.getByRole('region', { name: 'response-table-v1 1' }));
   const matrix = within(evidence.getByRole('table'));
@@ -134,7 +128,8 @@ it.each(['current', 'newer', 'unavailable'] as const)(
     await renderWithProviders(
       <SourceStatus
         status={{ source_state, definition_state: 'newer', evidence_state: 'newer', reasons: [] }}
-      />
+      />,
+      { auth: signedInAs }
     );
     expect(screen.getByText(`Sources ${source_state}`)).toBeInTheDocument();
     expect(screen.getByText(/Newer definitions available/)).toBeInTheDocument();
@@ -150,7 +145,8 @@ it('lists the reasons sources moved in words', async () => {
         evidence_state: 'newer',
         reasons: ['run_changed', 'source_removed'],
       }}
-    />
+    />,
+    { auth: signedInAs }
   );
   expect(screen.getByText('Run changed, Source removed')).toBeInTheDocument();
 });
@@ -159,7 +155,9 @@ it('shows a failed edition read and loads the edition on retry', async () => {
   vi.mocked(reportsAPI.get)
     .mockRejectedValueOnce(new APIError(503, 'Unavailable'))
     .mockResolvedValue(response);
-  await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />);
+  await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />, {
+    auth: signedInAs,
+  });
   expect(
     await screen.findByText('The server is unavailable. Try again shortly.')
   ).toBeInTheDocument();
@@ -172,7 +170,9 @@ it('shows a failed edition read and loads the edition on retry', async () => {
 it('shows the edition and links to its board when sources are newer', async () => {
   const response = versionedReport({ source_state: 'newer', reasons: ['run_changed'] });
   vi.mocked(reportsAPI.get).mockResolvedValue(response);
-  await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />);
+  await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />, {
+    auth: signedInAs,
+  });
   expect(
     await screen.findByRole('heading', { name: 'Titer study, edition 1' })
   ).toBeInTheDocument();
@@ -214,7 +214,7 @@ it('accepts the current manifest fields recorded by the backend publication test
       coverage: index === 1 ? { cells: 2, cells_with_result: 2, cells_missing: 0 } : null,
     })),
   });
-  await renderWithProviders(<FrozenEdition manifest={edition} />);
+  await renderWithProviders(<FrozenEdition manifest={edition} />, { auth: signedInAs });
   expect(screen.getByText('Titer over time')).toBeInTheDocument();
   expect(screen.getByText('Coverage: 2 of 2 cells have results; 0 missing.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Fig 1' })).toHaveAttribute(
@@ -230,7 +230,7 @@ it.each(['narrative-only', 'repeated-materialization'])(
   'loads and renders the shared %s manifest',
   async (name) => {
     const manifest = manifestFixture(name);
-    await renderWithProviders(<FrozenEdition manifest={manifest} />);
+    await renderWithProviders(<FrozenEdition manifest={manifest} />, { auth: signedInAs });
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(manifest.items.length);
     if (name === 'narrative-only') expect(manifest.evidence.runs).toEqual([]);
     else expect(manifest.items[0].materialization_id).toBe(manifest.items[1].materialization_id);

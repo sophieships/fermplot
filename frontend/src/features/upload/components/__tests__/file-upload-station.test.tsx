@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { STAGED_ID, stagedReceipt } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import type { StationChannel } from '@/lib/api/endpoints/source-files';
 import { APIError } from '@/lib/api/errors';
@@ -43,9 +44,6 @@ vi.mock(
       sourceFilesAPI: { stage, ambrChannels, inspect: vi.fn(), preview: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 function channel(variable_key: string, patch: Partial<StationChannel> = {}): StationChannel {
   return {
@@ -78,7 +76,9 @@ async function choose(name: string): Promise<File> {
   const file = new File(['PK'], name);
   render(<FileUpload scopeKey="user:workspace" />, {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={createTestQueryClient()}>{children}</QueryClientProvider>
+      <QueryClientProvider client={createTestQueryClient()}>
+        <TestAuthProvider auth={{ scopeKey: 'user:workspace' }}>{children}</TestAuthProvider>
+      </QueryClientProvider>
     ),
   });
   await settle();

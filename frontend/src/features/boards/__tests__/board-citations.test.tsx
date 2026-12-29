@@ -39,13 +39,7 @@ vi.mock(
       artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -89,7 +83,7 @@ beforeEach(() => {
 });
 
 async function open() {
-  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
   await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
 }
 
@@ -264,7 +258,7 @@ describe('narrative citation pins', () => {
       )
     );
     serve(boardIds.chart, boardIds.narrative, boardIds.chart);
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
     await screen.findByRole('article', { name: 'Board item 3: Interpretation' });
 
     await userEvent.click(

@@ -11,12 +11,7 @@ import {
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'technician' } },
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 
 vi.mock(
   '@/lib/api/endpoints/metrics',
@@ -115,7 +110,7 @@ describe('MappingReviewPanel unit choice', () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({ ...page, mappings: [{ ...mapping, resolution_method: 'rules_v2' }] })
     );
-    await render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />, { auth: signedInAs });
 
     const method = await screen.findByRole('cell', { name: 'Unknown resolution method' });
     const row = within(method.closest('tr')!);
@@ -136,7 +131,7 @@ describe('MappingReviewPanel unit choice', () => {
           resolution_method: 'manual',
         })
       );
-    await render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />, { auth: signedInAs });
 
     await user.click(await screen.findByRole('combobox', { name: `Unit for ${COLUMN}` }));
     expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([
@@ -199,7 +194,7 @@ describe('MappingReviewPanel unit choice', () => {
           resolution_method: 'manual',
         })
       );
-    await render(<MappingReviewPanel runId={mapping.run_id} />);
+    await render(<MappingReviewPanel runId={mapping.run_id} />, { auth: signedInAs });
 
     const expected = ['mol/h (molar flow)', 'SL/h 20°C 1 atm (hourly reference)'];
     await user.click(await screen.findByRole('combobox', { name: `Unit for ${column}` }));

@@ -16,9 +16,7 @@ const access = vi.hoisted(() => ({
   downloadFile: vi.fn(),
 }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ principal: { active_workspace: { id: 'w', role: access.role } } }),
-}));
+const signedInAs = () => ({ role: access.role });
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     enabled: (capability: string) => capability === 'agent_access' && access.agentAccess,
@@ -59,7 +57,7 @@ describe('SettingsModal', () => {
   });
 
   it('links to agent credentials only for a scientist or admin with the capability on', async () => {
-    const { unmount } = await renderAt('/', <SettingsModal />);
+    const { unmount } = await renderAt('/', <SettingsModal />, { auth: signedInAs });
     expect(screen.getByRole('link', { name: 'Agent credentials' })).toHaveAttribute(
       'href',
       '/settings/agent-credentials'
@@ -67,20 +65,20 @@ describe('SettingsModal', () => {
     unmount();
 
     access.role = 'technician';
-    const technician = await renderAt('/', <SettingsModal />);
+    const technician = await renderAt('/', <SettingsModal />, { auth: signedInAs });
     expect(screen.queryByRole('link', { name: 'Agent credentials' })).not.toBeInTheDocument();
     technician.unmount();
 
     access.role = 'admin';
     access.agentAccess = false;
-    await renderAt('/', <SettingsModal />);
+    await renderAt('/', <SettingsModal />, { auth: signedInAs });
     expect(screen.queryByRole('link', { name: 'Agent credentials' })).not.toBeInTheDocument();
   });
 
   it('links to the workspace audit log and workspace export only for workspace admins', async () => {
     access.role = 'admin';
     access.agentAccess = false;
-    const admin = await renderAt('/', <SettingsModal />);
+    const admin = await renderAt('/', <SettingsModal />, { auth: signedInAs });
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute(
       'href',
       '/settings/audit-log'
@@ -91,7 +89,7 @@ describe('SettingsModal', () => {
     for (const role of ['scientist', 'technician', 'viewer']) {
       access.role = role;
       access.agentAccess = true;
-      const rendered = await renderAt('/', <SettingsModal />);
+      const rendered = await renderAt('/', <SettingsModal />, { auth: signedInAs });
       expect(screen.queryByRole('link', { name: 'Audit log' })).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: 'Export workspace ZIP' })
@@ -103,7 +101,7 @@ describe('SettingsModal', () => {
   it('downloads the workspace ZIP archive with one click', async () => {
     access.role = 'admin';
     const user = userEvent.setup();
-    await renderAt('/', <SettingsModal />);
+    await renderAt('/', <SettingsModal />, { auth: signedInAs });
 
     await user.click(screen.getByRole('button', { name: 'Export workspace ZIP' }));
 
@@ -128,7 +126,7 @@ describe('SettingsModal', () => {
       return new Promise(() => {});
     });
     const user = userEvent.setup();
-    await renderAt('/', <SettingsModal />);
+    await renderAt('/', <SettingsModal />, { auth: signedInAs });
 
     await user.click(screen.getByRole('button', { name: 'Export workspace ZIP' }));
     expect(screen.getByRole('button', { name: 'Exporting…' })).toBeDisabled();
@@ -176,7 +174,7 @@ describe('SettingsModal', () => {
     access.role = 'admin';
     access.downloadWorkspace.mockRejectedValue(error);
     const user = userEvent.setup();
-    await renderAt('/', <SettingsModal />);
+    await renderAt('/', <SettingsModal />, { auth: signedInAs });
 
     await user.click(screen.getByRole('button', { name: 'Export workspace ZIP' }));
 
@@ -191,7 +189,7 @@ describe('SettingsModal', () => {
       filename: 'empty.zip',
     });
     const user = userEvent.setup();
-    await renderAt('/', <SettingsModal />);
+    await renderAt('/', <SettingsModal />, { auth: signedInAs });
 
     await user.click(screen.getByRole('button', { name: 'Export workspace ZIP' }));
 
@@ -205,23 +203,23 @@ describe('SettingsModal', () => {
 
   it('opens from the shared modal registry rather than a trigger of its own', async () => {
     shortcutMocks.isModalOpen.mockReturnValue(false);
-    const { unmount } = await renderAt('/', <SettingsModal />);
+    const { unmount } = await renderAt('/', <SettingsModal />, { auth: signedInAs });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     unmount();
 
     shortcutMocks.isModalOpen.mockImplementation((modalId: string) => modalId === 'settings');
-    await renderAt('/', <SettingsModal />);
+    await renderAt('/', <SettingsModal />, { auth: signedInAs });
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
   });
 
   it('describes itself, so Radix has an aria-describedby to point at', async () => {
-    await renderAt('/', <SettingsModal />);
+    await renderAt('/', <SettingsModal />, { auth: signedInAs });
 
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Preferences for this browser.');
   });
 
   it('offers the theme control and nothing that is only a promise', async () => {
-    await renderAt('/', <SettingsModal />);
+    await renderAt('/', <SettingsModal />, { auth: signedInAs });
 
     expect(screen.getByRole('radio', { name: 'System theme' })).toBeInTheDocument();
     expect(screen.queryByText(/Other Settings/i)).not.toBeInTheDocument();

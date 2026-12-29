@@ -45,13 +45,7 @@ vi.mock(
       responseInputAPI: { metrics: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string } }) => (
     <div data-testid="chart">{chart.metricName}</div>
@@ -107,7 +101,8 @@ async function openDialog(alignment: CompareAlignment = 'inoculation', edited = 
         const handoff = compareHandoff(alignment);
         return edited ? { ...handoff, summary: null } : handoff;
       }}
-    />
+    />,
+    { auth: signedInAs }
   );
   await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
   return { user, dialog: await screen.findByRole('dialog', { name: 'Save as artifact' }) };
@@ -203,7 +198,8 @@ describe('saving a Compare view as an artifact', () => {
             },
           })
         }
-      />
+      />,
+      { auth: signedInAs }
     );
     await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));

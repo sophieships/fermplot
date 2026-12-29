@@ -3,11 +3,11 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { TestAuthProvider, type TestUser } from '@/__tests__/test-auth';
 import { toast } from '@/__tests__/toast-mock';
 import { type AccessRequest, accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 import { usersAPI } from '@/lib/api/endpoints/users';
 import { APIError } from '@/lib/api/errors';
-import { useCurrentUser } from '@/providers/auth-provider';
 import AccessRequestsView from '../access-requests-view';
 
 vi.mock(
@@ -25,10 +25,6 @@ vi.mock(
       usersAPI: { invite: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/users')>
 );
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: vi.fn(),
-}));
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
@@ -55,12 +51,7 @@ const approved: AccessRequest = {
   user_id: '33333333-3333-3333-3333-333333333333',
 };
 
-function currentUser(platformRoles: string[], isLoading = false) {
-  return {
-    principal: { platform_roles: platformRoles },
-    isLoading,
-  } as unknown as ReturnType<typeof useCurrentUser>;
-}
+let signedInAs: TestUser;
 
 function renderView() {
   const queryClient = new QueryClient({
@@ -68,7 +59,9 @@ function renderView() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <AccessRequestsView />
+      <TestAuthProvider auth={signedInAs}>
+        <AccessRequestsView />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
 }
@@ -76,7 +69,7 @@ function renderView() {
 describe('AccessRequestsView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser(['admin']));
+    signedInAs = { principal: { platform_roles: ['admin'] } };
     vi.mocked(accessRequestsAPI.list).mockImplementation(async (status) => ({
       requests: status === 'approved' ? [approved] : status === 'pending' ? [pending] : [],
       total: 1,
@@ -88,7 +81,7 @@ describe('AccessRequestsView', () => {
   });
 
   it('refuses non-admins without calling the API', () => {
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser([]));
+    signedInAs = { principal: { platform_roles: [] } };
     renderView();
 
     expect(screen.getByText('Platform administrators only')).toBeInTheDocument();

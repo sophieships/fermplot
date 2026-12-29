@@ -28,14 +28,8 @@ vi.mock(
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
-vi.mock('../components/artifact-chart-canvas', () => ({
+const signedInAs = { role: 'technician' } as const;
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
 
@@ -63,6 +57,7 @@ beforeEach(() => {
 describe('artifact detail layout', () => {
   it('keeps the evidence, its numbers and its provenance reachable', async () => {
     await renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
+      auth: signedInAs,
       url: `/artifacts/${ids.artifact}`,
     });
 
@@ -85,6 +80,7 @@ describe.each(['light', 'dark'] as const)('artifact detail in the %s theme', (in
       })
     );
     await renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
+      auth: signedInAs,
       initialTheme,
       url: `/artifacts/${ids.artifact}`,
     });

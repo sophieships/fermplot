@@ -11,12 +11,7 @@ import StudyEffectsPanel from '../components/study-effects-panel';
 import { experiment, ids } from './study-results-fixtures';
 
 const access = vi.hoisted(() => ({ role: 'scientist', canWrite: true }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: access.role } },
-  }),
-}));
+const signedInAs = () => ({ role: access.role });
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: (name: string) => name === 'experiments.design.write' && access.canWrite,
@@ -189,7 +184,8 @@ afterEach(() => vi.unstubAllGlobals());
 async function predict(editable = true) {
   const user = userEvent.setup();
   const { rerender } = await renderWithProviders(
-    <StudyEffectsPanel experiment={{ ...experiment, editable }} />
+    <StudyEffectsPanel experiment={{ ...experiment, editable }} />,
+    { auth: signedInAs }
   );
   const form = within(await screen.findByRole('region', { name: 'Predict at a setting' }));
   await user.selectOptions(form.getByLabelText('Block'), 'B1');
@@ -230,7 +226,7 @@ it('keeps the saved unit beside the verdict and leaves older units unknown', asy
     ],
   });
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
   await user.click(await screen.findByRole('button', { name: 'Saved predictions' }));
   const dialog = within(await screen.findByRole('dialog'));
   expect(
@@ -422,7 +418,7 @@ it('keeps original predictions separate for the same setting when the current mo
     ],
   });
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await user.click(await screen.findByText(/Experiment revision 8/));
   const dialog = within(screen.getByRole('dialog'));
@@ -480,7 +476,7 @@ it.each([
       ],
     });
     const user = userEvent.setup();
-    await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+    await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
     await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(
@@ -536,7 +532,7 @@ it('prints a saved estimate and observation in order with every bound beside the
       }),
     ],
   });
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
   await userEvent.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await userEvent.click(
     await screen.findByText('Current observation 10.00018 g/L · Inside original interval')
@@ -565,7 +561,7 @@ it('refreshes the current result and verdict while keeping the original predicti
   ];
   serve({ saved });
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await user.click(await screen.findByText('Current observation 7 g/L · Inside original interval'));
   const dialog = within(screen.getByRole('dialog'));
@@ -627,7 +623,7 @@ it('pages through the saved checks as a viewer without an active response', asyn
     ],
   });
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
   await screen.findByText('No active response.');
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   expect(

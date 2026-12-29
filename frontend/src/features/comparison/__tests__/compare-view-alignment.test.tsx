@@ -11,10 +11,6 @@ vi.mock(
   async () => (await import('./compare-view-fixtures')).mockCompareMetrics
 );
 vi.mock(
-  '@/providers/auth-provider',
-  async () => (await import('./compare-view-fixtures')).mockCompareAuth
-);
-vi.mock(
   'echarts-for-react/lib/core',
   async () => (await import('./compare-view-fixtures')).mockCompareChart
 );

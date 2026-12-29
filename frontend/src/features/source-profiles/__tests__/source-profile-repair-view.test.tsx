@@ -43,12 +43,6 @@ vi.mock('@/lib/api/endpoints/data-sources', () => ({
 }));
 vi.mock('@/lib/api/endpoints/units', () => ({ unitsAPI: { list: units } }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { get: metric } }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'technician' } },
-  }),
-}));
 
 const LAYOUT = { target: 'timeseries', header: { find: ['Time (h)', 'OD 600'] } };
 const ZONE = 'America/New_York';
@@ -148,7 +142,8 @@ function renderRepair() {
     `/data-library/source-profiles/${PROFILE_ID}/repair?revision=${REVISION_ID}`,
     <QueryClientProvider client={createTestQueryClient()}>
       <SourceProfileRepairView profileId={PROFILE_ID} revisionId={REVISION_ID} />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { auth: { role: 'technician' } }
   );
 }
 

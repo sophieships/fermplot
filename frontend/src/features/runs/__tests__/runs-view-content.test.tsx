@@ -54,21 +54,21 @@ vi.mock(
 preloadRunsTable();
 
 function renderRuns(search = '') {
-  return renderWithProviders(<RunsView />, { url: search ? `/runs?${search}` : '/runs' });
+  return renderWithProviders(<RunsView />, {
+    auth: signedInAs,
+    url: search ? `/runs?${search}` : '/runs',
+  });
 }
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    isSwitching: false,
-    selectWorkspace: authMocks.selectWorkspace,
-    principal: {
-      active_workspace: { id: 'active-workspace', role: authMocks.role },
-      workspaces: authMocks.workspaces,
-      example_workspace_id: authMocks.exampleWorkspaceId,
-    },
-  }),
-}));
+const signedInAs = () => ({
+  role: authMocks.role,
+  workspaceId: 'active-workspace',
+  selectWorkspace: authMocks.selectWorkspace,
+  principal: {
+    workspaces: authMocks.workspaces,
+    example_workspace_id: authMocks.exampleWorkspaceId,
+  },
+});
 
 const EMPTY_LIST_RESPONSE = { runs: [], total: 0, limit: 50, offset: 0 };
 const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };

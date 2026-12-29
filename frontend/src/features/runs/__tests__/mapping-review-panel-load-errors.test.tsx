@@ -6,13 +6,6 @@ import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures'
 import { APIError } from '@/lib/api/errors';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'technician' } },
-  }),
-}));
-
 vi.mock(
   '@/lib/api/endpoints/metric-mappings',
   () =>
@@ -78,7 +71,9 @@ describe('MappingReviewPanel load errors', () => {
     vi.mocked(metricMappingsAPI.listForRun).mockRejectedValueOnce(
       new APIError(500, 'Server Error', { detail: 'Mappings are offline.' })
     );
-    await render(<MappingReviewPanel runId={runId} />);
+    await render(<MappingReviewPanel runId={runId} />, {
+      auth: { role: 'technician' },
+    });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Mappings are offline.');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));

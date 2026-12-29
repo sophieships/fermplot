@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render as renderElement, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { expect, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
+import { testQueryWrapper } from '@/__tests__/query-client';
+import type { TestAuth } from '@/__tests__/test-auth';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
@@ -38,9 +39,8 @@ export const unitsResponse = [
   }),
 ];
 
-export function render(element: ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return renderElement(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+export function render(element: ReactElement, auth?: TestAuth) {
+  return renderElement(element, { wrapper: testQueryWrapper(undefined, auth) });
 }
 
 const metricsResponse = {

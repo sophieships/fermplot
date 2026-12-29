@@ -20,12 +20,7 @@ import {
 
 const session = vi.hoisted(() => ({ role: 'scientist', canPlan: true }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: session.role } },
-  }),
-}));
+const signedInAs = () => ({ role: session.role });
 vi.mock('@/hooks/use-session-capabilities', () => {
   const permits = (operation: SessionOperation) =>
     operation !== 'experiments.design.write' || session.canPlan;
@@ -49,7 +44,10 @@ function design(row = experiment, active = true) {
 }
 
 function renderDesign(row = experiment) {
-  return renderAt('/', design(row), { wrapper: testQueryWrapper(makeQueryClient()) });
+  return renderAt('/', design(row), {
+    auth: signedInAs,
+    wrapper: testQueryWrapper(makeQueryClient()),
+  });
 }
 
 async function openRevision() {

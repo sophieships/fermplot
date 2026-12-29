@@ -20,10 +20,6 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
-}));
-
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import type { components } from '@/lib/api/generated/openapi';
 import { CohortStrip } from '../components/cohort-strip';

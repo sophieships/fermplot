@@ -40,13 +40,7 @@ vi.mock(
       artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     enabled: () => true,
@@ -61,7 +55,7 @@ vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
 
 const get = vi.mocked(boardsAPI.get);
 const renderWithProviders = (ui: ReactElement) =>
-  renderAt('/', ui, { wrapper: testQueryWrapper() });
+  renderAt('/', ui, { auth: signedInAs, wrapper: testQueryWrapper() });
 
 beforeEach(() => {
   vi.clearAllMocks();
