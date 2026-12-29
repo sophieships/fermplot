@@ -142,8 +142,8 @@ methods docs and JSON manifests in the same PR.
   - *Real-Postgres boundary* (`pytest.mark.integration`, plus `core` for authorization,
     lineage and contracts): `backend/tests/test_access_requests_api.py`.
     `make lint-fake-db-doubles` rejects fake ORMs, mocked sessions and patched `app` internals.
-  - *UI*: Vitest with only `fetch` stubbed (`study-results-effects-equipment.test.tsx` in
-    `frontend/src/features/experiments/__tests__/`), and Playwright for whole journeys
+  - *UI*: Vitest with `stubApiFetch` and `renderApp` (`study-results-effects-equipment.test.tsx`
+    in `frontend/src/features/experiments/__tests__/`), and Playwright for whole journeys
     (`frontend/e2e/runs.spec.ts`).
 - **Plans, commits, issues:** keep plans in `spec`-labeled issues or temporary files
   deleted before merge; use atomic conventional commits (`type(scope): subject`); use `gh`

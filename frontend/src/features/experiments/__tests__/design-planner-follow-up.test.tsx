@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { type Reply, typedResponse } from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
@@ -63,7 +64,7 @@ const repair = {
   efficiency: { ...proposal.efficiency!, fixed_count: 4, added_count: 1 },
 };
 function preview(overrides: Partial<DesignProposalPreview> = {}) {
-  return jsonResponse(
+  return typedResponse(
     {
       digest: 'a'.repeat(64),
       existing_count: 7,
@@ -86,7 +87,7 @@ function preview(overrides: Partial<DesignProposalPreview> = {}) {
   );
 }
 
-function openFollowUp(read: () => Response, status: 'planned' | 'active' = 'active') {
+function openFollowUp(read: Reply<DesignProposalPreview>, status: 'planned' | 'active' = 'active') {
   return renderPlanner('preview', read, factors.slice(1), {
     planned,
     study: { ...experiment, status, run_count: 5, planned_unit_count: 6, bound_unit_count: 5 },

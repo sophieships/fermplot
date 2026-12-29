@@ -4,12 +4,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import {
+  analysisChoices,
+  listedMetricFixture,
   responseSaveReceipt as receipt,
-  responseAuthoring,
   selectedMetricFixture,
   yieldResponseDefinition,
 } from '@/__tests__/fixtures/response';
-import { jsonResponse } from '@/__tests__/json-response';
 import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type {
   ScalarResponseDefinition as ResponseDefinition,
@@ -83,13 +83,16 @@ beforeEach(() => {
       base_unit_id: null,
     }),
   ]);
-  api.on('get', '/api/metrics', () => jsonResponse({ metrics: [titer], total: 1 }));
+  api.on('get', '/api/metrics', () => ({
+    metrics: [listedMetricFixture(titer)],
+    total: 1,
+    limit: 50,
+    offset: 0,
+  }));
   api.on('get', '/api/metric-types/selected', { catalogue_epoch: '1', metrics: [titer] });
-  api.on('get', '/api/analysis-choices', () =>
-    jsonResponse({ response_authoring: responseAuthoring })
-  );
+  api.on('get', '/api/analysis-choices', () => analysisChoices);
   api.on('get', '/api/event-kinds', []);
-  api.on('get', '/api/balance-methods', () => jsonResponse({ methods: [] }));
+  api.on('get', '/api/balance-methods', () => ({ entry_roles: [], methods: [] }));
   api.on('put', RESPONSES, receipt);
 });
 

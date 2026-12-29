@@ -24,8 +24,27 @@ export interface RecordedRequest {
   signal: AbortSignal | null;
 }
 
-type Answer<T> = T | Response | Promise<T | Response>;
-/** A JSON body, a `Response`, a promise of either, or a function of the request. */
+/** A JSON body with a status or headers of its own. Unlike a `Response`, it keeps the body's type. */
+export class TypedResponse<T> {
+  constructor(
+    readonly value: T,
+    readonly init: ResponseInit = {}
+  ) {}
+}
+
+/** Answers with `body`, checked against the route's schema, under the given status and headers. */
+export function typedResponse<T>(body: T, init?: ResponseInit): TypedResponse<T> {
+  return new TypedResponse(body, init);
+}
+
+// Unchecked replies alone infer `T` as `Response`, which may not stand for a typed body.
+type Checked<T> = [T] extends [Response] ? never : TypedResponse<T>;
+type Settled<T> = T | Checked<T> | Response;
+export type Answer<T> = Settled<T> | Promise<Settled<T>>;
+/**
+ * A JSON body, a `typedResponse`, a promise of either, or a function of the request. A `Response`
+ * is unchecked: keep it for refusals, malformed bodies and files.
+ */
 export type Reply<T> = Answer<T> | ((request: RecordedRequest) => Answer<T>);
 
 // JSON holds no function, so a function is always a responder.
@@ -57,7 +76,7 @@ function pathMatcher(pattern: string | RegExp): StubbedRoute['match'] {
 
 /** An answer the test settles by hand, for loading states and out-of-order responses. */
 export function deferredReply<T>() {
-  return Promise.withResolvers<T | Response>();
+  return Promise.withResolvers<Settled<T>>();
 }
 
 /**
@@ -76,12 +95,17 @@ export function deferredBody<T>() {
   return { response, resolve };
 }
 
+/** Answers `request` as a route registered with `reply` would. */
+export function answer<T>(reply: Reply<T>, request: RecordedRequest): Answer<T> {
+  return isResponder(reply) ? reply(request) : reply;
+}
+
 /** Gives each reply once, in order, then repeats the last. */
 export function inTurn<T>(...replies: [Reply<T>, ...Reply<T>[]]) {
   let turn = 0;
   return (request: RecordedRequest): Answer<T> => {
     const reply = replies[Math.min(turn++, replies.length - 1)];
-    return isResponder(reply) ? reply(request) : reply;
+    return answer(reply, request);
   };
 }
 
@@ -124,7 +148,7 @@ export function createApiFetchStub() {
     routes.unshift({
       method,
       match: pathMatcher(path),
-      reply: isResponder(reply) ? reply : () => reply,
+      reply: (request) => answer(reply, request),
     });
   }
 
@@ -159,11 +183,12 @@ export function createApiFetchStub() {
       request.pathParams = pathParams;
       // An aborted request never reaches the server, so it must not use up a reply.
       if (request.signal?.aborted) throw request.signal.reason;
-      const answer = await Promise.race([route.reply(request), rejectOnAbort(request.signal)]);
-      if (answer instanceof Response) return answer.clone();
-      return answer === undefined || answer === null
+      const settled = await Promise.race([route.reply(request), rejectOnAbort(request.signal)]);
+      if (settled instanceof Response) return settled.clone();
+      if (settled instanceof TypedResponse) return jsonResponse(settled.value, settled.init);
+      return settled === undefined || settled === null
         ? new Response(null, { status: 204 })
-        : jsonResponse(answer);
+        : jsonResponse(settled);
     }
     throw new Error(`No stubbed reply for ${method.toUpperCase()} ${url.pathname}${url.search}`);
   }

@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { selectedMetricFixture } from '@/__tests__/fixtures/response';
-import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ResponseInputRun } from '@/lib/api/endpoints/response-input-discovery';
@@ -297,7 +296,7 @@ beforeEach(() => {
     selection_mode: 'page',
   });
   serveSelectedMetric();
-  api.on('get', '/api/metrics', () => jsonResponse({ metrics: [], total: 0 }));
+  api.on('get', '/api/metrics', () => ({ metrics: [], total: 0, limit: 50, offset: 0 }));
 });
 
 afterEach(() => {

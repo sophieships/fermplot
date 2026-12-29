@@ -7,9 +7,9 @@ import {
   type Reply,
   refusal,
   stubApiFetch,
+  typedResponse,
 } from '@/__tests__/fetch-stub';
 import { responseDefinition } from '@/__tests__/fixtures/response';
-import { jsonResponse } from '@/__tests__/json-response';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
@@ -95,7 +95,7 @@ beforeEach(() => {
   api.on('get', '/api/units', []);
   api.on('post', REFRESH, refreshReceipt);
   api.on('get', '/api/experiments/{experiment_id}/responses', () =>
-    jsonResponse(
+    typedResponse(
       {
         responses: [
           definition,
@@ -121,7 +121,7 @@ beforeEach(() => {
     offset: 0,
   });
   api.on('get', '/api/experiments/{experiment_id}/reference-runs', () =>
-    jsonResponse(
+    typedResponse(
       {
         references: [
           {
@@ -564,7 +564,7 @@ describe('Matrix export', () => {
   });
 
   it('issues one export request however many clicks land before it resolves', async () => {
-    const download = deferredReply<Response>();
+    const download = deferredReply<never>();
     api.on('get', EXPORT, download.promise);
     await renderReady();
     const button = screen.getByRole('button', { name: 'Export current matrix' });

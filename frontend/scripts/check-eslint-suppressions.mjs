@@ -1,5 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { readAllowlist } from '../eslint-rules/internal-mock-allowlist.mjs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const frontend = new URL('../', import.meta.url);
 const suppressionsFile = new URL('eslint-suppressions.json', frontend);
@@ -15,21 +14,26 @@ const suppressions = JSON.parse(readFileSync(suppressionsFile, 'utf8'));
 const metrics = readFileSync(metricsFile, 'utf8');
 const recordedMetrics = JSON.parse(metrics).metrics;
 
-// ESLint compares the counts, but never visits a file that is gone.
-const missingMocks = Object.keys(readAllowlist()).filter(
-  (path) => !existsSync(new URL(path, frontend))
-);
-if (missingMocks.length) {
-  console.error(`internal-mock-allowlist.txt names deleted files: ${missingMocks.join(', ')}`);
-  process.exit(1);
-}
-
-// A suppression would hide a mock from the allowlist, so not even --prune accepts one.
+// The rule has no baseline, so not even --prune accepts a way around it.
 const mockRule = 'fermplot/no-internal-module-mock';
 const suppressedMocks = Object.keys(suppressions).filter((path) => mockRule in suppressions[path]);
 if (suppressedMocks.length) {
   console.error(`eslint-suppressions.json may not suppress ${mockRule}: ${suppressedMocks.join(', ')}`);
-  console.error('Remove the entries. frontend/internal-mock-allowlist.txt is the only baseline.');
+  process.exit(1);
+}
+
+// A whole `eslint-disable` comment, or `eslint rule: off`, which turns a rule off as well.
+const directive = /\/\/[ \t]*eslint[-\s].*|\/\*\s*eslint[-\s][^]*?\*\//g;
+const disabledMocks = readdirSync(new URL('src', frontend), { recursive: true })
+  .filter((path) => /\.tsx?$/.test(path))
+  .map((path) => `src/${path}`)
+  .filter((path) =>
+    readFileSync(new URL(path, frontend), 'utf8')
+      .match(directive)
+      ?.some((comment) => comment.includes(mockRule))
+  );
+if (disabledMocks.length) {
+  console.error(`ESLint comments may not configure ${mockRule}: ${disabledMocks.join(', ')}`);
   process.exit(1);
 }
 

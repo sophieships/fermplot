@@ -3,8 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
-import { responseAuthoring, selectedMetricFixture } from '@/__tests__/fixtures/response';
-import { jsonResponse } from '@/__tests__/json-response';
+import {
+  listedMetricFixture,
+  responseAuthoring,
+  selectedMetricFixture,
+} from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { components } from '@/lib/api/generated/openapi';
 import { ResponseSpecFields } from '../components/response-spec-fields';
@@ -283,7 +286,12 @@ it('requests eligible metrics and authors a harvest titer with source-specific t
   api.on('get', '/api/metrics', ({ query }) => {
     const metrics =
       query.get('response_quantity') === 'harvest_titer' ? [metric] : [substrate, metric];
-    return jsonResponse({ metrics, total: metrics.length });
+    return {
+      metrics: metrics.map(listedMetricFixture),
+      total: metrics.length,
+      limit: 50,
+      offset: 0,
+    };
   });
   await user.click(await screen.findByRole('button', { name: 'Product at harvest' }));
   const draft = within(screen.getByRole('group', { name: 'New response 1' }));

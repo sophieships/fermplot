@@ -21,7 +21,7 @@ import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
-import type { BoardReceipt } from '@/lib/api/endpoints/boards';
+import type { BoardDetail, BoardReceipt } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
 import { useBoardCommand } from '../hooks/use-board-command';
@@ -352,7 +352,7 @@ describe('board commands', () => {
   });
 
   it('reviews a version conflict instead of retrying it', async () => {
-    const current = deferredReply<never>();
+    const current = deferredReply<BoardDetail>();
     api.on('put', BOARD, refusal(412, 'Precondition Failed'));
     await open();
     api.on('get', BOARD, current.promise);

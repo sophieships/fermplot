@@ -1,4 +1,4 @@
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { inTurn, refusal, stubApiFetch, typedResponse } from '@/__tests__/fetch-stub';
 import { versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -7,7 +7,6 @@ import {
   narrativeMaterialization,
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
-import { jsonResponse } from '@/__tests__/json-response';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import type {
   ArtifactMaterializationRead,
@@ -23,8 +22,8 @@ export const VERSIONS = '/api/artifacts/{artifact_id}/versions';
 
 export const unavailable = () => new Response(null, { status: 503 });
 
-export function versioned({ data, etag }: { data: unknown; etag: string }): Response {
-  return jsonResponse(data, { headers: { ETag: etag } });
+export function versioned<T>({ data, etag }: { data: T; etag: string }) {
+  return typedResponse(data, { headers: { ETag: etag } });
 }
 
 export function versionPage(items: ArtifactVersionRead[], next: string | null = null) {

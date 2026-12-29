@@ -8,7 +8,6 @@ import {
   boardRead,
   boardReceipt,
 } from '@/__tests__/fixtures/board-test-fixtures';
-import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
@@ -201,12 +200,12 @@ describe('boards list', () => {
   it('lists boards from a response carrying fields this client does not know', async () => {
     const board = boardRead();
     const body = {
-      schema_version: 1,
+      schema_version: 1 as const,
       items: [{ ...board, pinned: true, creator: { ...board.creator, avatar_url: null } }],
       next_cursor: null,
       total: 1,
     };
-    api.on('get', BOARDS, jsonResponse(body));
+    api.on('get', BOARDS, body);
     await openList();
 
     const link = await screen.findByRole('link', { name: 'Strain review' });

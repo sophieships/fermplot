@@ -2,8 +2,7 @@ import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { seriesOf } from '@/__tests__/chart-series';
-import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
-import { jsonResponse } from '@/__tests__/json-response';
+import { type ApiFetchStub, stubApiFetch, typedResponse } from '@/__tests__/fetch-stub';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
@@ -30,7 +29,7 @@ function serveConditions(api: ApiFetchStub, assignments: Assignment[], etag = ET
     const offset = Number(query.get('offset') ?? 0);
     const limit = Number(query.get('limit') ?? 50);
     const page = assignments.slice(offset, offset + limit);
-    return jsonResponse(
+    return typedResponse(
       { assignments: page, total: assignments.length, limit, offset },
       { headers: { ETag: etag } }
     );
@@ -94,7 +93,7 @@ function study(unitCount: number, setpointOf: (unit: number) => string, pageEtag
   api.on('get', '/api/experiments/{experiment_id}/design-units', ({ query }) => {
     const offset = Number(query.get('offset') ?? 0);
     const limit = Number(query.get('limit') ?? 50);
-    return jsonResponse(
+    return typedResponse(
       { units: units.slice(offset, offset + limit), total: unitCount, limit, offset },
       { headers: { ETag: ETAG } }
     );

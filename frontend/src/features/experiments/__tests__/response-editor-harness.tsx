@@ -1,7 +1,8 @@
 import userEvent from '@testing-library/user-event';
-import { inTurn, type Reply, stubApiFetch } from '@/__tests__/fetch-stub';
+import { answer, inTurn, type Reply, stubApiFetch } from '@/__tests__/fetch-stub';
 import {
-  responseAuthoring,
+  analysisChoices,
+  listedMetricFixture,
   responseSaveReceipt,
   type selectedMetricFixture,
 } from '@/__tests__/fixtures/response';
@@ -27,8 +28,31 @@ interface ServedResponses {
   cohortHasGasSources?: boolean;
   /** The answer to the first save. Later saves succeed. */
   refusal?: Response;
-  /** The `result` of a balance preview. */
+  /** The `result` of a balance preview, which a test may cut down to what the page prints. */
   previewed?: unknown;
+}
+
+function speciesRead(fields: Pick<Species, 'code' | 'name' | 'formula'>): Species {
+  return {
+    alternative_names: [],
+    ash_fraction: null,
+    carbon_fraction: null,
+    charge: 0,
+    citation: null,
+    created_at: '2026-06-01T00:00:00Z',
+    degree_of_reduction: null,
+    formula_kind: fields.formula === null ? null : 'molecular',
+    fraction_source: null,
+    gives: [],
+    inchikey: null,
+    molar_mass: null,
+    nitrogen_fraction: null,
+    pubchem_cid: null,
+    updated_at: '2026-06-01T00:00:00Z',
+    used_by_cells: 'not_known',
+    version: 1,
+    ...fields,
+  };
 }
 
 export type User = ReturnType<typeof userEvent.setup>;
@@ -48,9 +72,7 @@ export async function openResponses({
   let revision = '1';
   serveCapabilities(api);
   api.on('get', '/api/balance-methods', methods);
-  api.on('get', '/api/analysis-choices', () =>
-    jsonResponse({ response_authoring: responseAuthoring })
-  );
+  api.on('get', '/api/analysis-choices', () => analysisChoices);
   api.on('get', '/api/event-kinds', []);
   api.on('get', '/api/units', [
     unitFixture({
@@ -62,8 +84,8 @@ export async function openResponses({
     }),
   ]);
   api.on('get', '/api/species', ({ query }) => {
-    const rows = species.filter(({ code }) => code === query.get('name'));
-    return jsonResponse({ species: rows, total: rows.length, limit: 50, offset: 0 });
+    const rows = species.filter(({ code }) => code === query.get('name')).map(speciesRead);
+    return { species: rows, total: rows.length, limit: 50, offset: 0 };
   });
   api.on('get', '/api/metric-types/selected', ({ query }) => ({
     catalogue_epoch: '1',
@@ -75,7 +97,7 @@ export async function openResponses({
         metric.quantity_kind === query.get('quantity_kind') &&
         (!query.has('species') || metric.species === query.get('species'))
     );
-    return jsonResponse({ metrics: rows, total: rows.length });
+    return { metrics: rows.map(listedMetricFixture), total: rows.length, limit: 50, offset: 0 };
   });
   api.on('get', '/api/experiments/{experiment_id}', () => ({
     ...experiment,
@@ -98,16 +120,30 @@ export async function openResponses({
     : responseSaveReceipt;
   api.on('put', '/api/experiments/{experiment_id}/responses', (request) => {
     revision = '2';
-    return typeof reply === 'function' ? reply(request) : reply;
+    return answer(reply, request);
   });
-  api.on('get', '/api/experiments/{experiment_id}/response-input-runs', () =>
-    jsonResponse({
-      runs: [{ id: ids.run, name: 'Fermenter A', status: 'completed', membership: 'home' }],
-      total: 1,
-      offset: 0,
-      limit: 50,
-    })
-  );
+  api.on('get', '/api/experiments/{experiment_id}/response-input-runs', () => ({
+    study: {
+      experiment_id: experiment.id,
+      record_revision: revision,
+      context_revision: experiment.context_revision,
+    },
+    selection_mode: 'page' as const,
+    runs: [
+      {
+        id: ids.run,
+        name: 'Fermenter A',
+        status: 'completed' as const,
+        membership: 'home' as const,
+        data_revision: '1',
+        reference_id: null,
+        reference_label: null,
+      },
+    ],
+    total: 1,
+    offset: 0,
+    limit: 50,
+  }));
   api.on('post', '/api/experiments/{experiment_id}/responses/preview', () =>
     jsonResponse({
       kind: 'balance_response_preview',

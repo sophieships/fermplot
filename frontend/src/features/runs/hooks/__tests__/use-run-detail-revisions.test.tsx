@@ -8,9 +8,9 @@ import {
   inTurn,
   refusal,
   stubApiFetch,
+  typedResponse,
 } from '@/__tests__/fetch-stub';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
-import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { TestAuthProvider } from '@/__tests__/test-app';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
@@ -23,7 +23,7 @@ const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const RUN = '/api/runs/{run_id}';
 
 function run(dataRevision: string, { etag = `"run-${dataRevision}"`, name = 'Run A' } = {}) {
-  return jsonResponse(runDetailFixture({ id: RUN_ID, name, data_revision: dataRevision }), {
+  return typedResponse(runDetailFixture({ id: RUN_ID, name, data_revision: dataRevision }), {
     headers: { ETag: etag },
   });
 }

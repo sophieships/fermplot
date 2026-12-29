@@ -1,8 +1,9 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
+import { deferredReply, inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
-import { testQueryWrapper } from '@/__tests__/query-client';
+import { renderApp } from '@/__tests__/test-app';
 import type {
   EffectsEquipmentRead,
   EffectsFit,
@@ -10,8 +11,7 @@ import type {
 } from '@/lib/api/endpoints/study-results';
 import { EffectsPredict } from '../components/results-effects-predict';
 
-afterEach(() => vi.unstubAllGlobals());
-
+const EQUIPMENT = '/api/experiments/{experiment_id}/effects/equipment';
 const target = effectsPayload.responses[0].response_id;
 const limited = effectsPayload.responses[1].response_id;
 const identity = { response_id: target, inputs_digest: 'c'.repeat(64), execution_block: 'B2' };
@@ -38,16 +38,20 @@ const point = {
   },
 } as const;
 
-function answer(result: EffectsEquipmentRead['result']) {
-  return Response.json({
+function checked(
+  result: EffectsEquipmentRead['result'],
+  overrides: Partial<EffectsEquipmentRead> = {}
+): EffectsEquipmentRead {
+  return {
     ...identity,
     limited_responses: { [limited]: 'Acetate' },
     limit_runs_per_unit: { [limited]: [6, 6] },
     result,
-  });
+    ...overrides,
+  };
 }
 
-function setup(candidates: EffectsFit['candidates'] = [], blocked = true) {
+async function setup(candidates: EffectsFit['candidates'] = [], blocked = true) {
   const effects = structuredClone(effectsPayload);
   const [response] = effects.responses;
   effects.responses = [response];
@@ -69,11 +73,8 @@ function setup(candidates: EffectsFit['candidates'] = [], blocked = true) {
     Temperature: { kind: 'numeric', center: '33.5', half_range: '3.5', unit: '°C' },
     IPTG: { kind: 'numeric', center: '0.3', half_range: '0.2', unit: 'mM' },
   };
-  const fetchMock = vi.fn<typeof fetch>();
-  vi.stubGlobal('fetch', fetchMock);
-  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
-    wrapper: testQueryWrapper(),
-  });
+  const api = stubApiFetch();
+  await renderApp(<EffectsPredict effects={effects} response={response} fit={fit} />);
   const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
   const user = userEvent.setup();
   const choose = (name: string) => user.click(form.getByRole('button', { name }));
@@ -84,32 +85,32 @@ function setup(candidates: EffectsFit['candidates'] = [], blocked = true) {
   };
   const select = (block: string) =>
     user.selectOptions(form.getByRole('combobox', { name: 'Block' }), block);
-  return { form, choose, edit, select, fetchMock, user };
+  return { form, choose, edit, select, api, user };
 }
 
 it('keeps a single named batch out of an unblocked tolerance check', async () => {
-  const { form, choose, fetchMock } = setup([], false);
-  fetchMock.mockResolvedValueOnce(
-    Response.json({
-      ...identity,
-      execution_block: null,
-      limited_responses: {},
-      result: { center, tolerance: { status: 'pass', splits: 0, counterexample: null } },
-    })
+  const { form, choose, api } = await setup([], false);
+  api.on(
+    'post',
+    EQUIPMENT,
+    checked(
+      { center, tolerance: { status: 'pass', splits: 0, counterexample: null } },
+      { execution_block: null, limited_responses: {}, limit_runs_per_unit: {} }
+    )
   );
   await choose('Tolerance');
   await choose('Check tolerance');
-  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).execution_block).toBeNull();
+  expect(api.lastRequest('post', EQUIPMENT).body).toMatchObject({ execution_block: null });
   expect(form.queryByRole('combobox', { name: 'Block' })).toBeNull();
   expect(await form.findByRole('status')).toHaveTextContent('Full tolerance passed');
 });
 
 it('submits one block and exact physical decimals, identifies the limiting witness and clears it on edits', async () => {
-  const { form, choose, edit, select, fetchMock } = setup();
-  fetchMock.mockResolvedValueOnce(answer(point));
+  const { form, choose, edit, select, api } = await setup();
+  api.on('post', EQUIPMENT, checked(point));
   await choose('Tolerance');
   await choose('Check tolerance');
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(api.requestsTo('post', EQUIPMENT)).toHaveLength(0);
   await select('B2');
   await edit(/Temperature \(°C\)/, '36.5');
   await edit(/IPTG \(mM\)/, '0.4');
@@ -122,10 +123,8 @@ it('submits one block and exact physical decimals, identifies the limiting witne
   expect(result).toHaveTextContent(
     'Full tolerance did not pass · Acetate · Prediction for one new group average (6 runs) did not pass the limit at Temperature 36.75 °C'
   );
-  const [url, init] = fetchMock.mock.calls[0];
-  expect(String(url)).toContain('/effects/equipment');
   const { Temperature, IPTG } = effectsPayload.factor_ids;
-  expect(JSON.parse(String(init?.body))).toEqual({
+  expect(api.lastRequest('post', EQUIPMENT).body).toEqual({
     ...identity,
     setting: {
       [Temperature]: { value: '36.5', half_width: '0.250000000000000001' },
@@ -138,7 +137,7 @@ it('submits one block and exact physical decimals, identifies the limiting witne
 
 it('switches from equipment increments to tolerance with the exact candidate, block and entered widths', async () => {
   const natural = { Temperature: '36.4999999999999999985', IPTG: '0.4' };
-  const { form, choose, edit, select, fetchMock, user } = setup([
+  const { form, choose, edit, select, api, user } = await setup([
     {
       natural,
       coded: center.coded,
@@ -156,7 +155,7 @@ it('switches from equipment increments to tolerance with the exact candidate, bl
       on_leverage_boundary: false,
     },
   ]);
-  fetchMock.mockResolvedValueOnce(answer({ ...point, center: { ...center, natural } }));
+  api.on('post', EQUIPMENT, checked({ ...point, center: { ...center, natural } }));
   await choose('Equipment increments');
   await select('B1');
   await edit(/Temperature tolerance/, '0.25');
@@ -166,7 +165,7 @@ it('switches from equipment increments to tolerance with the exact candidate, bl
   await choose('Check tolerance');
   await form.findByRole('status');
   const { Temperature, IPTG } = effectsPayload.factor_ids;
-  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+  expect(api.lastRequest('post', EQUIPMENT).body).toEqual({
     ...identity,
     setting: {
       [Temperature]: { value: '36.4999999999999999985', half_width: '0.25' },
@@ -176,13 +175,14 @@ it('switches from equipment increments to tolerance with the exact candidate, bl
 });
 
 it('identifies a tolerance check with no response limits as a check of model support', async () => {
-  const { form, choose, select, fetchMock } = setup();
-  fetchMock.mockResolvedValueOnce(
-    Response.json({
-      ...identity,
-      limited_responses: {},
-      result: { center, tolerance: { status: 'pass', counterexample: null, splits: 0 } },
-    })
+  const { form, choose, select, api } = await setup();
+  api.on(
+    'post',
+    EQUIPMENT,
+    checked(
+      { center, tolerance: { status: 'pass', counterexample: null, splits: 0 } },
+      { limited_responses: {}, limit_runs_per_unit: {} }
+    )
   );
   await choose('Tolerance');
   await select('B2');
@@ -193,7 +193,7 @@ it('identifies a tolerance check with no response limits as a check of model sup
 });
 
 it('distinguishes the best supported setting from the best one passing full tolerance', async () => {
-  const { form, choose, edit, select, fetchMock } = setup();
+  const { form, choose, edit, select, api } = await setup();
   const grid = {
     total_points: '75',
     evaluated_points: 75,
@@ -206,15 +206,20 @@ it('distinguishes the best supported setting from the best one passing full tole
     robust: { ...center, natural: { Temperature: '36', IPTG: '0.4' }, estimate: 6.6 },
     robust_bound: 6.6,
   } as const;
-  fetchMock.mockResolvedValueOnce(answer(grid)).mockResolvedValueOnce(
-    answer({
-      ...grid,
-      total_points: '5000',
-      evaluated_points: 4096,
-      pointwise_status: 'budget_exhausted',
-      robust_status: 'budget_exhausted',
-      robust_bound: null,
-    })
+  api.on(
+    'post',
+    EQUIPMENT,
+    inTurn(
+      checked(grid),
+      checked({
+        ...grid,
+        total_points: '5000',
+        evaluated_points: 4096,
+        pointwise_status: 'budget_exhausted',
+        robust_status: 'budget_exhausted',
+        robust_bound: null,
+      })
+    )
   );
   await choose('Equipment increments');
   await select('B2');
@@ -227,7 +232,7 @@ it('distinguishes the best supported setting from the best one passing full tole
   expect(result).toHaveTextContent('Pointwise coverage applies to prespecified settings.');
   expect(result).toHaveTextContent('Confirm search winners independently.');
   expect(result).toHaveTextContent('Best setting passing full tolerance · Temperature 36 °C');
-  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+  expect(api.lastRequest('post', EQUIPMENT).body).toEqual({
     ...identity,
     axes: {
       [effectsPayload.factor_ids.Temperature]: {
@@ -252,16 +257,19 @@ it('distinguishes the best supported setting from the best one passing full tole
 });
 
 it('withholds an unresolved tolerance and discards a late answer after an edit', async () => {
-  const { form, choose, edit, select, fetchMock } = setup();
-  const pending = Promise.withResolvers<Response>();
-  fetchMock
-    .mockResolvedValueOnce(
-      answer({
+  const { form, choose, edit, select, api } = await setup();
+  const pending = deferredReply<EffectsEquipmentRead>();
+  api.on(
+    'post',
+    EQUIPMENT,
+    inTurn(
+      checked({
         center,
         tolerance: { status: 'budget_exhausted', counterexample: null, splits: 128 },
-      })
+      }),
+      pending.promise
     )
-    .mockReturnValueOnce(pending.promise);
+  );
   await choose('Tolerance');
   await select('B2');
   await edit(/Temperature tolerance/, '0.25');
@@ -270,6 +278,6 @@ it('withholds an unresolved tolerance and discards a late answer after an edit',
   await choose('Check tolerance');
   await form.findByRole('button', { name: 'Checking…' });
   await edit(/IPTG tolerance/, '0.01');
-  await act(async () => pending.resolve(answer(point)));
+  await act(async () => pending.resolve(checked(point)));
   expect(form.queryByRole('status')).toBeNull();
 });
