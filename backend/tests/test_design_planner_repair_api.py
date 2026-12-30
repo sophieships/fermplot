@@ -3,6 +3,7 @@
 import pytest
 from sqlalchemy.orm import Session
 
+from app.models.domain import AssayResult
 from scripts.effects_reference.designs import plackett_burman
 from tests.analysis_plan_fixtures import (
     add_other_response,
@@ -147,7 +148,15 @@ def test_foreign_and_retired_response_are_invisible(study):
 
 
 def test_repair_respects_censoring_that_can_change_the_maximum(study, scalar_fixture):
-    _prepare_response(study, scalar_fixture, "max:v1", ((1.0, "right"),), 3.0)
+    _, (censored,) = _prepare_response(study, scalar_fixture, "max:v1", ((1.0, "left"),), 3.0)
+    harmless = _repair(study)
+    assert harmless.status_code == 200, harmless.text
+    assert harmless.json()["contributing_count"] == 4
+
+    with Session(study.engine) as db, db.begin():
+        db.get_one(AssayResult, censored).censoring = "right"
+    _invalidate(study, study.run_ids[0])
+    study.refresh(study.run_ids[:1])
     result = _repair(study)
     assert result.status_code == 422, result.text
     assert "censored" in result.json()["detail"]["message"].lower()

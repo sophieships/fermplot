@@ -208,17 +208,18 @@ def test_censored_assay_before_the_response_window_is_irrelevant(study, scalar_f
 
 
 @pytest.mark.parametrize("study", ["screening"], indirect=True)
-def test_event_value_counts_censoring_within_the_event_window(study, scalar_fixture):
+def test_event_value_counts_censoring_only_within_the_event_window(study, scalar_fixture):
     evidence, _ = _prepare_response(
         study,
         scalar_fixture,
         "event_value:v1",
-        ((1.0, "left"),),
+        ((1.0, "left"), (50.0, "right")),
         3.0,
         tolerance=1.0,
     )
     _assert_effects(study, fits=False)
-    assert evidence["censoring_bounds"]["left_count"] == 1
+    bounds = evidence["censoring_bounds"]
+    assert (bounds["left_count"], bounds["right_count"]) == (1, 0)
 
 
 @pytest.mark.parametrize("study", ["screening"], indirect=True)
