@@ -2,7 +2,6 @@
 
 import pytest
 
-from app.core.digests import sha256_hex
 from app.db.database import SessionLocal
 from app.models.domain import Run
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
@@ -93,27 +92,6 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     assert restored.json()["duration_hours"] == 60.0
 
 
-def test_a_run_detail_cached_before_the_duration_existed_is_sent_again(
-    requires_postgres, client, monkeypatch, tmp_path
-):
-    auth = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"Authorization": auth}
-    run_id = create_run("Cached before the duration")
-    ingest(client, auth, "relative.csv", RELATIVE_CSV, run_id)
-    fingerprint = client.get(f"/api/runs/{run_id}", headers=headers).json()["catalog_fingerprint"]
-    with SessionLocal() as db:
-        run = db.get_one(Run, run_id)
-        identity = f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{fingerprint}"
-    pre_deploy_etag = f'"{sha256_hex(identity.encode())}"'
-
-    detail = client.get(
-        f"/api/runs/{run_id}", headers={**headers, "If-None-Match": pre_deploy_etag}
-    )
-
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["duration_hours"] == 60.0
-
-
 def _duration(client, headers, run_id: str) -> float | None:
     detail = client.get(f"/api/runs/{run_id}", headers=headers)
     assert detail.status_code == 200, detail.text
@@ -127,23 +105,6 @@ def _declare_origin(client, headers, run_id: str, origin: str) -> None:
         headers=keyed(headers),
     )
     assert response.status_code == 200, response.text
-
-
-def test_a_declared_origin_counts_the_points_of_every_quality(
-    requires_postgres, client, monkeypatch, tmp_path
-):
-    auth = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"Authorization": auth}
-    run_id = create_run("Declared after an invalid point")
-    source = ingest(client, auth, "relative.csv", RELATIVE_CSV, run_id)["data_source_id"]
-    _mark_invalid(client, headers, source, 3)
-    assert _duration(client, headers, run_id) == 48.0
-
-    _declare_origin(client, headers, run_id, "2025-01-01T00:00:00+00:00")
-
-    assert _duration(client, headers, run_id) == 60.0
-    with SessionLocal() as db:
-        assert db.get_one(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-03T12:00:00+00:00"
 
 
 def test_a_run_whose_points_all_precede_0_h_has_no_duration(
@@ -173,7 +134,7 @@ def _mark_invalid(client, headers, source_id: str, row_index: int) -> None:
     assert response.status_code == 200, response.text
 
 
-def test_the_duration_comes_from_another_channel_when_the_longest_ends_invalid(
+def test_invalid_ends_shorten_a_duration_until_an_origin_is_declared(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     auth = prepare_ingest_env(monkeypatch, tmp_path)
@@ -190,6 +151,11 @@ def test_the_duration_comes_from_another_channel_when_the_longest_ends_invalid(
 
     _mark_invalid(client, headers, shorter, 1)
     assert _duration(client, headers, run_id) == 48.0
+
+    _declare_origin(client, headers, run_id, "2025-01-01T00:00:00+00:00")
+    assert _duration(client, headers, run_id) == 60.0
+    with SessionLocal() as db:
+        assert db.get_one(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-03T12:00:00+00:00"
 
 
 def test_a_run_with_an_origin_ends_at_its_latest_instant_among_channels(

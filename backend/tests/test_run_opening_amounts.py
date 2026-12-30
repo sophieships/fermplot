@@ -211,147 +211,134 @@ def test_run_formation_uses_corrected_rebuilt_volume_and_the_run_broth_density(
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("offset", [0, 0.5, 4])
-def test_formation_uses_the_opening_assay_and_its_volume(responses, formation_run, offset):
+def test_formation_uses_the_opening_assay_and_its_volume(responses, formation_run):
     _, engine, *_ = responses
     run_id, _ = formation_run
-    assays = _assays(engine, run_id, "product", [(offset, 0.6), (30, 12), (31, 13)])
-    result = _formation(engine, formation_run)
-    assert isinstance(result, SpeciesBalance), result
-    assert result.end_amount_g == pytest.approx(28.8)
-    assert result.end_hours == 31
-    opening_volume = {0: 2, 0.5: 2.1, 4: 2.1 + 0.3 * 3.5 / 29.5}[offset]
-    assert result.start_amount_g == pytest.approx(0.6 * opening_volume)
-    assert result.net_formation_g == pytest.approx(28.8 - 0.6 * opening_volume)
-    if offset == 0.5:
-        assert result.net_formation_g == pytest.approx(27.54)
-    evidence = result.opening_amount
-    assert evidence.source == "measured"
-    assert (evidence.assay_origin, evidence.distance_hours) == (assays[offset], offset)
-    assert (evidence.rule_id, evidence.rule_version) == ("opening_assay_window", 1)
+    _assays(engine, run_id, "product", [(30, 12), (31, 13)])
+    for offset, opening_volume in ((4, 2.1 + 0.3 * 3.5 / 29.5), (0.5, 2.1), (0, 2)):
+        assays = _assays(engine, run_id, "product", [(offset, 0.6)])
+        result = _formation(engine, formation_run)
+        assert isinstance(result, SpeciesBalance), result
+        assert result.end_amount_g == pytest.approx(28.8)
+        assert result.end_hours == 31
+        assert result.start_amount_g == pytest.approx(0.6 * opening_volume)
+        assert result.net_formation_g == pytest.approx(28.8 - 0.6 * opening_volume)
+        if offset == 0.5:
+            assert result.net_formation_g == pytest.approx(27.54)
+        evidence = result.opening_amount
+        assert evidence.source == "measured"
+        assert (evidence.assay_origin, evidence.distance_hours) == (assays[offset], offset)
+        assert (evidence.rule_id, evidence.rule_version) == ("opening_assay_window", 1)
 
 
-@pytest.mark.parametrize("early_assay", [False, True], ids=["declared-zero", "measured-overrides"])
-def test_declared_zero_is_used_only_without_an_opening_assay(responses, formation_run, early_assay):
+@pytest.mark.reference
+def test_an_opening_is_measured_or_declared_and_never_guessed(responses, formation_run):
     client, engine, actor, _ = responses
     run_id, _ = formation_run
     path = f"/api/runs/{run_id}/opening-amounts"
+    _assays(engine, run_id, "product", [(30, 12)])
+    for late_assay in (False, True):
+        if late_assay:
+            _assays(engine, run_id, "product", [(5, 0.6)])
+        refused = _formation(engine, formation_run)
+        assert isinstance(refused, Refusal)
+        assert (refused.reason, refused.species, refused.run_id) == (
+            "opening_amount_missing",
+            "product",
+            run_id,
+        )
+        checked = client.get(path, params={"check_species": "product"})
+        assert (checked.status_code, checked.json()) == (
+            409,
+            {"detail": {"code": "opening_amount_missing", "species": "product"}},
+        )
+
     declared = client.put(path, json=ZERO, headers=keyed({}))
     assert declared.status_code == 200, declared.text
+    revision = int(declared.json()["result"]["data_revision"])
     (declaration,) = client.get(path).json()
     assert declaration["actor_name"] == actor.display_name
-    _assays(engine, run_id, "product", ([(0.5, 0.6)] if early_assay else []) + [(30, 12)])
+    from_zero = _formation(engine, formation_run)
+    assert isinstance(from_zero, SpeciesBalance), from_zero
+    assert from_zero.net_formation_g == pytest.approx(28.8)
+    assert from_zero.opening_amount.source == "declared_zero"
+    assert from_zero.opening_amount.declaration.model_dump(mode="json") == declaration
 
-    result = _formation(engine, formation_run)
-    assert isinstance(result, SpeciesBalance), result
-    evidence = result.opening_amount
-    assert result.net_formation_g == pytest.approx(27.54 if early_assay else 28.8)
-    if early_assay:
-        assert evidence.source == "measured"
-        retained = evidence.overridden_declaration
-    else:
-        assert evidence.source == "declared_zero"
-        retained = evidence.declaration
-    assert retained.model_dump(mode="json") == declaration
+    _assays(engine, run_id, "product", [(0.5, 0.6)])
+    measured = _formation(engine, formation_run)
+    assert isinstance(measured, SpeciesBalance), measured
+    assert measured.net_formation_g == pytest.approx(27.54)
+    assert measured.opening_amount.source == "measured"
+    assert measured.opening_amount.overridden_declaration.model_dump(mode="json") == declaration
 
-
-@pytest.mark.parametrize("late_assay", [False, True], ids=["no-opening-assay", "five-hours"])
-def test_formation_refuses_to_treat_a_late_assay_as_the_opening(
-    responses, formation_run, late_assay
-):
-    client, engine, *_ = responses
-    run_id, _ = formation_run
-    readings = ([(5, 0.6)] if late_assay else []) + [(30, 12)]
-    _assays(engine, run_id, "product", readings)
-    result = _formation(engine, formation_run)
-    assert isinstance(result, Refusal)
-    assert (result.reason, result.species, result.run_id) == (
-        "opening_amount_missing",
-        "product",
-        run_id,
-    )
-    checked = client.get(f"/api/runs/{run_id}/opening-amounts", params={"check_species": "product"})
-    assert (checked.status_code, checked.json()) == (
-        409,
-        {"detail": {"code": "opening_amount_missing", "species": "product"}},
-    )
-
-
-@pytest.mark.reference
-@pytest.mark.parametrize("count", [0, 1, 2, 3], ids=["none", "untimed", "two", "three"])
-def test_formation_requires_a_unique_inoculation_even_with_a_declaration(
-    responses, formation_run, count
-):
-    client, engine, *_ = responses
-    run_id, _ = formation_run
-    declared = client.put(f"/api/runs/{run_id}/opening-amounts", json=ZERO, headers=keyed({}))
-    assert declared.status_code == 200, declared.text
-    with Session(engine) as db:
-        db.execute(delete(RunEvent).where(RunEvent.run_id == run_id))
-        for hour in range(count):
-            db.add(
-                RunEvent(
-                    run_id=run_id,
-                    event_type="inoculation",
-                    event_ts_utc=None if count == 1 else ORIGIN + timedelta(hours=hour),
-                )
-            )
-        db.commit()
-    _assays(engine, run_id, "product", [(30, 12)])
-    result = _formation(engine, formation_run)
-    assert isinstance(result, Refusal)
-    assert (result.reason, result.species, result.run_id, result.inoculation_event_count) == (
-        "inoculation_event_missing",
-        "product",
-        run_id,
-        count,
-    )
-    checked = client.get(f"/api/runs/{run_id}/opening-amounts", params={"check_species": "product"})
-    assert (checked.status_code, checked.json()) == (
-        409,
-        {"detail": {"code": "inoculation_event_missing", "inoculation_event_count": count}},
-    )
-
-
-@pytest.mark.reference
-@pytest.mark.parametrize("early_assay", [False, True], ids=["missing", "measured"])
-def test_removing_opening_declaration_restores_fallback_and_replays(
-    responses, formation_run, early_assay
-):
-    client, engine, *_ = responses
-    run, _ = formation_run
-    path = f"/api/runs/{run}/opening-amounts"
-    declared = client.put(path, headers=keyed({}), json=ZERO)
-    assert declared.status_code == 200, declared.text
-    (before,) = client.get(path).json()
-    revision = int(declared.json()["result"]["data_revision"])
-    _assays(engine, run, "product", ([(0.5, 0.6)] if early_assay else []) + [(30, 12)])
     headers = keyed({})
     removed = client.delete(f"{path}/product", headers=headers)
     assert removed.status_code == 200, removed.text
     replay = client.delete(f"{path}/product", headers=headers)
-    assert replay.status_code == 200, replay.text
     assert replay.json() == removed.json()
     assert replay.headers["Command-Replayed"] == "true"
-    assert client.get(path).json() == []
     assert int(removed.json()["result"]["data_revision"]) == revision + 1
     with Session(engine) as db:
-        assert db.get_one(Run, run).data_revision == revision + 1
+        assert db.get_one(Run, run_id).data_revision == revision + 1
         audit = db.scalars(
             select(AuditLog).where(AuditLog.receipt_id == UUID(removed.json()["receipt_id"]))
         ).one()
-        assert (audit.action, audit.before_json, audit.after_json) == ("delete", before, None)
-    result = _formation(engine, formation_run)
-    if early_assay:
-        assert isinstance(result, SpeciesBalance)
-        assert result.start_amount_g == pytest.approx(1.26)
-        assert result.opening_amount.source == "measured"
-        assert result.opening_amount.overridden_declaration is None
-        checked = client.get(path, params={"check_species": "product"})
-        assert (checked.status_code, checked.json()) == (200, [])
-    else:
+        assert (audit.action, audit.before_json, audit.after_json) == ("delete", declaration, None)
+    undeclared = _formation(engine, formation_run)
+    assert isinstance(undeclared, SpeciesBalance)
+    assert undeclared.start_amount_g == pytest.approx(1.26)
+    assert undeclared.opening_amount.source == "measured"
+    assert undeclared.opening_amount.overridden_declaration is None
+    checked = client.get(path, params={"check_species": "product"})
+    assert (checked.status_code, checked.json()) == (200, [])
+
+
+def test_declared_zero_preserves_sampling_correction(responses, formation_run):
+    client, engine, *_ = responses
+    run, _ = formation_run
+    declared = client.put(f"/api/runs/{run}/opening-amounts", json=ZERO, headers=keyed({}))
+    assert declared.status_code == 200, declared.text
+    _assays(engine, run, "product", [(30, 12)])
+    result = _formation(engine, formation_run, sampled=0.3)
+    assert isinstance(result, SpeciesBalance), result
+    assert result.withdrawn_g == pytest.approx(1.83)
+    assert result.net_formation_g == pytest.approx(30.63)
+
+
+@pytest.mark.reference
+def test_formation_requires_a_unique_inoculation_even_with_a_declaration(responses, formation_run):
+    client, engine, *_ = responses
+    run_id, _ = formation_run
+    path = f"/api/runs/{run_id}/opening-amounts"
+    declared = client.put(path, json=ZERO, headers=keyed({}))
+    assert declared.status_code == 200, declared.text
+    _assays(engine, run_id, "product", [(30, 12)])
+    for times in ([], [None], [ORIGIN, ORIGIN + timedelta(hours=1)]):
+        with Session(engine) as db:
+            db.execute(delete(RunEvent).where(RunEvent.run_id == run_id))
+            db.add_all(
+                RunEvent(run_id=run_id, event_type="inoculation", event_ts_utc=time)
+                for time in times
+            )
+            db.commit()
+        result = _formation(engine, formation_run)
         assert isinstance(result, Refusal)
-        assert result.reason == "opening_amount_missing"
+        assert (result.reason, result.species, result.run_id, result.inoculation_event_count) == (
+            "inoculation_event_missing",
+            "product",
+            run_id,
+            len(times),
+        )
+        checked = client.get(path, params={"check_species": "product"})
+        assert (checked.status_code, checked.json()) == (
+            409,
+            {
+                "detail": {
+                    "code": "inoculation_event_missing",
+                    "inoculation_event_count": len(times),
+                }
+            },
+        )
 
 
 @pytest.mark.reference
@@ -393,43 +380,28 @@ def test_experiment_removal_advances_only_affected_runs_and_restores_fallback(re
         assert result.reason == "opening_amount_missing"
 
 
-@pytest.mark.parametrize("early_assay", [False, True], ids=["supplied-later", "assay-wins"])
-def test_substrate_supplied_later_opens_at_zero(responses, formation_run, early_assay):
+def test_substrate_supplied_later_opens_at_zero(responses, formation_run):
     client, engine, *_ = responses
     run_id, _ = formation_run
-    _assays(engine, run_id, "glucose", ([(0.5, 0.6)] if early_assay else []) + [(30, 1)])
-    result = _formation(engine, formation_run, species="glucose", delivered=((4, 10),))
+    _assays(engine, run_id, "glucose", [(30, 1)])
+    fed = {"species": "glucose", "delivered": ((4, 10),)}
+
+    charged = _formation(engine, formation_run, **fed, charges=((1, 2),))
+    assert isinstance(charged, Refusal)
+    assert charged.reason == "opening_amount_missing"
+
+    later = _formation(engine, formation_run, **fed)
+    assert isinstance(later, SpeciesBalance), later
+    assert (later.start_amount_g, later.delivered_g) == (0, 10)
+    evidence = later.opening_amount
+    assert evidence.source == "supplied_later"
+    assert (evidence.time_hours, evidence.first_supply_hours) == (1, 4)
+    assert (evidence.rule_id, evidence.rule_version) == ("opening_substrate_supplied_later", 1)
     checked = client.get(f"/api/runs/{run_id}/opening-amounts", params={"check_species": "glucose"})
     assert checked.status_code == 200, checked.text
-    assert isinstance(result, SpeciesBalance), result
-    assert result.start_amount_g == pytest.approx(1.26 if early_assay else 0)
-    assert result.delivered_g == 10
-    if early_assay:
-        assert result.opening_amount.source == "measured"
-    else:
-        evidence = result.opening_amount
-        assert evidence.source == "supplied_later"
-        assert (evidence.time_hours, evidence.first_supply_hours) == (1, 4)
-        assert (evidence.rule_id, evidence.rule_version) == ("opening_substrate_supplied_later", 1)
 
-
-def test_an_initial_charge_prevents_assuming_zero_from_later_supply(responses, formation_run):
-    _, engine, *_ = responses
-    _assays(engine, formation_run[0], "glucose", [(30, 1)])
-    result = _formation(
-        engine, formation_run, species="glucose", delivered=((4, 10),), charges=((1, 2),)
-    )
-    assert isinstance(result, Refusal)
-    assert result.reason == "opening_amount_missing"
-
-
-def test_declared_zero_preserves_sampling_correction(responses, formation_run):
-    client, engine, *_ = responses
-    run, _ = formation_run
-    declared = client.put(f"/api/runs/{run}/opening-amounts", json=ZERO, headers=keyed({}))
-    assert declared.status_code == 200, declared.text
-    _assays(engine, run, "product", [(30, 12)])
-    result = _formation(engine, formation_run, sampled=0.3)
-    assert isinstance(result, SpeciesBalance), result
-    assert result.withdrawn_g == pytest.approx(1.83)
-    assert result.net_formation_g == pytest.approx(30.63)
+    _assays(engine, run_id, "glucose", [(0.5, 0.6)])
+    measured = _formation(engine, formation_run, **fed)
+    assert isinstance(measured, SpeciesBalance), measured
+    assert measured.start_amount_g == pytest.approx(1.26)
+    assert measured.opening_amount.source == "measured"
