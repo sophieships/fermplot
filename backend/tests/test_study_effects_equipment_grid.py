@@ -5,6 +5,7 @@ import math
 import pytest
 
 from app.core.response_objective import ResponseObjective
+from app.schemas.study_effects_equipment import EquipmentInputError
 from app.services.effects.fit.equipment import EquipmentAxis, search_equipment_grid
 from app.services.effects.fit.predictions import EffectsPredictor
 from tests.test_study_effects_equipment import _curve, _limit, _noisy_curve
@@ -140,10 +141,19 @@ def test_failed_prediction_replay_prevents_an_optimum_even_after_a_passing_point
     assert result["robust_bound"] is None
 
 
-@pytest.mark.parametrize("step", ["0", "-0.1", "0.300000000000000001"])
-def test_grid_rejects_inexact_or_nonpositive_increments(step):
-    axes = {"A": EquipmentAxis(low="30.1", high="33.7", step=step)}
-    with pytest.raises(ValueError, match="increment for A that divides"):
+@pytest.mark.parametrize(
+    ("low", "step", "message"),
+    [
+        ("30.1", "0", "increment for A that divides"),
+        ("30.1", "-0.1", "increment for A that divides"),
+        ("30.1", "0.300000000000000001", "increment for A that divides"),
+        ("33.8", "0.1", "high value at least as large as the low value for A"),
+        ("30.1000000000000000001", "0.3", "Values for A allow 38 digits and 18 fractional places"),
+    ],
+)
+def test_grid_rejects_an_axis_it_cannot_step_exactly(low, step, message):
+    axes = {"A": EquipmentAxis(low=low, high="33.7", step=step)}
+    with pytest.raises(EquipmentInputError, match=message):
         search_equipment_grid(_curve(lambda x: x), [], axes, objective=MAX)
 
 
