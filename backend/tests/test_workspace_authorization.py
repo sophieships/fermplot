@@ -89,7 +89,6 @@ def _dependency_calls(route: RouteContext) -> set[object]:
     return calls
 
 
-@pytest.mark.acceptance
 @pytest.mark.parametrize("actual_role", REACHES)
 @pytest.mark.parametrize("required_role", ROLE_DEPENDENCIES)
 def test_workspace_role_hierarchy(
@@ -110,7 +109,6 @@ def test_workspace_role_hierarchy(
         assert exc_info.value.detail == {"code": "workspace_permission_denied"}
 
 
-@pytest.mark.acceptance
 @pytest.mark.parametrize(
     ("principal", "expected_status", "expected_code"),
     [
@@ -208,7 +206,6 @@ def test_run_mutations_enforce_their_permission_gate(method, denied_role, allowe
     assert dependency(principal=allowed) is allowed
 
 
-@pytest.mark.acceptance
 @pytest.mark.parametrize(
     ("method", "path", "payload"),
     [

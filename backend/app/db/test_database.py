@@ -7,7 +7,6 @@ import os
 import re
 import signal
 import sys
-import tempfile
 from collections.abc import Generator, Iterable, Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -138,25 +137,6 @@ def derive_worker_database_configs(
     working = config.for_sibling_database(working_name)
     template = config.for_sibling_database(f"{working_name}_template")
     return working, template
-
-
-def validate_test_upload_storage_path(value: str) -> Path:
-    """Validate a runner-owned temporary upload directory."""
-    candidate = Path(value)
-    if not candidate.is_absolute():
-        raise TestDatabaseSafetyError("FERMPLOT_TEST_UPLOAD_STORAGE_DIR must be an absolute path")
-    resolved = candidate.resolve()
-    temporary_root = Path(tempfile.gettempdir()).resolve()
-    if (
-        resolved.parent != temporary_root
-        or not resolved.name.startswith("fermplot-acceptance-uploads-")
-        or candidate.is_symlink()
-    ):
-        raise TestDatabaseSafetyError(
-            "FERMPLOT_TEST_UPLOAD_STORAGE_DIR must be a non-symlinked "
-            "fermplot-acceptance-uploads-* directory under the system temp root"
-        )
-    return resolved
 
 
 def create_test_database(config: TestDatabaseConfig) -> bool:

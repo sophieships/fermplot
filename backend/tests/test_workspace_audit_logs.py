@@ -45,7 +45,6 @@ async def _streaming_body(response) -> str:
     return b"".join(chunks).decode()
 
 
-@pytest.mark.acceptance
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_workspace_audit_list_and_export_exclude_other_scopes(

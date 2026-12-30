@@ -7,7 +7,6 @@ import os
 import select
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from uuid import uuid4
 
@@ -26,7 +25,6 @@ from app.db.test_database import (
     prune_sibling_databases,
     sibling_database_names,
     validate_test_database_environment,
-    validate_test_upload_storage_path,
 )
 
 pytestmark = pytest.mark.core
@@ -429,17 +427,6 @@ def test_validation_does_not_open_a_socket(monkeypatch):
     assert config.target.database == "fermplot_test"
 
 
-def test_acceptance_upload_storage_is_limited_to_owned_temp_directory(tmp_path):
-    accepted = Path(tempfile.gettempdir()) / "fermplot-acceptance-uploads-example"
-
-    assert validate_test_upload_storage_path(str(accepted)) == accepted.resolve()
-
-    with pytest.raises(DatabaseSafetyError, match="absolute path"):
-        validate_test_upload_storage_path("fermplot-acceptance-uploads-relative")
-    with pytest.raises(DatabaseSafetyError, match="system temp root"):
-        validate_test_upload_storage_path(str(tmp_path / "fermplot-acceptance-uploads-nested"))
-
-
 def test_prune_claims_only_the_configured_base_siblings():
     config = validate_test_database_environment(_environment())
 
@@ -577,23 +564,6 @@ def test_ownership_refuses_a_second_run_reset_and_prune_before_mutation(guarded_
                     assert result.returncode == 2, result.stderr
                     assert "already has an active run" in result.stderr
                     assert not child_ran.exists()
-            # A stub Bun gets acceptance past its Bun check on runners without Bun, so the
-            # ownership refusal is what stops it.
-            stub_bin = tmp_path / "bin"
-            stub_bin.mkdir()
-            (stub_bin / "bun").write_text("#!/bin/sh\nexit 1\n")
-            (stub_bin / "bun").chmod(0o755)
-            acceptance = subprocess.run(
-                [sys.executable, "-m", "scripts.run_acceptance"],
-                env=dict(environment, PATH=f"{stub_bin}{os.pathsep}{environment.get('PATH', '')}"),
-                cwd=BACKEND_ROOT,
-                capture_output=True,
-                check=False,
-                text=True,
-                timeout=10,
-            )
-            assert acceptance.returncode == 2, acceptance.stderr
-            assert "already has an active run" in acceptance.stderr
             expired = config.child_environment()
             token = json.loads(expired["FERMPLOT_TEST_DATABASE_OWNER"])
             token[2] = "1970-01-01T00:00:00+00:00"

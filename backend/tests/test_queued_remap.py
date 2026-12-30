@@ -154,7 +154,6 @@ def _reverse_remap(env, action_id) -> dict:
     return _job(env, response)
 
 
-@pytest.mark.acceptance
 def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_once(remap_env):
     env = remap_env
     before = _state(env)

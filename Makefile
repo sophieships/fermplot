@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit test-tooling test-tooling-tree ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit test-tooling test-tooling-tree ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images
 
 help:
 	@echo "Local CI targets:"
@@ -64,7 +64,6 @@ help:
 	@echo "                             these tests also run as part of ci-integration"
 	@echo "  make coverage              Run backend unit + integration coverage and write HTML and XML"
 	@echo "  make coverage-frontend     Run frontend unit tests with coverage and write lcov"
-	@echo "  make acceptance            Run guarded local acceptance twice"
 	@echo "  make test-db-check         Validate explicit disposable test DSNs"
 	@echo "  make test-db-create        Create the validated test database"
 	@echo "  make test-db-reset         Recreate only the validated test database"
@@ -134,12 +133,6 @@ test-changed:
 
 ci-fast:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci-fast
-
-acceptance:
-	@echo "Requires Bun plus explicit TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL."
-	$(BACKEND_SYNC)
-	$(FRONTEND_INSTALL)
-	cd backend && UV_NO_SYNC=1 uv run python -m scripts.run_acceptance
 
 # CI_ENV_READY=1 (set by scripts/ci_gate.py after the env lanes) skips the per-lane sync:
 # a lane-specific `uv sync --group` uninstalls packages a concurrent lane is using.
