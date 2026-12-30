@@ -5861,14 +5861,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_retained_event_windows.py": [
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 29,
-        "endColumn": 57,
-        "lineCount": 1
-      }
-    ],
     "tests/test_retained_execution.py": [
       {
         "rule": "invalid-argument-type",

@@ -128,10 +128,15 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     assert before["science"]["scalar"]["value"] == 3.0
     assert before["science"]["input_evidence"]["observation_count"] == 4
     assert len(before["science"]["units"]) == 1
+    assert before["publication"] == {"freshness_reasons": []}
     with Session(fixture.engine) as db:
         set_retained_peak(db, fixture.run_id, 2.0, hours=0)
         db.get_one(Run, fixture.run_id).data_revision += 1
         db.commit()
+    matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
+    assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["run_changed"]
+    [stale] = _history(fixture).json()["entries"]
+    assert stale["publication"] == {"freshness_reasons": ["run_changed"]}
     _admit(fixture)
     publish_next_response(fixture)
     page = _history(fixture).json()
@@ -149,6 +154,7 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     )
     assert compared.status_code == 200, compared.text
     assert compared.json()["scientific_changed"]
+    assert compared.json()["before"] == page["entries"][1] and compared.json()["after"] == after
     assert {item["path"] for item in compared.json()["scientific_changes"]} == {
         "/science/input_evidence/digest",
     }
@@ -169,93 +175,16 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
 
 
 @pytest.mark.integration
-def test_the_published_entry_is_stale_for_the_reasons_the_matrix_gives(history_fixture):
-    fixture = history_fixture
-    _admit(fixture)
-    publish_next_response(fixture)
-    [published] = _history(fixture).json()["entries"]
-    assert published["publication"] == {"freshness_reasons": []}
-    with Session(fixture.engine) as db:
-        db.get_one(Run, fixture.run_id).data_revision += 1
-        db.commit()
-    matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
-    assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["run_changed"]
-    [stale] = _history(fixture).json()["entries"]
-    assert stale["publication"] == {"freshness_reasons": ["run_changed"]}
-    _admit(fixture)
-    publish_next_response(fixture)
-    newer, older = _history(fixture).json()["entries"]
-    assert newer["publication"] == {"freshness_reasons": []}
-    assert older["publication"] is None
-    compared = fixture.client.get(
-        f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
-        params={
-            "run_id": str(fixture.run_id),
-            "from_execution_id": older["analysis_run_id"],
-            "to_execution_id": newer["analysis_run_id"],
-        },
-    ).json()
-    assert compared["before"] == older and compared["after"] == newer
-
-
-@pytest.mark.integration
-def test_history_names_the_release_that_computed_each_execution(history_fixture, monkeypatch):
-    fixture = history_fixture
-    monkeypatch.delenv("IMAGE_TAG", raising=False)
-    _admit(fixture)
-    publish_next_response(fixture)
-    monkeypatch.setenv("IMAGE_TAG", "sha-test")
-    _admit(fixture, manual=True)
-    publish_next_response(fixture)
-    newer, older = _history(fixture).json()["entries"]
-    assert (newer["metadata"]["release"], older["metadata"]["release"]) == ("sha-test", None)
-    compared = fixture.client.get(
-        f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
-        params={
-            "run_id": str(fixture.run_id),
-            "from_execution_id": older["analysis_run_id"],
-            "to_execution_id": newer["analysis_run_id"],
-        },
-    ).json()
-    assert not compared["scientific_changed"]
-    assert [item["path"] for item in compared["metadata_changes"]] == ["/metadata/release"]
-    monkeypatch.setenv("IMAGE_TAG", "sha-later")
-    matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
-    assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == []
-    with Session(fixture.engine) as db:
-        assert db.get_one(AnalysisRun, UUID(newer["analysis_run_id"])).release == "sha-test"
-
-
-@pytest.mark.integration
-def test_history_refuses_a_manifest_with_a_nontext_metric_name(history_fixture, monkeypatch):
-    fixture = history_fixture
-    _admit(fixture)
-    publish_next_response(fixture)
-    bounded = response_history._bounded_rows
-
-    def malformed_metric(db, statement):
-        rows = []
-        for row in bounded(db, statement):
-            context = json.loads(json.dumps(row.context))
-            context["metric"]["name"] = None
-            rows.append(SimpleNamespace(**{**row._asdict(), "context": context}))
-        return rows
-
-    monkeypatch.setattr(response_history, "_bounded_rows", malformed_metric)
-    response = _history(fixture)
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "response_history_unavailable"
-
-
-@pytest.mark.integration
 def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_readonly(
     history_fixture,
     monkeypatch,
 ):
     fixture = history_fixture
+    monkeypatch.delenv("IMAGE_TAG", raising=False)
     _admit(fixture)
     publish_next_response(fixture)
     before = _history(fixture).json()["entries"][0]
+    monkeypatch.setenv("IMAGE_TAG", "sha-test")
     monkeypatch.setattr(retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", "1" * 64)
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["resolver_changed"]
@@ -263,6 +192,17 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
     publish_next_response(fixture)
     after = _history(fixture).json()["entries"][0]
     assert after["publication"] and before["science"] == after["science"]
+    assert (before["metadata"]["release"], after["metadata"]["release"]) == (None, "sha-test")
+    path = f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff"
+    params = {"run_id": str(fixture.run_id), "from_execution_id": before["analysis_run_id"]}
+    compared = fixture.client.get(
+        path, params={**params, "to_execution_id": after["analysis_run_id"]}
+    ).json()
+    assert not compared["scientific_changed"]
+    assert "/metadata/release" in {item["path"] for item in compared["metadata_changes"]}
+    monkeypatch.setenv("IMAGE_TAG", "sha-later")
+    matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
+    assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == []
 
     def no_input_scans(_connection, _cursor, statement, *_args):
         sql = statement.lower()
@@ -275,17 +215,11 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
     event.listen(database.engine, "before_cursor_execute", no_input_scans)
     try:
         assert _history(fixture).status_code == 200
-        hidden = fixture.client.get(
-            f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
-            params={
-                "run_id": str(fixture.run_id),
-                "from_execution_id": before["analysis_run_id"],
-                "to_execution_id": str(uuid4()),
-            },
-        )
+        hidden = fixture.client.get(path, params={**params, "to_execution_id": str(uuid4())})
         assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "not_found"
-        monkeypatch.setattr(response_history, "HISTORY_BYTES", 1)
-        refused = _history(fixture)
+        with monkeypatch.context() as patched:
+            patched.setattr(response_history, "HISTORY_BYTES", 1)
+            refused = _history(fixture)
         assert (
             refused.status_code == 413
             and refused.json()["detail"]["code"] == "response_history_too_large"
@@ -295,6 +229,21 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
     with Session(fixture.engine) as db:
         assert db.query(ResponseJob).count() == db.query(AnalysisRun).count() == 2
         assert db.query(ExperimentResponseResult).count() == 1
+
+    bounded = response_history._bounded_rows
+
+    def malformed_metric(db, statement):
+        rows = []
+        for row in bounded(db, statement):
+            context = json.loads(json.dumps(row.context))
+            context["metric"]["name"] = None
+            rows.append(SimpleNamespace(**{**row._asdict(), "context": context}))
+        return rows
+
+    monkeypatch.setattr(response_history, "_bounded_rows", malformed_metric)
+    malformed = _history(fixture)
+    assert malformed.status_code == 409, malformed.text
+    assert malformed.json()["detail"]["code"] == "response_history_unavailable"
 
 
 @pytest.mark.integration

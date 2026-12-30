@@ -63,7 +63,7 @@ def test_an_exhausted_principal_allowance_is_a_429_without_a_preview(previewable
     assert _rows(previewable.engine, PreviewJob) == 2
 
 
-def test_a_caller_disconnect_cancels_the_preview(previewable, monkeypatch):
+def test_a_caller_disconnect_cancels_the_preview_and_frees_its_slot(previewable, monkeypatch):
     _disconnect_when(monkeypatch)
     response = _post(previewable)
     assert response.status_code == 499, response.text
@@ -71,14 +71,9 @@ def test_a_caller_disconnect_cancels_the_preview(previewable, monkeypatch):
     job = preview_job(previewable.engine)
     assert (job.state, job.attempt_count) == ("cancelled", 0)
     assert job.cancel_requested_at is not None
-
-
-def test_a_cancelled_unclaimed_preview_frees_its_admission_slot(previewable, monkeypatch):
-    _admit(previewable, 1)
-    _disconnect_when(monkeypatch)
-    assert _post(previewable).status_code == 499
-    response = _post(previewable)
-    assert response.status_code == 499, response.text
+    # Two slots per principal: a third disconnect is admitted only if each one gave its slot back.
+    for _ in range(2):
+        assert _post(previewable).status_code == 499
 
 
 def test_a_cancelled_claimed_preview_keeps_its_admission_for_the_consumer(previewable):

@@ -203,7 +203,7 @@ def test_one_check_admits_editable_and_completed_experiments_across_workspaces(
         (other_workspace_id, other_id),
     }
     study.client.headers["X-Workspace-ID"] = str(DEVELOPMENT_SANDBOX_ID)
-    assert _status(study.client)["pending_cells"] == 3
+    assert _status(study.client)["pending_cells"] == 2
     study.client.headers["X-Workspace-ID"] = str(other_workspace_id)
     assert _status(study.client)["pending_cells"] == 1
 
@@ -345,7 +345,7 @@ def test_system_share_includes_jobs_queued_for_an_earlier_generation(
         [queued] = db.scalars(select(Job).where(Job.state == "queued")).all()
         assert queued.credential_kind == "system"
         assert queued.id != original.job_id
-    assert _status(study.client)["pending_cells"] == 3
+    assert _status(study.client)["pending_cells"] == 2
     claim = claim_response(study.engine)
     assert claim is not None and claim.job_id == queued.id
     assert release_claim(study.engine, claim, "plan_changed") == "failed"

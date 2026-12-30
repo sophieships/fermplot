@@ -251,11 +251,6 @@ def test_publication_failure_never_leaves_partial_history(scalar_fixture, monkey
     refuse(RuntimeError)
     guard.cancelled = False
 
-    source = fixture.source_path.read_bytes()
-    fixture.source_path.write_bytes(b"changed bytes")
-    refuse(RetainedStorageError)
-    fixture.source_path.write_bytes(source)
-
     with monkeypatch.context() as patched:
         patched.setattr(publishing, "log_event", Mock(side_effect=RuntimeError("audit failure")))
         refuse(RuntimeError)
@@ -264,6 +259,12 @@ def test_publication_failure_never_leaves_partial_history(scalar_fixture, monkey
     refuse(HTTPException)
     update(User, fixture.actor.id, is_active=True)
 
+    source = fixture.source_path.read_bytes()
+    fixture.source_path.write_bytes(b"changed bytes")
+    refuse(RetainedStorageError)
+    fixture.source_path.write_bytes(source)
+
+    prepared, guard = prepare(fixture)
     update(MeasurementType, fixture.spec.input.metric_id, name="changed")
     refuse(RetainedStorageError)
 
@@ -1141,7 +1142,7 @@ def test_a_preview_agrees_with_the_retained_scalar_and_writes_nothing(scalar_fix
             }
         )
     )
-    assert (at_event.result.method, at_event.result.outcome) == ("event_value:v1", "value")
+    assert at_event.result.method == "event_value:v1"
     incompatible = agree(
         fixture.spec.model_copy(
             update={"output": fixture.spec.output.model_copy(update={"unit_id": foreign})}

@@ -108,10 +108,12 @@ def test_only_writes_to_the_consumed_catalogue_stale_the_result(retained_study):
     )
     with Session(study.engine) as db, db.begin():
         unit = db.get_one(Unit, unit_id)
-        original, unit.name = unit.name, "Renamed unit"
+        original = unit.name, unit.updated_at
+        unit.name = "Renamed unit"
     _assert_freshness(study, ["catalogue_changed"])
     with Session(study.engine) as db, db.begin():
-        db.get_one(Unit, unit_id).name = original
+        unit = db.get_one(Unit, unit_id)
+        unit.name, unit.updated_at = original
     _assert_freshness(study, [])
 
     with Session(study.engine) as db, db.begin():
