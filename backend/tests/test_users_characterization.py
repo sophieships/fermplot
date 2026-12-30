@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import delete
 
 from app.core.passwords import verify_password
+from app.db.bootstrap_admin import DEFAULT_DISPLAY_NAME
 from app.db.database import SessionLocal
 from app.models.domain import Role, User
 from tests.factories.access_requests import commit_workspace
@@ -172,7 +173,7 @@ def test_an_admin_setting_their_own_password_revokes_their_own_session(operator,
         pass
 
 
-def test_deactivation_revokes_sessions_and_records_the_change(operator_client):
+def test_deactivation_revokes_sessions_and_records_the_change(operator, operator_client):
     user_id = commit_user()
     session = commit_session(user_id)
     audited = len(user_audit_rows())
@@ -184,6 +185,7 @@ def test_deactivation_revokes_sessions_and_records_the_change(operator_client):
     assert session_reasons(user_id) == {session: "deactivated"}
     [row] = _new_audit_rows(audited)
     assert (row.target_type, row.target_id, row.workspace_id) == ("user", str(user_id), None)
+    assert (row.principal_id, row.actor) == (operator.user_id, DEFAULT_DISPLAY_NAME)
     assert (row.before_json["is_active"], row.after_json["is_active"]) == (True, False)
     assert "password_hash" not in row.after_json
     assert response.json()["display_name"] == "Ada Lovelace"
