@@ -166,7 +166,7 @@ export function materializationRead(
   };
 }
 
-export function detail(overrides: Partial<ArtifactDetail> = {}): ArtifactDetail {
+function detail(overrides: Partial<ArtifactDetail> = {}): ArtifactDetail {
   return {
     schema_version: 1,
     artifact: artifactRead(),

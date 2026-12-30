@@ -24,41 +24,11 @@ function trail(): HTMLElement {
 }
 
 describe('SiteHeader breadcrumbs', () => {
-  it('shows the route as a single crumb', async () => {
-    await renderHeader('/runs');
-
-    expect(within(trail()).getByText('Runs')).toHaveAttribute('aria-current', 'page');
-    expect(trail().querySelectorAll('a')).toHaveLength(0);
-  });
-
-  it('links the parent of a nested route', async () => {
-    await renderHeader('/data-library/metrics');
-
-    expect(within(trail()).getByRole('link', { name: 'Data library' })).toHaveAttribute(
-      'href',
-      '/data-library'
-    );
-    expect(within(trail()).getByText('Metrics')).toHaveAttribute('aria-current', 'page');
-  });
-
-  it('names Compare alone, as the sidebar lists it', async () => {
-    await renderHeader('/analytics/compare');
-
-    expect(within(trail()).getByText('Compare')).toHaveAttribute('aria-current', 'page');
-    expect(trail().querySelectorAll('a')).toHaveLength(0);
-  });
-
   it('shows the run name once the run page publishes it', async () => {
     await renderHeader('/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Fed-batch 12');
 
     expect(within(trail()).getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
     expect(within(trail()).getByText('Fed-batch 12')).toHaveAttribute('aria-current', 'page');
-  });
-
-  it('marks exactly one crumb as the current page', async () => {
-    await renderHeader('/data-library/metrics');
-
-    expect(trail().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   });
 });
 

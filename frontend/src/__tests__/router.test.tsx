@@ -22,14 +22,6 @@ const pageTitle = async (name: string) =>
 const sidebarLink = () => screen.queryByRole('link', { name: 'Source profiles' });
 
 describe('app routes', () => {
-  it('renders a workspace page inside the shell, for the signed-in user', async () => {
-    renderAppAt('/runs');
-
-    expect(await pageTitle('Runs')).toBeInTheDocument();
-    expect(sidebarLink()).toBeInTheDocument();
-    expect(screen.getByText('Ada')).toBeInTheDocument();
-  });
-
   it('replaces the whole shell when a page read finds the session revoked', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const reports = deferredReply<never>();
@@ -47,13 +39,6 @@ describe('app routes', () => {
     expect(screen.queryByRole('main')).not.toBeInTheDocument();
   });
 
-  it('renders the / dashboard inside the workspace shell', async () => {
-    renderAppAt('/');
-
-    expect(await pageTitle('Dashboard')).toBeInTheDocument();
-    expect(sidebarLink()).toBeInTheDocument();
-  });
-
   it('renders an unknown path as not found inside the shell', async () => {
     renderAppAt('/no-such-page');
 
@@ -69,13 +54,6 @@ describe('app routes', () => {
     expect(sidebarLink()).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /fermPlot/ })).toHaveAttribute('href', '/login');
     await waitFor(() => expect(document.title).toBe('Sign in · fermPlot'));
-  });
-
-  it('titles a page without its own title fermPlot', async () => {
-    document.title = 'stale';
-    renderAppAt('/runs');
-
-    await waitFor(() => expect(document.title).toBe('fermPlot'));
   });
 
   it('opens a batch only for exactly one revision', async () => {

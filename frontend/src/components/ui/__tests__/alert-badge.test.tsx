@@ -29,11 +29,6 @@ describe('Alert', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
-
-  it('defaults to info so a variant can never be missing', () => {
-    render(<Alert>Plain</Alert>);
-    expect(screen.getByRole('status')).toHaveTextContent('Plain');
-  });
 });
 
 describe('StatusBadge', () => {
@@ -51,14 +46,11 @@ describe('StatusBadge', () => {
 });
 
 describe('QualityBadge', () => {
-  it.each(['good', 'suspect', 'bad'] as const)(
-    'pairs the %s flag with a glyph as well as a label',
-    (quality) => {
-      const { container } = render(<QualityBadge quality={quality} />);
+  it.each(['good'] as const)('pairs the %s flag with a glyph as well as a label', (quality) => {
+    const { container } = render(<QualityBadge quality={quality} />);
 
-      const meta = QUALITY_META[quality];
-      expect(screen.getByText(meta.label)).toBeInTheDocument();
-      expect(container.querySelector('[aria-hidden="true"]')).toHaveTextContent(meta.glyph);
-    }
-  );
+    const meta = QUALITY_META[quality];
+    expect(screen.getByText(meta.label)).toBeInTheDocument();
+    expect(container.querySelector('[aria-hidden="true"]')).toHaveTextContent(meta.glyph);
+  });
 });

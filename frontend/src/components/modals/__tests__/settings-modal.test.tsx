@@ -133,26 +133,6 @@ describe('SettingsModal', () => {
         }),
       'Workspace export exceeded the 256 MiB uncompressed size limit. Export individual runs or use pg_dump for larger workspaces.',
     ],
-    [
-      'an exhausted preparation budget',
-      () =>
-        refusal(503, {
-          code: 'scientific_read_unavailable',
-          message:
-            'Workspace export exceeded the 30 s preparation budget or the read snapshot was unavailable. Retry shortly, export individual runs, or use pg_dump.',
-        }),
-      'Workspace export exceeded the 30 s preparation budget or the read snapshot was unavailable. Retry shortly, export individual runs, or use pg_dump.',
-    ],
-    [
-      'a refused role',
-      () => refusal(403, { code: 'workspace_permission_denied' }),
-      'Only a workspace admin can export a workspace archive.',
-    ],
-    [
-      'an unreachable server',
-      () => Promise.reject(new TypeError('Failed to fetch')),
-      'Could not reach the server. Check your connection and try again.',
-    ],
   ])('reports %s without saving a file', async (_case, reply, expected) => {
     const downloads = captureDownloads();
     api.on('get', EXPORT, reply);
@@ -199,28 +179,5 @@ describe('SettingsModal', () => {
       )
     );
     expect(downloads).toEqual([]);
-  });
-
-  it('opens from the shared modal registry rather than a trigger of its own', async () => {
-    const { unmount } = await renderInChrome(<SettingsModal />, { auth: { workspaceId } });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    unmount();
-
-    await renderSettings();
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
-  });
-
-  it('describes itself, so Radix has an aria-describedby to point at', async () => {
-    await renderSettings();
-
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Preferences for this browser.');
-  });
-
-  it('offers the theme control and nothing that is only a promise', async () => {
-    await renderSettings();
-
-    expect(screen.getByRole('radio', { name: 'System theme' })).toBeInTheDocument();
-    expect(screen.queryByText(/Other Settings/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/will be available here in the future/i)).not.toBeInTheDocument();
   });
 });

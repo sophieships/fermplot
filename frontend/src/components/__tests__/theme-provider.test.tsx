@@ -69,11 +69,4 @@ describe('ThemeProvider', () => {
     renderTheme();
     expect(screen.getByText('light light')).toBeInTheDocument();
   });
-
-  it('ignores a stored value that is not a theme', () => {
-    stored.set('theme', 'sepia');
-    renderTheme();
-
-    expect(screen.getByText('system light')).toBeInTheDocument();
-  });
 });

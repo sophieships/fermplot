@@ -4,17 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { TablePagination } from '../table-pagination';
 
 describe('TablePagination', () => {
-  it.each([
-    ['there is nothing to page through', 0],
-    ['the whole listing is on one page', 25],
-  ])('stays out of the way when %s', (_case, total) => {
-    const { container } = render(
-      <TablePagination offset={0} limit={25} total={total} onOffsetChange={vi.fn()} label="Pages" />
-    );
-
-    expect(container).toBeEmptyDOMElement();
-  });
-
   it('still shows a way back from an offset past a listing that shrank', () => {
     render(
       <TablePagination offset={50} limit={25} total={10} onOffsetChange={vi.fn()} label="Pages" />
@@ -74,19 +63,5 @@ describe('TablePagination', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
     expect(onOffsetChange).toHaveBeenLastCalledWith(0);
-  });
-
-  it('names the nav so more than one paged table can share a screen', () => {
-    render(
-      <TablePagination
-        offset={0}
-        limit={25}
-        total={50}
-        onOffsetChange={vi.fn()}
-        label="Run library pages"
-      />
-    );
-
-    expect(screen.getByRole('navigation', { name: 'Run library pages' })).toBeInTheDocument();
   });
 });

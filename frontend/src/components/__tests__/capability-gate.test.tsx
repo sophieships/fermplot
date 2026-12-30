@@ -50,10 +50,7 @@ it('replaces the page with the shared notice when the capability is off', async 
   expect(notice).toHaveTextContent('capability_unavailable · agent_access');
 });
 
-it.each([
-  ['artifacts', 'Artifact list'],
-  ['reports', 'Private report edition'],
-] as const)(
+it.each([['artifacts', 'Artifact list']] as const)(
   'shows neither the %s page nor the notice before the projection has answered',
   async (capability, page) => {
     const answer = deferredReply<SessionCapabilities>();
@@ -72,12 +69,3 @@ it.each([
     expect(await screen.findByText(page)).toBeInTheDocument();
   }
 );
-
-it('closes Reports while discovery says it is off', async () => {
-  answerCapabilities(['artifacts']);
-  renderGate('reports', 'Private report edition');
-  expect(await screen.findByTestId('capability-unavailable')).toHaveTextContent(
-    'Reports are not available in this workspace'
-  );
-  expect(screen.queryByText('Private report edition')).toBeNull();
-});

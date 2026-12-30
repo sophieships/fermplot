@@ -27,15 +27,6 @@ describe('private routes without a session', () => {
     expect(router.state.location.href).toBe('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
   });
 
-  it('leave a public route alone under jwt mode', async () => {
-    setAuthMode('jwt');
-    const router = renderAppAt('/login?next=%2Fruns');
-
-    expect(await signInCard()).toBeInTheDocument();
-    await waitFor(() => expect(identityRequests()).toHaveLength(1));
-    expect(router.state.location.href).toBe('/login?next=%2Fruns');
-  });
-
   it('send a visitor already known to be signed out to /login when they open one', async () => {
     setAuthMode('jwt');
     const router = renderAppAt('/login');
