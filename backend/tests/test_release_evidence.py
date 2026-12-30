@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -40,6 +41,11 @@ def _write_junit(
             body_lines.append(
                 f'  <testcase classname="{classname}" name="{name}" time="0.01">'
                 '<error message="crash">runtime error</error></testcase>'
+            )
+        elif index < failures + errors + skipped:
+            body_lines.append(
+                f'  <testcase classname="{classname}" name="{name}" time="0.01">'
+                '<skipped message="not run" /></testcase>'
             )
         else:
             body_lines.append(f'  <testcase classname="{classname}" name="{name}" time="0.01" />')
@@ -217,6 +223,161 @@ def test_cli_build_and_verify_round_trip(tmp_path: Path) -> None:
     archive = out_dir / "fermplot-validation-evidence-v0.6.0-rc1.zip"
     assert archive.is_file()
     assert evidence.main(["--verify-zip", str(archive)]) == 0
+
+
+def _run_cli(tmp_path: Path, inputs: dict[str, Path], *, dedicated_nist: bool = True) -> int:
+    argv = [
+        *("--ref", "v0.6.0", "--output-dir", str(tmp_path / "dist")),
+        *("--reference-unit-junit", str(inputs["unit"])),
+        *("--reference-integration-junit", str(inputs["integration"])),
+        *("--lean-replay-log", str(inputs["lean"]), "--sbom", str(inputs["sbom"])),
+    ]
+    if dedicated_nist:
+        argv += ["--nist-strd-junit", str(inputs["nist"])]
+    return evidence.main(argv)
+
+
+NIST_CASE = ("tests.test_study_effects_nist", "test_nist_one_way_anova[SiRstv]")
+OTHER_CASE = ("tests.test_scientific_methods", "test_sample_mean")
+
+
+@pytest.mark.parametrize("dedicated_nist", [True, False], ids=["dedicated", "combined"])
+@pytest.mark.parametrize(
+    ("cases", "outcomes", "message"),
+    [
+        ([NIST_CASE, OTHER_CASE], {"skipped": 1}, "no executed passing NIST StRD cases"),
+        ([OTHER_CASE], {}, "no executed passing NIST StRD cases"),
+        ([NIST_CASE, OTHER_CASE], {"failures": 1}, "::".join(NIST_CASE)),
+    ],
+    ids=["skipped", "missing", "failed"],
+)
+def test_cli_requires_an_executed_nist_pass(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    dedicated_nist: bool,
+    cases: list[tuple[str, str]],
+    outcomes: dict[str, int],
+    message: str,
+) -> None:
+    inputs = _write_sample_inputs(tmp_path)
+    inputs["nist" if dedicated_nist else "unit"] = _write_junit(
+        tmp_path / "candidate.junit.xml", cases=cases, **outcomes
+    )
+
+    assert _run_cli(tmp_path, inputs, dedicated_nist=dedicated_nist) == 1
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "dist").exists()
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "written", "replacement", "message"),
+    [
+        ({"failures": 1}, ' failures="1"', "", "::".join(OTHER_CASE)),
+        ({"failures": 1}, ' tests="2"', "", "::".join(OTHER_CASE)),
+        ({"errors": 1}, ' errors="1"', ' errors="0"', "::".join(OTHER_CASE)),
+        ({}, ' failures="0"', ' failures="1"', "suite 'pytest'"),
+        ({}, ' errors="0"', ' errors="1"', "suite 'pytest'"),
+        ({"skipped": 1}, ' skipped="1"', ' skipped="0"', "suite 'pytest'"),
+        ({}, ' tests="2"', ' tests="1"', "suite 'pytest'"),
+        ({}, ' tests="2"', "", "suite 'pytest'"),
+    ],
+    ids=[
+        "failure-with-missing-failures",
+        "failure-with-missing-tests",
+        "error-with-zero-errors",
+        "failures-without-element",
+        "errors-without-element",
+        "skip-with-zero-skipped",
+        "fewer-tests-than-testcases",
+        "passing-with-missing-tests",
+    ],
+)
+def test_cli_rejects_failing_or_contradictory_junit(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    outcomes: dict[str, int],
+    written: str,
+    replacement: str,
+    message: str,
+) -> None:
+    inputs = _write_sample_inputs(tmp_path)
+    report = _write_junit(inputs["unit"], cases=[OTHER_CASE, NIST_CASE], **outcomes)
+    xml = report.read_text(encoding="utf-8")
+    assert xml.count(written) == 1
+    report.write_text(xml.replace(written, replacement), encoding="utf-8")
+
+    assert _run_cli(tmp_path, inputs) == 1
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "dist").exists()
+
+
+def test_parser_finds_failure_inside_nested_suite(tmp_path: Path) -> None:
+    report = tmp_path / "nested.junit.xml"
+    report.write_text(
+        '<testsuites><testsuite name="outer" tests="1"><testsuite name="inner" tests="1">'
+        '<testcase classname="tests.test_nested" name="test_fails"><failure /></testcase>'
+        "</testsuite></testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="tests.test_nested::test_fails"):
+        evidence.parse_junit_report(report, suite_name="Nested", source_member="nested.xml")
+
+
+def _run_pytest_for_junit(tmp_path: Path, module_name: str, source: str) -> Path:
+    module = tmp_path / f"{module_name}.py"
+    module.write_text(source, encoding="utf-8")
+    report = tmp_path / f"{module_name}.junit.xml"
+    subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+        + ["--rootdir", str(tmp_path), "-o", "junit_family=xunit1"]
+        + [f"--junitxml={report}", str(module)],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    return report
+
+
+@pytest.mark.parametrize("dedicated_nist", [True, False], ids=["dedicated", "combined"])
+def test_cli_summarizes_genuine_pytest_reports(tmp_path: Path, dedicated_nist: bool) -> None:
+    inputs = _write_sample_inputs(tmp_path)
+    nist = _run_pytest_for_junit(
+        tmp_path,
+        "test_study_effects_nist",
+        "import pytest\n"
+        "@pytest.mark.parametrize('name', ['Norris', 'Longley'])\n"
+        "def test_nist(name): pass\n"
+        "@pytest.mark.skip\n"
+        "def test_nist_skipped(): pass\n",
+    )
+    inputs["nist" if dedicated_nist else "integration"] = nist
+    inputs["unit"] = _run_pytest_for_junit(
+        tmp_path,
+        "test_unrelated",
+        "import pytest\n"
+        "def test_subtests(subtests):\n"
+        "    for value in range(3):\n"
+        "        with subtests.test(value=value): pass\n"
+        "@pytest.mark.skip\n"
+        "def test_skipped(): pass\n"
+        "@pytest.mark.xfail\n"
+        "def test_xfailed(): assert False\n",
+    )
+
+    assert _run_cli(tmp_path, inputs, dedicated_nist=dedicated_nist) == 0
+
+    archive_path = tmp_path / "dist" / "fermplot-validation-evidence-v0.6.0.zip"
+    with zipfile.ZipFile(archive_path) as archive:
+        summary = json.loads(archive.read("evidence/reference-test-summary.json"))
+    untouched = 1 if dedicated_nist else 0
+    assert summary["totals"] == {
+        "tests": 6 + untouched,
+        "passed": 3 + untouched,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 3,
+    }
+    assert sum(suite["nist_strd_cases"] for suite in summary["suites"]) == 2
 
 
 def test_verify_evidence_zip_rejects_tampered_member_and_unlisted_member(tmp_path: Path) -> None:
