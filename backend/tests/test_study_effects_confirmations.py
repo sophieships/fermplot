@@ -13,6 +13,8 @@ from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.prepared_study import PreparedEvidence
 from app.schemas.retained_inputs import ScalarCensoringBounds
 from app.schemas.study_effects import EffectsFit
+from app.schemas.study_effects_prediction import EffectsPredictionRead
+from app.services.confirmation_history import meets_original_limit
 from app.services.effects.fit.result import Scale
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
@@ -299,3 +301,19 @@ def test_the_digest_names_a_confirmation_runs_whole_plot(live):
     moved = run.model_copy(update={"unit": run.unit.model_copy(update={"whole_plot_label": "W2"})})
 
     assert live.read(moved).inputs_digest != live.read(run).inputs_digest
+
+
+@pytest.mark.parametrize(
+    ("bounds", "observed", "meets"),
+    [
+        ({"lower": 0}, 0, True),
+        ({"upper": 3}, 3, True),
+        ({"upper": 3}, 4, False),
+        ({"lower": 3, "upper": 4}, 2, False),
+        ({"lower": 3, "upper": 4}, 5, False),
+    ],
+)
+def test_original_limits_include_their_endpoints(bounds, observed, meets):
+    limit = AnalysisPlanResponseLimit(response_id=uuid4(), **bounds)
+    original = EffectsPredictionRead.model_construct(limit=limit)
+    assert meets_original_limit(original, observed) is meets

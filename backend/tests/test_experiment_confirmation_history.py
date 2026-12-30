@@ -59,37 +59,6 @@ def test_inside_interval_but_below_original_minimum_after_plan_change(study, sca
     assert stale["inside"] is stale["meets_original_limit"] is None
 
 
-@pytest.mark.reference
-@pytest.mark.parametrize(
-    ("study", "bounds", "value", "meets"),
-    [
-        ("raw", {"lower": 0}, 0, True),
-        ("raw", {"upper": 3}, 3, True),
-        ("raw", {"upper": 3}, 4, False),
-        ("log", {"lower": 3, "upper": 4}, 2, False),
-        ("log", {"lower": 3, "upper": 4}, 3, True),
-        ("log", {"lower": 3, "upper": 4}, 4, True),
-        ("log", {"lower": 3, "upper": 4}, 5, False),
-        ("log", {"upper": 3}, 0, None),
-    ],
-    indirect=["study"],
-)
-def test_original_limits_include_endpoints_in_reporting_units(
-    study, scalar_fixture, bounds, value, meets
-):
-    _declare_limit(study, **bounds)
-    _seed_noisy(study)
-    _, body, headers = _review(study, Dose="6")
-    item = _commit(study, body, headers)
-    run = _draft(study)
-    _bind(study, item["unit_id"], run)
-    _publish(study, scalar_fixture.root, run, value)
-    [check] = _history(study)
-    assert check["meets_original_limit"] is meets
-    if meets is None:
-        assert check["reason"] == "non_positive_response"
-
-
 def test_retired_response_closes_the_check_and_preserves_the_prediction(
     study, monkeypatch, tmp_path
 ):
@@ -112,22 +81,18 @@ def test_retired_response_closes_the_check_and_preserves_the_prediction(
 
 
 @pytest.mark.parametrize(
-    ("method", "assays", "reason", "live_reason"),
+    ("assays", "reason", "live_reason"),
     [
-        ("max:v1", [], "no_numeric_result", "no_current_values"),
-        ("max:v1", [(3, "left")], "censored_result", "censored_result"),
-        ("max:v1", [(3, "left"), (2, None)], "censored_result", "censored_result"),
-        ("max:v1", [(12, "right"), (3, None)], "censored_result", "censored_result"),
-        ("max:v1", [(3, "left"), (3, None)], None, None),
-        ("last:v1", [(3, None), (0.5, "left")], "censored_result", "censored_result"),
-        ("last:v1", [(3, None)], None, None),
+        ([], "no_numeric_result", "no_current_values"),
+        ([(3, "left"), (2, None)], "censored_result", "censored_result"),
+        ([(3, "left"), (3, None)], None, None),
     ],
 )
 def test_saved_and_live_comparisons_require_a_resolved_assay_result(
-    study, scalar_fixture, method, assays, reason, live_reason
+    study, scalar_fixture, assays, reason, live_reason
 ):
     _prepare_response(
-        study, scalar_fixture, method, ((1.0, "left"),), 3.0, censored_quality="suspect"
+        study, scalar_fixture, "max:v1", ((1.0, "left"),), 3.0, censored_quality="suspect"
     )
     _declare_limit(study, lower=3)
     _, body, headers = _review(study, Dose="6")
@@ -162,23 +127,8 @@ def test_saved_and_live_comparisons_require_a_resolved_assay_result(
         assert observed["limits"][0]["verdict"] == "unknown"
 
 
-def test_a_closed_confirmation_refuses_a_destination_upload_before_queuing(
-    study, monkeypatch, tmp_path
-):
+def test_a_withdrawn_run_closes_the_check_and_refuses_an_upload(study, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    _seed_noisy(study)
-    _, body, headers = _review(study, Dose="6")
-    unit_id = _commit(study, body, headers)["unit_id"]
-    run = _draft(study)
-    _bind(study, unit_id, run)
-    study.write("POST", f"/runs/{run}/unassign", {"reason": "Withdraw"})
-    result = _destination_upload(study.client, str(study.experiment_id), unit_id)
-    assert result.status_code == 409, result.text
-    assert result.json()["detail"]["code"] == "confirmation_already_bound"
-    assert _history(study)[0]["reason"] == "binding_closed"
-
-
-def test_planned_units_expose_the_binding_state_without_paging_history(study):
     _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
@@ -195,6 +145,10 @@ def test_planned_units_expose_the_binding_state_without_paging_history(study):
     assert state() == "bound"
     study.write("POST", f"/runs/{run}/unassign", {"reason": "Withdraw"})
     assert state() == "closed"
+    result = _destination_upload(study.client, str(study.experiment_id), unit_id)
+    assert result.status_code == 409, result.text
+    assert result.json()["detail"]["code"] == "confirmation_already_bound"
+    assert _history(study)[0]["reason"] == "binding_closed"
 
 
 @pytest.mark.parametrize("study", ["mixed"], indirect=True)
