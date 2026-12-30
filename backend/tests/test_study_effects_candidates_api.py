@@ -160,3 +160,50 @@ def test_limited_search_explains_why_it_found_no_candidate(study, refresh_limit,
         **({"response_runs_per_unit": [[1, 1]]} if refresh_limit else {}),
         "limited_response_ids": [str(other)],
     }
+
+
+@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F")], indirect=True)
+def test_candidate_limit_uses_the_prediction_bounds(study):
+    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    other = add_other_response(study, study.experiment_id, primary=False)
+    saved = _revise(
+        study.client,
+        study.experiment_id,
+        {
+            **EMPTY,
+            "response_limits": [
+                {"response_id": peak, "lower": 6, "upper": 7},
+                {"response_id": other, "upper": 2},
+            ],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+
+    result = study.client.get(study.root + "/effects", params={"response_ids": peak})
+    assert result.status_code == 200, result.text
+    [response] = result.json()["responses"]
+    fit = response["fit"]
+    [candidate] = fit["candidates"]
+    names = ["A", "B", "C"]
+    assert [float(candidate["natural"][factor]) for factor in names] == pytest.approx(
+        [3.1044, 1.5000, 6.0518], abs=1e-4
+    )
+    assert [candidate["coded"][factor] for factor in names] == pytest.approx(
+        [0.887968, 0.638903, 0.959097], abs=1e-6
+    )
+    assert candidate["prediction"]["support"]["message"] == (
+        "Within tested ranges. Combination untested."
+    )
+    assert fit["supported_region"]["tested_ranges"] == {name: [-1, 1] for name in names}
+    assert fit["supported_region"]["max_leverage"] == pytest.approx(0.75, abs=1e-6)
+    limits = {limit["response_id"]: limit for limit in candidate["limits"]}
+    limit, missing = limits[peak], limits[other]
+    assert limit["verdict"] == "pass"
+    assert (
+        limit["bounds"]
+        == limit["prediction"]["prediction"]
+        == candidate["prediction"]["prediction"]
+    )
+    assert missing["verdict"] == "unknown"
+    assert missing["reason"] == "responses_not_current"
+    assert missing["prediction"] is None

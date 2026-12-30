@@ -329,6 +329,7 @@ def test_cell_and_plan_changes_and_archival_leave_the_payload_frozen(study, scal
     "study", [("replicated-quadratic", "maximize", (12, 14, 14, 16, 12, 14))], indirect=True
 )
 def test_a_first_limited_result_stales_the_saved_search_refusal(study):
+    spec = effects_artifact_spec(study)
     limited = add_other_response(study, study.experiment_id, primary=False)
     study.write(
         "PUT",
@@ -342,7 +343,7 @@ def test_a_first_limited_result_stales_the_saved_search_refusal(study):
             }
         },
     )
-    artifact_id = _created_artifact(study, effects_artifact_spec(study))
+    artifact_id = _created_artifact(study, spec)
     saved = _head(study, artifact_id)
     refusal = saved["payload"]["response"]["fit"]["candidate_refusal"]
     assert refusal["reason"] == "limited_response_not_fitted"
