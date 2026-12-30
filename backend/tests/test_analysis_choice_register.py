@@ -270,7 +270,11 @@ def test_rule_and_guarantee_evidence_is_collectable():
             *sorted(nodes - frontend),
         ],
         cwd=Path(__file__).resolve().parents[1],
-        env={key: value for key, value in os.environ.items() if key not in excluded_env},
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if key not in excluded_env and not key.startswith("CI_SHARD")
+        },
         capture_output=True,
         check=False,
         text=True,

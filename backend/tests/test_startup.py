@@ -90,6 +90,7 @@ def test_application_starts_with_non_strict_audit_in_development(
     assert client.get("/").status_code == 200
 
 
+@pytest.mark.usefixtures("restored_logging")
 @pytest.mark.parametrize("env", ["production", None])
 def test_worker_startup_refuses_non_strict_audit_outside_development(
     monkeypatch: pytest.MonkeyPatch, env: str | None

@@ -89,6 +89,7 @@ def test_idle_timeout_clears_a_full_size_parse():
     assert WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS >= megabytes * _PESSIMISTIC_PARSE_MS_PER_MB
 
 
+@pytest.mark.usefixtures("restored_logging")
 def test_main_runs_the_purge_the_sweep_and_the_job_threads_until_stopped(
     monkeypatch: pytest.MonkeyPatch,
 ):
