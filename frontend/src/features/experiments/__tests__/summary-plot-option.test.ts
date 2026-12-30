@@ -176,6 +176,27 @@ describe('Summary plot projection', () => {
     expect(hover('Level mean (all second-factor levels)', 0)).toContain('9.9998 frozen g/L');
   });
 
+  it('tells apart the hover values of runs ranked by distance from the target', () => {
+    const { response, runs } = fixture();
+    const values = [12.341, 12.344];
+    const plotted = {
+      ...response,
+      response: { ...response.response, objective: 'target' as const, target_value: '5' },
+      blocks: response.blocks.slice(0, 1),
+      members: values.map((value, index) => ({ ...response.members[0], value, rank: index + 1 })),
+      plot: {
+        points: values.map((value, index) => ({ ...response.plot.points[index], value })),
+      },
+    };
+    const model = summaryPlotModel(plotted, runs, options, theme);
+    expect(
+      model.panels[0].points.map((datum) => pointDescription(datum, plotted, options, model)[1])
+    ).toEqual([
+      expect.stringContaining(': 12.341 frozen g/L'),
+      expect.stringContaining(': 12.344 frozen g/L'),
+    ]);
+  });
+
   it('plots the complete payload beyond the member page and preserves exact values and pins', () => {
     const { response, runs } = fixture();
     const points = Array.from({ length: 61 }, (_, index) => ({
