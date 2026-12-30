@@ -55,11 +55,17 @@ function distinctTimeLabels(points: readonly StoredPoint[]): string[] {
   );
 }
 
+function repeated(labels: readonly string[]): Set<string> {
+  const seen = new Set<string>();
+  const repeats = new Set<string>();
+  for (const label of labels) (seen.has(label) ? repeats : seen).add(label);
+  return repeats;
+}
+
 function labelPoints(points: readonly StoredPoint[]): { point: StoredPoint; label: string }[] {
   const times = distinctTimeLabels(points);
-  const uses = new Map<string, number>();
-  for (const time of times) uses.set(time, (uses.get(time) ?? 0) + 1);
-  return points.map((point, index) => {
+  const sharedTimes = repeated(times);
+  const labels = points.map((point, index) => {
     const parts = [
       times[index],
       formatMeasurement(point.curated_value_numeric, point.unit),
@@ -67,10 +73,17 @@ function labelPoints(points: readonly StoredPoint[]): { point: StoredPoint; labe
         ? point.curated_quality
         : 'unknown quality',
     ];
-    if (uses.get(times[index]) !== 1)
+    if (sharedTimes.has(times[index]))
       parts.push(observationOriginLabel({ kind: 'source_cell', ...point }));
-    return { point, label: parts.join(' · ') };
+    return parts.join(' · ');
   });
+  const sharedLabels = repeated(labels);
+  return points.map((point, index) => ({
+    point,
+    label: sharedLabels.has(labels[index])
+      ? `${labels[index]} · source ${point.data_source_id.slice(0, 8)}`
+      : labels[index],
+  }));
 }
 
 export interface ReverseActionDialogProps {
@@ -249,6 +262,12 @@ export function EditValueDialog({
     setChangeReasonError(null);
   }
 
+  // Points of one metric can carry different units, so a value typed for one must not reach another.
+  function pickPoint(key: string) {
+    if (picked) resetDraft();
+    setPicked(findPoint(selected, key));
+  }
+
   function changeOpen(next: boolean) {
     if (!next) resetDraft();
     onOpenChange(next);
@@ -311,10 +330,7 @@ export function EditValueDialog({
         </DialogHeader>
         <div className="grid gap-3">
           <Label htmlFor="curation-edit-measurement">Measurement</Label>
-          <Select
-            value={picked ? pointAddressKey(picked) : ''}
-            onValueChange={(key) => setPicked(findPoint(selected, key))}
-          >
+          <Select value={picked ? pointAddressKey(picked) : ''} onValueChange={pickPoint}>
             <SelectTrigger id="curation-edit-measurement" className="w-full">
               <SelectValue placeholder="Select measurement" />
             </SelectTrigger>

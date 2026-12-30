@@ -465,11 +465,12 @@ describe('a value edit', () => {
     return dialog;
   }
 
-  function expectBlankDraft(dialog: ReturnType<typeof within>) {
+  const pickedMeasurement = (dialog: ReturnType<typeof within>) =>
+    dialog.getByRole('combobox', { name: 'Measurement' });
+
+  function expectBlankDraft(dialog: ReturnType<typeof within>, picked = 'Select measurement') {
     expect(dialog.getByLabelText('Numeric value')).toHaveValue(null);
-    expect(dialog.getByRole('combobox', { name: 'Measurement' })).toHaveTextContent(
-      'Select measurement'
-    );
+    expect(pickedMeasurement(dialog)).toHaveTextContent(picked);
     expect(dialog.getByLabelText('Reason')).toHaveValue('');
     expect(dialog.getByLabelText('Note (optional)')).toHaveValue('');
     for (const radio of dialog.getAllByRole('radio')) expect(radio).not.toBeChecked();
@@ -569,5 +570,72 @@ describe('a value edit', () => {
 
     await waitFor(() => expect(edits()).toHaveLength(1));
     expect(edits()[0].body).toMatchObject({ point: pointAt(1), value_numeric: 0.6 });
+  });
+
+  it('starts over when another measurement of the metric is picked, in another unit', async () => {
+    serveTiterAndTemperature();
+    const milligrams = stored(6, 2, 2500, {
+      column_name: 'Titer (mg/L)',
+      measurement_type_id: TITER_ID,
+      unit: 'mg/L',
+    });
+    api.on('get', MEASUREMENTS, {
+      run_id: RUN_ID,
+      total: 2,
+      measurements: [titer, milligrams],
+    });
+    await renderCuration();
+    const dialog = await draftTiterEdit();
+    await choose('Measurement', '2.0 h · 2500 mg/L · good');
+    expectBlankDraft(dialog, '2.0 h · 2500 mg/L · good');
+
+    await userEvent.type(dialog.getByLabelText('Numeric value'), '2800');
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Wrong standard');
+    await userEvent.click(dialog.getByRole('radio', { name: 'Correction' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+
+    await waitFor(() => expect(edits()).toHaveLength(1));
+    expect(edits()[0].body).toEqual({
+      point: { ...pointAt(6), column_name: 'Titer (mg/L)' },
+      measurement_type_id: TITER_ID,
+      unit: 'mg/L',
+      reason: 'Wrong standard',
+      value_numeric: 2800,
+      change_reason: 'correction',
+    });
+  });
+
+  it('names the source only when two files hold the same reading in the same cell', async () => {
+    const otherSource = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+    const measurements = [
+      stored(0, 1, 0.5),
+      stored(0, 1, 0.5, { data_source_id: otherSource }),
+      stored(1, 2, 0.5),
+      stored(1, 2, 0.7, { data_source_id: otherSource }),
+    ];
+    api.on('get', MEASUREMENTS, { run_id: RUN_ID, total: measurements.length, measurements });
+    await renderCuration();
+    const dialog = await openOnlyPoint('OD 600 (AU)');
+    await userEvent.click(pickedMeasurement(dialog));
+
+    const cell = (row: number) => `Uploaded file · row ${row} · OD 600 (AU)`;
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      `1.0 h · 0.5 AU · good · ${cell(0)} · source cccccccc`,
+      `1.0 h · 0.5 AU · good · ${cell(0)} · source dddddddd`,
+      `2.0 h · 0.5 AU · good · ${cell(1)}`,
+      `2.0 h · 0.7 AU · good · ${cell(1)}`,
+    ]);
+
+    await userEvent.click(screen.getByRole('option', { name: /source dddddddd$/ }));
+    await userEvent.type(dialog.getByLabelText('Numeric value'), '0.6');
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Bubble');
+    await userEvent.click(dialog.getByRole('radio', { name: 'Correction' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+
+    await waitFor(() => expect(edits()).toHaveLength(1));
+    expect(edits()[0].body).toMatchObject({
+      point: { ...pointAt(0), data_source_id: otherSource },
+      value_numeric: 0.6,
+    });
   });
 });
