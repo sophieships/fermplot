@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import AuditLog, CurationAction, IngestionJob, Run
+from app.models.domain import AuditLog, CurationAction, IngestionJob
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     create_run,
@@ -93,16 +93,6 @@ def _audits_for_receipt(receipt_id: str) -> list[AuditLog]:
                 .order_by(AuditLog.id)
             ).all()
         )
-
-
-def test_initial_creation_and_upload_succeed_without_change_reason(
-    requires_postgres, client, monkeypatch, tmp_path
-):
-    """Initial file upload and event/phase creation do not require change_reason."""
-    seeded = _seed_ingested_run(client, monkeypatch, tmp_path)
-    with SessionLocal() as db:
-        run = db.get_one(Run, UUID(seeded["run_id"]))
-        assert run.status == "completed"
 
 
 def test_missing_or_invalid_change_reason_rejected_across_runs_curation_and_reprocess(

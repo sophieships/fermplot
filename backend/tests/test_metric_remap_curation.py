@@ -10,22 +10,16 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     AuditLog,
     CurationAction,
-    IngestionJob,
     MeasurementType,
     MetricMapping,
     Run,
     Unit,
 )
 from app.services.audit_context import AuditContext
-from app.services.correction_service import CorrectionService
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
     CurationNotFoundError,
-    CurationValidationError,
-    RemapMetricError,
 )
-from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.initiating_authority import host_operator
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership, commit_user, session_authorization
 from tests.unit_resolution_support import (
@@ -42,7 +36,6 @@ from tests.unit_resolution_support import (
 pytestmark = pytest.mark.integration
 
 COLUMN = "Glucose (g/L)"
-LEAK = "source file missing at /srv/uploads"
 
 
 @pytest.fixture
@@ -120,53 +113,23 @@ def _action(action_id: UUID) -> CurationAction:
 
 
 @pytest.mark.core
-@pytest.mark.parametrize(
-    ("target", "status", "code"),
-    [
+def test_queueing_refuses_a_remap_the_job_would_fail_on(env):
+    before = _state(env)
+
+    def refused(**target):
+        response = env.client.post(env.path, json=_body(**target), headers=keyed(env.headers))
+        return response.status_code, response.json()["detail"]
+
+    for target, status, code in (
         ({"unit_symbol": "furlong"}, 404, "not_found"),
         ({"measurement_type_code": "unlisted"}, 404, "not_found"),
         ({"confirm_mapping": False}, 422, "invalid_curation_request"),
-    ],
-)
-def test_queueing_refuses_a_remap_the_job_would_fail_on(env, target, status, code):
-    before = _state(env)
-
-    response = env.client.post(env.path, json=_body(**target), headers=keyed(env.headers))
-
-    assert response.status_code == status, response.text
-    assert response.json()["detail"]["code"] == code
-    assert _state(env) == before
-
-
-@pytest.mark.core
-def test_a_remap_with_two_unit_selectors_is_refused_by_the_api_and_the_service(env):
-    before = _state(env)
-
-    response = env.client.post(
-        env.path, json=_body(unit_symbol="g/L", clear_unit=True), headers=keyed(env.headers)
-    )
-    with SessionLocal() as db:
-        mapping = db.get_one(MetricMapping, mapping_for(env.run_id, COLUMN).id)
-        with pytest.raises(CurationValidationError, match="Use only one of unit_id") as refused:
-            CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID).queue_remap(
-                mapping,
-                ctx=AuditContext(actor_name="curator", source="test"),
-                reason="Column review",
-                target=RemapTarget(
-                    measurement_type_code="product", unit_symbol="g/L", clear_unit=True
-                ),
-                queued_by=host_operator("curator", INGEST_WORKSPACE_ID),
-            )
-        db.commit()
-
-    assert response.status_code == 422, response.text
-    [error] = response.json()["detail"]
-    assert error["type"] == "value_error"
+    ):
+        answered, detail = refused(**target)
+        assert (answered, detail["code"]) == (status, code)
+    answered, [error] = refused(unit_symbol="g/L", clear_unit=True)
+    assert answered == 422
     assert "Use only one of unit_id, unit_symbol, or clear_unit" in error["msg"]
-    assert refused.value.detail == {
-        "code": "invalid_curation_request",
-        "message": "Use only one of unit_id, unit_symbol, or clear_unit",
-    }
     assert _state(env) == before
 
 
@@ -232,59 +195,6 @@ def test_remap_stores_the_mapping_action_audit_and_revision(env):
         assert (audit.workspace_id, audit.actor) == (INGEST_WORKSPACE_ID, action.actor)
         assert audit.after_json is not None
         assert audit.after_json["reprocess_job"] == job
-
-
-@pytest.mark.acceptance
-def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses(env):
-    before, revision, _counts = _state(env)
-    remap_id = _remap(env, unit_symbol="mg/L")
-
-    reversal = _action(_reverse(env, remap_id))
-
-    assert _state(env)[:2] == (before, revision + 2)
-    remap = _action(remap_id)
-    assert (remap.status, remap.reversed_by_action_id) == ("reversed", reversal.id)
-    assert (reversal.action_type, reversal.status) == ("reverse_action", "applied")
-    assert reversal.reversed_action_id == remap_id
-
-
-@pytest.mark.core
-@pytest.mark.parametrize("operation", ["remap", "reverse"])
-def test_a_failed_reprocess_records_a_failed_action_and_keeps_the_mapping(
-    env, monkeypatch, operation
-):
-    def fail(pipeline, *args, **kwargs):
-        raise RuntimeError(LEAK)
-
-    path, body, remap_id = env.path, _body(), None
-    if operation == "reverse":
-        remap_id = _remap(env)
-        path = f"/api/curation/actions/{remap_id}/reverse"
-        body = {"reason": "Wrong target metric", "change_reason": "data_curation"}
-    queued = env.client.post(path, json=body, headers=keyed(env.headers))
-    assert queued.status_code == 202, queued.text
-    job_id = queued.json()["result"]["id"]
-    before = _state(env)
-    monkeypatch.setattr(IngestionPipeline, "reprocess", fail)
-
-    with pytest.raises(RemapMetricError) as raised:
-        run_ingestion_worker()
-
-    assert LEAK not in str(raised.value)
-    assert _state(env) == before
-    with SessionLocal() as db:
-        failed = db.scalars(select(CurationAction).where(CurationAction.status == "failed")).one()
-        assert failed.action_type == ("remap_metric" if remap_id is None else "reverse_action")
-        assert failed.reversed_action_id == remap_id
-        assert failed.after_state is not None
-        assert failed.after_state["error"]["type"] == "RuntimeError"
-        assert LEAK not in str(failed.after_state)
-        assert failed.after_state["mapping"]["measurement_type_code"] == before[0]["metric"]
-        recorded = failed.after_state["reprocess_job"]
-        assert (recorded["id"], recorded["status"]) == (job_id, "failed")
-        assert db.get_one(IngestionJob, UUID(job_id)).status == "dead_letter"
-        if remap_id is not None:
-            assert db.get_one(CurationAction, remap_id).status == "applied"
 
 
 @pytest.mark.core

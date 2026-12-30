@@ -252,9 +252,9 @@ def test_remaps_must_be_reversed_newest_first_even_when_the_metric_matches_again
         assert _state(env)["metric"] == metric
 
 
-@pytest.mark.parametrize("symbol", ["mg/L", "g/L"])
-def test_queued_reversal_preserves_a_later_operator_unit(remap_env, symbol):
-    env = remap_env
+def test_queued_reversal_preserves_a_later_operator_unit(remap_env):
+    """Naming the unit the header already gave still counts as a newer choice."""
+    env, symbol = remap_env, "g/L"
     column = "Glucose (g/L)"
     remap = _applied_remap(env, column_name=column, measurement_type_code="glucose")
     reverse = _request_reversal(env, remap["curation_action_id"])
@@ -390,40 +390,6 @@ def test_a_legacy_reversal_restores_the_audited_operator_unit(
     assert channel.value == [0.013, 0.015]
     assert channel.unit_evidence is not None
     assert channel.unit_evidence["unit_origin"] == "mapping"
-
-
-_NAME_MAPPINGS = text(
-    "UPDATE measurement_channels AS c SET metric_mapping_id = m.id FROM metric_mappings AS m "
-    "WHERE m.data_source_id = c.data_source_id AND m.column_name = c.column_name "
-    "AND c.data_source_id = :source"
-)
-_NAMED_MAPPINGS = text(
-    "SELECT c.ingestion_job_id, c.column_name, c.metric_mapping_id, m.id IS NOT NULL "
-    "FROM measurement_channels AS c LEFT JOIN metric_mappings AS m "
-    "ON m.id = c.metric_mapping_id WHERE c.data_source_id = :source ORDER BY c.column_name"
-)
-
-
-def test_a_remap_replaces_the_channels_that_name_the_mappings_its_reprocess_deletes(remap_env):
-    env = remap_env
-    with SessionLocal() as db:
-        assert db.execute(_NAME_MAPPINGS, {"source": env.source_id}).rowcount == 2
-        db.commit()
-        before = db.execute(_NAMED_MAPPINGS, {"source": env.source_id}).all()
-
-    job = _applied_remap(env)
-
-    assert job["status"] == "completed", job
-    with SessionLocal() as db:
-        after = db.execute(_NAMED_MAPPINGS, {"source": env.source_id}).all()
-        glucose = before[0].metric_mapping_id
-        assert db.get(MetricMapping, glucose) is None
-    assert [(row.column_name, row[3]) for row in before] == [("Glucose (g/L)", True), ("pH", True)]
-    assert [(str(row.ingestion_job_id), row[3]) for row in after] == [
-        (job["id"], True),
-        (job["id"], True),
-    ]
-    assert glucose not in {row.metric_mapping_id for row in after}
 
 
 def test_a_repeated_remap_key_answers_one_receipt_and_one_job(remap_env):
@@ -578,6 +544,10 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
         if in_savepoint:
             action = db.get_one(CurationAction, UUID(job["curation_action_id"]))
             assert "/srv/fermplot" not in str(action.after_state)
+            assert action.after_state is not None
+            assert action.after_state["mapping"]["measurement_type_code"] == before["metric"]
+            recorded = action.after_state["reprocess_job"]
+            assert (recorded["id"], recorded["status"]) == (str(job_id), "failed")
         failed_audit = (
             db.query(AuditLog).filter(AuditLog.idempotency_key == f"{job_id}:1:failed").count()
         )

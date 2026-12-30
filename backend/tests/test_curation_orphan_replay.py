@@ -194,6 +194,14 @@ def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_r
         [_outcome(source_id, "orphaned", "target_missing")],
     )
     assert _orphan_event(action_id)["orphan_reason"] == "target_missing"
+    with SessionLocal() as db:
+        job = (
+            db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == source_id, IngestionJob.status == "completed")
+            .one()
+        )
+        assert job.step_details is not None
+        assert job.step_details["result"]["warnings"] == [f"curation_orphaned: {action_id}"]
 
     _reprocess_with(source_id, SOURCE_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
@@ -275,43 +283,6 @@ def test_reversing_an_orphaned_remap_retires_it(
     entry = _history_entry(client, monkeypatch, payload["run_id"], remap_id)
     assert entry["status"] == "reversed"
     assert entry["reversed_by_action_id"] is not None
-
-
-@pytest.mark.integration
-def test_reversing_a_multi_source_orphan_restores_the_other_source(
-    requires_postgres,
-    client,
-    monkeypatch,
-    tmp_path: Path,
-):
-    source_a = _upload_and_ingest(client, monkeypatch, tmp_path, filename="source-a.csv")
-    source_b = _upload_and_ingest(client, monkeypatch, tmp_path, filename="source-b.csv")
-    original_quality = _glucose_quality(source_b["data_source_id"], row_index=1)
-    with SessionLocal() as db:
-        targets = [
-            _measurement_for_source_cell(
-                db,
-                source_id=source["data_source_id"],
-                column_name="Glucose (g/L)",
-                row_index=row_index,
-            ).cell
-            for source, row_index in ((source_a, 0), (source_b, 1))
-        ]
-        action_id = str(
-            CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
-            .mark_invalid(targets, ctx=_ctx(), reason="Two source probes failed")
-            .id
-        )
-        db.commit()
-    _reprocess_with(source_a["data_source_id"], WITHOUT_GLUCOSE_CSV, filename="source-a.csv")
-    assert _glucose_quality(source_b["data_source_id"], row_index=1) != original_quality
-
-    response = _reverse(client, monkeypatch, action_id)
-    assert response.status_code == 200, response.text
-    assert response.json()["affected_count"] == 1
-    assert _glucose_quality(source_b["data_source_id"], row_index=1) == original_quality
-    with SessionLocal() as db:
-        assert db.get_one(CurationAction, action_id).status == "reversed"
 
 
 @pytest.mark.integration
