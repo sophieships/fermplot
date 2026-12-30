@@ -1,0 +1,358 @@
+{
+  "$defs": {
+    "WorkspaceBundleCounts": {
+      "additionalProperties": false,
+      "description": "Top-level record counts recorded in the bundle manifest.",
+      "properties": {
+        "artifacts": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Artifacts",
+          "type": "integer"
+        },
+        "audit_events": {
+          "minimum": 0,
+          "title": "Audit Events",
+          "type": "integer"
+        },
+        "boards": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Boards",
+          "type": "integer"
+        },
+        "effects_captures": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Effects Captures",
+          "type": "integer"
+        },
+        "experiments": {
+          "minimum": 0,
+          "title": "Experiments",
+          "type": "integer"
+        },
+        "omitted_sources": {
+          "minimum": 0,
+          "title": "Omitted Sources",
+          "type": "integer"
+        },
+        "reports": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Reports",
+          "type": "integer"
+        },
+        "runs": {
+          "minimum": 0,
+          "title": "Runs",
+          "type": "integer"
+        },
+        "samples": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Samples",
+          "type": "integer"
+        },
+        "sources": {
+          "minimum": 0,
+          "title": "Sources",
+          "type": "integer"
+        },
+        "vessels": {
+          "minimum": 0,
+          "title": "Vessels",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "experiments",
+        "runs",
+        "vessels",
+        "sources",
+        "omitted_sources",
+        "audit_events"
+      ],
+      "title": "WorkspaceBundleCounts",
+      "type": "object"
+    },
+    "WorkspaceBundleIncludedSource": {
+      "additionalProperties": false,
+      "description": "Lineage metadata for one source upload embedded under ``runs/<id>/sources/``.",
+      "properties": {
+        "checksum_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checksum Sha256"
+        },
+        "data_source_id": {
+          "format": "uuid",
+          "title": "Data Source Id",
+          "type": "string"
+        },
+        "filename": {
+          "title": "Filename",
+          "type": "string"
+        },
+        "integrity": {
+          "enum": [
+            "verified_sha256",
+            "unverified_source"
+          ],
+          "title": "Integrity",
+          "type": "string"
+        },
+        "member": {
+          "title": "Member",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "source_profile": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Profile"
+        },
+        "source_type": {
+          "title": "Source Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "data_source_id",
+        "member",
+        "filename",
+        "source_type",
+        "integrity"
+      ],
+      "title": "WorkspaceBundleIncludedSource",
+      "type": "object"
+    },
+    "WorkspaceBundleMember": {
+      "additionalProperties": false,
+      "description": "Integrity entry for one non-manifest file in the workspace bundle.",
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "bytes"
+      ],
+      "title": "WorkspaceBundleMember",
+      "type": "object"
+    },
+    "WorkspaceBundleOmittedSource": {
+      "additionalProperties": false,
+      "description": "Source upload referenced by a run that could not be embedded in the archive.",
+      "properties": {
+        "data_source_id": {
+          "format": "uuid",
+          "title": "Data Source Id",
+          "type": "string"
+        },
+        "filename": {
+          "title": "Filename",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "run_id": {
+          "format": "uuid",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "source_profile": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Profile"
+        },
+        "source_type": {
+          "title": "Source Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "data_source_id",
+        "filename",
+        "source_type",
+        "reason"
+      ],
+      "title": "WorkspaceBundleOmittedSource",
+      "type": "object"
+    },
+    "WorkspaceBundleWorkspaceRef": {
+      "additionalProperties": false,
+      "description": "Identity of the exported workspace.",
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "WorkspaceBundleWorkspaceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Root manifest covering every other member of a Workspace Bundle v1 ZIP.",
+  "properties": {
+    "bundle_format": {
+      "const": "fermplot-workspace-bundle",
+      "default": "fermplot-workspace-bundle",
+      "title": "Bundle Format",
+      "type": "string"
+    },
+    "bundle_format_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Bundle Format Version",
+      "type": "integer"
+    },
+    "catalog_fingerprint": {
+      "title": "Catalog Fingerprint",
+      "type": "string"
+    },
+    "counts": {
+      "$ref": "#/$defs/WorkspaceBundleCounts"
+    },
+    "export_scope": {
+      "default": "full",
+      "enum": [
+        "full",
+        "scientific"
+      ],
+      "title": "Export Scope",
+      "type": "string"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "included_sources": {
+      "items": {
+        "$ref": "#/$defs/WorkspaceBundleIncludedSource"
+      },
+      "title": "Included Sources",
+      "type": "array"
+    },
+    "members": {
+      "items": {
+        "$ref": "#/$defs/WorkspaceBundleMember"
+      },
+      "title": "Members",
+      "type": "array"
+    },
+    "omitted_sources": {
+      "items": {
+        "$ref": "#/$defs/WorkspaceBundleOmittedSource"
+      },
+      "title": "Omitted Sources",
+      "type": "array"
+    },
+    "run_bundle_format_version": {
+      "const": 4,
+      "default": 4,
+      "title": "Run Bundle Format Version",
+      "type": "integer"
+    },
+    "schemas": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Schemas",
+      "type": "array"
+    },
+    "workspace": {
+      "$ref": "#/$defs/WorkspaceBundleWorkspaceRef"
+    }
+  },
+  "required": [
+    "generated_at",
+    "catalog_fingerprint",
+    "workspace",
+    "counts",
+    "schemas",
+    "members"
+  ],
+  "title": "WorkspaceBundleManifest",
+  "type": "object"
+}

@@ -96,11 +96,22 @@ class TreatmentSummary(ResponseModel):
     mean: TreatmentStatistics
 
 
+type ComparisonTimeReason = Literal[
+    "missing_anchor",
+    "missing_absolute_timestamps",
+    "missing_relative_time",
+    "multiple_series",
+    "no_value",
+    "out_of_tolerance",
+    "tie",
+]
+
+
 class TreatmentTimeExclusion(ResponseModel):
     """One member whose nearest observation cannot contribute to a treatment cell."""
 
     run_id: str
-    reason: Literal["multiple_series", "tie", "out_of_tolerance", "no_value", "incompatible_series"]
+    reason: ComparisonTimeReason | Literal["incompatible_series"]
 
 
 class TreatmentTimeResult(TreatmentStatistics):

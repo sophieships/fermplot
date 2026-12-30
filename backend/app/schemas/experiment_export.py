@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.schemas.common import ClosedStrict, Digest, ResponseModel, Revision
-from app.schemas.experiment_lifecycle import CompletionIncompleteReason
+from app.schemas.experiments import CompletionIncompleteReason
 from app.schemas.prepared_study import PreparedStudy
 
 

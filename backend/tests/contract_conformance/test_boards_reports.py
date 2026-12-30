@@ -52,7 +52,7 @@ def test_boards_reports(operation, report_world, ids):
     identifiers = ids(study, board_id=BOARD, publication_id=publication_id)
     headers = authorized_headers(study.actor)
 
-    def known_missing(case, response):
+    def not_found(case, response):
         if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
             return False
         if any(
@@ -67,34 +67,6 @@ def test_boards_reports(operation, report_world, ids):
                     if isinstance(item, dict) and "artifact_id" in item
                 )
         return False
-
-    def known_validation(case, response):
-        code = (
-            "invalid_publication_request"
-            if operation.path.endswith("/publish")
-            else "invalid_board_request"
-        )
-        return (
-            operation.definition.raw["operationId"]
-            in {"create_board", "update_board", "publish_board"}
-            and response.status_code == 422
-            and response.json()
-            == {"detail": {"code": code, "message": "Check the request fields and try again."}}
-        )
-
-    known = (
-        ("body-schema", known_validation),
-        (
-            "body-schema",
-            lambda case, response: (
-                operation.definition.raw["operationId"]
-                in {"list_boards", "list_report_publications"}
-                and "cursor" in (case.query or {})
-                and response.status_code == 422
-                and response.json() == {"detail": {"code": "invalid_cursor"}}
-            ),
-        ),
-    )
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -118,19 +90,17 @@ def test_boards_reports(operation, report_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known, not_found=known_missing)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=known, not_found=known_missing)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, prepare=prepare, known=known, not_found=known_missing
-        )
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     if operation.path_parameters:

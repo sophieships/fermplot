@@ -577,6 +577,20 @@ def test_parse_assay_csv_refuses_a_note_whose_quote_never_closes(write_csv):
     assert caught.value.context == {"row": 3, "reason": "quote_unterminated"}
 
 
+def test_parse_assay_csv_refuses_a_note_whose_quote_closes_on_the_next_sample(write_csv):
+    path = write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit,deviation_note\n"
+        'S-2,8,glucose,12.5,g/L,"late draw\n'
+        'S-3,16,glucose,6.1,g/L,"on time"\n'
+    )
+
+    with pytest.raises(AssayCSVError) as caught:
+        parse_assay_csv(path)
+
+    assert caught.value.code == "assay_csv_invalid"
+    assert caught.value.context == {"row": 2, "reason": "quote_misplaced"}
+
+
 def test_parse_assay_csv_keeps_multiline_and_escaped_quote_notes(write_csv):
     path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,deviation_note\n"

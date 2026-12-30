@@ -56,3 +56,41 @@ def test_schema_database_error_returns_a_generic_500(
     assert response.status_code == 500
     assert "private_table" not in response.text
     assert "secret_column" not in response.text
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("path", ["/api/docs/schema", "/api/docs/schema/tables"])
+def test_schema_answers_a_coded_503_when_the_database_is_unreachable(
+    path, monkeypatch, api_client, principal_factory
+):
+    unreachable = create_engine("postgresql+psycopg://nobody@127.0.0.1:1/absent")
+    monkeypatch.setattr(docs, "engine", unreachable)
+    client = api_client(principal=principal_factory(platform_roles=["admin"]), lifespan=False)
+
+    response = client.get(path)
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": {
+            "code": "database_unavailable",
+            "message": "Database temporarily unavailable",
+        }
+    }
+
+
+@pytest.mark.integration
+def test_schema_endpoints_describe_the_live_database(
+    guarded_database, api_client, principal_factory
+):
+    client = api_client(principal=principal_factory(platform_roles=["admin"]), lifespan=False)
+
+    schema = client.get("/api/docs/schema")
+    summary = client.get("/api/docs/schema/tables")
+
+    assert schema.status_code == 200, schema.text
+    assert summary.status_code == 200, summary.text
+    tables = schema.json()["tables"]
+    assert tables["runs"]["columns"]["id"]["nullable"] is False
+    assert {table["name"]: table["column_count"] for table in summary.json()["tables"]} == {
+        name: len(table["columns"]) for name, table in tables.items()
+    }

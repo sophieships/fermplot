@@ -24,6 +24,11 @@ from app.models.domain import (
 from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from tests.balance_response_fixtures import (
+    ALIGNED_IVCD,
+    CELLS,
+    IVCD,
+    READINGS,
+    VOLUME,
     _amount_growth,
     _bounded_yield,
     _cell_consumption,
@@ -33,8 +38,11 @@ from tests.balance_response_fixtures import (
     _fed_run,
     _formation,
     _inoculate,
+    _integrals_spec,
     _measured_formation,
+    _review_metrics,
     _scale_formation,
+    _withdraw_alignment,
     _write,
     balance_spec,
 )
@@ -106,6 +114,71 @@ def _mass_harvest(lab):
     return spec
 
 
+def _final_draw_productivity(lab):
+    """Open at 1 h and harvest 1.5 L at 4 h between weight readings at 0 h and 5 h."""
+    _online(lab, "scale.csv", "0,2000\n5,500\n", {"Broth Weight (g)": ("vessel_weight", "g")})
+    _online(
+        lab,
+        "density.csv",
+        "0,1000\n1,1000\n2,1050\n4,1000\n5,1000\n",
+        {"Broth density (g/L)": ("broth_density", "g/L")},
+    )
+    _online(lab, "sampling.csv", "0,0\n5,0\n", {"Sampled volume": ("sampled_volume", "L")})
+    weight, density, sampled = (
+        str(lab.metrics[code][0]) for code in ("vessel_weight", "broth_density", "sampled_volume")
+    )
+    _write(
+        lab,
+        "PUT",
+        "/volume-source",
+        200,
+        source="weight_over_density",
+        metric_id=weight,
+        broth_mass_tared=True,
+        density={"form": "series", "metric_id": density},
+    )
+    headers = ["Sample", "Time (h)", "Draw", "Kind", "Product"]
+    _upload(
+        lab,
+        "product.csv",
+        ",".join(headers) + "\nS1,1,,analytical_sample,4\nH4,4,1.5,final_harvest,12\n",
+        layout=profile(
+            headers,
+            [
+                SAMPLE_CODE,
+                HOURS,
+                {"role": "sample_volume", "unit": "L"},
+                {"role": "withdrawal_kind", "labels": {}},
+                analyte("lactate_conc", "g/L"),
+            ],
+            target="samples",
+            units="none",
+        ),
+    )
+    for event, hour in (("inoculation", 1), ("Harvest", 4)):
+        _write(
+            lab,
+            "POST",
+            "/events",
+            201,
+            event_type=event,
+            event_ts_utc=f"2026-01-01T0{hour}:00:00Z",
+        )
+    spec = balance_spec("volumetric_productivity:v1", concentration=lab.metrics["lactate_conc"][0])
+    spec["inputs"]["sampled_volume"] = {"metric_id": sampled, "source_kind": "measurements"}
+    spec["calculation"]["parameters"] = {"max_bracket_gap_hours": 5, "variant": "culture_average"}
+    return spec
+
+
+def _integrals_off_the_ivcd_clock(lab):
+    """Leave the cell counts on their own clock beside an imported IVCD on the run clock."""
+    _review_metrics(lab, viable_cell_density="cells/mL", ivcd="10^6 cell day/mL")
+    cells, *_ = _online(lab, "viable-cells.csv", READINGS, VOLUME | CELLS)
+    _online(lab, "reported.csv", ALIGNED_IVCD, IVCD)
+    _withdraw_alignment(lab, cells)
+    return _integrals_spec(lab)
+
+
 CASES = {
     "balance-formation": _measured_formation,
     "balance-scale": _scale_formation,
@@ -126,6 +199,8 @@ CASES = {
         readings=((0, 5), (24, "<0.1"), (48, 1)),
         end_volume=1.2,
     ),
+    "balance-productivity-final-draw": _final_draw_productivity,
+    "balance-integrals-off-ivcd-clock": _integrals_off_the_ivcd_clock,
 }
 
 

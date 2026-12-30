@@ -1,14 +1,18 @@
 """A staged source file is its workspace's alone, in the API and in the database (#2035)."""
 
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.database import engine
 from app.models.domain import (
+    Experiment,
+    ExperimentDesignUnit,
+    IngestionUploadDestination,
     Run,
     StagedSourceFile,
 )
@@ -16,7 +20,7 @@ from app.services.retained_storage import reserve_retained_upload
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership, commit_user, session_authorization
 from tests.layout_profile_fixtures import HOURS, document, value
-from tests.source_file_split_fixtures import _plate, _split, _staged
+from tests.source_file_split_fixtures import _counts, _plate, _split, _staged
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, prepare_ingest_env
 from tests.upload_fixtures import (
     PLAIN_CSV,
@@ -45,6 +49,22 @@ def two_workspaces(requires_postgres, monkeypatch, tmp_path):
         db.commit()
         other_run = str(run.id)
     return {"Authorization": owner_key}, stranger, other, other_run
+
+
+def _planned_unit(workspace_id) -> dict[str, str]:
+    with Session(engine) as db:
+        experiment = Experiment(workspace_id=workspace_id, name="Planned study")
+        db.add(experiment)
+        db.flush()
+        unit = ExperimentDesignUnit(
+            workspace_id=workspace_id,
+            experiment_id=experiment.id,
+            position=1,
+            sample_role="control",
+        )
+        db.add(unit)
+        db.commit()
+        return {"experiment_id": str(experiment.id), "unit_id": str(unit.id)}
 
 
 def test_a_staged_file_in_another_workspace_is_not_found_to_read_promote_or_delete(
@@ -132,32 +152,50 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
 def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_split(
     two_workspaces, client, tmp_path
 ):
-    owner, stranger, _, other_run = two_workspaces
+    owner, stranger, other, other_run = two_workspaces
+    planned, other_planned = _planned_unit(INGEST_WORKSPACE_ID), _planned_unit(other)
     plate = b"Time (h),Well,OD 600\n0,A01,0.1\n0,A02,0.2\n"
     staged = _stage(client, owner, content=plate)
     assert staged.status_code == 201, staged.text
     staged_id = staged.json()["result"]["id"]
     layout = document(["Time (h)", "Well", "OD 600"], [HOURS, {"role": "series_key"}, value()])
 
+    def study(headers, destination):
+        response = client.get(f"/api/experiments/{destination['experiment_id']}", headers=headers)
+        assert response.status_code == 200, response.text
+        return response.headers["ETag"], response.json()
+
+    other_study = study(stranger, other_planned)
+    etags = {
+        planned["experiment_id"]: study(owner, planned)[0],
+        other_planned["experiment_id"]: other_study[0],
+    }
+
     def split(headers, rows):
+        named = {row["destination"]["experiment_id"] for row in rows if "destination" in row}
         return client.post(
             f"/api/source-files/{staged_id}/split",
-            json={"layout_profile": layout, "timezone": "UTC", "rows": rows},
+            json={
+                "layout_profile": layout,
+                "timezone": "UTC",
+                "rows": rows,
+                "experiment_etags": {key: etags[key] for key in named},
+            },
             headers=keyed(headers),
         )
 
+    before = _counts(engine)
     taken = split(stranger, [{"series": "A01", "run_id": other_run}])
     foreign_run = split(owner, [{"series": "A01", "run_id": other_run}])
-    foreign_unit = split(
+    foreign_unit = split(owner, [{"series": "A01", "destination": other_planned}])
+    after_refusals = _counts(engine)
+    own = split(
         owner,
         [
-            {
-                "series": "A01",
-                "destination": {"experiment_id": str(uuid4()), "unit_id": str(uuid4())},
-            }
+            {"series": "A01", "destination": planned},
+            {"series": "A02", "new_run_name": "Owner A02"},
         ],
     )
-    own = split(owner, [{"series": "A02", "new_run_name": "Owner A02"}])
     assert own.status_code == 202, own.text
     split_id = own.json()["result"]["id"]
     owner_read = client.get(f"/api/source-file-splits/{split_id}", headers=owner)
@@ -165,8 +203,20 @@ def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_sp
 
     for refused in (taken, foreign_run, foreign_unit, stranger_read):
         assert (refused.status_code, refused.json()) == NOT_FOUND
+    assert after_refusals == before
+    assert study(stranger, other_planned) == other_study
+    with Session(engine) as db:
+        intents = db.scalars(select(IngestionUploadDestination)).all()
+        assert [(row.workspace_id, str(row.unit_id)) for row in intents] == [
+            (INGEST_WORKSPACE_ID, planned["unit_id"])
+        ]
+        unit = db.get_one(ExperimentDesignUnit, UUID(other_planned["unit_id"]))
+        assert (unit.workspace_id, unit.current_run_id) == (other, None)
     assert owner_read.status_code == 200, owner_read.text
-    assert [entry["series"] for entry in owner_read.json()["series"]] == ["A02"]
+    assert [(entry["series"], entry["destination"]) for entry in owner_read.json()["series"]] == [
+        ("A01", planned),
+        ("A02", None),
+    ]
 
 
 def test_a_split_refuses_only_a_matching_source_in_its_own_workspace(two_workspaces, client):

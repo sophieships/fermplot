@@ -261,6 +261,48 @@ def test_prepared_completion_matches_completion_fitted_in_the_write(study, monke
         assert _completion_evidence(db, UUID(completed["id"]), capture_id) == baseline
 
 
+def test_experiment_detail_reports_the_warnings_completion_would_refuse(study):
+    def warnings():
+        """Read the opted-in warnings, checking them against a completion at the same revision."""
+        plain = study.client.get(study.root)
+        read = study.client.get(study.root, params={"include_completion_warnings": True})
+        assert read.status_code == 200, read.text
+        found = read.json()["completion_warnings"]
+        assert read.json() == {**plain.json(), "completion_warnings": found}
+        assert "completion_warnings" not in plain.json()
+        assert read.headers["ETag"] == plain.headers["ETag"]
+        if found:
+            refused = study.client.post(
+                study.root + "/transitions",
+                json={"action": "complete", "conclusion": "Reviewed"},
+                headers={"Idempotency-Key": str(uuid4()), "If-Match": read.headers["ETag"]},
+            )
+            assert refused.status_code == 409, refused.text
+            assert refused.json()["detail"]["reasons"] == found
+        return found
+
+    study.refresh(study.run_ids)
+    assert warnings() == ["uncomputed_response"]
+    study.write("POST", f"/reference-runs/{study.reference_id}/remove", {})
+    assert warnings() == []
+    peak = _versions(study.client, study.experiment_id)["Peak"]
+    spec = peak["active_spec"]["spec"]
+    added = [
+        {"label": f"Response {position}", "position": position, "is_primary": False, "spec": spec}
+        for position in range(1, 5)
+    ]
+    changed = {**spec, "calculation": {**spec["calculation"], "method": "min:v1"}}
+    fifth = {"id": peak["id"], "position": 5, "spec": changed}
+    study.write("PUT", "/responses", {"responses": [fifth, *added]})
+    assert warnings() == ["stale_response", "uncomputed_response"]
+    retired = [
+        {"id": item["id"], "retire": True}
+        for item in _versions(study.client, study.experiment_id).values()
+    ]
+    study.write("PUT", "/responses", {"responses": retired})
+    assert warnings() == ["no_response_definitions"]
+
+
 def test_prepared_completion_freezes_all_columns_and_home_reference_coverage(
     responses, monkeypatch
 ):

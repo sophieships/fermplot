@@ -59,6 +59,7 @@ from app.services.balance.kernel.gas_record import (
 )
 from app.services.balance.kernel.mass import MassClosure, independent_mass_basis, mass_closure
 from app.services.balance.kernel.productivity import productivity_balance
+from app.services.balance.kernel.rate_integrals import cumulative_from_rate, integrate_feed_rate
 from app.services.balance.kernel.reading import (
     event_in_window,
     knots,
@@ -97,9 +98,7 @@ from app.services.balance.kernel.specific_rates import (
 )
 from app.services.balance.kernel.vessel import (
     BalanceRefused,
-    cumulative_from_rate,
     density_at,
-    integrate_feed_rate,
     online_value,
 )
 

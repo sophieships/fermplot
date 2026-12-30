@@ -103,7 +103,10 @@ from app.services.audit_snapshots import (
 from app.services.command_receipts import command_body
 from app.services.comparison_assays import with_comparison_assays
 from app.services.comparison_at_time import ComparisonAtTimes
-from app.services.comparison_collectors import ComparisonCollectors
+from app.services.comparison_collectors import (
+    COMPARISON_CALCULATION_VERSION,
+    ComparisonCollectors,
+)
 from app.services.comparison_treatments import compare_treatments
 from app.services.event_anchors import comparison_anchor_origins
 from app.services.run_commands import (
@@ -489,6 +492,7 @@ def compare_runs(
         )
     identity = {
         "representation": "scientific-dataset-v2",
+        "calculation_version": COMPARISON_CALCULATION_VERSION,
         "series_representation": comparison.series_representation,
         "request": comparison.model_dump(
             mode="json", exclude={"expected_revisions", "expected_catalog_fingerprint", "at_times"}
@@ -599,6 +603,7 @@ def compare_runs(
             event_alignment=prepared.event_alignment,
             anchor_origin=anchor_origin,
             occurrence_origin=occurrence_origin,
+            calculation_version=COMPARISON_CALCULATION_VERSION,
             fingerprint=fingerprint,
             catalog_fingerprint=catalog_fingerprint,
             input_revisions=input_revisions,

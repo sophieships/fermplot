@@ -19,9 +19,9 @@ from app.models.domain import (
 from app.models.effects_captures import ExperimentCompletionEffectsPin
 from app.schemas.experiment_lifecycle import (
     CompletionEffectsOutcome,
-    CompletionIncompleteReason,
     CompletionPreparedManifest,
 )
+from app.schemas.experiments import CompletionIncompleteReason
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.services.command_transactions import InputsChanged
 from app.services.effects.retained import (
@@ -85,13 +85,9 @@ def _completion_matrix(
     )
 
 
-def completion_preparation_matrix(
-    db: Session, experiment: Experiment, body: Mapping[str, object]
-) -> PreparedStudy | None:
-    """Read the matrix in its completed refresh mode when there is Effects evidence to load."""
-    response_ids = _completion_response_ids(db, experiment, lock=False)
-    if not response_ids:
-        return None
+def _snapshot_matrix(
+    db: Session, experiment: Experiment, response_ids: list[UUID]
+) -> PreparedStudy:
     reference = ExperimentReferenceRun
     reference_ids = list(
         db.scalars(
@@ -104,7 +100,23 @@ def completion_preparation_matrix(
             .order_by(reference.id)
         )
     )
-    matrix = _completion_matrix(db, experiment, response_ids, reference_ids)
+    return _completion_matrix(db, experiment, response_ids, reference_ids)
+
+
+def completion_warnings(db: Session, experiment: Experiment) -> list[CompletionIncompleteReason]:
+    """List what completing would ask the user to acknowledge, read from the caller's snapshot."""
+    response_ids = _completion_response_ids(db, experiment, lock=False)
+    return completion_incomplete_reasons(_snapshot_matrix(db, experiment, response_ids))
+
+
+def completion_preparation_matrix(
+    db: Session, experiment: Experiment, body: Mapping[str, object]
+) -> PreparedStudy | None:
+    """Read the matrix in its completed refresh mode when there is Effects evidence to load."""
+    response_ids = _completion_response_ids(db, experiment, lock=False)
+    if not response_ids:
+        return None
+    matrix = _snapshot_matrix(db, experiment, response_ids)
     if not any(run.membership == "home" and not run.archived for run in matrix.rows):
         return None
     _require_acknowledgment(body, completion_incomplete_reasons(matrix))

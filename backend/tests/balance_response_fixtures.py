@@ -23,6 +23,11 @@ from tests.unit_resolution_support import keyed
 ORIGIN = "2026-01-01T00:00:00Z"
 DENSITY = {"form": "constant", "g_per_l": 1030, "source": "Pycnometer"}
 _ASSAY = "sample_code,sample_time_hours,analyte,value,unit,method,injection\n"
+VOLUME = {"Volume": ("vessel_volume", "L")}
+CELLS = {"Viable cells": ("viable_cell_density", "cells/mL")}
+READINGS = "0,1,500000\n24,1,1000000\n48,1.05,2000000\n72,1.1,3000000\n"
+IVCD = {"Imported IVCD": ("ivcd", "10^6 cell day/mL")}
+ALIGNED_IVCD = "0,0\n24,0.8\n48,2.3\n72,4.8\n"
 
 
 def balance_spec(method, **roles):
@@ -292,6 +297,20 @@ def _cell_consumption(
     spec["inputs"]["biomass"]["source_kind"] = "measurements"
     spec["calculation"]["parameters"].update(direction="consumption", max_bracket_gap_hours=24)
     return spec
+
+
+def _integrals_spec(lab):
+    _declare_probe(lab)
+    spec = balance_spec("viable_cell_integrals:v1", biomass=lab.metrics["viable_cell_density"][0])
+    spec["inputs"]["biomass"]["source_kind"] = "measurements"
+    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 24
+    spec["selection"] = {"window": {"kind": "interval", "start_hours": 24, "end_hours": 72}}
+    return spec
+
+
+def _withdraw_alignment(lab, source):
+    response = lab.client.delete(f"/api/data-sources/{source}/clock-alignment", headers=keyed({}))
+    assert response.status_code == 200, response.text
 
 
 def _fed_yield(lab):

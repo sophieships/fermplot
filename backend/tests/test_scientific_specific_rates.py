@@ -11,7 +11,13 @@ from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import BalanceRole, ScientificSpecV2
 from app.schemas.run_solutions import RunSolutionDeclare
 from app.schemas.run_volumes import RunVolumeSourceDeclare
-from app.services.balance.evaluator import evaluate_balance_spec, retain_balance_result
+from app.services.balance.evaluator import (
+    REPORTED_IVCD_INPUT,
+    RunChannels,
+    evaluate_balance_run,
+    evaluate_balance_spec,
+    retain_balance_result,
+)
 from app.services.balance.kernel import OpeningContext, Series, WithdrawalSource
 from app.services.balance.run_facts import RunFacts, SolutionFacts, Withdrawals
 from app.services.scientific_methods import Observation
@@ -669,6 +675,85 @@ def test_viable_cell_reference_case():
     assert first.value is not None
     assert first.value * 24 == pytest.approx(1.8000e10)
     assert first.value * 24 / 1.7312e10 - 1 == pytest.approx(0.040, abs=0.0005)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("imported", "value", "times", "reason"),
+    [
+        ([(12, 0.4), (36, 1.2), (60, 3.55), (84, 6.05)], 4.0e9, (12, 36, 60, 84), None),
+        (
+            [(12.2, 0.4), (36.2, 1.2), (60.4, 3.55), (84.4, 6.05)],
+            3.965e9,
+            (12.2, 36.2, 60.4, 84.4),
+            None,
+        ),
+        ([(24, 0.8), (72, 4.8)], 4.0e9, (24, 72), None),
+        ([(12.2, 0.4), (36.2 + 1 / 3600, 1.2), (72, 4.8)], None, None, "bracket_too_wide"),
+        ([(24, 0.8), (60.4, 3.55), (84.4 + 1 / 3600, 6.05)], None, None, "bracket_too_wide"),
+        ([(11.9, 0.4), (36, 1.2), (72, 4.8)], None, None, "bracket_too_wide"),
+        ([(24, 0.8), (60, 3.55), (84.1, 6.05)], None, None, "bracket_too_wide"),
+        ([(0, 0), (72, 4.8)], None, None, "bracket_too_wide"),
+        ([(36, 1.2), (72, 4.8)], None, None, "no_online_bracket"),
+        ([(24, 0.8), (60, 3.55)], None, None, "no_online_bracket"),
+    ],
+    ids=[
+        "both-edges-at-the-cap",
+        "fractional-hours-at-the-cap",
+        "both-edges-observed",
+        "start-one-second-over-the-cap",
+        "end-one-second-over-the-cap",
+        "start-over-the-cap",
+        "end-over-the-cap",
+        "whole-window-segment",
+        "start-unbracketed",
+        "end-unbracketed",
+    ],
+)
+def test_reported_ivcd_is_read_under_the_gap_cap_at_each_window_edge(
+    imported, value, times, reason
+):
+    density = run_input([(0, 0.5), (24, 1.0), (48, 2.0), (72, 3.0)])
+    inputs = {
+        "biomass": density,
+        "run.volume": run_input([(0, 1.00), (24, 1.00), (48, 1.05), (72, 1.10)]),
+        REPORTED_IVCD_INPUT: run_input(imported),
+    }
+    spec = balance_spec(
+        "viable_cell_integrals:v1",
+        {"biomass": density},
+        window={"kind": "interval", "start_hours": 24, "end_hours": 72},
+        gap=24,
+    )
+    facts, _ = vessel_facts(RUN, OTHER_RUN, [])
+    result = evaluate_balance_run(
+        spec,
+        RUN,
+        {UNIT: MetricIdentity("concentration", "viable_cells", canonical_symbol="10^6 cells/mL")},
+        {},
+        facts=facts,
+        run=RunChannels(
+            metric_ids={"run.volume": OTHER_RUN, REPORTED_IVCD_INPUT: ACQUISITION},
+            reasons={},
+            volume_window=lambda: None,
+            gas_source=None,
+            refusal=None,
+            read=inputs.__getitem__,
+        ),
+    )
+    assert _value(result) == pytest.approx(4.25e9)
+    integrals = result.viable_cell_integrals
+    assert integrals is not None
+    assert integrals.ivcd_cell_days_per_l == pytest.approx(4.0e9)
+    assert integrals.reported_reason == reason
+    if value is None:
+        assert integrals.reported is None
+    else:
+        assert integrals.reported is not None
+        assert integrals.reported.value_cell_days_per_l == pytest.approx(value)
+        assert integrals.reported.reading_times_hours == times
+    assert result.accounting[REPORTED_IVCD_INPUT].included == len(imported)
+    assert result.unread_inputs == ()
 
 
 def test_viable_cell_growth_uses_amounts():

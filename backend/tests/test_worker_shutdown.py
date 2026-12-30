@@ -1,5 +1,6 @@
-"""A worker process asked to stop by SIGTERM or SIGINT finishes its threads and exits 0."""
+"""A worker process ends its threads when it is asked to stop and when its startup fails."""
 
+import os
 import signal
 import subprocess
 import sys
@@ -90,3 +91,94 @@ def test_a_stop_signal_that_interrupts_a_log_write_still_stops_the_worker():
 
     assert child.returncode == 0, child.stderr
     assert "Worker stopped" in child.stderr
+
+
+RECORDED_WORKER = """
+import sys, threading
+from sqlalchemy import Engine, event
+from app.workers import __main__ as worker
+
+start = threading.Thread.start
+
+def start_or_refuse(thread):
+    if thread.name in sys.argv[1:]:
+        raise RuntimeError("can't start new thread")
+    start(thread)
+    print("started", thread.name)
+
+threading.Thread.start = start_or_refuse
+event.listen(Engine, "engine_disposed", lambda _engine: print("engine disposed"))
+try:
+    worker.main()
+finally:
+    print("alive", *(thread.name for thread in threading.enumerate()))
+"""
+
+
+@pytest.fixture
+def failed_startup(tmp_path):
+    def run(*refused_threads: str, **settings: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-c", RECORDED_WORKER, *refused_threads],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            env={
+                **os.environ,
+                # Nothing listens on port 1, so the real threads run without a database.
+                "DATABASE_URL": "postgresql+psycopg://test:test@127.0.0.1:1/test",
+                "UPLOAD_STORAGE_DIR": str(tmp_path),
+                **settings,
+            },
+        )
+
+    return run
+
+
+@pytest.mark.parametrize(
+    "setting", ["RESERVATION_SWEEP_INTERVAL_SECONDS", "RESERVATION_SWEEP_AGE_HOURS"]
+)
+def test_an_invalid_sweep_setting_ends_the_worker_before_a_thread_starts(failed_startup, setting):
+    child = failed_startup(**{setting: "0"})
+
+    assert child.returncode == 1, child.stderr
+    assert f"{setting} must be greater than zero" in child.stderr
+    assert child.stdout.splitlines() == ["alive MainThread"]
+
+
+@pytest.mark.parametrize("setting", ["JOB_REAPER_INTERVAL_SECONDS", "PREVIEW_JOB_POLL_SECONDS"])
+def test_an_invalid_job_setting_ends_the_purge_and_the_sweep(failed_startup, setting):
+    child = failed_startup(**{setting: "-1"})
+
+    assert child.returncode == 1, child.stderr
+    assert f"{setting} must be greater than zero" in child.stderr
+    assert child.stdout.splitlines() == [
+        "started session-purge",
+        "started reservation-sweep",
+        "engine disposed",
+        "alive MainThread",
+    ]
+
+
+def test_a_sweep_thread_that_cannot_start_ends_the_purge(failed_startup):
+    child = failed_startup("reservation-sweep")
+
+    assert child.returncode == 1, child.stderr
+    assert child.stdout.splitlines() == [
+        "started session-purge",
+        "engine disposed",
+        "alive MainThread",
+    ]
+
+
+def test_a_job_thread_that_cannot_start_ends_the_idle_job_loops(failed_startup):
+    child = failed_startup("system-recompute", INGESTION_WORKER_POLL_SECONDS="3600")
+
+    assert child.returncode == 1, child.stderr
+    events = child.stdout.splitlines()
+    assert "started ingestion-jobs" in events
+    assert events[-1] == "alive MainThread"
+    loops = [name for name in events if name.startswith("started") and name.endswith("-jobs")]
+    # One engine per loop, the reaper's and the worker's own.
+    assert events.count("engine disposed") == len(loops) + 2

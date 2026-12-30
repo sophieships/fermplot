@@ -73,6 +73,7 @@ const comparisonResponse: RunComparisonResponse = {
   quality_filter: ['good', 'suspect'],
   events: {},
   event_alignment: null,
+  calculation_version: 1,
   fingerprint: 'b'.repeat(64),
   catalog_fingerprint: 'a'.repeat(64),
   input_revisions: [

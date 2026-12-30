@@ -1,5 +1,6 @@
 import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import type { RequiredChangeReason } from '@/lib/change-reason';
@@ -20,21 +21,37 @@ function ingestionRefusal(failure: unknown): CommandRefusal | null {
   return { error: (code && INGESTION_REFUSALS[code]) || getApiErrorMessage(failure) };
 }
 
-/** Queues one ingestion retry or reprocess at a time and answers the job it queued. */
+/**
+ * Queues an ingestion retry or a mapping's reprocess and answers the job its key names, which on
+ * a replay may already have ended. Each job and each mapping keeps its own unconfirmed key.
+ */
 export function useIngestionCommand() {
   const { run, ...command } = useReceiptCommand<IngestionAcceptedResponse>({
     invalidate: [],
     refusal: ingestionRefusal,
-    independentAttempts: true,
   });
 
   return {
     ...command,
     retry: (jobId: string) =>
-      run(commandSignature('ingestion.retry', jobId), (key) => ingestionsAPI.retry(jobId, key)),
-    reprocess: (dataSourceId: string, body: RequiredChangeReason) =>
-      run(commandSignature('ingestion.reprocess', [dataSourceId, body]), (key) =>
-        ingestionsAPI.reprocess(dataSourceId, body, key)
+      run(commandSignature('ingestion.retry', jobId), (key) => ingestionsAPI.retry(jobId, key), {
+        target: jobId,
+      }),
+    reprocess: (
+      mapping: MetricMapping,
+      body: RequiredChangeReason,
+      onFailure: (error: string) => void
+    ) =>
+      run(
+        commandSignature('ingestion.reprocess', [
+          mapping.data_source_id,
+          mapping.id,
+          mapping.current_metric?.id,
+          mapping.unit?.id,
+          body,
+        ]),
+        (key) => ingestionsAPI.reprocess(mapping.data_source_id, body, key),
+        { target: mapping.id, onFailure }
       ),
   };
 }
