@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import {
   type PreparedCell,
@@ -34,15 +35,22 @@ async function readCompletionWarnings(experiment: ExperimentDetail, signal: Abor
       'The experiment changed while its completion warnings were loading. Load the latest experiments again.',
       null
     );
-  const references = await experimentActionsAPI.references(experiment.id, 0, false, { signal });
-  if (references.etag !== experimentEtag(experiment)) throw changed();
+  const [references, responses] = await Promise.all([
+    experimentActionsAPI.references(experiment.id, 0, false, { signal }),
+    experimentResponsesAPI.list(experiment.id, {}, { signal }),
+  ]);
+  const etag = experimentEtag(experiment);
+  if (references.etag !== etag || responses.etag !== etag) throw changed();
   const reference_run_ids = references.data.references.map((reference) => reference.run_id);
+  // Without `response_ids` the matrix covers only the first four responses.
+  const response_ids = responses.data.responses.map((response) => response.id);
+  const selection = { reference_run_ids, ...(response_ids.length ? { response_ids } : {}) };
   const warnings = new Set<CompletionAcknowledgmentReason>();
   let runs = 0;
   for (let offset = 0; offset === 0 || offset < runs; offset += MATRIX_PAGE) {
     const matrix = await studyResultsAPI.matrix(
       experiment.id,
-      { reference_run_ids, limit: MATRIX_PAGE, offset },
+      { ...selection, limit: MATRIX_PAGE, offset },
       { signal }
     );
     if (matrix.record_revision !== experiment.record_revision) throw changed();

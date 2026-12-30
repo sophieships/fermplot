@@ -77,10 +77,9 @@ function TransitionDialog({
   const [open, setOpen] = useState(true);
   const [reason, setReason] = useState(''),
     [conclusion, setConclusion] = useState('');
-  const [acknowledgedWarnings, setAcknowledgedWarnings] = useState<
-    CompletionAcknowledgmentReason[] | null
-  >(null);
-  const [incomplete, setIncomplete] = useState<CompletionAcknowledgmentReason[] | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [incomplete, setIncomplete] = useState<CompletionAcknowledgmentReason[]>([]);
+  const [changedWarnings, setChangedWarnings] = useState<string[]>([]);
   const [restoreAs, setRestoreAs] = useState('');
   const [changeReason, setChangeReason] = useState<ChangeReason | null>(null);
   const [changeReasonNote, setChangeReasonNote] = useState('');
@@ -97,23 +96,25 @@ function TransitionDialog({
       const parsed = CompletionAcknowledgmentDetailSchema.safeParse(detail);
       if (parsed.success) {
         setIncomplete(parsed.data.reasons);
-        setAcknowledgedWarnings(null);
+        setAcknowledged(false);
+        setChangedWarnings([]);
       }
     },
   });
   const latest = command.latest?.find((row) => row.id === experiment.id);
-  const reviewsWarnings = action === 'complete' && command.conflict && incomplete !== null;
+  const reviewsWarnings = action === 'complete' && command.conflict;
   const latestWarnings = useCompletionWarnings(latest, reviewsWarnings);
   const [loadedWarnings, setLoadedWarnings] = useState(latestWarnings.data);
   if (latestWarnings.data && latestWarnings.data !== loadedWarnings) {
     setLoadedWarnings(latestWarnings.data);
-    setIncomplete(latestWarnings.data);
+    const changes = warningChanges(incomplete, latestWarnings.data);
+    if (changes.length > 0) {
+      setIncomplete(latestWarnings.data);
+      setAcknowledged(false);
+      setChangedWarnings(changes);
+    }
   }
-  const hasWarnings = Boolean(incomplete?.length);
-  const changes = acknowledgedWarnings
-    ? warningChanges(acknowledgedWarnings, incomplete ?? [])
-    : [];
-  const acknowledged = hasWarnings && acknowledgedWarnings !== null && changes.length === 0;
+  const hasWarnings = incomplete.length > 0;
   function dismiss() {
     if (command.pending) setOpen(false);
     else {
@@ -217,7 +218,7 @@ function TransitionDialog({
                       onChange={(event) => setConclusion(event.target.value)}
                     />
                   </div>
-                  {incomplete && hasWarnings && (
+                  {hasWarnings && (
                     <div className="space-y-2 rounded-md border p-3">
                       <p className="text-sm font-medium">
                         This experiment&apos;s evidence is incomplete:
@@ -232,9 +233,10 @@ function TransitionDialog({
                           type="checkbox"
                           className="mt-1 accent-primary"
                           checked={acknowledged}
-                          onChange={(event) =>
-                            setAcknowledgedWarnings(event.target.checked ? incomplete : null)
-                          }
+                          onChange={(event) => {
+                            setAcknowledged(event.target.checked);
+                            setChangedWarnings([]);
+                          }}
                         />
                         <span>
                           I acknowledge that this completion freezes the incomplete evidence listed
@@ -322,7 +324,7 @@ function TransitionDialog({
                   onRetry={() => void latestWarnings.refetch()}
                 />
               )}
-              {changes.length > 0 && (
+              {changedWarnings.length > 0 && (
                 <Alert variant="error">
                   <AlertDescription>
                     <p>
@@ -331,7 +333,7 @@ function TransitionDialog({
                         : 'The completion warnings were resolved.'}
                     </p>
                     <ul className="list-disc space-y-1 pl-5">
-                      {changes.map((change) => (
+                      {changedWarnings.map((change) => (
                         <li key={change}>{change}</li>
                       ))}
                     </ul>
