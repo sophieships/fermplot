@@ -18,6 +18,7 @@ from .workspace_bundle_models import (
 
 _T = TypeVar("_T", bound=BaseModel)
 _CaptureScope = tuple[UUID, UUID]
+_NARRATIVE_KIND = "markdown:v1"
 
 
 def _validate_model_member(
@@ -100,8 +101,8 @@ def _verify_artifacts(
     capture_replay_manifests: dict[str, list[str]],
     read_member: Callable[[str], bytes],
     errors: list[str],
-) -> tuple[set[str], dict[str, _MaterializationMeta]]:
-    artifact_ids: set[str] = set()
+) -> tuple[dict[str, str], dict[str, _MaterializationMeta]]:
+    artifact_kinds: dict[str, str] = {}
     mat_index: dict[str, _MaterializationMeta] = {}
     manifest_ids: set[str] = set()
     for name in sorted(member_names):
@@ -140,6 +141,10 @@ def _verify_artifacts(
             manifest_ids.add(str(mat.input_manifest_id))
             for dep in mat.input_manifest.dependencies:
                 if dep.capture_id is None:
+                    if dep.edge_kind == "effects_capture":
+                        errors.append(
+                            f"{name}: materialization {mat.id} Effects dependency names no capture"
+                        )
                     continue
                 if dep.capture_id not in capture_scopes:
                     errors.append(
@@ -157,22 +162,22 @@ def _verify_artifacts(
                 str(mat.input_manifest_id),
                 mat.payload_hash,
             )
-        artifact_ids.add(artifact_dir_id)
+        artifact_kinds[artifact_dir_id] = record.kind
 
     for cid, replay_ids in capture_replay_manifests.items():
         for mid in replay_ids:
             if mid not in manifest_ids:
                 errors.append(f"capture {cid}: replay_manifest_id {mid} not found in artifacts")
 
-    if len(artifact_ids) != manifest.counts.artifacts:
+    if len(artifact_kinds) != manifest.counts.artifacts:
         errors.append("artifact count does not match manifest.counts.artifacts")
-    return artifact_ids, mat_index
+    return artifact_kinds, mat_index
 
 
 def _verify_boards(
     manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
-    artifact_ids: set[str],
+    artifact_kinds: dict[str, str],
     mat_index: dict[str, _MaterializationMeta],
     read_member: Callable[[str], bytes],
     errors: list[str],
@@ -195,9 +200,13 @@ def _verify_boards(
             errors.append(f"{name}: workspace_id does not match manifest")
         if record.item_count != len(record.items):
             errors.append(f"{name}: item_count does not match items length")
-        placements = {(item.item_key, item.artifact_id) for item in record.items}
+        evidence = {
+            (item.item_key, item.artifact_id)
+            for item in record.items
+            if artifact_kinds.get(str(item.artifact_id)) != _NARRATIVE_KIND
+        }
         for item in record.items:
-            if str(item.artifact_id) not in artifact_ids:
+            if str(item.artifact_id) not in artifact_kinds:
                 errors.append(f"{name}: item {item.item_key} references unknown artifact")
             pins = (item.pinned_version_id, item.pinned_materialization_id)
             if pins.count(None) != (0 if item.binding == "pinned" else 2):
@@ -215,17 +224,23 @@ def _verify_boards(
                         f"{name}: item {item.item_key} pinned version mismatches materialization"
                     )
             for citation in item.citations:
-                if (citation.item_id, citation.narrative_kind) != (item.id, item.kind):
+                kinds = {
+                    item.kind,
+                    citation.narrative_kind,
+                    artifact_kinds.get(str(item.artifact_id)),
+                }
+                if citation.item_id != item.id or kinds != {_NARRATIVE_KIND}:
                     errors.append(
-                        f"{name}: item {item.item_key} citation belongs to another narrative item"
+                        f"{name}: item {item.item_key} citation does not belong to this "
+                        "narrative item"
                     )
                 # A citation may pin evidence older than the item now shows.
-                if (citation.evidence_item_key, citation.cited_artifact_id) not in placements:
+                if (citation.evidence_item_key, citation.cited_artifact_id) not in evidence:
                     errors.append(
                         f"{name}: item {item.item_key} citation does not name evidence "
                         "placed on this board"
                     )
-                if str(citation.cited_artifact_id) not in artifact_ids:
+                if str(citation.cited_artifact_id) not in artifact_kinds:
                     errors.append(f"{name}: citation references unknown artifact")
                 cmeta = mat_index.get(str(citation.cited_materialization_id))
                 if cmeta is None or (cmeta[0], cmeta[1], cmeta[3]) != (
@@ -245,7 +260,7 @@ def _verify_reports(
     manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     board_ids: set[str],
-    artifact_ids: set[str],
+    artifact_kinds: dict[str, str],
     mat_index: dict[str, _MaterializationMeta],
     read_member: Callable[[str], bytes],
     errors: list[str],
@@ -271,7 +286,7 @@ def _verify_reports(
         if str(record.board_id) not in board_ids:
             errors.append(f"{name}: references unknown board_id {record.board_id}")
         for item in record.items:
-            if str(item.artifact_id) not in artifact_ids:
+            if str(item.artifact_id) not in artifact_kinds:
                 errors.append(f"{name}: item {item.item_key} references unknown artifact")
             meta = mat_index.get(str(item.materialization_id))
             if meta is None or meta != (
@@ -281,19 +296,26 @@ def _verify_reports(
                 item.payload_hash,
             ):
                 errors.append(f"{name}: item {item.item_key} references mismatched materialization")
-        item_keys = {item.item_key for item in record.items}
-        placements = {(item.item_key, item.materialization_id) for item in record.items}
+        narratives = {
+            item.item_key
+            for item in record.items
+            if artifact_kinds.get(str(item.artifact_id)) == _NARRATIVE_KIND
+        }
+        evidence = {
+            (item.item_key, item.materialization_id)
+            for item in record.items
+            if item.item_key not in narratives
+        }
         for citation in record.citations:
             if (
-                citation.narrative_item_key not in item_keys
-                or citation.narrative_item_key == citation.evidence_item_key
-                or (citation.evidence_item_key, citation.cited_materialization_id) not in placements
+                citation.narrative_item_key not in narratives
+                or (citation.evidence_item_key, citation.cited_materialization_id) not in evidence
             ):
                 errors.append(
                     f"{name}: citation does not name a narrative and its cited evidence "
                     "in this report"
                 )
-            if str(citation.cited_artifact_id) not in artifact_ids:
+            if str(citation.cited_artifact_id) not in artifact_kinds:
                 errors.append(f"{name}: citation references unknown artifact")
             cmeta = mat_index.get(str(citation.cited_materialization_id))
             if cmeta is None or (cmeta[0], cmeta[1], cmeta[3]) != (
@@ -320,8 +342,12 @@ def verify_output_members(
     capture_scopes, capture_replay_manifests = _verify_effects_captures(
         manifest, member_names, experiment_ids, read_member, errors
     )
-    artifact_ids, mat_index = _verify_artifacts(
+    artifact_kinds, mat_index = _verify_artifacts(
         manifest, member_names, capture_scopes, capture_replay_manifests, read_member, errors
     )
-    board_ids = _verify_boards(manifest, member_names, artifact_ids, mat_index, read_member, errors)
-    _verify_reports(manifest, member_names, board_ids, artifact_ids, mat_index, read_member, errors)
+    board_ids = _verify_boards(
+        manifest, member_names, artifact_kinds, mat_index, read_member, errors
+    )
+    _verify_reports(
+        manifest, member_names, board_ids, artifact_kinds, mat_index, read_member, errors
+    )
