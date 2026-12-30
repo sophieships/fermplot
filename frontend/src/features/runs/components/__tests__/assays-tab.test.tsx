@@ -80,7 +80,7 @@ const analytes = async () => (await resultRows()).map((cells) => cells[2]);
 async function enterResult(code: string, hours: string) {
   await userEvent.click(await screen.findByRole('button', { name: 'Add assay result' }));
   await userEvent.type(screen.getByLabelText('Sample code'), code);
-  await userEvent.type(screen.getByLabelText('Sample time (h)'), hours);
+  await userEvent.type(screen.getByLabelText(/sample time/i), hours);
   await openAnalytes();
   await chooseAnalyte('Glucose');
   await userEvent.type(screen.getByLabelText('Value'), '3.3');

@@ -131,7 +131,8 @@ export async function chooseAnalyte(name: string): Promise<void> {
 
 export async function fillRequiredFields() {
   await userEvent.type(screen.getByLabelText('Sample code'), 'S-001');
-  await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
+  // Matches the locked field of an existing sample too, where typing changes nothing.
+  await userEvent.type(screen.getByLabelText(/sample time/i), '24');
   await openAnalytes();
   await chooseAnalyte('Glucose');
   await userEvent.type(screen.getByLabelText('Value'), '4.2');
