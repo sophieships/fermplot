@@ -39,6 +39,20 @@ beforeEach(() => {
 });
 
 describe('FileUpload default timezone', () => {
+  it.each([
+    { timezone: 'Asia/Kolkata', shown: 'Asia/Kolkata' },
+    { timezone: 'Asia/Tokyo', shown: 'Japan Standard Time' },
+  ])('shows the default timezone $timezone that it uploads with', async ({ timezone, shown }) => {
+    api.on('get', TIMEZONE, { timezone });
+    await renderUpload();
+    await selectFiles('data.csv');
+
+    expect(screen.getByRole('combobox', { name: 'Data timezone' })).toHaveDisplayValue(shown);
+    expect(screen.getAllByRole('option', { name: shown })).toHaveLength(1);
+    await press('Upload');
+    expect(uploads(api)[0].get('timezone')).toBe(timezone);
+  });
+
   it('asks for a timezone when the workspace default comes back empty', async () => {
     api.on('get', TIMEZONE, { timezone: '  ' });
     await renderUpload();
