@@ -18,7 +18,7 @@ from tests.layout_profile_fixtures import (
     timestamp,
     value,
 )
-from tests.workbook_fixtures import PERCENT, Cell, one_sheet, sheet_profile
+from tests.workbook_fixtures import PERCENT, PERCENT_HUNDREDTHS, Cell, one_sheet, sheet_profile
 
 TEXT = {"role": "unread", "reason": "text"}
 STAMP = timestamp("mm/dd/yyyy hh:mm")
@@ -359,3 +359,77 @@ def test_a_typed_analyte_number_whose_format_scales_its_display_refuses():
         "'Vessel 1'!C2",
         "0%",
     )
+
+
+VOLUME = {"role": "sample_volume", "unit": "mL"}
+MEASURED = {"role": "sample_storage", "origin": "measured"}
+LABEL = {"role": "sample_storage"}
+
+
+def _condition_sheet(volume, storage, storage_column=MEASURED, **fields):
+    find = ["Sample", "Time (h)", "Glucose (g/L)", "Volume (mL)", "Storage"]
+    columns = [SAMPLE_CODE, HOURS, analyte("glucose"), VOLUME, storage_column]
+    layout = sheet_profile(find, columns, target="samples", **fields)
+    return one_sheet([find, ["S1", 0, 5.1, volume, storage]]), layout
+
+
+def _conditions(*cells, **fields):
+    data, layout = _condition_sheet(*cells, **fields)
+    (row,) = read_samples(data, layout, timezone=None).rows
+    return row.volume_ml, row.storage_condition
+
+
+def _celsius(degrees):
+    return {"temperature_c": degrees, "origin": "measured"}
+
+
+@pytest.mark.parametrize("decimal", [".", ","])
+def test_typed_volume_and_temperature_numbers_are_read_as_stored(decimal):
+    assert _conditions(2.5, -20.5, decimal=decimal) == (2.5, _celsius(-20.5))
+
+
+def test_text_volume_and_temperature_cells_follow_the_declared_decimal():
+    assert _conditions("2,5", "-20,5", decimal=",") == (2.5, _celsius(-20.5))
+
+
+def test_a_typed_zero_temperature_is_read_where_a_text_zero_is_a_missing_marker():
+    assert _conditions(2.5, 0, missing=("0",)) == (2.5, _celsius(0.0))
+    assert _conditions("0", "0", missing=("0",)) == (None, None)
+
+
+def test_a_typed_zero_volume_refuses_where_a_text_zero_is_a_missing_marker():
+    code, context = _refusal(*_condition_sheet(0, 4, missing=("0",)))
+
+    assert (code, context["cell"]) == ("sample_volume_invalid", "'Vessel 1'!D2")
+
+
+@pytest.mark.parametrize(
+    ("volume", "storage", "cell", "field"),
+    [
+        (Cell(0.025, PERCENT_HUNDREDTHS), 4, "'Vessel 1'!D2", "sample_volume"),
+        (2.5, Cell(0.04, PERCENT_HUNDREDTHS), "'Vessel 1'!E2", "sample_storage"),
+    ],
+)
+def test_a_typed_volume_or_temperature_whose_format_scales_its_display_refuses(
+    volume, storage, cell, field
+):
+    code, context = _refusal(*_condition_sheet(volume, storage))
+
+    assert (code, context["cell"], context["field"], context["format"]) == (
+        "layout_display_scaled",
+        cell,
+        field,
+        "0.00%",
+    )
+
+
+@pytest.mark.parametrize(
+    ("cell", "label"),
+    [("room temperature", "room temperature"), (-80, "-80"), (4.5, "4.5"), (Cell(4, PERCENT), "4")],
+)
+def test_a_storage_label_cell_is_its_text_whatever_its_type(cell, label):
+    assert _conditions("2,5", cell, LABEL, decimal=",") == (2.5, {"label": label})
+
+
+def test_a_storage_label_number_matching_a_missing_marker_stays_missing():
+    assert _conditions(2.5, 0, LABEL, missing=("0",)) == (2.5, None)

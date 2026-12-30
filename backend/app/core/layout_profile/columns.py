@@ -211,4 +211,10 @@ Column = Annotated[
     | UnreadColumn,
     Field(discriminator="role"),
 ]
-MeasuredColumn = TimeColumn | ValueColumn | AnalyteColumn
+
+
+def reads_numbers(column: Column) -> bool:
+    """Return whether a column's cells are times or numbers, not labels."""
+    if isinstance(column, SampleStorageColumn):
+        return column.origin is not None
+    return isinstance(column, TimeColumn | ValueColumn | AnalyteColumn | SampleVolumeColumn)
