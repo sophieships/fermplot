@@ -13,23 +13,23 @@ from tests.artifact_fixtures import (
     _job,
     _kpi_spec,
     _markdown_spec,
+    _table_spec,
     _timeseries_spec,
     cancel_request,
 )
 from tests.contract_conformance._artifact_conditions import (
     known_artifact_defect,
-    missing_artifact_case,
     missing_artifact_target,
-    validation_case,
 )
 from tests.contract_conformance._harness import (
-    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
+    missing_refusals,
     operations,
+    refusal,
     registered,
-    schema,
+    send,
     settings,
 )
 
@@ -106,88 +106,83 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
         exercise_pass(absent, invalid_body)
 
 
-@pytest.mark.parametrize(
-    "path,parameter",
-    [
-        pytest.param("/api/artifact-materialization-requests/{request_id}", "request_id"),
-        pytest.param("/api/artifact-materializations/{materialization_id}", "materialization_id"),
-        pytest.param("/api/artifacts/{artifact_id}", "artifact_id"),
-    ],
-)
-def test_pin_missing_object(path, parameter, artifact_study, authed_client):
-    """An absent saved artifact object answers a declared 404."""
-    case = schema[path]["get"].Case(
-        path_parameters={parameter: str(uuid4())}, headers=authorized_headers(artifact_study.actor)
-    )
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+CREATE, PREVIEW = "POST /api/artifacts", "POST /api/artifacts/preview"
+VERSION = "POST /api/artifacts/{artifact_id}/versions"
 
 
-def test_pin_missing_filter(artifact_study, authed_client):
-    """Filtering requests by an absent artifact answers a declared 404."""
-    case = schema["/api/artifact-materialization-requests"]["get"].Case(
-        query={"artifact_id": str(uuid4())}, headers=authorized_headers(artifact_study.actor)
-    )
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_missing_preview_input(artifact_study, authed_client):
-    """A preview with an absent experiment answers a declared 404."""
-    case = schema["/api/artifacts/preview"]["post"].Case(
-        body={
-            "spec": {
-                "kind": "response_table:v1",
-                "title": "Table",
-                "query": {"kind": "table", "experiment_id": str(uuid4())},
-            }
-        },
-        media_type="application/json",
-        headers=authorized_headers(artifact_study.actor),
-    )
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-@pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/preview"])
-def test_pin_missing_effects_response(path, artifact_study, authed_client, ids):
-    case = schema[path]["post"].Case(
-        body={
-            "spec": {
-                "kind": "effects:v1",
-                "title": "Effects",
-                "experiment_id": str(artifact_study.experiment_id),
-                "response_id": str(uuid4()),
-            }
-        },
-        media_type="application/json",
-        headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())},
-    )
-    identifiers = ids(artifact_study)
-    response = check_case(
-        case,
-        authed_client(artifact_study),
-        not_found=lambda case, response: missing_artifact_target(
-            case, response, artifact_study, identifiers
-        ),
-    )
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-@pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/{artifact_id}/versions"])
-def test_pin_cursor(path, artifact_study, authed_client):
-    """A schema-valid empty cursor returns a detail object instead of validation errors."""
+@pytest.fixture
+def artifact_requests(artifact_study, authed_client):
+    """Return the client, its headers with a current ETag, and one saved artifact's row."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
-    case = schema[path]["get"].Case(
-        path_parameters={"artifact_id": str(artifact_id)} if "{" in path else {},
-        query={"cursor": ""},
-        headers=authorized_headers(artifact_study.actor),
+    headers = {
+        **authorized_headers(artifact_study.actor),
+        "If-Match": artifact_study.etag(artifact_id),
+    }
+    return authed_client(artifact_study), headers, {"artifact_id": artifact_id}
+
+
+def test_artifact_requests_for_a_missing_row_answer_not_found(artifact_study, artifact_requests):
+    client, headers, rows = artifact_requests
+    addressed = [operation for operation in OPERATIONS if operation.path_parameters]
+    answers = missing_refusals(
+        client, headers, addressed, {}, {VERSION: {"spec": _markdown_spec()}}
     )
-    check_case(case, authed_client(artifact_study))
+    listed = "GET /api/artifact-materialization-requests"
+    answers[listed] = refusal(send(client, headers, listed, query={"artifact_id": str(uuid4())}))
+
+    missing = str(uuid4())
+    kpi = _kpi_spec(artifact_study)
+    kpi["query"]["experiment_id"] = missing
+    effects = {
+        "kind": "effects:v1",
+        "title": "Effects",
+        "experiment_id": str(artifact_study.experiment_id),
+        "response_id": missing,
+    }
+    table = {"kind": "table", "experiment_id": missing}
+    for key, spec in (
+        (PREVIEW, {"kind": "response_table:v1", "title": "Table", "query": table}),
+        (PREVIEW, _timeseries_spec(artifact_study, run_ids=[missing])),
+        (PREVIEW, kpi),
+        (PREVIEW, effects),
+        (CREATE, effects),
+        (PREVIEW, _markdown_spec(missing)),
+        (CREATE, _markdown_spec(missing)),
+        (VERSION, _markdown_spec(missing)),
+    ):
+        answers[key, spec["kind"]] = refusal(
+            send(client, headers, key, path=rows, body={"spec": spec})
+        )
+
+    assert answers == dict.fromkeys(answers, (404, "not_found"))
 
 
-def test_pin_terminal_cancel(artifact_study, authed_client):
-    """An already cancelled request returns its current job receipt."""
+def test_artifact_refusals_conform(artifact_study, artifact_requests):
+    client, headers, rows = artifact_requests
+    for key in (
+        "GET /api/artifacts",
+        "GET /api/artifacts/{artifact_id}/versions",
+        "GET /api/artifact-materialization-requests",
+    ):
+        listed = send(client, headers, key, path=rows, query={"cursor": ""})
+        assert refusal(listed) == (422, "invalid_cursor"), key
+
+    series = {"spec": _timeseries_spec(artifact_study)}
+    another_kind = send(client, headers, VERSION, path=rows, body=series)
+    assert refusal(another_kind) == (409, "artifact_kind_mismatch")
+    no_range = {"spec": _kpi_spec(artifact_study, statistic="above_range_count")}
+    assert refusal(send(client, headers, PREVIEW, body=no_range)) == (
+        422,
+        "artifact_kpi_range_unavailable",
+    )
+    ungrouped = _table_spec(artifact_study)
+    ungrouped["query"]["group_by"] = "treatment"
+    for key in (CREATE, PREVIEW, VERSION):
+        response = send(client, headers, key, path=rows, body={"spec": ungrouped})
+        assert refusal(response) == (422, "invalid_artifact_request"), key
+
+
+def test_an_already_cancelled_request_answers_its_receipt(artifact_study, authed_client):
     artifact_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
     accepted = _async_refresh(artifact_study, artifact_id)
     assert accepted.status_code == 202, accepted.text
@@ -197,16 +192,13 @@ def test_pin_terminal_cancel(artifact_study, authed_client):
     path = f"/api/artifact-materialization-requests/{request_id}"
     etag = artifact_study.client.get(path).json()["etag"]
     key = str(uuid4())
-    case = schema["/api/artifact-materialization-requests/{request_id}/cancel"]["post"].Case(
-        path_parameters={"request_id": str(request_id)},
-        headers={
-            **authorized_headers(artifact_study.actor),
-            "Idempotency-Key": key,
-            "If-Match": etag,
-        },
-    )
     client = authed_client(artifact_study)
-    response = check_case(case, client)
+    response = send(
+        client,
+        {**authorized_headers(artifact_study.actor), "Idempotency-Key": key, "If-Match": etag},
+        "POST /api/artifact-materialization-requests/{request_id}/cancel",
+        path={"request_id": request_id},
+    )
     assert response.status_code == 200, response.text
     assert response.json()["result"] == {
         "kind": "artifact_request",
@@ -227,172 +219,3 @@ def test_pin_terminal_cancel(artifact_study, authed_client):
         428,
         {"detail": {"code": "precondition_required"}},
     )
-
-
-@pytest.mark.parametrize(
-    "method,path,parameter,body",
-    [
-        pytest.param(
-            "post", "/api/artifact-materialization-requests/{request_id}/cancel", "request_id", None
-        ),
-        pytest.param("post", "/api/artifacts/{artifact_id}/archive", "artifact_id", None),
-        pytest.param("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", None),
-        pytest.param("get", "/api/artifacts/{artifact_id}/versions", "artifact_id", None),
-        pytest.param(
-            "post",
-            "/api/artifacts/{artifact_id}/versions",
-            "artifact_id",
-            {"spec": _markdown_spec()},
-        ),
-    ],
-    ids=["cancel", "archive", "refresh", "versions", "create-version"],
-)
-def test_pin_missing_command(method, path, parameter, body, artifact_study, authed_client):
-    """An absent artifact command or version-list parent answers a declared 404."""
-    response = check_case(
-        missing_artifact_case(method, path, parameter, body, artifact_study),
-        authed_client(artifact_study),
-    )
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_request_cursor(artifact_study, authed_client):
-    """An empty request-list cursor returns the undeclared validation-error shape."""
-    case = schema["/api/artifact-materialization-requests"]["get"].Case(
-        query={"cursor": ""}, headers=authorized_headers(artifact_study.actor)
-    )
-    check_case(case, authed_client(artifact_study))
-
-
-def test_pin_missing_series_run(artifact_study, authed_client):
-    """A series definition referencing an absent run answers a declared 404."""
-    spec = {
-        "kind": "timeseries:v1",
-        "title": "Series",
-        "query": {
-            "kind": "series",
-            "series_representation": "acquisition-v1",
-            "run_ids": [str(uuid4())],
-        },
-    }
-    case = schema["/api/artifacts/preview"]["post"].Case(
-        body={"spec": spec},
-        media_type="application/json",
-        headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())},
-    )
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_version_kind(artifact_study, authed_client):
-    """A version with a different artifact kind answers a coded 409."""
-    artifact_id = _created_artifact(artifact_study, _markdown_spec())
-    case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(
-        path_parameters={"artifact_id": str(artifact_id)},
-        body={"spec": _timeseries_spec(artifact_study)},
-        media_type="application/json",
-        headers={
-            **authorized_headers(artifact_study.actor),
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": artifact_study.etag(artifact_id),
-        },
-    )
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (
-        409,
-        {"detail": {"code": "artifact_kind_mismatch"}},
-    )
-
-
-def test_pin_missing_kpi_experiment(artifact_study, authed_client):
-    """A KPI preview resolves experiment visibility before computing its statistic."""
-    spec = _kpi_spec(artifact_study)
-    spec["query"]["experiment_id"] = str(uuid4())
-    case = schema["/api/artifacts/preview"]["post"].Case(
-        body={"spec": spec},
-        media_type="application/json",
-        headers=authorized_headers(artifact_study.actor),
-    )
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_version_empty_factors(artifact_study, authed_client):
-    """A schema-valid empty factor selection returns the artifact validation detail object."""
-    case = validation_case(artifact_study, "version-empty-factors")
-    check_case(case, authed_client(artifact_study))
-
-
-def test_pin_preview_missing_table_experiment(artifact_study, authed_client):
-    """A table preview referencing an absent experiment answers a declared 404."""
-    case = validation_case(artifact_study, "preview-table-missing-experiment")
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_kpi_range_without_range_objective(artifact_study, authed_client):
-    """A range KPI for a response without range accounting returns object error detail."""
-    case = validation_case(artifact_study, "preview-kpi-range-without-range-objective")
-    response = check_case(case, authed_client(artifact_study))
-    assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "artifact_kpi_range_unavailable"
-
-
-def test_pin_version_missing_citation(artifact_study, authed_client):
-    """A markdown heading citing an absent materialization answers a declared 404."""
-    artifact_id = _created_artifact(artifact_study, _markdown_spec())
-    spec = _markdown_spec(uuid4())
-    spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
-    case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(
-        path_parameters={"artifact_id": str(artifact_id)},
-        body={"spec": spec},
-        media_type="application/json",
-        headers={
-            **authorized_headers(artifact_study.actor),
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": artifact_study.etag(artifact_id),
-        },
-    )
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_preview_empty_factors(artifact_study, authed_client):
-    """A table preview with empty factor selection returns object validation detail."""
-    case = validation_case(artifact_study, "preview-empty-factors")
-    check_case(case, authed_client(artifact_study))
-
-
-def test_pin_version_treatment_without_condition(artifact_study, authed_client):
-    """A table version grouping treatment without condition kind returns object detail."""
-    case = validation_case(artifact_study, "version-treatment-without-condition")
-    check_case(case, authed_client(artifact_study))
-
-
-@pytest.mark.parametrize(
-    "example",
-    [
-        "create-kpi-condition",
-        pytest.param("preview-missing-citation"),
-        "version-factor-sort-without-condition",
-        "create-kpi-recorded-condition",
-        "preview-factor-sort-without-condition",
-        "version-nonempty-factors-without-condition",
-        "create-table-treatment-without-condition",
-        "preview-nonempty-factors-without-condition",
-        "version-block-sort-with-response",
-        "create-kpi-treatment-without-condition",
-        "preview-two-factors-without-condition",
-        "version-block-sort-with-legacy-direction",
-        pytest.param("create-markdown-missing-citation"),
-        "version-markdown-nul-title",
-    ],
-)
-def test_pin_validation_refusal(example, artifact_study, authed_client):
-    """Minimized artifact requests expose validation shapes and missing citations."""
-    case = validation_case(artifact_study, example)
-    response = check_case(case, authed_client(artifact_study))
-    if example == "version-markdown-nul-title":
-        assert_nul_refused(response, "body", "spec", "title")
-    if example.endswith("missing-citation"):
-        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})

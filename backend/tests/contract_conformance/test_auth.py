@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from hypothesis import given
+from schemathesis.core import NOT_SET
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -14,7 +15,16 @@ from app.models.domain import Role, User, WorkspaceMembership
 from app.services.access_requests import issue_invite
 from app.services.password_reset import issue_password_reset
 from app.services.sessions import start_session
-from tests.contract_conformance._harness import cases, check_case, operations, registered, settings
+from tests.contract_conformance._harness import (
+    cases,
+    check_case,
+    operation_key,
+    operations,
+    refusal,
+    registered,
+    send,
+    settings,
+)
 from tests.test_auth_session_concurrency import OLD_PASSWORD, _account
 
 pytestmark = pytest.mark.integration
@@ -179,80 +189,39 @@ def test_auth(operation, mode, auth_world, api_client, monkeypatch):
         invalid()
 
 
-@pytest.mark.parametrize("operation", [registered(op) for op in SESSION_OPERATIONS])
-def test_disabled_session_answers_its_declared_503(operation, auth_world, api_client, monkeypatch):
-    """With sign-in off, a session operation answers its declared 503 session_login_unavailable."""
+def test_disabled_sessions_answer_their_declared_503(auth_world, api_client, monkeypatch):
+    """With sign-in off, every session operation answers 503 session_login_unavailable."""
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
+    client = api_client(raise_server_exceptions=False)
+    recovery = {"token": "0", "password": "0"}
     bodies = {
         "/api/auth/login": {"email": "person@example.com", "password": "0"},
         "/api/auth/forgot-password": {"email": "person@example.com"},
-        "/api/auth/accept-invite": {"token": "0", "password": "0"},
-        "/api/auth/password-reset": {"token": "0", "password": "0"},
+        "/api/auth/accept-invite": recovery,
+        "/api/auth/password-reset": recovery,
     }
-    kwargs = {}
-    if operation.body:
-        kwargs.update(body=bodies[operation.path], media_type="application/json")
-    if operation.method == "get":
-        kwargs["query"] = {"token": "0"}
-    response = check_case(
-        operation.Case(**kwargs),
-        api_client(raise_server_exceptions=False),
-        known=_known("disabled"),
-    )
+    answers = {}
+    for operation in SESSION_OPERATIONS:
+        key = operation_key(operation)
+        query = {"token": "0"} if operation.method == "get" else None
+        body = bodies[operation.path] if operation.body else NOT_SET
+        response = send(client, {}, key, query=query, body=body, known=_known("disabled"))
+        answers[key] = refusal(response)
 
-    assert (response.status_code, response.json()) == (
-        503,
-        {"detail": {"code": "session_login_unavailable"}},
-    )
+    assert answers == dict.fromkeys(answers, (503, "session_login_unavailable"))
+
+    persona = send(client, {"X-Dev-Persona": "not-a-persona"}, "GET /api/auth/me")
+    assert refusal(persona) == (422, "invalid_dev_persona")
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [
-        registered(op)
-        for op in OPERATIONS
-        if op.method == "post"
-        and op.path in {"/api/auth/accept-invite", "/api/auth/password-reset"}
-    ],
-)
-def test_pin_password_policy(operation, auth_world, api_client):
-    """A valid recovery token and short password produce an incompatible 422 body."""
-    case = operation.Case(
-        body={"password": "0", "token": _recovery_token(auth_world, operation.path)},
-        media_type="application/json",
-    )
-    check_case(case, api_client(raise_server_exceptions=False))
-
-
-@pytest.mark.parametrize("mode", ["jwt", "disabled"])
-def test_pin_workspace_selector(mode, auth_world, api_client, monkeypatch):
-    """An authenticated me request with an invalid selector has an incompatible 422 body."""
-    monkeypatch.setenv("AUTH_MODE", mode)
-    monkeypatch.setenv("ENV", "development" if mode == "disabled" else "production")
+def test_session_refusals_conform(auth_world, api_client):
+    """A short recovery password and a malformed workspace selector are coded 422s."""
+    client = api_client(raise_server_exceptions=False)
+    for path in ("/api/auth/accept-invite", "/api/auth/password-reset"):
+        body = {"password": "0", "token": _recovery_token(auth_world, path)}
+        assert refusal(send(client, {}, f"POST {path}", body=body)) == (422, "password_policy")
     user_id, _ = _account(auth_world)
-    headers, cookies = _session_context(auth_world, user_id)
-    headers["X-Workspace-ID"] = "null"
-    operation = next(op for op in OPERATIONS if op.path == "/api/auth/me")
-    check_case(
-        operation.Case(headers=headers, cookies=cookies), api_client(raise_server_exceptions=False)
-    )
-
-
-def test_pin_invalid_dev_persona(auth_world, api_client, monkeypatch):
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("ENV", "development")
-    operation = next(op for op in OPERATIONS if op.path == "/api/auth/me")
-    response = check_case(
-        operation.Case(headers={"X-Dev-Persona": "not-a-persona"}),
-        api_client(raise_server_exceptions=False),
-    )
-    assert (response.status_code, response.json()) == (
-        422,
-        {
-            "detail": {
-                "code": "invalid_dev_persona",
-                "message": "Select a known development persona.",
-            }
-        },
-    )
+    headers, _ = _session_context(auth_world, user_id)
+    selected = send(client, {**headers, "X-Workspace-ID": "null"}, "GET /api/auth/me")
+    assert refusal(selected) == (422, "invalid_workspace_id")

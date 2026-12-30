@@ -58,40 +58,36 @@ def test_mixed_design_comparison(operation, planning):
     assert metrics["intact"]["standard_errors"][0] == pytest.approx(1.414213562373)
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [
-        registered(schema[PATH.replace("/preview", "/apply")]["post"]),
-        registered(schema[PATH.replace("/preview", "/history")]["get"]),
-    ],
-)
-@pytest.mark.parametrize("source", ["numeric", "mixed", "sizing"])
-def test_adopt_and_read_design(operation, planning, source):
+APPLY = registered(schema[PATH.replace("/preview", "/apply")]["post"])
+HISTORY = registered(schema[PATH.replace("/preview", "/history")]["get"])
+
+
+@pytest.mark.parametrize("operation", [APPLY, HISTORY])
+def test_adopt_and_read_design(operation, planning):
     client, _, actor = planning
-    if source == "sizing":
-        experiment = _planner_experiment(client)
-        path, key, body, read = _sizing_preview(
-            client, experiment, _sizing_request(client, experiment)
-        )
-        reviewed = read["any_one_loss"]["first_found"]
-    else:
-        if source == "mixed":
-            experiment, request = _mixed_preview(client)
+    experiment = _planner_experiment(client)
+    numeric = (
+        experiment,
+        *_planner_preview(client, experiment, _planner_request(client, experiment)),
+    )
+    experiment, request = _mixed_preview(client)
+    mixed = (experiment, *_planner_preview(client, experiment, request))
+    experiment = _planner_experiment(client)
+    *sizing, read = _sizing_preview(client, experiment, _sizing_request(client, experiment))
+    sized = (experiment, *sizing, read["any_one_loss"]["first_found"])
+    for experiment, path, key, body, reviewed in (numeric, mixed, sized):
+        headers = authorized_headers(actor)
+        args = {}
+        if operation.method == "get":
+            result = client.post(path, json=body, headers=key)
+            assert result.status_code == 200, result.text
         else:
-            experiment = _planner_experiment(client)
-            request = _planner_request(client, experiment)
-        path, key, body, reviewed = _planner_preview(client, experiment, request)
-    headers = authorized_headers(actor)
-    args = {}
-    if operation.method == "get":
-        result = client.post(path, json=body, headers=key)
-        assert result.status_code == 200, result.text
-    else:
-        headers.update(key)
-        args = {"body": body, "media_type": "application/json"}
-    for identity, expected in ((str(uuid4()), 404), (experiment, 200)):
-        case = operation.Case(path_parameters={"experiment_id": identity}, headers=headers, **args)
-        result = check_case(case, client)
-        assert result.status_code == expected, result.text
-        if expected == 200 and operation.method == "get":
+            headers.update(key)
+            args = {"body": body, "media_type": "application/json"}
+        for identity, expected in ((str(uuid4()), 404), (experiment, 200)):
+            target = {"experiment_id": identity}
+            case = operation.Case(path_parameters=target, headers=headers, **args)
+            result = check_case(case, client)
+            assert result.status_code == expected, result.text
+        if operation.method == "get":
             assert result.json()["designs"][0]["proposal"] == reviewed

@@ -35,86 +35,6 @@
         "lineCount": 1
       }
     ],
-    "tests/contract_conformance/_artifact_conditions.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 41,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 41,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 41,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 41,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 41,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 41,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 48,
-        "lineCount": 1
-      }
-    ],
     "tests/contract_conformance/_harness.py": [
       {
         "rule": "missing-union-attribute",
@@ -126,14 +46,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 33,
         "endColumn": 42,
-        "lineCount": 1
-      }
-    ],
-    "tests/contract_conformance/test_artifacts.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 27,
         "lineCount": 1
       }
     ],
@@ -181,18 +93,6 @@
         "startColumn": 15,
         "endColumn": 34,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 25,
-        "endColumn": 34,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 36,
-        "endColumn": 65,
-        "lineCount": 1
       }
     ],
     "tests/contract_conformance/test_experiments_responses.py": [
@@ -226,58 +126,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 31,
         "endColumn": 40,
-        "lineCount": 1
-      }
-    ],
-    "tests/contract_conformance/test_runs.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 24,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 24,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 59,
-        "endColumn": 67,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 59,
-        "endColumn": 67,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 59,
-        "endColumn": 67,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 59,
-        "endColumn": 67,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 59,
-        "endColumn": 67,
-        "lineCount": 1
-      }
-    ],
-    "tests/contract_conformance/test_upload.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 42,
-        "endColumn": 48,
         "lineCount": 1
       }
     ],
@@ -1712,40 +1560,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 43,
         "endColumn": 49,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_auth_credential_failures.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 52,
-        "endColumn": 65,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_auth_credential_fence.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 25,
-        "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 25,
-        "endColumn": 35,
         "lineCount": 1
       }
     ],
@@ -9545,15 +9359,9 @@
     ],
     "tests/test_users_command_budget.py": [
       {
-        "rule": "missing-attribute",
-        "startColumn": 12,
-        "endColumn": 29,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 67,
-        "endColumn": 77,
+        "rule": "import-not-found",
+        "startColumn": 4,
+        "endColumn": 14,
         "lineCount": 1
       },
       {
@@ -9566,18 +9374,6 @@
         "rule": "not-subscriptable",
         "startColumn": 11,
         "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 47,
-        "endColumn": 60,
         "lineCount": 1
       }
     ],

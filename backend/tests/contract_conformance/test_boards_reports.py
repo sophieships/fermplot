@@ -9,12 +9,14 @@ from sqlalchemy.orm import Session
 from app.models.domain import Artifact
 from app.services import scientific_admission
 from tests.contract_conformance._harness import (
-    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
+    missing_refusals,
     operations,
+    refusal,
     registered,
+    send,
     settings,
 )
 from tests.report_publication_fixtures import ACKNOWLEDGED, BOARD, _document, _place, _publish
@@ -139,74 +141,32 @@ def test_boards_reports(operation, report_world, ids):
         invalid()
 
 
-PIN_CASES = (
-    [(op, "missing-path") for op in OPERATIONS if op.path_parameters]
-    + [
-        (op, "missing-artifact")
-        for op in OPERATIONS
-        if op.definition.raw["operationId"] in {"create_board", "update_board", "publish_board"}
-    ]
-    + [
-        (op, "invalid-body")
-        for op in OPERATIONS
-        if op.definition.raw["operationId"] in {"create_board", "update_board", "publish_board"}
-    ]
-    + [
-        (op, "cursor")
-        for op in OPERATIONS
-        if op.definition.raw["operationId"] in {"list_boards", "list_report_publications"}
-    ]
-    + [
-        (op, "nul-title")
-        for op in OPERATIONS
-        if op.definition.raw["operationId"] in {"create_board", "update_board"}
-    ]
-)
+MISSING = {"item_key": "missing", "artifact_id": str(uuid4())}
+EVIDENCE = {**MISSING, "version_id": str(uuid4()), "materialization_id": str(uuid4())}
+PUBLICATION = {"title": "Contract pin", "items": [EVIDENCE], "acknowledgements": ACKNOWLEDGED}
+BOARD_BODIES = {
+    "POST /api/boards": {"title": "Contract pin", "items": [MISSING]},
+    "PUT /api/boards/{board_id}": {"title": "Contract pin", "items": [MISSING]},
+    "POST /api/boards/{board_id}/publish": PUBLICATION,
+}
 
 
-@pytest.mark.parametrize(
-    "operation,kind",
-    [
-        pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}")
-        for op, kind in PIN_CASES
-    ],
-)
-def test_pin_boards_reports(operation, kind, report_world):
-    study, client, publication_id = report_world
-    paths = {"board_id": str(BOARD), "publication_id": publication_id}
-    paths = {parameter.name: paths[parameter.name] for parameter in operation.path_parameters}
-    headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
-    if "board_id" in paths:
-        headers["If-Match"] = client.get(f"/api/boards/{BOARD}").headers["ETag"]
-    if "publication_id" in paths:
-        headers["If-Match"] = f'"report_publication:{publication_id}:1"'
-    kwargs = {"path_parameters": paths, "headers": headers}
-    if operation.body:
-        body = {"title": "Contract pin", "items": []}
-        if operation.path.endswith("/publish"):
-            body["acknowledgements"] = ACKNOWLEDGED
-            body["items"] = [
-                {
-                    "item_key": "missing",
-                    "artifact_id": str(uuid4()),
-                    "version_id": str(uuid4()),
-                    "materialization_id": str(uuid4()),
-                }
-            ]
-        if kind == "missing-artifact" and not operation.path.endswith("/publish"):
-            body["items"] = [{"item_key": "missing", "artifact_id": str(uuid4())}]
-        if kind == "invalid-body":
-            body = {}
-        if kind == "nul-title":
-            body = {"title": "\x00"}
-        kwargs.update(body=body, media_type="application/json")
-    if kind == "missing-path":
-        for name in paths:
-            paths[name] = str(uuid4())
-    if kind == "cursor":
-        kwargs["query"] = {"cursor": ""}
-    response = check_case(operation.Case(**kwargs), client, invalid_body=kind == "invalid-body")
-    if kind == "nul-title":
-        assert_nul_refused(response, "body", "title")
-    if kind.startswith("missing-"):
-        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+def test_board_and_report_refusals_conform(study, authed_client):
+    client = authed_client(study)
+    etag = client.get(f"/api/boards/{BOARD}").headers["ETag"]
+    headers = {**authorized_headers(study.actor), "If-Match": etag}
+    rows = {"board_id": BOARD}
+    addressed = [operation for operation in OPERATIONS if operation.path_parameters]
+
+    answers = missing_refusals(client, headers, addressed, {}, BOARD_BODIES)
+    for key, body in BOARD_BODIES.items():
+        answers[key] = refusal(send(client, headers, key, path=rows, body=body))
+    assert answers == dict.fromkeys(answers, (404, "not_found"))
+
+    for key in BOARD_BODIES:
+        code = "invalid_publication_request" if "publish" in key else "invalid_board_request"
+        response = send(client, headers, key, path=rows, body={}, invalid_body=True)
+        assert refusal(response) == (422, code), key
+    for key in ("GET /api/boards", "GET /api/report-publications"):
+        listed = send(client, headers, key, query={"cursor": ""})
+        assert refusal(listed) == (422, "invalid_cursor"), key

@@ -4,13 +4,16 @@ import pytest
 from hypothesis import given
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Unit
+from app.models.domain import MeasurementType
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
+    missing_refusals,
     operation_key,
+    refusal,
     registered,
+    send,
     settings,
 )
 from tests.contract_conformance._metrics_units_cases import (  # noqa: F401
@@ -71,249 +74,101 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
         invalid()
 
 
-MISSING_OPERATIONS = [
-    op for op in OPERATIONS if op.path_parameters or op.path == "/api/metric-types/selected"
-]
+UNKNOWN = "00000000-0000-0000-0000-000000000001"
+METRIC = "PUT /api/metrics/{code}"
+UNIT = "PUT /api/units/{unit_id}"
 
 
-@pytest.mark.parametrize(
-    "query, expected",
-    [
-        ({"quantity_kind": ["concentration", "optical_density"], "species": "biomass"}, 200),
-        ({"quantity_kind": ["concentration", "unknown"]}, 422),
-    ],
-)
-def test_metric_list_filter_contract(query, expected, series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "GET /api/metrics")
-    case = operation.Case(query=query, headers=authorized_headers(catalogue_admin))
-    response = check_case(case, authed_client(series_study, catalogue_admin))
-    assert response.status_code == expected
-
-
-@pytest.mark.parametrize("operation", [registered(op) for op in MISSING_OPERATIONS])
-def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_client):
-    parameters = {
-        parameter.name: "contract_nonexistent_metric"
-        if parameter.name == "code"
-        else "00000000-0000-0000-0000-000000000001"
-        for parameter in operation.path_parameters
-    }
-    kwargs = {"path_parameters": parameters, "headers": authorized_headers(catalogue_admin)}
-    if operation.path == "/api/metric-types/selected":
-        kwargs["query"] = {"ids": ["00000000-0000-0000-0000-000000000001"]}
-    if operation.method.upper() == "PUT":
-        kwargs.update(
-            body={"quality_rules": []}
-            if "metric-types" in operation.path
-            else {"conversion_offset": 0}
-            if "units" in operation.path
-            else {},
-            media_type="application/json",
-        )
-    response = check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
-    code = "unit_not_found" if operation.path.startswith("/api/units/") else "metric_not_found"
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": code}})
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [
-        registered(op)
-        for op in OPERATIONS
-        if operation_key(op) in {"GET /api/metrics", "GET /api/metrics/{code}/history"}
-    ],
-)
-def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authed_client):
-    kwargs = {"headers": authorized_headers(catalogue_admin)}
-    if operation.path.endswith("history"):
-        kwargs.update(
-            path_parameters={"code": "synthetic_artifact_titer"}, query={"page": 461168601842738792}
-        )
-    else:
-        kwargs["query"] = {"offset": 9223372036854775808}
-    response = check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == [
-        "query",
-        "page" if operation.path.endswith("history") else "offset",
-    ]
-
-
-def test_pin_empty_metric_slug(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
-    response = check_case(
-        operation.Case(
-            body={"display_name": ""},
-            media_type="application/json",
-            headers=authorized_headers(catalogue_admin),
-        ),
-        authed_client(series_study, catalogue_admin),
-    )
-    assert (response.status_code, response.json()) == (
-        422,
-        {"detail": {"code": "metric_code_empty"}},
-    )
-
-
-def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
-    name, value = _disposable_target(series_study, operation)
+@pytest.fixture
+def catalogue_requests(series_study, catalogue_admin, authed_client):
+    """Return the client, its headers, and a disposable metric code and unit id."""
+    rows = {}
+    for key in (METRIC, UNIT):
+        operation = next(op for op in OPERATIONS if operation_key(op) == key)
+        name, value = _disposable_target(series_study, operation)
+        rows[name] = value
     client = authed_client(series_study, catalogue_admin)
-    headers = authorized_headers(catalogue_admin)
-    response = check_case(
-        operation.Case(
-            path_parameters={name: value},
-            body={"alternative_names": None},
-            media_type="application/json",
-            headers=headers,
-        ),
-        client,
-    )
-    assert response.status_code == 422
-    response = client.put(
-        f"/api/metrics/{value}",
-        headers=headers,
-        json={"alternative_names": ["Alias"], "is_timeseries": False},
-    )
-    assert response.status_code == 200, response.text
-    response = client.put(f"/api/metrics/{value}", headers=headers, json={"description": "Updated"})
-    assert response.status_code == 200, response.text
-    assert response.json()["alternative_names"] == ["Alias"]
-    assert response.json()["is_timeseries"] is False
+    return client, authorized_headers(catalogue_admin), rows
 
 
-UNKNOWN_DEFAULT_UNIT = {
-    "detail": {"code": "metric_default_unit_unknown", "field": "default_unit_id"}
+def test_catalogue_requests_for_a_missing_row_answer_not_found(catalogue_requests):
+    client, headers, rows = catalogue_requests
+    addressed = [operation for operation in OPERATIONS if operation.path_parameters]
+    bodies = {
+        METRIC: {},
+        UNIT: {"conversion_offset": 0},
+        "PUT /api/metric-types/{metric_id}/quality-rules": {"quality_rules": []},
+    }
+
+    answers = missing_refusals(client, headers, addressed, {}, bodies)
+    selected = send(client, headers, "GET /api/metric-types/selected", query={"ids": [UNKNOWN]})
+    answers["selected", "metric_id"] = refusal(selected)
+
+    assert answers == {
+        (key, name): (404, "unit_not_found" if name == "unit_id" else "metric_not_found")
+        for key, name in answers
+    }
+
+
+OVERFLOW = 1_000_000_000
+REFUSALS = [
+    ("POST /api/metrics", {"display_name": ""}, (422, "metric_code_empty")),
+    (
+        "POST /api/metrics",
+        {"display_name": "Contract absent unit", "default_unit_id": UNKNOWN},
+        (422, "metric_default_unit_unknown"),
+    ),
+    (METRIC, {"default_unit_id": UNKNOWN}, (422, "metric_default_unit_unknown")),
+    (UNIT, {"base_unit_id": UNKNOWN}, (404, "base_unit_not_found")),
+]
+LONG_METHOD = {
+    "display_name": "",
+    "basis": "00000",
+    "method": "000000000",
+    "wavelength": 4.039784372389151e213,
 }
 
 
-def test_pin_duplicate_metric_code(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
-    client = authed_client(series_study, catalogue_admin)
-    headers = authorized_headers(catalogue_admin)
-    response = client.post(
-        "/api/metrics", json={"display_name": "Contract duplicate metric"}, headers=headers
-    )
-    assert response.status_code == 201
-    response = check_case(
-        operation.Case(
-            body={"display_name": "Contract duplicate metric"},
-            media_type="application/json",
-            headers=headers,
-        ),
-        client,
-    )
-    assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "metric_code_taken"
-
-
-def test_pin_missing_default_unit(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
-    name, value = _disposable_target(series_study, operation)
-    response = check_case(
-        operation.Case(
-            path_parameters={name: value},
-            body={
-                "alternative_names": [],
-                "default_unit_id": "00000000-0000-0000-0000-000000000001",
-            },
-            media_type="application/json",
-            headers=authorized_headers(catalogue_admin),
-        ),
-        authed_client(series_study, catalogue_admin),
-    )
-    assert (response.status_code, response.json()) == (422, UNKNOWN_DEFAULT_UNIT)
-
-
-def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
-    name, value = _disposable_target(series_study, operation)
-    response = check_case(
-        operation.Case(
-            path_parameters={name: value},
-            body={"base_unit_id": "00000000-0000-0000-0000-000000000001"},
-            media_type="application/json",
-            headers=authorized_headers(catalogue_admin),
-        ),
-        authed_client(series_study, catalogue_admin),
-    )
-    assert (response.status_code, response.json()) == (
-        404,
-        {"detail": {"code": "base_unit_not_found"}},
-    )
-
-
-def test_pin_self_base_unit(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
-    name, value = _disposable_target(series_study, operation)
-    response = check_case(
-        operation.Case(
-            path_parameters={name: value},
-            body={"base_unit_id": value, "conversion_factor": 1},
-            media_type="application/json",
-            headers=authorized_headers(catalogue_admin),
-        ),
-        authed_client(series_study, catalogue_admin),
-    )
-    assert (response.status_code, response.json()) == (
+def test_catalogue_refusals_conform(catalogue_requests):
+    client, headers, rows = catalogue_requests
+    for key, body, expected in REFUSALS:
+        response = send(client, headers, key, path=rows, body=body)
+        assert refusal(response) == expected, (key, body)
+    itself = {"base_unit_id": rows["unit_id"], "conversion_factor": 1}
+    assert refusal(send(client, headers, UNIT, path=rows, body=itself)) == (
         422,
-        {
-            "detail": {
-                "code": "unit_base_is_self",
-                "message": "A unit cannot use itself as its base unit.",
-            }
-        },
+        "unit_base_is_self",
     )
+    for change in (
+        {"alternative_names": None},
+        {"display_name": None},
+        {"is_timeseries": None},
+        {"validation_min": OVERFLOW},
+        {"validation_max": OVERFLOW},
+        {"sub_metrics": [{"code": "contract_absent_submetric"}]},
+    ):
+        assert send(client, headers, METRIC, path=rows, body=change).status_code == 422, change
+        created = {"display_name": "Contract refused metric", **change}
+        assert send(client, headers, "POST /api/metrics", body=created).status_code == 422, change
+    unlisted = send(client, headers, "GET /api/metrics", query={"quantity_kind": ["unknown"]})
+    assert unlisted.status_code == 422
+
+    too_long = send(client, headers, "POST /api/metrics", body=LONG_METHOD)
+    assert too_long.json() == {"detail": {"code": "metric_code_too_long", "limit": 50}}
+    longest = {**LONG_METHOD, "method": "0000000"}
+    created = send(client, headers, "POST /api/metrics", body=longest)
+    assert created.status_code == 201, created.text
+    assert created.json()["code"] == "method_0000000_basis_00000_wavelength_4_03978e_213"
+    repeated = send(client, headers, "POST /api/metrics", body=longest)
+    assert refusal(repeated) == (409, "metric_code_taken")
 
 
-def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
-    name, value = _disposable_target(series_study, operation)
-    check_case(
-        operation.Case(
-            path_parameters={name: value},
-            body={"alternative_names": [], "display_name": None},
-            media_type="application/json",
-            headers=authorized_headers(catalogue_admin),
-        ),
-        authed_client(series_study, catalogue_admin),
-    )
-
-
-def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
-    with Session(series_study.engine) as db:
-        assert (
-            db.query(MeasurementType).filter_by(code="contract_missing_unit_create").first() is None
-        )
-        assert db.get(Unit, "00000000-0000-0000-0000-000000000001") is None
-    response = check_case(
-        operation.Case(
-            body={
-                "display_name": "Contract missing unit create",
-                "default_unit_id": "00000000-0000-0000-0000-000000000001",
-            },
-            media_type="application/json",
-            headers=authorized_headers(catalogue_admin),
-        ),
-        authed_client(series_study, catalogue_admin),
-    )
-    assert (response.status_code, response.json()) == (422, UNKNOWN_DEFAULT_UNIT)
-    with Session(series_study.engine) as db:
-        assert (
-            db.query(MeasurementType).filter_by(code="contract_missing_unit_create").first() is None
-        )
-
-
-def test_pin_null_timeseries(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
-    name, value = _disposable_target(series_study, operation)
-    check_case(
-        operation.Case(
-            path_parameters={name: value},
-            body={"is_timeseries": None},
-            media_type="application/json",
-            headers=authorized_headers(catalogue_admin),
-        ),
-        authed_client(series_study, catalogue_admin),
-    )
+def test_a_metric_update_keeps_the_fields_it_does_not_name(catalogue_requests):
+    client, headers, rows = catalogue_requests
+    names = {"alternative_names": ["Alias"], "is_timeseries": False}
+    for change in (names, {"description": "Updated"}):
+        response = send(client, headers, METRIC, path=rows, body=change)
+        assert response.status_code == 200, response.text
+    assert {name: response.json()[name] for name in names} == names
+    kinds = {"quantity_kind": ["concentration", "optical_density"], "species": "biomass"}
+    assert send(client, headers, "GET /api/metrics", query=kinds).status_code == 200

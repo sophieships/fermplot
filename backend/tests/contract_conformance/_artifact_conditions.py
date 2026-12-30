@@ -1,6 +1,6 @@
 """Exact request and response conditions for independently pinned artifact defects."""
 
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -14,12 +14,7 @@ from app.models.domain import (
 )
 from app.schemas.artifacts import MarkdownSpec
 from app.services.artifact_markdown import inline_nodes
-from tests.artifact_fixtures import _created_artifact, _kpi_spec, _markdown_spec, _table_spec
-from tests.contract_conformance._harness import (
-    authorized_headers,
-    operation_key,
-    schema,
-)
+from tests.contract_conformance._harness import operation_key
 
 
 def missing_artifact_target(case, response, study, identifiers):
@@ -120,140 +115,3 @@ def known_artifact_defect(case, response):
             "GET /api/artifact-materialization-requests",
         } and "cursor" in (case.query or {})
     return False
-
-
-def validation_case(study, example):
-    """Construct one minimized artifact validation or citation request."""
-    headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
-
-    def build(path, body, artifact_id=None, *, request_headers=None):
-        arguments = {
-            "body": body,
-            "media_type": "application/json",
-            "headers": headers if request_headers is None else request_headers,
-        }
-        if artifact_id is not None:
-            arguments["path_parameters"] = {"artifact_id": str(artifact_id)}
-        return schema[path]["post"].Case(**arguments)
-
-    if example in {"create-markdown-missing-citation", "preview-missing-citation"}:
-        spec = _markdown_spec(uuid4())
-        spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
-        path = (
-            "/api/artifacts"
-            if example == "create-markdown-missing-citation"
-            else "/api/artifacts/preview"
-        )
-        return build(path, {"spec": spec})
-    if example == "version-markdown-nul-title":
-        artifact_id = _created_artifact(study, _markdown_spec())
-        headers["If-Match"] = study.etag(artifact_id)
-        spec = _markdown_spec()
-        spec["title"] = "\x00"
-        return build("/api/artifacts/{artifact_id}/versions", {"spec": spec}, artifact_id)
-    if example == "create-kpi-treatment-without-condition":
-        spec = _kpi_spec(study)
-        spec["query"]["group_by"] = "treatment"
-        return build("/api/artifacts", {"spec": spec})
-    if example == "preview-two-factors-without-condition":
-        spec = _table_spec(study)
-        spec["query"]["condition_kind"] = None
-        spec["query"]["factor_version_ids"] = [str(uuid4()), str(uuid4())]
-        return build("/api/artifacts/preview", {"spec": spec})
-    if example in {"version-block-sort-with-legacy-direction", "version-block-sort-with-response"}:
-        artifact_id = _created_artifact(study, _markdown_spec())
-        headers["If-Match"] = study.etag(artifact_id)
-        spec = _table_spec(study)
-        spec["query"]["sort"] = {"kind": "block", "direction": "asc"}
-        if example == "version-block-sort-with-legacy-direction":
-            spec["query"]["direction"] = "desc"
-        else:
-            spec["query"]["sort_response_id"] = str(uuid4())
-        return build("/api/artifacts/{artifact_id}/versions", {"spec": spec}, artifact_id)
-    if example == "preview-table-missing-experiment":
-        spec = _table_spec(study)
-        spec["query"]["experiment_id"] = str(uuid4())
-        return build(
-            "/api/artifacts/preview",
-            {"spec": spec},
-            request_headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
-        )
-    if example == "version-empty-factors":
-        artifact_id = _created_artifact(study, _markdown_spec())
-        spec = _table_spec(study)
-        spec["query"]["factor_version_ids"] = []
-        return build(
-            "/api/artifacts/{artifact_id}/versions",
-            {"spec": spec},
-            artifact_id,
-            request_headers={
-                **authorized_headers(study.actor),
-                "Idempotency-Key": str(uuid4()),
-                "If-Match": study.etag(artifact_id),
-            },
-        )
-    if example == "preview-kpi-range-without-range-objective":
-        return build(
-            "/api/artifacts/preview",
-            {"spec": _kpi_spec(study, statistic="above_range_count")},
-            request_headers=authorized_headers(study.actor),
-        )
-    if example == "create-table-treatment-without-condition":
-        spec = _table_spec(study)
-        spec["query"]["group_by"] = "treatment"
-        return build("/api/artifacts", {"spec": spec})
-    if example == "preview-nonempty-factors-without-condition":
-        spec = _table_spec(study)
-        spec["query"]["condition_kind"] = None
-        spec["query"]["factor_version_ids"] = [str(uuid4())]
-        return build("/api/artifacts/preview", {"spec": spec})
-    if example in {"create-kpi-condition", "create-kpi-recorded-condition"}:
-        spec = _kpi_spec(study)
-        spec["query"]["condition_kind"] = (
-            "recorded" if example == "create-kpi-recorded-condition" else "planned"
-        )
-        return build("/api/artifacts", {"spec": spec})
-    if example in {"preview-empty-factors", "preview-factor-sort-without-condition"}:
-        spec = _table_spec(study)
-        if example == "preview-empty-factors":
-            headers = authorized_headers(study.actor)
-            spec["query"]["factor_version_ids"] = []
-        else:
-            spec["query"]["sort"] = {
-                "kind": "factor",
-                "factor_version_id": str(uuid4()),
-                "direction": "asc",
-            }
-        return build("/api/artifacts/preview", {"spec": spec})
-    artifact_id = _created_artifact(study, _markdown_spec())
-    headers["If-Match"] = study.etag(artifact_id)
-    assert example in {
-        "version-factor-sort-without-condition",
-        "version-nonempty-factors-without-condition",
-        "version-treatment-without-condition",
-    }
-    path = "/api/artifacts/{artifact_id}/versions"
-    spec = _table_spec(study)
-    if example == "version-nonempty-factors-without-condition":
-        spec["query"]["factor_version_ids"] = [str(uuid4())]
-    elif example == "version-treatment-without-condition":
-        spec["query"]["group_by"] = "treatment"
-    else:
-        spec["query"]["sort"] = {
-            "kind": "factor",
-            "factor_version_id": str(uuid4()),
-            "direction": "asc",
-        }
-    body = {"spec": spec}
-    return build(path, body, artifact_id)
-
-
-def missing_artifact_case(method, path, parameter, body, study):
-    """Construct a command request with an absent artifact parent or request target."""
-    arguments = {
-        "path_parameters": {parameter: str(uuid4())},
-        "headers": {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
-    }
-    if body is not None:
-        arguments.update(body=body, media_type="application/json")
-    return schema[path][method].Case(**arguments)

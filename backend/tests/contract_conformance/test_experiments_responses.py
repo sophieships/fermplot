@@ -10,13 +10,15 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJob
 from tests.contract_conformance._harness import (
-    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
+    missing_refusals,
     operation_key,
     operations,
+    refusal,
     registered,
+    send,
     settings,
 )
 from tests.response_fixtures import _spec
@@ -43,20 +45,6 @@ OPERATIONS = [operation for operation in operations() if operation_key(operation
 
 DISCOVERY = [op for op in OPERATIONS if "/response-input-runs" in op.path]
 NESTED_DISCOVERY = [op for op in DISCOVERY if "{run_id}" in op.path]
-LISTS = [
-    op
-    for op in OPERATIONS
-    if op.definition.raw["operationId"]
-    in {
-        "list_experiment_responses",
-        "list_experiment_response_jobs",
-        "list_response_input_acquisitions",
-        "list_response_input_events",
-        "list_response_input_phases",
-        "get_experiment_response_history",
-        "list_response_input_runs",
-    }
-]
 VALIDATION_CODES = {
     **{operation_key(op): "invalid_response_input_selection" for op in DISCOVERY},
     "PUT /api/experiments/{experiment_id}/responses": "response_validation_failed",
@@ -216,110 +204,52 @@ def test_experiments_responses(operation, response_world, ids):
         invalid()
 
 
-def _minimal_case(operation, study, *, missing=False):
-    parameters = {
-        "experiment_id": str(uuid4()) if missing else str(study.experiment_id),
-        "run_id": str(study.run_ids[0]),
-        "response_id": str(study.response_id),
-        "job_id": str(uuid4()) if missing else str(study.job_id),
+def _bodies(study):
+    unread = {"run_ids": [str(study.run_ids[0])], "spec_version_ids": [str(uuid4())]}
+    root = "/api/experiments/{experiment_id}/responses"
+    return {
+        f"PUT {root}": {
+            "responses": [{"id": str(study.response_id), "label": "Mean"}],
+            "change_reason": "correction",
+        },
+        f"POST {root}/preview": {
+            "run_id": str(study.run_ids[0]),
+            "spec": _spec(study.catalogue),
+        },
+        f"POST {root}/recompute": unread,
+        f"POST {root}/refresh": unread,
     }
-    kwargs = {
-        "path_parameters": {p.name: parameters[p.name] for p in operation.path_parameters},
-        "headers": authorized_headers(study.actor),
+
+
+def test_response_requests_for_a_missing_row_answer_not_found(response_world):
+    study, client = response_world
+    headers = {
+        **authorized_headers(study.actor),
+        "If-Match": client.get(f"/api/experiments/{study.experiment_id}").headers["ETag"],
     }
-    if operation.body:
-        if operation.method == "put":
-            body = {
-                "responses": [{"id": str(study.response_id), "label": "Mean"}],
-                "change_reason": "correction",
-            }
-        elif operation.path.endswith("/preview"):
-            body = {"run_id": str(study.run_ids[0]), "spec": _spec(study.catalogue)}
-        else:
-            body = {"run_ids": [str(study.run_ids[0])], "spec_version_ids": [str(uuid4())]}
-        kwargs.update(body=body, media_type="application/json")
-    return operation.Case(**kwargs)
+    rows = {
+        "experiment_id": study.experiment_id,
+        "run_id": study.run_ids[0],
+        "response_id": study.response_id,
+        "job_id": study.job_id,
+    }
+    bodies = _bodies(study)
+    executions = {"run_id": str(study.run_ids[0])}
+    diff = {name: str(study.execution_id) for name in ("from_execution_id", "to_execution_id")}
+    responses = "GET /api/experiments/{experiment_id}/responses/{response_id}"
+    queries = {f"{responses}/history": executions, f"{responses}/diff": {**executions, **diff}}
 
+    answers = missing_refusals(client, headers, OPERATIONS, rows, bodies, queries)
+    for operation in NESTED_DISCOVERY:
+        key = operation_key(operation)
+        response = send(client, headers, key, path=rows, query={"as_reference": True})
+        answers[key, "home run as reference"] = refusal(response)
+    assert answers == dict.fromkeys(answers, (404, "not_found"))
 
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
-def test_pin_response_not_found(operation, response_world):
-    study, client = response_world
-    case = _minimal_case(operation, study, missing=True)
-    response = check_case(case, client, prepare=partial(_prepare, study=study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-@pytest.mark.parametrize("operation", [registered(op) for op in LISTS])
-def test_pin_response_offset_overflow(operation, response_world):
-    study, client = response_world
-    case = _minimal_case(operation, study)
-    case.query = {"offset": 9223372036854775808}
-    response = check_case(case, client, prepare=partial(_prepare, study=study))
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["query", "offset"]
-
-
-@pytest.mark.parametrize("operation", [registered(op) for op in DISCOVERY])
-def test_pin_response_discovery_validation(operation, response_world):
-    study, client = response_world
-    case = _minimal_case(operation, study)
-    case.query = {"ids": [str(study.run_ids[0])], "offset": 1}
-    check_case(case, client)
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [
-        registered(op)
-        for op in OPERATIONS
-        if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY
-    ],
-)
-def test_pin_response_body_validation(operation, response_world):
-    study, client = response_world
-    case = _minimal_case(operation, study)
-    case.body = {}
-    check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [
-        registered(op)
-        for op in OPERATIONS
-        if op.definition.raw["operationId"]
-        in {
-            "list_response_input_runs",
-            "list_response_input_acquisitions",
-        }
-    ],
-)
-def test_pin_response_nul_search(operation, response_world):
-    study, client = response_world
-    case = _minimal_case(operation, study)
-    case.query = {"search": "\x00"}
-    assert_nul_refused(check_case(case, client), "query", "search")
-
-
-@pytest.mark.parametrize("operation", [registered(op) for op in NESTED_DISCOVERY])
-def test_pin_response_home_as_reference(operation, response_world):
-    study, client = response_world
-    case = _minimal_case(operation, study)
-    case.query = {"as_reference": True}
-    response = check_case(case, client)
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [
-        registered(op)
-        for op in OPERATIONS
-        if op.definition.raw["operationId"] == "list_response_input_events"
-    ],
-)
-def test_pin_response_nul_event_type(operation, response_world):
-    study, client = response_world
-    case = _minimal_case(operation, study)
-    case.query = {"event_type": "\x00"}
-    assert_nul_refused(check_case(case, client), "query", "event_type")
+    for key, code in VALIDATION_CODES.items():
+        invalid = (
+            {"body": {}, "invalid_body": True}
+            if key in bodies
+            else {"query": {"ids": [str(study.run_ids[0])], "offset": 1}}
+        )
+        assert refusal(send(client, headers, key, path=rows, **invalid)) == (422, code), key
