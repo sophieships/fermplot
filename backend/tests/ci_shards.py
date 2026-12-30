@@ -1,9 +1,10 @@
 """Pytest plugin that gives each CI shard whole test files before pytest collects.
 
 ``CI_SHARD=K/N`` replaces the test paths of the run with the files the longest-processing-time
-split assigns to shard K, heaviest first. The split divides every test file under those paths,
-marked or not, so no file is left out, and it depends only on the file list and ``DURATIONS``,
-the recorded seconds of each file. ``CI_SHARD_DURATIONS_OUT`` records seconds by file;
+split assigns to shard K, heaviest first. The split divides every test file under those paths
+that names the marker the run selects, and depends only on those files and ``DURATIONS``, the
+recorded seconds of each file. Every collection refuses a test whose file does not name its
+marker, because no shard would run it. ``CI_SHARD_DURATIONS_OUT`` records seconds by file;
 ``python -m tests.ci_shards merge`` rewrites ``DURATIONS`` from those records.
 """
 
@@ -13,17 +14,15 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+import pytest
+
 DURATIONS = Path(__file__).with_name(
     os.getenv("CI_SHARD_DURATIONS_FILE", "integration-durations.json")
 )
-# What a file adds to a shard before its first test.
-IMPORT_SECONDS = 0.1
+SHARDED_MARKERS = ("integration", "synth")
 
-# `tests.scientific_regression.report verify` needs every case of one invocation in one
-# output directory, so these files share the first shard, which runs the verify.
-ANCHORED = frozenset(
-    {"tests/test_scientific_regression.py", "tests/test_scientific_regression_contract.py"}
-)
+# `tests.scientific_regression.report verify` runs on the first shard and needs this file's cases.
+ANCHORED = "tests/test_scientific_regression.py"
 
 
 def parse_shard(value):
@@ -34,33 +33,28 @@ def parse_shard(value):
     return int(index), int(count)
 
 
-def files_under(args, patterns):
-    """Return the files pytest would collect from ``args``, keeping a path that is no directory."""
-    return {
-        str(path)
-        for arg in map(Path, args)
-        for path in (
-            (file for pattern in patterns for file in arg.rglob(pattern)) if arg.is_dir() else [arg]
-        )
-    }
+def files_under(args, patterns, marker):
+    """Return the test files under ``args`` that name ``marker``, and any path that is missing.
 
-
-def split(files, recorded, marker, count):
-    """Return the files of each shard, heaviest first.
-
-    A file with no record weighs the mean if its text names ``marker``, else only its import.
+    Pytest then fails on the missing path instead of a shard passing without it.
     """
+    files = set()
+    for path in map(Path, args):
+        files.update(
+            (file for pattern in patterns for file in path.rglob(pattern))
+            if path.is_dir()
+            else [path]
+        )
+    return {str(file) for file in files if not file.is_file() or marker in file.read_text()}
+
+
+def split(files, recorded, count):
+    """Return the files of each shard, heaviest first. A file with no record weighs the mean."""
     mean = sum(recorded.values()) / len(recorded)
-
-    def weight(path):
-        file = Path(path)
-        named = not file.is_file() or marker in file.read_text(encoding="utf-8")
-        return IMPORT_SECONDS + recorded.get(path, mean if named else 0)
-
-    weights = {path: weight(path) for path in files}
+    weights = {path: recorded.get(path, mean) for path in files}
     loads, shards = [0.0] * count, [[] for _ in range(count)]
-    for path in sorted(files, key=lambda path: (path not in ANCHORED, -weights[path], path)):
-        shard = 0 if path in ANCHORED else loads.index(min(loads))
+    for path in sorted(files, key=lambda path: (path != ANCHORED, -weights[path], path)):
+        shard = 0 if path == ANCHORED else loads.index(min(loads))
         shards[shard].append(path)
         loads[shard] += weights[path]
     return shards
@@ -94,11 +88,21 @@ def pytest_configure(config):
     """Narrow the run to its shard, here and in every xdist worker, and register the recorder."""
     if value := os.getenv("CI_SHARD"):
         index, count = parse_shard(value)
-        files = files_under(config.args, config.getini("python_files"))
         marker = config.option.markexpr.partition(" ")[0]
-        config.args[:] = split(files, _recorded(), marker, count)[index - 1]
+        files = files_under(config.args, config.getini("python_files"), marker)
+        config.args[:] = split(files, _recorded(), count)[index - 1]
     if (target := os.getenv("CI_SHARD_DURATIONS_OUT")) and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_Recorder(Path(target)), "ci-shard-durations")
+
+
+# tryfirst: before pytest deselects by marker, so the unit run checks the marked tests too.
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items):
+    """Refuse a test that carries a sharded marker its file does not name."""
+    for marker in SHARDED_MARKERS:
+        for path in {item.path for item in items if item.get_closest_marker(marker)}:
+            if marker not in path.read_text():
+                raise pytest.UsageError(f"{path}: name the {marker} marker, or no CI shard runs it")
 
 
 def merge(paths):

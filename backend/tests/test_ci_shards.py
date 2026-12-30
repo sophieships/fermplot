@@ -41,19 +41,41 @@ def _pytest(*args, **env):
     ).stdout
 
 
-def test_every_test_file_of_the_repository_is_in_exactly_one_shard(monkeypatch):
+def test_every_file_that_names_the_marker_is_in_exactly_one_shard(monkeypatch):
     monkeypatch.chdir(BACKEND)
     expected = sorted(
         str(path)
         for path in Path("tests").rglob("*.py")
-        if path.name.startswith("test_") or path.name.endswith("_test.py")
+        if (path.name.startswith("test_") or path.name.endswith("_test.py"))
+        and "integration" in path.read_text()
     )
 
-    files = files_under(["tests"], ["test_*.py", "*_test.py"])
-    shards = split(files, ci_shards._recorded(), "integration", 8)
+    files = files_under(["tests"], ["test_*.py", "*_test.py"], "integration")
+    shards = split(files, ci_shards._recorded(), 8)
 
     assert sorted(path for shard in shards for path in shard) == expected
-    assert set(shards[0]) >= ANCHORED
+    assert ANCHORED in shards[0]
+
+
+def test_a_missing_test_path_stays_in_the_split():
+    missing = "tests/test_missing.py"
+
+    assert files_under([missing], ["test_*.py"], "integration") == {missing}
+
+
+def test_collection_refuses_a_marked_test_whose_file_does_not_name_the_marker(tmp_path):
+    (tmp_path / "shared_marks.py").write_text("import pytest\ndatabase = pytest.mark.integration\n")
+    (tmp_path / "test_hidden.py").write_text(
+        "from shared_marks import database\n@database\ndef test_query(): pass\n"
+    )
+
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _pytest(
+            *("--noconftest", "-p", "tests.ci_shards", "--rootdir", str(tmp_path)),
+            *("-m", "not integration", str(tmp_path)),
+        )
+
+    assert "test_hidden.py: name the integration marker" in error.value.stderr
 
 
 def test_the_shards_run_and_time_every_core_and_selected_test_once(tmp_path):
@@ -86,27 +108,20 @@ def test_the_shards_run_and_time_every_core_and_selected_test_once(tmp_path):
     ]
 
 
-def test_the_split_balances_seconds_and_starts_each_shard_with_its_heaviest_file(tmp_path):
-    new = tmp_path / "test_new.py"
-    new.write_text("pytestmark = pytest.mark.integration\n")
-    units = [tmp_path / f"test_unit_{n}.py" for n in range(6)]
-    for unit in units:
-        unit.write_text("def test_unit(): pass\n")
+def test_the_split_balances_seconds_and_starts_each_shard_with_its_heaviest_file():
     recorded = {
         "tests/test_slow.py": 90.0,
         "tests/test_quick.py": 20.0,
         "tests/test_brief.py": 10.0,
     }
-    files = {*recorded, *ANCHORED, str(new), *map(str, units)}
+    files = {*recorded, ANCHORED, "tests/test_new.py"}
 
-    shards = split(files, recorded, "integration", 4)
-
-    assert set(shards[0]) >= ANCHORED
-    assert ["tests/test_slow.py"] in shards
-    # No record: the marked file weighs the mean of 40 s, and the unit files fill the gaps.
-    assert next(shard[0] for shard in shards if str(new) in shard) == str(new)
-    assert "tests/test_quick.py" not in next(shard for shard in shards if str(new) in shard)
-    assert sorted(path for shard in shards for path in shard) == sorted(files)
+    # A file with no record weighs the mean, 40 s.
+    assert split(files, recorded, 3) == [
+        [ANCHORED, "tests/test_quick.py"],
+        ["tests/test_slow.py"],
+        ["tests/test_new.py", "tests/test_brief.py"],
+    ]
 
 
 def test_merging_runs_weighs_each_file_over_the_runs_that_have_it(tmp_path, monkeypatch):
