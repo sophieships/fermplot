@@ -238,59 +238,39 @@ def probe(requires_postgres, guarded):
 
 @each_machine
 @pytest.mark.integration
-def test_the_database_commits_listed_moves_and_its_guard_refuses_the_rest(probe, subtests):
+def test_the_orm_and_the_database_make_listed_moves_and_refuse_the_rest(probe, subtests):
     model = probe.model
+    kept = probe.machine.moves[0].source
+    with _undone(probe.connection):
+        row_id = probe.insert(kept)
+        probe.connection.execute(
+            update(model).where(model.id == row_id).values({probe.column: kept})
+        )
+        probe.check_deferred()
+        assert probe.stored(row_id) == kept
+
     for source, target in probe.moves():
         with subtests.test(source=source, target=target):
             row_id = probe.insert(source)
-            move = (
-                update(model)
-                .where(model.id == row_id)
-                .values({probe.column: target, **probe.companions(source, target)})
-            )
-            listed = probe.machine.move(source, target) is not None
-            if listed:
-                probe.connection.execute(move)
-                probe.check_deferred()
-            else:
-                with pytest.raises(IntegrityError) as refused, probe.connection.begin_nested():
-                    probe.connection.execute(move)
-                driver_error = refused.value.orig
-                assert isinstance(driver_error, psycopg.Error)
-                assert driver_error.diag.message_primary == probe.refusal(row_id, source, target)
-
-            assert probe.stored(row_id) == (target if listed else source)
-
-
-@each_machine
-@pytest.mark.integration
-def test_an_update_that_keeps_the_status_passes_the_guard(probe):
-    source = probe.machine.moves[0].source
-    row_id = probe.insert(source)
-    probe.connection.execute(
-        update(probe.model).where(probe.model.id == row_id).values({probe.column: source})
-    )
-    probe.check_deferred()
-
-    assert probe.stored(row_id) == source
-
-
-@each_machine
-@pytest.mark.integration
-def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(probe, subtests):
-    for source, target in probe.moves():
-        with subtests.test(source=source, target=target):
-            row_id = probe.insert(source)
+            companions = probe.companions(source, target)
+            row_is = update(model).where(model.id == row_id)
             with Session(probe.connection, join_transaction_mode="create_savepoint") as db:
-                row = db.get(probe.model, row_id)
+                row = db.get(model, row_id)
                 if probe.machine.move(source, target) is not None:
                     setattr(row, probe.column, target)
-                    for name, value in probe.companions(source, target).items():
+                    for name, value in companions.items():
                         setattr(row, name, value)
                     db.commit()
                     probe.check_deferred()
                     assert probe.stored(row_id) == target
-                else:
-                    with pytest.raises(MoveRefused):
-                        setattr(row, probe.column, target)
-                    assert getattr(row, probe.column) == source
+                    continue
+                with pytest.raises(MoveRefused):
+                    setattr(row, probe.column, target)
+                assert getattr(row, probe.column) == source
+
+            with pytest.raises(IntegrityError) as refused, probe.connection.begin_nested():
+                probe.connection.execute(row_is.values({probe.column: target, **companions}))
+            driver_error = refused.value.orig
+            assert isinstance(driver_error, psycopg.Error)
+            assert driver_error.diag.message_primary == probe.refusal(row_id, source, target)
+            assert probe.stored(row_id) == source

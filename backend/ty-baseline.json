@@ -1525,50 +1525,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_attempt_stamps_clock.py": [
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 11,
-        "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 21,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 11,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 11,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 54,
-        "endColumn": 84,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 11,
-        "endColumn": 69,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 21,
-        "endColumn": 78,
-        "lineCount": 1
-      }
-    ],
     "tests/test_audit.py": [
       {
         "rule": "invalid-argument-type",
@@ -3408,12 +3364,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 38,
         "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "possibly-unresolved-reference",
-        "startColumn": 40,
-        "endColumn": 47,
         "lineCount": 1
       }
     ],
@@ -6990,14 +6940,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 36,
         "endColumn": 39,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_stuck_claim_window.py": [
-      {
-        "rule": "not-iterable",
-        "startColumn": 51,
-        "endColumn": 65,
         "lineCount": 1
       }
     ],

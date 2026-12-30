@@ -88,20 +88,17 @@ def _committed(engine, *statements):
             assert connection.execute(text(statement), parameters).rowcount == 1
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
+def test_a_revoked_session_keeps_its_revocation(stored):
+    for change in (
         "revoked_at = NULL, revoked_reason = NULL",
         "revoked_reason = 'reuse_detected'",
         "revoked_at = revoked_at + interval '1 second'",
-    ],
-)
-def test_a_revoked_session_keeps_its_revocation(stored, change):
-    statement = f"UPDATE user_sessions SET {change} WHERE id = :id"
-    assert refusal(stored.engine, statement, {"id": stored.revoked}) == (
-        "23514",
-        f"user session {stored.revoked} is revoked",
-    )
+    ):
+        statement = f"UPDATE user_sessions SET {change} WHERE id = :id"
+        assert refusal(stored.engine, statement, {"id": stored.revoked}) == (
+            "23514",
+            f"user session {stored.revoked} is revoked",
+        ), change
     _committed(
         stored.engine,
         (
@@ -115,22 +112,26 @@ def test_a_revoked_session_keeps_its_revocation(stored, change):
     )
 
 
-@pytest.mark.parametrize("column", ["link_generation", "reset_generation"])
-def test_an_account_link_generation_never_moves_back(stored, column):
-    _committed(
-        stored.engine,
-        (f"UPDATE users SET {column} = {column} + 2 WHERE id = :id", {"id": stored.user}),
-    )
-    assert refusal(
-        stored.engine,
-        f"UPDATE users SET {column} = {column} - 1 WHERE id = :id",
-        {"id": stored.user},
-    ) == ("23514", f"user {stored.user} link generations cannot move back")
+def test_account_link_generations_start_at_zero_and_never_move_back(stored):
+    with stored.engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT link_generation, reset_generation FROM users WHERE id = :id"),
+            {"id": stored.user},
+        ).one() == (0, 0)
+    for column in ("link_generation", "reset_generation"):
+        _committed(
+            stored.engine,
+            (f"UPDATE users SET {column} = {column} + 2 WHERE id = :id", {"id": stored.user}),
+        )
+        assert refusal(
+            stored.engine,
+            f"UPDATE users SET {column} = {column} - 1 WHERE id = :id",
+            {"id": stored.user},
+        ) == ("23514", f"user {stored.user} link generations cannot move back"), column
 
 
-@pytest.mark.parametrize(
-    ("source", "target"),
-    [
+def test_a_curation_action_leaves_applied_only_for_reversed(stored):
+    for source, target in (
         ("reversed", "applied"),
         ("reversed", "failed"),
         ("failed", "applied"),
@@ -138,19 +139,17 @@ def test_an_account_link_generation_never_moves_back(stored, column):
         ("applied", "failed"),
         ("applied", "superseded"),
         ("failed", "superseded"),
-    ],
-)
-def test_a_curation_action_leaves_applied_only_for_reversed(stored, source, target):
-    action = getattr(stored, source)
-    reverser = "reversed_by_action_id" if target == "reversed" else "NULL"
-    statement = (
-        f"UPDATE curation_actions SET status = '{target}', reversed_by_action_id = {reverser}"
-        " WHERE id = :id"
-    )
-    assert refusal(stored.engine, statement, {"id": action}) == (
-        "23514",
-        f"curation action {action} cannot move from {source} to {target}",
-    )
+    ):
+        action = getattr(stored, source)
+        reverser = "reversed_by_action_id" if target == "reversed" else "NULL"
+        statement = (
+            f"UPDATE curation_actions SET status = '{target}', reversed_by_action_id = {reverser}"
+            " WHERE id = :id"
+        )
+        assert refusal(stored.engine, statement, {"id": action}) == (
+            "23514",
+            f"curation action {action} cannot move from {source} to {target}",
+        )
 
 
 def test_a_reversed_action_keeps_its_reverser(stored):
@@ -186,27 +185,21 @@ def test_the_writers_reversals_and_the_demo_reset_still_commit(stored):
         assert connection.execute(text("DELETE FROM curation_actions")).rowcount == 7
 
 
-@pytest.mark.parametrize(
-    ("source", "target"),
-    [
+def test_an_access_request_leaves_pending_only_for_a_decision(stored):
+    for source, target in (
         ("approved", "pending"),
         ("approved", "declined"),
         ("declined", "pending"),
         ("declined", "approved"),
         ("approved", "withdrawn"),
         ("pending", "withdrawn"),
-    ],
-)
-def test_an_access_request_leaves_pending_only_for_a_decision(stored, source, target):
-    request = stored.requests[source]
-    assert refusal(
-        stored.engine,
-        "UPDATE access_requests SET status = :target WHERE id = :id",
-        {"id": request, "target": target},
-    ) == ("23514", f"access request {request} cannot move from {source} to {target}")
-
-
-def test_a_pending_request_is_declined(stored):
+    ):
+        request = stored.requests[source]
+        assert refusal(
+            stored.engine,
+            "UPDATE access_requests SET status = :target WHERE id = :id",
+            {"id": request, "target": target},
+        ) == ("23514", f"access request {request} cannot move from {source} to {target}")
     _committed(
         stored.engine,
         (
@@ -250,11 +243,3 @@ def test_only_one_pending_access_request_per_normalized_email(stored):
             },
         )
     assert refusal(stored.engine, _REQUEST.text, request(" ada@example.com "))[0] == "23505"
-
-
-def test_new_accounts_start_at_generation_zero(stored):
-    with stored.engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT link_generation, reset_generation FROM users WHERE id = :id"),
-            {"id": stored.user},
-        ).one() == (0, 0)
