@@ -123,7 +123,9 @@ consumed, and ratios of concentration differences are not yields.
 - **Total broth mass closure (`mass_closure:v1`, inventory basis):** follows
   [Doran, *Bioprocess Engineering Principles*, 2nd ed., §6.1][doran]:
   `calculated_end_mass = start_mass + solutions_delivered + net_O₂_uptake − net_CO₂_release − samples − partial_harvests − evaporation`,
-  `mass_closure = calculated_end_mass / measured_end_mass`.
+  `mass_closure = calculated_end_mass / measured_end_mass`. A cumulative solution,
+  sampling or evaporation total that decreases within the window refuses
+  (`decreasing_counter`); net gas exchange is signed and may decrease.
 
 ## Off-gas exchange, oxygen transfer, and scale
 

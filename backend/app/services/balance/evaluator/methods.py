@@ -94,7 +94,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         3, evaluate_element_closure, interval_withheld="not_propagated_through_balance"
     ),
     "mass_closure:v1": BalanceMethodDefinition(
-        5, evaluate_mass, interval_withheld="not_propagated_through_balance"
+        6, evaluate_mass, interval_withheld="not_propagated_through_balance"
     ),
 }
 

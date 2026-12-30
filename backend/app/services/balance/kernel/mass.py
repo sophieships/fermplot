@@ -240,7 +240,7 @@ def mass_closure(
                 series = gas_exchange_g[name]
                 gas[name] = reader.change(series, start_hours, end_hours, channel, name)
         removed = (
-            reader.change(evaporation, start_hours, end_hours, Channel.REMOVED)
+            reader.counted(evaporation, start_hours, end_hours, Channel.REMOVED)
             if isinstance(evaporation, Series)
             else evaporation * (end_hours - start_hours)
         )

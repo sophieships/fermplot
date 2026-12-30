@@ -206,6 +206,30 @@ def test_evaporation_counts_as_rate_or_series(evaporation):
     assert result.mass_closure.removed_g == pytest.approx(50)
 
 
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    "readings",
+    [
+        pytest.param(Series((0, 10), (30, 5)), id="reset"),
+        pytest.param(Series((0, 5, 10), (30, 10, 35)), id="dip-that-recovers"),
+    ],
+)
+def test_a_falling_evaporation_series_reports_no_closure(readings):
+    volume = RunVolumeSourceDeclare.model_validate(
+        VOLUME.model_dump() | {"evaporation": {"form": "series", "metric_id": EVAPORATION}}
+    )
+    result = _evaluate(
+        volume=volume, channels={SCALE: Series((0, 10), (1000, 1000)), EVAPORATION: readings}
+    )
+    assert (result.outcome, result.reason, result.role, result.value) == (
+        "incompatible",
+        "decreasing_counter",
+        "run.evaporation",
+        None,
+    )
+    assert result.mass_closure is None
+
+
 @pytest.mark.parametrize("density", [None, DENSITY])
 def test_a_pumped_solution_uses_its_own_density(density):
     solution = SolutionFacts(

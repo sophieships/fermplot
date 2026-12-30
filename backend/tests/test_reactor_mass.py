@@ -38,12 +38,17 @@ def _ramp(start, end):
     return Series([0, 10], [start, end])
 
 
+WATER = _ramp(0.0, 20.0)
+
+
 def _close(
     *,
     volume=SCALE,
     feed_g=450.0,
-    water=True,
+    evaporation=WATER,
     gas=("oxygen", "carbon_dioxide"),
+    uptake_g=40.0,
+    release_g=55.0,
     absent=(),
     density=None,
     withdrawals=((5, 0.06),),
@@ -51,7 +56,7 @@ def _close(
     sample_order=SampleOrder.BEFORE,
 ):
     solutions = {**SOLUTIONS, "feed": (0.0, feed_g)}
-    exchange = {"oxygen": _ramp(0.0, 40.0), "carbon_dioxide": _ramp(0.0, 55.0)}
+    exchange = {"oxygen": _ramp(0.0, uptake_g), "carbon_dioxide": _ramp(0.0, release_g)}
     record = ReactorRecord(
         volume=volume,
         concentrations_g_per_l={},
@@ -66,7 +71,7 @@ def _close(
         delivered_g={name: _ramp(*grams) for name, grams in solutions.items()},
         gas_exchange_g={name: exchange[name] for name in gas},
         absent=set(absent),
-        evaporation=_ramp(0.0, 20.0) if water else 0.0,
+        evaporation=evaporation,
         density=density,
         max_bracket_gap_hours=10,
     )
@@ -99,7 +104,7 @@ def test_listed_samples_count_between_the_mass_readings(order, sampled_g):
 
 
 def test_water_left_out_reads_high_by_exactly_the_evaporated_mass():
-    result = _value(_close(water=False))
+    result = _value(_close(evaporation=0.0))
     assert result.closure == pytest.approx(1.014253, abs=SIX_PLACES)
     assert result.unaccounted_g == pytest.approx(20.0)
     end_plus_out = (
@@ -188,3 +193,42 @@ def test_no_sampling_counts_zero_and_does_not_make_the_result_partial():
 def test_a_falling_feed_total_is_refused():
     result = _close(feed_g=-5.0)
     assert result == Refusal(RefusalReason.DECREASING_COUNTER, Channel.DELIVERED, "feed", 0)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("times", "grams", "falls_from"),
+    [
+        pytest.param([0, 10], [30.0, 5.0], 0, id="reset"),
+        pytest.param([0, 5, 10], [30.0, 10.0, 35.0], 0, id="dip-that-recovers"),
+        pytest.param([0, 5, 10], [0.0, 30.0, 10.0], 5, id="late-reset-above-the-start"),
+    ],
+)
+def test_a_falling_evaporation_total_is_refused(times, grams, falls_from):
+    assert _close(evaporation=Series(times, grams)) == Refusal(
+        RefusalReason.DECREASING_COUNTER, Channel.REMOVED, None, falls_from
+    )
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("evaporation", "removed_g", "closure"),
+    [
+        pytest.param(_ramp(30.0, 30.0), 0.0, 1423.2 / 1403.2, id="flat"),
+        pytest.param(Series([0, 5, 10], [30.0, 30.0, 50.0]), 20.0, 1.0, id="flat-then-rising"),
+        pytest.param(Series([-5, 0, 10], [40.0, 0.0, 20.0]), 20.0, 1.0, id="reset-before-start"),
+        pytest.param(2.0, 20.0, 1.0, id="rate"),
+    ],
+)
+def test_evaporation_that_never_falls_in_the_window_is_counted(evaporation, removed_g, closure):
+    result = _value(_close(evaporation=evaporation))
+    assert result.removed_g == pytest.approx(removed_g)
+    assert result.closure == pytest.approx(closure)
+    assert result.coverage is Coverage.COMPLETE
+
+
+@pytest.mark.reference
+def test_net_gas_exchange_may_fall():
+    result = _value(_close(uptake_g=-40.0, release_g=-55.0))
+    assert result.calculated_end_mass_g == pytest.approx(1433.2)
+    assert result.coverage is Coverage.COMPLETE
