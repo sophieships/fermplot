@@ -28,6 +28,7 @@ import {
   type CompareColumn,
   columnHeaderText,
   columnKey,
+  plottedUnits,
   type SummaryValue,
   summaryColumnFormat,
 } from '@/features/comparison/lib/compare-summary';
@@ -152,6 +153,7 @@ export function CohortSummaryTable({
   const [overflowsEnd, measureOverflow] = useOverflowsEnd(scrollerRef);
 
   const panelByCode = useMemo(() => new Map(panels.map((panel) => [panel.code, panel])), [panels]);
+  const unitsByMetric = useMemo(() => plottedUnits(panels), [panels]);
   const atTimeByCell = useMemo(
     () =>
       new Map(
@@ -175,6 +177,12 @@ export function CohortSummaryTable({
             const cellKey = JSON.stringify([run.id, column.metricCode, column.atHours ?? 0]);
             const atTime = canRead ? atTimeByCell.get(cellKey) : undefined;
             const value = atTime?.value ?? null;
+            const symbol = formatUnitSymbol(atTime?.unit);
+            // Strict units leave a run off every panel, and its value out of the table.
+            if (value !== null && unitsByMetric.get(column.metricCode)?.has(symbol) === false) {
+              cells[columnKey(column)] = { value: null, note: symbol ?? 'no unit' };
+              continue;
+            }
             let note: string | null = 'not plotted';
             if (atTime) note = emptyCellNote(atTime);
             else if (canRead) note = loading ? 'Loading…' : 'Unavailable';
@@ -232,6 +240,7 @@ export function CohortSummaryTable({
       columns,
       plottedMetrics,
       atTimeByCell,
+      unitsByMetric,
       loading,
       panelByCode,
       panels,
@@ -300,13 +309,11 @@ export function CohortSummaryTable({
           const key = columnKey(column);
           const panel = panelByCode.get(column.metricCode);
           const option = metricOptions.find((entry) => entry.code === column.metricCode);
-          const panelUnits = panels
-            .filter((entry) => entry.metricCode === column.metricCode)
-            .map((entry) => entry.unit);
           const { name, unit, mixed, digits } = summaryColumnFormat(
-            panel?.name ?? option?.name ?? column.metricCode,
+            option ?? { name: column.metricCode, unit: null },
+            panel?.name,
             data.map((row) => row.cells[key]),
-            panelUnits.length > 0 ? panelUnits : [option?.unit ?? null]
+            unitsByMetric.get(column.metricCode)
           );
           const header = columnHeaderText(name, unit, column, anchorEvent);
           return helper.accessor((row) => row.cells[key]?.value ?? null, {
@@ -347,7 +354,16 @@ export function CohortSummaryTable({
           });
         }),
       ]),
-    [data, columns, panels, panelByCode, metricOptions, anchorEvent, onColumnsChange, slotColor]
+    [
+      data,
+      columns,
+      unitsByMetric,
+      panelByCode,
+      metricOptions,
+      anchorEvent,
+      onColumnsChange,
+      slotColor,
+    ]
   );
 
   const columnVisibility = useMemo(

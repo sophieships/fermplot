@@ -45,15 +45,28 @@ export interface SummaryValue {
   unit?: string | null;
 }
 
+type UnitSymbols = ReadonlySet<string | null>;
+
+export function plottedUnits(
+  panels: readonly { metricCode: string; unit: string | null }[]
+): ReadonlyMap<string, UnitSymbols> {
+  const units = new Map<string, Set<string | null>>();
+  for (const { metricCode, unit } of panels) {
+    units.set(metricCode, (units.get(metricCode) ?? new Set()).add(formatUnitSymbol(unit)));
+  }
+  return units;
+}
+
 /**
- * How a column labels its values. `unit` is null when the values do not share one, and each
- * value then carries its own. `digits` holds the shared decimals of each unit's values, so a
- * 5000 mg/L run does not round 0.1234 g/L.
+ * How a column labels its values. When `mixed`, the header has no unit and each value carries
+ * its own; a plotted unit counts even when its runs have no value here. `digits` holds the
+ * shared decimals of each unit's values, so a 5000 mg/L run does not round 0.1234 g/L.
  */
 export function summaryColumnFormat(
-  metricName: string,
+  metric: { name: string; unit: string | null },
+  panelName: string | undefined,
   values: readonly SummaryValue[],
-  panelUnits: readonly (string | null)[]
+  plotted: UnitSymbols = new Set()
 ) {
   const byUnit = new Map<string | null, number[]>();
   for (const { value, unit } of values) {
@@ -61,15 +74,15 @@ export function summaryColumnFormat(
     const symbol = formatUnitSymbol(unit);
     byUnit.set(symbol, [...(byUnit.get(symbol) ?? []), value]);
   }
-  const panelSymbols = panelUnits.map(formatUnitSymbol);
-  const units = [...new Set(byUnit.size > 0 ? byUnit.keys() : panelSymbols)];
-  return {
-    // A stored display name can end in one run's unit.
-    name: [...units, ...panelSymbols].reduce(metricNameWithoutUnit, metricName),
-    unit: units.length === 1 ? units[0] : null,
-    mixed: units.length > 1,
-    digits: new Map([...byUnit].map(([unit, numbers]) => [unit, columnDecimals(numbers)])),
-  };
+  const digits = new Map([...byUnit].map(([unit, numbers]) => [unit, columnDecimals(numbers)]));
+  const units = [...new Set([...plotted, ...byUnit.keys()])];
+  if (units.length > 1) {
+    // A stored metric name can end in one run's unit, and a panel's name in its source.
+    const name = units.reduce(metricNameWithoutUnit, metric.name);
+    return { name, unit: null, mixed: true, digits };
+  }
+  const [unit = metric.unit] = units;
+  return { name: panelName ?? metric.name, unit, mixed: false, digits };
 }
 
 export function columnKey(column: CompareColumn): string {
