@@ -262,12 +262,10 @@ def study(scalar_fixture, api_client, request):
 
 def _build_study(fixture, client, variant, objective):
     factorial = variant in ("factorial", "screening", "mixed", "unexecuted-cell")
-    saturated = variant in ("lenth", "lenth-log", "lenth-lost")
+    saturated = variant in ("lenth", "lenth-log")
     quadratic = variant in ("quadratic", "quadratic-saturated")
     reference_name = {
         "box-behnken": "F",
-        "central-composite": "E",
-        "central-composite-repeated-axial": "E",
         "blocked-composite": "E2",
         "c12": "C12",
     }.get(variant)
@@ -288,10 +286,6 @@ def _build_study(fixture, client, variant, objective):
         settings = [row["levels"] for row in reference_design["units"]]
         if variant == "blocked-composite":
             blocks = [row["block"] for row in reference_design["units"]]
-        if variant in ("central-composite", "central-composite-repeated-axial"):
-            absent = 4
-            if variant == "central-composite-repeated-axial":
-                settings.append(settings[absent])
         midpoint = ["1.95", "0.35"] if len(names) == 2 else ["1.95", "0.35", "3.75"]
         centers = {i for i, row in enumerate(settings) if row == midpoint}
     elif saturated:
@@ -299,7 +293,6 @@ def _build_study(fixture, client, variant, objective):
             ["2" if (index & column).bit_count() % 2 else "1" for column in range(1, 8)]
             for index in range(8)
         ]
-        absent = 0 if variant == "lenth-lost" else None
         centers = set()
     elif variant == "replicate-review":
         settings = [["A"], ["A"], ["A"], ["B"], ["B"]]
