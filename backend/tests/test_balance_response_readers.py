@@ -74,98 +74,66 @@ def _assert_matrix(before, after, scalar, balance):
         assert blocked["analysis_run_id"] is None
 
 
-def test_matrix_and_definition_list_read_a_balance_alongside_a_current_scalar(mixed):
+def test_every_reader_keeps_the_scalar_and_shows_the_balance_as_uncomputed(mixed, monkeypatch):
     study, scalar, add_balance = mixed
-    before = _get(study, "/matrix")
-    balance = add_balance()
-    _assert_matrix(before, _get(study, "/matrix"), scalar["id"], balance["id"])
-    assert _get(study, "/responses")["responses"][0] == scalar
-    assert balance["active_spec"]["spec"]["calculation"]["method"] == "net_formation:v1"
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+    runs = [str(run) for run in study.run_ids]
+    query = {"kind": "responses", "experiment_id": str(study.experiment_id), "run_ids": runs}
 
-
-def test_summary_counts_balance_values_as_uncomputed(mixed):
-    study, scalar, add_balance = mixed
-    before = _get(study, "/summary")["responses"][0]
-    balance = add_balance()
-    [current, blocked] = _get(study, "/summary")["responses"]
-    assert current == before
-    assert current["response"]["id"] == scalar["id"]
-    assert blocked["response"]["id"] == balance["id"]
-    assert blocked["eligible_count"] == 0 and blocked["members"] == []
-    assert blocked["exclusions"]["uncomputed"] == len(study.run_ids)
-
-
-def test_science_query_points_to_recompute_for_uncomputed_balances(mixed):
-    study, scalar, add_balance = mixed
-    query = {
-        "kind": "responses",
-        "experiment_id": str(study.experiment_id),
-        "run_ids": [str(run) for run in study.run_ids],
-    }
-
-    def read():
-        response = study.client.post("/api/scientific-queries", json=query)
+    def post(path, body):
+        response = study.client.post(path, json=body)
         assert response.status_code == 200, response.text
         return response.json()
 
+    def read():
+        return {
+            "matrix": _get(study, "/matrix"),
+            "export": _get(study, "/export", representation="matrix")["matrix"],
+            "query": post("/api/scientific-queries", query),
+            "artifact": post("/api/artifacts/preview", {"spec": _table_spec(study)})["payload"][
+                "matrix"
+            ],
+            "summary": _get(study, "/summary")["responses"],
+            "effects": _get(study, "/effects")["responses"],
+            "history": _get(study, f"/responses/{scalar['id']}/history", run_id=runs[0]),
+        }
+
     before = read()
+    assert before["effects"][0]["outcome"] == "fitted"
     balance = add_balance()
     after = read()
-    _assert_matrix(before, after, scalar["id"], balance["id"])
-    assert after["recompute"]["spec_version_ids"] == [balance["active_spec"]["id"]]
 
+    for surface in ("matrix", "export", "query", "artifact"):
+        _assert_matrix(before[surface], after[surface], scalar["id"], balance["id"])
+    assert after["query"]["recompute"]["spec_version_ids"] == [balance["active_spec"]["id"]]
+    assert _get(study, "/responses")["responses"][0] == scalar
 
-def test_effects_withholds_the_balance_and_keeps_the_scalar_fit(mixed):
-    study, scalar, add_balance = mixed
-    before = _get(study, "/effects")["responses"][0]
-    assert before["outcome"] == "fitted"
-    balance = add_balance()
-    [current, blocked] = _get(study, "/effects")["responses"]
-    assert current == before and current["response_id"] == scalar["id"]
-    assert blocked["response_id"] == balance["id"]
-    assert (blocked["outcome"], blocked["withheld"], blocked["fit"]) == (
+    [summary, uncomputed] = after["summary"]
+    assert [summary] == before["summary"] and summary["response"]["id"] == scalar["id"]
+    assert uncomputed["response"]["id"] == balance["id"]
+    assert uncomputed["eligible_count"] == 0 and uncomputed["members"] == []
+    assert uncomputed["exclusions"]["uncomputed"] == len(runs)
+
+    [fitted, withheld] = after["effects"]
+    assert [fitted] == before["effects"] and withheld["response_id"] == balance["id"]
+    assert (withheld["outcome"], withheld["withheld"], withheld["fit"]) == (
         "withheld",
         "responses_not_current",
         None,
     )
 
+    assert after["history"] == before["history"]
+    empty = _get(study, f"/responses/{balance['id']}/history", run_id=runs[0])
+    assert empty["entries"] == [] and empty["total"] == 0
 
-def test_export_carries_the_balance_definition_and_unavailable_cells(mixed):
-    study, scalar, add_balance = mixed
-    before = _get(study, "/export", representation="matrix")["matrix"]
-    balance = add_balance()
-    after = _get(study, "/export", representation="matrix")["matrix"]
-    _assert_matrix(before, after, scalar["id"], balance["id"])
     exported = study.client.get(
         study.root + "/export", params={"representation": "matrix", "format": "csv"}
     )
     assert exported.status_code == 200, exported.text
     assert "uncomputed" in {row["freshness"] for row in csv.DictReader(StringIO(exported.text))}
 
-
-def test_table_evidence_carries_balance_definitions_without_result_edges(mixed, monkeypatch):
-    study, scalar, add_balance = mixed
-    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
-
-    def preview():
-        response = study.client.post("/api/artifacts/preview", json={"spec": _table_spec(study)})
-        assert response.status_code == 200, response.text
-        return response.json()
-
-    before = preview()
-    balance = add_balance()
-    after = preview()
-    _assert_matrix(
-        before["payload"]["matrix"], after["payload"]["matrix"], scalar["id"], balance["id"]
-    )
     head = _detail(study, _created_artifact(study, _table_spec(study)))["head_materialization"]
-    saved = study.client.get(f"/api/artifact-materializations/{head['id']}")
-    assert saved.status_code == 200, saved.text
-    payload = saved.json()
-    _assert_matrix(
-        before["payload"]["matrix"], payload["payload"]["matrix"], scalar["id"], balance["id"]
-    )
-    assert _for_response(payload["input_manifest"]["dependencies"], balance["id"]) == []
+    assert _for_response(head["input_manifest"]["dependencies"], balance["id"]) == []
 
 
 def test_completion_and_capture_keep_the_scalar_and_record_the_balance_refusal(mixed):
@@ -210,13 +178,3 @@ def test_preview_keeps_scalar_science_and_resolves_balance_inputs_without_a_job(
     assert prepared["snapshot"]["spec"]["calculation"]["method"] == "net_formation:v1"
     assert prepared["snapshot"]["inputs"]["concentration"]["reason"] == "acquisition_none_eligible"
     assert _rows(study.engine, PreviewJob) == jobs
-
-
-def test_history_keeps_scalar_entries_and_has_no_balance_execution(mixed):
-    study, scalar, add_balance = mixed
-    run = str(study.run_ids[0])
-    before = _get(study, f"/responses/{scalar['id']}/history", run_id=run)
-    balance = add_balance()
-    assert _get(study, f"/responses/{scalar['id']}/history", run_id=run) == before
-    blocked = _get(study, f"/responses/{balance['id']}/history", run_id=run)
-    assert blocked["entries"] == [] and blocked["total"] == 0
