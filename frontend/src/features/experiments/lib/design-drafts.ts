@@ -106,7 +106,8 @@ export function conditionDraft(
   };
 }
 /**
- * Lists how the definitions and run that condition drafts were entered against have changed.
+ * Lists how the factors, planned unit and run that condition drafts were entered against have
+ * changed. `latest.factors` must hold every active factor and no retired one.
  *
  * Every draft counts, edited or not, because each stays editable under its original unit label
  * once the latest revision is accepted.
@@ -119,7 +120,7 @@ export function conditionContextChanges(
 ): string[] {
   const changes = drafts.flatMap(({ factor }) => {
     const current = latest.factors.find((item) => item.id === factor.id);
-    if (!current) return [`${factor.name} is no longer listed.`];
+    if (!current) return [`${factor.name} was retired.`];
     if (current.active_version.id === factor.active_version.id) return [];
     const before = factorUnitLabel(factor.active_version, units),
       after = factorUnitLabel(current.active_version, units);
@@ -128,6 +129,7 @@ export function conditionContextChanges(
       : [`The unit of ${factor.name} changed from ${before} to ${after}.`];
   });
   if (!latest.unit) changes.push('The planned unit is no longer available.');
+  else if (latest.unit.retired_at) changes.push(`${plannedUnitLabel(latest.unit)} was retired.`);
   else if (latest.unit.current_run_id !== runId)
     changes.push(`The run assigned to ${plannedUnitLabel(latest.unit)} changed.`);
   return changes;

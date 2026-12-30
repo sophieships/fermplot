@@ -31,8 +31,8 @@ import {
   prepareConditions,
 } from '../lib/design-drafts';
 import {
-  DESIGN_PAGE_SIZE,
   designSelectClass,
+  FACTOR_CAPACITY,
   hasKnownFactorKind,
   plannedUnitLabel,
 } from '../lib/design-utils';
@@ -140,13 +140,10 @@ export function DesignConditionsPanel({
       experimentDesignAPI.save(experimentId, 'conditions', body, key, etag, { signal }),
     readLatest: async (signal) => {
       const [freshFactors, freshUnits] = await Promise.all([
+        // Every active factor fits one page, so a drafted factor missing from it was retired.
         experimentDesignAPI.factors(
           experimentId,
-          {
-            offset: factorOffset,
-            limit: DESIGN_PAGE_SIZE,
-            include_retired: includeRetired,
-          },
+          { offset: 0, limit: FACTOR_CAPACITY, include_retired: false },
           { signal }
         ),
         experimentDesignAPI.units(
