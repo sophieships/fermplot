@@ -242,8 +242,27 @@ def record_failure(op, request, response, cls):
         return output
 
 
-def check_case(case, client, *, invalid_body=False, known=(), not_found=None, prepare=None):
-    """Send the case and fail on any conformance defect that ``known`` does not excuse.
+def _is_disabled_session_503(response):
+    return (
+        response.status_code == 503
+        and "application/json" in response.headers.get("content-type", "")
+        and response.json() == {"detail": {"code": "session_login_unavailable"}}
+    )
+
+
+def check_case(
+    case,
+    client,
+    *,
+    invalid_body=False,
+    allow_disabled_session_503=False,
+    not_found=None,
+    prepare=None,
+):
+    """Send the case and fail on any conformance defect.
+
+    ``allow_disabled_session_503`` accepts the declared 503 that session routes answer while
+    sign-in is off; every other server error still fails.
 
     ``not_found`` decides whether the request names a missing or hidden target. When it is
     given, a 404 conforms only for such a request, whether or not the route declares 404.
@@ -292,11 +311,8 @@ def check_case(case, client, *, invalid_body=False, known=(), not_found=None, pr
             failures = [(cls, message) for cls, message in failures if cls != "undeclared-status"]
         elif not any(cls == "undeclared-status" for cls, _ in failures):
             failures.append(("undeclared-status", "404 for a request that names no missing target"))
-    failures = [
-        (cls, message)
-        for cls, message in failures
-        if not any(expected == cls and predicate(case, response) for expected, predicate in known)
-    ]
+    if allow_disabled_session_503 and _is_disabled_session_503(response):
+        failures = [(cls, message) for cls, message in failures if cls != "server-error"]
     for cls, _ in failures:
         record_failure(case.operation, response.request, response, cls)
     assert not failures, "\n".join(f"{cls}: {message}" for cls, message in failures)

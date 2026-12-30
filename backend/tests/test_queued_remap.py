@@ -19,6 +19,7 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Run,
+    Sample,
     Unit,
     UnitAlias,
 )
@@ -37,6 +38,7 @@ from tests.unit_resolution_support import (
     keyed,
     mapping_for,
     prepare_ingest_env,
+    upload,
 )
 
 pytestmark = pytest.mark.integration
@@ -582,6 +584,85 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
             db.query(AuditLog).filter(AuditLog.idempotency_key == f"{job_id}:1:failed").count()
         )
         assert failed_audit == (0 if in_savepoint else 1)
+
+
+def test_a_failed_remap_keeps_the_samples_its_first_origin_disagrees_with(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
+    run_id = create_run("Remap derives the first origin")
+    uploaded = upload(
+        client,
+        auth,
+        "unresolved.csv",
+        "Timestamp,Qqzz Widget Index\n2025-01-01T08:00:00Z,7.0\n2025-01-01T09:00:00Z,6.8\n",
+        run_id,
+    )
+    assert uploaded.status_code == 202, uploaded.text
+    _run_worker()
+    source_id = uploaded.json()["data_source_id"]
+    created = client.post(
+        f"/api/runs/{run_id}/samples",
+        headers=keyed(headers),
+        json={
+            "sample_code": "S1",
+            "sample_ts_utc": "2025-01-01T11:00:00Z",
+            "sample_time_hours": 5.0,
+        },
+    )
+    assert created.status_code == 201, created.text
+    sample_id = created.json()["result"]["id"]
+    env = SimpleNamespace(client=client, headers=headers)
+    remap_path = f"/api/curation/data-sources/{source_id}/columns/remap-metric"
+    body = {**REMAP, "column_name": "Qqzz Widget Index", "measurement_type_code": "ph"}
+
+    remap = client.post(remap_path, json=body, headers=keyed(headers))
+    job_id = _accepted(remap)
+    with pytest.raises(RemapMetricError):
+        _run_worker()
+
+    message = (
+        "Stored sample hours disagree with the origin this file gives the run, "
+        "2025-01-01T08:00:00+00:00. "
+        f"Sample 'S1' ({sample_id}): 5.0 h supplied, 3.0 h from its timestamp. "
+        "Correct the samples or declare the run's origin, then try again."
+    )
+    job = _job(env, remap)
+    assert (job["status"], job["job_attempt"], job["retry_allowed"]) == ("dead_letter", 1, False)
+    assert (job["error_code"], job["safe_error_message"]) == ("run_origin_hours_disagree", message)
+    with SessionLocal() as db:
+        detail = db.get_one(IngestionJob, job_id).error_detail
+        assert detail is not None
+        assert detail["column_name"] == "Qqzz Widget Index"
+        assert detail["conflicts"] == [
+            {
+                "kind": "sample",
+                "id": sample_id,
+                "sample_code": "S1",
+                "supplied_hours": 5.0,
+                "derived_hours": 3.0,
+            }
+        ]
+        action = db.get_one(CurationAction, UUID(job["curation_action_id"]))
+        assert (action.action_type, action.status) == ("remap_metric", "failed")
+        assert action.after_state is not None
+        assert action.after_state["error"]["message"] == message
+        assert db.get_one(Run, run_id).origin_ts_utc is None
+        assert db.get_one(Sample, sample_id).sample_time_hours == 5.0
+    retry = client.post(f"/api/ingestions/{job_id}/retry", headers=keyed(headers))
+    assert retry.status_code == 409, retry.text
+
+    declared = client.patch(
+        f"/api/runs/{run_id}",
+        json={"origin_ts_utc": "2025-01-01T08:00:00Z", "change_reason": "correction"},
+        headers=keyed(headers),
+    )
+    assert declared.status_code == 200, declared.text
+    again = client.post(remap_path, json=body, headers=keyed(headers))
+    _accepted(again)
+    _run_worker()
+    assert _job(env, again)["status"] == "completed"
 
 
 def test_a_remap_dead_lettered_by_lease_expiry_cannot_be_retried(remap_env, guarded_database):
