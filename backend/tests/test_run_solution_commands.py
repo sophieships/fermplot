@@ -165,9 +165,8 @@ def test_a_bare_percent_is_refused_by_the_command(auth, client, run_id):
     _assert_invalid(refused, "lines[0].unit")
 
 
-@pytest.mark.parametrize(
-    ("channel", "fields", "field", "message"),
-    [
+def test_refusals(auth, client, run_id, channels):
+    for channel, fields, field, message in (
         (None, {"lines": [_species(500, "wibble")]}, "lines[0].unit", "wibble"),
         (None, {"lines": [_species(1200, "g/kg")]}, "lines[0].value", "1.2"),
         (
@@ -208,29 +207,10 @@ def test_a_bare_percent_is_refused_by_the_command(auth, client, run_id):
             "lines[0].density.source",
             "source",
         ),
-    ],
-    ids=[
-        "unknown-unit",
-        "fraction",
-        "fractions",
-        "wrong-channel",
-        "missing-bottle",
-        "wrong-bottle",
-        "resolution",
-        "change-hours",
-        "no-formula",
-        "unknown-species",
-        "ingredient-density-missing",
-        "density",
-        "density-source",
-        "ingredient-density",
-        "ingredient-density-source",
-    ],
-)
-def test_refusals(auth, client, run_id, channels, channel, fields, field, message):
-    body = {"name": "Feed", "lines": [], "channel_metric_id": channels.get(channel), **fields}
-    refused = _send(auth, client, "POST", run_id, body=body)
-    assert message in _assert_invalid(refused, field)
+    ):
+        body = {"name": "Feed", "lines": [], "channel_metric_id": channels.get(channel), **fields}
+        refused = _send(auth, client, "POST", run_id, body=body)
+        assert message in _assert_invalid(refused, field)
     assert _revision(run_id) == 0
 
 

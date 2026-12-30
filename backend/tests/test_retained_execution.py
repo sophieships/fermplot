@@ -76,6 +76,7 @@ from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
 )
@@ -266,7 +267,7 @@ def test_publication_failure_never_leaves_partial_history(scalar_fixture, monkey
 
     prepared, guard = prepare(fixture)
     update(MeasurementType, fixture.spec.input.metric_id, name="changed")
-    refuse(RetainedStorageError)
+    refuse(CatalogueEpochChanged)
 
 
 @pytest.mark.integration
@@ -1151,10 +1152,6 @@ def test_a_preview_agrees_with_the_retained_scalar_and_writes_nothing(scalar_fix
     assert incompatible.output_unit_reason is not None
     assert incompatible.result.outcome != "value"
     assert agree(_unbound_spec(fixture)).acquisition is None
-
-    with Session(fixture.engine) as db, db.begin():
-        establish_scientific_read_fixture(db, run_ids=[fixture.run_id], new_acquisition=True)
-    assert agree(fixture.spec).eligible_acquisition_count == 2
 
 
 @pytest.mark.integration

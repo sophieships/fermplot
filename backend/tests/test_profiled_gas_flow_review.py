@@ -85,28 +85,31 @@ def long_flow(client, profiling, long_flow_file):
 
 
 @pytest.mark.parametrize("source_units", [("sL/h", "SL/min 20°C 1 atm")])
+@pytest.mark.parametrize(
+    ("flow_column", "metric_code"), [("Air Flow", "airflow_lpm"), ("Custom flow", "custom_flow")]
+)
 def test_a_fresh_profile_withholds_a_conflicting_reference_in_preview_and_ingestion(
-    client, long_flow_file, long_flow
+    client, long_flow_file, long_flow, flow_column, metric_code
 ):
     headers, staged, layout, _ = long_flow_file
     preview = _previewed(client, headers, staged, layout, None)
     assert preview["refusal"] is None
+    (flow,) = [series for series in preview["series"] if series["channel"] == flow_column]
+    assert flow["binding"]["metric"]["code"] == metric_code
+    assert (flow["binding"]["unit_resolution"], flow["binding"]["unit"], flow["withheld"]) == (
+        "explicit_unresolved",
+        None,
+        "reported_unit_unresolved",
+    )
+
     run_id, _, _, _ = long_flow
-    for flow_column, metric_code in (("Air Flow", "airflow_lpm"), ("Custom flow", "custom_flow")):
-        (flow,) = [series for series in preview["series"] if series["channel"] == flow_column]
-        assert flow["binding"]["metric"]["code"] == metric_code
-        assert (flow["binding"]["unit_resolution"], flow["binding"]["unit"], flow["withheld"]) == (
-            "explicit_unresolved",
-            None,
-            "reported_unit_unresolved",
-        )
-        mapping = mapping_for(run_id, flow_column)
-        assert (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin) == (
-            None,
-            "explicit_unresolved",
-            None,
-        )
-        assert channel_rows(run_id, flow_column) == []
+    mapping = mapping_for(run_id, flow_column)
+    assert (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin) == (
+        None,
+        "explicit_unresolved",
+        None,
+    )
+    assert channel_rows(run_id, flow_column) == []
     assert curated_codes(run_id) == {"ph"}
 
 

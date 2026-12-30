@@ -33,12 +33,14 @@ def test_fresh_airflow_withholds_rows_without_an_exact_measured_reference(
         "Air Flow [SL/h 20°C]": "SL/h 20°C",
         hourly: "sL/h",
         **{f"Air Flow [{symbol}]": symbol for symbol in volumetric},
+    }
+    setpoints = {
         "Air Flow (setpoint) [SL/min 20°C 1 atm]": "setpoint",
         "Air Flow [SL/min 20°C 1 atm] SP": "SL/min 20°C 1 atm",
     }
     run_id = create_run("fresh airflow")
-    columns = ",".join(f'"{header}"' for header in stated)
-    csv = f"Time (h),{columns},pH\n0,{'1.0,' * len(stated)}7.0\n"
+    columns = ",".join(f'"{header}"' for header in (*stated, *setpoints))
+    csv = f"Time (h),{columns},pH\n0,{'1.0,' * len([*stated, *setpoints])}7.0\n"
     detail = ingest(client, gas_flow_ingest_env, "flow.csv", csv, run_id)
 
     assert detail["status"] == "completed"
@@ -49,6 +51,8 @@ def test_fresh_airflow_withholds_rows_without_an_exact_measured_reference(
             None,
             symbol,
         )
+    for header, symbol in setpoints.items():
+        assert mapping_for(run_id, header).unit_symbol_raw == symbol
     assert curated_codes(run_id) == {"ph"}
 
     mappings = client.get(
