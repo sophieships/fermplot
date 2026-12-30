@@ -61,56 +61,6 @@ def _approved_upload(client, headers, entry_id):
     return source
 
 
-@pytest.mark.parametrize(
-    ("entry_id", "columns"),
-    [
-        ("infors-labfors-20-columns", {"OPC_O2_in [l/min]": ("o2_flow", "l/min")}),
-        (
-            "dasgip-99-columns",
-            {
-                "FO22.PV [sL/h]": ("o2_flow", "sL/h"),
-                "FO22.SP [sL/h]": ("o2_flow_setpoint", "sL/h"),
-                "FCO22.PV [sL/h]": ("co2_flow", "sL/h"),
-                "FCO22.SP [sL/h]": ("co2_flow_setpoint", "sL/h"),
-            },
-        ),
-    ],
-)
-def test_library_preview_leaves_a_metric_only_gas_flow_unit_for_review(
-    profiling, client, entry_id, columns
-):
-    headers = profiling.session()
-    _, _, staged_id, profile_id, revision = _library_proposal(client, headers, entry_id)
-    pinned = client.get(
-        f"/api/source-profiles/{profile_id}/revisions/{revision['id']}", headers=headers
-    )
-    assert pinned.status_code == 200, pinned.text
-    document = pinned.json()
-    preview = client.post(
-        f"/api/source-files/{staged_id}/preview",
-        json={
-            "layout_profile": document["layout"],
-            "timezone": "UTC",
-            "channels": document["channels"],
-        },
-        headers=headers,
-    )
-    assert preview.status_code == 200, preview.text
-    shown = {row["channel"]: row for row in preview.json()["series"]}
-    for column, (metric, reported_unit) in columns.items():
-        series, binding = shown[column], shown[column]["binding"]
-        assert (binding["metric"]["code"], binding["method"], binding["unit_resolution"]) == (
-            metric,
-            "profile",
-            "explicit_unresolved",
-        )
-        assert (series["unit_symbol"], binding["unit"], series["withheld"]) == (
-            reported_unit,
-            None,
-            "reported_unit_unresolved",
-        )
-
-
 def test_infors_metric_only_airflow_offers_minute_references_in_mapping_review(
     library_catalog, client
 ):

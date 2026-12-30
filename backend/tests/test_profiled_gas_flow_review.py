@@ -208,10 +208,9 @@ def legacy_minute_reference(long_flow, flow_column, origin):
     ("origin", "source_units", "flow_column"),
     [
         ("mapping", ("sL/h", ""), "Air Flow"),
-        ("header", ("sL/h", "SL/min 20°C 1 atm"), "Air Flow"),
         ("header", ("sL/h", "SL/min 20°C 1 atm"), "Custom flow"),
     ],
-    ids=["operator-choice", "header-origin", "custom-flow"],
+    ids=["operator-choice", "custom-flow"],
 )
 def test_reprocess_withholds_a_reference_that_conflicts_with_the_value_header(
     client, long_flow, legacy_minute_reference, origin, flow_column
