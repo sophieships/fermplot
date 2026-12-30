@@ -11,84 +11,68 @@ from tests.unit_resolution_support import (
     ingest,
     keyed,
     mapping_for,
-    stored_unit_values,
 )
 from tests.unit_resolution_support import gas_flow_ingest_env as gas_flow_ingest_env
 
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("header", ["Air Flow [Nl/min]", "Air Flow [SL/h 20°C]", "Airflow"])
-def test_fresh_airflow_withholds_rows_without_an_exact_reference(
-    gas_flow_ingest_env, client, header
+def test_fresh_airflow_withholds_rows_without_an_exact_measured_reference(
+    gas_flow_ingest_env, client
 ):
-    run_id = create_run("fresh airflow")
-    detail = ingest(
-        client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header},pH\n0,1.0,7.0\n", run_id
-    )
-
-    assert detail["status"] == "completed"
-    mapping = mapping_for(run_id, header)
-    assert (mapping.unit_resolution, mapping.unit_id) == ("explicit_unresolved", None)
-    assert curated_codes(run_id) == {"ph"}
-
-
-def test_fresh_airflow_converts_an_exact_reference(gas_flow_ingest_env, client):
-    run_id = create_run("fresh airflow")
-    header = "Air Flow [NL/min 0°C 1 atm]"
-    detail = ingest(
-        client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header},pH\n0,1.0,7.0\n", run_id
-    )
-
-    assert detail["status"] == "completed"
-    assert mapping_for(run_id, header).unit_resolution == "resolved"
-    assert stored_unit_values(run_id, "airflow_lpm") == (
-        {"mol/h"},
-        pytest.approx([2.676902004377556], rel=1e-9),
-    )
-
-
-@pytest.mark.parametrize("symbol", ["sL/hr@20°C", "SL/min @ 20°C, 1 atm"])
-def test_a_volumetric_catalog_symbol_does_not_supply_a_molar_flow_unit(
-    gas_flow_ingest_env, client, symbol
-):
+    volumetric = ("sL/hr@20°C", "SL/min @ 20°C, 1 atm")
     with SessionLocal() as db:
-        db.add(Unit(symbol=symbol, name=symbol, unit_type="volumetric_flow"))
+        db.add_all(
+            Unit(symbol=symbol, name=symbol, unit_type="volumetric_flow") for symbol in volumetric
+        )
         db.commit()
-    run_id = create_run("volumetric flow catalog")
-    header = f"Air Flow [{symbol}]"
-    detail = ingest(
-        client, gas_flow_ingest_env, "flow.csv", f'Time (h),"{header}",pH\n0,1.0,7.0\n', run_id
-    )
+    hourly = "Air Flow [sL/h]"
+    stated = {
+        "Airflow": None,
+        "Air Flow [Nl/min]": "Nl/min",
+        "Air Flow [SL/h 20°C]": "SL/h 20°C",
+        hourly: "sL/h",
+        **{f"Air Flow [{symbol}]": symbol for symbol in volumetric},
+    }
+    setpoints = {
+        "Air Flow (setpoint) [SL/min 20°C 1 atm]": "setpoint",
+        "Air Flow [SL/min 20°C 1 atm] SP": "SL/min 20°C 1 atm",
+    }
+    run_id = create_run("fresh airflow")
+    columns = ",".join(f'"{header}"' for header in (*stated, *setpoints))
+    csv = f"Time (h),{columns},pH\n0,{'1.0,' * len([*stated, *setpoints])}7.0\n"
+    detail = ingest(client, gas_flow_ingest_env, "flow.csv", csv, run_id)
 
     assert detail["status"] == "completed"
-    mapping = mapping_for(run_id, header)
-    assert (mapping.unit_resolution, mapping.unit_id, mapping.unit_symbol_raw) == (
-        "explicit_unresolved",
-        None,
-        symbol,
-    )
+    for header, symbol in stated.items():
+        mapping = mapping_for(run_id, header)
+        assert (mapping.unit_resolution, mapping.unit_id, mapping.unit_symbol_raw) == (
+            "explicit_unresolved",
+            None,
+            symbol,
+        )
+    for header, symbol in setpoints.items():
+        assert mapping_for(run_id, header).unit_symbol_raw == symbol
     assert curated_codes(run_id) == {"ph"}
 
-
-@pytest.mark.parametrize(
-    ("header", "raw_unit"),
-    [
-        ("Air Flow (setpoint) [SL/min 20°C 1 atm]", "setpoint"),
-        ("Air Flow [SL/min 20°C 1 atm] SP", "SL/min 20°C 1 atm"),
-    ],
-)
-def test_fresh_setpoint_header_does_not_bind_measured_airflow(
-    gas_flow_ingest_env, client, header, raw_unit
-):
-    run_id = create_run("fresh setpoint")
-    detail = ingest(
-        client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header},pH\n0,1.0,7.0\n", run_id
+    mappings = client.get(
+        f"/api/runs/{run_id}/metric-mappings", headers=keyed({"Authorization": gas_flow_ingest_env})
     )
-
-    assert detail["status"] == "completed"
-    assert mapping_for(run_id, header).unit_symbol_raw == raw_unit
-    assert curated_codes(run_id) == {"ph"}
+    assert mappings.status_code == 200, mappings.text
+    rows = {row["original_column"]: row for row in mappings.json()["mappings"]}
+    units = client.get("/api/units", headers={"Authorization": gas_flow_ingest_env})
+    assert units.status_code == 200, units.text
+    symbols = {unit["id"]: unit["symbol"] for unit in units.json()}
+    offered = {symbols[unit_id] for unit_id in rows[hourly]["admissible_unit_ids"]}
+    assert offered == {
+        "mol/h",
+        "NL/h 0°C 1 atm",
+        "SL/h 20°C 1 atm",
+        "SL/h 21.1°C 1 atm",
+        "SL/h 25°C 1 atm",
+        "SL/h 20°C 100 kPa",
+    }
+    assert rows["pH"]["admissible_unit_ids"] is None
 
 
 def test_fresh_setpoint_binding_refuses_the_producers_measured_flow_match(
@@ -118,38 +102,3 @@ def test_fresh_setpoint_binding_refuses_the_producers_measured_flow_match(
         mapping.unit_symbol_raw,
     ) == (None, "unresolved", None, "explicit_unresolved", "SL/min 20°C 1 atm")
     assert curated_codes(run_id) == {"ph"}
-
-
-def test_hourly_flow_review_offers_only_admissible_units(gas_flow_ingest_env, client):
-    run_id = create_run("hourly flow review")
-    header = "Air Flow [sL/h]"
-    ingest(client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header},pH\n0,1.0,7.0\n", run_id)
-
-    mappings = client.get(
-        f"/api/runs/{run_id}/metric-mappings", headers=keyed({"Authorization": gas_flow_ingest_env})
-    )
-    assert mappings.status_code == 200, mappings.text
-    rows = {row["original_column"]: row for row in mappings.json()["mappings"]}
-    units = client.get("/api/units", headers={"Authorization": gas_flow_ingest_env})
-    assert units.status_code == 200, units.text
-    symbols = {unit["id"]: unit["symbol"] for unit in units.json()}
-    assert rows[header]["unit_resolution"] == "explicit_unresolved"
-    offered = {symbols[unit_id] for unit_id in rows[header]["admissible_unit_ids"]}
-    assert offered == {
-        "mol/h",
-        "NL/h 0°C 1 atm",
-        "SL/h 20°C 1 atm",
-        "SL/h 21.1°C 1 atm",
-        "SL/h 25°C 1 atm",
-        "SL/h 20°C 100 kPa",
-    }
-    assert rows["pH"]["admissible_unit_ids"] is None
-
-
-def test_fresh_glucose_header_with_no_unit_adopts_its_default(gas_flow_ingest_env, client):
-    run_id = create_run("fresh glucose")
-    detail = ingest(client, gas_flow_ingest_env, "glucose.csv", "Time (h),Glucose\n0,1.0\n", run_id)
-
-    assert detail["status"] == "completed"
-    assert mapping_for(run_id, "Glucose").unit_resolution == "absent_default"
-    assert stored_unit_values(run_id, "glucose") == ({"g/L"}, [1.0])

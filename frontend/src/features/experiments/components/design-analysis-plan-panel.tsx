@@ -25,8 +25,8 @@ import {
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
 function controlTone(control: AnalysisPlanRevision['control']) {
-  if (control?.status === 'ambiguous') return 'text-warning';
-  return control?.status === 'identified' ? undefined : 'text-muted-foreground';
+  if (control.status === 'ambiguous') return 'text-warning';
+  return control.status === 'identified' ? undefined : 'text-muted-foreground';
 }
 
 const AnalysisPlanRevisionDialog = lazy(() => import('./analysis-plan-revision-dialog'));

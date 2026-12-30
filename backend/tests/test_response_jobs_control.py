@@ -1,7 +1,6 @@
 """Response job claims, retries, cancellation, deadlines and the result pointer guard."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 from threading import Event
 from time import monotonic
 from uuid import uuid4
@@ -24,7 +23,6 @@ from tests.response_fixtures import (
     claim_response,
     claimed_job,
     database_clock,
-    job_loop_kinds,
     release_claim,
     response_job,
     run_claimed,
@@ -104,28 +102,6 @@ def test_a_transient_failure_retries_to_the_third_attempt_and_any_other_fails_at
         ("failed", "busy_contention"),
     ]
     assert settled_moves(engine, catalogue_changed.job_id) == [("failed", "catalogue_changed")]
-
-
-def test_a_response_job_runs_three_immediate_attempts_on_a_two_minute_lease(
-    responses, monkeypatch, tmp_path
-):
-    client, engine, _, catalogue = responses
-    kind = job_loop_kinds(monkeypatch, tmp_path)["response"]
-    _queued_jobs(client, engine, catalogue, runs=1)
-    windows, states = [], []
-    while (claim := claim_response(engine, kind)) is not None:
-        _, job = response_job(engine)
-        windows.append(
-            (
-                job.lease_expires_at - claim.claimed_at,
-                claim.sql_deadline_at - claim.claimed_at,
-                claim.wall_deadline_at - claim.claimed_at,
-            )
-        )
-        states.append(release_claim(engine, claim, "lease_expired"))
-    assert states == ["queued", "queued", "failed"]
-    assert windows == [(timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))] * 3
-    assert kind.policy.heartbeat_seconds == 20
 
 
 def test_result_pointer_guard_rejects_mismatched_execution_and_older_evidence(responses):

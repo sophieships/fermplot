@@ -3,16 +3,24 @@ import { useMemo } from 'react';
 import { ColumnValue } from '@/components/column-value';
 import { Button } from '@/components/ui/button';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { countLabel } from '@/lib/count-label';
 import { decimalPlaces, NO_VALUE } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
+import { anchorEventName } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { type CompareColumn, columnKey } from '../lib/compare-summary';
+import { exclusionReasonLabels } from '../lib/treatment-exclusions';
 import {
   type TreatmentSpread,
   type TreatmentStatistics,
   treatmentText,
 } from '../lib/treatment-statistics';
-import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/treatment-summary';
+import {
+  type TreatmentExclusionGroup,
+  type TreatmentSummaryMetric,
+  treatmentExclusionGroups,
+  treatmentSummaryColumns,
+} from '../lib/treatment-summary';
 import { AddColumnPopover } from './add-column-popover';
 
 function TreatmentStatisticsCell({
@@ -42,6 +50,28 @@ function TreatmentStatisticsCell({
   );
 }
 
+function TreatmentExclusionNotice({ groups }: { groups: readonly TreatmentExclusionGroup[] }) {
+  if (groups.length === 0) return null;
+  const runs = new Set(groups.flatMap((group) => group.runs.map(({ run_id }) => run_id)));
+  return (
+    <details className="border-t px-3 py-2 text-xs text-muted-foreground">
+      <summary className="cursor-pointer font-medium">
+        {countLabel(runs.size, 'run')} excluded from some treatment results
+      </summary>
+      <ul className="mt-2 space-y-1">
+        {groups.map(({ id, result, scope, treatment, runs }) => (
+          <li key={id}>
+            {result} · {treatment} · {scope}:{' '}
+            {runs
+              .map(({ run_name, reason }) => `${run_name} (${exclusionReasonLabels[reason]})`)
+              .join(', ')}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 interface TreatmentSummaryTableProps {
   comparison: RunComparisonResponse;
   panels: readonly CohortPanel[];
@@ -59,9 +89,17 @@ export function TreatmentSummaryTable({
   onColumnsChange,
   spread,
 }: TreatmentSummaryTableProps) {
+  const summary = useMemo(
+    () => treatmentSummaryColumns(comparison, panels, columns, metrics),
+    [comparison, panels, columns, metrics]
+  );
+  const exclusions = useMemo(
+    () => treatmentExclusionGroups(comparison, panels, summary, metrics),
+    [comparison, panels, summary, metrics]
+  );
   const displayed = useMemo(
     () =>
-      treatmentSummaryColumns(comparison, panels, columns, metrics).map((entry) => {
+      summary.map((entry) => {
         const texts = new Map(
           Array.from(entry.cells, ([treatment, { statistics }]) => [
             treatment,
@@ -71,7 +109,7 @@ export function TreatmentSummaryTable({
         const places = Array.from(texts.values(), ({ mean }) => decimalPlaces(mean));
         return { ...entry, texts, places: Math.max(0, ...places) };
       }),
-    [comparison, panels, columns, metrics, spread]
+    [comparison.t_quantiles, summary, spread]
   );
   return (
     <section className="mt-4 rounded-lg border bg-card" aria-label="Treatment summary">
@@ -80,6 +118,7 @@ export function TreatmentSummaryTable({
         <AddColumnPopover
           metrics={metrics}
           columns={columns}
+          anchorEvent={anchorEventName(comparison)}
           onAdd={(column) => onColumnsChange([...columns, column])}
         />
       </header>
@@ -144,6 +183,7 @@ export function TreatmentSummaryTable({
           </tbody>
         </table>
       </div>
+      <TreatmentExclusionNotice groups={exclusions} />
     </section>
   );
 }

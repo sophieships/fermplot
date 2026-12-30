@@ -13,6 +13,8 @@ from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.prepared_study import PreparedEvidence
 from app.schemas.retained_inputs import ScalarCensoringBounds
 from app.schemas.study_effects import EffectsFit
+from app.schemas.study_effects_prediction import EffectsPredictionRead
+from app.services.confirmation_history import meets_original_limit
 from app.services.effects.fit.result import Scale
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
@@ -37,9 +39,8 @@ def live(prepared_studies):
     plan = replace(EFFECTS_PLAN, response_limits={titer.id: limit})
 
     def run(value, *, method="last:v1", left=(), right=(), dose="1", **declarations):
-        made = prepared_studies.run(
-            {titer.id: value}, {DOSE.id: dose}, design_role="validation", **declarations
-        )
+        declarations = {"design_role": "validation", **declarations}
+        made = prepared_studies.run({titer.id: value}, {DOSE.id: dose}, **declarations)
         (cell,) = made.cells
         evidence = PreparedEvidence.model_construct(
             output_unit=None,
@@ -55,20 +56,47 @@ def live(prepared_studies):
         changed = cell.model_copy(update={"scalar": scalar, "evidence": evidence})
         return made.model_copy(update={"cells": [changed]})
 
-    def read(*runs, scale=Scale.RAW):
-        study = prepared_studies.study([titer], [*fitted, *runs])
+    def respond(*runs, first=fitted[0], scale=Scale.RAW):
+        study = prepared_studies.study([titer], [first, *fitted[1:], *runs])
         result, _, _ = study_effects(
             study, (DOSE,), {titer.id: prepared_studies.scale(scale)}, plan
         )
         (response,) = result.responses
+        return response
+
+    def read(*runs, **options):
+        response = respond(*runs, **options)
         assert response.outcome == "fitted", response.refusal or response.withheld
         return response
 
-    return SimpleNamespace(run=run, read=read)
+    return SimpleNamespace(run=run, respond=respond, read=read)
 
 
 def _observed(group):
     return {run.run_id: (run.value, run.limits[0].verdict) for run in group.runs}
+
+
+def test_a_fitted_run_with_only_a_censored_assay_withholds_the_whole_fit(live):
+    below_1 = live.run(None, method="max:v1", left=(1.0,), design_role="factorial")
+
+    response = live.respond(first=below_1)
+
+    assert (response.outcome, response.withheld) == ("withheld", "censored_response")
+    assert response.exclusions == {"censored_response": 1}
+    assert response.fit is None
+
+
+def test_a_preparation_shared_with_a_fitted_run_is_not_an_independent_check(live):
+    shared = {"replicate_kind": "grouped", "replicate_group": "P"}
+    fitted = live.run(4.0, design_role="factorial", **shared)
+
+    (group,) = live.read(
+        live.run(4.0, **shared), live.run(3.0, **shared), first=fitted
+    ).fit.confirmations
+
+    assert group.reason == "replicate_group_inconsistent"
+    assert group.prediction.interval is None
+    assert group.units is group.mean is group.inside is None
 
 
 @pytest.mark.parametrize(
@@ -252,6 +280,35 @@ def test_prediction_failure_keeps_the_censoring_reason(live):
     assert group.reason == "censored_result"
 
 
+@pytest.mark.parametrize("block", ["future", None])
+def test_a_confirmation_outside_the_fitted_blocks_keeps_only_its_observed_verdict(live, block):
+    run = live.run(5.0, block_label=block)
+    (group,) = live.read(run).fit.confirmations
+    assert _observed(group) == {run.id: (5.0, "pass")}
+    assert (group.block, group.m, group.units, group.mean) == (block, 1, 1, 5.0)
+    assert group.prediction is group.inside is None
+    assert group.reason == "execution_block_not_fitted"
+
+
+def test_a_confirmation_in_another_factor_unit_has_no_prediction(live):
+    run = live.run(4.0)
+    (condition,) = run.unit.conditions
+    other = condition.model_copy(update={"dimensionless": False, "unit_id": uuid4()})
+    unit = run.unit.model_copy(update={"conditions": [other]})
+    (group,) = live.read(run.model_copy(update={"unit": unit})).fit.confirmations
+    assert (group.natural, group.coded) == ({"Dose": Decimal(1)}, {})
+    assert group.mean == 4
+    assert group.prediction is group.inside is None
+    assert group.reason == "factor_units_differ"
+
+
+def test_a_log_forecast_keeps_its_estimate_when_an_endpoint_overflows(live):
+    (group,) = live.read(live.run(4.0, dose="1000"), scale=Scale.LOG).fit.confirmations
+    assert group.prediction is not None and math.isfinite(group.prediction.estimate)
+    assert group.prediction.interval is group.inside is None
+    assert group.reason == "prediction_out_of_bounds"
+
+
 def test_a_stale_censored_result_is_left_out_like_any_stale_result(live):
     stale = live.run(5.0, **ABOVE_12, freshness="stale")
     exact = live.run(4.0, method="max:v1")
@@ -299,3 +356,19 @@ def test_the_digest_names_a_confirmation_runs_whole_plot(live):
     moved = run.model_copy(update={"unit": run.unit.model_copy(update={"whole_plot_label": "W2"})})
 
     assert live.read(moved).inputs_digest != live.read(run).inputs_digest
+
+
+@pytest.mark.parametrize(
+    ("bounds", "observed", "meets"),
+    [
+        ({"lower": 0}, 0, True),
+        ({"upper": 3}, 3, True),
+        ({"upper": 3}, 4, False),
+        ({"lower": 3, "upper": 4}, 2, False),
+        ({"lower": 3, "upper": 4}, 5, False),
+    ],
+)
+def test_original_limits_include_their_endpoints(bounds, observed, meets):
+    limit = AnalysisPlanResponseLimit(response_id=uuid4(), **bounds)
+    original = EffectsPredictionRead.model_construct(limit=limit)
+    assert meets_original_limit(original, observed) is meets

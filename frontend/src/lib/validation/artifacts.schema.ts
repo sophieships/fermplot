@@ -240,12 +240,6 @@ export const ArtifactSpecSchema = z
     }
   });
 
-export const StoredArtifactSpecSchema = ArtifactSpecSchema.or(
-  TimeseriesSpecSchema.extend({
-    query: SeriesQuerySchema.safeExtend({ metric_ids: z.tuple([]) }),
-  })
-);
-
 const OutsideCalibratedSpanNoteSchema = z.strictObject({
   code: z.literal('outside_calibrated_span'),
   lower_ph: z.string().min(1),

@@ -9,6 +9,7 @@ from sqlalchemy.sql.elements import Label
 from sqlalchemy.sql.selectable import ScalarSelect
 
 from app.api.admission import get_scientific_db
+from app.api.command_routes import private_refusals
 from app.api.experiment_commands import experiment_command_response
 from app.api.refusals import (
     OWNER_MEMBERSHIP_UNAVAILABLE,
@@ -66,6 +67,7 @@ from app.schemas.experiments import (
 from app.services.command_receipts import (
     CommandRequest,
 )
+from app.services.completion_responses import completion_warnings
 from app.services.experiments import (
     check_references,
     visible_experiment,
@@ -302,6 +304,7 @@ def get_experiment(
     request: Request,
     experiment_id: UUID,
     response: Response,
+    include_completion_warnings: bool = False,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ExperimentDetail:
@@ -345,11 +348,15 @@ def get_experiment(
         predecessor = ExperimentPredecessor(
             id=previous.id, name=previous.name, status=previous.status
         )
-    return ExperimentDetail(
+    detail = ExperimentDetail(
         **_experiment_read(experiment, run_count, planned, bound).model_dump(),
         owner=owner,
         predecessor=predecessor,
     )
+    if include_completion_warnings:
+        with private_refusals():
+            detail.completion_warnings = completion_warnings(db, experiment)
+    return detail
 
 
 def _create_visibility(

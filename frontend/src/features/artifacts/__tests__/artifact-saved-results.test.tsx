@@ -75,7 +75,6 @@ function choiceEvidence(resultId: string): ArtifactChoiceEvidence {
       },
     ],
     values: { [resultId]: { non_default_choices: ['response_window'], record_indices: [0] } },
-    choices_not_recorded: 1,
   };
 }
 
@@ -149,7 +148,6 @@ describe('saved artifact choices', () => {
       /Response time window · Fixture scientist · Response/
     );
     await userEvent.click(screen.getByText('Choices', { selector: 'summary' }));
-    expect(screen.getByText('Choices not recorded for 1 value')).toBeVisible();
   });
 
   it('shows a KPI headline marker and the count for a contributing choice', async () => {

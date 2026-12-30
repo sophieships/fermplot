@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
@@ -145,7 +146,7 @@ def _drafted(client, agent: dict) -> tuple[str, str, str]:
     return study, unit[0]["id"], factor[0]["id"]
 
 
-DRAFT_BODIES = {
+DRAFT_BODIES: dict[str, Callable[[str, str], dict]] = {
     "factors": lambda unit, factor: {
         "factors": [{"name": "Feed", "kind": "categorical", "levels": ["A", "B"], "position": 2}]
     },
@@ -191,7 +192,18 @@ def test_a_drafting_credential_drafts_a_whole_planned_study(drafting):
     assert conditions.status_code == 200, conditions.text
     responses = _put(client, agent, study, "responses", _responses(), conditions.headers["ETag"])
     assert responses.status_code == 200, responses.text
+    plan = _put(
+        client,
+        agent,
+        study,
+        "analysis-plan",
+        DRAFT_BODIES["analysis-plan"]("", ""),
+        responses.headers["ETag"],
+    )
+    assert plan.status_code == 200, plan.text
 
+    read_plan = client.get(f"/api/experiments/{study}/analysis-plan", headers=agent)
+    assert read_plan.json()["current"]["document"]["primary_question"] == "best_condition"
     assigned = client.get(f"/api/experiments/{study}/conditions", headers=agent)
     defined = client.get(f"/api/experiments/{study}/responses", headers=agent)
     assert assigned.json()["assignments"][0]["value_numeric"].startswith("7.0")
@@ -204,7 +216,7 @@ def test_a_drafting_credential_drafts_a_whole_planned_study(drafting):
             .filter(CommandReceipt.experiment_id == UUID(study))
             .all()
         )
-    assert len(recorded) == 5
+    assert len(recorded) == 6
     assert {credential for _, credential in recorded} == {credential_id}
 
 
@@ -313,45 +325,26 @@ def test_every_opened_study_edit_has_a_draft_body():
     assert OPENED_STUDY_EDITS == sorted(DRAFT_BODIES)
 
 
-@pytest.mark.parametrize("part", sorted(DRAFT_BODIES))
 @pytest.mark.integration
-def test_a_drafting_credential_cannot_edit_a_started_study(drafting, part):
+def test_a_drafting_credential_cannot_edit_a_started_study(drafting):
     client, engine, agent, _ = drafting
     study, unit, factor = _drafted(client, agent)
-    body = DRAFT_BODIES[part](unit, factor)
     assert _start(client, study).status_code == 200
     before = _study_state(engine, study)
 
-    refused = _put(client, agent, study, part, body, _etag(client, study))
-    stale = _put(client, agent, study, part, body, '"stale"')
+    answers = [
+        _put(client, agent, study, part, body(unit, factor), etag)
+        for part, body in DRAFT_BODIES.items()
+        for etag in (_etag(client, study), '"stale"')
+    ]
 
-    for answered in (refused, stale):
+    for answered in answers:
         assert answered.status_code == 403, answered.text
         assert answered.json()["detail"] == {"code": "delegated_study_not_planned"}
         assert answered.headers["Cache-Control"] == "private, no-store"
     assert before[0] == "active"
     assert _study_state(engine, study) == before
     assert _design_counts(engine, study) == (1, 1, 0, 0)
-
-
-@pytest.mark.parametrize("part", sorted(DRAFT_BODIES))
-@pytest.mark.integration
-def test_the_same_edit_passes_while_the_study_is_planned(drafting, part):
-    client, engine, agent, _ = drafting
-    study, unit, factor = _drafted(client, agent)
-
-    edited = _put(
-        client, agent, study, part, DRAFT_BODIES[part](unit, factor), _etag(client, study)
-    )
-
-    assert edited.status_code == 200, edited.text
-    assert _study_state(engine, study)[0] == "planned"
-    if part == "analysis-plan":
-        analysis_plan = client.get(f"/api/experiments/{study}/analysis-plan", headers=agent)
-        assert analysis_plan.status_code == 200, analysis_plan.text
-        assert analysis_plan.json()["current"]["document"]["primary_question"] == "best_condition"
-    else:
-        assert sum(_design_counts(engine, study)) == 3
 
 
 @pytest.mark.integration
@@ -366,9 +359,13 @@ def test_the_holder_still_edits_the_started_study_in_a_session(drafting):
     assert _design_counts(engine, study) == (1, 0, 0, 0)
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
+@pytest.mark.integration
+def test_a_drafting_credential_cannot_move_a_study_forward(drafting):
+    client, engine, agent, _ = drafting
+    study = _create(client, agent).json()["result"]["id"]
+    before = _study_state(engine, study)
+
+    for method, path, body in (
         ("post", "transitions", {"action": "start"}),
         ("patch", "", {"name": "Renamed"}),
         ("post", "duplicate", {}),
@@ -378,22 +375,14 @@ def test_the_holder_still_edits_the_started_study_in_a_session(drafting):
         ("post", "responses/preview", {}),
         ("post", "responses/recompute", {}),
         ("post", "responses/refresh", {}),
-    ],
-)
-@pytest.mark.integration
-def test_a_drafting_credential_cannot_move_a_study_forward(drafting, method, path, body):
-    client, engine, agent, _ = drafting
-    study = _create(client, agent).json()["result"]["id"]
-    before = _study_state(engine, study)
-
-    refused = getattr(client, method)(
-        f"/api/experiments/{study}/{path}".rstrip("/"),
-        headers=_keyed(agent, _etag(client, study)),
-        json=body,
-    )
-
-    assert refused.status_code == 403, refused.text
-    assert refused.json()["detail"] == {"code": "delegated_route_denied"}
+    ):
+        refused = getattr(client, method)(
+            f"/api/experiments/{study}/{path}".rstrip("/"),
+            headers=_keyed(agent, _etag(client, study)),
+            json=body,
+        )
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["detail"] == {"code": "delegated_route_denied"}
     assert _study_state(engine, study) == before
 
 

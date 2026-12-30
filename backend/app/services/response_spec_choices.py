@@ -4,13 +4,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from pydantic import JsonValue
-from sqlalchemy.orm import Session
 
 from app.core.analysis_choice_types import FactName
 from app.core.analysis_choices import ChoiceKey
-from app.core.choice_records import choice_record, person_origin
+from app.core.choice_records import choice_record
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
-from app.models.domain import ExperimentChange, ExperimentResponseSpecVersion
+from app.models.domain import ExperimentResponseSpecVersion
 from app.schemas.analysis_choice_records import (
     CHOICE_RECORDS,
     ChoiceFact,
@@ -144,15 +143,6 @@ def specification_choices(
     ]
 
 
-def version_choices(db: Session, version: ExperimentResponseSpecVersion) -> list[ChoiceRecord]:
-    """Read stamps or recover authorship from a legacy specification's immutable change."""
-    if version.choices is not None:
-        return CHOICE_RECORDS.validate_json(canonical_bytes(version.choices, ASCII_COMPACT_FINITE))
-    change = db.get_one(ExperimentChange, version.change_id)
-    principal = change.actor_principal_id
-    authored = (
-        person_origin(change.actor_name, principal, change.created_at, "response")
-        if principal is not None
-        else GuaranteeOrigin(kind="guarantee")
-    )
-    return specification_choices(version.spec, authored)
+def version_choices(version: ExperimentResponseSpecVersion) -> list[ChoiceRecord]:
+    """Read the choices stamped when the specification was authored."""
+    return CHOICE_RECORDS.validate_json(canonical_bytes(version.choices, ASCII_COMPACT_FINITE))

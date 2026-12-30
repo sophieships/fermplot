@@ -1,5 +1,8 @@
 """Comparison critical-value budgets and caching."""
 
+import math
+from uuid import uuid4
+
 import numpy as np
 import pytest
 from scipy.stats import multivariate_t, studentized_range
@@ -12,6 +15,10 @@ from app.services.effects.fit.model import (
     fit_study_effects,
 )
 from app.services.effects.fit.result import Scale, StudyEffects
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.read import study_effects
+from tests.prepared_study_fixtures import EFFECTS_PLAN
+from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 
 
 def _unbalanced_two_factor_hsu(levels):
@@ -53,6 +60,31 @@ def test_two_five_level_hsu_factors_fit_within_the_response_limit():
 
     assert isinstance(fit, StudyEffects)
     assert {effect.factor for effect in fit.effects if effect.adjustment == "hsu"} == {"A", "B"}
+
+
+def test_an_over_budget_response_leaves_room_for_the_next_response(prepared_studies):
+    dose, feed = (ActiveFactor(uuid4(), name, 1) for name in ("Dose", "Feed"))
+    peak = prepared_studies.response("Peak")
+    other = prepared_studies.response("Other").model_copy(
+        update={"objective": ResponseObjective.DESCRIPTIVE}
+    )
+    # Comparing the eight unbalanced doses with the best leaves too little for the feeds.
+    runs = [
+        prepared_studies.run(
+            dict.fromkeys((peak.id, other.id), 3.0 + math.sin(i) / 2),
+            {dose.id: f"D{i % 8}", feed.id: f"F{i % 5}"},
+        )
+        for i in range(14)
+    ]
+    study = prepared_studies.study([peak, other], runs)
+
+    read, _, _ = study_effects(study, (dose, feed), prepared_studies.raw(study), EFFECTS_PLAN)
+
+    refused, fitted = read.responses
+    assert refused.refusal is not None
+    assert refused.refusal.reason == "comparison_family_too_large"
+    assert refused.refusal.factors == ["Feed"]
+    assert (fitted.label, fitted.outcome) == ("Other", "fitted")
 
 
 def _quadratic_rows(count):

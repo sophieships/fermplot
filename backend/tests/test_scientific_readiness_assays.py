@@ -26,7 +26,7 @@ def _assay(client, auth, run_id, unit, **value) -> UUID:
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         headers=keyed(headers),
-        json={"sample_code": "Readiness assay", "sample_time_hours": 1},
+        json={"sample_code": f"Readiness {uuid4()}", "sample_time_hours": 1},
     )
     assert sample.status_code == 201, sample.text
     result = client.post(
@@ -38,51 +38,49 @@ def _assay(client, auth, run_id, unit, **value) -> UUID:
     return UUID(result.json()["result"]["id"])
 
 
-@pytest.mark.parametrize("text_result", [False, True])
 def test_retained_assay_evidence_is_admitted_without_inventing_a_value(
-    ingest_auth, historical, client, text_result
+    ingest_auth, historical, client
 ):
     from app.services.scientific_eligibility import assay_ineligibility_reason
 
     run_id, _, plan = historical
-    value = {"value_text": "Below detection"} if text_result else {"value_numeric": 1000}
-    assay_id = _assay(client, ingest_auth, run_id, "mg/L", **value)
+    expected = {
+        _assay(client, ingest_auth, run_id, "mg/L", value_numeric=1000): 1,
+        _assay(client, ingest_auth, run_id, "mg/L", value_text="Below detection"): None,
+    }
     with SessionLocal() as db:
-        assay = db.get_one(AssayResult, assay_id)
-        assay.result_metadata = {}
+        for assay_id in expected:
+            db.get_one(AssayResult, assay_id).result_metadata = {}
         db.commit()
         batch = _batch(db, historical)
-        reviewed = next(row for row in batch.observations if row.kind == "assay")
-        assert (reviewed.status, reviewed.action) == ("safe", "admit")
+        assert [(row.status, row.action) for row in batch.observations if row.kind == "assay"] == [
+            ("safe", "admit")
+        ] * 2
         _apply(db, batch, plan)
         db.commit()
-        assay = db.get_one(AssayResult, assay.id)
-        assert assay.canonical_value_numeric == (None if text_result else 1)
-        reason = db.scalar(
-            select(
-                assay_ineligibility_reason(
-                    AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
-                )
-            ).where(AssayResult.id == assay.id)
+        reason = assay_ineligibility_reason(
+            AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
         )
-        assert reason is None
+        for assay_id, canonical in expected.items():
+            assert db.get_one(AssayResult, assay_id).canonical_value_numeric == canonical
+            assert db.scalar(select(reason).where(AssayResult.id == assay_id)) is None
 
 
-@pytest.mark.parametrize(
-    ("unit", "canonical"),
-    [("g/L", 1000.0), ("mg/L", 5.0)],
-    ids=["unapproved-unit", "unexplained-value"],
-)
 def test_an_assay_whose_unit_or_canonical_value_is_unexplained_stays_withheld(
-    ingest_auth, historical, client, unit, canonical
+    ingest_auth, historical, client
 ):
-    assay_id = _assay(client, ingest_auth, historical[0], unit, value_numeric=1000)
+    run_id = historical[0]
+    unapproved_unit = _assay(client, ingest_auth, run_id, "g/L", value_numeric=1000)
+    unexplained_value = _assay(client, ingest_auth, run_id, "mg/L", value_numeric=1000)
     with SessionLocal() as db:
-        assay = db.get_one(AssayResult, assay_id)
-        assay.result_metadata, assay.canonical_value_numeric = {}, canonical
+        for assay_id, canonical in ((unapproved_unit, 1000.0), (unexplained_value, 5.0)):
+            assay = db.get_one(AssayResult, assay_id)
+            assay.result_metadata, assay.canonical_value_numeric = {}, canonical
         db.commit()
-        reviewed = next(row for row in _batch(db, historical).observations if row.kind == "assay")
-    assert (reviewed.status, reviewed.action) == ("withheld", "contain")
+        batch = _batch(db, historical)
+    assert [(row.status, row.action) for row in batch.observations if row.kind == "assay"] == [
+        ("withheld", "contain")
+    ] * 2
 
 
 @pytest.mark.parametrize("decision", ["safe", "withheld"])

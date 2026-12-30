@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a scientific-regression response changes and no implementation version moves.
+"""Fail when a scientific-regression response changes and no implementation version advances.
 
 A baseline is a JSON file in ``backend/tests/fixtures/scientific_regression`` that holds
 ``responses``. A response is compared when both sides record it with the same inputs:
@@ -8,7 +8,8 @@ inputs changed is skipped like a new one, because a different input is a differe
 question and no stored result is stale. With the same inputs, a different resolved input
 (everything in the response except ``result``) points at ``RESOLVER_VERSION``, and a
 different ``result`` over the same resolved input points at ``EVALUATOR_VERSION``. Stored
-results stay fresh unless one of the two moves, so the check fails when neither does.
+results stay fresh unless one of the two changes, and a lower version can match results
+stored before, so the check fails unless one of them advances.
 For balance responses (specification schema 2), resolved input changes require
 ``BALANCE_RESOLVER_VERSION`` and result changes require the version of the recorded
 method in ``BALANCE_METHODS``.
@@ -192,14 +193,15 @@ def main(argv: list[str] | None = None) -> int:
     base, head = sides(args.root, args.base_ref, dict(os.environ))
     if base.ref is None:
         raise SystemExit(f"scientific versions: no comparison commit for {args.base_ref}")
-    moved = set()
+    advanced = set()
     for name, path in VERSIONS.items():
         version = head.version(path, name)
         if version is None:
             print(f"scientific versions: cannot read {name} in {path}", file=sys.stderr)
             return 1
-        if version != base.version(path, name):
-            moved.add(name)
+        old_version = base.version(path, name)
+        if old_version is not None and version > old_version:
+            advanced.add(name)
 
     resolver_path = BALANCE_VERSIONS[BALANCE_RESOLVER]
     old_resolver = base.version(resolver_path, BALANCE_RESOLVER)
@@ -230,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
                     missing.append((name, reason, version, path))
         else:
             v1_count += 1
-            if not moved:
+            if not advanced:
                 resolved_changed = _resolved(old) != _resolved(new)
                 version = "RESOLVER_VERSION" if resolved_changed else "EVALUATOR_VERSION"
                 reason = "its resolved input changed" if resolved_changed else "only its result changed"

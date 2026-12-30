@@ -5,6 +5,7 @@ import math
 import pytest
 
 from app.core.response_objective import ResponseObjective
+from app.schemas.study_effects_equipment import EquipmentInputError
 from app.services.effects.fit.equipment import EquipmentAxis, search_equipment_grid
 from app.services.effects.fit.predictions import EffectsPredictor
 from tests.test_study_effects_equipment import _curve, _limit, _noisy_curve
@@ -93,22 +94,6 @@ def test_log_minimum_excludes_unsupported_boxes_and_reports_physical_units():
     assert result["robust"]["estimate"] == pytest.approx(0.6065306597126334)
 
 
-def test_multidimensional_grid_excludes_hidden_extrapolation_in_design_order():
-    primary = _fit(_fixture("F")["inputs"], model="full_quadratic", numeric=True).predictor
-    axes = {
-        "B": EquipmentAxis(low="-1.45", high="2.15", step="1.8"),
-        "C": EquipmentAxis(low="1.35", high="6.15", step="2.4"),
-        "A": EquipmentAxis(low="0.65", high="3.25", step="1.3"),
-    }
-    result = search_equipment_grid(primary, [], axes, objective=MIN)
-    assert result["pointwise_status"] == result["robust_status"] == "optimal"
-    assert result["evaluated_points"] == 27 and result["feasible_points"] == 19
-    assert result["robust"] is not None
-    assert result["robust"]["natural"] == {"A": "0.65", "B": "-1.45", "C": "3.75"}
-    assert result["robust"]["estimate"] == pytest.approx(2.940875)
-    assert primary.predict(result["robust"]["coded"])["estimate"] == result["robust"]["estimate"]
-
-
 def test_large_decimal_grid_stops_at_a_prefix_and_keeps_the_first_passing_tie():
     primary = _curve(lambda x: 0.0)
     axes = {"A": EquipmentAxis(low="31", high="41", step="0.000000000000000001")}
@@ -118,6 +103,11 @@ def test_large_decimal_grid_stops_at_a_prefix_and_keeps_the_first_passing_tie():
     assert result["pointwise_status"] == result["robust_status"] == "budget_exhausted"
     assert result["robust"] is not None and result["robust"]["natural"] == {"A": "31"}
     assert result["robust_bound"] is None
+
+    failing = search_equipment_grid(primary, [_limit(primary, upper=-1)], axes, objective=MAX)
+    assert (failing["evaluated_points"], failing["feasible_points"]) == (4096, 0)
+    assert failing["pointwise_status"] == failing["robust_status"] == "budget_exhausted"
+    assert failing["pointwise"] is failing["robust"] is None
 
 
 @pytest.mark.parametrize(
@@ -151,10 +141,19 @@ def test_failed_prediction_replay_prevents_an_optimum_even_after_a_passing_point
     assert result["robust_bound"] is None
 
 
-@pytest.mark.parametrize("step", ["0", "-0.1", "0.300000000000000001"])
-def test_grid_rejects_inexact_or_nonpositive_increments(step):
-    axes = {"A": EquipmentAxis(low="30.1", high="33.7", step=step)}
-    with pytest.raises(ValueError, match="increment for A that divides"):
+@pytest.mark.parametrize(
+    ("low", "step", "message"),
+    [
+        ("30.1", "0", "increment for A that divides"),
+        ("30.1", "-0.1", "increment for A that divides"),
+        ("30.1", "0.300000000000000001", "increment for A that divides"),
+        ("33.8", "0.1", "high value at least as large as the low value for A"),
+        ("30.1000000000000000001", "0.3", "Values for A allow 38 digits and 18 fractional places"),
+    ],
+)
+def test_grid_rejects_an_axis_it_cannot_step_exactly(low, step, message):
+    axes = {"A": EquipmentAxis(low=low, high="33.7", step=step)}
+    with pytest.raises(EquipmentInputError, match=message):
         search_equipment_grid(_curve(lambda x: x), [], axes, objective=MAX)
 
 
@@ -166,3 +165,24 @@ def test_single_setting_failing_its_own_limit_excludes_the_whole_grid():
     assert result["pointwise_status"] == result["robust_status"] == "infeasible"
     assert result["pointwise"] is result["robust"] is None
     assert result["evaluated_points"] == 1 and result["checked_boxes"] == 0
+
+
+def test_box_behnken_grid_finds_the_best_center_and_the_best_robust_setting():
+    fit = _fit(_fixture("F")["inputs"], model="full_quadratic", numeric=True, authored=True)
+    assert fit.predictor is not None
+    axes = {
+        "B": EquipmentAxis(low="-1.45", high="2.15", step="1.8", half_width="0.1"),
+        "C": EquipmentAxis(low="1.35", high="6.15", step="2.4", half_width="0.1"),
+        "A": EquipmentAxis(low="0.65", high="3.25", step="1.3", half_width="0.1"),
+    }
+    result = search_equipment_grid(fit.predictor, [], axes, objective=MIN)
+    assert (result["total_points"], result["feasible_points"]) == (27, 19)
+    assert result["pointwise_status"] == result["robust_status"] == "optimal"
+    assert result["pointwise"] is not None and result["robust"] is not None
+    best = result["pointwise"]
+    assert best["center"]["natural"] == {"A": "0.65", "B": "-1.45", "C": "3.75"}
+    assert best["center"]["estimate"] == pytest.approx(2.940875)
+    witness = best["tolerance"]["counterexample"]
+    assert witness is not None and witness["reason"] == "outside_range"
+    assert witness["natural"] == {"A": "0.55", "B": "-1.45", "C": "3.75"}
+    assert result["robust"]["natural"] == {"A": "1.95", "B": "0.35", "C": "3.75"}

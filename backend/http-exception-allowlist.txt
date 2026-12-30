@@ -20,8 +20,6 @@ backend/app/api/endpoints/auth_recovery.py::reset_password.reset
 backend/app/api/endpoints/boards.py::_editable
 backend/app/api/endpoints/boards.py::_guarded
 backend/app/api/endpoints/data.py::visible_run
-backend/app/api/endpoints/docs.py::get_database_schema
-backend/app/api/endpoints/docs.py::get_table_summary
 backend/app/api/endpoints/experiment_lifecycle.py::get_completion_snapshot
 backend/app/api/endpoints/experiment_lifecycle.py::get_effects_capture
 backend/app/api/endpoints/experiments.py::get_experiment

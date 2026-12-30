@@ -28,7 +28,7 @@ from app.services.run_companions import (
     assay_selection,
     sample_in_phase,
 )
-from app.services.run_frame_hours import sample_instant, sample_run_hours
+from app.services.run_frame_hours import place_sample
 from app.services.scientific_eligibility import RESULT_CENSORED
 from app.services.series_diagnostics import (
     COMPATIBILITY_CODES,
@@ -107,20 +107,12 @@ class _AssayGroup:
             self.non_numeric_count += int(available)
             if self.treatment_readings is None:
                 return
-        view = self.descriptor.view
-        source_hours = sample.sample_time_hours
-        if source_hours is not None and not isfinite(source_hours):
-            source_hours = None
-        instant = sample_instant(source_hours, sample.sample_ts_utc, view.run_origin_ts_utc)
-        hours = sample_run_hours(source_hours, sample.sample_ts_utc, view.run_origin_ts_utc)
-        if (instant if view.frame != "run_relative" else hours) is None:
+        source_hours, hours, instant, time, missing = place_sample(
+            sample.sample_time_hours, sample.sample_ts_utc, self.descriptor.view
+        )
+        if missing is not None:
             self.missing_point_count += int(numeric)
             return
-        time = (
-            elapsed_hours(cast(datetime, instant), view.anchor_ts_utc)
-            if view.anchor_ts_utc is not None
-            else hours
-        )
         if self.treatment_readings is not None and time is not None and isfinite(time):
             self.treatment_readings.append(time, value if numeric else None)
             if not self.retain_points:

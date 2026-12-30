@@ -233,8 +233,8 @@ def _seed(lab, outcome, *, included=0):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("outcome", [Outcome.VALUE, BalanceOutcome.BOUNDED, Outcome.MISSING])
-def test_matrix_reads_balance_values_ranges_and_partial_closure(lab, outcome):
+@pytest.mark.parametrize("outcome", [BalanceOutcome.BOUNDED, Outcome.MISSING])
+def test_matrix_reads_balance_ranges_and_partial_closure(lab, outcome):
     _seed(lab, outcome)
     url = f"/api/experiments/{lab.experiment}"
     matrix = lab.client.get(f"{url}/matrix")
@@ -246,10 +246,7 @@ def test_matrix_reads_balance_values_ranges_and_partial_closure(lab, outcome):
     summary = lab.client.get(f"{url}/summary")
     assert summary.status_code == 200, summary.text
     response = summary.json()["responses"][0]
-    if outcome == Outcome.VALUE:
-        assert result["value"] == response["overall"]["statistics"]["mean"] == 0.5
-        assert response["balance_unit"] == "g/g"
-    elif outcome == BalanceOutcome.BOUNDED:
+    if outcome == BalanceOutcome.BOUNDED:
         assert result["value"] is None
         assert (result["bounds"]["lower"], result["bounds"]["upper"]) == (0.5, 0.5051)
         assert response["exclusions"] == {"bounded": 1}
@@ -271,9 +268,14 @@ def test_matrix_refuses_balance_buckets_that_exceed_the_manifest_count(lab):
 
 
 @pytest.mark.integration
-def test_balance_result_is_read_in_exports_saved_artifacts_and_history(lab):
+def test_balance_result_is_read_in_the_summary_exports_saved_artifacts_and_history(lab):
     response_id = _seed(lab, Outcome.VALUE)
     url = f"/api/experiments/{lab.experiment}"
+    summary = lab.client.get(f"{url}/summary")
+    assert summary.status_code == 200, summary.text
+    [response] = summary.json()["responses"]
+    assert response["overall"]["statistics"]["mean"] == 0.5
+    assert response["balance_unit"] == "g/g"
     export = lab.client.get(f"{url}/export", params={"representation": "matrix"})
     assert export.status_code == 200, export.text
     assert export.json()["matrix"]["rows"][0]["cells"][0]["scalar"]["value"] == 0.5
@@ -296,6 +298,9 @@ def test_balance_result_is_read_in_exports_saved_artifacts_and_history(lab):
     assert entry["publication"]["freshness_reasons"] == []
     assert entry["science"]["scalar"]["basis"] == "g/g"
     assert entry["science"]["scalar"]["value"] == 0.5
+    choices = {choice["key"]: choice for choice in entry["science"]["choices"]}
+    method = choices["response_method"]
+    assert (method["value"], method["origin"]["kind"]) == ("yield:v1", "person")
     query = {"kind": "table", "experiment_id": str(lab.experiment), "run_ids": [str(lab.run)]}
     with scientific_read_session(lab.fixture.engine) as db:
         table = prepare_artifact(

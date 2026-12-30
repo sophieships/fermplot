@@ -44,6 +44,7 @@ const definition: ResponseDefinition = {
     id: ids.specVersion,
     version: 2,
     spec: peakSpec,
+    choices: [],
     spec_digest: 'a'.repeat(64),
     method: 'max:v1',
     metric_id: metric,

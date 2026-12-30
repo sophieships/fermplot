@@ -248,6 +248,39 @@ def test_a_changed_result_with_a_bumped_version_passes(comparison, bump):
     assert comparison.check() == 0
 
 
+@pytest.mark.parametrize("digest", ["aa", "dd"], ids=["result", "resolved-input"])
+@pytest.mark.parametrize(
+    ("path", "name", "base_version"),
+    [(EVALUATOR, "EVALUATOR_VERSION", 2), (RESOLVER, "RESOLVER_VERSION", 7)],
+    ids=["evaluator", "resolver"],
+)
+def test_only_a_forward_version_releases_a_changed_response(
+    comparison, capsys, path, name, base_version, digest
+):
+    comparison.commit(
+        {CASE: _case("0x1p+2", digest=digest), path: f"{name} = {base_version - 1}\n"}
+    )
+
+    assert comparison.check() == 1
+    assert "rate-contracts/linear-rate" in capsys.readouterr().err
+
+    comparison.commit({path: f"{name} = {base_version + 1}\n"})
+    assert comparison.check() == 0
+
+
+def test_an_unreadable_base_version_does_not_release_a_changed_response(
+    comparison, monkeypatch, capsys
+):
+    monkeypatch.setitem(BASE_FILES, EVALUATOR, "EVALUATOR_VERSION = current()\n")
+    comparison.commit({CASE: _case("0x1p+2")})
+
+    assert comparison.check() == 1
+    assert "rate-contracts/linear-rate" in capsys.readouterr().err
+
+    comparison.commit({RESOLVER: "RESOLVER_VERSION = 8\n"})
+    assert comparison.check() == 0
+
+
 @pytest.mark.parametrize("literal", ["b'3'", "'3'", "True"])
 def test_a_non_integer_evaluator_version_cannot_release_result_changes(comparison, capsys, literal):
     comparison.commit({CASE: _case("0x1p+2"), EVALUATOR: f"EVALUATOR_VERSION = {literal}\n"})

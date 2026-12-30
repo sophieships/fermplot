@@ -61,56 +61,6 @@ def _approved_upload(client, headers, entry_id):
     return source
 
 
-@pytest.mark.parametrize(
-    ("entry_id", "column", "metric", "reported_unit"),
-    [
-        ("infors-labfors-20-columns", "OPC_O2_in [l/min]", "o2_flow", "l/min"),
-        ("dasgip-99-columns", "FO22.PV [sL/h]", "o2_flow", "sL/h"),
-        ("dasgip-99-columns", "FO22.SP [sL/h]", "o2_flow_setpoint", "sL/h"),
-        ("dasgip-99-columns", "FCO22.PV [sL/h]", "co2_flow", "sL/h"),
-        ("dasgip-99-columns", "FCO22.SP [sL/h]", "co2_flow_setpoint", "sL/h"),
-        (
-            "dasgip-53-columns",
-            "Air flow rate  process value / FAirFLSCN11.PV [sL/h]",
-            "airflow_lpm",
-            "sL/h",
-        ),
-    ],
-)
-def test_library_preview_leaves_a_metric_only_gas_flow_unit_for_review(
-    profiling, client, entry_id, column, metric, reported_unit
-):
-    headers = profiling.session()
-    _, _, staged_id, profile_id, revision = _library_proposal(client, headers, entry_id)
-    pinned = client.get(
-        f"/api/source-profiles/{profile_id}/revisions/{revision['id']}", headers=headers
-    )
-    assert pinned.status_code == 200, pinned.text
-    document = pinned.json()
-    preview = client.post(
-        f"/api/source-files/{staged_id}/preview",
-        json={
-            "layout_profile": document["layout"],
-            "timezone": "UTC",
-            "channels": document["channels"],
-        },
-        headers=headers,
-    )
-    assert preview.status_code == 200, preview.text
-    series = next(row for row in preview.json()["series"] if row["channel"] == column)
-    binding = series["binding"]
-    assert (binding["metric"]["code"], binding["method"], binding["unit_resolution"]) == (
-        metric,
-        "profile",
-        "explicit_unresolved",
-    )
-    assert (series["unit_symbol"], binding["unit"], series["withheld"]) == (
-        reported_unit,
-        None,
-        "reported_unit_unresolved",
-    )
-
-
 def test_infors_metric_only_airflow_offers_minute_references_in_mapping_review(
     library_catalog, client
 ):
@@ -130,6 +80,7 @@ def test_infors_metric_only_airflow_offers_minute_references_in_mapping_review(
         False,
         None,
     )
+    assert source["mappings"]["OPC_O2_in [l/min]"] == ("profile", "o2_flow", None, False, None)
     response = client.get(
         f"/api/data-sources/{source['source_id']}/metric-mappings", headers=headers
     )
@@ -160,6 +111,7 @@ def test_dasgip_measured_flow_keeps_the_operator_reference_across_two_reprocesse
     headers = library_catalog.session()
     source = _approved_upload(client, headers, "dasgip-99-columns")
     assert source["mappings"]["DO2.PV [%DO]"] == ("profile", "do", "%", False, None)
+    assert source["mappings"]["FO22.PV [sL/h]"] == ("profile", "o2_flow", None, False, None)
     run_id, source_id = source["run_id"], source["source_id"]
     measured, setpoint = "FAir2.PV [sL/h]", "FAir2.SP [sL/h]"
     assert source["mappings"][measured] == ("profile", "airflow_lpm", None, False, None)

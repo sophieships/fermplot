@@ -68,6 +68,7 @@ def _terms(result):
     return {term.factors: term for term in result.terms}
 
 
+@pytest.mark.reference
 def test_the_battery_life_experiment_reproduces_its_printed_table():
     units = [
         StudyUnit(f"{material}-{temperature}-{index}", None, {"material": material, "temperature": temperature}, [life], True)
@@ -102,6 +103,7 @@ def test_the_battery_life_experiment_reproduces_its_printed_table():
     assert [cell.units for cell in result.cells] == [4] * 9
 
 
+@pytest.mark.reference
 def test_the_penicillin_experiment_reproduces_its_printed_table():
     units = [
         StudyUnit(f"{blend}-{treatment}", blend, {"treatment": treatment}, [value], True)
@@ -129,6 +131,7 @@ def test_the_penicillin_experiment_reproduces_its_printed_table():
     assert not any(effect.resolved for effect in result.effects if effect.factor == "treatment")
 
 
+@pytest.mark.reference
 def test_the_target_detection_experiment_reproduces_its_printed_table():
     units = [
         StudyUnit(

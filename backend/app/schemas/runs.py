@@ -50,6 +50,7 @@ from app.schemas.experiment_design import TreatmentRead
 from app.schemas.organisms import OrganismCode
 from app.schemas.run_comparison_treatments import (
     MAX_TREATMENT_RUNS,
+    ComparisonTimeReason,
     TreatmentGrid,
     TreatmentSeries,
     TreatmentSummary,
@@ -89,7 +90,6 @@ RunComparisonWarningCode = Literal[
     "missing_anchor",
     "missing_phase",
     "unsafe_conversion",
-    "legacy_metric_identity",
     "series_downsampled",
     "missing_absolute_timestamps",
     "metadata_incomplete",
@@ -679,6 +679,7 @@ class RunComparisonTimeResult(RunComparisonTimeRequest):
     observation_hours: FiniteFloat | None = None
     distance_hours: FiniteFloat | None = None
     tie_count: int = 0
+    reason: ComparisonTimeReason | None = None
 
 
 class ComparisonRequestOrigin(ResponseModel):
@@ -707,6 +708,7 @@ class RunComparisonResponse(ResponseModel):
 
     series_representation: LiveSeriesRepresentation
     request: RunComparisonRequest
+    calculation_version: int
     fingerprint: str
     catalog_fingerprint: str
     input_revisions: list[RunDataRevision]

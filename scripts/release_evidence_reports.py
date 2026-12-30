@@ -17,7 +17,11 @@ _DATA_GEN_RE = re.compile(r"^DATA_GENERATION\s*=\s*(\d+)\s*$", re.MULTILINE)
 
 @dataclass(frozen=True)
 class JUnitSuiteSummary:
-    """Aggregated outcome parsed from one JUnit XML report."""
+    """Aggregated testcase outcomes parsed from one JUnit XML report.
+
+    Attributes:
+        nist_strd_cases: NIST StRD testcases that executed and passed; skipped ones do not count.
+    """
 
     name: str
     source_member: str
@@ -55,8 +59,49 @@ def sanitize_ref(ref: str) -> str:
     return cleaned
 
 
+def _check_suites(root: ET.Element, path: Path) -> None:
+    """Reject suite-level failures and contradictory counters once every testcase is green."""
+    suites = [element for element in root.iter() if element.tag in {"testsuite", "testsuites"}]
+    for suite in suites:
+        for tag in ("failure", "error"):
+            if suite.find(tag) is not None:
+                raise ValueError(
+                    f"JUnit report {path} is not green: suite {suite.get('name', '')!r} "
+                    f"records a suite-level <{tag}>"
+                )
+    for suite in suites:
+        expected_counts = {
+            "tests": sum(1 for _ in suite.iter("testcase")),
+            "failures": 0,
+            "errors": 0,
+            "skipped": sum(1 for _ in suite.iter("skipped")),
+        }
+        for counter, expected in expected_counts.items():
+            if suite.tag == "testsuites" and counter not in suite.attrib:
+                continue
+            label = f"JUnit report {path} suite {suite.get('name', '')!r}"
+            try:
+                declared = int(suite.get(counter, "0"))
+            except ValueError as error:
+                raise ValueError(
+                    f"{label} has a non-integer counter: {counter}={suite.get(counter)!r}"
+                ) from error
+            # pytest counts each passing subtest in `tests` but writes one <testcase> for them
+            # all, so requiring equality would reject genuine reference reports.
+            consistent = declared >= expected if counter == "tests" else declared == expected
+            if not consistent:
+                raise ValueError(
+                    f"{label} has contradictory counters: {counter}="
+                    f"{suite.get(counter, 'missing')} but its elements record {expected}"
+                )
+
+
+def _is_nist_strd_case(case: ET.Element) -> bool:
+    return any("test_study_effects_nist" in case.get(key, "") for key in ("classname", "file"))
+
+
 def parse_junit_report(path: Path, *, suite_name: str, source_member: str) -> JUnitSuiteSummary:
-    """Parse a JUnit XML file and reject empty or failing suites."""
+    """Parse a JUnit XML file and reject empty, failing, or self-contradictory reports."""
     if not path.is_file():
         raise ValueError(f"JUnit report does not exist: {path}")
     try:
@@ -71,41 +116,34 @@ def parse_junit_report(path: Path, *, suite_name: str, source_member: str) -> JU
     else:
         raise ValueError(f"Unexpected JUnit root element <{root.tag}> in {path}")
 
-    tests = failures = errors = skipped = nist_cases = 0
-    time_seconds = 0.0
-    failed_names: list[str] = []
-    for suite in suites:
-        tests += int(suite.attrib.get("tests", "0"))
-        failures += int(suite.attrib.get("failures", "0"))
-        errors += int(suite.attrib.get("errors", "0"))
-        skipped += int(suite.attrib.get("skipped", "0"))
-        time_seconds += float(suite.attrib.get("time", "0") or 0.0)
-        for case in suite.findall("testcase"):
-            classname = case.attrib.get("classname", "")
-            case_file = case.attrib.get("file", "")
-            if "test_study_effects_nist" in classname or "test_study_effects_nist" in case_file:
-                nist_cases += 1
-            if case.find("failure") is not None or case.find("error") is not None:
-                failed_names.append(f"{classname}::{case.attrib.get('name', '')}")
-
-    if tests <= 0:
-        raise ValueError(f"JUnit report {path} recorded zero tests")
-    if failures > 0 or errors > 0:
-        preview = f": {', '.join(failed_names[:5])}" if failed_names else ""
+    cases = list(root.iter("testcase"))
+    failures = sum(case.find("failure") is not None for case in cases)
+    errors = sum(case.find("error") is not None for case in cases)
+    if failures or errors:
+        failed_names = [
+            f"{case.get('classname', '')}::{case.get('name', '')}"
+            for case in cases
+            if case.find("failure") is not None or case.find("error") is not None
+        ]
         raise ValueError(
-            f"JUnit report {path} is not green ({failures} failure(s), {errors} error(s)){preview}"
+            f"JUnit report {path} is not green ({failures} failure(s), {errors} error(s)): "
+            f"{', '.join(failed_names[:5])}"
         )
+    _check_suites(root, path)
+    if not cases:
+        raise ValueError(f"JUnit report {path} recorded zero tests")
 
+    passed_cases = [case for case in cases if case.find("skipped") is None]
     return JUnitSuiteSummary(
         name=suite_name,
         source_member=source_member,
-        tests=tests,
+        tests=len(cases),
         failures=failures,
         errors=errors,
-        skipped=skipped,
-        passed=tests - failures - errors - skipped,
-        time_seconds=round(time_seconds, 3),
-        nist_strd_cases=nist_cases,
+        skipped=len(cases) - len(passed_cases),
+        passed=len(passed_cases),
+        time_seconds=round(sum(float(suite.get("time") or 0.0) for suite in suites), 3),
+        nist_strd_cases=sum(_is_nist_strd_case(case) for case in passed_cases),
     )
 
 
@@ -218,7 +256,7 @@ def render_responsibility_md(statement: str) -> str:
 def _render_suite_table(suites: list[JUnitSuiteSummary], *, include_source: bool) -> list[str]:
     if include_source:
         rows = [
-            "| Suite | Source XML | Tests | Passed | Skipped | NIST StRD | Duration (s) |",
+            "| Suite | Source XML | Tests | Passed | Skipped | NIST StRD passed | Duration (s) |",
             "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
         ]
         for suite in suites:
@@ -228,7 +266,7 @@ def _render_suite_table(suites: list[JUnitSuiteSummary], *, include_source: bool
             )
         return rows
     rows = [
-        "| Suite | Tests | Passed | Skipped | NIST StRD | Duration (s) |",
+        "| Suite | Tests | Passed | Skipped | NIST StRD passed | Duration (s) |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
     ]
     for suite in suites:

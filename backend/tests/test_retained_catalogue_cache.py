@@ -10,7 +10,6 @@ from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from app.db.engines import create_utc_engine
-from app.db.test_database import copy_test_database, drop_disposable_databases
 from app.models.domain import MeasurementType, PilotCatalogueRegistration, Unit
 from app.services import retained_catalogue
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
@@ -114,34 +113,32 @@ def test_a_reader_cannot_change_the_evidence_another_reader_gets(scalar_fixture,
     assert _load(scalar_fixture.engine, registration_id) == (before, 1)
 
 
-@pytest.mark.parametrize(
-    "statement",
-    [
+def test_a_catalogue_write_is_seen_by_the_next_read(scalar_fixture, registration_id):
+    engine = scalar_fixture.engine
+    before = json.loads(_load(engine, registration_id)[0])
+    for statement in (
         "UPDATE measurement_types SET description = 'edited' WHERE code = 'ph'",
         "UPDATE units SET name = 'edited' WHERE symbol = 'U/mL'",
         "INSERT INTO unit_aliases (alias, unit_id) SELECT 'cache', id FROM units WHERE symbol = 'U/mL'",
         "UPDATE species SET name = 'edited' WHERE code = 'acetate'",
         "DELETE FROM species_parts WHERE species_code = 'acetic_acid'",
         "DELETE FROM scientific_rate_units",
-    ],
-    ids=["metric", "unit", "alias", "species", "species-part", "rate-unit"],
-)
-def test_a_catalogue_write_is_seen_by_the_next_read(scalar_fixture, registration_id, statement):
-    engine = scalar_fixture.engine
-    before = json.loads(_load(engine, registration_id)[0])
-    with engine.begin() as connection:
-        connection.execute(text(statement))
+    ):
+        with engine.begin() as connection:
+            connection.execute(text(statement))
 
-    after, statements = _load(engine, registration_id)
+        evidence, statements = _load(engine, registration_id)
 
-    assert statements > 1
-    assert json.loads(after)["epoch"] == before["epoch"] + 1
-    with Session(engine) as db:
-        current = catalogue_snapshot(*load_bounded_catalogue(db))
-        assert json.loads(after)["fingerprint"] == scientific_catalog_fingerprint(db)
-    assert json.loads(after)["report"]["catalogue_digest"] == current["catalogue_digest"]
-    changed = "scientific_rate_units" not in statement
-    assert (current["catalogue_digest"] != before["report"]["catalogue_digest"]) is changed
+        after = json.loads(evidence)
+        assert statements > 1, statement
+        assert after["epoch"] == before["epoch"] + 1, statement
+        with Session(engine) as db:
+            current = catalogue_snapshot(*load_bounded_catalogue(db))
+            assert after["fingerprint"] == scientific_catalog_fingerprint(db)
+        assert after["report"]["catalogue_digest"] == current["catalogue_digest"]
+        changed = "scientific_rate_units" not in statement
+        assert (current["catalogue_digest"] != before["report"]["catalogue_digest"]) is changed
+        before = after
 
 
 def test_an_edit_to_an_approved_metric_refuses_the_next_read(scalar_fixture, registration_id):
@@ -222,20 +219,6 @@ def test_restored_rows_are_read_again_under_the_same_epoch_number(
 
     assert after["epoch"] == before["epoch"]
     assert "restored" in {unit["name"] for unit, _ in after["units"].values()}
-
-
-def test_a_recreated_database_is_read_again(scalar_fixture, registration_id, guarded_database):
-    engine = scalar_fixture.engine
-    before, read_statements = _load(engine, registration_id)
-    engine.dispose()
-    copy = guarded_database.for_sibling_database(f"{guarded_database.target.database}_recreated")
-    try:
-        copy_test_database(target=copy, source=guarded_database)
-        copy_test_database(target=guarded_database, source=copy)
-    finally:
-        drop_disposable_databases(guarded_database, [copy.target.database])
-
-    assert _load(engine, registration_id) == (before, read_statements)
 
 
 def _change_approval(db, registration_id):

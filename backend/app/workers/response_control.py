@@ -97,7 +97,7 @@ def _resolve(
     AuditContext,
     ResponseSpec,
     UUID,
-    tuple[int | None, int | None, str | None] | None,
+    tuple[int, int, str],
 ]:
     with Session(control) as db:
         bound_control_session(db)
@@ -110,20 +110,20 @@ def _resolve(
         actor = initiating_actor(job)
         assert_live_response_authority(db, actor)
         evaluator, resolver = response_implementation_digests(subject.method)
-        if subject.implementation_digest != evaluator or (
-            subject.resolver_implementation_digest is not None
-            and subject.resolver_implementation_digest != resolver
+        if (subject.implementation_digest, subject.resolver_implementation_digest) != (
+            evaluator,
+            resolver,
         ):
             raise _refuse(ResponseFailureCode.IMPLEMENTATION_CHANGED)
-        if subject.dependency_digest is not None and (
-            db.scalar(
-                select(Run.data_revision).where(
-                    Run.id == subject.run_id,
-                    Run.workspace_id == subject.workspace_id,
-                )
+        run_data_revision = db.scalar(
+            select(Run.data_revision).where(
+                Run.id == subject.run_id,
+                Run.workspace_id == subject.workspace_id,
             )
-            != subject.run_data_revision
-            or read_catalog_epoch(db) != subject.catalogue_epoch
+        )
+        if (run_data_revision, read_catalog_epoch(db)) != (
+            subject.run_data_revision,
+            subject.catalogue_epoch,
         ):
             raise _refuse(ResponseFailureCode.DEPENDENCIES_CHANGED)
         plan = active_plan(db)
@@ -140,13 +140,9 @@ def _resolve(
             spec_version_id=subject.spec_version_id,
         )
         dependencies = (
-            (
-                subject.run_data_revision,
-                subject.catalogue_epoch,
-                subject.resolver_implementation_digest,
-            )
-            if subject.dependency_digest is not None
-            else None
+            subject.run_data_revision,
+            subject.catalogue_epoch,
+            subject.resolver_implementation_digest,
         )
         registration_id = plan.registration.id
         audit = AuditContext.from_job(actor, job)
@@ -201,7 +197,7 @@ def _compute(
             if guard.ended_at_sql_deadline(exc):
                 raise _refuse(ResponseFailureCode.SQL_DEADLINE_EXCEEDED) from exc
             raise
-        if dependencies is not None and dependencies != (
+        if dependencies != (
             int(prepared.context.run_revision),
             prepared.context.catalogue_epoch,
             prepared.context.resolver_implementation_digest,
