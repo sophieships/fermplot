@@ -168,6 +168,39 @@ describe('CompareView', () => {
     expect(screen.queryByText(/out of date/i)).not.toBeInTheDocument();
   });
 
+  it('keeps the conflict on a pinned link through window focus until Retry is clicked', async () => {
+    const snapshot = JSON.stringify({
+      series_representation: 'acquisition-v2',
+      input_revisions: [RUN_A, RUN_B].map((run_id) => ({ run_id, data_revision: '7' })),
+      catalog_fingerprint: 'a'.repeat(64),
+      fingerprint: 'c'.repeat(64),
+    });
+    serveCompare(api, (body) =>
+      body.expected_revisions?.[0].expected_data_revision === '7'
+        ? refusal(409, { code: 'comparison_revision_mismatch' })
+        : comparison([series(RUN_A), series(RUN_B)])
+    );
+    await renderView(
+      <CompareView />,
+      `runs=${RUN_A},${RUN_B}&snapshot=${encodeURIComponent(snapshot)}`
+    );
+    const warning = /shared comparison is out of date/;
+    await screen.findByText(warning);
+    const before = plottedRequests(api).length;
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(plottedRequests(api)).toHaveLength(before);
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    expect(screen.queryByTestId('cohort-panel-grid')).not.toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('cohort-panel-grid');
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  });
+
   it('keeps the chart and offers a retry when rereading the inputs fails', async () => {
     await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');

@@ -71,7 +71,8 @@ export function useComparisonData(
   const controllerRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
   const observedRef = useRef(new Map<string, DataRevision>());
-  const pendingSnapshotRef = useRef(params.snapshot);
+  // Held through every outcome of a load; only an explicit reload or a changed link releases it.
+  const pinnedSnapshotRef = useRef(params.snapshot);
   // The request a fallback handed back to the URL: the load of exactly that request keeps the notice.
   const keepNoticeForRef = useRef<string | null>(null);
   const onFallbackRef = useRef(onAlignmentFallback);
@@ -95,7 +96,7 @@ export function useComparisonData(
   const membersRequested = useRef(false);
 
   useEffect(() => {
-    pendingSnapshotRef.current = snapshot;
+    pinnedSnapshotRef.current = snapshot;
   }, [snapshot]);
   useEffect(() => {
     observedRef.current.clear();
@@ -119,8 +120,7 @@ export function useComparisonData(
     const controller = new AbortController();
     controllerRef.current = controller;
     const superseded = () => controller.signal.aborted || generation !== generationRef.current;
-    const pinned = pendingSnapshotRef.current;
-    pendingSnapshotRef.current = undefined;
+    const pinned = pinnedSnapshotRef.current;
     setError(null);
     if (keepNoticeForRef.current !== `${runKey}|${metricKey}|${showInvalidated}|${alignment}`)
       setFallbackNotice(null);
@@ -297,7 +297,9 @@ export function useComparisonData(
   }, [comparison, wantsMembers, load]);
 
   useEffect(() => {
-    const revalidate = () => void load();
+    const revalidate = () => {
+      if (!pinnedSnapshotRef.current) void load();
+    };
     window.addEventListener('focus', revalidate);
     window.addEventListener('online', revalidate);
     const channel =
@@ -306,6 +308,8 @@ export function useComparisonData(
         : new BroadcastChannel(RUN_DATA_REVISION_CHANNEL);
     if (channel)
       channel.onmessage = (event) => {
+        // Recording the revision would discard a pinned response still in flight as outdated.
+        if (pinnedSnapshotRef.current) return;
         const message = parseRunDataRevisionMessage(event.data);
         if (!message || message.scopeKey !== scopeKey || !runKey.split(',').includes(message.runId))
           return;
@@ -321,6 +325,9 @@ export function useComparisonData(
     };
   }, [load, scopeKey, runKey]);
 
-  const reload = useCallback(() => void load(), [load]);
+  const reload = useCallback(() => {
+    pinnedSnapshotRef.current = undefined;
+    void load();
+  }, [load]);
   return { comparison, loading, error, fallbackNotice, reload };
 }
