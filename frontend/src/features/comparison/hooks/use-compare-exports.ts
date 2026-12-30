@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
-import type { MetricPanelEventBand, YAxisScale } from '@/components/charts/metric-panel-option';
+import type { ExportMetricPanelInput } from '@/components/charts/export-run-chart';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
-import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
-import { type CohortPanel, cohortPanelXAxisName } from '../lib/compare-cohort';
+import type { CompareAlignment } from '../lib/compare-alignment';
+import type { CohortPanel } from '../lib/compare-cohort';
 import {
   downloadCohortBundleCsv,
   downloadCohortLongCsv,
@@ -21,8 +21,6 @@ import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/tre
 
 export interface CompareExportsInput {
   panels: readonly CohortPanel[];
-  xDomain: [number, number] | null;
-  eventBands: readonly MetricPanelEventBand[];
   alignment: CompareAlignment;
   cohortName: string;
   provenance?: LiveComparisonSnapshot;
@@ -33,7 +31,7 @@ export interface CompareExportsInput {
 }
 
 export interface CompareExports {
-  exportPanel: (code: string, yScale: YAxisScale) => void;
+  exportPanel: (panel: CohortPanel, chart: ExportMetricPanelInput['chart']) => void;
   exportCsv: (code: string) => void;
   exportBundle: () => void;
   exportLongCsv: () => void;
@@ -43,8 +41,6 @@ export interface CompareExports {
 
 export function useCompareExports({
   panels,
-  xDomain,
-  eventBands,
   alignment,
   cohortName,
   provenance,
@@ -54,12 +50,9 @@ export function useCompareExports({
   spread,
 }: CompareExportsInput): CompareExports {
   const [exportError, setExportError] = useState<string | null>(null);
-  const axisMode = alignmentAxisMode(alignment);
 
   const exportPanel = useCallback(
-    (code: string, yScale: YAxisScale) => {
-      const panel = panels.find((entry) => entry.code === code);
-      if (!panel || !xDomain) return;
+    (panel: CohortPanel, chart: ExportMetricPanelInput['chart']) => {
       void (async () => {
         try {
           setExportError(null);
@@ -79,42 +72,17 @@ export function useCompareExports({
             runName: 'cohort',
             provenance: pngProvenance,
             extraSeries: treatmentPanelLayers(panel),
-            chart: {
-              metricName: panel.name,
-              unit: panel.unit,
-              series: panel.series.map((entry) => ({
-                key: entry.seriesId,
-                name: entry.seriesName,
-                slot: entry.slot,
-                dash: entry.dash,
-                points: entry.points,
-                gapSpans: entry.gapSpans,
-                assayPoints: entry.assayPoints,
-                flaggedPoints: entry.flaggedPoints,
-              })),
-              // Ignored beside `series`, which carries each run's own.
-              flaggedPoints: [],
-              events: [],
-              eventBands: panel.canUseRunAnnotations ? eventBands : [],
-              productionBand: null,
-              xDomain,
-              yDomain: panel.yDomain,
-              yScale,
-              xMode: axisMode,
-              xAxisName: cohortPanelXAxisName(panel),
-              // Clock mode already plots hours since the epoch, so its origin is zero.
-              clockOriginMs: axisMode === 'clock' ? 0 : null,
-            },
+            chart,
           });
         } catch (err) {
-          logError(err, { metric: code, operation: 'exportCohortPanel' });
+          logError(err, { metric: panel.code, operation: 'exportCohortPanel' });
           setExportError(
             'The panel could not be exported. Try again; if it keeps failing, reload the page.'
           );
         }
       })();
     },
-    [panels, xDomain, eventBands, axisMode, provenance]
+    [provenance]
   );
 
   const exportCsv = useCallback(

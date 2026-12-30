@@ -237,8 +237,6 @@ export default function CompareView() {
   const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError } =
     useCompareExports({
       panels,
-      xDomain,
-      eventBands,
       alignment: appliedKind ? eventAlignmentId(appliedKind) : alignment,
       cohortName,
       provenance,
