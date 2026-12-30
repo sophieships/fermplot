@@ -14,8 +14,7 @@ export function planResponseLabel(response?: PlanResponse) {
   return response.retired ? `${response.label} (retired)` : response.label;
 }
 
-export function controlLabel(control: PlanControl | null): string {
-  if (control === null) return 'Not recorded';
+export function controlLabel(control: PlanControl): string {
   if (control.status === 'none') return 'No control';
   const values = control.factors
     .map(({ factor_name, value }) =>
@@ -74,7 +73,6 @@ export function effectsSuggestionLabel(
 }
 
 const firstUseLabels: Record<string, string> = {
-  backfill: 'migration',
   'experiment.analysis_plan.revise': 'an analysis plan revision',
   'experiment.conditions.edit': 'a condition edit',
   'experiment.duplicate': 'duplication',
@@ -134,14 +132,12 @@ function changeValue(path: string, value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
-const historyControl = z
-  .object({
-    status: z.enum(['none', 'identified', 'ambiguous']),
-    factors: z.array(
-      z.object({ factor_id: z.string(), factor_name: z.string(), value: z.string().nullable() })
-    ),
-  })
-  .nullable();
+const historyControl = z.object({
+  status: z.enum(['none', 'identified', 'ambiguous']),
+  factors: z.array(
+    z.object({ factor_id: z.string(), factor_name: z.string(), value: z.string().nullable() })
+  ),
+});
 
 const historyCodings = z.array(
   z.object({ factor_id: z.string(), coding: z.enum(['number', 'categories']) })

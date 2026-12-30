@@ -612,6 +612,25 @@ def test_runner_up_control_appears_once_with_the_dunnett_interval(question):
     )
 
 
+def test_forty_one_way_levels_are_compared_with_the_best():
+    units = [
+        _unit(f"{level}-{i}", {"A": f"Level {level:02}"}, 3 + level / 40 + i / 8)
+        for level in range(40)
+        for i in range(2)
+    ]
+    fit = fit_study_effects(
+        units,
+        ("A",),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        comparisons=ComparisonPlan(objective=ResponseObjective.MAXIMIZE),
+    )
+    assert isinstance(fit, StudyEffects)
+    assert fit.best_levels == {"A": "Level 39"}
+    assert [effect.adjustment for effect in fit.effects] == ["hsu"] * 40
+
+
 @pytest.mark.parametrize("controls", [{}, {"A": "a"}])
 @pytest.mark.parametrize("exact", [False, True])
 def test_single_contrast_and_exact_fit_intervals_are_pointwise(controls, exact):

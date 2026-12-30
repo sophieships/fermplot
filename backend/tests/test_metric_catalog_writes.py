@@ -73,113 +73,97 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
     assert after.epoch > before.epoch
 
 
-@pytest.mark.parametrize(
-    "method, path, payload, expected",
-    [
+REFUSED_WRITES = [
+    (
+        "post",
+        "/api/metrics",
+        {"display_name": "Cw Existing"},
         (
-            "post",
-            "/api/metrics",
-            {"display_name": "Cw Existing"},
-            (
-                409,
-                {
-                    "code": "metric_code_taken",
-                    "message": "Metric with code 'cw_existing' already exists",
-                },
-            ),
+            409,
+            {
+                "code": "metric_code_taken",
+                "message": "Metric with code 'cw_existing' already exists",
+            },
         ),
-        ("post", "/api/metrics", {"display_name": "-"}, (422, {"code": "metric_code_empty"})),
+    ),
+    ("post", "/api/metrics", {"display_name": "-"}, (422, {"code": "metric_code_empty"})),
+    (
+        "post",
+        "/api/metrics",
+        {"display_name": "Cw Fresh", "default_unit_id": str(UNKNOWN)},
+        (422, UNKNOWN_UNIT),
+    ),
+    (
+        "post",
+        "/api/metrics",
+        {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_parent"}]},
         (
-            "post",
-            "/api/metrics",
-            {"display_name": "Cw Fresh", "default_unit_id": str(UNKNOWN)},
-            (422, UNKNOWN_UNIT),
+            422,
+            {
+                "code": "sub_metric_self_reference",
+                "message": "A metric cannot be its own sub-metric.",
+            },
         ),
+    ),
+    (
+        "post",
+        "/api/metrics",
+        {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_none"}]},
         (
-            "post",
-            "/api/metrics",
-            {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_parent"}]},
-            (
-                422,
-                {
-                    "code": "sub_metric_self_reference",
-                    "message": "A metric cannot be its own sub-metric.",
-                },
-            ),
+            422,
+            {
+                "code": "sub_metric_unknown",
+                "message": "Unknown or inactive sub-metric codes: cw_none",
+            },
         ),
+    ),
+    (
+        "post",
+        "/api/metrics",
+        {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_off"}]},
         (
-            "post",
-            "/api/metrics",
-            {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_none"}]},
-            (
-                422,
-                {
-                    "code": "sub_metric_unknown",
-                    "message": "Unknown or inactive sub-metric codes: cw_none",
-                },
-            ),
+            422,
+            {
+                "code": "sub_metric_unknown",
+                "message": "Unknown or inactive sub-metric codes: cw_off",
+            },
         ),
-        (
-            "post",
-            "/api/metrics",
-            {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_off"}]},
-            (
-                422,
-                {
-                    "code": "sub_metric_unknown",
-                    "message": "Unknown or inactive sub-metric codes: cw_off",
-                },
-            ),
-        ),
-        (
-            "put",
-            "/api/metrics/cw_existing",
-            {"default_unit_id": str(UNKNOWN)},
-            (422, UNKNOWN_UNIT),
-        ),
-        (
-            "put",
-            "/api/metrics/cw_existing",
-            {"default_unit_id": str(UNKNOWN), "sub_metrics": [{"code": "cw_child"}]},
-            (422, UNKNOWN_UNIT),
-        ),
-        ("put", "/api/metrics/cw_none", {"display_name": "X"}, (404, {"code": "metric_not_found"})),
-        ("delete", "/api/metrics/cw_none", None, (404, {"code": "metric_not_found"})),
-        ("post", "/api/metrics/cw_none/review", None, (404, {"code": "metric_not_found"})),
-        (
-            "put",
-            f"/api/metric-types/{UNKNOWN}/quality-rules",
-            {"quality_rules": RULES},
-            (404, {"code": "metric_not_found"}),
-        ),
-    ],
-    ids=[
-        "duplicate",
-        "empty_slug",
-        "create_unknown_unit",
-        "self_sub_metric",
-        "unknown_sub_metric",
-        "inactive_sub_metric",
-        "update_unknown_unit",
-        "update_unknown_unit_with_sub_metrics",
-        "update_unknown",
-        "delete_unknown",
-        "review_unknown",
-        "quality_rules_unknown",
-    ],
-)
-def test_refused_metric_write_leaves_catalog_epoch_revisions_and_audit_unchanged(
-    client, method, path, payload, expected
-):
+    ),
+    (
+        "put",
+        "/api/metrics/cw_existing",
+        {"default_unit_id": str(UNKNOWN)},
+        (422, UNKNOWN_UNIT),
+    ),
+    (
+        "put",
+        "/api/metrics/cw_existing",
+        {"default_unit_id": str(UNKNOWN), "sub_metrics": [{"code": "cw_child"}]},
+        (422, UNKNOWN_UNIT),
+    ),
+    ("put", "/api/metrics/cw_none", {"display_name": "X"}, (404, {"code": "metric_not_found"})),
+    ("delete", "/api/metrics/cw_none", None, (404, {"code": "metric_not_found"})),
+    ("post", "/api/metrics/cw_none/review", None, (404, {"code": "metric_not_found"})),
+    (
+        "put",
+        f"/api/metric-types/{UNKNOWN}/quality-rules",
+        {"quality_rules": RULES},
+        (404, {"code": "metric_not_found"}),
+    ),
+]
+
+
+def test_refused_metric_write_leaves_catalog_epoch_revisions_and_audit_unchanged(client):
     create_metric("cw_existing")
     create_metric("cw_child")
     create_metric("cw_off", is_active=False)
     before = catalog_state()
 
-    response = client.request(method.upper(), path, json=payload)
+    for method, path, payload, expected in REFUSED_WRITES:
+        response = client.request(method.upper(), path, json=payload)
 
-    assert (response.status_code, response.json()["detail"]) == expected
-    assert catalog_state() == before
+        assert (response.status_code, response.json()["detail"]) == expected
+        assert catalog_state() == before
 
 
 def test_update_records_the_pre_change_revision_and_audit(client):

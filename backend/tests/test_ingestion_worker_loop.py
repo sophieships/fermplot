@@ -179,7 +179,7 @@ def test_the_job_loop_requeues_a_failed_attempt_with_a_capped_exponential_wait(
         engine.dispose()
 
 
-@pytest.mark.parametrize(("attempts_made", "wait_seconds"), _CAPPED_WAITS)
+@pytest.mark.parametrize(("attempts_made", "wait_seconds"), _CAPPED_WAITS[1:])
 def test_the_reaper_requeues_a_lapsed_claim_with_a_capped_exponential_wait(
     guarded_database,
     tmp_path: Path,

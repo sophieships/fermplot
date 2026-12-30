@@ -118,37 +118,6 @@ def test_manifest_refuses_a_malformed_sha256(tmp_path, field, digest):
 
 
 @pytest.mark.integration
-def test_dry_run_is_read_only(requires_postgres, tmp_path):
-    session_factory, engine = _session_factory()
-    db = session_factory()
-    storage_root = tmp_path / "retained"
-    try:
-        workspace = _seed_workspace(db, "dry-run")
-        manifest_path = _one_entry_manifest(tmp_path / "corpus")
-
-        summary = load_corpus(
-            db,
-            manifest_path,
-            workspace=workspace,
-            actor="acceptance-test",
-            dry_run=True,
-            storage_root=storage_root,
-        )
-
-        assert summary.expected == 1
-        assert summary.created == summary.adopted == summary.skipped == summary.failed == 0
-        assert db.query(CorpusLoad).count() == 0
-        assert db.query(CorpusLoadItem).count() == 0
-        assert db.query(Run).count() == 0
-        assert db.query(DataSource).count() == 0
-        assert db.query(UploadedFile).count() == 0
-        assert not storage_root.exists()
-    finally:
-        db.close()
-        engine.dispose()
-
-
-@pytest.mark.integration
 def test_failure_before_commit_rolls_back_and_retry_creates_once(
     requires_postgres,
     tmp_path,
@@ -158,6 +127,7 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
     try:
         workspace = _seed_workspace(db, "before-commit")
         manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        capacity = _configure_capacity(db, tmp_path / "retained", minimum_free_bytes=0)
         orphan_id = uuid4()
         orphan_dir = tmp_path / "retained" / str(orphan_id)
         orphan_dir.mkdir(parents=True)
@@ -183,8 +153,11 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
             storage_root=tmp_path / "retained",
         )
 
-        assert failed.failed == 1
-        assert failed.created == 0
+        assert (failed.failed, failed.created, failed.warnings) == (1, 0, [])
+        reservation = db.query(ScientificStorageReservation).one()
+        assert (reservation.state, reservation.remaining_bytes) == ("abandoned", 0)
+        db.refresh(capacity)
+        assert capacity.reserved_bytes == 0
         assert db.query(Run).count() == 0
         assert not orphan_dir.exists()
         assert list((tmp_path / "retained").glob("*/.fermplot-source.json")) == []
@@ -279,11 +252,8 @@ def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_p
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("environment", ["production", "development"])
-def test_same_corpus_name_rejects_changed_fingerprint(
-    requires_postgres, tmp_path, monkeypatch, environment
-):
-    monkeypatch.setenv("ENV", environment)
+def test_same_corpus_name_rejects_changed_fingerprint(requires_postgres, tmp_path, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -315,23 +285,14 @@ def test_same_corpus_name_rejects_changed_fingerprint(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("cross_corpus", [False, True])
-def test_concurrent_loaders_serialize_and_create_once(
-    requires_postgres,
-    tmp_path,
-    cross_corpus,
-):
+def test_concurrent_loaders_of_two_corpora_serialize_and_create_once(requires_postgres, tmp_path):
     session_factory, engine = _session_factory()
     setup_db = session_factory()
     workspace = _seed_workspace(setup_db, "concurrent")
     workspace_id = workspace.id
     setup_db.close()
     first_manifest = _one_entry_manifest(tmp_path / "first", corpus_name="first")
-    second_manifest = (
-        _one_entry_manifest(tmp_path / "second", corpus_name="second")
-        if cross_corpus
-        else first_manifest
-    )
+    second_manifest = _one_entry_manifest(tmp_path / "second", corpus_name="second")
     first_at_commit = Event()
     release_first = Event()
     results = []
@@ -397,10 +358,9 @@ def test_concurrent_loaders_serialize_and_create_once(
         )
         assert len(results) == 2
         assert sum(result.created for result in results) == 1
-        assert sum(result.adopted for result in results) == int(cross_corpus)
-        assert sum(result.skipped for result in results) == int(not cross_corpus)
+        assert sum(result.adopted for result in results) == 1
         assert verify_db.query(Run).count() == 1
-        assert verify_db.query(CorpusLoadItem).count() == (2 if cross_corpus else 1)
+        assert verify_db.query(CorpusLoadItem).count() == 2
     finally:
         verify_db.close()
         engine.dispose()
@@ -1009,40 +969,6 @@ def test_reconciler_lists_a_committed_source_whose_admission_was_never_released(
             reservation.byte_ceiling,
         )
         assert capacity.reserved_bytes == reservation.byte_ceiling
-    finally:
-        db.close()
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_failed_entry_abandons_its_admission_after_removing_its_files(requires_postgres, tmp_path):
-    session_factory, engine = _session_factory()
-    db = session_factory()
-    try:
-        workspace = _seed_workspace(db, "capacity-abandoned")
-        manifest_path = _one_entry_manifest(tmp_path / "corpus")
-        storage_root = tmp_path / "retained"
-        capacity = _configure_capacity(db, storage_root, minimum_free_bytes=0)
-
-        def fail_before_commit(stage, key):
-            if stage == "before_entry_commit":
-                raise RuntimeError(f"simulated failure for {key}")
-
-        result = load_corpus(
-            db,
-            manifest_path,
-            workspace=workspace,
-            actor="acceptance-test",
-            fault_hook=fail_before_commit,
-            storage_root=storage_root,
-        )
-
-        assert (result.failed, result.warnings) == (1, [])
-        reservation = db.query(ScientificStorageReservation).one()
-        assert (reservation.state, reservation.remaining_bytes) == ("abandoned", 0)
-        db.refresh(capacity)
-        assert capacity.reserved_bytes == 0
-        assert [entry.name for entry in storage_root.iterdir()] == []
     finally:
         db.close()
         engine.dispose()

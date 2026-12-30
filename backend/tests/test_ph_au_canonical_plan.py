@@ -105,15 +105,6 @@ def test_filling_the_plans_on_every_start_changes_the_catalogue_once(
     assert [code for code, (unit, _) in starts[0].items() if unit is None] == ["foam_proxy"]
     with pytest.raises(ValueError, match="airflow_lpm already has another canonical unit"):
         _adopt(read_canonical_unit_plan(PREVIOUS_PLAN))
-
-
-@pytest.mark.integration
-def test_bootstrap_applies_quantity_and_gas_defaults(requires_postgres, monkeypatch):
-    with SessionLocal() as db:
-        seed_metrics(db)
-
-    _start(monkeypatch, PREVIOUS_PLAN, PLAN, QUANTITY_PLAN)
-
     assert _defaults(
         "airflow_lpm",
         "inlet_ar_percent",
@@ -228,18 +219,6 @@ def test_filling_defers_airflow_until_a_plan_names_its_legacy_unit(
 
     _start(monkeypatch, path)
     assert _defaults("airflow_lpm") == {"airflow_lpm": "mol/h"}
-
-
-@pytest.mark.integration
-def test_adoption_refuses_a_non_molar_default_for_gas_flow(requires_postgres):
-    before = catalog_state()
-    plan = CanonicalUnitPlan(workspace_scope="all", units={"airflow_lpm": "%"})
-
-    with pytest.raises(ValueError, match="airflow_lpm.*mol/h"):
-        _adopt(plan)
-
-    assert _defaults("airflow_lpm") == {}
-    assert catalog_state() == before
 
 
 @pytest.mark.integration

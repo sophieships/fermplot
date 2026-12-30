@@ -293,26 +293,26 @@ def test_trigger_and_retirement_refusals(run_fact_client, recorded_run_event):
     assert retired.json()["detail"]["code"] == "event_kind_unavailable"
 
 
-@pytest.mark.parametrize(
-    ("field", "value", "constraint"),
-    [
-        ("kind_origin", "[]", "ck_run_events_kind_origin_shape"),
-        ("kind_origin", "{}", "ck_run_events_kind_origin_shape"),
-        ("kind_origin", '{"kind":"time"}', "ck_run_events_kind_origin_shape"),
-        ("trigger", "null", "ck_run_events_trigger_shape"),
-        ("trigger", "{}", "ck_run_events_trigger_shape"),
-        ("trigger", '{"kind":"person"}', "ck_run_events_trigger_shape"),
-    ],
-)
-def test_database_rejects_unrecognized_json_shapes(recorded_run_event, field, value, constraint):
+MALFORMED_JSON = [
+    ("kind_origin", "[]", "ck_run_events_kind_origin_shape"),
+    ("kind_origin", "{}", "ck_run_events_kind_origin_shape"),
+    ("kind_origin", '{"kind":"time"}', "ck_run_events_kind_origin_shape"),
+    ("trigger", "null", "ck_run_events_trigger_shape"),
+    ("trigger", "{}", "ck_run_events_trigger_shape"),
+    ("trigger", '{"kind":"person"}', "ck_run_events_trigger_shape"),
+]
+
+
+def test_database_rejects_unrecognized_json_shapes(recorded_run_event):
     _, event_id, _ = recorded_run_event
-    with SessionLocal() as db, pytest.raises(IntegrityError, match=constraint):
-        db.execute(
-            text(
-                f"UPDATE run_events SET event_kind = 'transfer', {field} = CAST(:value AS jsonb) WHERE id = :id"
-            ),
-            {"value": value, "id": event_id},
-        )
+    for field, value, constraint in MALFORMED_JSON:
+        with SessionLocal() as db, pytest.raises(IntegrityError, match=constraint):
+            db.execute(
+                text(
+                    f"UPDATE run_events SET event_kind = 'transfer', {field} = CAST(:value AS jsonb) WHERE id = :id"
+                ),
+                {"value": value, "id": event_id},
+            )
 
 
 def test_operation_mode_declaration_and_refusals(

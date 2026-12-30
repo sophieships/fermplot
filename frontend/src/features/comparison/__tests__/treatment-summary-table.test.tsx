@@ -65,6 +65,13 @@ it('shows a row per treatment, with spread and counts for the contributing runs'
         mean: singleton,
       },
     ],
+    event_alignment: {
+      rule: 'event_kind_occurrence',
+      event_kind: 'feed_start',
+      occurrence: 'first',
+      label: 'Batch end or feed start',
+      anchors: [],
+    },
     at_time_results: [
       {
         ...subset,
@@ -104,7 +111,7 @@ it('shows a row per treatment, with spread and counts for the contributing runs'
     />
   );
 
-  expect(screen.getByRole('columnheader', { name: 'Titer at 8 h' })).toBeVisible();
+  expect(screen.getByRole('columnheader', { name: 'Titer 8 h after feed start' })).toBeVisible();
   const [countA, finalA, atA] = within(
     screen.getByRole('row', { name: /Setpoint A/ })
   ).getAllByRole('cell');

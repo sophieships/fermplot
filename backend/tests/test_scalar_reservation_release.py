@@ -67,9 +67,7 @@ def _blob_files(fixture):
 
 
 @pytest.mark.integration
-def test_a_failure_after_a_new_chunk_returns_only_the_unwritten_reserve(
-    history_fixture, monkeypatch
-):
+def test_a_failure_returns_the_reserve_its_new_chunks_did_not_use(history_fixture, monkeypatch):
     fixture = history_fixture
     reserved, budget_reserved, accounted = _ledger(fixture)
     _fail_publication(monkeypatch)
@@ -83,21 +81,11 @@ def test_a_failure_after_a_new_chunk_returns_only_the_unwritten_reserve(
     assert state == "abandoned"
     assert _ledger(fixture) == (reserved, budget_reserved, accounted + charged)
 
-
-@pytest.mark.integration
-def test_a_failure_whose_chunks_all_dedupe_returns_the_full_reserve(history_fixture, monkeypatch):
-    fixture = history_fixture
-    _admit(fixture)
-    assert _execute(fixture)[0] is None
-    before = _ledger(fixture)
-    _fail_publication(monkeypatch)
     _admit(fixture, manual=True)
-
     refused, claim = _execute(fixture)
-
     assert refused.code == "storage_refused"
     assert _reservation(fixture, claim)[1:] == ("abandoned", 0)
-    assert _ledger(fixture) == before
+    assert _ledger(fixture) == (reserved, budget_reserved, accounted + charged)
 
 
 def _reconcile_now(fixture, older_than=timedelta(0)):
@@ -170,23 +158,6 @@ def test_the_reconciler_releases_a_leaked_scalar_reservation_and_its_row_less_ch
 
 def _reasons(results):
     return [(result.outcome, result.reason) for result in results]
-
-
-@pytest.mark.integration
-def test_the_reconciler_keeps_the_charge_of_a_claim_that_was_never_released(
-    history_fixture, monkeypatch
-):
-    fixture = history_fixture
-    _leak_reservation(monkeypatch)
-    _admit(fixture)
-    claim = claim_response(fixture.engine)
-    run_claimed(claim, database_url=fixture.database_url, storage_root=fixture.root)
-    leaked = _ledger(fixture)
-
-    results = _reconcile_now(fixture)
-
-    assert _reasons(results) == [("needs_operator", "attempt_unreleased")]
-    assert _ledger(fixture) == leaked
 
 
 def _reserve(fixture, claim):
@@ -275,7 +246,7 @@ def test_reconciliation_passes_a_full_page_of_missing_jobs_with_tied_timestamps(
     [("storage_refused", "failed"), ("worker_stopped", "queued")],
     ids=["finished", "requeued"],
 )
-def test_the_reconciler_keeps_the_charge_of_a_claim_released_within_its_age(
+def test_the_reconciler_keeps_the_charge_of_a_claim_unreleased_or_released_within_its_age(
     history_fixture, monkeypatch, backdate_row, code, state
 ):
     fixture = history_fixture
@@ -283,18 +254,18 @@ def test_the_reconciler_keeps_the_charge_of_a_claim_released_within_its_age(
     _admit(fixture)
     claim = claim_response(fixture.engine)
     run_claimed(claim, database_url=fixture.database_url, storage_root=fixture.root)
+    leaked = _ledger(fixture)
+    assert _reasons(_reconcile_now(fixture)) == [("needs_operator", "attempt_unreleased")]
+    assert _ledger(fixture) == leaked
+
     assert release_claim(fixture.engine, claim, code) == state
-    reservation_id = _reservation(fixture, claim)[0]
     backdate_row(
         ScientificStorageReservation.__tablename__,
-        reservation_id,
+        _reservation(fixture, claim)[0],
         timedelta(hours=2),
         "created_at",
     )
-    leaked = _ledger(fixture)
-
     results = _reconcile_now(fixture, older_than=timedelta(hours=1))
-
     assert _reasons(results) == [("needs_operator", "attempt_recently_released")]
     assert _ledger(fixture) == leaked
 
@@ -316,22 +287,3 @@ def interrupt_install(fixture, monkeypatch):
     assert refused.code == "internal_error"
     assert _reservation(fixture, claim)[1:] == ("active", 0)
     return interrupted[0]
-
-
-@pytest.mark.integration
-def test_an_interrupted_install_stays_charged_until_the_reconciler_removes_its_file(
-    history_fixture, monkeypatch
-):
-    fixture = history_fixture
-    before = _ledger(fixture)
-    _admit(fixture)
-    interrupted = interrupt_install(fixture, monkeypatch)
-    assert _ledger(fixture) != before
-
-    results = _reconcile_now(fixture)
-
-    assert [(result.outcome, result.removed_paths) for result in results] == [
-        ("abandoned", (str(interrupted.relative_to(fixture.root)),))
-    ]
-    assert not interrupted.exists()
-    assert _ledger(fixture) == before

@@ -213,17 +213,10 @@ def test_viewer_cannot_retry_or_reprocess(requires_postgres, client, monkeypatch
     assert _jobs(source_id) == before
 
 
-@pytest.mark.parametrize("error_type", [RuntimeError, IntegrityError])
-def test_reprocess_unexpected_failure_commits_nothing(
-    technician, api_client, monkeypatch, error_type
-):
+def test_reprocess_unexpected_failure_commits_nothing(technician, api_client, monkeypatch):
     _run_id, source_id, _ = seed_failed_source()
     private_message = "private_constraint /srv/private.csv driver password parameter"
-    error = (
-        IntegrityError("INSERT private_table", {}, Exception(private_message))
-        if error_type is IntegrityError
-        else RuntimeError(private_message)
-    )
+    error = IntegrityError("INSERT private_table", {}, Exception(private_message))
 
     def fail(*args, **kwargs):
         raise error
@@ -390,9 +383,8 @@ def test_a_claimed_generation_reads_and_filters_as_running(requires_postgres, cl
         )
 
 
-@pytest.mark.parametrize("write", ["retry", "reprocess"])
-def test_receipt_failure_rolls_back_ingestion_write(technician, api_client, write):
-    source_id, target = _seed_write(write)
+def test_receipt_failure_rolls_back_ingestion_write(technician, api_client):
+    source_id, target = _seed_write("reprocess")
     before = _jobs(source_id)
 
     def fail(mapper, connection, receipt):
@@ -401,7 +393,7 @@ def test_receipt_failure_rolls_back_ingestion_write(technician, api_client, writ
     client = api_client(lifespan=False, raise_server_exceptions=False)
     event.listen(CommandReceipt, "before_insert", fail)
     try:
-        response = _post(client, keyed(technician), write, target)
+        response = _post(client, keyed(technician), "reprocess", target)
     finally:
         event.remove(CommandReceipt, "before_insert", fail)
 

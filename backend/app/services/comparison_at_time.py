@@ -5,7 +5,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
-from math import inf, isfinite
+from math import inf
 from typing import Literal
 from uuid import UUID
 
@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.core.elapsed import elapsed_hours, exact_time_distance
+from app.core.elapsed import exact_time_distance
 from app.core.quality import MeasurementQuality
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
@@ -24,6 +24,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
+from app.schemas.run_comparison_treatments import ComparisonTimeReason
 from app.schemas.runs import RunComparisonTimeRequest, RunComparisonTimeResult
 from app.schemas.series import SeriesView
 from app.services.acquisitions import ChannelSeriesKey
@@ -35,6 +36,7 @@ from app.services.channel_series import (
     ChannelSeriesRead,
 )
 from app.services.run_companions import sample_in_phase
+from app.services.run_frame_hours import place_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import run_assay_ineligibility_reason
 
@@ -78,9 +80,17 @@ class _TimedSeries:
     identity: TimeSeriesIdentity
     assay_readings: AssayReadings = field(default_factory=AssayReadings)
     readings: _Readings | None = None
+    # The plot leaves out a series with any sample it cannot place, so its cells do too.
+    unplaced: ComparisonTimeReason | None = None
+    # Counts selected bad readings, which the plot draws and a cell never reports.
+    plotted: bool = False
+
+    @property
+    def usable(self) -> bool:
+        return self.plotted and self.unplaced is None
 
     def order_assays(self) -> None:
-        if self.assay_readings.hours:
+        if self.unplaced is None and self.assay_readings.hours:
             hours, values = self.assay_readings.columns()
             order = hours.argsort(kind="stable")
             self.readings = _Readings(hours[order], values[order])
@@ -90,6 +100,7 @@ class _TimedSeries:
         result.acquisition_id = self.acquisition_id
         result.unit = self.unit
         if self.readings is None:
+            result.reason = self.unplaced or "no_value"
             return
 
         at = result.requested_hours
@@ -106,7 +117,11 @@ class _TimedSeries:
         result.observation_hours = observation_hours
         result.distance_hours = float(distance)
         result.tie_count = sum(count for _, _, count in winners)
-        if distance <= self.tolerance_hours and result.tie_count == 1:
+        if result.tie_count > 1:
+            result.reason = "tie"
+        elif distance > self.tolerance_hours:
+            result.reason = "out_of_tolerance"
+        else:
             result.value = value
 
 
@@ -125,6 +140,7 @@ class ComparisonAtTimes:
         self._series: dict[tuple[str, str], dict[_ComparisonSeriesKey, _TimedSeries]] = defaultdict(
             dict
         )
+        self._anchored_runs: set[str] | None = None
 
     def _register_channel(self, identity: ChannelSeriesIdentity) -> _TimedSeries:
         series = self._series[identity.run_id, identity.variable_name]
@@ -144,9 +160,15 @@ class ComparisonAtTimes:
             ),
         )
 
+    def _candidates(self, run_id: str, metric_code: str) -> list[_TimedSeries]:
+        """Return the series the plot can use, or every registered series when it can use none."""
+        registered = list(self._series.get((run_id, metric_code), {}).values())
+        return [item for item in registered if item.usable] or registered
+
     def identity(self, result: RunComparisonTimeResult) -> TimeSeriesIdentity:
         """Return the compatibility identity of a cell with a value."""
-        return next(iter(self._series[result.run_id, result.metric_code].values())).identity
+        [series] = self._candidates(result.run_id, result.metric_code)
+        return series.identity
 
     def read_channels(
         self,
@@ -157,6 +179,7 @@ class ComparisonAtTimes:
         absolute: bool,
     ) -> None:
         """Register each requested channel identity and collect its placeable readings."""
+        self._anchored_runs = set(anchors) if anchored else None
         for exclusion in result.quality_exclusions:
             if exclusion.identity.variable_name in self.metric_codes:
                 self._register_channel(exclusion.identity)
@@ -169,7 +192,9 @@ class ComparisonAtTimes:
             if anchored and anchor is None:
                 continue
             if (anchored or absolute) and series.points.missing_instant_count:
+                channel.unplaced = "missing_absolute_timestamps"
                 continue
+            channel.plotted = bool(series.points.plottable.any())
             channel.readings = self._channel_readings(series, anchor)
 
     def _channel_readings(
@@ -235,32 +260,43 @@ class ComparisonAtTimes:
                         row.basis,
                     ),
                 )
-            if row.quality == "bad" or row.quality not in qualities:
+            if row.quality not in qualities:
                 continue
-            hours, instant = row.sample_time_hours, row.sample_ts_utc
-            if view.frame == "anchor_relative":
-                if instant is None or view.anchor_ts_utc is None:
-                    continue
-                hours = elapsed_hours(instant, view.anchor_ts_utc)
-            elif view.frame == "absolute" and instant is None:
-                continue
-            if hours is not None and isfinite(hours):
-                series[key].assay_readings.append(hours, row.canonical_value_numeric)
+            placement = place_sample(row.sample_time_hours, row.sample_ts_utc, view)
+            if placement.missing is not None:
+                series[key].unplaced = placement.missing
+            elif placement.view_hours is None:
+                series[key].unplaced = "missing_relative_time"
+            else:
+                series[key].plotted = True
+                if row.quality != "bad":
+                    series[key].assay_readings.append(
+                        placement.view_hours, row.canonical_value_numeric
+                    )
 
     def results(self, run_ids: list[str]) -> list[RunComparisonTimeResult]:
-        """Return one cell per run and request, withholding cells with multiple series."""
-        for series in self._series.values():
+        """Return one cell per run and request; a cell without a value names the reason."""
+        for key in self._series:
+            series = self._candidates(*key)
             if len(series) == 1:
-                next(iter(series.values())).order_assays()
+                series[0].order_assays()
         cells = []
         for column in self.columns:
             for run_id in run_ids:
-                series = self._series.get((run_id, column.metric_code), {})
+                series = self._candidates(run_id, column.metric_code)
                 result = RunComparisonTimeResult(
                     run_id=run_id, series_count=len(series), **column.model_dump()
                 )
                 if len(series) == 1:
-                    next(iter(series.values())).fill_nearest(result)
+                    series[0].fill_nearest(result)
+                elif any(item.usable for item in series):
+                    result.reason = "multiple_series"
+                else:
+                    result.reason = next(
+                        (item.unplaced for item in series if item.unplaced), "no_value"
+                    )
+                if self._anchored_runs is not None and run_id not in self._anchored_runs:
+                    result.reason = "missing_anchor"
                 cells.append(result)
         return cells
 

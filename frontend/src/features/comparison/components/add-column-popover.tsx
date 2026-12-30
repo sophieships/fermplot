@@ -16,10 +16,11 @@ import { COMPARISON_HOUR_LIMIT, MAX_COMPARISON_AT_TIMES } from '@/lib/validation
 interface AddColumnPopoverProps {
   metrics: readonly { code: string; name: string; unit: string | null }[];
   columns: readonly CompareColumn[];
+  anchorEvent: string | null;
   onAdd: (column: CompareColumn) => void;
 }
 
-export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverProps) {
+export function AddColumnPopover({ metrics, columns, anchorEvent, onAdd }: AddColumnPopoverProps) {
   const [open, setOpen] = useState(false);
   const [metricCode, setMetricCode] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -135,9 +136,12 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
                 value={atHours}
                 onChange={(event) => setAtHours(event.target.value)}
                 className="h-[26px] w-20 font-mono tabular-nums"
-                aria-label="Elapsed hours"
+                aria-label={anchorEvent ? `Hours after ${anchorEvent}` : 'Elapsed hours'}
               />
               <span className="font-mono text-xs text-muted-foreground">h</span>
+              {anchorEvent && (
+                <span className="text-xs text-muted-foreground">after {anchorEvent}</span>
+              )}
               <span className="flex-1" />
               <Button
                 size="xs"

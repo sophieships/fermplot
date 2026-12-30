@@ -4,7 +4,6 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType
-from app.services.effects.retained import read as effects_read
 from tests.analysis_plan_fixtures import refresh_effects_values, set_retained_peak
 from tests.analysis_plan_fixtures import study as study
 from tests.migration_fixtures import _refused
@@ -21,7 +20,7 @@ from tests.retained_execution_fixtures import attach_retained_source, retained_r
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import _read
 from tests.test_design_planner_repair_api import _screen
-from tests.test_effects_captures_api import _add_responses, _assert_payload, _capture_path, _effects
+from tests.test_effects_captures_api import _assert_payload, _capture_path
 from tests.test_experiment_confirmations import _commit, _history, _review
 
 pytestmark = pytest.mark.integration
@@ -286,6 +285,26 @@ def test_repair_recovers_the_selected_product_without_overwriting_losses(study, 
         term=pair,
         effect=1,
     )
+    longer = {**request, "count": 6, "capacity": 20}
+    long = client.post(study.root + "/design-proposals/preview", json=longer).json()
+    assert (long["existing_count"], long["contributing_count"]) == (12, 10)
+    assert (long["baseline"]["rank"], long["baseline"]["columns"]) == (9, 10)
+    assert not long["baseline"]["estimable"]
+    assert long["baseline"]["worst_loss_estimable"] is None
+    six = {item["key"]: item for item in long["proposals"]}
+    for key in ("targeted", "repeats", "foldover"):
+        assert six[key]["metrics"]["residual_df"] == 5
+        assert six[key]["alternative_phase"]["residual_df"] == 6
+        assert six[key]["efficiency"]["fixed_count"] == 10
+        assert six[key]["efficiency"]["added_count"] == 6
+    assert six["repeats"]["metrics"]["power"] == pytest.approx(0.477617974)
+    assert six["targeted"]["metrics"]["power"] == pytest.approx(0.87308, abs=1e-5)
+    assert six["foldover"]["metrics"]["power"] == pytest.approx(0.844215, abs=1e-5)
+    assert six["foldover"]["metrics"]["worst_loss_power"] == pytest.approx(0.665545, abs=1e-5)
+    assert six["targeted"]["metrics"]["worst_loss_full_rank"]
+    assert six["targeted"]["metrics"]["worst_loss_power"] == pytest.approx(0.73886, abs=1e-5)
+    assert six["targeted"]["metrics"]["max_vif"] < 1.6
+
     path, headers, body, reviewed = _planner_preview(client, experiment, request, key="repair")
     saved = client.post(path, json=body, headers=headers)
     assert saved.status_code == 200, saved.text
@@ -361,26 +380,3 @@ def test_blank_validation_slot_and_frozen_prediction_survive_two_adoptions(study
         status=409,
     )
     assert _history(study) == [check]
-
-
-def test_adoption_keeps_available_prior_fits_and_a_verified_capacity_refusal(study, monkeypatch):
-    client, experiment = study.client, study.experiment_id
-    other = "Another response with a much longer label"
-    _add_responses(study, other)
-    study.refresh(study.run_ids)
-    study.refresh(study.run_ids, other)
-    before = _effects(study)
-    sizes = {
-        key: len(client.get(study.root + "/effects", params={"response_ids": key}).content)
-        for key in before
-    }
-    small, large = sorted(sizes, key=lambda key: sizes[key])
-    monkeypatch.setattr(effects_read, "PREPARED_BYTES", sizes[small])
-    request = _planner_request(client, experiment, capacity=10)
-    path, headers, body, _ = _planner_preview(client, experiment, request)
-    saved = client.post(path, json=body, headers=headers)
-    assert saved.status_code == 200, saved.text
-    current = _read(client, experiment)["current"]
-    assert current["results_evidence"][large]["effects_refusal"] == "prepared_payload_too_large"
-    stored = client.get(_capture_path(study, current["effects_captures"][small])).json()
-    _assert_payload(stored["response"], before[small])

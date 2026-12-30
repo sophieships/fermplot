@@ -12,9 +12,13 @@ from tests.migration_fixtures import _refusal
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize(
-    "statement, message",
-    [
+def test_a_queued_artifact_request_keeps_its_identity_and_requires_success_to_publish(series_study):
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    accepted = _async_refresh(series_study, artifact_id)
+    assert accepted.status_code == 202, accepted.text
+    job_id = UUID(accepted.json()["result"]["id"])
+    immutable = "materialization request identity is immutable"
+    for statement, message in (
         (
             (
                 "UPDATE artifact_materialization_requests SET materialization_id = "
@@ -27,24 +31,20 @@ pytestmark = pytest.mark.integration
                 "UPDATE artifact_materialization_requests SET request_digest = repeat('c', 64) "
                 "WHERE id = :id"
             ),
-            "materialization request identity is immutable",
+            immutable,
         ),
         (
-            "DELETE FROM artifact_materialization_requests WHERE id = :id",
-            "is durable",
+            (
+                "UPDATE artifact_materialization_requests SET target_version_id = gen_random_uuid() "
+                "WHERE id = :id"
+            ),
+            immutable,
         ),
-    ],
-)
-def test_a_queued_artifact_request_keeps_its_identity_and_requires_success_to_publish(
-    series_study, statement, message
-):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    assert accepted.status_code == 202, accepted.text
-    job_id = UUID(accepted.json()["result"]["id"])
-    sqlstate, reason = _refusal(series_study.engine, statement, {"id": job_id})
-    assert sqlstate == "23514"
-    assert message in reason
+        ("DELETE FROM artifact_materialization_requests WHERE id = :id", "is durable"),
+    ):
+        sqlstate, reason = _refusal(series_study.engine, statement, {"id": job_id})
+        assert sqlstate == "23514", statement
+        assert message in reason, statement
 
 
 def test_a_successful_artifact_job_cannot_be_reopened_or_cancelled(series_study):

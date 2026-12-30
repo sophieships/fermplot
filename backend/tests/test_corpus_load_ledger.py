@@ -87,12 +87,14 @@ def _stale_item(db, workspace, manifest_path, *, status, run_id=None):
     return item
 
 
-def test_a_failed_rerun_of_a_failed_item_keeps_no_field_from_the_earlier_attempt(
-    database, tmp_path
-):
+def test_a_failed_rerun_keeps_no_item_or_ledger_field_from_the_earlier_attempt(database, tmp_path):
     workspace = _seed_workspace(database, "ledger-failed-rerun")
     manifest_path = _one_entry_manifest(tmp_path / "corpus")
     item = _stale_item(database, workspace, manifest_path, status="failed")
+    ledger = database.get_one(CorpusLoad, item.corpus_load_id)
+    ledger.status = "completed"
+    ledger.completed_at = EARLIER
+    database.commit()
 
     summary = _load(database, manifest_path, workspace, tmp_path, fault_hook=_fail_before_commit)
 
@@ -102,6 +104,8 @@ def test_a_failed_rerun_of_a_failed_item_keeps_no_field_from_the_earlier_attempt
     assert item.attempt_count == 2
     assert item.started_at > EARLIER
     assert "simulated failure" in item.error_message
+    database.refresh(ledger)
+    assert (ledger.status, ledger.completed_at) == ("failed", None)
 
 
 def test_a_completed_item_whose_run_fails_adoption_keeps_no_completion_field(database, tmp_path):
@@ -170,21 +174,6 @@ def test_the_next_load_takes_over_a_ledger_left_running_by_a_crashed_loader(
     assert ledger.completed_at is not None
     assert database.query(CorpusLoadItem).one().status == "completed"
     assert _corpus_load_rows(guarded_database.database_url) == (0, [])
-
-
-def test_a_restarted_ledger_drops_its_earlier_completion_time(database, tmp_path):
-    workspace = _seed_workspace(database, "ledger-restart")
-    manifest_path = _one_entry_manifest(tmp_path / "corpus")
-    item = _stale_item(database, workspace, manifest_path, status="failed")
-    ledger = database.get_one(CorpusLoad, item.corpus_load_id)
-    ledger.status = "completed"
-    ledger.completed_at = EARLIER
-    database.commit()
-
-    _load(database, manifest_path, workspace, tmp_path, fault_hook=_fail_before_commit)
-
-    database.refresh(ledger)
-    assert (ledger.status, ledger.completed_at) == ("failed", None)
 
 
 def test_a_limited_load_ends_its_ledger_limited_and_the_next_full_load_completes_it(

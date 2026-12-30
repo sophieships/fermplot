@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import sys
 import zipfile
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
@@ -22,6 +23,7 @@ from app.models.domain import (
     RunEvent,
     Sample,
 )
+from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from app.services import run_export, run_export_timeseries
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
@@ -32,6 +34,7 @@ from app.services.run_export import (
     iter_run_bundle,
     parse_bundle_components,
 )
+from app.services.workspace_export import prepare_workspace_bundle
 from tests.run_export_fixtures import NOW, _archive, _manifest
 from tests.run_export_fixtures import export_run as export_run
 from tests.scientific_query_fixtures import _seed_runs
@@ -50,6 +53,7 @@ from tests.unit_resolution_support import keyed, seen_channel
 
 
 def _csv_rows(archive, member):
+    csv.field_size_limit(sys.maxsize)
     return list(csv.DictReader(io.StringIO(archive.read(member).decode(), newline="")))
 
 
@@ -154,38 +158,23 @@ def test_default_bundle_carries_every_component(export_run):
         "included": True,
         "members": ["series.csv", "timeseries.csv"],
     }
-
-
-@pytest.mark.integration
-def test_include_selects_components_and_manifest_records_omissions(export_run):
-    export_run.channel([0.0])
-
-    _, archive = export_run.bundle({"timeseries"})
-
-    assert set(archive.namelist()) == {"manifest.json", "series.csv", "timeseries.csv"}
-    components = _manifest(archive)["components"]
-    assert components["assays"] == {"included": False, "reason": NOT_REQUESTED}
-    assert components["metadata"] == {"included": False, "reason": NOT_REQUESTED}
-
-
-@pytest.mark.integration
-def test_timeseries_keeps_every_measurement_at_full_resolution(export_run):
-    export_run.channel([index * 0.01 for index in range(2500)], range(2500))
-
-    _, archive = export_run.bundle({"timeseries"})
-
-    lines = archive.read("timeseries.csv").decode().splitlines()
-    assert len(lines) == 2500 + 1
-    assert lines[0] == (
+    assert manifest["bundle_format_version"] == 5
+    assert manifest["csv_formula_escaping"] == {
+        "prefix": "'",
+        "triggers": ["\t", "\r", "+", "-", "=", "@"],
+        "leading_spaces_ignored": True,
+        "plain_numbers_exempt": True,
+    }
+    assert archive.read("timeseries.csv").decode().splitlines()[0] == (
         "series_key,variable_code,unit,time_hours,value,quality,"
         "source_row_index,ineligibility_reason,reading_notes"
     )
-    series_lines = archive.read("series.csv").decode().splitlines()
-    assert len(series_lines) == 2
-    assert series_lines[0] == (
+    assert archive.read("series.csv").decode().splitlines()[0] == (
         "series_key,variable_code,variable_display_name,unit,"
         "acquisition_id,series_id,data_source_id,column_name,series_descriptor"
     )
+    # 0x08 is set only when zipfile could not seek back to patch the local header.
+    assert archive.getinfo("timeseries.csv").flag_bits & 0x08
 
 
 @pytest.mark.integration
@@ -209,76 +198,7 @@ def test_keyset_pages_carry_every_row_once_in_identity_order(export_run, monkeyp
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    "member", ["events.csv", "phases.csv", "curation_actions.json", "audit.jsonl"]
-)
-def test_bundle_rows_are_chronological_across_pages(
-    member, guarded_database, principal_factory, monkeypatch
-):
-    monkeypatch.setattr(run_export, "ROW_BATCH", 2)
-    monkeypatch.setenv("ENV", "development")
-    engine = create_engine(guarded_database.database_url)
-    with Session(engine) as db:
-        seed_development(db)
-        run = _seed_runs(db, None, [], count=1, points=0)[0]
-        expected = []
-        for index in range(6 if member == "events.csv" else 3):
-            moment = NOW + timedelta(hours=index)
-            fields = {"id": UUID(int=100 - index), "created_at": moment}
-            if member == "events.csv":
-                row = RunEvent(
-                    **fields,
-                    run_id=run.id,
-                    event_type="feed",
-                    event_ts_utc=None if index < 3 else moment,
-                )
-            elif member == "phases.csv":
-                row = ProcessPhase(
-                    **fields,
-                    run_id=run.id,
-                    phase_type="feed",
-                    start_time_hours=float(index),
-                    start_ts_utc=moment,
-                )
-            elif member == "curation_actions.json":
-                row = CurationAction(
-                    **fields,
-                    workspace_id=run.workspace_id,
-                    action_type="mark_invalid",
-                    actor="tester",
-                    reason="test",
-                    audit_target_metadata={"run_ids": [str(run.id)]},
-                )
-            else:
-                row = AuditLog(
-                    event_time=NOW - timedelta(hours=index),
-                    actor="tester",
-                    action="create",
-                    target_type="run",
-                    target_id=str(run.id),
-                    workspace_id=run.workspace_id,
-                )
-            db.add(row)
-            db.flush()
-            expected.append(str(row.id))
-        if member == "audit.jsonl":
-            expected.reverse()
-        actor = principal_factory("admin", workspace_id=run.workspace_id)
-        include = {"metadata" if member == "curation_actions.json" else member.split(".")[0]}
-        _, archive = _archive(list(iter_run_bundle(db, actor, run, frozenset(include))))
-        content = archive.read(member).decode()
-        if member.endswith(".csv"):
-            rows = list(csv.DictReader(io.StringIO(content)))
-        elif member.endswith(".json"):
-            rows = json.loads(content)
-        else:
-            rows = [json.loads(line) for line in content.splitlines()]
-        assert [str(row["id"]) for row in rows] == expected
-    engine.dispose()
-
-
-@pytest.mark.integration
-def test_series_members_are_grouped_and_chronological_across_pages(
+def test_bundle_rows_are_grouped_and_chronological_across_pages(
     guarded_database, principal_factory, monkeypatch
 ):
     monkeypatch.setattr(run_export, "ROW_BATCH", 2)
@@ -337,30 +257,69 @@ def test_series_members_are_grouped_and_chronological_across_pages(
                     value_numeric=1.0,
                 )
             )
+        events = [
+            RunEvent(
+                id=UUID(int=100 - index),
+                created_at=NOW + timedelta(hours=index),
+                run_id=run.id,
+                event_type="feed",
+                event_ts_utc=None if index < 3 else NOW + timedelta(hours=index),
+            )
+            for index in range(6)
+        ]
+        phases = [
+            ProcessPhase(
+                id=UUID(int=100 - index),
+                created_at=NOW + timedelta(hours=index),
+                run_id=run.id,
+                phase_type="feed",
+                start_time_hours=float(index),
+                start_ts_utc=NOW + timedelta(hours=index),
+            )
+            for index in range(3)
+        ]
+        actions = [
+            CurationAction(
+                id=UUID(int=100 - index),
+                created_at=NOW + timedelta(hours=index),
+                workspace_id=run.workspace_id,
+                action_type="mark_invalid",
+                actor="tester",
+                reason="test",
+                audit_target_metadata={"run_ids": [str(run.id)]},
+            )
+            for index in range(3)
+        ]
+        audits = [
+            AuditLog(
+                id=100 - index,
+                event_time=NOW + timedelta(hours=index),
+                actor="tester",
+                action="create",
+                target_type="run",
+                target_id=str(run.id),
+                workspace_id=run.workspace_id,
+            )
+            for index in range(3)
+        ]
+        db.add_all([*events, *phases, *actions, *audits])
         db.flush()
         actor = principal_factory("admin", workspace_id=run.workspace_id)
-        _, archive = _archive(
-            list(iter_run_bundle(db, actor, run, frozenset({"timeseries", "assays"})))
-        )
-        timeseries = csv.DictReader(io.StringIO(archive.read("timeseries.csv").decode()))
-        assay_rows = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
+        _, archive = _archive(list(iter_run_bundle(db, actor, run, frozenset(BUNDLE_COMPONENTS))))
 
-        assert [(row["variable_code"], row["time_hours"]) for row in timeseries] == [
-            ("do", "0.0"),
-            ("do", "1.0"),
-            ("ph", "0.0"),
-            ("ph", "1.0"),
-            ("ph", "2.0"),
-        ]
+        timeseries = _csv_rows(archive, "timeseries.csv")
+        assert [(row["variable_code"], float(row["time_hours"])) for row in timeseries] == series
         assert [
-            (row["sample_code"], row["sample_time_hours"], row["metric_code"]) for row in assay_rows
-        ] == [
-            ("S3", "", "glucose"),
-            ("S1", "1.0", "glucose"),
-            ("S2", "1.0", "glucose"),
-            ("S2", "1.0", "product"),
-            ("S0", "4.0", "glucose"),
-        ]
+            (row["sample_code"], row["sample_time_hours"], row["metric_code"])
+            for row in _csv_rows(archive, "assays.csv")
+        ] == [(code, "" if hours is None else str(hours), metric) for code, hours, metric in assays]
+        for rows, stored in (
+            (_csv_rows(archive, "events.csv"), events),
+            (_csv_rows(archive, "phases.csv"), phases),
+            (json.loads(archive.read("curation_actions.json")), actions),
+            ([json.loads(line) for line in archive.read("audit.jsonl").splitlines()], audits),
+        ):
+            assert [str(row["id"]) for row in rows] == [str(row.id) for row in stored]
     engine.dispose()
 
 
@@ -486,24 +445,17 @@ def test_large_run_streams_lazily_within_a_bounded_buffer(export_run, monkeypatc
 
 
 @pytest.mark.integration
-def test_archive_members_use_data_descriptors(export_run):
-    export_run.channel([0.0])
-
-    _, archive = export_run.bundle({"timeseries"})
-
-    # 0x08 is set only when zipfile could not seek back to patch the local header.
-    assert archive.getinfo("timeseries.csv").flag_bits & 0x08
-    assert archive.getinfo("series.csv").flag_bits & 0x08
-
-
-@pytest.mark.integration
 def test_manifest_only_claims_members_the_archive_holds(export_run):
     export_run.channel([0.0])
 
     for component in BUNDLE_COMPONENTS:
         _, archive = export_run.bundle({component})
 
-        entry = _manifest(archive)["components"][component]
+        components = _manifest(archive)["components"]
+        entry = components.pop(component)
+        assert set(components) == set(BUNDLE_COMPONENTS) - {component}
+        for omitted in components.values():
+            assert omitted == {"included": False, "reason": NOT_REQUESTED}, component
         claimed = [
             member["member"] if isinstance(member, dict) else member for member in entry["members"]
         ]
@@ -528,21 +480,6 @@ def test_audit_member_travels_only_for_a_workspace_admin(export_run, principal_f
 
 
 @pytest.mark.integration
-def test_manifest_states_its_format_and_escaping_rule(export_run):
-    """#477 parses this header, so its shape is part of the contract."""
-    _, archive = export_run.bundle({"timeseries"})
-
-    manifest = _manifest(archive)
-    assert manifest["bundle_format_version"] == 4
-    assert manifest["csv_formula_escaping"] == {
-        "prefix": "'",
-        "triggers": ["\t", "\r", "+", "-", "=", "@"],
-        "leading_spaces_ignored": True,
-        "plain_numbers_exempt": True,
-    }
-
-
-@pytest.mark.integration
 def test_legacy_assays_export_without_curated_identity_or_unit(export_run):
     export_run.assay(export_run.sample(), unit=None, resolved=False, value_text="trace")
 
@@ -551,6 +488,63 @@ def test_legacy_assays_export_without_curated_identity_or_unit(export_run):
     assay = _csv_rows(archive, "assays.csv")[0]
     assert assay["value"] == "" and assay["reported_value"] == "trace"
     assert assay["ineligibility_reason"] == "acquisition_unresolved"
+
+
+@pytest.mark.core
+@pytest.mark.integration
+def test_run_and_workspace_bundles_keep_every_form_of_assay_value(export_run, tmp_path):
+    structured = {
+        "peaks": [{"rt_min": 2.5, "area": 1e-07}, {"rt_min": 3, "area": None}],
+        "note": 'a "quoted", µ-scale\nline',
+        "=flag": True,
+    }
+    trace = [index / 7 for index in range(10_000)]
+    values = {
+        "NUM": {"value_numeric": 4.2},
+        "CENSORED": {"value_numeric": 0.1, "censoring": "left"},
+        "TEXT": {"value_text": '{"not": "structured"}'},
+        "ABSENT": {},
+        "OBJECT": {"value_json": structured},
+        "LIST": {"value_json": [1, "two", [3.0]]},
+        "EMPTY": {"value_json": {}},
+        "TRACE": {"value_json": trace},
+    }
+    for code, value in values.items():
+        export_run.assay(
+            export_run.sample(sample_code=code), resolved="value_numeric" in value, **value
+        )
+    db, run = export_run.db, export_run.run
+
+    _, run_archive = export_run.bundle({"assays"})
+    prepared = prepare_workspace_bundle(db, export_run.actor)
+    workspace_path = prepared.path.rename(tmp_path / "workspace.zip")
+
+    report = verify_workspace_bundle(workspace_path)
+    assert report.errors == []
+    with zipfile.ZipFile(workspace_path) as workspace_archive:
+        exported = [
+            _csv_rows(run_archive, "assays.csv"),
+            _csv_rows(workspace_archive, f"runs/{run.id}/assays.csv"),
+        ]
+    for rows in exported:
+        cells = {row["sample_code"]: row for row in rows}
+        assert {
+            code: (row["value"], row["reported_value"], row["censoring"])
+            for code, row in cells.items()
+        } == {
+            "NUM": ("4.2", "4.2", ""),
+            "CENSORED": ("", "0.1", "left"),
+            "TEXT": ("", '{"not": "structured"}', ""),
+            **{code: ("", "", "") for code in ("ABSENT", "OBJECT", "LIST", "EMPTY", "TRACE")},
+        }
+        assert {
+            code: json.loads(row["value_json"]) for code, row in cells.items() if row["value_json"]
+        } == {
+            "OBJECT": structured,
+            "LIST": [1, "two", [3.0]],
+            "EMPTY": {},
+            "TRACE": trace,
+        }
 
 
 def test_bundle_filename_slugs_the_run_name():

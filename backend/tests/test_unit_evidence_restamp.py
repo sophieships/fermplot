@@ -95,12 +95,20 @@ def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(
     assert _restamp(workspace_id, plan, apply=True)["examined"] == 0
 
 
-def test_catalogue_status_reports_only_the_selected_workspace(ingest_auth, superseded, client):
+def test_stale_evidence_counts_only_the_selected_or_active_workspaces(
+    ingest_auth, superseded, client
+):
     from app.models.domain import Role, Workspace, WorkspaceMembership
+    from app.services.scientific_catalog import stale_observation_count
 
     _, workspace_id = superseded
     other_id = uuid4()
     with SessionLocal() as db:
+        assert stale_observation_count(db) == 2
+        db.get_one(Workspace, workspace_id).status = "archived"
+        db.flush()
+        assert stale_observation_count(db) == 0
+        db.rollback()
         db.add(Workspace(id=other_id, slug="catalogue-status-other", name="Other lab"))
         db.flush()
         db.add(
@@ -127,47 +135,39 @@ def test_catalogue_status_reports_only_the_selected_workspace(ingest_auth, super
     assert (hidden.status_code, hidden.json()["detail"]) == (404, {"code": "workspace_not_found"})
 
 
-def test_superseded_evidence_stays_stale_when_its_unit_chain_changed(superseded):
+def test_evidence_that_no_longer_proves_its_conversion_stays_stale(superseded):
     from app.services.scientific_catalog import workspace_has_stale_catalogue
 
     run_id, workspace_id = superseded
+
+    def stays_stale(*, source_value=(1000.0, 2000.0), value=(1.0, 2.0), mapping_unit="mg/L"):
+        with SessionLocal() as db:
+            channel = _channel(db, run_id)
+            channel.source_value = None if source_value is None else list(source_value)
+            channel.value = list(value)
+            db.query(MetricMapping).one().unit_symbol_raw = mapping_unit
+            db.commit()
+            plan = glucose_plan(db)
+            before = db.get_one(Run, run_id).data_revision
+        report = _restamp(workspace_id, plan, apply=True)
+        assert (report["examined"], report["restamped"]) == (2, 0)
+        assert report["still_stale"] == {"unit_evidence_changed": 2}
+        with SessionLocal() as db:
+            assert db.get_one(Run, run_id).data_revision == before
+            assert workspace_has_stale_catalogue(db, workspace_id) is True
+            assert _fingerprint(db, run_id) == SUPERSEDED_GLOBAL_DIGEST
+
+    stays_stale(source_value=(1000.0, 3000.0))
+    stays_stale(source_value=None)
+    stays_stale(mapping_unit="g/L")
     with SessionLocal() as db:
         milligrams = db.query(Unit).filter_by(symbol="mg/L").one()
         milligrams.conversion_factor_numerator, milligrams.conversion_factor_denominator = 1, 100
         db.commit()
-        plan = glucose_plan(db)
-        before = db.get_one(Run, run_id).data_revision
-    report = _restamp(workspace_id, plan, apply=True)
-    assert (report["examined"], report["restamped"]) == (2, 0)
-    assert report["still_stale"] == {"unit_evidence_changed": 2}
-    with SessionLocal() as db:
-        assert db.get_one(Run, run_id).data_revision == before
-        assert workspace_has_stale_catalogue(db, workspace_id) is True
-        assert _fingerprint(db, run_id) == SUPERSEDED_GLOBAL_DIGEST
-
-
-def test_a_channel_with_a_point_that_no_longer_converts_stays_stale(superseded):
-    run_id, workspace_id = superseded
-    with SessionLocal() as db:
-        _channel(db, run_id).source_value = [1000.0, 3000.0]
-        db.commit()
-        plan = glucose_plan(db)
-    report = _restamp(workspace_id, plan, apply=True)
-    assert (report["restamped"], report["still_stale"]) == (0, {"unit_evidence_changed": 2})
-    with SessionLocal() as db:
-        assert _fingerprint(db, run_id) == SUPERSEDED_GLOBAL_DIGEST
-
-
-def test_stale_total_leaves_out_archived_workspaces(superseded):
-    from app.models.domain import Workspace
-    from app.services.scientific_catalog import stale_observation_count
-
-    _, workspace_id = superseded
-    with SessionLocal() as db:
-        assert stale_observation_count(db) == 2
-        db.get_one(Workspace, workspace_id).status = "archived"
-        db.commit()
-        assert stale_observation_count(db) == 0
+    stays_stale()
+    # Zero converts to zero under any factor, so it cannot show which factor was used.
+    stays_stale(source_value=(0.0, 0.0), value=(0.0, 0.0))
+    stays_stale(source_value=(0.0, 2000.0), value=(0.0, 2.0))
 
 
 def test_unitless_rows_are_restamped_when_their_canonical_target_changes(
@@ -221,44 +221,6 @@ def test_unitless_rows_are_restamped_when_their_canonical_target_changes(
     ]
 
 
-def _stays_stale(run_id, workspace_id) -> None:
-    with SessionLocal() as db:
-        plan = glucose_plan(db)
-    report = _restamp(workspace_id, plan, apply=True)
-    assert (report["restamped"], report["still_stale"]) == (0, {"unit_evidence_changed": 2})
-    with SessionLocal() as db:
-        assert _fingerprint(db, run_id) == SUPERSEDED_GLOBAL_DIGEST
-
-
-@pytest.mark.parametrize("reported", [[0.0, 0.0], [0.0, 2000.0]])
-def test_a_value_that_converts_under_any_factor_proves_no_conversion(superseded, reported):
-    run_id, workspace_id = superseded
-    with SessionLocal() as db:
-        channel = _channel(db, run_id)
-        channel.source_value = reported
-        channel.value = [value / 1000 for value in reported]
-        milligrams = db.query(Unit).filter_by(symbol="mg/L").one()
-        milligrams.conversion_factor_numerator, milligrams.conversion_factor_denominator = 1, 100
-        db.commit()
-    _stays_stale(run_id, workspace_id)
-
-
-def test_a_converted_channel_without_reported_values_stays_stale(superseded):
-    run_id, workspace_id = superseded
-    with SessionLocal() as db:
-        _channel(db, run_id).source_value = None
-        db.commit()
-    _stays_stale(run_id, workspace_id)
-
-
-def test_a_mapping_unit_that_no_longer_names_the_source_unit_stays_stale(superseded):
-    run_id, workspace_id = superseded
-    with SessionLocal() as db:
-        db.query(MetricMapping).one().unit_symbol_raw = "g/L"
-        db.commit()
-    _stays_stale(run_id, workspace_id)
-
-
 @pytest.fixture
 def chunked(requires_postgres, monkeypatch, tmp_path, client):
     """Three stale glucose channels of one run, each stored as chunks of 2, 2 and 1 points."""
@@ -274,13 +236,17 @@ def chunked(requires_postgres, monkeypatch, tmp_path, client):
     with SessionLocal() as db:
         channels = _chunks(db, run_id)
         assert [row.point_count for row in channels] == [2, 2, 1] * 3
-        for row in channels:
-            row.unit_evidence = {
-                **row.unit_evidence,
-                "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
-            }
+        _supersede(channels)
         db.commit()
         return run_id, db.get_one(Run, run_id).workspace_id, glucose_plan(db)
+
+
+def _supersede(channels) -> None:
+    for row in channels:
+        row.unit_evidence = {
+            **row.unit_evidence,
+            "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
+        }
 
 
 def _chunks(db, run_id) -> list[MeasurementChannel]:
@@ -303,25 +269,25 @@ def _stale_points(db, run_id) -> list[int]:
     ]
 
 
-@pytest.mark.parametrize(
-    ("cap", "limit", "pages"),
-    [
+def test_restamp_pages_take_whole_channels_within_the_caps(chunked, monkeypatch):
+    run_id, workspace_id, plan = chunked
+    for cap, limit, pages in (
         ("RESTAMP_ROWS", 4, 3),
         ("RESTAMP_ROWS", 6, 2),
         ("RESTAMP_POINTS", 10, 2),
         ("RESTAMP_POINTS", 1, 3),
-    ],
-)
-def test_restamp_pages_take_whole_channels_within_the_caps(chunked, monkeypatch, cap, limit, pages):
-    run_id, workspace_id, plan = chunked
-    monkeypatch.setattr(f"app.services.unit_evidence_restamp.{cap}", limit)
-    with SessionLocal() as db:
-        before = db.get_one(Run, run_id).data_revision
-    report = _restamp(workspace_id, plan, apply=True)
-    assert (report["pages"], report["examined"], report["restamped"]) == (pages, 15, 15)
-    with SessionLocal() as db:
-        assert _stale_points(db, run_id) == []
-        assert db.get_one(Run, run_id).data_revision == before + pages
+    ):
+        with SessionLocal() as db:
+            _supersede(_chunks(db, run_id))
+            db.commit()
+            before = db.get_one(Run, run_id).data_revision
+        with monkeypatch.context() as patched:
+            patched.setattr(f"app.services.unit_evidence_restamp.{cap}", limit)
+            report = _restamp(workspace_id, plan, apply=True)
+        assert (report["pages"], report["examined"], report["restamped"]) == (pages, 15, 15)
+        with SessionLocal() as db:
+            assert _stale_points(db, run_id) == []
+            assert db.get_one(Run, run_id).data_revision == before + pages
 
 
 def test_one_failing_chunk_keeps_its_whole_channel_stale(chunked):

@@ -140,22 +140,6 @@ def test_a_timestamp_filled_onto_a_sample_with_hours_must_agree_with_them(
 
 
 @pytest.mark.integration
-def test_a_row_whose_hours_match_its_timestamp_is_stored_at_those_hours(ingest_env, client):
-    run_id = _run("assay-time-consistent", datetime(2026, 7, 1, tzinfo=UTC))
-    detail = ingest(
-        client,
-        ingest_env,
-        "assay-time-consistent.csv",
-        HEADER + "S1,glucose,1.0,g/L,5,2026-07-01T05:00:00Z\n",
-        run_id,
-        file_kind="assay",
-    )
-
-    assert detail["status"] == "completed", detail
-    assert _stored(run_id) == ([(5.0, datetime(2026, 7, 1, 5, tzinfo=UTC))], 1)
-
-
-@pytest.mark.integration
 @pytest.mark.parametrize(("kind", "hours"), [("declared", "5.0004"), ("derived", "2")])
 def test_a_stored_sample_takes_the_hours_of_its_timestamp(ingest_env, client, kind, hours):
     run_id = _run(f"assay-time-placed-{kind}", datetime(2026, 7, 1, tzinfo=UTC), kind)

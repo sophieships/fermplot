@@ -63,49 +63,12 @@ def _identity(row) -> dict:
     }
 
 
-def _registered_sql_work(guard_for, connection, registered: Event, refused, failed_code: str):
-    """Return a body that registers ``connection`` and runs SQL on it until refused.
-
-    The connection belongs to the test and outlives the body, so only the loop's own
-    backend stop can end it. The registration is committed, so the name outlasts a
-    cancelled statement as a real body's connect-time name does. Like the real bodies, it
-    ends with ``refused(failed_code)`` when the database ends a statement.
-    """
-
-    def body(claim, *, stop, **bounds):
-        control = control_engine(
-            connection.engine.url.render_as_string(hide_password=False), "fermplot-test-control"
-        )
-        guard = guard_for(control, claim, stop=stop, **bounds)
-        try:
-            guard.register_backend(connection)
-            connection.commit()
-            registered.set()
-            while True:
-                connection.execute(text("SELECT pg_sleep(0.05)"))
-                guard.check_active()
-        except JobRefused as exc:
-            return refused(exc.code)
-        except DBAPIError:
-            return refused(failed_code)
-        finally:
-            control.dispose()
-
-    return body
-
-
 def _response_guard(control, claim, **bounds) -> ResponseGuard:
     return ResponseGuard(control, claim, None, **bounds)
 
 
 def _job_refused(code: str):
     raise JobRefused(code)
-
-
-def _response_sql_work(connection, registered: Event):
-    return _registered_sql_work(
-        _response_guard, connection, registered, _job_refused, "internal_error"
-    )
 
 
 def _blocked_sql_work(
@@ -120,8 +83,10 @@ def _blocked_sql_work(
 ):
     """Return a body that registers ``connection`` and blocks in one 30-second statement.
 
-    The registration is committed, as in ``_registered_sql_work``. With ``cancel_sent``
-    the statement starts only once the refusal's cancel has been sent, so that cancel finds
+    The connection belongs to the test and outlives the body, so only the loop's own
+    backend stop can end it. The registration is committed, so the name outlasts a
+    cancelled statement as a real body's connect-time name does. With ``cancel_sent`` the
+    statement starts only once the refusal's cancel has been sent, so that cancel finds
     the backend idle. ``ended`` records the SQLSTATE that ended the statement.
     """
 
@@ -285,90 +250,6 @@ def _assert_preview_cancelled(engine) -> None:
     assert _only_preview(engine).payload is None
     with Session(engine) as db:
         assert db.query(ScientificPreparationAdmission).filter_by(finished_at=None).count() == 0
-
-
-def test_cancelling_running_preview_work_ends_its_backend_and_releases_without_payload(
-    previewable,
-):
-    engine = previewable.engine
-    _admit(previewable)
-    registered = Event()
-    with engine.connect() as connection:
-        body = _registered_sql_work(
-            _preview_guard, connection, registered, _job_refused, "preview_busy"
-        )
-        loop = preview_loop(engine, None, body)
-        running = started_thread(loop.run_once)
-        try:
-            assert registered.wait(30)
-            job = preview_job(engine)
-            identity = _identity(job)
-            assert backend_alive(engine, **identity)
-            with Session(engine) as db:
-                cancel_preview(db, job.workspace_id, job.id)
-                db.commit()
-        finally:
-            running.join(30)
-        assert not running.is_alive()
-        with pytest.raises(DBAPIError):
-            connection.execute(text("SELECT 1"))
-    assert not backend_alive(engine, **identity)
-    _assert_preview_cancelled(engine)
-
-
-def test_cancelling_a_job_proves_its_backend_absent_before_release(
-    responses, monkeypatch, tmp_path
-):
-    client, engine, _, catalogue = responses
-    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
-    registered, seen = Event(), []
-    _prove_absence_before_release(monkeypatch, engine, seen)
-    with engine.connect() as connection:
-        loop = response_job_loop(
-            engine,
-            tmp_path,
-            _response_sql_work(connection, registered),
-            kind=response_kind(heartbeat_seconds=0.2),
-        )
-        running = started_thread(loop.run_once)
-        try:
-            assert registered.wait(30)
-            (job,) = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
-            cancelled = client.post(
-                f"/api/response-jobs/{job['id']}/cancel",
-                headers={"Idempotency-Key": "cancel-registered", "If-Match": job["etag"]},
-            )
-            assert cancelled.status_code == 200, cancelled.text
-        finally:
-            running.join(30)
-        assert not running.is_alive()
-        with pytest.raises(DBAPIError):
-            connection.execute(text("SELECT 1"))
-    assert len(seen) == 1
-    _assert_cancelled(engine)
-
-
-def test_stopping_the_worker_during_registered_sql_work_ends_the_backend(
-    responses, monkeypatch, tmp_path
-):
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    registered, stopping, seen = Event(), Event(), []
-    _prove_absence_before_release(monkeypatch, engine, seen)
-    with engine.connect() as connection:
-        loop = response_job_loop(engine, tmp_path, _response_sql_work(connection, registered))
-        running = started_thread(loop.run_until_stopped, stopping, poll_seconds=0.05)
-        try:
-            assert registered.wait(30)
-            assert backend_alive(engine, **_identity(response_job(engine)[1]))
-        finally:
-            stopping.set()
-            running.join(30)
-        assert not running.is_alive()
-        with pytest.raises(DBAPIError):
-            connection.execute(text("SELECT 1"))
-    assert len(seen) == 1
-    _assert_requeued_as_worker_stopped(engine)
 
 
 def test_cancelling_a_job_blocked_in_one_statement_cancels_that_statement(

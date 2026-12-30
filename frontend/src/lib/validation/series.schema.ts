@@ -64,7 +64,7 @@ const AcquisitionReadSchema = z.object({
   id: UuidSchema,
   run_id: UuidSchema,
   source_kind: z.enum(['timeseries', 'assay']),
-  identity_status: z.enum(['recorded', 'legacy_proven']),
+  identity_status: z.literal('recorded'),
   native_origin: NativeOriginSchema,
   instrument_label: z.string().nullable(),
   channel_label: z.string().nullable(),

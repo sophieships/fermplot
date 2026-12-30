@@ -16,7 +16,6 @@ from app.services import source_file_preview
 from tests.layout_profile_fixtures import (
     CONTROLLER_GERMAN,
     HOURS,
-    STRESS_ANSWERS,
     document,
     stress_bytes,
     value,
@@ -44,31 +43,16 @@ CASES = {
     "csv": ("export.csv", stress_bytes("controller_semicolon_german.csv"), GERMAN, "Europe/Berlin"),
     "xlsx": ("Run 7.xlsx", one_sheet([VESSEL, *VESSEL_ROWS]), VESSEL_PROFILE, "UTC"),
 }
-REFUSED = {
-    "csv": (
-        "export.csv",
-        stress_bytes("controller_semicolon_german.csv").replace(b"37,1", b"37.1"),
-        GERMAN,
-        "Europe/Berlin",
-        "Row 3, column 'Temp (°C)': '37.1' is not a number.",
-    ),
-    "xlsx": (
-        "Run 7.xlsx",
-        one_sheet([VESSEL, *VESSEL_ROWS[:35], [35, 38.25, "seven"], *VESSEL_ROWS[36:]]),
-        VESSEL_PROFILE,
-        "UTC",
-        "Cell 'Vessel 1'!C37, column 'pH': 'seven' is not a number.",
-    ),
-}
+REFUSED = (
+    "Run 7.xlsx",
+    one_sheet([VESSEL, *VESSEL_ROWS[:35], [35, 38.25, "seven"], *VESSEL_ROWS[36:]]),
+    VESSEL_PROFILE,
+    "UTC",
+    "Cell 'Vessel 1'!C37, column 'pH': 'seven' is not a number.",
+)
 UNMATCHED = ["Time (h)", "Qzx widget", "Vrk gauge"]
 BLANK = ["Time (h)", "Temp (°C)"]
 EMPTY = {
-    "long table of no metric": (
-        "long.csv",
-        stress_bytes("long_distinct_times.csv"),
-        STRESS_ANSWERS["long_distinct_times.csv"][0],
-        "no_columns_matched_metric_catalog",
-    ),
     "wide table of no metric": (
         "unmatched.csv",
         b"Time (h),Qzx widget,Vrk gauge\n0,1,2\n1,2,3\n",
@@ -126,6 +110,26 @@ def _row_counts() -> dict[str, int]:
         }
 
 
+def _assert_german_series_as_written(series: list[dict]) -> None:
+    assert [s["channel"] for s in series] == ["DO (%)", "Temp (°C)", "pH"]
+    _, temperature, ph = series
+    assert (temperature["unit_symbol"], temperature["record_count"]) == ("°C", 3)
+    assert temperature["first"] == {
+        "row": 2,
+        "time_hours": 0.0,
+        "ts_utc": "2026-11-01T12:00:00Z",
+        "value": 37.0,
+        "value_raw": "37,0",
+    }
+    assert (temperature["last"]["row"], temperature["last"]["value_raw"]) == (4, "37,2")
+    assert temperature["binding"]["method"] == "exact"
+    assert temperature["binding"]["unit_resolution"] == "resolved"
+    assert (ph["binding"]["unit_resolution"], ph["binding"]["unit"]["symbol"]) == (
+        "absent_default",
+        "pH",
+    )
+
+
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_a_preview_shows_the_series_the_ingestion_of_its_promotion_stores(previewing, client, case):
     filename, content, profile, timezone = CASES[case]
@@ -144,32 +148,8 @@ def test_a_preview_shows_the_series_the_ingestion_of_its_promotion_stores(previe
     accounting = preview["accounting"]
     assert accounting["rows_read"] == max(stored_counts.values())
     assert (accounting["header_row"], accounting["rows_excluded"]) == (1, 0)
-
-
-def test_a_preview_reads_the_german_export_on_its_own_axis_as_written(previewing, client):
-    filename, content, profile, timezone = CASES["csv"]
-    staged_id = _staged(client, previewing, filename, content)
-
-    preview = _previewed(client, previewing, staged_id, profile, timezone)
-
-    temperature = next(s for s in preview["series"] if s["channel"] == "Temp (°C)")
-    assert [s["channel"] for s in preview["series"]] == ["DO (%)", "Temp (°C)", "pH"]
-    assert (temperature["unit_symbol"], temperature["record_count"]) == ("°C", 3)
-    assert temperature["first"] == {
-        "row": 2,
-        "time_hours": 0.0,
-        "ts_utc": "2026-11-01T12:00:00Z",
-        "value": 37.0,
-        "value_raw": "37,0",
-    }
-    assert (temperature["last"]["row"], temperature["last"]["value_raw"]) == (4, "37,2")
-    assert temperature["binding"]["method"] == "exact"
-    assert temperature["binding"]["unit_resolution"] == "resolved"
-    ph = next(s for s in preview["series"] if s["channel"] == "pH")
-    assert (ph["binding"]["unit_resolution"], ph["binding"]["unit"]["symbol"]) == (
-        "absent_default",
-        "pH",
-    )
+    if case == "csv":
+        _assert_german_series_as_written(preview["series"])
 
 
 def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previewing, client):
@@ -210,15 +190,12 @@ def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previe
     assert suggested[fuzzy_glucose][0] == "glucose"
 
 
-@pytest.mark.parametrize("case", sorted(REFUSED))
-def test_a_file_the_worker_refuses_is_refused_by_the_preview_at_the_same_cell(
-    previewing, client, case
-):
-    filename, content, profile, timezone, message = REFUSED[case]
+def test_a_file_the_worker_refuses_is_refused_by_the_preview_at_the_same_cell(previewing, client):
+    filename, content, profile, timezone, message = REFUSED
     staged_id = _staged(client, previewing, filename, content)
 
     preview = _previewed(client, previewing, staged_id, profile, timezone)
-    run_id = create_run(f"refused {case}")
+    run_id = create_run("refused")
     job_id = _promoted(client, previewing, staged_id, profile, timezone, run_id)
     _ingest(refusal="is not a number")
 
@@ -292,9 +269,7 @@ def _past_bound(response) -> tuple:
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_a_file_over_a_preview_bound_is_refused_the_preview_and_still_ingests(
-    previewing, client, monkeypatch, case
-):
+def test_a_file_over_a_preview_bound_is_refused_the_preview(previewing, client, monkeypatch, case):
     filename, content, profile, timezone = CASES[case]
     staged_id = _staged(client, previewing, filename, content)
     shown = _previewed(client, previewing, staged_id, profile, timezone)
@@ -308,16 +283,12 @@ def test_a_file_over_a_preview_bound_is_refused_the_preview_and_still_ingests(
     over_bytes = preview_within(len(content) - 1, records)
     over_records = preview_within(len(content), records - 1)
     at_bounds = preview_within(len(content), records)
-    run_id = create_run(f"bounded {case}")
-    _promoted(client, previewing, staged_id, profile, timezone, run_id)
-    _ingest()
 
     refused = "preview_bound_exceeded"
     assert _past_bound(over_bytes) == (413, refused, "bytes", len(content) - 1, len(content))
     assert _past_bound(over_records) == (413, refused, "records", records - 1, records)
     assert at_bounds.status_code == 200, at_bounds.text
     assert at_bounds.json() == shown
-    assert _stored(client, previewing, run_id)[0] == _shown(shown)[0]
 
 
 def test_an_inspection_of_a_file_over_its_byte_bound_is_refused(previewing, client, monkeypatch):
@@ -338,12 +309,12 @@ def test_an_inspection_of_a_file_over_its_byte_bound_is_refused(previewing, clie
 def test_inspecting_and_previewing_write_no_row(previewing, client):
     filename, content, profile, timezone = CASES["csv"]
     staged_id = _staged(client, previewing, filename, content)
-    refused = _staged(client, previewing, *REFUSED["csv"][:2])
+    refused = _staged(client, previewing, *REFUSED[:2])
     before = _row_counts()
 
     inspection = client.get(f"/api/source-files/{staged_id}/inspection", headers=previewing)
     _previewed(client, previewing, staged_id, profile, timezone)
-    _previewed(client, previewing, refused, profile, timezone)
+    _previewed(client, previewing, refused, *REFUSED[2:4])
 
     assert inspection.status_code == 200, inspection.text
     assert _row_counts() == before

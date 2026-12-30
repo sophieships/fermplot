@@ -116,8 +116,6 @@ def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
     ]
     assert typed.headers["cache-control"] == "private, no-store"
 
-
-def test_series_follow_the_requested_metric_order(queries):
     codes = _metric_codes(queries)
     for requested in (queries.metric_ids, list(reversed(queries.metric_ids))):
         response = queries.client.post(
@@ -129,8 +127,6 @@ def test_series_follow_the_requested_metric_order(queries):
         first_run = [item["variable_name"] for item in response.json()["series"]][: len(codes)]
         assert first_run == wanted
 
-
-def test_expected_revision_and_fingerprint_mismatch_keeps_the_legacy_refusal(queries):
     codes = _metric_codes(queries)
     current = queries.client.post("/api/runs/compare", json=_compare_body(queries, codes))
     assert current.status_code == 200, current.text
@@ -177,37 +173,37 @@ def _foreign_run(engine):
         return run.id
 
 
-@pytest.mark.parametrize("path", ["/api/scientific-queries", "/api/scientific-queries/estimate"])
-def test_hidden_and_mixed_workspace_ids_return_a_generic_404(queries, path):
-    foreign_run_id = _foreign_run(queries.engine)
-    mixed = queries.client.post(
-        path,
-        json=_series_body(queries, run_ids=[str(queries.run_ids[0]), str(foreign_run_id)]),
-    )
-    assert mixed.status_code == 404
-    assert mixed.json() == {"detail": {"code": "not_found"}}
-    assert str(foreign_run_id) not in mixed.text
-    assert mixed.headers["cache-control"] == "private, no-store"
-
-    unknown_metric = queries.client.post(
-        path, json=_series_body(queries, metric_ids=[str(uuid4())])
-    )
-    assert unknown_metric.status_code == 404
-    assert unknown_metric.json() == {"detail": {"code": "metric_not_found"}}
-
-    hidden_run_and_unknown_metric = queries.client.post(
-        path,
-        json=_series_body(queries, run_ids=[str(foreign_run_id)], metric_ids=[str(uuid4())]),
-    )
-    assert hidden_run_and_unknown_metric.status_code == 404
-    assert hidden_run_and_unknown_metric.json() == {"detail": {"code": "not_found"}}
-
-    for kind in ("responses", "table"):
-        unknown_study = queries.client.post(
-            path, json={"kind": kind, "experiment_id": str(uuid4()), "limit": 500}
+def test_hidden_and_mixed_workspace_ids_return_a_generic_404(queries):
+    for path in ("/api/scientific-queries", "/api/scientific-queries/estimate"):
+        foreign_run_id = _foreign_run(queries.engine)
+        mixed = queries.client.post(
+            path,
+            json=_series_body(queries, run_ids=[str(queries.run_ids[0]), str(foreign_run_id)]),
         )
-        assert unknown_study.status_code == 404, unknown_study.text
-        assert unknown_study.json() == {"detail": {"code": "not_found"}}
+        assert mixed.status_code == 404
+        assert mixed.json() == {"detail": {"code": "not_found"}}
+        assert str(foreign_run_id) not in mixed.text
+        assert mixed.headers["cache-control"] == "private, no-store"
+
+        unknown_metric = queries.client.post(
+            path, json=_series_body(queries, metric_ids=[str(uuid4())])
+        )
+        assert unknown_metric.status_code == 404
+        assert unknown_metric.json() == {"detail": {"code": "metric_not_found"}}
+
+        hidden_run_and_unknown_metric = queries.client.post(
+            path,
+            json=_series_body(queries, run_ids=[str(foreign_run_id)], metric_ids=[str(uuid4())]),
+        )
+        assert hidden_run_and_unknown_metric.status_code == 404
+        assert hidden_run_and_unknown_metric.json() == {"detail": {"code": "not_found"}}
+
+        for kind in ("responses", "table"):
+            unknown_study = queries.client.post(
+                path, json={"kind": kind, "experiment_id": str(uuid4()), "limit": 500}
+            )
+            assert unknown_study.status_code == 404, unknown_study.text
+            assert unknown_study.json() == {"detail": {"code": "not_found"}}
 
 
 def test_discovered_series_boundary_refuses_the_whole_operation(queries):
@@ -333,23 +329,28 @@ def test_shape_ceilings_refuse_before_any_discovery_count(queries, monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("kind", ["responses", "table"])
-def test_prepared_query_offset_above_the_listing_bound_is_refused(queries, kind):
-    query = {"kind": kind, "experiment_id": str(queries.experiment_id)}
-    at_bound = queries.client.post("/api/scientific-queries", json={**query, "offset": 2**31 - 1})
-    assert at_bound.status_code == 200, at_bound.text
+def test_oversized_queries_are_refused_whole(queries, monkeypatch):
+    for kind in ("responses", "table"):
+        query = {"kind": kind, "experiment_id": str(queries.experiment_id)}
+        at_bound = queries.client.post(
+            "/api/scientific-queries", json={**query, "offset": 2**31 - 1}
+        )
+        assert at_bound.status_code == 200, at_bound.text
 
-    refused = queries.client.post("/api/scientific-queries", json={**query, "offset": 2**63})
-    assert refused.status_code == 422
-    assert refused.json() == {
-        "detail": {
-            "code": "invalid_scientific_query",
-            "message": "Check the request fields and try again.",
+        refused = queries.client.post("/api/scientific-queries", json={**query, "offset": 2**63})
+        assert refused.status_code == 422
+        assert refused.json() == {
+            "detail": {
+                "code": "invalid_scientific_query",
+                "message": "Check the request fields and try again.",
+            }
         }
-    }
 
+    padded = _series_body(queries, event_anchor="a" * (64 * 1024))
+    refused = queries.client.post("/api/scientific-queries", json=padded)
+    assert refused.status_code == 413
+    assert refused.json()["detail"]["refusals"][0]["limit"] == "request_bytes"
 
-def test_payload_byte_boundary_refuses_the_whole_operation(queries, monkeypatch):
     admitted = queries.client.post("/api/scientific-queries", json=_series_body(queries))
     assert admitted.status_code == 200, admitted.text
     size = len(admitted.content)
@@ -366,13 +367,6 @@ def test_payload_byte_boundary_refuses_the_whole_operation(queries, monkeypatch)
     assert refusal["allowed"] == size - 1
     assert refusal["requested"] == size
     assert over_limit.headers["cache-control"] == "private, no-store"
-
-
-def test_oversized_request_body_is_refused_before_field_validation(queries):
-    padded = _series_body(queries, event_anchor="a" * (64 * 1024))
-    refused = queries.client.post("/api/scientific-queries", json=padded)
-    assert refused.status_code == 413
-    assert refused.json()["detail"]["refusals"][0]["limit"] == "request_bytes"
 
 
 class ObservationTrap:
@@ -456,7 +450,7 @@ def test_prepared_queries_never_scan_observations_and_cost_the_same_as_density_g
         assert second.json() == first.json()
 
 
-def test_display_point_budget_never_changes_a_prepared_table_value(queries):
+def test_prepared_tables_report_uncomputed_cells_and_ignore_the_display_budget(queries):
     table = queries.client.post(
         "/api/scientific-queries",
         json={"kind": "table", "experiment_id": str(queries.experiment_id)},
@@ -490,6 +484,62 @@ def test_display_point_budget_never_changes_a_prepared_table_value(queries):
     )
     assert after.status_code == 200, after.text
     assert after.json()["matrix"] == before
+
+    with Session(queries.engine) as db:
+        etag = queries.client.get(f"/api/experiments/{queries.experiment_id}").headers["ETag"]
+        metric_id, unit_id = (
+            queries.metric_ids[0],
+            db.get_one(MeasurementType, queries.metric_ids[0]).default_unit_id,
+        )
+    authored = queries.client.put(
+        f"/api/experiments/{queries.experiment_id}/responses",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
+        json={
+            "responses": [
+                {
+                    "label": "Peak concentration",
+                    "position": 1,
+                    "is_primary": True,
+                    "spec": {
+                        "input": {"metric_id": str(metric_id), "source_kind": "measurements"},
+                        "calculation": {"method": "max:v1"},
+                        "output": {"unit_id": str(unit_id)},
+                    },
+                }
+            ]
+        },
+    )
+    assert authored.status_code == 200, authored.text
+
+    result = queries.client.post(
+        "/api/scientific-queries",
+        json={"kind": "responses", "experiment_id": str(queries.experiment_id)},
+    )
+    assert result.status_code == 200, result.text
+    body = result.json()
+    assert body["kind"] == "responses"
+    assert [cell["freshness"] for row in body["rows"] for cell in row["cells"]] == [
+        "uncomputed",
+        "uncomputed",
+    ]
+    assert all("unit" not in row for row in body["rows"])
+    assert body["recompute"]["path"] == (
+        f"/api/experiments/{queries.experiment_id}/responses/recompute"
+    )
+    assert sorted(body["recompute"]["run_ids"]) == sorted(str(run_id) for run_id in queries.run_ids)
+    assert body["recompute"]["spec_version_ids"] == [body["responses"][0]["spec_version_id"]]
+
+    with Session(queries.engine) as db:
+        jobs = db.scalar(select(text("count(*)")).select_from(text("response_jobs")))
+    assert jobs == 0
+
+    table = queries.client.post(
+        "/api/scientific-queries",
+        json={"kind": "table", "experiment_id": str(queries.experiment_id)},
+    )
+    assert table.status_code == 200, table.text
+    assert "unit" in table.json()["matrix"]["rows"][0]
+    assert table.json()["recompute"]["run_ids"] == body["recompute"]["run_ids"]
 
 
 def test_estimate_reports_counts_without_extracting_observations(queries, monkeypatch):
@@ -616,64 +666,6 @@ def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(querie
     assert len(later["phases"][str(queries.run_ids[0])]) == 1
 
 
-def test_prepared_queries_report_uncomputed_state_and_a_recompute_command(queries):
-    with Session(queries.engine) as db:
-        etag = queries.client.get(f"/api/experiments/{queries.experiment_id}").headers["ETag"]
-        metric_id, unit_id = (
-            queries.metric_ids[0],
-            db.get_one(MeasurementType, queries.metric_ids[0]).default_unit_id,
-        )
-    authored = queries.client.put(
-        f"/api/experiments/{queries.experiment_id}/responses",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
-        json={
-            "responses": [
-                {
-                    "label": "Peak concentration",
-                    "position": 1,
-                    "is_primary": True,
-                    "spec": {
-                        "input": {"metric_id": str(metric_id), "source_kind": "measurements"},
-                        "calculation": {"method": "max:v1"},
-                        "output": {"unit_id": str(unit_id)},
-                    },
-                }
-            ]
-        },
-    )
-    assert authored.status_code == 200, authored.text
-
-    result = queries.client.post(
-        "/api/scientific-queries",
-        json={"kind": "responses", "experiment_id": str(queries.experiment_id)},
-    )
-    assert result.status_code == 200, result.text
-    body = result.json()
-    assert body["kind"] == "responses"
-    assert [cell["freshness"] for row in body["rows"] for cell in row["cells"]] == [
-        "uncomputed",
-        "uncomputed",
-    ]
-    assert all("unit" not in row for row in body["rows"])
-    assert body["recompute"]["path"] == (
-        f"/api/experiments/{queries.experiment_id}/responses/recompute"
-    )
-    assert sorted(body["recompute"]["run_ids"]) == sorted(str(run_id) for run_id in queries.run_ids)
-    assert body["recompute"]["spec_version_ids"] == [body["responses"][0]["spec_version_id"]]
-
-    with Session(queries.engine) as db:
-        jobs = db.scalar(select(text("count(*)")).select_from(text("response_jobs")))
-    assert jobs == 0
-
-    table = queries.client.post(
-        "/api/scientific-queries",
-        json={"kind": "table", "experiment_id": str(queries.experiment_id)},
-    )
-    assert table.status_code == 200, table.text
-    assert "unit" in table.json()["matrix"]["rows"][0]
-    assert table.json()["recompute"]["run_ids"] == body["recompute"]["run_ids"]
-
-
 def _admissions(engine):
     with Session(engine) as db:
         return db.scalars(
@@ -700,8 +692,10 @@ def _hold_preparation_slots(engine, count):
     return tokens
 
 
-def test_query_admission_refuses_at_the_shared_principal_limit(queries, monkeypatch):
+def test_the_shared_principal_limit_refuses_a_query_but_not_an_estimate(queries, monkeypatch):
     tokens = _hold_preparation_slots(queries.engine, PREPARATION_CONCURRENT_LIMITS["principal"])
+    estimate = queries.client.post("/api/scientific-queries/estimate", json=_series_body(queries))
+    assert estimate.status_code == 200, estimate.text
     monkeypatch.setattr(
         database_module,
         "scientific_read_session",
@@ -727,14 +721,7 @@ def test_query_admission_refuses_at_the_shared_principal_limit(queries, monkeypa
     assert admitted.status_code == 200, admitted.text
 
 
-def test_estimate_never_takes_a_preparation_slot(queries):
-    _hold_preparation_slots(queries.engine, PREPARATION_CONCURRENT_LIMITS["principal"])
-    estimate = queries.client.post("/api/scientific-queries/estimate", json=_series_body(queries))
-    assert estimate.status_code == 200, estimate.text
-    assert len(_admissions(queries.engine)) == PREPARATION_CONCURRENT_LIMITS["principal"]
-
-
-def test_query_admission_slot_is_released_after_success_refusal_and_failure(queries, monkeypatch):
+def test_a_query_releases_its_slot_and_its_transaction(queries, monkeypatch):
     admitted = queries.client.post("/api/scientific-queries", json=_series_body(queries))
     assert admitted.status_code == 200, admitted.text
     refused = queries.client.post(
@@ -759,6 +746,23 @@ def test_query_admission_slot_is_released_after_success_refusal_and_failure(quer
     again = queries.client.post("/api/scientific-queries", json=_series_body(queries))
     assert again.status_code == 200, again.text
 
+    observed: dict = {}
+    original = query_service.run_query
+
+    def record_backend(db, actor, query):
+        observed["pid"] = db.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        return original(db, actor, query)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(query_endpoint, "run_query", record_backend)
+        answered = queries.client.post("/api/scientific-queries", json=_series_body(queries))
+    assert answered.status_code == 200, answered.text
+    with Session(queries.engine) as observer:
+        assert observer.execute(
+            text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"),
+            {"pid": observed["pid"]},
+        ).scalar_one()
+
 
 def test_scientific_snapshots_close_before_request_teardown():
     snapshots = set()
@@ -778,25 +782,6 @@ def test_scientific_snapshots_close_before_request_teardown():
         "/api/runs/compare",
         "/api/runs/{run_id}/data",
     } <= snapshots
-
-
-def test_query_leaves_no_open_scientific_transaction(queries):
-    observed: dict = {}
-    original = query_service.run_query
-
-    def record_backend(db, actor, query):
-        observed["pid"] = db.execute(text("SELECT pg_backend_pid()")).scalar_one()
-        return original(db, actor, query)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(query_endpoint, "run_query", record_backend)
-        answered = queries.client.post("/api/scientific-queries", json=_series_body(queries))
-    assert answered.status_code == 200, answered.text
-    with Session(queries.engine) as observer:
-        assert observer.execute(
-            text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"),
-            {"pid": observed["pid"]},
-        ).scalar_one()
 
 
 def test_sparse_series_at_the_maximum_point_budget_are_admitted(queries):

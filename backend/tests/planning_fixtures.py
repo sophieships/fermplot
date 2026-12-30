@@ -5,12 +5,10 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.core.rate_limit import limiter
-from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import (
@@ -18,13 +16,11 @@ from app.models.domain import (
     CommandReceipt,
     Experiment,
     ExperimentChange,
-    ExperimentCompletionSnapshot,
     Role,
     Run,
     RunEvent,
     WorkspaceMembership,
 )
-from app.services.experiment_context import encoded_context
 
 
 @pytest.fixture
@@ -185,42 +181,6 @@ def _transition(client, experiment_id, body, *, key=None, etag=None):
         json=payload,
         headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
     )
-
-
-def replace_completion_manifest(snapshot, manifest):
-    """Set historical response evidence and the digest the historical writer would use."""
-    snapshot.response_manifest = manifest
-    snapshot.digest = sha256_hex(
-        encoded_context(
-            {
-                "conclusion": snapshot.conclusion,
-                "reason": snapshot.reason,
-                "context": snapshot.context_snapshot,
-                "response_manifest": manifest,
-            },
-            maximum=CONTEXT_BYTES + MANIFEST_BYTES,
-        )
-    )
-    return snapshot.digest
-
-
-def use_unavailable_completion_for_historical_fixture(guarded_database):
-    """Populate the disposable snapshot with a version 1 manifest."""
-    owner = create_engine(guarded_database.migration_database_url)
-    try:
-        with Session(owner) as db, db.begin():
-            table = "experiment_completion_snapshots"
-            trigger = "trg_completion_snapshots_immutable"
-            db.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}"))
-            snapshot = db.scalars(select(ExperimentCompletionSnapshot)).one()
-            replace_completion_manifest(
-                snapshot,
-                {"schema_version": 1, "availability": "responses_unavailable", "responses": []},
-            )
-            db.flush()
-            db.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER {trigger}"))
-    finally:
-        owner.dispose()
 
 
 def complete_retained_study(study) -> str:

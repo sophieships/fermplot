@@ -70,14 +70,32 @@ def _choices(client, auth: str, code: str) -> set[str]:
     return {unit["symbol"] for unit in units.values() if root(unit["id"]) == root(canonical)}
 
 
-@pytest.mark.parametrize(
-    ("header", "stated"),
-    [("Air Flow (L/min)", "L/min"), ("Airflow [Nl/min]", "Nl/min")],
-    ids=["no-reference", "infors-normal-litres"],
-)
 def test_a_flow_header_without_a_reference_stops_at_unit_review_until_a_reference_is_chosen(
-    gas_flow_ingest_env, client, header, stated
+    gas_flow_ingest_env, client
 ):
+    with SessionLocal() as db:
+        unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "SL/h 20°C 1 atm"))
+        db.add(UnitAlias(alias="sL/hr", unit_id=unit_id))
+        db.commit()
+    for stated in ("L/min", "sL/hr"):
+        unreviewed = create_run(f"flow-{stated}")
+        header = f"Air Flow [{stated}]"
+        ingest(
+            client,
+            gas_flow_ingest_env,
+            "flow.csv",
+            f"Time (h),{header},pH\n0,1.0,7.0\n",
+            unreviewed,
+        )
+        mapping = mapping_for(unreviewed, header)
+        assert (mapping.unit_resolution, mapping.unit_id, mapping.unit_symbol_raw) == (
+            "explicit_unresolved",
+            None,
+            stated,
+        )
+        assert curated_codes(unreviewed) == {"ph"}
+
+    header, stated = "Airflow [Nl/min]", "Nl/min"
     run_id = create_run(f"flow-{stated}")
     detail = ingest(
         client,
@@ -114,17 +132,8 @@ def test_a_flow_header_without_a_reference_stops_at_unit_review_until_a_referenc
     assert mapping_for(run_id, header).unit_resolution == "resolved"
 
 
-@pytest.mark.parametrize(
-    ("factor", "accepted"),
-    [
-        (Fraction(144_750_000_000, 3_481_978_166_381), True),
-        (0.04157119693, True),
-        (0.041571197, False),
-    ],
-    ids=["exact", "within-tolerance", "display-rounded"],
-)
 def test_pilot_proof_checks_the_operator_reference_at_one_part_per_billion(
-    gas_flow_ingest_env, client, factor, accepted
+    gas_flow_ingest_env, client
 ):
     run_id = create_run("pilot flow proof")
     header = "Air Flow [sL/h]"
@@ -165,44 +174,21 @@ def test_pilot_proof_checks_the_operator_reference_at_one_part_per_billion(
             )
         ).one()
 
-        channel.value = [float(value * factor) for value in (1, 3)]
-        db.flush()
-        chunks = fetch_stored_channels(
-            db, INGEST_WORKSPACE_ID, run_ids=[run_id], metric_codes=["airflow_lpm"]
-        )
-        assert len(chunks) == 1
-        assert (
-            reported_values_explain_channel(
-                chunks,
-                mapping,
-                approval,
-                units=units,
-                resolver=resolver,
-                metric=metric,
+        for factor, accepted in (
+            (Fraction(144_750_000_000, 3_481_978_166_381), True),
+            (0.04157119693, True),
+            (0.041571197, False),
+        ):
+            channel.value = [float(value * factor) for value in (1, 3)]
+            db.flush()
+            chunks = fetch_stored_channels(
+                db, INGEST_WORKSPACE_ID, run_ids=[run_id], metric_codes=["airflow_lpm"]
             )
-            is accepted
-        )
-
-
-@pytest.mark.parametrize("alias", ["sL/hr", "SL/h 20°C"])
-def test_an_unqualified_hourly_flow_alias_still_requires_unit_review(
-    gas_flow_ingest_env, client, alias
-):
-    with SessionLocal() as db:
-        unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "SL/h 20°C 1 atm"))
-        db.add(UnitAlias(alias=alias, unit_id=unit_id))
-        db.commit()
-    run_id = create_run("hourly alias")
-    header = f"Air Flow [{alias}]"
-    ingest(client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header},pH\n0,1.0,7.0\n", run_id)
-
-    mapping = mapping_for(run_id, header)
-    assert (mapping.unit_resolution, mapping.unit_id, mapping.unit_symbol_raw) == (
-        "explicit_unresolved",
-        None,
-        alias,
-    )
-    assert curated_codes(run_id) == {"ph"}
+            assert len(chunks) == 1
+            explained = reported_values_explain_channel(
+                chunks, mapping, approval, units=units, resolver=resolver, metric=metric
+            )
+            assert explained is accepted, factor
 
 
 def test_a_flow_header_with_no_unit_waits_for_a_reference_while_another_metric_adopts_its_default(
@@ -306,10 +292,10 @@ def test_a_bare_flow_resolves_to_no_metric_and_a_sampler_flow_is_stored_as_one(
     ) == ("Analyzer sample flow", "analyser_sample_flow", None)
 
 
-@pytest.mark.parametrize("header", ["Air Flow (setpoint)", "Air Flow (LPM) SP"])
 def test_a_setpoint_header_cannot_enter_measured_airflow_through_unit_review(
-    gas_flow_ingest_env, client, header
+    gas_flow_ingest_env, client
 ):
+    header = "Air Flow (LPM) SP"
     run_id = create_run("setpoint review")
     measured_header = "Air Flow [NL/min 0°C 1 atm]"
     ingest(

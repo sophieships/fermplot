@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import timedelta
+from functools import partial
 from time import monotonic
 
 import pytest
@@ -40,19 +41,6 @@ BOUNDS = {
     "deadline_first": dict(lease_seconds=300, sql_deadline_seconds=100, wall_deadline_seconds=200),
     "tie": dict(lease_seconds=200, sql_deadline_seconds=100, wall_deadline_seconds=200),
 }
-NAMED = {
-    "lease_first": "lease_expired",
-    "deadline_first": "deadline_exceeded",
-    "tie": "deadline_exceeded",
-}
-RECOVERED = pytest.mark.parametrize(
-    "order,reason,state",
-    [
-        ("lease_first", "lease_expired", "queued"),
-        ("deadline_first", "deadline_exceeded", "failed"),
-        ("tie", "deadline_exceeded", "failed"),
-    ],
-)
 
 
 def _lapsed_artifact_claim(series_study, backdate_row, order):
@@ -72,11 +60,10 @@ def _lapsed_artifact_claim(series_study, backdate_row, order):
     return series_study.engine, claim
 
 
-@pytest.mark.parametrize("order", BOUNDS)
-def test_the_response_publication_fence_names_the_bound_that_ran_out_first(
-    responses, backdate_attempt, tmp_path, order
+def test_the_response_publication_fence_refuses_a_lapsed_claim(
+    responses, backdate_attempt, tmp_path
 ):
-    engine, claim = claimed_job(responses, **BOUNDS[order])
+    engine, claim = claimed_job(responses, **BOUNDS["lease_first"])
     backdate_attempt(Job, claim.job_id, CLAIMED_AGO)
     retained_allowance(engine, tmp_path)
 
@@ -86,43 +73,34 @@ def test_the_response_publication_fence_names_the_bound_that_ran_out_first(
         storage_root=tmp_path,
     )
 
-    assert refused is not None and refused.code == NAMED[order]
+    assert refused is not None and refused.code == "lease_expired"
     subject, job = response_job(engine)
     assert (job.state, subject.analysis_run_id) == ("running", None)
 
 
-@pytest.mark.parametrize("order", BOUNDS)
-def test_an_artifact_heartbeat_names_the_bound_that_ran_out_first(
-    series_study, backdate_row, order
-):
-    engine, claim = _lapsed_artifact_claim(series_study, backdate_row, order)
+def test_the_heartbeat_and_the_reaper_name_the_bound_that_ran_out_first(series_study, backdate_row):
+    # The lapsed lease requeues its job, which a later claim would take, so it runs last.
+    for order, reason, state in (
+        ("deadline_first", "deadline_exceeded", "failed"),
+        ("tie", "deadline_exceeded", "failed"),
+        ("lease_first", "lease_expired", "queued"),
+    ):
+        engine, claim = _lapsed_artifact_claim(series_study, backdate_row, order)
 
-    assert transact(engine, lambda db: job_queue.heartbeat(db, claim)) == NAMED[order]
+        assert transact(engine, partial(job_queue.heartbeat, claim=claim)) == reason, order
+        assert transact(engine, job_queue.reap) == 1
 
-
-@RECOVERED
-def test_the_reaper_names_an_artifact_claims_first_lapse(
-    series_study, backdate_row, order, reason, state
-):
-    engine, claim = _lapsed_artifact_claim(series_study, backdate_row, order)
-
-    assert transact(engine, job_queue.reap) == 1
-
-    with Session(engine) as db:
-        job = db.get_one(Job, claim.job_id)
-        moved = (
-            db.execute(
+        with Session(engine) as db:
+            job = db.get_one(Job, claim.job_id)
+            moved = db.scalars(
                 text(
                     "SELECT after_json->>'attempt_outcome' FROM audit_logs"
                     " WHERE target_type = 'artifact_request' AND target_id = :id"
                     " AND actor = 'job-worker'"
                 ),
                 {"id": str(claim.job_id)},
-            )
-            .scalars()
-            .all()
-        )
-    assert (job.state, moved) == (state, [reason])
+            ).all()
+        assert (job.state, moved) == (state, [reason]), order
 
 
 def test_a_job_at_its_local_deadline_names_an_earlier_lease_lapse(responses, tmp_path):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from itertools import pairwise
 
 import pytest
@@ -47,11 +48,14 @@ PROGRAM_710 = dict(
 )
 
 
+def _simulate(**overrides) -> CleanSimulation:
+    return simulate_clean(RunRecipe.model_validate({**STUDY_RECIPE, **overrides}))
+
+
+@lru_cache(maxsize=None)
 def run(**overrides) -> CleanSimulation:
-    """Simulate one study recipe with overrides applied."""
-    data = dict(STUDY_RECIPE)
-    data.update(overrides)
-    return simulate_clean(RunRecipe(**data))
+    """Simulate one study recipe, once per set of overrides."""
+    return _simulate(**overrides)
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +65,7 @@ def baseline() -> CleanSimulation:
 
 
 def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
-    assert baseline == run()
+    assert baseline == _simulate()
     assert_synthetic_baseline(
         baseline,
         "bacillus_secreted",
@@ -77,7 +81,7 @@ def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_basel
 @pytest.mark.performance
 def test_default_recipe_simulates_within_the_runtime_budget():
     with within_runtime_budget():
-        run()
+        _simulate()
 
 
 def test_planned_conditions_cover_the_contract_fields_and_are_echoed(baseline: CleanSimulation):
@@ -239,8 +243,6 @@ def test_acetoin_is_a_hidden_pool_that_is_drawn_back_down(baseline: CleanSimulat
     ("field", "low", "high", "response", "expect_increase"),
     [
         ("medium", "M3", "M2", "max_protease_au_per_ml", True),
-        ("ph_setpoint", 6.8, 7.2, "max_protease_au_per_ml", True),
-        ("ph_setpoint", 6.8, 7.2, "titer_loss_after_peak_fraction", True),
         ("clone", "A", "F", "max_protease_au_per_ml", True),
         ("feed_rate_g_l_h", 3.5, 7.0, "max_dcw_g_per_L", True),
         ("temperature_c", 34.0, 37.0, "mu_max_fit_1_per_h", True),
@@ -262,13 +264,13 @@ def test_higher_ph_trades_protease_yield_against_product_retention():
     low = run(ph_setpoint=6.8)
     high = run(ph_setpoint=7.2)
     assert high.signatures["max_protease_au_per_ml"] > low.signatures["max_protease_au_per_ml"]
+    lost = "titer_loss_after_peak_fraction"
+    assert high.signatures[lost] > low.signatures[lost]
     assert high.truth_metrics["final_product_g_per_L"] < low.truth_metrics["final_product_g_per_L"]
 
 
-def test_unknown_clone_and_medium_labels_are_accepted_deterministically():
+def test_unknown_clone_and_medium_labels_are_accepted():
     first = run(clone="Z9", medium="M7")
-    second = run(clone="Z9", medium="M7")
-    assert first.rows == second.rows
     assert first.recorded_conditions["clone"] == "Z9"
     assert first.recorded_conditions["medium"] == "M7"
     assert first.signatures["max_protease_au_per_ml"] > 0.5

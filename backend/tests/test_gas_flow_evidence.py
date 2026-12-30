@@ -1,6 +1,5 @@
 """Scientific reads require current channel-binding evidence for gas flows."""
 
-from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -118,7 +117,7 @@ def test_unchecked_setpoint_stays_withheld_when_empty_reprocessing_preserves_it(
     )
 
 
-def test_fresh_airflow_records_a_header_check_and_reads_in_molar_flow(
+def test_airflow_is_read_only_with_a_current_header_check(
     gas_flow_ingest_env, client, fresh_airflow
 ):
     with SessionLocal() as db:
@@ -132,75 +131,26 @@ def test_fresh_airflow_records_a_header_check_and_reads_in_molar_flow(
         [],
     )
 
-
-@pytest.mark.parametrize("check_version", [None, 0], ids=["missing", "stale"])
-def test_normalization_keeps_the_binding_check_evidence(
-    gas_flow_ingest_env, client, monkeypatch, check_version
-):
-    bind = ingestion_pipeline.bind_channel
-
-    def bind_with_legacy_evidence(*args, **kwargs):
-        bound = bind(*args, **kwargs)
-        assert bound is not None
-        return replace(
-            bound,
-            gas_flow_stamp=None
-            if check_version is None
-            else {"version": check_version, "role": "inlet_gas_flow", "unit_origin": "header"},
+    def withheld():
+        return run_data_admission(client, gas_flow_ingest_env, fresh_airflow) == (
+            {},
+            [("airflow_lpm", "gas_flow_unchecked", 1)],
         )
 
-    monkeypatch.setattr(ingestion_pipeline, "bind_channel", bind_with_legacy_evidence)
-    run_id = create_run("binding check evidence")
-    detail = ingest(
-        client,
-        gas_flow_ingest_env,
-        "flow.csv",
-        "Time (h),Air Flow [NL/min 0°C 1 atm]\n0,1.0\n",
-        run_id,
-    )
-    assert detail["status"] == "completed", detail
-    with SessionLocal() as db:
-        evidence = _airflow_channel(db, run_id).unit_evidence
-        if check_version is None:
-            assert "gas_flow_check" not in evidence
-        else:
-            assert evidence["gas_flow_check"] == {
-                "version": 0,
-                "role": "inlet_gas_flow",
-                "unit_origin": "header",
+    for version, role in ((1, "inlet_gas_flow"), (2, "inlet_gas_flow_setpoint")):
+        with SessionLocal() as db:
+            channel = _airflow_channel(db, fresh_airflow)
+            channel.unit_evidence = {
+                **channel.unit_evidence,
+                "gas_flow_check": {"version": version, "role": role, "unit_origin": "header"},
             }
-    assert run_data_admission(client, gas_flow_ingest_env, run_id) == (
-        {},
-        [("airflow_lpm", "gas_flow_unchecked", 1)],
-    )
+            db.commit()
+        assert withheld()
 
-
-@pytest.mark.parametrize(
-    ("version", "role"), [(1, "inlet_gas_flow"), (2, "inlet_gas_flow_setpoint")]
-)
-def test_scientific_read_withholds_airflow_with_a_stale_check(
-    gas_flow_ingest_env, client, fresh_airflow, version, role
-):
-    with SessionLocal() as db:
-        channel = _airflow_channel(db, fresh_airflow)
-        channel.unit_evidence = {
-            **channel.unit_evidence,
-            "gas_flow_check": {"version": version, "role": role, "unit_origin": "header"},
-        }
-        db.commit()
-    assert run_data_admission(client, gas_flow_ingest_env, fresh_airflow) == (
-        {},
-        [("airflow_lpm", "gas_flow_unchecked", 1)],
-    )
-
-
-def test_safe_unit_review_cannot_admit_unchecked_airflow(
-    gas_flow_ingest_env, client, fresh_airflow
-):
     with SessionLocal() as db:
         channel = _airflow_channel(db, fresh_airflow)
         evidence = dict(channel.unit_evidence)
-        evidence.pop("gas_flow_check", None)
+        del evidence["gas_flow_check"]
         channel.unit_evidence = {**evidence, "catalogue_fingerprint": "0" * 64}
         metric_id = str(channel.measurement_type_id)
         channel.unit_review = {
@@ -218,42 +168,7 @@ def test_safe_unit_review_cannot_admit_unchecked_airflow(
             ],
         }
         db.commit()
-    assert run_data_admission(client, gas_flow_ingest_env, fresh_airflow) == (
-        {},
-        [("airflow_lpm", "gas_flow_unchecked", 1)],
-    )
-
-
-def test_same_read_admits_unstamped_glucose_and_withholds_unstamped_airflow(
-    gas_flow_ingest_env, client
-):
-    run_id = create_run("gas evidence scope")
-    detail = ingest(
-        client,
-        gas_flow_ingest_env,
-        "mixed.csv",
-        "Time (h),Air Flow [NL/min 0°C 1 atm],Glucose [g/L]\n0,1.0,3.0\n",
-        run_id,
-    )
-    assert detail["status"] == "completed", detail
-    with SessionLocal() as db:
-        airflow = _airflow_channel(db, run_id)
-        evidence = dict(airflow.unit_evidence)
-        evidence.pop("gas_flow_check", None)
-        airflow.unit_evidence = evidence
-        glucose = db.scalars(
-            select(MeasurementChannel).where(
-                MeasurementChannel.run_id == UUID(run_id),
-                MeasurementChannel.column_name == "Glucose [g/L]",
-            )
-        ).one()
-        assert glucose.unit_evidence is not None
-        assert "gas_flow_check" not in glucose.unit_evidence
-        db.commit()
-    assert run_data_admission(client, gas_flow_ingest_env, run_id) == (
-        {"glucose": [3.0]},
-        [("airflow_lpm", "gas_flow_unchecked", 1)],
-    )
+    assert withheld()
 
 
 def test_preview_withholds_airflow_when_its_binding_has_no_check(profiling, client, monkeypatch):

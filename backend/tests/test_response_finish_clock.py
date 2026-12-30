@@ -42,6 +42,10 @@ def test_a_failed_claim_finishes_its_job_on_the_database_clock(responses, monkey
     after = database_clock(engine)
 
     assert before <= _job(engine, claim.job_id).finished_at <= after
+    unconditional = responses[0].post(
+        f"/api/response-jobs/{claim.job_id}/cancel", headers={"Idempotency-Key": str(uuid4())}
+    )
+    assert unconditional.status_code == 428, unconditional.text
 
 
 def test_cancelled_jobs_finish_on_the_database_clock(responses, monkeypatch):

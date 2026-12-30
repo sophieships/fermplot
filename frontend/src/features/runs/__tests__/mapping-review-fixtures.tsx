@@ -1,12 +1,16 @@
-import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { type ApiFetchStub, type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
 import { metricMapping, renderWithProviders } from '@/__tests__/test-utils';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import type { Metric } from '@/lib/api/endpoints/metrics';
 
 export const MAPPINGS = '/api/runs/{run_id}/metric-mappings';
 export const MAPPING = '/api/metric-mappings/{mapping_id}';
+export const REPROCESS = '/api/ingestions/{data_source_id}/reprocess';
 export const GRAMS_PER_LITRE = '22222222-2222-2222-2222-222222222222';
 export const MILLIGRAMS_PER_LITRE = '33333333-3333-3333-3333-333333333333';
 
@@ -54,4 +58,52 @@ export function renderMappings(role: 'viewer' | 'technician' = 'technician') {
   return renderWithProviders(<MappingReviewPanel runId={metricMapping.run_id} />, {
     auth: { role },
   });
+}
+
+export const glucoseMapping: MetricMapping = {
+  ...metricMapping,
+  original_column: 'GLC',
+  current_metric: { ...metricMapping.current_metric, code: 'glucose', display_name: 'Glucose' },
+  unit: null,
+  unit_resolution: 'absent',
+  unit_symbol_raw: null,
+};
+
+export const confirmedGlucose: MetricMapping = {
+  ...glucoseMapping,
+  unit: {
+    id: MILLIGRAMS_PER_LITRE,
+    symbol: 'mg/L',
+    name: 'milligrams per liter',
+    unit_type: 'concentration',
+  },
+  unit_resolution: 'resolved',
+  resolution_method: 'manual',
+  is_confirmed: true,
+};
+
+export const reprocessJob: IngestionAcceptedResponse = {
+  id: 'job-1',
+  data_source_id: metricMapping.data_source_id,
+  run_id: metricMapping.run_id,
+  status: 'pending',
+  current_step: null,
+  completed_at: null,
+  created_at: '2026-10-28T00:00:00Z',
+};
+
+export const keyOf = ({ headers }: RecordedRequest) => headers.get('Idempotency-Key');
+
+export const unitPicker = (column = 'GLC') =>
+  screen.findByRole('combobox', { name: `Unit for ${column}` });
+
+export async function chooseUnit(name: RegExp, column?: string) {
+  await userEvent.click(await unitPicker(column));
+  await userEvent.click(await screen.findByRole('option', { name }));
+}
+
+export async function giveReason() {
+  const dialog = within(await screen.findByRole('dialog', { name: 'Reprocess source' }));
+  await userEvent.click(dialog.getByRole('radio', { name: 'Recalibration' }));
+  await userEvent.click(dialog.getByRole('button', { name: 'Reprocess' }));
 }

@@ -20,12 +20,13 @@ from tests.retained_replay import _chunk_records
 pytestmark = pytest.mark.integration
 
 
-def _records(fixture):
-    prepared, _guard = prepare(fixture)
+def _records(fixture, prepared=None, kind="observations"):
+    if prepared is None:
+        prepared, _guard = prepare(fixture)
     return [
         record
         for chunk in prepared.chunks
-        if chunk.kind == "observations"
+        if chunk.kind == kind
         for record in _chunk_records(fixture.root, chunk, lambda: None)
     ]
 
@@ -41,8 +42,15 @@ def _cells(engine, run_id):
         ]
 
 
-def test_an_observation_is_a_source_cell_of_an_ingestion_job(scalar_fixture):
-    records = _records(scalar_fixture)
+def test_retained_records_name_the_source_cells_values_and_mappings_of_the_channel_rows(
+    scalar_fixture,
+):
+    prepared, _guard = prepare(scalar_fixture)
+    records = _records(scalar_fixture, prepared)
+    with Session(scalar_fixture.engine) as db:
+        channels = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == scalar_fixture.run_id)
+        ).all()
 
     assert [
         (
@@ -56,49 +64,27 @@ def test_an_observation_is_a_source_cell_of_an_ingestion_job(scalar_fixture):
     assert all(record.assay_result_id is None for record in records)
     assert all(record.data_source_id == record.origin.data_source_id for record in records)
 
+    # The rows store no separate source value, so the reported value is the stored one.
+    assert channels and all(channel.source_value is None for channel in channels)
+    in_time = sorted(records, key=lambda record: record.native_time_hours.decode())
+    assert [record.reported_value.decode() for record in in_time[:3]] == [1, 3, 8]
+    assert [record.normalized_value.decode() for record in in_time[:3]] == [1, 3, 8]
+    assert in_time[3].reported_value.kind == in_time[3].normalized_value.kind == "null"
+    assert in_time[3].canonical_value.kind == "nan"
 
-def test_the_provenance_holds_the_acquisitions_and_mappings_of_the_channel_rows(scalar_fixture):
-    prepared, _guard = prepare(scalar_fixture)
-    retained = {
+    assert {
         (record.category, record.identity, record.facts["id"])
-        for chunk in prepared.chunks
-        if chunk.kind == "provenance"
-        for record in _chunk_records(scalar_fixture.root, chunk, lambda: None)
+        for record in _records(scalar_fixture, prepared, "provenance")
         if record.category != "source"
-    }
-
-    with Session(scalar_fixture.engine) as db:
-        channels = db.execute(
-            select(MeasurementChannel.acquisition_id, MeasurementChannel.metric_mapping_id).where(
-                MeasurementChannel.run_id == scalar_fixture.run_id
-            )
-        ).all()
-    assert channels
-    assert retained == {
+    } == {
         (category, identity, str(identity))
-        for acquisition_id, mapping_id in channels
+        for channel in channels
         for category, identity in (
-            ("acquisition", acquisition_id),
-            ("normalization_mapping", mapping_id),
+            ("acquisition", channel.acquisition_id),
+            ("normalization_mapping", channel.metric_mapping_id),
         )
         if identity is not None
     }
-
-
-def test_a_reading_in_its_own_unit_reports_the_value_ingestion_stored(scalar_fixture):
-    records = sorted(_records(scalar_fixture), key=lambda record: record.native_time_hours.decode())
-
-    with Session(scalar_fixture.engine) as db:
-        stored = db.scalars(
-            select(MeasurementChannel.source_value).where(
-                MeasurementChannel.run_id == scalar_fixture.run_id
-            )
-        ).all()
-    assert stored and all(values is None for values in stored)
-    assert [record.reported_value.decode() for record in records[:3]] == [1, 3, 8]
-    assert [record.normalized_value.decode() for record in records[:3]] == [1, 3, 8]
-    assert records[3].reported_value.kind == records[3].normalized_value.kind == "null"
-    assert records[3].canonical_value.kind == "nan"
 
 
 def test_a_reading_in_another_unit_reports_the_source_value(scalar_fixture):

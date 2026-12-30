@@ -72,6 +72,7 @@ def _post_sample(client, headers, run_id, hours, volume, kind=None):
 
 def test_withdrawal_kinds_and_correction(client, headers):
     run_id = create_run("Withdrawal declarations")
+    defaulted = UUID(_post_sample(client, headers, run_id, 9, 10)["id"])
     default = _post_sample(client, headers, run_id, 0, 10)
     for hour, kind in enumerate(("analytical_sample", "partial_harvest", "final_harvest"), 1):
         created = _post_sample(client, headers, run_id, hour, 10, kind)
@@ -94,10 +95,10 @@ def test_withdrawal_kinds_and_correction(client, headers):
         path, json=body, headers=keyed({**headers, "If-Match": f'"run:{run_id}:1"'})
     )
     assert stale.status_code == 412, stale.text
-    key = keyed({**headers, "If-Match": f'"run:{run_id}:4"'})
+    key = keyed({**headers, "If-Match": f'"run:{run_id}:5"'})
     changed = client.post(path, json=body, headers=key)
     assert changed.status_code == 200, changed.text
-    assert changed.json()["result"]["data_revision"] == "5"
+    assert changed.json()["result"]["data_revision"] == "6"
     assert client.post(path, json=body, headers=key).headers[REPLAYED_HEADER] == "true"
     sample = client.get(f"/api/samples/{sample_id}", headers=headers).json()
     assert sample["withdrawal_kind"] == "partial_harvest"
@@ -105,8 +106,26 @@ def test_withdrawal_kinds_and_correction(client, headers):
     assert sample["kind_origin"]["actor"]
     assert datetime.fromisoformat(sample["kind_origin"]["at"]).tzinfo is not None
     with SessionLocal() as db:
-        assert db.get_one(Run, UUID(run_id)).data_revision == 5
+        assert db.get_one(Run, UUID(run_id)).data_revision == 6
         assert db.get_one(Sample, UUID(sample_id)).withdrawal_kind == "partial_harvest"
+
+    storage = "storage_condition = CAST(:value AS jsonb)"
+    for assignment, value, constraint in (
+        ("withdrawal_kind = :value", "final_harvest", "ck_samples_kind_origin"),
+        ("kind_origin = CAST(:value AS jsonb)", '{"kind":"person"}', "ck_samples_kind_origin"),
+        (storage, '{"origin":"lab_preset"}', "chk_samples_storage_condition"),
+        (storage, '{"temperature_c":4}', "chk_samples_storage_condition"),
+        (
+            storage,
+            '{"label":"cold","temperature_c":4,"origin":"measured"}',
+            "chk_samples_storage_condition",
+        ),
+    ):
+        with pytest.raises(IntegrityError, match=constraint), SessionLocal.begin() as db:
+            db.execute(
+                text(f"UPDATE samples SET {assignment} WHERE id = :id"),
+                {"id": defaulted, "value": value},
+            )
 
 
 def test_saved_samples_profile_previews_and_ingests_withdrawals(profiling, client):
@@ -118,6 +137,12 @@ def test_saved_samples_profile_previews_and_ingests_withdrawals(profiling, clien
     )
     assert saved.status_code == 200, saved.text
     revision = saved.json()
+    mystery = _staged(client, headers, "mystery.csv", SHEET.replace(b"TAKEOFF", b"mystery"))
+    refusal = _previewed(client, headers, mystery, LAYOUT, "UTC")["refusal"]
+    assert refusal["code"] == "unknown_withdrawal_kind"
+    assert (refusal["context"]["row"], refusal["context"]["value"]) == (3, " mystery ")
+    assert "mystery" in refusal["message"]
+    assert "recognized withdrawal kind" in refusal["message"]
     preview = _previewed(client, headers, staged, revision["layout"], "UTC")
     assert preview["refusal"] is None
     assert preview["preview_digest"] == revision["preview_digest"]
@@ -135,17 +160,6 @@ def test_saved_samples_profile_previews_and_ingests_withdrawals(profiling, clien
         (60.0, "analytical_sample", "default_rule"),
         (500.0, "partial_harvest", "person"),
     ]
-
-
-def test_unknown_withdrawal_kind_names_its_row_and_value(profiling, client):
-    headers = profiling.session()
-    staged = _staged(client, headers, "draws.csv", SHEET.replace(b"TAKEOFF", b"mystery"))
-    refusal = _previewed(client, headers, staged, LAYOUT, "UTC")["refusal"]
-    assert refusal["code"] == "unknown_withdrawal_kind"
-    assert refusal["context"]["row"] == 3
-    assert refusal["context"]["value"] == " mystery "
-    assert "mystery" in refusal["message"]
-    assert "recognized withdrawal kind" in refusal["message"]
 
 
 def test_plain_csv_can_declare_the_kind_of_an_existing_defaulted_sample(client, headers):
@@ -191,38 +205,3 @@ def test_balance_withdrawals_and_sample_share(client, headers):
     (warning,) = result.sample_share_warnings
     assert warning.time_hours == 1
     assert warning.share == pytest.approx(0.05454545)
-
-
-@pytest.mark.parametrize(
-    "assignment, value, constraint",
-    [
-        ("withdrawal_kind = :value", "partial_harvest", "ck_samples_kind_origin"),
-        ("kind_origin = CAST(:value AS jsonb)", '{"kind":"person"}', "ck_samples_kind_origin"),
-        (
-            "storage_condition = CAST(:value AS jsonb)",
-            '{"origin":"lab_preset"}',
-            "chk_samples_storage_condition",
-        ),
-        (
-            "storage_condition = CAST(:value AS jsonb)",
-            '{"temperature_c":4}',
-            "chk_samples_storage_condition",
-        ),
-        (
-            "storage_condition = CAST(:value AS jsonb)",
-            '{"label":"cold","temperature_c":4,"origin":"measured"}',
-            "chk_samples_storage_condition",
-        ),
-    ],
-)
-def test_the_database_rejects_invalid_withdrawal_and_storage_fields(
-    client, headers, assignment, value, constraint
-):
-    run_id = create_run("Sample constraints")
-    created = _post_sample(client, headers, run_id, 2, 60)
-    sample_id = UUID(created["id"])
-    with pytest.raises(IntegrityError, match=constraint), SessionLocal.begin() as db:
-        db.execute(
-            text(f"UPDATE samples SET {assignment} WHERE id = :id"),
-            {"id": sample_id, "value": value},
-        )

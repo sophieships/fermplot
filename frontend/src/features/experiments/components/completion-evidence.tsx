@@ -115,43 +115,33 @@ export function CompletionResponseEvidence({
   return (
     <section aria-label="Response evidence frozen at completion" className="min-w-0 space-y-3">
       <h3 className="text-sm font-medium">Response evidence frozen at completion</h3>
-      {manifest.schema_version === 1 ? (
-        <p className="text-sm">
-          Responses were unavailable when this experiment was completed. This milestone froze no
-          response matrix and no scalar evidence.
-        </p>
-      ) : (
-        <>
-          <p className="text-sm">
-            {manifest.incomplete_reasons.length === 0
-              ? 'Every frozen response result was complete and current at completion.'
-              : 'The person completing this experiment acknowledged incomplete response evidence:'}
-          </p>
-          {manifest.incomplete_reasons.length > 0 && (
-            <ul className="list-disc space-y-1 pl-5 text-sm">
-              {manifest.incomplete_reasons.map((code) => (
-                <li key={code}>{INCOMPLETE_REASON_LABELS[code]}</li>
-              ))}
-            </ul>
-          )}
-          <TotalsSummary study={manifest.matrix} />
-          <MatrixTable
-            study={manifest.matrix}
-            selection={frozenMatrixSelection(manifest.matrix)}
-            label="Response results frozen at completion"
-          />
-          <ScalarPins
-            page={snapshot.scalar_pins}
-            matrix={manifest.matrix}
-            disabled={pinsLoading}
-            onOffsetChange={onPinOffsetChange}
-          />
-        </>
+      <p className="text-sm">
+        {manifest.incomplete_reasons.length === 0
+          ? 'Every frozen response result was complete and current at completion.'
+          : 'The person completing this experiment acknowledged incomplete response evidence:'}
+      </p>
+      {manifest.incomplete_reasons.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          {manifest.incomplete_reasons.map((code) => (
+            <li key={code}>{INCOMPLETE_REASON_LABELS[code]}</li>
+          ))}
+        </ul>
       )}
+      <TotalsSummary study={manifest.matrix} />
+      <MatrixTable
+        study={manifest.matrix}
+        selection={frozenMatrixSelection(manifest.matrix)}
+        label="Response results frozen at completion"
+      />
+      <ScalarPins
+        page={snapshot.scalar_pins}
+        matrix={manifest.matrix}
+        disabled={pinsLoading}
+        onOffsetChange={onPinOffsetChange}
+      />
       <CompletionMatrixExport
         experimentId={snapshot.experiment_id}
         snapshotId={snapshot.id}
-        prepared={manifest.availability === 'prepared'}
         onDenied={onDenied}
       />
     </section>

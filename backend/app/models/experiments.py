@@ -317,7 +317,7 @@ class ExperimentCompletionSnapshot(Base):
         actor_principal_id: Author principal identity.
         reason: Acknowledgment reason when results are incomplete or unavailable.
         context_snapshot: Complete bounded authored context and native unit definitions.
-        response_manifest: Exact prepared result pins or explicit unavailable states.
+        response_manifest: Exact prepared result pins.
         digest: SHA-256 of the retained conclusion, context and response manifest.
         publishing_transaction_id: Server-owned transaction that admits its scalar pins.
         created_at: Database milestone creation time.

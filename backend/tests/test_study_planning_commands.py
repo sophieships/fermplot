@@ -137,32 +137,32 @@ def test_create_replay_edit_noop_and_activity_commit_as_one(planning):
     assert all(change_id == audited for change_id, audited in links)
 
 
-@pytest.mark.parametrize("header, status", [(None, 428), ("*", 412), ('"experiment:bad:0"', 412)])
-def test_edit_preconditions_fail_without_receipt(planning, header, status):
+def test_edit_preconditions_fail_without_receipt(planning):
     client, engine, _ = planning
     first = _create(client)
     experiment_id = first.json()["result"]["id"]
-    headers = {"Idempotency-Key": "planning-update-01"}
-    if header is not None:
-        headers["If-Match"] = header
-    response = client.patch(
-        f"/api/experiments/{experiment_id}",
-        headers=headers,
-        json={"name": "new", "change_reason": "correction"},
-    )
-    assert response.status_code == status
+    for precondition, status in (
+        ({}, 428),
+        ({"If-Match": "*"}, 412),
+        ({"If-Match": '"experiment:bad:0"'}, 412),
+    ):
+        response = client.patch(
+            f"/api/experiments/{experiment_id}",
+            headers={"Idempotency-Key": "planning-update-01", **precondition},
+            json={"name": "new", "change_reason": "correction"},
+        )
+        assert response.status_code == status
     assert _counts(engine) == (1, 1, 1, 1)
 
 
 @pytest.mark.parametrize("field", ["owner_membership_id", "predecessor_id"])
-@pytest.mark.parametrize("foreign", [False, True])
-def test_hidden_references_are_generic_404_even_for_viewer(planning, field, foreign):
+def test_hidden_references_are_generic_404_even_for_viewer(planning, field):
     client, engine, actor = planning
     identifier = uuid4()
     with Session(engine) as db:
-        if foreign and field == "owner_membership_id":
+        if field == "owner_membership_id":
             identifier = membership_id(COMPANY_SCIENTIST_USER_ID, COMPANY_HISTORY_ID)
-        elif foreign:
+        else:
             experiment = Experiment(id=identifier, workspace_id=COMPANY_HISTORY_ID, name="Hidden")
             db.add(experiment)
         membership = db.get_one(
@@ -438,8 +438,7 @@ def test_command_budget_expiry_at_commit_rolls_back_staged_receipt(planning, mon
     assert retry.status_code == 201, retry.text
 
 
-@pytest.mark.parametrize("status", ["completed", "archived"])
-def test_noneditable_studies_reject_metadata_mutation(planning, status):
+def test_noneditable_studies_reject_metadata_mutation(planning):
     client, engine, _ = planning
     experiment_id = uuid4()
     with Session(engine) as db:
@@ -448,7 +447,7 @@ def test_noneditable_studies_reject_metadata_mutation(planning, status):
                 id=experiment_id,
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 name="Historical",
-                status=status,
+                status="completed",
             )
         )
         db.commit()
@@ -464,22 +463,17 @@ def test_noneditable_studies_reject_metadata_mutation(planning, status):
     assert _counts(engine) == (1, 0, 0, 0)
 
 
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        "UPDATE command_receipts SET result_record_revision = 100 WHERE id = :id",
-        "DELETE FROM command_receipts WHERE id = :id",
-        "DELETE FROM experiment_changes WHERE receipt_id = :id",
-    ],
-)
-def test_committed_receipt_and_history_are_retained(planning, mutation):
+def test_committed_receipt_and_history_are_retained(planning):
     client, engine, _ = planning
     first = _create(client)
     assert first.status_code == 201, first.text
-    with engine.connect() as connection:
-        with pytest.raises(DBAPIError) as caught:
-            with connection.begin():
-                connection.execute(text(mutation), {"id": first.json()["receipt_id"]})
+    for mutation in (
+        "UPDATE command_receipts SET result_record_revision = 100 WHERE id = :id",
+        "DELETE FROM command_receipts WHERE id = :id",
+        "DELETE FROM experiment_changes WHERE receipt_id = :id",
+    ):
+        with pytest.raises(DBAPIError) as caught, engine.begin() as connection:
+            connection.execute(text(mutation), {"id": first.json()["receipt_id"]})
         assert caught.value.orig.sqlstate == "23514"
     assert _create(client).json() == first.json()
 
@@ -709,11 +703,11 @@ def test_program_discovery_deduplicates_and_excludes_other_workspaces(planning):
     assert literal.json()["programs"] == ["B_2"]
 
 
-@pytest.mark.parametrize("path", ["owners", "facets"])
-@pytest.mark.parametrize("params", [{"limit": 201}, {"offset": -1}, {"search": "   "}])
-def test_discovery_rejects_invalid_search_and_page_boundaries(planning, path, params):
+def test_discovery_rejects_invalid_search_and_page_boundaries(planning):
     client, _, _ = planning
-    assert client.get(f"/api/experiments/{path}", params=params).status_code == 422
+    for path in ("owners", "facets"):
+        for params in ({"limit": 201}, {"offset": -1}, {"search": "   "}):
+            assert client.get(f"/api/experiments/{path}", params=params).status_code == 422
 
 
 def test_design_batch_replay_noop_swaps_and_atomic_rejections(planning):

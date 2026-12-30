@@ -43,7 +43,8 @@ def start_job_threads(
 ) -> tuple[list[threading.Thread], list[Engine]]:
     """Start a loop per job kind, the reaper, the recompute check and the wake listener.
 
-    Returns the started threads and the engines to dispose once they have joined.
+    Returns the started threads and the engines to dispose once they have joined. If a
+    thread cannot start, sets ``stopping`` and ends the threads and engines before raising.
 
     Raises:
         RuntimeError: A kind refuses a setting of the environment.
@@ -52,6 +53,8 @@ def start_job_threads(
         f"{kind.name.replace('_', '-')}-jobs": kind.configure(kind) if kind.configure else kind
         for kind in registered_kinds()
     }
+    poll_seconds = {name: _poll_seconds(kind) for name, kind in kinds.items()}
+    reaper_seconds = reaper_interval()
     engines = {
         name: control_engine(DATABASE_URL, f"fermplot-{name}") for name in (*kinds, "job-reaper")
     }
@@ -61,22 +64,25 @@ def start_job_threads(
     }
     reaper = JobReaper(engines["job-reaper"], list(loops.values()))
     wake = JobWake(DATABASE_URL, [*(kind.name for kind in kinds.values()), WAKE_KIND])
-    threads = [
+    # First: idle loops wait on their wake events, and only this thread sets those on stop, so
+    # a failed start could otherwise not join them before their poll.
+    threads = [threading.Thread(target=wake.run_until_stopped, args=(stopping,), name="job-wake")]
+    threads.extend(
         threading.Thread(
             target=loop.run_until_stopped,
             args=(stopping,),
             kwargs={
-                "poll_seconds": _poll_seconds(kinds[name]),
+                "poll_seconds": poll_seconds[name],
                 "wake": wake.event(kinds[name].name),
             },
             name=name,
         )
         for name, loop in loops.items()
-    ]
+    )
     threads.append(
         threading.Thread(
             target=reaper.run_until_stopped,
-            args=(stopping, reaper_interval()),
+            args=(stopping, reaper_seconds),
             name="job-reaper",
         )
     )
@@ -88,9 +94,16 @@ def start_job_threads(
             name="system-recompute",
         )
     )
-    threads.append(
-        threading.Thread(target=wake.run_until_stopped, args=(stopping,), name="job-wake")
-    )
-    for thread in threads:
-        thread.start()
+    started: list[threading.Thread] = []
+    try:
+        for thread in threads:
+            thread.start()
+            started.append(thread)
+    except Exception:
+        stopping.set()
+        for thread in started:
+            thread.join()
+        for engine in engines.values():
+            engine.dispose()
+        raise
     return threads, list(engines.values())

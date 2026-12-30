@@ -1,11 +1,14 @@
 import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import { isolatedPointSeries } from '@/components/charts/isolated-point-markers';
-import { panelSlotColor } from '@/components/charts/metric-panel-option';
+import {
+  type MetricPanelExtraSeries,
+  panelSlotColor,
+} from '@/components/charts/metric-panel-option';
 import { seriesLineDash } from '@/components/charts/panel-style';
 import { baseSeries, CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
-import type { CohortPlot } from './compare-cohort';
+import type { CohortPanel, CohortPlot } from './compare-cohort';
 
 type ChartLayer = LineSeriesOption | ScatterSeriesOption | CustomSeriesOption;
 
@@ -100,4 +103,11 @@ export function treatmentChartSeries(
     }
   });
   return layers;
+}
+
+/** The spread and individual runs drawn over a treatment panel's means, on screen and in its PNG. */
+export function treatmentPanelLayers(panel: CohortPanel): MetricPanelExtraSeries | undefined {
+  if (!panel.treatment) return undefined;
+  return ({ theme, series }) =>
+    treatmentChartSeries(panel, theme, (_, index) => series?.[index].dimmed);
 }

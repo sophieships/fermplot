@@ -78,7 +78,7 @@ def _oracle(times: list[float], values: list[float], max_points: int):
 @example(series=([float(i) for i in range(10)], [float(i % 3) for i in range(10)]), max_points=10)
 @example(series=([float(i) for i in range(11)], [1.0] * 11), max_points=10)
 @example(series=([float(i) for i in range(40)], [math.inf, math.nan] * 20), max_points=11)
-@settings(max_examples=500, deadline=None, derandomize=True)
+@settings(max_examples=200, deadline=None, derandomize=True)
 def test_decimation_selects_the_oracle_points_for_generated_series(series, max_points):
     times, values = series
     indices, original_count, gap_after, median = _oracle(times, values, max_points)

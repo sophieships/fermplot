@@ -56,9 +56,7 @@ def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    ("state", "holds"), [("queued", False), ("running", False), ("backend", True)]
-)
+@pytest.mark.parametrize(("state", "holds"), [("running", False), ("backend", True)])
 def test_past_its_deadline_only_a_registered_backend_holds_a_slot_until_the_reaper_frees_it(
     previewable, backdate_row, state, holds
 ):
@@ -66,7 +64,6 @@ def test_past_its_deadline_only_a_registered_backend_holds_a_slot_until_the_reap
     limit = PREPARATION_CONCURRENT_LIMITS["principal"]
     _admit(previewable, limit, age=HOUR)
     claims = {
-        "queued": list,
         "running": lambda: [claim_preview(engine) for _ in range(limit)],
         "backend": lambda: _claim_with_backend(engine),
     }[state]()

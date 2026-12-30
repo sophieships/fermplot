@@ -91,72 +91,63 @@ def test_sheet_and_header_row_inspect_again_from_the_table_a_person_chose(previe
     assert (second["container"]["sheet"], second["proposal"]["questions"]) == ("Vessel 2", [])
 
 
-@pytest.mark.parametrize(
-    ("filename", "choice", "code", "context"),
-    [
-        ("Run 7.xlsx", {"sheet": "Vessel 9"}, "layout_sheet_not_found", {"sheet_count": 3}),
-        ("Run 7.xlsx", {"sheet": "Chart1"}, "layout_sheet_not_found", {"kind": "chart"}),
-        (
-            "Run 7.xlsx",
-            {"sheet": "Vessel 1", "header_row": 99},
-            "layout_header_row_out_of_range",
-            {"header_row": 99, "rows": 41},
-        ),
-        ("export.csv", {"sheet": "Vessel 1"}, "layout_sheet_not_found", {"sheets": []}),
-        ("export.csv", {"header_row": 99}, "layout_header_row_out_of_range", {"rows": 41}),
-    ],
-    ids=["unknown_sheet", "chart_tab", "row_past_sheet", "csv_sheet", "row_past_file"],
-)
-def test_a_choice_the_file_does_not_have_is_refused(
-    previewing, client, filename, choice, code, context
-):
-    if filename.endswith(".xlsx"):
-        sheets = {"Readme": README, "Chart1": Sheet([["x"]]), "Vessel 1": Sheet([VESSEL, *ROWS])}
-        content = chart_tab(workbook(sheets), 2)
-    else:
-        content = "\n".join(",".join(map(str, row)) for row in [VESSEL, *ROWS]).encode()
-    staged_id = _staged(client, previewing, filename, content)
-
-    response = _inspect(client, previewing, staged_id, **choice)
-
-    assert response.status_code == 422, response.text
-    detail = response.json()["detail"]
-    assert detail["code"] == code
-    assert {key: detail[key] for key in context} == context
+ABSENT_CHOICES = [
+    ("Run 7.xlsx", {"sheet": "Vessel 9"}, "layout_sheet_not_found", {"sheet_count": 3}),
+    ("Run 7.xlsx", {"sheet": "Chart1"}, "layout_sheet_not_found", {"kind": "chart"}),
+    (
+        "Run 7.xlsx",
+        {"sheet": "Vessel 1", "header_row": 99},
+        "layout_header_row_out_of_range",
+        {"header_row": 99, "rows": 41},
+    ),
+    ("export.csv", {"sheet": "Vessel 1"}, "layout_sheet_not_found", {"sheets": []}),
+    ("export.csv", {"header_row": 99}, "layout_header_row_out_of_range", {"rows": 41}),
+    ("export.csv", {"header_row": 0}, "invalid_source_file_request", {}),
+]
 
 
-def test_a_header_row_below_one_is_an_invalid_request(previewing, client):
-    staged_id = _staged(client, previewing, "Run 7.xlsx", workbook({"Vessel 1": Sheet(OFFLINE)}))
+def test_a_choice_the_file_does_not_have_is_refused(previewing, client):
+    for filename, choice, code, context in ABSENT_CHOICES:
+        if filename.endswith(".xlsx"):
+            sheets = {
+                "Readme": README,
+                "Chart1": Sheet([["x"]]),
+                "Vessel 1": Sheet([VESSEL, *ROWS]),
+            }
+            content = chart_tab(workbook(sheets), 2)
+        else:
+            content = "\n".join(",".join(map(str, row)) for row in [VESSEL, *ROWS]).encode()
+        staged_id = _staged(client, previewing, filename, content)
 
-    response = _inspect(client, previewing, staged_id, header_row=0)
+        response = _inspect(client, previewing, staged_id, **choice)
 
-    assert response.status_code == 422, response.text
-    assert response.json() == {
-        "detail": {
-            "code": "invalid_source_file_request",
-            "message": "Check the request fields and try again.",
-        }
-    }
+        assert response.status_code == 422, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == code
+        assert {key: detail[key] for key in context} == context
 
 
-@pytest.mark.parametrize("name", ["S" * 32, ""], ids=["too_long", "empty"])
+UNHELD_NAMES = ["S" * 32, ""]
+
+
 def test_a_sheet_whose_name_no_layout_can_hold_is_listed_unread_and_never_drafted(
-    previewing, client, name
+    previewing, client
 ):
-    data = workbook({name: Sheet([VESSEL, *ROWS]), "Vessel 1": Sheet([VESSEL, *ROWS])})
-    staged_id = _staged(client, previewing, "Run 8.xlsx", data)
+    for name in UNHELD_NAMES:
+        data = workbook({name: Sheet([VESSEL, *ROWS]), "Vessel 1": Sheet([VESSEL, *ROWS])})
+        staged_id = _staged(client, previewing, "Run 8.xlsx", data)
 
-    response = _inspect(client, previewing, staged_id)
+        response = _inspect(client, previewing, staged_id)
 
-    assert response.status_code == 200, response.text
-    body = response.json()
-    unread = body["sheets"][0]
-    assert (unread["name"], unread["tables"], unread["unlikely"]) == (name, [], "unreadable")
-    assert (unread["refusal"]["code"], unread["refusal"]["context"]["failure"]) == (
-        "layout_workbook_invalid",
-        "sheet_name",
-    )
-    assert (body["container"]["sheet"], body["refusal"]) == ("Vessel 1", None)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        unread = body["sheets"][0]
+        assert (unread["name"], unread["tables"], unread["unlikely"]) == (name, [], "unreadable")
+        assert (unread["refusal"]["code"], unread["refusal"]["context"]["failure"]) == (
+            "layout_workbook_invalid",
+            "sheet_name",
+        )
+        assert (body["container"]["sheet"], body["refusal"]) == ("Vessel 1", None)
 
 
 def test_inspection_refuses_a_default_sheet_over_the_name_limit(previewing, client):

@@ -86,64 +86,42 @@ def author(session, monkeypatch, demo_workspace):
 
 
 @pytest.mark.integration
-def test_an_unknown_workspace_names_the_command_that_creates_it(session):
-    with pytest.raises(DemoCorpusLoadError) as error:
-        _require_active_workspace(session, "demo-lab")
-    assert "ensure_demo_workspace" in str(error.value)
+def test_only_an_active_workspace_is_loaded_and_a_refusal_exits_two(session, monkeypatch, capsys):
+    for status in ("archived", "quarantined"):
+        _workspace(session, slug=f"{status}-lab", status=status)
+        with pytest.raises(DemoCorpusLoadError, match=status):
+            _require_active_workspace(session, f"{status}-lab")
+    active = _workspace(session, slug="anything-at-all")
+    assert _require_active_workspace(session, "anything-at-all").id == active.id
+    assert _require_active_workspace(session, str(active.id)).id == active.id
+
+    _patch_session(monkeypatch, session)
+    arguments = ["--manifest", str(PREVIEW_MANIFEST), "--workspace", "demo-lab", "--dry-run"]
+    assert main(arguments) == 2
+    assert "ensure_demo_workspace" in capsys.readouterr().err
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("status", ["archived", "quarantined"])
-def test_a_workspace_that_is_not_active_is_refused(session, status):
-    _workspace(session, status=status)
-    with pytest.raises(DemoCorpusLoadError) as error:
-        _require_active_workspace(session, "demo-lab")
-    assert status in str(error.value)
-
-
-@pytest.mark.integration
-def test_any_active_workspace_is_accepted_by_slug_or_id(session):
-    workspace = _workspace(session, slug="anything-at-all")
-    assert _require_active_workspace(session, "anything-at-all").id == workspace.id
-    assert _require_active_workspace(session, str(workspace.id)).id == workspace.id
-
-
-@pytest.mark.integration
-def test_a_missing_manifest_says_where_the_corpus_mount_is(session, tmp_path):
-    workspace = _workspace(session)
-    with pytest.raises(DemoCorpusLoadError) as error:
-        build_inventory(session, tmp_path / "manifest.jsonl", workspace)
-    assert "/corpus" in str(error.value)
-
-
-@pytest.mark.integration
-def test_a_corrupt_manifest_is_refused_before_any_write(session, tmp_path):
+def test_the_inventory_describes_the_manifest_and_refuses_an_unreadable_one(session, tmp_path):
     workspace = _workspace(session)
     manifest = tmp_path / "manifest.jsonl"
-    manifest.write_text("{}\n")
-    with pytest.raises(DemoCorpusLoadError) as error:
+    with pytest.raises(DemoCorpusLoadError, match="/corpus"):
         build_inventory(session, manifest, workspace)
-    assert "not loadable" in str(error.value)
+    manifest.write_text("{}\n")
+    with pytest.raises(DemoCorpusLoadError, match="not loadable"):
+        build_inventory(session, manifest, workspace)
 
-
-@pytest.mark.integration
-def test_the_inventory_counts_the_manifest_and_an_empty_ledger(session):
-    workspace = _workspace(session)
     inventory = build_inventory(session, PREVIEW_MANIFEST, workspace)
     assert inventory.corpus_name == "company_history_preview"
-    assert inventory.entry_count == 12
-    assert inventory.selected_count == 12
+    assert (inventory.entry_count, inventory.selected_count) == (12, 12)
     assert inventory.expected_measurement_count == 112389
     assert (inventory.already_completed, inventory.previously_failed) == (0, 0)
     assert inventory.never_attempted == 12
     assert inventory.is_resume is False
-
-
-@pytest.mark.integration
-def test_the_inventory_honours_the_limit(session):
-    workspace = _workspace(session)
-    inventory = build_inventory(session, PREVIEW_MANIFEST, workspace, limit=3)
-    assert (inventory.entry_count, inventory.selected_count) == (12, 3)
+    lines = "\n".join(inventory.lines())
+    assert all(shown in lines for shown in ("company_history_preview", "demo-lab", "112,389"))
+    limited = build_inventory(session, PREVIEW_MANIFEST, workspace, limit=3)
+    assert (limited.entry_count, limited.selected_count) == (12, 3)
 
 
 @pytest.mark.integration
@@ -180,15 +158,6 @@ def test_the_inventory_reads_a_partial_ledger_as_a_resume(session):
     assert (inventory.already_completed, inventory.previously_failed) == (7, 1)
     assert inventory.never_attempted == 4
     assert inventory.is_resume is True
-
-
-@pytest.mark.integration
-def test_the_inventory_lines_name_the_workspace_and_the_corpus(session):
-    workspace = _workspace(session)
-    lines = "\n".join(build_inventory(session, PREVIEW_MANIFEST, workspace).lines())
-    assert "company_history_preview" in lines
-    assert "demo-lab" in lines
-    assert "112,389" in lines
 
 
 def test_an_undeclared_measurement_total_reads_as_undeclared():
@@ -236,107 +205,75 @@ def test_progress_states_elapsed_and_remaining_time_as_hours_minutes_seconds(cap
     assert capsys.readouterr().out.rstrip().endswith("elapsed=1:02:05 eta=11:22:55")
 
 
-def test_progress_with_a_zero_interval_prints_only_the_ends(capsys):
-    ticks = iter(range(0, 1000))
-    report = _progress_printer(every=0, stream=sys.stdout, clock=lambda: next(ticks))
-    for processed in range(1, 13):
-        report(processed, 12, _FakeSummary())
-    assert len(capsys.readouterr().out.splitlines()) == 2
-
-
 @pytest.mark.integration
-def test_a_missing_demo_author_is_refused_before_the_corpus_is_written(session, monkeypatch):
-    _workspace(session)
-    monkeypatch.setenv("DEMO_AUTHOR_EMAIL", DEMO_AUTHOR_EMAIL)
-    with pytest.raises(DemoCorpusLoadError) as error:
-        load_demo_corpus(
-            session,
-            manifest_path=PREVIEW_MANIFEST,
-            workspace_selector="demo-lab",
-        )
-    assert "ensure_demo_author" in str(error.value)
-    assert session.query(CorpusLoad).count() == 0
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("membership_role", [None, "viewer", "scientist"])
 def test_load_refuses_a_demo_author_without_an_active_scientist_membership(
-    session, author, membership_role
+    session, author, monkeypatch
 ):
     workspace = _workspace(session, slug="other-lab")
-    if membership_role is not None:
-        session.add(
-            WorkspaceMembership(
-                workspace_id=workspace.id,
-                user_id=author.id,
-                role_id=session.scalar(select(Role.id).where(Role.name == membership_role)),
-                is_active=membership_role == "viewer",
+    with monkeypatch.context() as unknown:
+        unknown.setenv("DEMO_AUTHOR_EMAIL", "nobody@example.com")
+        with pytest.raises(DemoCorpusLoadError, match="ensure_demo_author"):
+            load_demo_corpus(
+                session, manifest_path=PREVIEW_MANIFEST, workspace_selector=workspace.slug
             )
-        )
-        session.commit()
+    membership = WorkspaceMembership(workspace_id=workspace.id, user_id=author.id)
+    for role, is_active in ((None, False), ("viewer", True), ("scientist", False)):
+        if role is not None:
+            membership.role_id = session.scalar(select(Role.id).where(Role.name == role))
+            membership.is_active = is_active
+            session.add(membership)
+            session.commit()
 
-    with pytest.raises(
-        DemoCorpusLoadError, match=r"ensure_demo_author --workspace other-lab --credentials"
-    ):
-        load_demo_corpus(session, manifest_path=PREVIEW_MANIFEST, workspace_selector=workspace.slug)
+        with pytest.raises(
+            DemoCorpusLoadError, match=r"ensure_demo_author --workspace other-lab --credentials"
+        ):
+            load_demo_corpus(
+                session, manifest_path=PREVIEW_MANIFEST, workspace_selector=workspace.slug
+            )
     assert session.query(CorpusLoad).count() == 0
 
 
 @pytest.mark.integration
-def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch, author):
-    def _refuse(*args, **kwargs):
-        raise MetricCatalogNotReadyError({"od_600", "glucose_conc"})
-
-    monkeypatch.setattr("app.db.load_demo_corpus.load_corpus", _refuse)
-    with pytest.raises(DemoCorpusLoadError) as error:
-        load_demo_corpus(
-            session,
-            manifest_path=PREVIEW_MANIFEST,
-            workspace_selector="demo-lab",
-        )
-    message = str(error.value)
-    assert "app.db.seeds.runner metrics" in message
-    assert (
-        "global metric catalog is not ready for corpus measurements: glucose_conc, od_600"
-        in message
-    )
+def test_a_loader_failure_is_an_operator_error_not_a_traceback(session, monkeypatch, author):
+    for failure, *shown in (
+        (
+            MetricCatalogNotReadyError({"od_600", "glucose_conc"}),
+            "app.db.seeds.runner metrics",
+            "global metric catalog is not ready for corpus measurements: glucose_conc, od_600",
+        ),
+        (
+            RuntimeError("existing corpus ledger has a different expected run count"),
+            "different expected run count",
+        ),
+    ):
+        monkeypatch.setattr("app.db.load_demo_corpus.load_corpus", Mock(side_effect=failure))
+        with pytest.raises(DemoCorpusLoadError) as error:
+            load_demo_corpus(session, manifest_path=PREVIEW_MANIFEST, workspace_selector="demo-lab")
+        assert all(text in str(error.value) for text in shown)
 
 
 @pytest.mark.integration
-def test_a_loader_runtime_failure_is_an_operator_error_not_a_traceback(
-    session, monkeypatch, author
+def test_a_clean_dry_run_under_the_shipped_unit_plans_exits_zero_and_writes_nothing(
+    session, monkeypatch, capsys, author, tmp_path
 ):
-    def _refuse(*args, **kwargs):
-        raise RuntimeError("existing corpus ledger has a different expected run count")
-
-    monkeypatch.setattr("app.db.load_demo_corpus.load_corpus", _refuse)
-    with pytest.raises(DemoCorpusLoadError) as error:
-        load_demo_corpus(
-            session,
-            manifest_path=PREVIEW_MANIFEST,
-            workspace_selector="demo-lab",
-        )
-    assert "different expected run count" in str(error.value)
-
-
-@pytest.mark.integration
-def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys, author):
     for path in CANONICAL_UNIT_PLANS:
         adopt_canonical_units(
             session, read_canonical_unit_plan(path), actor="bootstrap plan test", apply=True
         )
         session.commit()
-    summary = load_demo_corpus(
-        session,
-        manifest_path=PREVIEW_MANIFEST,
-        workspace_selector="demo-lab",
-        dry_run=True,
-    )
-    assert (summary.created, summary.adopted, summary.skipped, summary.failed) == (0, 0, 0, 0)
-    assert summary.expected == 12
-    assert session.query(Run).count() == 0
-    assert session.query(CorpusLoad).count() == 0
-    assert "Validating demo corpus" in capsys.readouterr().out
+    storage_root = tmp_path / "retained"
+    monkeypatch.setattr("app.db.corpus.loader.resolve_upload_storage_dir", lambda: storage_root)
+    _patch_session(monkeypatch, session)
+
+    code = main(["--manifest", str(PREVIEW_MANIFEST), "--workspace", "demo-lab", "--dry-run"])
+
+    assert code == 0
+    printed = capsys.readouterr().out
+    assert "Validating demo corpus" in printed
+    assert "validated company_history_preview" in printed
+    for model in (Run, CorpusLoad, CorpusLoadItem, DataSource):
+        assert session.query(model).count() == 0
+    assert not storage_root.exists()
 
 
 @pytest.mark.integration
@@ -467,39 +404,6 @@ def test_ensure_demo_author_leaves_no_credentials_when_commit_fails(
 
 
 @pytest.mark.integration
-def test_main_exits_two_when_the_workspace_is_missing(session, monkeypatch, capsys):
-    _patch_session(monkeypatch, session)
-    code = main(
-        [
-            "--manifest",
-            str(PREVIEW_MANIFEST),
-            "--workspace",
-            "demo-lab",
-            "--dry-run",
-        ]
-    )
-    assert code == 2
-    assert "ensure_demo_workspace" in capsys.readouterr().err
-
-
-@pytest.mark.integration
-def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys, author):
-    adopt_corpus_gas_units()
-    _patch_session(monkeypatch, session)
-    code = main(
-        [
-            "--manifest",
-            str(PREVIEW_MANIFEST),
-            "--workspace",
-            "demo-lab",
-            "--dry-run",
-        ]
-    )
-    assert code == 0
-    assert "validated company_history_preview" in capsys.readouterr().out
-
-
-@pytest.mark.integration
 def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
     session, monkeypatch, capsys, author
 ):
@@ -533,10 +437,7 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(("limit", "exit_code"), [(0, 0), (1, 1)])
-def test_main_reports_a_rejected_source_marker(
-    session, monkeypatch, capsys, tmp_path, limit, exit_code, author
-):
+def test_main_reports_a_rejected_source_marker_once(session, monkeypatch, capsys, tmp_path, author):
     adopt_corpus_gas_units()
     _patch_session(monkeypatch, session)
     directory = tmp_path / str(uuid4())
@@ -546,17 +447,10 @@ def test_main_reports_a_rejected_source_marker(
     monkeypatch.setattr(
         "app.db.corpus.loader._load_entry", Mock(side_effect=RuntimeError("entry failed"))
     )
-    code = main(
-        [
-            "--manifest",
-            str(PREVIEW_MANIFEST),
-            "--workspace",
-            "demo-lab",
-            "--limit",
-            str(limit),
-        ]
-    )
-    assert code == exit_code
+
+    code = main(["--manifest", str(PREVIEW_MANIFEST), "--workspace", "demo-lab", "--limit", "1"])
+
+    assert code == 1
     assert directory.is_dir()
     output = capsys.readouterr().err
     assert str(directory) in output

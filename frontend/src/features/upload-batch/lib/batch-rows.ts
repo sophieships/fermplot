@@ -1,5 +1,6 @@
 import {
   type ChosenRun,
+  experimentEtags,
   placeProblems,
   SPLIT_ROW_MESSAGES,
   type SplitPlace,
@@ -74,7 +75,7 @@ export function placeForRun(name: string, runs: RunIndex): SplitPlace {
   return found.length === 0 ? { kind: 'new', name } : { kind: 'none' };
 }
 
-/** What keeps each file from being sent: no place, or a new run or unit another row names. */
+/** What keeps each file from being sent: no place, or one that conflicts with another row's. */
 export function rowProblems(rows: readonly BatchRow[]): ReadonlyMap<string, string> {
   const placed = rows.filter((row) => row.file.duplicate === null);
   const named = placed.map(({ file, place }) => ({ label: file.id, place }));
@@ -108,17 +109,17 @@ export function batchRequest(
   rows: readonly BatchRow[],
   zone: string | null
 ): SourceFileBatchBody {
-  const etags: Record<string, string> = {};
-  const sent = rows
-    .filter(({ file }) => file.duplicate === null)
-    .map(({ file, place, zone: own }): BatchRowBody => {
+  const sent = rows.filter(({ file }) => file.duplicate === null);
+  return {
+    source_profile_revision_id: revisionId,
+    rows: sent.map(({ file, place, zone: own }): BatchRowBody => {
       const row = { source_file_id: file.id, timezone: zone && (own ?? zone) };
       if (place.kind === 'new') return { ...row, new_run_name: place.name.trim() };
       if (place.kind === 'run' && place.run) return { ...row, run_id: place.run.id };
       if (place.kind !== 'unit' || !place.unit) return row;
-      const { experimentId, unitId, etag } = place.unit;
-      etags[experimentId] = etag;
+      const { experimentId, unitId } = place.unit;
       return { ...row, destination: { experiment_id: experimentId, unit_id: unitId } };
-    });
-  return { source_profile_revision_id: revisionId, rows: sent, experiment_etags: etags };
+    }),
+    experiment_etags: experimentEtags(sent.map(({ place }) => place)),
+  };
 }

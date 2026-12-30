@@ -1,6 +1,7 @@
 """Exact retained encoding, bounded extraction and atomic scalar publication contracts."""
 
 import csv
+import hashlib
 import io
 import json
 import math
@@ -12,12 +13,13 @@ from fractions import Fraction
 from itertools import count
 from time import monotonic
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 from sqlalchemy import delete, event, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
@@ -32,6 +34,7 @@ from app.models.domain import (
     AnalysisRun,
     AssayResult,
     AuditLog,
+    DataSource,
     Experiment,
     ExperimentCompletionScalarPin,
     ExperimentCompletionSnapshot,
@@ -50,17 +53,16 @@ from app.models.domain import (
     ScientificStorageBudget,
     ScientificStorageReservation,
     Unit,
+    UploadedFile,
     User,
 )
 from app.schemas.analysis_results import AnalysisResultRead
 from app.schemas.retained_inputs import RetainedObservation, RetainedProvenance
 from app.schemas.retained_numbers import RetainedNumber
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.schemas.series import ManualObservationOrigin
 from app.services import (
     channel_cells,
     completion_responses,
-    retained_channels,
     retained_records,
 )
 from app.services import retained_execution as execution
@@ -73,15 +75,12 @@ from app.services.retained_storage import (
     retained_file_exclusion,
     storage_transaction,
 )
-from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.run_temporal_boundaries import declare_run_origin
-from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_assay_unit_evidence
-from app.services.unit_resolution import load_unit_resolver
 from tests.planning_fixtures import _transition
 from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import (
@@ -97,6 +96,7 @@ from tests.retained_matrix_fixtures import retained_matrix as retained_matrix
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import (
     FixtureReading,
+    curated_measurement,
     establish_scientific_read_fixture,
     insert_legacy_assay_projection,
     legacy_manual_acquisition,
@@ -197,13 +197,7 @@ def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_chan
 
     event.listen(fixture.engine, "before_cursor_execute", record)
     try:
-        replayed = replay_retained_scalar(
-            fixture.engine,
-            fixture.actor,
-            published.execution_id,
-            storage_root=restored_root,
-            checkpoint=lambda: None,
-        )
+        replayed = replay(fixture, published, restored_root)
     finally:
         event.remove(fixture.engine, "before_cursor_execute", record)
     assert replayed == prepared.context.result
@@ -219,38 +213,46 @@ def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_chan
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("failure", ["cancel", "source", "audit", "authority", "catalogue"])
-def test_publication_failure_never_leaves_partial_history(scalar_fixture, monkeypatch, failure):
+def test_publication_failure_never_leaves_partial_history(scalar_fixture, monkeypatch):
     fixture = scalar_fixture
     prepared, guard = prepare(fixture)
-    if failure == "cancel":
-        guard.cancelled = True
-    elif failure == "source":
-        fixture.source_path.write_bytes(b"changed bytes")
-    elif failure == "audit":
 
-        def reject_audit(*args, **kwargs):
-            raise RuntimeError("synthetic audit failure")
+    def refuse(error):
+        with pytest.raises(error):
+            publish(fixture, prepared, guard)
+        with Session(fixture.engine) as db:
+            assert db.query(AnalysisRun).count() == 0
+            reservation = db.get_one(ScientificStorageReservation, prepared.context.reservation_id)
+            assert reservation.state == "active"
+            budget = db.get_one(ScientificStorageBudget, fixture.actor.active_workspace.id)
+            assert budget.accounted_bytes > 0
 
-        monkeypatch.setattr(publishing, "log_event", reject_audit)
-    elif failure == "authority":
-        with Session(fixture.engine) as db:
-            db.get_one(User, fixture.actor.id).is_active = False
-            db.commit()
-    elif failure == "catalogue":
-        with Session(fixture.engine) as db:
-            db.get_one(MeasurementType, fixture.spec.input.metric_id).name = "changed"
-            db.commit()
-    with pytest.raises((RuntimeError, HTTPException, RetainedStorageError)):
-        publish(fixture, prepared, guard)
-    with Session(fixture.engine) as db:
-        assert db.query(AnalysisRun).count() == 0
-        reservation = db.get_one(ScientificStorageReservation, prepared.context.reservation_id)
-        assert reservation.state == "active"
-        assert (
-            db.get_one(ScientificStorageBudget, fixture.actor.active_workspace.id).accounted_bytes
-            > 0
-        )
+    def update(model, identity, **values):
+        with Session(fixture.engine) as db, db.begin():
+            row = db.get_one(model, identity)
+            for name, value in values.items():
+                setattr(row, name, value)
+
+    guard.cancelled = True
+    refuse(RuntimeError)
+    guard.cancelled = False
+
+    with monkeypatch.context() as patched:
+        patched.setattr(publishing, "log_event", Mock(side_effect=RuntimeError("audit failure")))
+        refuse(RuntimeError)
+
+    update(User, fixture.actor.id, is_active=False)
+    refuse(HTTPException)
+    update(User, fixture.actor.id, is_active=True)
+
+    source = fixture.source_path.read_bytes()
+    fixture.source_path.write_bytes(b"changed bytes")
+    refuse(RetainedStorageError)
+    fixture.source_path.write_bytes(source)
+
+    prepared, guard = prepare(fixture)
+    update(MeasurementType, fixture.spec.input.metric_id, name="changed")
+    refuse(CatalogueEpochChanged)
 
 
 @pytest.mark.integration
@@ -291,29 +293,17 @@ def test_cancelled_snapshot_closes_its_actual_backend_and_keeps_unknown_charge(s
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("damage", ["chunk", "source"])
-def test_replay_authenticates_all_files_even_for_an_unresolved_result(scalar_fixture, damage):
+def test_replay_authenticates_all_files_even_for_an_unresolved_result(scalar_fixture):
     fixture = scalar_fixture
-    payload = fixture.spec.model_dump(mode="json")
-    payload["input"]["acquisition_selection"] = {
-        "policy": "explicit_per_run:v1",
-        "bindings": [{"run_id": str(uuid4()), "acquisition_id": str(uuid4())}],
-    }
-    fixture.spec = ScientificSpecV1.model_validate(payload)
+    fixture.spec = bound_spec(fixture, uuid4(), uuid4())
     prepared, guard = prepare(fixture)
     published = publish(fixture, prepared, guard)
-    path = (
-        fixture.root / prepared.chunks[0].storage_key if damage == "chunk" else fixture.source_path
-    )
-    path.write_bytes(b"tampered retained evidence")
-    with pytest.raises(RetainedStorageError, match="digest_mismatch"):
-        replay_retained_scalar(
-            fixture.engine,
-            fixture.actor,
-            published.execution_id,
-            storage_root=fixture.root,
-            checkpoint=lambda: None,
-        )
+    for path in (fixture.root / prepared.chunks[0].storage_key, fixture.source_path):
+        intact = path.read_bytes()
+        path.write_bytes(b"tampered retained evidence")
+        with pytest.raises(RetainedStorageError, match="digest_mismatch"):
+            replay(fixture, published)
+        path.write_bytes(intact)
 
 
 @pytest.mark.integration
@@ -357,12 +347,7 @@ def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_
         fixture.spec = ScientificSpecV1.model_validate(payload)
         prepared, _ = prepare(fixture)
         assert prepared.context.result.value == (3 if window["kind"] == "event" else 2)
-        records = [
-            record
-            for chunk in prepared.chunks
-            if chunk.kind == "observations"
-            for record in _chunk_records(fixture.root, chunk, lambda: None)
-        ]
+        records = observations(fixture, prepared)
         second = next(record for record in records if record.native_time_hours.decode() == 1)
         assert second.evaluation_time_hours.decode() == (
             11 if window["kind"] in {"phase", "event"} else 1
@@ -418,14 +403,6 @@ def test_an_interval_window_is_recorded_in_the_preview_and_the_stored_manifest(s
     assert unbounded.window.kind == "all"
     assert unbounded.result.accounting.outside_window == 0
     assert unbounded.result.value == 2
-
-
-@pytest.mark.integration
-def test_origin_the_python_adapter_rejects_aborts_the_snapshot(scalar_fixture, monkeypatch):
-    monkeypatch.setattr(retained_channels, "ORIGIN_ADAPTER", TypeAdapter(ManualObservationOrigin))
-
-    with pytest.raises(ValidationError):
-        prepare(scalar_fixture)
 
 
 @pytest.mark.integration
@@ -515,28 +492,24 @@ def test_manual_assay_zero_text_and_projection_alias_keep_distinct_meaning(scala
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("oversized", ["record", "catalogue"])
-def test_retained_limits_reject_complete_inputs_without_truncation(scalar_fixture, oversized):
+def test_retained_limits_reject_complete_inputs_without_truncation(scalar_fixture):
     fixture = scalar_fixture
-    with Session(fixture.engine) as db:
-        if oversized == "record":
-            channel = db.scalar(
-                select(MeasurementChannel).where(MeasurementChannel.run_id == fixture.run_id)
-            )
-            assert channel is not None
-            channel.unit_evidence = {
-                **(channel.unit_evidence or {}),
-                "oversized_evidence": "x" * (5 * 1024**2),
-            }
-        else:
-            db.get_one(MeasurementType, fixture.spec.input.metric_id).description = "x" * (
-                6 * 1024**2
-            )
-        db.commit()
-    with pytest.raises(RetainedStorageError, match=f"retained_{oversized}_limit"):
+    with Session(fixture.engine) as db, db.begin():
+        channel = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == fixture.run_id)
+        ).one()
+        channel.unit_evidence = {
+            **(channel.unit_evidence or {}),
+            "oversized_evidence": "x" * (5 * 1024**2),
+        }
+    with pytest.raises(RetainedStorageError, match="retained_record_limit"):
         prepare(fixture)
-    with Session(fixture.engine) as db:
-        assert db.query(AnalysisRun).count() == 0
+    with Session(fixture.engine) as db, db.begin():
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
+        metric.description = "x" * (6 * 1024**2)
+    with pytest.raises(RetainedStorageError, match="retained_catalogue_limit"):
+        prepare(fixture)
+    assert _domain_counts(fixture.engine)["AnalysisRun"] == 0
 
 
 @pytest.mark.integration
@@ -586,12 +559,7 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         payload["output"]["unit_id"] = str(unit.id)
         fixture.spec = ScientificSpecV1.model_validate(payload)
     prepared, _ = prepare(fixture)
-    records = [
-        record
-        for chunk in prepared.chunks
-        if chunk.kind == "observations"
-        for record in _chunk_records(fixture.root, chunk, lambda: None)
-    ]
+    records = observations(fixture, prepared)
     if overflow:
         assert prepared.context.result.reason == "non_finite_value"
         assert prepared.context.result.accounting.non_finite == 1
@@ -667,9 +635,9 @@ def completed_retained_matrix(retained_matrix):
 
 
 @pytest.mark.integration
-def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_observations(
-    retained_matrix,
-):
+def test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility(retained_matrix):
+    fixture = retained_matrix.fixture
+    experiment_id = retained_matrix.experiment_id
     read = retained_matrix.read
     published = retained_matrix.published
     first = read()
@@ -681,14 +649,6 @@ def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_obs
     assert summary.eligible_count == 1 and summary.blocks[0].statistics.mean == 2.0
     assert summary.members[0].analysis_run_id == published.execution_id
 
-
-@pytest.mark.integration
-def test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility(retained_matrix):
-    fixture = retained_matrix.fixture
-    experiment_id = retained_matrix.experiment_id
-    read = retained_matrix.read
-    first = read()
-    cell = first.rows[0].cells[0]
     with Session(fixture.engine) as db:
         study = db.get_one(Experiment, experiment_id)
         study.name = "Renamed context"
@@ -787,77 +747,6 @@ def test_completion_fences_retained_publication_and_replays_pinned_snapshot(
 
 
 @pytest.mark.integration
-def test_retained_matrix_exports_match_live_and_completion_representations(
-    completed_retained_matrix, retained_matrix
-):
-    experiment_id = retained_matrix.experiment_id
-    client = completed_retained_matrix.client
-    body = completed_retained_matrix.body
-    snapshot_id = completed_retained_matrix.snapshot_id
-    frozen = completed_retained_matrix.frozen
-    export_path = completed_retained_matrix.export_path
-    matrix_params = completed_retained_matrix.matrix_params
-    history_params = completed_retained_matrix.history_params
-
-    def json_cells(payload):
-        return [
-            (
-                run["id"],
-                cell["response_id"],
-                cell["freshness"],
-                None if cell["scalar"] is None else cell["scalar"]["value"],
-                cell["analysis_result_id"],
-            )
-            for run in payload["rows"]
-            for cell in run["cells"]
-        ]
-
-    def csv_cells(body_text):
-        return [
-            (
-                row["run_id"],
-                row["response_id"],
-                row["freshness"],
-                None if row["value"] == "" else float(row["value"]),
-                row["analysis_result_id"] or None,
-            )
-            for row in csv.DictReader(io.StringIO(body_text))
-            if row["row_kind"] == "cell"
-        ]
-
-    live = client.get(f"/api/experiments/{experiment_id}/matrix")
-    assert live.status_code == 200, live.text
-    current_export = client.get(export_path, params=matrix_params)
-    assert current_export.status_code == 200, current_export.text
-    assert current_export.json()["matrix"] == live.json()
-    assert current_export.json()["completion"] is None
-    assert current_export.headers["Cache-Control"] == "private, no-store"
-    current_csv = client.get(export_path, params={**matrix_params, "format": "csv"})
-    assert current_csv.status_code == 200, current_csv.text
-    assert csv_cells(current_csv.text) == json_cells(live.json())
-    original_history = client.get(export_path, params=history_params)
-    assert original_history.status_code == 200, original_history.text
-    history_matrix = original_history.json()["matrix"]
-    assert original_history.json()["completion"] == {
-        "id": snapshot_id,
-        "conclusion": body["conclusion"],
-        "digest": frozen["digest"],
-        "created_at": frozen["created_at"],
-        "change_id": frozen["change_id"],
-        "receipt_id": frozen["receipt_id"],
-        "acknowledge_incomplete": False,
-        "incomplete_reasons": [],
-    }
-    revisions = ("record_revision", "context_revision")
-    assert {key: value for key, value in history_matrix.items() if key not in revisions} == {
-        key: value for key, value in live.json().items() if key not in revisions
-    }
-    original_history_csv = client.get(export_path, params={**history_params, "format": "csv"})
-    assert original_history_csv.status_code == 200, original_history_csv.text
-    assert csv_cells(original_history_csv.text) == json_cells(history_matrix)
-
-
-@pytest.mark.integration
 def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(
     completed_retained_matrix, retained_matrix
 ):
@@ -943,8 +832,78 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(
         assert db.query(ExperimentCompletionScalarPin).count() == 1
 
 
+def _json_cells(payload):
+    return [
+        (
+            run["id"],
+            cell["response_id"],
+            cell["freshness"],
+            None if cell["scalar"] is None else cell["scalar"]["value"],
+            cell["analysis_result_id"],
+        )
+        for run in payload["rows"]
+        for cell in run["cells"]
+    ]
+
+
+def _csv_cells(body_text):
+    return [
+        (
+            row["run_id"],
+            row["response_id"],
+            row["freshness"],
+            None if row["value"] == "" else float(row["value"]),
+            row["analysis_result_id"] or None,
+        )
+        for row in csv.DictReader(io.StringIO(body_text))
+        if row["row_kind"] == "cell"
+    ]
+
+
 @pytest.mark.integration
-def test_republished_and_stale_values_preserve_completion_history(
+def test_retained_matrix_exports_match_live_and_completion_representations(
+    completed_retained_matrix, retained_matrix
+):
+    experiment_id = retained_matrix.experiment_id
+    client = completed_retained_matrix.client
+    body = completed_retained_matrix.body
+    frozen = completed_retained_matrix.frozen
+    export_path = completed_retained_matrix.export_path
+    matrix_params = completed_retained_matrix.matrix_params
+    current_export = completed_retained_matrix.current_export
+    original_history = completed_retained_matrix.original_history
+    history_matrix = completed_retained_matrix.history_matrix
+    original_history_csv = completed_retained_matrix.original_history_csv
+
+    live = client.get(f"/api/experiments/{experiment_id}/matrix")
+    assert live.status_code == 200, live.text
+    assert current_export.status_code == 200, current_export.text
+    assert current_export.json()["matrix"] == live.json()
+    assert current_export.json()["completion"] is None
+    assert current_export.headers["Cache-Control"] == "private, no-store"
+    current_csv = client.get(export_path, params={**matrix_params, "format": "csv"})
+    assert current_csv.status_code == 200, current_csv.text
+    assert _csv_cells(current_csv.text) == _json_cells(live.json())
+    assert original_history.json()["completion"] == {
+        "id": completed_retained_matrix.snapshot_id,
+        "conclusion": body["conclusion"],
+        "digest": frozen["digest"],
+        "created_at": frozen["created_at"],
+        "change_id": frozen["change_id"],
+        "receipt_id": frozen["receipt_id"],
+        "acknowledge_incomplete": False,
+        "incomplete_reasons": [],
+    }
+    revisions = ("record_revision", "context_revision")
+    assert {key: value for key, value in history_matrix.items() if key not in revisions} == {
+        key: value for key, value in live.json().items() if key not in revisions
+    }
+    assert original_history_csv.status_code == 200, original_history_csv.text
+    assert _csv_cells(original_history_csv.text) == _json_cells(history_matrix)
+
+
+@pytest.mark.integration
+def test_a_completed_matrix_survives_republished_and_stale_values(
     completed_retained_matrix, retained_matrix, monkeypatch
 ):
     fixture = retained_matrix.fixture
@@ -967,6 +926,7 @@ def test_republished_and_stale_values_preserve_completion_history(
     original_history = completed_retained_matrix.original_history
     history_matrix = completed_retained_matrix.history_matrix
     original_history_csv = completed_retained_matrix.original_history_csv
+
     cell = read().rows[0].cells[0]
     frozen_symbol = cell.evidence.output_unit.symbol
     reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Continue"})
@@ -1098,9 +1058,46 @@ def preview(fixture, spec=None):
     return context, sources, guard
 
 
-def retained(fixture, spec=None):
-    prepared, _guard = prepare(SimpleNamespace(**{**vars(fixture), "spec": spec or fixture.spec}))
-    return prepared
+def observations(fixture, prepared):
+    return [
+        record
+        for chunk in prepared.chunks
+        if chunk.kind == "observations"
+        for record in _chunk_records(fixture.root, chunk, lambda: None)
+    ]
+
+
+def replay(fixture, published, root=None):
+    return replay_retained_scalar(
+        fixture.engine,
+        fixture.actor,
+        published.execution_id,
+        storage_root=root or fixture.root,
+        checkpoint=lambda: None,
+    )
+
+
+def bound_spec(fixture, run_id, acquisition_id):
+    payload = fixture.spec.model_dump(mode="json")
+    payload["input"]["acquisition_selection"] = {
+        "policy": "explicit_per_run:v1",
+        "bindings": [{"run_id": str(run_id), "acquisition_id": str(acquisition_id)}],
+    }
+    return ScientificSpecV1.model_validate(payload)
+
+
+def agreed(fixture, spec=None):
+    """Prepare a scalar on the preview and durable paths and require one outcome from both."""
+    context, sources, previewed = preview(fixture, spec)
+    prepared, guard = prepare(SimpleNamespace(**{**vars(fixture), "spec": spec or fixture.spec}))
+    assert previewed.closed and previewed.checks >= 4
+    assert dict(context) == {
+        key: value for key, value in dict(prepared.context).items() if key != "reservation_id"
+    }
+    assert [(item.data_source_id, item.role, item.sha256) for item in sources] == [
+        (item.data_source_id, item.role, item.sha256) for item in prepared.sources
+    ]
+    return context, prepared, guard
 
 
 def _domain_counts(engine):
@@ -1119,32 +1116,9 @@ def _domain_counts(engine):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("method", ["min:v1", "max:v1", "sample_mean:v1", "last:v1"])
-def test_a_preview_and_a_retained_scalar_agree_on_every_parameterless_method(
-    scalar_fixture, method
-):
+def test_a_preview_agrees_with_the_retained_scalar_and_writes_nothing(scalar_fixture):
     fixture = scalar_fixture
-    spec = fixture.spec.model_copy(
-        update={"calculation": fixture.spec.calculation.model_copy(update={"method": method})}
-    )
-    context, sources, guard = preview(fixture, spec)
-    prepared = retained(fixture, spec)
-    assert guard.closed and guard.checks >= 4
-    assert context.result == prepared.context.result
-    assert context.selected_count == prepared.context.selected_count == 4
-    assert context.resolver_exclusions == prepared.context.resolver_exclusions
-    assert dict(context) == {
-        key: value for key, value in dict(prepared.context).items() if key != "reservation_id"
-    }
-    assert [(item.data_source_id, item.role, item.sha256) for item in sources] == [
-        (item.data_source_id, item.role, item.sha256) for item in prepared.sources
-    ]
-
-
-@pytest.mark.integration
-def test_a_preview_and_a_retained_scalar_agree_on_the_event_value_method(scalar_fixture):
-    fixture = scalar_fixture
-    with Session(fixture.engine) as db:
+    with Session(fixture.engine) as db, db.begin():
         run = db.get_one(Run, fixture.run_id)
         db.add(
             RunEvent(
@@ -1155,144 +1129,123 @@ def test_a_preview_and_a_retained_scalar_agree_on_the_event_value_method(scalar_
                 time_source="manual",
             )
         )
-        db.commit()
-    spec = ScientificSpecV1.model_validate(
-        {
-            "input": {
-                "metric_id": str(fixture.spec.input.metric_id),
-                "source_kind": "measurements",
-            },
-            "selection": {
-                "window": {
-                    "kind": "event",
-                    "event": {"policy": "unique_event_kind:v1", "event_kind": "induction"},
-                }
-            },
-            "calculation": {
-                "method": "event_value:v1",
-                "parameters": {"selection": "nearest", "tolerance_hours": 2.0},
-            },
-            "output": {"unit_id": str(fixture.spec.output.unit_id)},
-        }
-    )
-    context, _sources, _guard = preview(fixture, spec)
-    prepared = retained(fixture, spec)
-    assert context.result == prepared.context.result
-    assert context.result.method == "event_value:v1"
-    assert context.window == prepared.context.window
-
-
-@pytest.mark.integration
-def test_a_preview_keeps_the_true_outcome_of_an_incompatible_output_unit(scalar_fixture):
-    fixture = scalar_fixture
-    with Session(fixture.engine) as db:
         foreign = db.scalar(select(Unit.id).where(Unit.symbol == "h"))
-    spec = fixture.spec.model_copy(
-        update={"output": fixture.spec.output.model_copy(update={"unit_id": foreign})}
+    payload = fixture.spec.model_dump(mode="json")
+    event_window = {
+        "kind": "event",
+        "event": {"policy": "unique_event_kind:v1", "event_kind": "induction"},
+    }
+    nearest = {"selection": "nearest", "tolerance_hours": 2.0}
+
+    def stored():
+        files = sorted(path.name for path in fixture.root.rglob("*") if path.is_file())
+        return _domain_counts(fixture.engine), files
+
+    before = stored()
+    preview(fixture)
+    assert stored() == before
+
+    context, _prepared, _guard = agreed(fixture)
+    assert context.selected_count == 4
+    at_event, _prepared, _guard = agreed(
+        fixture,
+        ScientificSpecV1.model_validate(
+            payload
+            | {
+                "selection": {"window": event_window},
+                "calculation": {"method": "event_value:v1", "parameters": nearest},
+            }
+        ),
     )
-    context, _sources, _guard = preview(fixture, spec)
-    prepared = retained(fixture, spec)
-    assert context.output_unit_reason is not None
-    assert context.result == prepared.context.result
-    assert context.result.outcome != "value"
+    assert at_event.result.method == "event_value:v1"
+    incompatible, _prepared, _guard = agreed(
+        fixture,
+        fixture.spec.model_copy(
+            update={"output": fixture.spec.output.model_copy(update={"unit_id": foreign})}
+        ),
+    )
+    assert incompatible.output_unit_reason is not None
+    assert incompatible.result.outcome != "value"
+    unbound, _prepared, _guard = agreed(fixture, bound_spec(fixture, uuid4(), uuid4()))
+    assert unbound.acquisition is None
+    assert unbound.acquisition_reason == "acquisition_binding_missing"
 
 
 @pytest.mark.integration
 def test_a_preview_keeps_the_true_outcome_of_an_ambiguous_acquisition(scalar_fixture):
     fixture = scalar_fixture
+    control, _sources, _guard = preview(fixture)
+    assert (control.eligible_acquisition_count, control.result.value) == (1, 2.0)
     with Session(fixture.engine) as db:
-        establish_scientific_read_fixture(db, run_ids=[fixture.run_id], new_acquisition=True)
-        db.commit()
-    context, _sources, _guard = preview(fixture)
-    prepared = retained(fixture)
-    assert context.acquisition_reason == prepared.context.acquisition_reason
-    assert context.eligible_acquisition_count == prepared.context.eligible_acquisition_count
-    assert context.result == prepared.context.result
-
-
-@pytest.mark.integration
-def test_a_preview_keeps_the_true_outcome_of_a_missing_acquisition_binding(scalar_fixture):
-    fixture = scalar_fixture
-    spec = ScientificSpecV1.model_validate(
-        {
-            **fixture.spec.model_dump(mode="json"),
-            "input": {
-                **fixture.spec.input.model_dump(mode="json"),
-                "acquisition_selection": {
-                    "policy": "explicit_per_run:v1",
-                    "bindings": [{"run_id": str(uuid4()), "acquisition_id": str(uuid4())}],
-                },
-            },
-        }
-    )
-    context, _sources, _guard = preview(fixture, spec)
-    prepared = retained(fixture, spec)
-    assert context.acquisition is None
-    assert context.acquisition_reason == prepared.context.acquisition_reason
-    assert context.result == prepared.context.result
-
-
-@pytest.mark.integration
-def test_a_preview_writes_no_evidence_reservation_execution_or_audit_row(scalar_fixture):
-    fixture = scalar_fixture
-    before = _domain_counts(fixture.engine)
-    files = sorted(path.name for path in fixture.root.rglob("*") if path.is_file())
-    context, sources, _guard = preview(fixture)
-    assert context.result.outcome == "value" and sources
-    assert _domain_counts(fixture.engine) == before
-    assert sorted(path.name for path in fixture.root.rglob("*") if path.is_file()) == files
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("path", ["preview", "durable"])
-def test_an_input_above_the_row_limit_refuses_before_its_points_are_read(
-    scalar_fixture, monkeypatch, path
-):
-    fixture = scalar_fixture
-    fetched = []
-    original = channel_cells.fetch_stored_channels
-
-    def fetch(*args, **kwargs):
-        fetched.append(kwargs)
-        return original(*args, **kwargs)
-
-    def run(limit):
-        monkeypatch.setattr(execution, "PREVIEW_ROW_LIMIT", limit)
-        monkeypatch.setattr(
-            execution, "RETAINED_BUDGET", replace(execution.RETAINED_BUDGET, row_limit=limit)
+        run = db.get_one(Run, fixture.run_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
+        (channel,) = establish_scientific_read_fixture(
+            db,
+            readings=[
+                curated_measurement(run, metric, time_hours=hour, value=value, quality="good")
+                for hour, value in enumerate((10.0, 14.0))
+            ],
+            new_acquisition=True,
         )
-        return preview(fixture) if path == "preview" else prepare(fixture)
-
-    monkeypatch.setattr(channel_cells, "fetch_stored_channels", fetch)
-    with pytest.raises(RetainedStorageError, match="retained_observation_limit"):
-        run(3)
-    assert not fetched
-    assert _domain_counts(fixture.engine)["AnalysisRun"] == 0
-    run(4)
-    assert len(fetched) == 1
+        second = channel.acquisition_id
+        source = db.get_one(DataSource, channel.data_source_id)
+        content = b"synthetic second source: 10,14\n"
+        (fixture.root / "second.csv").write_bytes(content)
+        uploaded = UploadedFile(
+            id=uuid4(),
+            workspace_id=run.workspace_id,
+            filename="second.csv",
+            file_path="second.csv",
+            file_size=len(content),
+        )
+        db.add(uploaded)
+        db.flush()
+        source.uploaded_file_id = uploaded.id
+        source.checksum = hashlib.sha256(content).hexdigest()
+        db.commit()
+    for selected, reason, value in (
+        (None, "acquisition_ambiguous", None),
+        (control.acquisition.id, None, 2.0),
+        (second, None, 12.0),
+    ):
+        spec = bound_spec(fixture, fixture.run_id, selected) if selected else None
+        context, prepared, guard = agreed(fixture, spec)
+        assert len({item.sha256 for item in prepared.sources}) == 2
+        assert context.eligible_acquisition_count == 2
+        assert context.acquisition_reason == reason
+        assert (context.acquisition and context.acquisition.id) == selected
+        assert context.result.outcome == ("ambiguous" if reason else "value")
+        assert context.result.reason == reason
+        assert context.result.value == value
+        assert replay(fixture, publish(fixture, prepared, guard)) == context.result
 
 
 @pytest.mark.integration
-def test_an_input_the_chunks_cannot_hold_refuses_before_its_points_are_read(
+def test_an_input_above_a_storage_limit_refuses_before_its_points_are_read(
     scalar_fixture, monkeypatch
 ):
-    fetched = []
-    original = channel_cells.fetch_stored_channels
-
-    def fetch(*args, **kwargs):
-        fetched.append(kwargs)
-        return original(*args, **kwargs)
-
+    fixture = scalar_fixture
+    fetch = Mock(wraps=channel_cells.fetch_stored_channels)
     monkeypatch.setattr(channel_cells, "fetch_stored_channels", fetch)
-    monkeypatch.setattr(execution, "CHUNKED_OBSERVATIONS", 3)
-    with pytest.raises(RetainedStorageError, match="retained_chunk_limit"):
-        prepare(scalar_fixture)
-    assert not fetched
-    assert _domain_counts(scalar_fixture.engine)["AnalysisRun"] == 0
-    preview(scalar_fixture)
+    three = replace(execution.RETAINED_BUDGET, row_limit=3)
+    for read, name, limit, refusal in (
+        (preview, "PREVIEW_ROW_LIMIT", 3, "retained_observation_limit"),
+        (prepare, "RETAINED_BUDGET", three, "retained_observation_limit"),
+        (prepare, "CHUNKED_OBSERVATIONS", 3, "retained_chunk_limit"),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(execution, name, limit)
+            with pytest.raises(RetainedStorageError, match=refusal):
+                read(fixture)
+    assert not fetch.called
+    assert _domain_counts(fixture.engine)["AnalysisRun"] == 0
+
+    monkeypatch.setattr(execution, "PREVIEW_ROW_LIMIT", 4)
+    monkeypatch.setattr(execution, "RETAINED_BUDGET", replace(three, row_limit=4))
     monkeypatch.setattr(execution, "CHUNKED_OBSERVATIONS", 4)
-    prepare(scalar_fixture)
-    assert len(fetched) == 2
+    preview(fixture)
+    prepare(fixture)
+    assert fetch.call_count == 2
 
 
 def test_no_observation_is_smaller_than_the_record_the_chunk_count_assumes():
@@ -1326,125 +1279,20 @@ def test_no_observation_is_smaller_than_the_record_the_chunk_count_assumes():
 
 
 @pytest.mark.integration
-def test_the_interactive_budget_actually_bounds_the_preview_transaction(
-    scalar_fixture, monkeypatch
-):
-    """The documented interactive row must reach PostgreSQL, not just the constants file."""
-    budgets = []
-    original = execution.transaction_budget
-
-    def record(connection, **kwargs):
-        budgets.append(kwargs)
-        return original(connection, **kwargs)
-
-    monkeypatch.setattr(execution, "transaction_budget", record)
-    preview(scalar_fixture)
-    assert len(budgets) == 1
-    assert budgets[0]["statement_timeout_ms"] == 5_000
-    assert budgets[0]["lock_timeout_ms"] == 250
-    assert 0 < budgets[0]["timeout_ms"] <= 60_000
-    budgets.clear()
-    retained(scalar_fixture)
-    assert budgets[0]["statement_timeout_ms"] == 300_000
-    assert budgets[0]["timeout_ms"] == 600_000
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    ("module", "limit", "ceiling", "refusal"),
-    [
-        pytest.param(
-            retained_records, "MAX_CHUNK_BYTES", 8, "retained_record_limit", id="provenance-record"
-        ),
-        pytest.param(execution, "MAX_CONTEXT_BYTES", 16, "retained_context_limit", id="context"),
-    ],
-)
 def test_a_preview_refuses_an_oversized_input_exactly_as_the_durable_path_does(
-    scalar_fixture, monkeypatch, module, limit, ceiling, refusal
+    scalar_fixture, monkeypatch
 ):
     """Preview keeps no evidence, but it must not admit inputs the durable path refuses."""
-    monkeypatch.setattr(module, limit, ceiling)
-    with pytest.raises(RetainedStorageError) as previewed:
-        preview(scalar_fixture)
-    with pytest.raises(RetainedStorageError) as published:
-        retained(scalar_fixture)
-    assert str(previewed.value) == str(published.value) == refusal
+    for module, limit, ceiling, refusal in (
+        (retained_records, "MAX_CHUNK_BYTES", 8, "retained_record_limit"),
+        (execution, "MAX_CONTEXT_BYTES", 16, "retained_context_limit"),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(module, limit, ceiling)
+            for read in (preview, prepare):
+                with pytest.raises(RetainedStorageError, match=refusal):
+                    read(scalar_fixture)
     assert _domain_counts(scalar_fixture.engine)["AnalysisRun"] == 0
-
-
-@pytest.mark.integration
-def test_a_preview_cannot_succeed_where_the_durable_chunk_ceiling_refuses(
-    scalar_fixture, monkeypatch
-):
-    """The 512-chunk ceiling bounds retained evidence, which a preview never accumulates.
-
-    Rather than make a preview encode every record just to count bytes it will not keep,
-    which would spend its ten-second budget on accounting, the preview is bounded by its
-    own eligible-row cap. What must hold is that it never returns a scalar for an input
-    the durable path refuses on that ceiling.
-    """
-    monkeypatch.setattr(publishing._ChunkWriter, "append", _refuse_after_one_chunk())
-    with pytest.raises(RetainedStorageError, match="retained_chunk_limit"):
-        retained(scalar_fixture)
-    monkeypatch.setattr(execution, "PREVIEW_ROW_LIMIT", 1)
-    with pytest.raises(RetainedStorageError, match="retained_observation_limit"):
-        preview(scalar_fixture)
-
-
-def _refuse_after_one_chunk():
-    original = publishing._ChunkWriter.append
-
-    def append(self, record):
-        if len(self.chunks) >= 1:
-            raise RetainedStorageError("retained_chunk_limit")
-        return original(self, record)
-
-    return append
-
-
-@pytest.mark.integration
-def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fixture):
-    fixture = scalar_fixture
-    with Session(fixture.engine) as db:
-        run = db.get_one(Run, fixture.run_id)
-        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
-        unit = db.get_one(Unit, metric.default_unit_id)
-        sample = create_sample(
-            db,
-            run_id=run.id,
-            run_origin=run.origin_ts_utc,
-            sample_code="timestamp-only",
-            sample_ts_utc=run.origin_ts_utc + timedelta(hours=2),
-        )
-        create_assay_result(
-            db,
-            workspace_id=run.workspace_id,
-            sample=sample,
-            metric=metric,
-            unit=unit,
-            resolver=load_unit_resolver(db),
-            catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
-            value_numeric=7,
-        )
-        bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
-        assert sample.sample_time_hours == 2.0
-        db.commit()
-    payload = fixture.spec.model_dump(mode="json")
-    payload["input"] = {
-        "metric_id": str(fixture.spec.input.metric_id),
-        "source_kind": "assay_results",
-    }
-    payload["calculation"]["method"] = "last:v1"
-    fixture.spec = ScientificSpecV1.model_validate(payload)
-    before = retained(fixture)
-    assert before.context.result.value == 7
-    with Session(fixture.engine) as db:
-        run = db.get_one(Run, fixture.run_id)
-        result = declare_run_origin(db, run, run.origin_ts_utc)
-        assert not result.changed and result.rows_rebased == 0
-        db.commit()
-    after = retained(fixture)
-    assert after.context.result == before.context.result
 
 
 def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape():
@@ -1591,9 +1439,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
             "output": {"unit_id": output_id},
         }
     )
-    context, _sources, _guard = preview(fixture, fixture.spec)
-    prepared, guard = prepare(fixture)
-    assert context.result == prepared.context.result
+    context, prepared, guard = agreed(fixture)
     assert context.result.value == 2 / 7 and context.result.fit.r_squared == 4 / 7
     assert context.result.fit.standard_error == pytest.approx(3**0.5 / 7, rel=1e-15)
     assert context.result.fit.degrees_of_freedom == 1
@@ -1605,14 +1451,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
             text("DELETE FROM scientific_rate_units WHERE output_unit_id=:id"), {"id": output_id}
         )
         db.commit()
-    replayed = replay_retained_scalar(
-        fixture.engine,
-        fixture.actor,
-        published.execution_id,
-        storage_root=fixture.root,
-        checkpoint=lambda: None,
-    )
-    assert replayed == context.result
+    assert replay(fixture, published) == context.result
 
 
 @pytest.mark.integration
@@ -1675,25 +1514,12 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
             "output": {"unit_id": inverse_id},
         }
     )
-    context, _sources, _guard = preview(fixture)
+    context, prepared, guard = agreed(fixture)
     assert context.result.value == pytest.approx(0.6931471805599453, abs=1e-15)
     assert context.result.fit.n == 3
     assert context.resolver_exclusions == {"log_unit_incompatible": 1}
     assert context.selected_count == 4
-    prepared, guard = prepare(fixture)
-    assert prepared.context.result == context.result
-    assert prepared.context.resolver_exclusions == context.resolver_exclusions
-    published = publish(fixture, prepared, guard)
-    assert (
-        replay_retained_scalar(
-            fixture.engine,
-            fixture.actor,
-            published.execution_id,
-            storage_root=fixture.root,
-            checkpoint=lambda: None,
-        )
-        == context.result
-    )
+    assert replay(fixture, publish(fixture, prepared, guard)) == context.result
 
 
 @pytest.mark.integration

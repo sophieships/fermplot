@@ -67,24 +67,20 @@ def test_empty_limits_keep_the_original_plan_digest(study):
     assert after["document_digest"] == before["document_digest"]
 
 
-@pytest.mark.parametrize(
-    ("study", "bounds", "reason"),
-    [
-        ("raw", [{}], "at least one bound"),
-        ("raw", [{"lower": 3, "upper": 3}], "below the upper bound"),
-        ("raw", [{"lower": 4, "upper": 3}], "below the upper bound"),
-        ("log", [{"upper": 0}], "positive for a log-scale response"),
-        ("raw", [{"lower": 1}, {"upper": 2}], "once per response"),
-    ],
-    indirect=["study"],
-)
-def test_invalid_limits_name_the_response_and_reason(study, bounds, reason):
+@pytest.mark.parametrize("study", ["log"], indirect=True)
+def test_invalid_limits_name_the_response_and_reason(study):
     identity = _response_id(study)
-    refused = _save(study, *({"response_id": identity, **bound} for bound in bounds))
-    assert refused.status_code == 422, refused.text
-    detail = refused.json()["detail"]
-    assert detail["response_id"] == identity
-    assert reason in detail["message"]
+    for bounds, reason in (
+        ([{}], "at least one bound"),
+        ([{"lower": 3, "upper": 3}], "below the upper bound"),
+        ([{"upper": 0}], "positive for a log-scale response"),
+        ([{"lower": 1}, {"upper": 2}], "once per response"),
+    ):
+        refused = _save(study, *({"response_id": identity, **bound} for bound in bounds))
+        assert refused.status_code == 422, refused.text
+        detail = refused.json()["detail"]
+        assert detail["response_id"] == identity
+        assert reason in detail["message"]
 
 
 def test_limits_refuse_responses_outside_the_experiment_and_workspace(study):
@@ -165,9 +161,11 @@ def test_only_the_changed_limits_response_gets_evidence_and_a_capture(study):
     assert saved.status_code == 200, saved.text
     assert not _current(study)["after_results"]
     study.refresh(study.run_ids)
-    study.refresh(study.run_ids, "Other response")
 
-    saved = _save(study, {"response_id": peak, "upper": 7}, {"response_id": other, "lower": 2})
+    saved = _save(study, {"response_id": peak, "upper": 6}, {"response_id": other, "lower": 1})
+    assert saved.status_code == 200, saved.text
+    assert not _current(study)["after_results"]
+    saved = _save(study, {"response_id": peak, "upper": 7}, {"response_id": other, "lower": 1})
     assert saved.status_code == 200, saved.text
     current = _current(study)
     assert current["after_results"]

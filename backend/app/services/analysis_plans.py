@@ -352,7 +352,7 @@ def _revision_read(
     version: int,
     previous: ExperimentAnalysisPlanRevision | None,
     before_version: int | None,
-    change: ExperimentChange | None,
+    change: ExperimentChange,
 ) -> AnalysisPlanRevisionRead:
     document = analysis_plan_document(row)
     after = document.model_dump(mode="json")
@@ -368,15 +368,11 @@ def _revision_read(
     ]
     control = saved_control(row)
     prior = saved_control(previous) if previous is not None else None
-    if (
-        control is not None
-        and previous is not None
-        and (prior is None or control_changed(prior, control))
-    ):
+    if prior is not None and control_changed(prior, control):
         fields.append(
             AnalysisPlanFieldChange(
                 path="/control",
-                before=prior.model_dump(mode="json") if prior else None,
+                before=prior.model_dump(mode="json"),
                 after=control.model_dump(mode="json"),
             )
         )
@@ -405,8 +401,8 @@ def _revision_read(
         correction_evidence=row.correction_evidence,
         reason=row.reason,
         changed_fields=fields,
-        actor=change.actor_name if change is not None else "system",
-        actor_principal_id=change.actor_principal_id if change is not None else None,
+        actor=change.actor_name,
+        actor_principal_id=change.actor_principal_id,
         created_at=row.created_at,
     )
 
@@ -453,7 +449,7 @@ def read_analysis_plan(
             & (previous.revision == row.revision - 1),
         )
         .outerjoin(previous_convention, previous_convention.id == previous.convention_version_id)
-        .outerjoin(ExperimentChange, ExperimentChange.id == row.change_id)
+        .join(ExperimentChange, ExperimentChange.id == row.change_id)
         .order_by(row.revision.desc())
     )
     revisions = [_revision_read(*item) for item in db.execute(query.offset(offset).limit(limit))]

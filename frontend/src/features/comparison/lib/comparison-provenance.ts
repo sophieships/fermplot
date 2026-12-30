@@ -8,6 +8,8 @@ import { DEFAULT_COMPARE_ALIGNMENT, eventAlignmentId } from './compare-alignment
 export const ComparisonSnapshotSchema = z.object({
   series_representation: z.literal([SERIES_REPRESENTATION, LIVE_SERIES_REPRESENTATION]),
   input_revisions: z.array(RunDataRevisionSchema).min(1),
+  // Links saved before comparisons carried a version omit it.
+  calculation_version: z.int().positive().optional(),
   catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
 });
@@ -19,6 +21,7 @@ export function comparisonSnapshot(comparison: RunComparisonResponse) {
   return {
     series_representation: comparison.series_representation,
     input_revisions: comparison.input_revisions,
+    calculation_version: comparison.calculation_version,
     catalog_fingerprint: comparison.catalog_fingerprint,
     fingerprint: comparison.fingerprint,
   };

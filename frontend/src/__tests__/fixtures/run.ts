@@ -200,6 +200,7 @@ export function comparisonResponseFixture(
   return {
     eligibility_exclusions: [],
     series_representation: 'acquisition-v2' as const,
+    calculation_version: 1,
     fingerprint: 'b'.repeat(64),
     catalog_fingerprint: 'a'.repeat(64),
     input_revisions: [],
