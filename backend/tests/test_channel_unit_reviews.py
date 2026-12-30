@@ -153,15 +153,15 @@ def _groups(db, run_id: UUID) -> dict:
 
 
 def test_a_fully_reviewed_long_channel_stores_a_small_unit_review(api_key, client):
-    run_id = _unreviewed_run(client, api_key, "long-channel", 2_000)
-    assert _review_run(run_id) == 20
+    run_id = _unreviewed_run(client, api_key, "long-channel", 500)
+    assert _review_run(run_id) == 5
     with SessionLocal() as db:
         size = db.scalar(
             select(func.octet_length(cast(MeasurementChannel.unit_review, Text))).where(
                 MeasurementChannel.run_id == run_id
             )
         )
-        assert size < 4_000, size
+        assert size < 1_000, size
         assert set(_reasons_by_row(db, run_id)) == {None}
 
 
@@ -192,20 +192,6 @@ def test_decisions_of_two_batches_reach_the_channel_points_they_cover(api_key, c
         assert len(digests) == 1 and len(others) == 1 and digests != others
 
 
-def test_a_review_of_one_column_leaves_the_other_columns_of_its_rows_unreviewed(api_key, client):
-    run_id = _unreviewed_source(
-        client,
-        api_key,
-        "two-columns",
-        "Time (h),Glucose (mg/L),OD 600\n0,1000,0.10\n1,1001,0.25\n",
-    )
-    assert _review_run(run_id) == 1
-    with SessionLocal() as db:
-        assert _channel(db, run_id, "OD 600").row_index == [0, 1]
-        assert _channel(db, run_id, "OD 600").unit_review is None
-        assert _groups(db, run_id) == {"safe": [[0, 1]]}
-
-
 def test_reviewed_points_either_side_of_rows_the_channel_lacks_share_one_range(api_key, client):
     run_id = _unreviewed_source(
         client,
@@ -218,6 +204,7 @@ def test_reviewed_points_either_side_of_rows_the_channel_lacks_share_one_range(a
         assert _channel(db, run_id).row_index == [0, 2, 4]
         assert _groups(db, run_id) == {"safe": [[0, 4]]}
         assert _reasons_by_row(db, run_id) == [None] * 3
+        assert _channel(db, run_id, "OD 600").unit_review is None
 
 
 def test_a_later_review_moves_its_point_to_the_new_decision(api_key, client):

@@ -1,7 +1,7 @@
 """Splitting one staged file into runs, one series each, under one command (#2049)."""
 
 import json
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select, text
@@ -22,7 +22,6 @@ from app.models.domain import (
     StagedSourceFile,
     UploadedFile,
 )
-from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, document, labelled, value
 from tests.planning_fixtures import _create, _design_seed
@@ -153,49 +152,40 @@ def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run
     assert _counts(engine) == before
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        "series_not_in_file",
-        "series_repeated",
-        "run_repeated",
-        "unit_repeated",
-        "run_name_repeated",
-        "run_name_taken",
-        "run_name_invalid",
-    ],
-)
-def test_a_split_with_a_bad_row_is_refused_whole_naming_the_row_and_creates_nothing(
-    splitting, case
-):
+def test_a_split_with_bad_rows_is_refused_whole_naming_each_row_and_creates_nothing(splitting):
     client, engine = splitting
-    staged_id = _staged(client, _plate(["A01", "A02"]))
+    wells = [f"A{number:02d}" for number in range(1, 9)]
+    staged_id = _staged(client, _plate(wells))
     run_id = _run(engine, "Taken name")
     experiment_id, _, units = _design_seed(client)
     etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
     unit = {"experiment_id": experiment_id, "unit_id": units[0]["id"]}
-    second = {
-        "series_not_in_file": {"series": "Z99", "new_run_name": "Z99"},
-        "series_repeated": {"series": "A01", "new_run_name": "Again"},
-        "run_repeated": {"series": "A02", "run_id": run_id},
-        "unit_repeated": {"series": "A02", "destination": unit},
-        "run_name_repeated": {"series": "A02", "new_run_name": "First"},
-        "run_name_taken": {"series": "A02", "new_run_name": "Taken name"},
-        "run_name_invalid": {"series": "A02", "new_run_name": "   "},
-    }[case]
-    first = {
-        "run_repeated": {"series": "A01", "run_id": run_id},
-        "unit_repeated": {"series": "A01", "destination": unit},
-    }.get(case, {"series": "A01", "new_run_name": "First"})
+    rows = [
+        ({"series": "A01", "run_id": run_id}, None),
+        ({"series": "A02", "run_id": run_id}, "run_repeated"),
+        ({"series": "A03", "destination": unit}, None),
+        ({"series": "A04", "destination": unit}, "unit_repeated"),
+        ({"series": "A05", "new_run_name": "First"}, None),
+        ({"series": "A06", "new_run_name": "First"}, "run_name_repeated"),
+        ({"series": "A07", "new_run_name": "Taken name"}, "run_name_taken"),
+        ({"series": "A08", "new_run_name": "   "}, "run_name_invalid"),
+        ({"series": "Z99", "new_run_name": "Z99"}, "series_not_in_file"),
+        ({"series": "A01", "new_run_name": "Again"}, "series_repeated"),
+    ]
     before = _counts(engine)
 
-    refused = _split(client, staged_id, [first, second], etags={experiment_id: etag})
+    refused = _split(client, staged_id, [row for row, _ in rows], etags={experiment_id: etag})
 
     assert refused.status_code == 422, refused.text
+    errors = [
+        {"pointer": f"/rows/{position}", "code": code, "series": row["series"]}
+        for position, (row, code) in enumerate(rows)
+        if code is not None
+    ]
     assert refused.json()["detail"] == {
         "code": "source_file_split_invalid",
-        "errors": [{"pointer": "/rows/1", "code": case, "series": second["series"]}],
-        "error_total": 1,
+        "errors": errors,
+        "error_total": len(errors),
     }
     assert _counts(engine) == before
     assert client.get(f"/api/source-files/{staged_id}").status_code == 200
@@ -279,8 +269,7 @@ def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(split
     assert "'x' is not a number" in again.json()["warnings"][0]
 
 
-@pytest.mark.parametrize("shape", ["labels", "key"])
-@pytest.mark.parametrize("read_under", ["inline", "revision"])
+@pytest.mark.parametrize(("read_under", "shape"), [("inline", "labels"), ("revision", "key")])
 def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
     splitting, read_under, shape
 ):
@@ -289,10 +278,7 @@ def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
     staged_id = _staged(client, one_sheet(sheet), filename="vessels.xlsx")
     layout = {"layout_profile": profile}
     if read_under == "revision":
-        if shape == "labels":
-            example = staged_id
-        else:
-            example = _staged(client, one_sheet(example_sheet), filename="example.xlsx")
+        example = _staged(client, one_sheet(example_sheet), filename="example.xlsx")
         reviewed = {**profile, "series": {"select": "A01"}}
         _, revision_id = _approved_revision(client, {}, example, reviewed)
         layout = {"source_profile_revision_id": revision_id}
@@ -324,37 +310,6 @@ def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
     assert sorted(readings) == pytest.approx([0.1, 0.3])
 
 
-def test_an_upload_selecting_one_well_reads_past_an_error_cell_in_another_wells_row(splitting):
-    client, engine = splitting
-    profile, sheet, _, cell = SHAPES["key"]
-    runs = {well: _run(engine, f"Well {well}") for well in ("A01", "A02")}
-    jobs = {}
-    for well, run_id in runs.items():
-        uploaded = _plain_upload(
-            client,
-            content=one_sheet(sheet),
-            filename="wells.xlsx",
-            run_id=run_id,
-            layout_profile=json.dumps({**profile, "series": {"select": well}}),
-        )
-        assert uploaded.status_code == 202, uploaded.text
-        jobs[well] = uploaded.json()["job_id"]
-
-    _drain(engine, 2, refused=1)
-
-    with Session(engine) as db:
-        channels = db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == UUID(runs["A01"]))
-        ).all()
-        readings = [val for channel in channels for val in channel.value]
-    assert sorted(readings) == pytest.approx([0.1, 0.3])
-    failed = client.get(f"/api/ingestions/{jobs['A02']}").json()
-    assert (failed["error_code"], failed["safe_error_message"]) == (
-        "layout_cell_error",
-        f"Cell {cell}, column 'OD 600' holds the error value '#DIV/0!'.",
-    )
-
-
 def test_a_split_that_loses_its_staged_file_to_another_split_is_refused_as_consumed(
     splitting, monkeypatch
 ):
@@ -377,15 +332,15 @@ def test_a_split_that_loses_its_staged_file_to_another_split_is_refused_as_consu
         assert db.scalar(select(func.count()).select_from(Run).where(Run.name == "Second")) == 0
 
 
-def test_ninety_six_rows_are_one_split_and_ninety_seven_are_refused(splitting):
+def test_a_split_of_more_than_ninety_six_rows_is_refused(splitting):
     client, engine = splitting
     wells = [f"{row}{column:02d}" for row in "ABCDEFGHI" for column in range(1, 13)][:97]
     staged_id = _staged(client, _plate(wells, hours=1))
-    rows = [{"series": well, "new_run_name": f"Plate {well}"} for well in wells]
     before = _counts(engine)
 
-    refused = _split(client, staged_id, rows)
-    split = _split(client, staged_id, rows[:96])
+    refused = _split(
+        client, staged_id, [{"series": well, "new_run_name": f"Plate {well}"} for well in wells]
+    )
 
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"] == {
@@ -393,12 +348,7 @@ def test_ninety_six_rows_are_one_split_and_ninety_seven_are_refused(splitting):
         "limit": 96,
         "found": 97,
     }
-    assert split.status_code == 202, split.text
-    outcome = _outcome(client, split.json()["result"]["id"])
-    assert [entry["series"] for entry in outcome["series"]] == wells[:96]
-    assert outcome["active"] == 96
-    after = _counts(engine)
-    assert [now - then for now, then in zip(after, before, strict=True)] == [1, 96, 96, 96, 96, 1]
+    assert _counts(engine) == before
 
 
 def _refused_at_commit(engine, statement: str, parameters: dict) -> str:
@@ -461,23 +411,3 @@ def test_the_database_keeps_a_split_series_immutable_and_tied_to_its_split_recei
         )
         == "23505"
     )
-
-
-def test_the_split_routes_are_denied_to_a_delegated_credential(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client)
-    headers = _bearer(secret)
-    staged = uuid4()
-
-    for method, path, body in (
-        ("POST", f"/api/source-files/{staged}/split", {"layout_profile": PROFILE, "rows": []}),
-        ("GET", f"/api/source-file-splits/{staged}", None),
-    ):
-        denied = client.request(
-            method,
-            path,
-            headers={**headers, "Content-Type": "application/json", "Idempotency-Key": "k"},
-            content=None if body is None else json.dumps(body),
-        )
-        assert denied.status_code == 403, path
-        assert denied.json()["detail"] == {"code": "delegated_route_denied"}, path

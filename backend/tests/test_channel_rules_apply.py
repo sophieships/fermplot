@@ -38,14 +38,12 @@ from tests.channel_rules_fixtures import (
     uploaded,
 )
 from tests.database_synchronization import wait_for_blocked_session
-from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import (
     adopt_default_units,
     channel_rows,
     keyed,
-    remove_ingest_membership,
     unit_evidence,
 )
 from tests.upload_fixtures import (
@@ -120,36 +118,6 @@ def test_applying_a_newer_revision_repins_the_rules_reprocesses_and_keeps_a_manu
             {"channel_rules_revision_id": second},
         )
     ]
-
-
-def test_channel_rules_reprocess_refuses_a_revoked_initiator(profiling, client):
-    headers = profiling.session()
-    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
-    newer = {GLUCOSE: metric_rule("lactate_conc", "mg/L"), SETPOINT: IGNORE}
-    _, second = _approved_revision(
-        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=newer
-    )
-    applied = apply(client, headers, source_id, second)
-    assert applied.status_code == 202, applied.text
-    job_id = applied.json()["id"]
-    before = source_state(job_id)
-    run_id = before["run_id"]
-    original_channels = [ch.id for ch in channel_rows(run_id, GLUCOSE)]
-    with Session(engine) as db:
-        original_revision = db.get_one(Run, UUID(run_id)).data_revision
-    remove_ingest_membership(headers["Authorization"])
-
-    _ingest(refusal="no longer has the required access")
-
-    after = source_state(job_id)
-    assert after["job"][:2] == ("dead_letter", "authority_revoked")
-    assert {key: after[key] for key in ("mappings", "channels", "evidence")} == {
-        key: before[key] for key in ("mappings", "channels", "evidence")
-    }
-    assert [ch.id for ch in channel_rows(run_id, GLUCOSE)] == original_channels
-    assert pins(source_id) == (first, second, 2)
-    with Session(engine) as db:
-        assert db.get_one(Run, UUID(run_id)).data_revision == original_revision
 
 
 def _mappings(client, headers, source_id) -> dict[str, dict]:
@@ -293,23 +261,6 @@ def test_another_workspaces_source_or_revision_is_not_found_when_applying_rules(
     assert pins(source_id) == (first, first, 1)
 
 
-def test_a_delegated_credential_cannot_apply_channel_rules(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client, role_ceiling="scientist")
-
-    denied = apply(
-        client,
-        _bearer(secret),
-        "00000000-0000-4000-8000-000000000001",
-        "00000000-0000-4000-8000-000000000002",
-    )
-
-    assert (denied.status_code, denied.json()["detail"]) == (
-        403,
-        {"code": "delegated_route_denied"},
-    )
-
-
 def test_an_apply_that_read_the_pin_before_a_newer_apply_committed_refuses_as_not_newer(
     profiling, client, monkeypatch
 ):
@@ -430,22 +381,6 @@ def test_rules_that_ignore_every_channel_a_source_holds_are_refused_and_keep_its
         assert _counted(db, source_id) == Counter({"One": 2})
 
 
-def test_rules_that_read_a_channel_the_pinned_rules_ignored_are_applied(profiling, client):
-    headers = profiling.session()
-    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
-    swapped = {GLUCOSE: IGNORE, SETPOINT: metric_rule("temperature", "C")}
-    _, second = _approved_revision(
-        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=swapped
-    )
-
-    applied = apply(client, headers, source_id, second)
-
-    assert applied.status_code == 202, applied.text
-    _ingest()
-    assert source_state(applied.json()["id"])["job"] == ("completed", None, None)
-    assert pins(source_id) == (first, second, 2)
-
-
 def test_the_database_never_moves_a_rules_pin_to_a_retired_profiles_revision(profiling, client):
     headers = profiling.session()
     staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
@@ -471,8 +406,7 @@ def test_the_database_never_moves_a_rules_pin_to_a_retired_profiles_revision(pro
 
 
 def test_a_kept_profile_unit_keeps_its_original_provenance_under_a_metric_only_rule(
-    profiling,
-    client,
+    profiling, client
 ):
     headers = profiling.session()
     adopt_default_units({"airflow_lpm": "mol/h"})

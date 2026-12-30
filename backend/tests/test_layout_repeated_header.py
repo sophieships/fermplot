@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import engine
 from app.models.domain import MeasurementChannel
-from tests.layout_profile_fixtures import HOURS, profile, value
+from tests.layout_profile_fixtures import HOURS, value
 from tests.unit_resolution_support import create_run
 from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged
 from tests.upload_fixtures import previewing as previewing
@@ -20,19 +20,14 @@ FIRST = [[0, 30.5], [1, 31.0], [2, 31.5], [3, 32.0]]
 SECOND = [[0, 20.5], [1, 21.0], [2, 21.5], [3, 22.0]]
 ROWS = [HEADER, *FIRST, [], HEADER, *SECOND]
 CSV = "".join(",".join(str(cell) for cell in row) + "\n" for row in ROWS).encode()
-CASES = {
-    "csv": ("export.csv", CSV, profile(HEADER, [HOURS, value()])),
-    "xlsx": ("Run 7.xlsx", one_sheet(ROWS), sheet_profile(HEADER, [HOURS, value()])),
-}
 NAMED = "Rows 1 and 7 hold the layout profile's header."
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
 def test_a_header_chosen_at_its_second_row_is_refused_and_neither_block_is_stored(
-    previewing, client, case
+    previewing, client
 ):
-    filename, data, layout = CASES[case]
-    staged_id = _staged(client, previewing, filename, data)
+    layout = sheet_profile(HEADER, [HOURS, value()])
+    staged_id = _staged(client, previewing, "Run 7.xlsx", one_sheet(ROWS))
     chosen = client.get(
         f"/api/source-files/{staged_id}/inspection", params={"header_row": 7}, headers=previewing
     )
@@ -49,7 +44,7 @@ def test_a_header_chosen_at_its_second_row_is_refused_and_neither_block_is_store
     )
     assert preview["series"] == []
 
-    job_id = _promoted(client, previewing, staged_id, layout, "UTC", create_run(case))
+    job_id = _promoted(client, previewing, staged_id, layout, "UTC", create_run("Repeated header"))
     _ingest(refusal="Rows 1 and 7")
 
     job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()

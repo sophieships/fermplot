@@ -111,6 +111,22 @@ def _default_unit(channel: MeasurementChannel) -> None:
     )
 
 
+STORED = {
+    _unconfirmed: "mapping_unconfirmed",
+    _incomplete_schema: "mapping_unconfirmed",
+    _unresolved: "reported_unit_unresolved",
+    _incompatible: "reported_unit_incompatible",
+    _absent: "reported_unit_missing",
+    _no_source_unit: "reported_unit_missing",
+    _no_canonical_unit: "canonical_unit_missing",
+    _no_evidence: "unit_evidence_unreviewed",
+    _superseded_evidence: "unit_evidence_unreviewed",
+    _other_evidence_schema: "unit_evidence_unreviewed",
+    _other_metric_version: "unit_evidence_unreviewed",
+    _default_unit: "reported_unit_missing",
+}
+
+
 def _stored_as(db, run_id, change):
     for channel in db.scalars(
         select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
@@ -119,29 +135,20 @@ def _stored_as(db, run_id, change):
     db.commit()
 
 
-@pytest.mark.parametrize(
-    ("change", "reason"),
-    [
-        (lambda channel: None, None),
-        (_unconfirmed, "mapping_unconfirmed"),
-        (_incomplete_schema, "mapping_unconfirmed"),
-        (_unresolved, "reported_unit_unresolved"),
-        (_incompatible, "reported_unit_incompatible"),
-        (_absent, "reported_unit_missing"),
-        (_no_source_unit, "reported_unit_missing"),
-        (_no_canonical_unit, "canonical_unit_missing"),
-        (_no_evidence, "unit_evidence_unreviewed"),
-        (_superseded_evidence, "unit_evidence_unreviewed"),
-        (_other_evidence_schema, "unit_evidence_unreviewed"),
-        (_other_metric_version, "unit_evidence_unreviewed"),
-        (_default_unit, "reported_unit_missing"),
-    ],
-)
-def test_a_stored_channel_gives_every_point_its_eligibility_reason(run_id, change, reason):
+def test_a_stored_channel_gives_every_point_its_eligibility_reason(run_id):
+    reasons = {}
     with SessionLocal() as db:
-        _stored_as(db, run_id, change)
-        stored = channel_point_reasons(db, run_id, unit_evidence_fingerprints(db))
-    assert list(stored.values()) == [reason] * 3
+        fingerprints = unit_evidence_fingerprints(db)
+        channel = db.scalars(select(MeasurementChannel)).one()
+        assert set(channel_point_reasons(db, run_id, fingerprints).values()) == {None}
+        for change in STORED:
+            change(channel)
+            db.flush()
+            stored = channel_point_reasons(db, run_id, fingerprints)
+            assert len(stored) == 3
+            reasons[change] = set(stored.values())
+            db.rollback()
+    assert reasons == {change: {reason} for change, reason in STORED.items()}
 
 
 def test_an_adopted_metric_default_is_admitted_from_the_channel(run_id):

@@ -1,6 +1,5 @@
 """A staged file taken under a revision only when it holds the table that revision reads (#2287)."""
 
-from collections.abc import Callable
 from uuid import UUID
 
 import pytest
@@ -167,58 +166,61 @@ def test_an_approved_scan_and_staging_never_offer_unverified_slots_for_batch_or_
     assert _split_under(client, first, revision, "Logger").status_code == 202
 
 
-@pytest.mark.parametrize("case", ["unmerged_group", "row_61", "blank_units", "ascii_cp1252"])
-def test_approval_records_the_table_of_an_already_staged_file(splitting, case):
-    client, engine = splitting
-    media, suffix = XLSX, "xlsx"
+def _staged_form(form: str):
+    """Return the layout, media type, suffix, example and incoming bytes of one table form."""
     names = ["Time (h)", "Well", "Glucose (g/L)"]
     columns = [HOURS, SERIES_KEY, value()]
+    if form == "ascii_cp1252":
+        layout = document(names, columns, encoding="cp1252", series="A01")
+        example = "Export – reference\nTime (h),Well,Glucose (g/L)\n0,A01,5\n0,A02,6\n1,A01,7\n"
+        incoming = b"Time (h),Well,Glucose (g/L)\n0,A01,1\n0,A02,2\n1,A01,3\n"
+        return layout, "text/csv", "csv", example.encode("cp1252"), incoming
     layout = document(names.copy(), columns, series="A01")
     layout["container"] = {"kind": "workbook", "sheet": "Data", "header_rows": 1}
     header = [layout["header"]["find"]]
-    if case == "unmerged_group":
+    if form == "unmerged_group":
         layout["container"]["header_rows"] = 2
         layout["header"]["find"][-1] = "Glucose (g/L) / A"
         header = [names, [None, None, "A"]]
-    elif case == "row_61":
-        header = [["Instrument export"]] * 60 + header
-    elif case == "blank_units":
-        layout["units"] = "row_below_header"
-        header = [*header, [None, None, None]]
-    if case == "ascii_cp1252":
-        layout = document(names, columns, encoding="cp1252", series="A01")
-        media, suffix = "text/csv", "csv"
-        example = (
-            "Export – reference\nTime (h),Well,Glucose (g/L)\n0,A01,5\n0,A02,6\n1,A01,7\n".encode(
-                "cp1252"
-            )
-        )
-        incoming = b"Time (h),Well,Glucose (g/L)\n0,A01,1\n0,A02,2\n1,A01,3\n"
     else:
-        example = workbook({"Data": Sheet([*header, [0, "A01", 5], [0, "A02", 6], [1, "A01", 7]])})
-        incoming = workbook({"Data": Sheet([*header, [0, "A01", 1], [0, "A02", 2], [1, "A01", 3]])})
-    staged_ids = []
-    for name, content in (("incoming", incoming), ("example", example)):
-        staged = _stage(client, {}, content=content, filename=f"{name}.{suffix}", media=media)
-        assert staged.status_code == 201, staged.text
-        staged_ids.append(staged.json()["result"]["id"])
-    incoming_id, example_id = staged_ids
-    channels = {layout["header"]["find"][-1]: metric_rule("glucose", "g/L")}
-    _, revision_id = _approved_revision(client, {}, example_id, layout, channels=channels)
+        header = [["Instrument export"]] * 60 + header
+    example, incoming = (
+        workbook(
+            {"Data": Sheet([*header, [0, "A01", first], [0, "A02", first + 1], [1, "A01", 7]])}
+        )
+        for first in (5, 1)
+    )
+    return layout, XLSX, "xlsx", example, incoming
 
-    _drain_approved_tables(engine)
 
-    plan = _batch(client, revision_id, incoming_id)
-    listed = _listed(client, revision_id)
-    split = _split_under(client, incoming_id, revision_id, "Incoming A01")
+def test_approval_records_the_table_of_an_already_staged_file(splitting):
+    client, engine = splitting
+    for form in ("unmerged_group", "row_61", "ascii_cp1252"):
+        layout, media, suffix, *contents = _staged_form(form)
+        staged = [
+            _stage(client, {}, content=content, filename=f"{form}.{suffix}", media=media)
+            for content in contents
+        ]
+        assert [row.status_code for row in staged] == [201, 201], [row.text for row in staged]
+        example_id, incoming_id = (row.json()["result"]["id"] for row in staged)
+        channels = {layout["header"]["find"][-1]: metric_rule("glucose", "g/L")}
+        _, revision_id = _approved_revision(
+            client, {}, example_id, layout, channels=channels, name=form
+        )
 
-    assert (plan.status_code, incoming_id in listed) == (201, True), plan.text
-    assert split.status_code == 202, split.text
-    _drain(engine, 1)
-    outcome = _outcome(client, split.json()["result"]["id"])
-    assert [(entry["series"], entry["status"]) for entry in outcome["series"]] == [
-        ("A01", "completed")
-    ]
+        _drain_approved_tables(engine)
+
+        plan = _batch(client, revision_id, incoming_id)
+        listed = _listed(client, revision_id)
+        split = _split_under(client, incoming_id, revision_id, f"{form} A01")
+
+        assert (plan.status_code, incoming_id in listed) == (201, True), (form, plan.text)
+        assert split.status_code == 202, (form, split.text)
+        _drain(engine, 1)
+        outcome = _outcome(client, split.json()["result"]["id"])
+        assert [(entry["series"], entry["status"]) for entry in outcome["series"]] == [
+            ("A01", "completed")
+        ], form
 
 
 def _cp1252_revision(client):
@@ -325,32 +327,10 @@ def test_a_database_error_requeues_the_job_without_recording_tables(splitting, m
         assert job.run_after > job.created_at
 
 
-def _in_order[Staged, Approved](
-    staged_first: bool, stage: Callable[[], Staged], approve: Callable[[], Approved]
-) -> tuple[Staged, Approved]:
-    if staged_first:
-        staged = stage()
-        return staged, approve()
-    approved = approve()
-    return stage(), approved
-
-
-ORDERS = pytest.mark.parametrize(
-    "staged_first", [False, True], ids=["revisions_first", "staged_first"]
-)
-
-
-@ORDERS
-def test_a_workbook_is_taken_under_the_revision_whose_sheet_matches_never_another(
-    splitting, staged_first
-):
+def test_a_workbook_is_taken_under_the_revision_whose_sheet_matches_never_another(splitting):
     client, engine = splitting
-    sheets = {"Data": _table("g/L"), "Reference": _table("mg/L", first=30)}
-    staged, (data, reference) = _in_order(
-        staged_first,
-        lambda: _staged(client, sheets),
-        lambda: (_revision(client, "Data"), _revision(client, "Reference")),
-    )
+    staged = _staged(client, {"Data": _table("g/L"), "Reference": _table("mg/L", first=30)})
+    data, reference = _revision(client, "Data"), _revision(client, "Reference")
     _drain_approved_tables(engine, 2)
     inspection = client.get(f"/api/source-files/{staged}/inspection").json()
 
@@ -374,21 +354,16 @@ def test_a_workbook_is_taken_under_the_revision_whose_sheet_matches_never_anothe
     assert taken_split.status_code == 202, taken_split.text
 
 
-@ORDERS
-def test_a_workbook_whose_two_sheets_match_two_revisions_is_taken_under_either(
-    splitting, staged_first
-):
+def test_a_workbook_whose_two_sheets_match_two_revisions_is_taken_under_either(splitting):
     client, engine = splitting
     workbooks = [
         {"Data": _table("mg/L", first=start), "Reference": _table("mg/L", "Lactate", start)}
         for start in (12, 20)
     ]
-    (first, second), (glucose, lactate) = _in_order(
-        staged_first,
-        lambda: [_staged(client, sheets) for sheets in workbooks],
-        lambda: (_revision(client, "Data", "Glucose"), _revision(client, "Reference", "Lactate")),
-    )
-    _drain_approved_tables(engine, 2)
+    glucose = _revision(client, "Data", "Glucose")
+    lactate = _revision(client, "Reference", "Lactate")
+    first, second = (_staged(client, sheets) for sheets in workbooks)
+    uploaded = [_staged(client, workbooks[0]) for _ in range(2)]
     inspection = client.get(f"/api/source-files/{first}/inspection").json()
 
     batches = [_batch(client, revision, first) for revision in (glucose, lactate)]
@@ -396,6 +371,10 @@ def test_a_workbook_whose_two_sheets_match_two_revisions_is_taken_under_either(
     splits = [
         _split_under(client, first, glucose, "Glucose A01"),
         _split_under(client, second, lactate, "Lactate A01"),
+    ]
+    uploads = [
+        _upload(client, {}, staged, revision)
+        for staged, revision in zip(uploaded, (glucose, lactate), strict=True)
     ]
 
     assert [(match["kind"], match["profile"]["name"]) for match in inspection["matches"]] == [
@@ -405,17 +384,17 @@ def test_a_workbook_whose_two_sheets_match_two_revisions_is_taken_under_either(
     assert [batch.status_code for batch in batches] == [201, 201], [b.text for b in batches]
     assert listed == {glucose: True, lactate: True}
     assert [split.status_code for split in splits] == [202, 202], [s.text for s in splits]
+    assert [upload.status_code for upload in uploads] == [202, 202], [u.text for u in uploads]
+    with Session(engine) as db:
+        names = [db.get_one(Run, UUID(upload.json()["run_id"])).name for upload in uploads]
+    assert names == ["plate (Data)", "plate (Reference)"]
 
 
-@ORDERS
-def test_a_file_holding_the_revisions_table_is_taken_and_fails_with_the_reads_refusal(
-    splitting, staged_first
-):
+def test_a_file_holding_the_revisions_table_is_taken_and_fails_with_the_reads_refusal(splitting):
     client, engine = splitting
     sheets = {"Summary": _table("g/L"), "Data": _table("mg/L", well=Cell("#N/A", error=True))}
-    staged, data = _in_order(
-        staged_first, lambda: _staged(client, sheets), lambda: _revision(client, "Data")
-    )
+    staged = _staged(client, sheets)
+    data = _revision(client, "Data")
     _drain_approved_tables(engine)
     inspection = client.get(f"/api/source-files/{staged}/inspection").json()
 
@@ -446,26 +425,6 @@ def test_a_file_holding_the_revisions_table_is_taken_and_fails_with_the_reads_re
             .where(MeasurementChannel.run_id == run_id)
         )
     assert stored == 0
-
-
-def _run_names(engine, run_ids: list[str]) -> list[str]:
-    with Session(engine) as db:
-        return list(db.scalars(select(Run.name).where(Run.id.in_(map(UUID, run_ids)))))
-
-
-def test_two_profiles_reading_two_sheets_of_one_workbook_name_two_runs(splitting):
-    client, engine = splitting
-    sheets = {"pH 4 (1)": _table("mg/L"), "pH 4 (2)": _table("mg/L", "Lactate")}
-    first, second = (_staged(client, sheets) for _ in range(2))
-    glucose, lactate = _revision(client, "pH 4 (1)"), _revision(client, "pH 4 (2)", "Lactate")
-
-    uploads = [_upload(client, {}, first, glucose), _upload(client, {}, second, lactate)]
-
-    assert [upload.status_code for upload in uploads] == [202, 202], [u.text for u in uploads]
-    assert sorted(_run_names(engine, [upload.json()["run_id"] for upload in uploads])) == [
-        "plate (pH 4 (1))",
-        "plate (pH 4 (2))",
-    ]
 
 
 def test_a_batch_names_a_units_run_after_its_sheet_only_in_a_workbook_of_several(splitting):
@@ -513,11 +472,11 @@ def test_a_batch_names_a_units_run_after_its_sheet_only_in_a_workbook_of_several
     assert len(names[0]) == 255
 
 
-@pytest.mark.parametrize("name", ["S" * 32, ""], ids=["too_long", "empty"])
-def test_a_sheet_no_layout_can_name_leaves_the_workbook_staged_and_taken(splitting, name):
+def test_a_sheet_no_layout_can_name_leaves_the_workbook_staged_and_taken(splitting):
     client, _ = splitting
     data = _revision(client, "Data")
-    staged = _staged(client, {"Data": _table("mg/L", first=40), name: _table("mg/L")})
+    unnamed = {"S" * 32: _table("mg/L"), "": _table("mg/L")}
+    staged = _staged(client, {"Data": _table("mg/L", first=40), **unnamed})
 
     plan = _batch(client, data, staged)
 

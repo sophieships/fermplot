@@ -2037,26 +2037,6 @@
         "lineCount": 3
       }
     ],
-    "tests/test_channel_rules.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 12,
-        "endColumn": 28,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 30,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 47,
-        "endColumn": 70,
-        "lineCount": 1
-      }
-    ],
     "tests/test_channel_rules_apply.py": [
       {
         "rule": "missing-attribute",
@@ -4451,6 +4431,12 @@
         "startColumn": 22,
         "endColumn": 39,
         "lineCount": 1
+      },
+      {
+        "rule": "missing-attribute",
+        "startColumn": 15,
+        "endColumn": 77,
+        "lineCount": 1
       }
     ],
     "tests/test_rate_limit_configuration.py": [
@@ -6844,14 +6830,6 @@
         "rule": "no-matching-overload",
         "startColumn": 17,
         "endColumn": 74,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_staged_source_promotion.py": [
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 61,
         "lineCount": 1
       }
     ],
