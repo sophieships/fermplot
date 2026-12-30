@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,6 +18,7 @@ import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import {
@@ -34,6 +36,44 @@ import {
 } from './experiment-action-feedback';
 import { StudyRunChoice } from './study-run-choice';
 
+// Removal names a run, not an interval. Reading the list again for each revision keeps a closed
+// interval from being offered under a revision where its replacement is the active one (#1174).
+function useReferencePage(
+  experiment: ExperimentDetail | undefined,
+  offset: number,
+  includeRemoved: boolean,
+  enabled: boolean
+) {
+  const { scopeKey } = useCurrentUser();
+  return useQuery({
+    queryKey: [
+      'experiment',
+      scopeKey,
+      experiment?.id,
+      'references',
+      experiment?.record_revision,
+      offset,
+      includeRemoved,
+    ],
+    queryFn: ({ signal }) =>
+      experimentActionsAPI.references(experiment!.id, offset, includeRemoved, { signal }),
+    enabled: enabled && experiment !== undefined,
+    retry: false,
+  });
+}
+function removalRefusal(
+  reviewed: ReferenceRun,
+  latest: ExperimentDetail,
+  page: Awaited<ReturnType<typeof experimentActionsAPI.references>>
+): string | null {
+  if (page.etag !== experimentEtag(latest))
+    return 'The experiment changed while its references were loading. Load the latest experiments again.';
+  const active = page.data.references.find((item) => item.run_id === reviewed.run_id);
+  if (!active) return 'This reference was already removed.';
+  return active.id === reviewed.id
+    ? null
+    : 'This reference was removed and added again. Close this dialog and review the current reference.';
+}
 function ReferenceEditor({
   experiment,
   reference,
@@ -43,7 +83,8 @@ function ReferenceEditor({
   reference: ReferenceRun | null;
   onClose: () => void;
 }) {
-  const { principal } = useCurrentUser();
+  const { principal, scopeKey } = useCurrentUser();
+  const client = useQueryClient();
   const capabilities = useSessionCapabilities();
   const allowed = capabilities.can('experiments.reference.write');
   const reason =
@@ -51,6 +92,7 @@ function ReferenceEditor({
     (allowed ? null : capabilities.writeUnavailableReason);
   const [open, setOpen] = useState(true),
     [run, setRun] = useState<RunSummary | null>(null);
+  const [openedRevision] = useState(experiment.record_revision);
   const [label, setLabel] = useState(''),
     [position, setPosition] = useState('');
   const command = useExperimentAction<ReferenceRunAdd | { run_id: string }>({
@@ -73,6 +115,8 @@ function ReferenceEditor({
     if (command.pending) setOpen(false);
     else {
       command.reset();
+      if (reference && command.conflict)
+        void client.invalidateQueries({ queryKey: ['experiment', scopeKey, experiment.id] });
       onClose();
     }
   }
@@ -85,10 +129,13 @@ function ReferenceEditor({
       command.localError(!run ? 'Choose a reference run.' : parsed.error.issues[0].message);
       return;
     }
-    if (await command.submit(parsed.data, { [experiment.id]: experiment.record_revision }))
-      onClose();
+    const revision = reference ? openedRevision : experiment.record_revision;
+    if (await command.submit(parsed.data, { [experiment.id]: revision })) onClose();
   }
   const latest = command.latest?.find((item) => item.id === experiment.id);
+  const review = useReferencePage(latest, 0, false, Boolean(reference) && command.conflict);
+  const refusal =
+    reference && latest && review.data ? removalRefusal(reference, latest, review.data) : null;
   return (
     <>
       {!open && (
@@ -176,8 +223,21 @@ function ReferenceEditor({
             <ExperimentActionFeedback
               command={command}
               parentIds={[experiment.id]}
-              canAccept={!reason && isExperimentEditable(latest)}
-            />
+              canAccept={
+                !reason &&
+                isExperimentEditable(latest) &&
+                (!reference || (review.isSuccess && !refusal))
+              }
+            >
+              {review.isError && (
+                <LoadError error={review.error} onRetry={() => void review.refetch()} />
+              )}
+              {refusal && (
+                <Alert variant="error">
+                  <AlertDescription>{refusal}</AlertDescription>
+                </Alert>
+              )}
+            </ExperimentActionFeedback>
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={dismiss}>
                 {command.pending ? 'Close and recover later' : 'Cancel'}
@@ -208,19 +268,13 @@ function ReferenceSession({
   experiment: ExperimentDetail;
   active: boolean;
 }) {
-  const { scopeKey, principal } = useCurrentUser();
+  const { principal } = useCurrentUser();
   const capabilities = useSessionCapabilities();
   const [offset, setOffset] = useState(0),
     [includeRemoved, setIncludeRemoved] = useState(false);
   const [editor, setEditor] = useState<{ reference: ReferenceRun | null } | null>(null);
   const close = useCallback(() => setEditor(null), []);
-  const query = useQuery({
-    queryKey: ['experiment', scopeKey, experiment.id, 'references', offset, includeRemoved],
-    queryFn: ({ signal }) =>
-      experimentActionsAPI.references(experiment.id, offset, includeRemoved, { signal }),
-    enabled: active,
-    retry: false,
-  });
+  const query = useReferencePage(experiment, offset, includeRemoved, active);
   const denied = isAccessRefusal(query.error);
   if (denied) return <DesignUnavailable onDenied={close} />;
   const reason =

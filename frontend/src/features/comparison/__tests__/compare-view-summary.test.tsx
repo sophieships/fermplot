@@ -2,9 +2,10 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub } from '@/__tests__/fetch-stub';
-import type { RunComparisonSeries } from '@/lib/api/endpoints/runs';
+import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import CompareView from '../compare-view';
+import { assaySeries } from './compare-assay-fixtures';
 import {
   COMPARE,
   comparison,
@@ -27,6 +28,24 @@ let api: ApiFetchStub;
 beforeEach(() => {
   api = stubCompareApi();
 });
+
+type AtTimeResults = NonNullable<RunComparisonResponse['at_time_results']>;
+
+function atFiveHours(run_id: string, unit: string, value: number | null): AtTimeResults[number] {
+  return {
+    run_id,
+    metric_code: 'product_concentration',
+    requested_hours: 5,
+    series_count: 1,
+    acquisition_id: null,
+    unit,
+    value,
+    observation_hours: null,
+    distance_hours: null,
+    tie_count: 1,
+    reason: value === null ? 'out_of_tolerance' : null,
+  };
+}
 
 const RUN_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
@@ -398,6 +417,108 @@ describe('the cohort summary, panels and presets', () => {
       'aria-checked',
       'true'
     );
+  });
+
+  it.each([
+    {
+      units: ['g/L', 'mg/L'],
+      search: '&units=warn',
+      suffix: '',
+      cells: ['0.5 g/L', '500 mg/L'],
+    },
+    {
+      units: ['mg/L', 'g/L'],
+      search: '&units=warn',
+      suffix: '',
+      cells: ['500 mg/L', '0.5 g/L'],
+    },
+    { units: ['g/L', 'g/L'], search: '&units=warn', suffix: ' (g/L)', cells: ['0.5', '0.5'] },
+    { units: ['g/L', 'mg/L'], search: '', suffix: ' (g/L)', cells: ['0.5', 'mg/L'] },
+  ])('summarises runs in $units with "$search"', async ({ units, search, suffix, cells }) => {
+    const entries = [RUN_A, RUN_B].map((id, index) => {
+      const unit = units[index];
+      const value = unit === 'g/L' ? 0.5 : 500;
+      return series(id, {
+        unit,
+        descriptor: fixtureDescriptor(id, { unit_symbol: unit }),
+        summary: { last: value, min: value, max: value, mean: value, last_tie_count: 1 },
+      });
+    });
+    api.on('post', COMPARE, {
+      ...comparison(entries),
+      at_time_results: entries.map(({ run_id, unit, summary }) =>
+        atFiveHours(run_id, unit ?? '', summary?.last ?? null)
+      ),
+    });
+    const aggregations = ['last', 'min', 'max', 'mean', 'at_t:5'];
+    const cols = aggregations.map((name) => `product_concentration:${name}`).join(',');
+    await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&cols=${cols}${search}`);
+    const table = await screen.findByTestId('cohort-summary-table');
+
+    const headers = within(table).getAllByRole('columnheader').slice(-aggregations.length);
+    expect(headers.map((header) => header.textContent)).toEqual([
+      ...['Final', 'Min', 'Max', 'Mean'].map((label) => `${label} Product Concentration${suffix}`),
+      `Product Concentration at 5 h${suffix}`,
+    ]);
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(
+      rows.map((row) =>
+        within(row)
+          .getAllByRole('cell')
+          .slice(-aggregations.length)
+          .map((cell) => cell.textContent)
+      )
+    ).toEqual(cells.map((cell) => aggregations.map(() => cell)));
+  });
+
+  it.each([
+    { search: '&units=warn', header: 'Product Concentration at 5 h', value: '0.5 g/L' },
+    { search: '', header: 'Product Concentration at 5 h (g/L)', value: '0.5' },
+  ])('keeps the reason of an empty at-time cell in another unit with "$search"', async (row) => {
+    api.on('post', COMPARE, {
+      ...comparison([
+        series(RUN_A),
+        series(RUN_B, {
+          unit: 'mg/L',
+          descriptor: fixtureDescriptor(RUN_B, { unit_symbol: 'mg/L' }),
+        }),
+      ]),
+      at_time_results: [atFiveHours(RUN_A, 'g/L', 0.5), atFiveHours(RUN_B, 'mg/L', null)],
+    });
+    await renderView(
+      <CompareView />,
+      `runs=${RUN_A},${RUN_B}&cols=product_concentration:at_t:5${row.search}`
+    );
+    const table = await screen.findByTestId('cohort-summary-table');
+
+    expect(within(table).getAllByRole('columnheader').at(-1)?.textContent).toBe(row.header);
+    expect(within(table).getByRole('cell', { name: row.value })).toBeVisible();
+    expect(within(table).getByRole('cell', { name: 'Nearest value too far' })).toBeVisible();
+  });
+
+  it('leaves the unit out of the header when an assay in another unit comes first', async () => {
+    const name = 'Product Concentration (g/L)';
+    const assay = assaySeries(RUN_A);
+    api.on('post', COMPARE, {
+      ...comparison([series(RUN_B, { variable_display_name: name })]),
+      assay_series: [
+        {
+          ...assay,
+          variable_name: 'product_concentration',
+          variable_display_name: name,
+          unit: 'mg/L',
+          descriptor: { ...assay.descriptor, unit_symbol: 'mg/L' },
+          summary: { last: 500, min: 500, max: 500, mean: 500, last_tie_count: 1 },
+        },
+      ],
+    });
+    await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&units=warn`);
+    const table = await screen.findByTestId('cohort-summary-table');
+
+    expect(within(table).getAllByRole('columnheader').at(-1)?.textContent).toBe(
+      'Final Product Concentration'
+    );
+    expect(within(table).getByRole('cell', { name: '500 mg/L' })).toBeVisible();
   });
 
   it('offers Custom only once the plotted metrics match no preset, already selected', async () => {

@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
+import { metricNameWithoutUnit } from '@/lib/units';
 import { CohortSummaryTable } from '../components/cohort-summary-table';
 import type { CompareColumn } from '../lib/compare-summary';
 import { cohortSample, runAPanel } from './cohort-panel-fixtures';
@@ -45,6 +46,71 @@ it('shows the server tie count for the final value', () => {
   });
 
   expect(cell).toHaveTextContent(/^2 tied$/);
+});
+
+describe.each([
+  ['g/L', 'mg/L'],
+  ['mg/L', 'g/L'],
+  ['g/L', 'g/L'],
+] as const)('summary columns for runs in %s and %s', (...units) => {
+  const VALUES = { 'g/L': 0.5, 'mg/L': 500 };
+  const mixed = units[0] !== units[1];
+
+  it.each([
+    ['last', 'Final Titer'],
+    ['min', 'Min Titer'],
+    ['max', 'Max Titer'],
+    ['mean', 'Mean Titer'],
+    ['at_t', 'Titer at 5 h'],
+  ] as const)('pairs each %s value with its own unit', (aggregation, heading) => {
+    const metric = { code: 'titer', name: 'Titer (g/L)', unit: 'g/L' };
+    const runs = units.map((unit, index) => ({ id: `run-${index}`, unit, value: VALUES[unit] }));
+    const panels = runs.map(({ id, unit, value }, index) => {
+      const panel = runAPanel({ ...metric, unit }, [cohortSample({ value })], [0, value]);
+      const summary = { last: value, min: value, max: value, mean: value, last_tie_count: 1 };
+      if (index > 0) panel.code = JSON.stringify(['titer', unit]);
+      panel.name = metricNameWithoutUnit(metric.name, unit);
+      panel.series = [{ ...panel.series[0], runId: id, summary }];
+      return panel;
+    });
+    render(
+      <CohortSummaryTable
+        cohort={runs.map(({ id }) => ({ id, name: id, slot: 0, dash: 0, condition: null }))}
+        runsById={new Map()}
+        panels={mixed ? panels : [{ ...panels[0], series: panels.flatMap(({ series }) => series) }]}
+        metricOptions={[metric]}
+        plottedMetrics={[metric]}
+        columns={[{ metricCode: 'titer', aggregation, atHours: 5 }]}
+        onColumnsChange={vi.fn()}
+        slotColor={() => '#000'}
+        failedRunIds={new Set()}
+        seriesCounts={new Map(runs.map(({ id }) => [JSON.stringify([id, 'titer']), 1]))}
+        atTimeResults={runs.map(({ id, unit, value }) => ({
+          run_id: id,
+          metric_code: 'titer',
+          requested_hours: 5,
+          series_count: 1,
+          acquisition_id: null,
+          unit,
+          value,
+          observation_hours: null,
+          distance_hours: null,
+          tie_count: 1,
+          reason: null,
+        }))}
+      />
+    );
+
+    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(headers.at(-1)).toBe(mixed ? heading : `${heading} (g/L)`);
+    const cells = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell').at(-1)?.textContent);
+    expect(cells).toEqual(
+      units.map((unit) => (mixed ? `${VALUES[unit]} ${unit}` : `${VALUES[unit]}`))
+    );
+  });
 });
 
 const AT_5: CompareColumn = { metricCode: 'titer', aggregation: 'at_t', atHours: 5 };

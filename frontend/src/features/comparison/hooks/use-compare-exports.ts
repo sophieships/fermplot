@@ -15,6 +15,7 @@ import {
 import type { CompareColumn } from '../lib/compare-summary';
 
 import type { LiveComparisonSnapshot } from '../lib/comparison-provenance';
+import { treatmentPanelLayers } from '../lib/treatment-chart';
 import type { TreatmentSpread } from '../lib/treatment-statistics';
 import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/treatment-summary';
 
@@ -77,6 +78,7 @@ export function useCompareExports({
             // Just `cohort`: the builder appends the metric, and passing it here filed the PNG as `cohort-x-x`.
             runName: 'cohort',
             provenance: pngProvenance,
+            extraSeries: treatmentPanelLayers(panel),
             chart: {
               metricName: panel.name,
               unit: panel.unit,
