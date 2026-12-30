@@ -213,8 +213,13 @@ class ComparisonTreatments:
         assert isinstance(readings, _ChannelReadings)
         readings.summary = summary
 
-    def assay_readings(self, code: str, descriptor: SeriesDescriptor) -> TreatmentAssayReadings:
-        """Register one native assay series and return its full-resolution readings."""
+    def add_assay(
+        self, code: str, descriptor: SeriesDescriptor, readings: TreatmentAssayReadings | None
+    ) -> None:
+        """Register one native assay series, without readings when it is excluded.
+
+        An excluded series still opens its panel, so its run is listed among the excluded runs.
+        """
         acquisition = descriptor.acquisition
         panel = TreatmentPanel(
             metric_code=code,
@@ -227,9 +232,9 @@ class ComparisonTreatments:
             source_kind="assay",
             frame="anchor_relative" if self._anchors is not None else "run_relative",
         )
-        readings = TreatmentAssayReadings()
-        self._panels[panel][acquisition.run_id][acquisition.id] = readings
-        return readings
+        series = self._panels[panel][acquisition.run_id]
+        if readings is not None:
+            series[acquisition.id] = readings
 
     def _trace(
         self, run_id: UUID, series: dict[UUID, _Readings], *, assay: bool

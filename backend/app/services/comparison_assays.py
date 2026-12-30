@@ -307,15 +307,12 @@ def with_comparison_assays(
             descriptor = descriptors.descriptor(
                 result.run_id, acquisition, metric, version, unit_id, method
             )
-            readings = (
-                None if treatments is None else treatments.assay_readings(metric.code, descriptor)
-            )
             groups[key] = _AssayGroup(
                 descriptor,
                 run_id,
                 metric.code,
                 metric.name,
-                treatment_readings=readings,
+                treatment_readings=None if treatments is None else TreatmentAssayReadings(),
                 retain_points=treatments is None or treatments.include_members,
             )
         groups[key].add(
@@ -344,6 +341,12 @@ def with_comparison_assays(
                 metric_units.setdefault(group.code, set()).add(group.descriptor.unit_symbol)
         missing_by_quality.pop(group.descriptor.series_id(), None)
         item = group.prepare(prepared, diagnostics)
+        if treatments is not None:
+            treatments.add_assay(
+                group.code,
+                group.descriptor,
+                None if isinstance(item, PreparedMissingSeries) else group.treatment_readings,
+            )
         if isinstance(item, PreparedMissingSeries):
             missing.append(item)
         elif item is not None:

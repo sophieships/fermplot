@@ -1,6 +1,6 @@
 """Treatment comparison admission, interpolation, and statistics on the API."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from math import exp, sqrt
 from uuid import UUID
 
@@ -24,9 +24,11 @@ from tests.scientific_query_fixtures import (
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
 from tests.test_run_comparison_assays import _upload_assays
 from tests.test_run_comparison_assays import assay_auth as assay_auth
-from tests.unit_resolution_support import create_run, ingest
+from tests.unit_resolution_support import create_run, ingest, manual_result, manual_sample
 
 pytestmark = pytest.mark.integration
+
+CLOCK = "2026-04-02T15:00:00+00:00"
 
 
 def _channel(
@@ -405,6 +407,104 @@ def test_all_bad_assay_acquisition_does_not_exclude_its_run(client, assay_auth):
     assert line["excluded_runs"] == []
     assert line["n"] == [2, 2]
     assert line["mean"] == [15, 17]
+
+
+@pytest.mark.parametrize("include_members", [False, True])
+@pytest.mark.parametrize(
+    ("anchored", "second_sample", "missing_reason", "excluded_reason"),
+    [
+        (None, {"sample_time_hours": 4}, None, None),
+        (None, {"sample_ts_utc": CLOCK}, "missing_relative_time", "no_readings"),
+        ("both", {"sample_ts_utc": CLOCK}, None, None),
+        ("both", {"sample_time_hours": 4}, "missing_absolute_timestamps", "no_readings"),
+        ("eligible_only", {"sample_ts_utc": CLOCK}, "missing_anchor", "no_anchor"),
+    ],
+)
+def test_treatment_statistics_leave_out_excluded_assay_series(
+    client, assay_auth, include_members, anchored, second_sample, missing_reason, excluded_reason
+):
+    client.headers["Authorization"] = assay_auth
+    eligible, other = create_run("Eligible assay"), create_run("Other assay")
+    plan_treatment_cohort(client, [eligible, other], ["1", "1"])
+    first_sample = {"sample_ts_utc": CLOCK} if anchored else {"sample_time_hours": 2}
+    for run_id, value, samples in (
+        (eligible, 6, [first_sample]),
+        (other, 2, [first_sample, second_sample]),
+    ):
+        for index, fields in enumerate(samples):
+            sample_id = manual_sample(
+                client, client.headers, run_id, sample_code=f"S-{index}", **fields
+            )
+            manual_result(
+                client,
+                client.headers,
+                sample_id,
+                measurement_type_code="glucose",
+                unit_symbol="g/L",
+                value_numeric=value,
+            )
+    if anchored:
+        with SessionLocal() as db:
+            for run_id in [eligible, other] if anchored == "both" else [eligible]:
+                db.add(
+                    RunEvent(
+                        run_id=UUID(run_id),
+                        event_type="Induction",
+                        event_kind="induction",
+                        event_ts_utc=datetime.fromisoformat(CLOCK) - timedelta(hours=2),
+                    )
+                )
+            db.commit()
+
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [eligible, other],
+            metrics=["glucose"],
+            event_anchor_kind="induction" if anchored else None,
+            include_members=include_members,
+        )
+    )
+    [grid], [line] = body["treatment_grids"], body["treatment_series"]
+    [summary] = body["treatment_summaries"]
+    assert [item["reason"] for item in body["missing_series"]] == (
+        [missing_reason] if missing_reason else []
+    )
+    if missing_reason is None:
+        assert _point(grid, line, 2) == pytest.approx((2, 4, sqrt(8), 2, 6))
+        assert (line["run_ids"], line["excluded_runs"]) == ([eligible, other], [])
+    else:
+        assert grid["times"] == [2]
+        assert _point(grid, line, 2) == (1, 6, None, None, None)
+        assert line["run_ids"] == [eligible]
+        assert line["excluded_runs"] == [{"run_id": other, "reason": excluded_reason}]
+    assert (summary["mean"]["n"], summary["mean"]["mean"]) == ((1, 6) if missing_reason else (2, 4))
+
+
+def test_excluded_assay_series_does_not_hide_its_runs_eligible_series(client, assay_auth):
+    client.headers["Authorization"] = assay_auth
+    run_id = create_run("Uploaded and manual assays")
+    plan_treatment_cohort(client, [run_id], ["1"])
+    _upload_assays(client, assay_auth, run_id, "A,,2,glucose,6,g/L,good\n")
+    for code, fields in (
+        ("hours", {"sample_time_hours": 2}),
+        ("clock", {"sample_ts_utc": CLOCK}),
+    ):
+        sample_id = manual_sample(client, client.headers, run_id, sample_code=code, **fields)
+        manual_result(
+            client,
+            client.headers,
+            sample_id,
+            measurement_type_code="glucose",
+            unit_symbol="g/L",
+            value_numeric=2,
+        )
+
+    body = comparison_body(compare_treatment_cohort(client, [run_id], metrics=["glucose"]))
+    [grid], [line] = body["treatment_grids"], body["treatment_series"]
+    assert [item["reason"] for item in body["missing_series"]] == ["missing_relative_time"]
+    assert _point(grid, line, 2) == (1, 6, None, None, None)
+    assert (line["run_ids"], line["excluded_runs"]) == ([run_id], [])
 
 
 def test_assay_union_over_budget_uses_regular_grid_with_censored_breaks(client, assay_auth):
