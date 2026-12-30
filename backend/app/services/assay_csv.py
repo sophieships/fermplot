@@ -334,6 +334,8 @@ def _structure_error(exc: CsvStructureError) -> AssayCSVError:
         )
     if exc.code == "header_empty":
         return AssayCSVError(message, code="assay_header_empty", context={"position": exc.position})
+    if exc.code == "quote_unterminated":
+        return AssayCSVError(message, context={"row": exc.row, "reason": exc.code})
     return AssayCSVError(message, context={"row": exc.row} if exc.row is not None else {})
 
 
