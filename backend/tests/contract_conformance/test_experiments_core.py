@@ -130,9 +130,13 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
         invalid()
 
 
+class PaddedTextAccepted(Exception):
+    """The API accepted text over its published bound (#125)."""
+
+
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=PaddedTextAccepted,
     reason="#125 text bounds are checked after trimming, not on the submitted string",
 )
 @pytest.mark.parametrize("key", PADDED_BOUND_PINS)
@@ -147,7 +151,10 @@ def test_pin_experiments_core_padded_bound(key, series_study, authed_client):
         media_type="application/json",
         headers={**headers, "Idempotency-Key": str(uuid4()), "If-Match": current.headers["ETag"]},
     )
-    check_case(case, client, invalid_body=True)
+    response = check_case(case, client)
+    if response.is_success:
+        raise PaddedTextAccepted(key)
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize("path", OFFSET_PINS)
