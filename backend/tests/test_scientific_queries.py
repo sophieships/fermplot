@@ -74,7 +74,7 @@ def _metric_codes(fixture):
         return [db.get_one(MeasurementType, metric_id).code for metric_id in fixture.metric_ids]
 
 
-def test_the_typed_series_query_agrees_with_the_run_comparison(queries):
+def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
     codes = _metric_codes(queries)
     legacy = queries.client.post("/api/runs/compare", json=_compare_body(queries, codes))
     typed = queries.client.post("/api/scientific-queries", json=_series_body(queries))

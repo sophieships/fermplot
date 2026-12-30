@@ -180,6 +180,15 @@ def test_tables_and_kpis_read_and_pin_published_scalars_only(artifact_study, inl
     assert all(edge["scientific_input_manifest_id"] and edge["spec_version_id"] for edge in pinned)
     assert any(edge["edge_kind"] == "experiment" for edge in edges)
 
+
+def test_a_role_scoped_kpi_reports_the_denominators_of_the_scope_it_pins(
+    artifact_study, inline_author
+):
+    study = artifact_study
+    whole_id = _created_artifact(study, _kpi_spec(study))
+    whole = _detail(study, whole_id)["head_materialization"]["payload"]
+    assert whole["eligible_count"] == whole["candidate_count"] == 2
+
     treated_id = _created_artifact(study, _kpi_spec(study, sample_role="treatment"))
     treated = _detail(study, treated_id)["head_materialization"]["payload"]
     [contributor] = treated["contributors"]

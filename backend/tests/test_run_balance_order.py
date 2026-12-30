@@ -25,7 +25,7 @@ def _choices(prepared):
     return [c.value for c in prepared.context.choices if c.key == "sample_order"]
 
 
-def test_coincident_draws_and_additions_record_the_default_order(lab):
+def test_balance_reads_sample_order_from_the_volume_profile(lab):
     _probe(lab, readings="0,2\n3,2\n")
     _assays(lab, "A,1,0.1,1\nB,2,0.1,5\n", "glucose", draw=True)
     _inoculate(lab)

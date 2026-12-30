@@ -666,7 +666,7 @@ def completed_retained_matrix(retained_matrix):
 
 
 @pytest.mark.integration
-def test_prepared_matrix_reads_without_observations_and_follows_context_changes(retained_matrix):
+def test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility(retained_matrix):
     fixture = retained_matrix.fixture
     experiment_id = retained_matrix.experiment_id
     read = retained_matrix.read
@@ -892,7 +892,7 @@ def _csv_cells(body_text):
 
 
 @pytest.mark.integration
-def test_completion_exports_match_live_cells_and_survive_republished_and_stale_values(
+def test_retained_matrix_exports_match_live_and_completion_representations(
     completed_retained_matrix, retained_matrix, monkeypatch
 ):
     fixture = retained_matrix.fixture

@@ -52,7 +52,7 @@ def _payload(study, item):
     ]
 
 
-def test_a_blocked_study_gets_one_whole_study_indicator(series_study, tmp_path):
+def test_an_unset_kpi_captures_the_whole_cohort(series_study, tmp_path):
     labels = ("1", "2")
     _label_blocks(series_study, labels)
     study = prepare_artifact_study(series_study, tmp_path)
