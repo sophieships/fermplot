@@ -83,7 +83,7 @@ class PilotCatalogueRegistration(Base):
     plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     catalogue_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     catalogue_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    approved_catalogue: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    approved_catalogue: Mapped[dict[str, Any]] = mapped_column(JSONB(none_as_null=True))
     reviewer: Mapped[str] = mapped_column(String(255), nullable=False)
     reviewed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     operator_actor: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -243,7 +243,7 @@ class ExperimentResponseSpecVersion(Base):
     response_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     spec: Mapped[Any] = mapped_column(JSONB, nullable=False)
-    choices: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    choices: Mapped[list[dict[str, Any]]] = mapped_column(JSONB(none_as_null=True))
     spec_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     method: Mapped[MethodName] = mapped_column(String(30), nullable=False)
     metric_id: Mapped[uuid.UUID | None] = mapped_column(
