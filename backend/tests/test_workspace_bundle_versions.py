@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +127,7 @@ def _run_bundle(path: Path, version: int, assays: bytes) -> Path:
         "data_revision": "1",
         "generated_at": NOW.isoformat(),
     }
-    with zipfile.ZipFile(path, "w") as archive:
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", json.dumps(manifest))
         archive.writestr("assays.csv", assays)
     return path
@@ -173,3 +174,20 @@ def test_reading_a_large_structured_value_leaves_the_csv_field_limit_alone(tmp_p
     for _row in bundle.readings(path, "assays"):
         assert csv.field_size_limit() == limit
     assert csv.field_size_limit() == limit
+
+
+def test_concurrent_reads_of_large_structured_values_keep_the_csv_field_limit(tmp_path):
+    trace = json.dumps([index / 7 for index in range(10_000)])
+    limit = csv.field_size_limit()
+    row = tuple(trace if column == "value_json" else "" for column in ASSAYS_HEADER)
+    path = _run_bundle(tmp_path / "run.zip", 5, _csv_bytes(ASSAYS_HEADER, [row] * 10))
+
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            reads = [
+                pool.submit(lambda: len(list(bundle.readings(path, "assays")))) for _ in range(8)
+            ]
+        assert [read.result() for read in reads] == [10] * 8
+        assert csv.field_size_limit() == limit
+    finally:
+        csv.field_size_limit(limit)

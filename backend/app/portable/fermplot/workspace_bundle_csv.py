@@ -9,6 +9,7 @@ import zipfile
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from itertools import count
+from threading import Lock
 from typing import IO
 
 from ._digests import load_digests
@@ -20,6 +21,8 @@ from .workspace_bundle_models import (
     TIMESERIES_HEADER,
     WORKSPACE_BUNDLE_MAX_BYTES,
 )
+
+_FIELD_LIMIT_LOCK = Lock()
 
 
 def _check_csv_header(
@@ -153,11 +156,12 @@ def _is_canonical_structure(text: str) -> bool:
 @contextmanager
 def _whole_archive_field_limit() -> Generator[None, None, None]:
     # A structured value can pass csv's 128 KiB field limit; the archive budget bounds it.
-    previous = csv.field_size_limit(WORKSPACE_BUNDLE_MAX_BYTES)
-    try:
-        yield
-    finally:
-        csv.field_size_limit(previous)
+    with _FIELD_LIMIT_LOCK:
+        previous = csv.field_size_limit(WORKSPACE_BUNDLE_MAX_BYTES)
+        try:
+            yield
+        finally:
+            csv.field_size_limit(previous)
 
 
 def iter_assay_rows(
