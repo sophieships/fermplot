@@ -452,6 +452,66 @@ def test_strict_compare_refuses_incompatible_assays(
     )
 
 
+@pytest.mark.parametrize("missing", ["relative_time", "absolute_timestamps", "anchor"])
+@pytest.mark.parametrize(
+    "grouping",
+    [
+        {"group_by": "run"},
+        {"group_by": "treatment", "include_members": True},
+        {"group_by": "treatment", "include_members": False},
+    ],
+    ids=["run", "treatment", "treatment-hidden-members"],
+)
+def test_compatibility_leaves_out_assay_series_that_cannot_be_placed(
+    client, assay_auth, grouping, missing
+):
+    client.headers["Authorization"] = assay_auth
+    placed, excluded = create_run("Placed assay"), create_run("Excluded assay")
+    if grouping["group_by"] == "treatment":
+        plan_treatment_cohort(client, [placed, excluded], ["1", "1"])
+    _assay(client, assay_auth, placed, "S-1", method="HPLC")
+    _assay(client, assay_auth, excluded, "S-1", unit="mM", method="enzymatic")
+    instant = datetime(2026, 4, 2, 13, tzinfo=UTC)
+    with SessionLocal() as db:
+        samples = {
+            str(sample.run_id): sample
+            for sample in db.scalars(select(Sample).where(Sample.run_id.in_([placed, excluded])))
+        }
+        if missing == "relative_time":
+            samples[excluded].sample_time_hours = None
+            samples[excluded].sample_ts_utc = instant
+        else:
+            samples[placed].sample_ts_utc = instant
+            for run_id in [placed] if missing == "anchor" else [placed, excluded]:
+                db.add(
+                    RunEvent(
+                        run_id=run_id,
+                        event_type="Induction",
+                        event_kind="induction",
+                        event_ts_utc=instant,
+                    )
+                )
+        db.commit()
+
+    options = {
+        **grouping,
+        "event_anchor_kind": None if missing == "relative_time" else "induction",
+        "requested_unit": "mM",
+    }
+    unsafe = {"variable_name": "glucose", "requested_unit": "mM", "units": ["g/L"]}
+    response = _compare(client, assay_auth, [placed, excluded], **options)
+    assert response.status_code == 200, response.text
+    assert [(item["run_id"], item["reason"]) for item in response.json()["missing_series"]] == [
+        (excluded, f"missing_{missing}")
+    ]
+    assert _compatibility(response.json()["warnings"]) == [("unsafe_conversion", unsafe)]
+
+    if grouping["group_by"] == "run":
+        alone = _compare(client, assay_auth, [excluded], **{**options, "requested_unit": "kg"})
+        assert alone.status_code == 200, alone.text
+        assert _compatibility(alone.json()["warnings"]) == []
+
+
 @pytest.mark.parametrize("requested_unit", [None, "kg", "mM"])
 def test_strict_compare_checks_channel_and_assay_units_together(client, assay_auth, requested_unit):
     run = create_run("Channel and assay in different units")
