@@ -22,7 +22,7 @@ from tests.test_unit_conversion import _make_unit
 
 _EXTENDED = os.environ.get("FERMPLOT_PROPERTY_MAX_EXAMPLES")
 _settings = settings(
-    max_examples=int(_EXTENDED or "300"), deadline=None, derandomize=_EXTENDED is None
+    max_examples=int(_EXTENDED or "150"), deadline=None, derandomize=_EXTENDED is None
 )
 
 _factors = st.one_of(

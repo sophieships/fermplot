@@ -9423,14 +9423,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_unit_updates.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 34,
-        "lineCount": 1
-      }
-    ],
     "tests/test_upload_endpoint.py": [
       {
         "rule": "invalid-argument-type",

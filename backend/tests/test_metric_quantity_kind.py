@@ -54,36 +54,26 @@ def seeded(requires_postgres):
         seed_metrics(db)
 
 
-@pytest.mark.parametrize(
-    "quantity_kind, species",
-    [
-        ("rate", None),
-        ("volume", "glucose"),
-        ("concentration", None),
-        (None, "glucose"),
-        ("concentration", "Glucose"),
-        ("concentration", "9glucose"),
-    ],
-    ids=[
-        "unknown_kind",
-        "species_on_volume",
-        "amount_without_species",
-        "species_without_kind",
-        "upper_case_species",
-        "leading_digit_species",
-    ],
-)
-def test_the_database_refuses_an_invalid_classification_written_directly(
-    requires_postgres, quantity_kind, species
-):
-    with SessionLocal() as db, pytest.raises(IntegrityError):
-        db.execute(
-            text(
-                "INSERT INTO measurement_types (code, name, quantity_kind, species) "
-                "VALUES ('qk_direct', 'Direct', :quantity_kind, :species)"
-            ),
-            {"quantity_kind": quantity_kind, "species": species},
-        )
+INVALID_CLASSIFICATIONS = [
+    ("rate", None),
+    ("volume", "glucose"),
+    ("concentration", None),
+    (None, "glucose"),
+    ("concentration", "Glucose"),
+    ("concentration", "9glucose"),
+]
+
+
+def test_the_database_refuses_an_invalid_classification_written_directly(requires_postgres):
+    for quantity_kind, species in INVALID_CLASSIFICATIONS:
+        with SessionLocal() as db, pytest.raises(IntegrityError):
+            db.execute(
+                text(
+                    "INSERT INTO measurement_types (code, name, quantity_kind, species) "
+                    "VALUES ('qk_direct', 'Direct', :quantity_kind, :species)"
+                ),
+                {"quantity_kind": quantity_kind, "species": species},
+            )
 
 
 def _served_classification(client) -> dict[str, tuple[str | None, str]]:
