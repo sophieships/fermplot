@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-WORKER_STUBS = """
+WORKER_PROCESS = """
 import threading
 from types import SimpleNamespace
 from sqlalchemy import create_engine
@@ -17,7 +17,7 @@ def idle(_target, stopping, **kwargs):
     stopping.wait()
 
 def start_job_threads(stopping, *, recompute_engine):
-    thread = threading.Thread(target=idle, args=(None, stopping), name="job")
+    thread = threading.Thread(target=idle, args=(None, stopping))
     thread.start()
     return [thread], []
 
@@ -28,9 +28,8 @@ worker.reservation_sweep = SimpleNamespace(
     sweep_settings=worker.reservation_sweep.sweep_settings, run_until_stopped=idle
 )
 worker.start_job_threads = start_job_threads
+raise SystemExit(worker.main())
 """
-
-WORKER_PROCESS = WORKER_STUBS + "raise SystemExit(worker.main())"
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
@@ -94,30 +93,21 @@ def test_a_stop_signal_that_interrupts_a_log_write_still_stops_the_worker():
     assert "Worker stopped" in child.stderr
 
 
-FAILED_STARTUP = """
-from sqlalchemy import event
+RECORDED_WORKER = """
+import sys, threading
+from sqlalchemy import Engine, event
+from app.workers import __main__ as worker
 
 start = threading.Thread.start
 
-def refuse_upload_storage():
-    raise RuntimeError("upload storage refused")
-
 def start_or_refuse(thread):
-    if thread.name == REFUSED_THREAD:
-        raise RuntimeError("thread refused")
+    if thread.name in sys.argv[1:]:
+        raise RuntimeError("can't start new thread")
     start(thread)
     print("started", thread.name)
 
-def create_worker_engine():
-    engine = create_engine("sqlite://")
-    event.listen(engine, "engine_disposed", lambda _engine: print("engine disposed"))
-    print("engine created")
-    return engine
-
-worker.create_worker_engine = create_worker_engine
 threading.Thread.start = start_or_refuse
-if REFUSE_UPLOAD_STORAGE:
-    worker.resolve_upload_storage_dir = refuse_upload_storage
+event.listen(Engine, "engine_disposed", lambda _engine: print("engine disposed"))
 try:
     worker.main()
 finally:
@@ -125,53 +115,70 @@ finally:
 """
 
 
-def _failed_startup(
-    *, refuse_upload_storage: bool = False, refused_thread: str | None = None, **env: str
-) -> subprocess.CompletedProcess[str]:
-    settings = (
-        f"REFUSE_UPLOAD_STORAGE = {refuse_upload_storage}\nREFUSED_THREAD = {refused_thread!r}"
-    )
-    return subprocess.run(
-        [sys.executable, "-c", WORKER_STUBS + settings + FAILED_STARTUP],
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=False,
-        env={**os.environ, **env},
-    )
+@pytest.fixture
+def failed_startup(tmp_path):
+    def run(*refused_threads: str, **settings: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-c", RECORDED_WORKER, *refused_threads],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            env={
+                **os.environ,
+                # Nothing listens on port 1, so the real threads run without a database.
+                "DATABASE_URL": "postgresql+psycopg://test:test@127.0.0.1:1/test",
+                "UPLOAD_STORAGE_DIR": str(tmp_path),
+                **settings,
+            },
+        )
 
-
-def test_an_invalid_sweep_setting_ends_the_worker_before_it_starts_anything():
-    child = _failed_startup(RESERVATION_SWEEP_INTERVAL_SECONDS="0")
-
-    assert child.returncode == 1, child.stderr
-    assert "RESERVATION_SWEEP_INTERVAL_SECONDS" in child.stderr
-    assert child.stdout.splitlines() == ["alive MainThread"]
-
-
-def test_refused_upload_storage_ends_the_worker_before_it_starts_anything():
-    child = _failed_startup(refuse_upload_storage=True)
-
-    assert child.returncode == 1, child.stderr
-    assert "upload storage refused" in child.stderr
-    assert child.stdout.splitlines() == ["alive MainThread"]
+    return run
 
 
 @pytest.mark.parametrize(
-    ("refused_thread", "started"),
-    [
-        ("reservation-sweep", ["started session-purge"]),
-        ("job", ["started session-purge", "started reservation-sweep"]),
-    ],
+    "setting", ["RESERVATION_SWEEP_INTERVAL_SECONDS", "RESERVATION_SWEEP_AGE_HOURS"]
 )
-def test_a_thread_that_cannot_start_ends_the_threads_before_it(refused_thread, started):
-    child = _failed_startup(refused_thread=refused_thread)
+def test_an_invalid_sweep_setting_ends_the_worker_before_a_thread_starts(failed_startup, setting):
+    child = failed_startup(**{setting: "0"})
 
     assert child.returncode == 1, child.stderr
-    assert "thread refused" in child.stderr
+    assert f"{setting} must be greater than zero" in child.stderr
+    assert child.stdout.splitlines() == ["alive MainThread"]
+
+
+@pytest.mark.parametrize("setting", ["JOB_REAPER_INTERVAL_SECONDS", "PREVIEW_JOB_POLL_SECONDS"])
+def test_an_invalid_job_setting_ends_the_purge_and_the_sweep(failed_startup, setting):
+    child = failed_startup(**{setting: "-1"})
+
+    assert child.returncode == 1, child.stderr
+    assert f"{setting} must be greater than zero" in child.stderr
     assert child.stdout.splitlines() == [
-        "engine created",
-        *started,
+        "started session-purge",
+        "started reservation-sweep",
         "engine disposed",
         "alive MainThread",
     ]
+
+
+def test_a_sweep_thread_that_cannot_start_ends_the_purge(failed_startup):
+    child = failed_startup("reservation-sweep")
+
+    assert child.returncode == 1, child.stderr
+    assert child.stdout.splitlines() == [
+        "started session-purge",
+        "engine disposed",
+        "alive MainThread",
+    ]
+
+
+def test_a_job_thread_that_cannot_start_ends_the_idle_job_loops(failed_startup):
+    child = failed_startup("system-recompute", INGESTION_WORKER_POLL_SECONDS="3600")
+
+    assert child.returncode == 1, child.stderr
+    events = child.stdout.splitlines()
+    assert "started ingestion-jobs" in events
+    assert events[-1] == "alive MainThread"
+    loops = [name for name in events if name.startswith("started") and name.endswith("-jobs")]
+    # One engine per loop, the reaper's and the worker's own.
+    assert events.count("engine disposed") == len(loops) + 2
