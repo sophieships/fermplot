@@ -77,9 +77,13 @@ consumed, and ratios of concentration differences are not yields.
   event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). Continuous and
   perfusion runs refuse. `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
-  `V(t)` uses. The gap cap still applies to the volume or weight readings alone, and
-  volumes after the last of these before `final_harvest` exclude the final draw, also
-  when that reading precedes the window.
+  `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all
+  four variants, volumes after the last of these before `final_harvest` exclude the final
+  draw, also when that reading precedes the window. This covers `V_final`, `∫ V(t) dt` and
+  the opening volume in `c(t₀) · V(t₀)`. Leaving the draw in the opening volume would raise
+  the result by at most `c(t₀) φ(t₀) · v_draw · r / D`, where `D` is the variant's
+  denominator above. `r` is `ρ(t_harvest) / ρ(t₀)` for a volume derived from weight and
+  density, and 1 for a constant density or a direct or rebuilt volume.
   Leaving out the other readings would change the result by at most the largest relative
   distance of `V(t)` from its chord between volume or weight readings, and by about half
   of that for one intermediate reading (2.44% for a 5% density rise midway).
