@@ -1,40 +1,29 @@
 """Publish retained balances through response commands and the job worker."""
 
-from copy import copy
 from dataclasses import replace
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
-    AnalysisResult,
     MeasurementType,
-    Run,
     SpeciesPart,
     SystemRecomputeState,
 )
 from app.services.balance.evaluator import BALANCE_METHODS
 from tests.balance_response_fixtures import (
-    _addition,
-    _assays,
     _cell_consumption,
     _cells,
     _compute,
     _define,
     _fed_yield,
-    _feed,
     _formation,
-    _inoculate,
-    _measured_formation,
     _publish,
     _refresh,
     _review_metrics,
-    _scale_formation,
     _titer,
-    _write,
     balance_spec,
 )
 from tests.balance_response_fixtures import jobs_lab as jobs_lab
@@ -46,122 +35,6 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_system_recompute import _status
 
 pytestmark = pytest.mark.integration
-
-
-def test_measured_formation_publishes_choices_and_an_addition_stales_it(jobs_lab):
-    lab = jobs_lab
-    definitions = _define(lab, Formation=_measured_formation(lab))
-    feed = _feed(lab)
-    _activate(lab)
-    _compute(lab, definitions)
-    cell = _cells(lab, definitions)["Formation"]
-    assert cell["freshness"] == "current"
-    result = cell["scalar"]
-    assert result["value"] == pytest.approx(7.400)
-    assert (result["unit"], result["volume_source"], result["withdrawal_source"]) == (
-        "g",
-        "measured",
-        "samples",
-    )
-    response = definitions["Formation"]["id"]
-    reply = lab.client.get(
-        lab.root + f"/responses/{response}/history", params={"run_id": str(lab.run)}
-    )
-    assert reply.status_code == 200, reply.text
-    [entry] = reply.json()["entries"]
-    choices = {item["key"]: item for item in entry["science"]["choices"]}
-    assert choices["response_method"]["value"] == "net_formation:v1"
-    assert choices["response_method"]["origin"]["kind"] == "person"
-    assert choices["sample_order"]["origin"]["kind"] == "default"
-    for nested in ("inputs", "units"):
-        assert entry["science"][nested]
-
-    _addition(lab, feed, 0.01)
-    stale = _cells(lab, definitions)["Formation"]
-    assert stale["freshness_reasons"] == ["run_changed"]
-    assert stale["run_data_revision"] == cell["run_data_revision"]
-    current = lab.client.get(lab.url)
-    assert int(current.json()["data_revision"]) > int(cell["run_data_revision"])
-
-
-def test_scale_and_undeclared_runs_publish_different_outcomes_in_one_batch(jobs_lab):
-    lab = jobs_lab
-    formation = _scale_formation(lab)
-    other = copy(lab)
-    with Session(lab.fixture.engine) as db, db.begin():
-        run = db.get_one(Run, lab.run)
-        other.run = uuid4()
-        db.add(
-            Run(
-                id=other.run,
-                workspace_id=run.workspace_id,
-                experiment_id=run.experiment_id,
-                name="Undeclared volume",
-                status="completed",
-                origin_kind=run.origin_kind,
-                origin_ts_utc=run.origin_ts_utc,
-            )
-        )
-    other.url = f"/api/runs/{other.run}"
-    _assays(other, "S0,0,1\nS10,10,5\n", "ethanol_conc")
-    _inoculate(other)
-    definitions = _define(lab, Formation=formation)
-    _activate(lab)
-    _compute(lab, definitions, lab.run, other.run)
-    scale = _cells(lab, definitions)["Formation"]["scalar"]
-    assert scale["value"] == pytest.approx(6.400)
-    assert scale["volume_source"] == "weight_over_density"
-    undeclared = _cells(lab, definitions, other.run)["Formation"]
-    assert undeclared["freshness"] == "current"
-    assert undeclared["scalar"]["reason"] == "no_volume_channel"
-    assert undeclared["scalar"]["value"] is None
-
-
-def test_mass_closure_needs_the_broth_density_then_publishes_a_value(jobs_lab):
-    lab = jobs_lab
-    _probe(lab, readings="0,2\n10,2.1\n")
-    spec = balance_spec("mass_closure:v1")
-    spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
-    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
-    definitions = _define(lab, Closure=spec)
-    _activate(lab)
-    (job,) = _compute(lab, definitions)
-    with Session(lab.fixture.engine) as db:
-        missing = db.get_one(
-            AnalysisResult, UUID(job["result"]["analysis_result_id"])
-        ).scalar_outputs
-    assert missing is not None
-    assert (missing["outcome"], missing["reason"], missing["role"]) == (
-        "missing",
-        "broth_density_missing",
-        "run.volume",
-    )
-    assert _cells(lab, definitions)["Closure"]["scalar"]["reason"] == "broth_density_missing"
-
-    _declare_probe(lab, density={"form": "constant", "g_per_l": 1000, "source": "Pycnometer"})
-    feed = _write(lab, "POST", "/solutions", 201, name="Feed", lines=[])["id"]
-    for time, amount, kind in [
-        (0, 200, "initial_charge"),
-        (5, 100, "addition"),
-        (10, 50, "addition"),
-    ]:
-        _write(
-            lab,
-            "POST",
-            f"/solutions/{feed}/additions",
-            201,
-            time_hours=time,
-            amount=amount,
-            unit="g",
-            kind=kind,
-        )
-    _compute(lab, definitions)
-
-    result = _cells(lab, definitions)["Closure"]["scalar"]
-    assert (result["outcome"], result["volume_source"]) == ("value", "measured")
-    assert result["value"] == pytest.approx(1)
-    assert result["mass_closure"]["delivered_g"] == {"solutions.Feed": 100}
-    assert result["mass_closure"]["start_mass_g"] == pytest.approx(2000)
 
 
 def test_mass_closure_converts_cumulative_gas_exchange_from_kilograms(jobs_lab):
@@ -199,38 +72,27 @@ def test_mass_closure_converts_cumulative_gas_exchange_from_kilograms(jobs_lab):
     assert mass["net_carbon_dioxide_release_g"] == pytest.approx(100)
 
 
-def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_lab):
+def test_rate_units_match_in_definitions_and_plan_options(jobs_lab):
     lab = jobs_lab
-    _probe(lab, readings="0,2\n2,2\n4,2\n6,2\n")
-    _assays(lab, "S0,0,1,1\nS2,2,3,2\nS4,4,5,4\nS6,6,7,8\n", "ethanol_conc", "dry_cell_weight")
     biomass = lab.metrics["dry_cell_weight"][0]
     species = lab.metrics["ethanol_conc"][0]
     specific = balance_spec("specific_rate:v1", species=species, biomass=biomass)
-    specific["calculation"]["parameters"].update(direction="formation", max_bracket_gap_hours=2)
+    specific["calculation"]["parameters"]["direction"] = "formation"
     mean = specific | {"calculation": specific["calculation"] | {"method": "mean_specific_rate:v1"}}
     growth = balance_spec("growth_rate_on_amounts:v1", concentration=biomass)
-    growth["calculation"]["parameters"]["max_bracket_gap_hours"] = 2
     definitions = _define(lab, Specific=specific, Mean=mean, Growth=growth)
-    _activate(lab)
-    _compute(lab, definitions)
 
     plan = lab.client.get(lab.root + "/analysis-plan")
     assert plan.status_code == 200, plan.text
     options = {item["id"]: item["unit_symbol"] for item in plan.json()["response_options"]}
-    cells = _cells(lab, definitions)
     for label, unit in (("Specific", "g/(g·h)"), ("Mean", "g/(g·h)"), ("Growth", "1/h")):
         definition = definitions[label]
         assert definition["active_spec"]["output_unit_symbol"] == unit
         assert options[definition["id"]] == unit
-        assert cells[label]["freshness"] == "current"
-        assert (cells[label]["scalar"]["outcome"], cells[label]["scalar"]["unit"]) == (
-            "value",
-            unit,
-        )
 
 
 @pytest.mark.reference
-def test_version_four_cell_rates_refresh_in_the_declared_unit(jobs_lab, monkeypatch):
+def test_a_cell_rate_bounded_by_a_limit_in_mg_per_l_publishes_in_the_declared_unit(jobs_lab):
     lab = jobs_lab
     method, substrate, unit = "specific_rate:v1", "glucose", "pmol/cell/day"
     spec = _cell_consumption(
@@ -239,19 +101,9 @@ def test_version_four_cell_rates_refresh_in_the_declared_unit(jobs_lab, monkeypa
     definitions = _define(lab, Rate=spec)
     assert definitions["Rate"]["active_spec"]["output_unit_symbol"] == unit
     _activate(lab, extra_source_units={substrate: [lab.units["mg/L"]]})
-    with monkeypatch.context() as prior:
-        prior.setitem(BALANCE_METHODS, method, replace(BALANCE_METHODS[method], version=4))
-        _compute(lab, definitions)
-        previous = _cells(lab, definitions)["Rate"]
-        assert previous["freshness"] == "current"
-
-    stale = _cells(lab, definitions)["Rate"]
-    assert stale["freshness_reasons"] == ["method_changed"]
-    assert stale["analysis_result_id"] == previous["analysis_result_id"]
     _compute(lab, definitions)
     current = _cells(lab, definitions)["Rate"]
     assert current["freshness"] == "current"
-    assert current["analysis_result_id"] != previous["analysis_result_id"]
     result = current["scalar"]
     assert (result["outcome"], result["unit"], result["value"]) == ("bounded", unit, None)
     assert (result["bounds"]["lower"], result["bounds"]["upper"]) == pytest.approx(

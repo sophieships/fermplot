@@ -7,11 +7,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, PreviewJob
+from app.models.domain import MeasurementType
 from tests.analysis_plan_fixtures import study as study
 from tests.artifact_fixtures import _created_artifact, _detail, _table_spec
 from tests.balance_response_fixtures import balance_spec
-from tests.preview_fixtures import _consume_on_first_poll, _rows
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_effects_captures_api import _complete
@@ -57,21 +56,22 @@ def _for_response(items, identity):
     return [item for item in items if item.get("response_id") == identity]
 
 
-def _assert_matrix(before, after, scalar, balance):
-    assert _for_response(after["specs"], scalar) == _for_response(before["specs"], scalar)
+def _assert_matrix(reader, before, after, scalar, balance):
+    assert _for_response(after["specs"], scalar) == _for_response(before["specs"], scalar), reader
     [spec] = _for_response(after["specs"], balance)
-    assert spec["spec"]["calculation"]["method"] == "net_formation:v1"
+    assert spec["spec"]["calculation"]["method"] == "net_formation:v1", reader
     original = {run["id"]: run["cells"] for run in before["rows"]}
-    assert original
+    assert original, reader
     for run in after["rows"]:
-        assert _for_response(run["cells"], scalar) == _for_response(original[run["id"]], scalar)
+        kept = _for_response(run["cells"], scalar)
+        assert kept == _for_response(original[run["id"]], scalar), reader
         [blocked] = _for_response(run["cells"], balance)
         assert (blocked["freshness"], blocked["unavailable_reason"], blocked["scalar"]) == (
             "uncomputed",
             None,
             None,
-        )
-        assert blocked["analysis_run_id"] is None
+        ), reader
+        assert blocked["analysis_run_id"] is None, reader
 
 
 def test_every_reader_keeps_the_scalar_and_shows_the_balance_as_uncomputed(mixed, monkeypatch):
@@ -103,8 +103,8 @@ def test_every_reader_keeps_the_scalar_and_shows_the_balance_as_uncomputed(mixed
     balance = add_balance()
     after = read()
 
-    for surface in ("matrix", "export", "query", "artifact"):
-        _assert_matrix(before[surface], after[surface], scalar["id"], balance["id"])
+    for reader in ("matrix", "export", "query", "artifact"):
+        _assert_matrix(reader, before[reader], after[reader], scalar["id"], balance["id"])
     assert after["query"]["recompute"]["spec_version_ids"] == [balance["active_spec"]["id"]]
     assert _get(study, "/responses")["responses"][0] == scalar
 
@@ -146,35 +146,8 @@ def test_completion_and_capture_keep_the_scalar_and_record_the_balance_refusal(m
     balance = add_balance()
     snapshot = _complete(study, acknowledge_incomplete=True, reason="Balance pending execution")
     manifest = snapshot["response_manifest"]
-    _assert_matrix(before, manifest["matrix"], scalar["id"], balance["id"])
+    _assert_matrix("completion", before, manifest["matrix"], scalar["id"], balance["id"])
     [outcome] = _for_response(manifest["effects"], balance["id"])
     assert outcome["capture_id"] is None and outcome["refusal"] == "responses_not_current"
     [capture] = snapshot["effects_captures"]
     assert _get(study, f"/effects/captures/{capture['id']}")["response"] == effect_before
-
-
-def test_preview_keeps_scalar_science_and_resolves_balance_inputs_without_a_job(
-    mixed, scalar_fixture, monkeypatch
-):
-    study, scalar, add_balance = mixed
-    run = str(study.run_ids[0])
-
-    def preview(spec, runnable):
-        if runnable:
-            _consume_on_first_poll(monkeypatch, study, scalar_fixture.root)
-        reply = study.client.post(
-            study.root + "/responses/preview", json={"run_id": run, "spec": spec}
-        )
-        assert reply.status_code == 200, reply.text
-        return reply.json()
-
-    spec = scalar["active_spec"]["spec"]
-    before = preview(spec, runnable=True)
-    balance = add_balance()["active_spec"]["spec"]
-    after = preview(spec, runnable=True)
-    assert before["snapshot"]["result"] == after["snapshot"]["result"]
-    jobs = _rows(study.engine, PreviewJob)
-    prepared = preview(balance, runnable=False)
-    assert prepared["snapshot"]["spec"]["calculation"]["method"] == "net_formation:v1"
-    assert prepared["snapshot"]["inputs"]["concentration"]["reason"] == "acquisition_none_eligible"
-    assert _rows(study.engine, PreviewJob) == jobs

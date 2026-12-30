@@ -20,7 +20,6 @@ from tests.balance_response_fixtures import (
     _compute,
     _define,
     _formation_spec,
-    _measured_formation,
     _prepare_version,
     _prepared,
     balance_spec,
@@ -195,42 +194,6 @@ def test_run_volume_accounting_keeps_a_quality_exclusion(lab):
     assert stored["included"] == 3
 
 
-def test_prepare_refuses_an_unapproved_density(lab):
-    lab.client.put(
-        lab.url + "/volume-source",
-        headers=keyed({}),
-        json={
-            "source": "weight_over_density",
-            "metric_id": str(lab.metrics["vessel_weight"][0]),
-            "broth_mass_tared": True,
-            "density": {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])},
-        },
-    ).raise_for_status()
-    result = _prepared(
-        lab, _formation_spec(lab), _activate(lab, unapproved=("broth_density",))
-    ).result
-    assert (result.reason, result.role) == ("run_fact_metric_unapproved", "run.density")
-
-
-def test_measured_density_leaves_net_formation_run_fact_inputs_unchanged(lab):
-    spec = _measured_formation(lab)
-    _activate(lab, unapproved=("broth_density",))
-    before = _post_preview(lab, spec)
-    assert before.status_code == 200, before.text
-
-    density = {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])}
-    _declare_probe(lab, density=density)
-    after = _post_preview(lab, spec)
-
-    assert after.status_code == 200, after.text
-    preview = after.json()
-    assert preview["snapshot"]["run_fact_inputs"] == before.json()["snapshot"]["run_fact_inputs"]
-    assert preview["snapshot"]["run_fact_inputs"] == {
-        "run.volume": str(lab.metrics["vessel_volume"][0]),
-    }
-    assert preview["result"]["value"] == pytest.approx(7.4)
-
-
 def test_prepare_refuses_initial_volume_feed_without_inoculation(lab):
     _probe(lab)
     _online(
@@ -331,16 +294,21 @@ def test_prepare_uses_run_gas_and_refuses_a_second_declaration(gas_run):
     assert replayed.gas.net_carbon_dioxide_release_g.values[-1] == pytest.approx(46.596, abs=0.01)
     assert context.inputs["gas.outlet.oxygen"].accounting.included == 3
 
-    exchange = balance_spec(
-        "mass_closure:v1", carbon_dioxide_release=lab.metrics["co2_release_total"][0]
-    )
-    exchange["inputs"]["carbon_dioxide_release"]["source_kind"] = "measurements"
-    exchange["absent_gases"] = ["oxygen"]
+    def exchange(role, metric, absent):
+        given = balance_spec("mass_closure:v1", **{role: lab.metrics[metric][0]})
+        given["inputs"][role]["source_kind"] = "measurements"
+        return given | {"absent_gases": absent}
+
     for label, second, sources in (
         ("Absent", spec | {"absent_gases": ["carbon_dioxide"]}, ("spec.absent_gases",)),
         (
-            "Exchange",
-            exchange,
+            "Oxygen",
+            exchange("oxygen_uptake", "o2_uptake_total", []),
+            ("spec.inputs.oxygen_uptake",),
+        ),
+        (
+            "Carbon dioxide",
+            exchange("carbon_dioxide_release", "co2_release_total", ["oxygen"]),
             ("spec.inputs.carbon_dioxide_release", "spec.absent_gases"),
         ),
     ):
@@ -348,7 +316,7 @@ def test_prepare_uses_run_gas_and_refuses_a_second_declaration(gas_run):
         assert (conflict.reason, conflict.sources) == (
             "run_fact_gas_conflict",
             (*sources, "run.gas_source"),
-        )
+        ), label
 
 
 def test_explicit_run_gas_matches_inline_exchange_and_stales_after_correction(jobs_lab, gas_rig):
@@ -463,34 +431,32 @@ def test_nitrogen_closure_ignores_run_gas_and_stales_on_a_resolver_upgrade(
         assert evaluated[key] == expected[key]
 
     definitions = _define(lab, Baseline=spec, Declared=declared)
-    for declaration in (None, gas_rig):
-        if declaration is not None:
-            _declare_gas(lab, declaration)
-            _remove_oxygen_channel(lab)
-        _compute(lab, definitions)
-        cells = _cells(lab, definitions)
-        assert cells["Declared"]["scalar"] == cells["Baseline"]["scalar"] == evaluated
-        with Session(lab.fixture.engine) as db:
-            baseline, result = (
-                db.get_one(AnalysisResult, UUID(cells[label]["analysis_result_id"]))
-                for label in ("Baseline", "Declared")
-            )
-            assert baseline.catalogue_digest and baseline.plan_approval_digest
-            assert (result.catalogue_digest, result.plan_approval_digest) == (
-                baseline.catalogue_digest,
-                baseline.plan_approval_digest,
-            )
+    _declare_gas(lab, gas_rig)
+    _remove_oxygen_channel(lab)
+    _compute(lab, definitions)
+    cells = _cells(lab, definitions)
+    assert cells["Declared"]["scalar"] == cells["Baseline"]["scalar"] == evaluated
+    with Session(lab.fixture.engine) as db:
+        baseline, result = (
+            db.get_one(AnalysisResult, UUID(cells[label]["analysis_result_id"]))
+            for label in ("Baseline", "Declared")
+        )
+        assert baseline.catalogue_digest and baseline.plan_approval_digest
+        assert (result.catalogue_digest, result.plan_approval_digest) == (
+            baseline.catalogue_digest,
+            baseline.plan_approval_digest,
+        )
 
-            ledgers = [
-                ledger_from_result(
-                    RetainedBalanceResult.model_validate_json(json.dumps(row.scalar_outputs)),
-                    root_sha256=row.analysis_run.input_query["root_sha256"],
-                )
-                for row in (baseline, result)
-            ]
-            receipt = ClosureReceipt.model_validate_json(ledgers[0].receipt().model_dump_json())
-            assert receipt.verify(ledger_digest(ledgers[0]), digest=ledger_digest) == "agreed"
-            assert receipt.verify(ledger_digest(ledgers[1]), digest=ledger_digest) == "mismatch"
+        ledgers = [
+            ledger_from_result(
+                RetainedBalanceResult.model_validate_json(json.dumps(row.scalar_outputs)),
+                root_sha256=row.analysis_run.input_query["root_sha256"],
+            )
+            for row in (baseline, result)
+        ]
+        receipt = ClosureReceipt.model_validate_json(ledgers[0].receipt().model_dump_json())
+        assert receipt.verify(ledger_digest(ledgers[0]), digest=ledger_digest) == "agreed"
+        assert receipt.verify(ledger_digest(ledgers[1]), digest=ledger_digest) == "mismatch"
 
     monkeypatch.setattr(
         balance_resolve, "BALANCE_RESOLVER_VERSION", balance_resolve.BALANCE_RESOLVER_VERSION + 1

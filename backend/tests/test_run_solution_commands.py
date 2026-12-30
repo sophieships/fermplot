@@ -210,7 +210,10 @@ def test_refusals(auth, client, run_id, channels):
     ):
         body = {"name": "Feed", "lines": [], "channel_metric_id": channels.get(channel), **fields}
         refused = _send(auth, client, "POST", run_id, body=body)
-        assert message in _assert_invalid(refused, field)
+        detail = refused.json()["detail"]
+        given = f"{channel} {fields}: {refused.text}"
+        assert (refused.status_code, detail["code"]) == (422, "solution_invalid"), given
+        assert detail["field"] == field and message in detail["message"], given
     assert _revision(run_id) == 0
 
 

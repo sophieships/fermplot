@@ -437,7 +437,7 @@ def test_mean_specific_uptake_uses_the_runs_biomass_amount(declared_run):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("mode", ["fed_batch", "continuous"])
+@pytest.mark.parametrize("mode", ["fed_batch", "continuous", "perfusion"])
 def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
     declared_run, client, mode, auth
 ):
@@ -491,7 +491,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
         channels={scale: Series(HOURS, (2000, 2000))},
     )
     assert carbon.operation_mode == mass.operation_mode == mode
-    if mode == "continuous":
+    if mode in {"continuous", "perfusion"}:
         for result, ledger in ((carbon, carbon.closure), (mass, mass.mass_closure)):
             assert ledger is not None
             assert (result.outcome, result.reason, result.value) == (
