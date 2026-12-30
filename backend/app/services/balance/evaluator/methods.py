@@ -88,7 +88,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "viable_cell_integrals:v1": BalanceMethodDefinition(
-        2, evaluate_amount, reduce_viable_cell_integrals
+        3, evaluate_amount, reduce_viable_cell_integrals
     ),
     "closure:v1": BalanceMethodDefinition(
         3, evaluate_element_closure, interval_withheld="not_propagated_through_balance"

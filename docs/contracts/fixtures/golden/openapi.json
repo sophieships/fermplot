@@ -55100,6 +55100,17 @@
                 "type": "null"
               }
             ]
+          },
+          "reported_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Reason"
           }
         },
         "required": [
