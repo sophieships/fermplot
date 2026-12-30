@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiFetchStub, RecordedRequest } from '@/__tests__/fetch-stub';
 import type { Factor } from '@/lib/api/endpoints/experiment-design';
-import type { PreparedSummary } from '@/lib/api/endpoints/study-results';
+import type { PreparedSummary, ResponseSummary } from '@/lib/api/endpoints/study-results';
 import { versioned } from './api-fixtures';
 import { ids, preparedResponse, summary } from './study-results-fixtures';
 import { openStudyResults, serveStudyResults } from './study-results-harness';
@@ -79,9 +79,31 @@ describe('Descriptive study summary', () => {
     expect(
       within(screen.getByRole('region', { name: 'All blocks' })).getByText('14.83 frozen g/L')
     ).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Block Block A' })).toHaveTextContent(
-      '13.5 frozen g/L'
+    expect(screen.getByRole('region', { name: 'Block Block A' })).toBeInTheDocument();
+  });
+
+  it('shows an unfamiliar objective and roles without assigning them known labels', async () => {
+    const result = summary();
+    const [entry] = result.responses;
+    entry.response = { ...entry.response };
+    Reflect.set(entry.response, 'objective', '__proto__');
+    Reflect.set(entry.blocks[0].roles[0], 'sample_role', 'constructor');
+    Reflect.set(result.runs[0], 'sample_role', '__proto__');
+    serveSummary(result);
+
+    await openSummary();
+
+    expect(screen.getByRole('region', { name: 'Summary of Peak titer' })).toHaveTextContent(
+      'Unknown objective · frozen g/L · 2 eligible of 5 candidates'
     );
+    expect(
+      within(screen.getByRole('region', { name: 'Block Block A' })).getByText('Unknown role')
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Eligible runs for Peak titer' })).getByText(
+        /Unknown role/
+      )
+    ).toBeInTheDocument();
   });
 
   it('reads the same selection without a sort and reports every denominator', async () => {
@@ -93,6 +115,23 @@ describe('Descriptive study summary', () => {
     expect(panel).toHaveTextContent('Reference runs: 1');
     expect(panel).toHaveTextContent('Archived runs: 1');
     expect(panel).toHaveTextContent('Stale values: 1');
+  });
+
+  it('shows block statistics and within-block role means as the server computed them', async () => {
+    await openSummary();
+    const block = screen.getByRole('region', { name: 'Block Block A' });
+    expect(block).toHaveTextContent('13.5 frozen g/L');
+    expect(block).toHaveTextContent('Treatment');
+    expect(block).toHaveTextContent('Control');
+    expect(within(block).getAllByText('Median').length).toBe(3);
+    expect(within(block).getAllByText('Mean of runs').length).toBe(3);
+  });
+
+  it('marks equal dense ranks as tied', async () => {
+    await openSummary();
+    const table = screen.getByRole('region', { name: /Eligible runs for Peak titer/ });
+    expect(within(table).getAllByText('tied')).toHaveLength(2);
+    expect(within(table).getByRole('row', { name: /Run A/ })).toHaveTextContent('13.5');
   });
 
   it('marks a rank tied from the server even when its equal falls on another page', async () => {
@@ -285,6 +324,57 @@ describe('Descriptive study summary', () => {
     );
   });
 
+  it('omits the rank column for a descriptive response', async () => {
+    const base = summary();
+    serveSummary({
+      ...base,
+      responses: [
+        {
+          ...base.responses[0],
+          response: { ...preparedResponse, objective: 'descriptive' },
+          members: base.responses[0].members.map((member) => ({
+            ...member,
+            rank: null,
+            score: null,
+            tied: false,
+          })),
+        },
+      ],
+    });
+    await openSummary();
+    expect(screen.queryByRole('columnheader', { name: 'Rank' })).toBeNull();
+  });
+
+  it('reports inclusive range counts for a within-range objective', async () => {
+    const base = summary();
+    serveSummary({
+      ...base,
+      responses: [
+        {
+          ...base.responses[0],
+          response: {
+            ...preparedResponse,
+            objective: 'within_range',
+            range_low: '10',
+            range_high: '14',
+          },
+          blocks: [
+            { ...base.responses[0].blocks[0], range_counts: { below: 1, within: 2, above: 0 } },
+          ],
+          members: base.responses[0].members.map((member) => ({
+            ...member,
+            rank: null,
+            score: null,
+            tied: false,
+          })),
+        },
+      ],
+    });
+    await openSummary();
+    expect(screen.getByText('Within range 2 · below 1 · above 0')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Rank' })).toBeNull();
+  });
+
   it('prints run values on the side of the declared range that its counts put them', async () => {
     const base = summary();
     const [first] = base.responses;
@@ -329,8 +419,101 @@ describe('Descriptive study summary', () => {
       '14.0625 frozen g/L',
       '12.02 frozen g/L',
     ]);
-    expect(all.getByText('Within range 2 · below 1 · above 0')).toBeVisible();
     const members = within(screen.getByRole('region', { name: /Eligible runs for Peak titer/ }));
     expect(members.getByRole('cell', { name: '9.9996 frozen g/L' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'target',
+      '5',
+      [
+        [5, 1, '0'],
+        [4.99998, 2, '0.00002'],
+        [5.00003, 3, '0.00003'],
+      ],
+      ['5', '4.99998', '5.00003'],
+    ],
+    [
+      'target',
+      '5',
+      [
+        [4.999999999999999, 1, '0.000000000000001'],
+        [5.000000000000001, 1, '0.000000000000001'],
+      ],
+      ['4.999999999999999', '5.000000000000001'],
+    ],
+    [
+      'target',
+      '5',
+      [
+        [12.341, 1, '7.341'],
+        [12.344, 2, '7.344'],
+      ],
+      ['12.341', '12.344'],
+    ],
+    [
+      'target',
+      '12.35',
+      [
+        [12.355, 1, '0.005'],
+        [12.345, 1, '0.005'],
+        [12.341, 2, '0.009'],
+        [13.4567, 3, '1.1067'],
+      ],
+      ['12.355', '12.345', '12.34', '13.46'],
+    ],
+    [
+      'target',
+      '0.000000994',
+      [
+        [9.94e-7, 1, '0.000000000000000000000'],
+        [9.939999999999997e-7, 2, '0.0000000000000000000003'],
+      ],
+      ['9.94e-7', '9.939999999999997e-7'],
+    ],
+    [
+      'maximize',
+      null,
+      [
+        [12.344, 1, '12.344'],
+        [9.87654, 3, '9.87654'],
+        [12.341, 2, '12.341'],
+        [12.341, 2, '12.341'],
+      ],
+      ['12.344', '9.877', '12.341', '12.341'],
+    ],
+  ] satisfies [
+    ResponseSummary['response']['objective'],
+    string | null,
+    [number, number, string][],
+    string[],
+  ][])('prints the values ranked to %s %s apart: %j', async (objective, target, ranked, texts) => {
+    const base = summary();
+    const [first] = base.responses;
+    const run = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+    serveSummary({
+      ...base,
+      responses: [
+        {
+          ...first,
+          response: { ...preparedResponse, objective, target_value: target },
+          members: ranked.map(([value, rank, score], index) => ({
+            ...first.members[0],
+            run_id: run(index),
+            value,
+            rank,
+            score,
+            tied: ranked.filter((other) => other[1] === rank).length > 1,
+          })),
+        },
+      ],
+    });
+    await openSummary();
+    const members = within(screen.getByRole('region', { name: /Eligible runs for Peak titer/ }));
+    const rows = members.getAllByRole('row').slice(1);
+    expect(rows.map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(
+      texts.map((text) => `${text} frozen g/L`)
+    );
   });
 });

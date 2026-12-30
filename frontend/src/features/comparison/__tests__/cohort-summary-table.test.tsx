@@ -35,7 +35,6 @@ function summaryCell(
   const row = screen.getAllByRole('row')[1];
   return within(row).getAllByRole('cell')[index];
 }
-const AT_5: CompareColumn = { metricCode: 'titer', aggregation: 'at_t', atHours: 5 };
 
 it('shows the server tie count for the final value', () => {
   const cell = summaryCell({ metricCode: 'titer', aggregation: 'last' }, 'Final Titer', undefined, {
@@ -113,6 +112,8 @@ describe.each([
     );
   });
 });
+
+const AT_5: CompareColumn = { metricCode: 'titer', aggregation: 'at_t', atHours: 5 };
 describe('cohort summary value at t', () => {
   it.each([
     {

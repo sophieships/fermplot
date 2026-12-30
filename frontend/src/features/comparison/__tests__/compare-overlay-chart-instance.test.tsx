@@ -13,6 +13,7 @@ vi.mock('echarts/core', async (importOriginal) => {
   return { ...echartsCore, format };
 });
 
+import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import { CompareOverlay } from '../components/compare-overlay';
 
 function twoRunPanel(): CohortPanel {
@@ -63,6 +64,18 @@ it('fades the runs behind the pinned run once the chart echarts-for-react keeps 
 
 it.each([
   ['overlay', (showMembers: boolean) => <CompareOverlay {...treatmentZoomProps(showMembers)} />],
+  [
+    'grid',
+    (showMembers: boolean) => (
+      <CohortPanelGrid
+        {...treatmentZoomProps(showMembers)}
+        groupId="zoom"
+        units="strict"
+        onExportPanel={vi.fn()}
+        onViewAsTable={vi.fn()}
+      />
+    ),
+  ],
 ])('keeps the %s zoom when members outlast the treatment grid', async (_name, view) => {
   const { rerender } = render(view(false));
   await screen.findByRole('img');

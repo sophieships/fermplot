@@ -79,6 +79,11 @@ function reopenPalette(): HTMLInputElement {
   return paletteInput();
 }
 
+function lastStoredHistory(): unknown {
+  const [, written] = vi.mocked(window.localStorage.setItem).mock.lastCall ?? [];
+  return JSON.parse(String(written));
+}
+
 /** Type into the palette input. `fireEvent` keeps the 250 ms debounce on real timers. */
 function type(input: HTMLInputElement, value: string): void {
   fireEvent.change(input, { target: { value } });
@@ -232,6 +237,86 @@ describe('SearchModal command palette', () => {
     await waitFor(() => expect(router.state.location.href).toBe('/runs?program=Upstream'));
   });
 
+  it('navigates to a page from the Pages section', async () => {
+    const { input, router } = await renderPalette();
+
+    type(input, 'comp');
+    fireEvent.click(await screen.findByRole('option', { name: 'Compare' }));
+
+    await waitFor(() => expect(router.state.location.href).toBe('/analytics/compare'));
+  });
+
+  it('wraps the highlight with the arrow keys and ignores Enter on an empty list', async () => {
+    answerRuns(runList([run('run-1', 'Fermentation 12'), run('run-2', 'Ferm B')]));
+    const { input, router } = await renderPalette();
+
+    type(input, 'Ferm');
+    await screen.findByRole('option', { name: /Ferm B/ });
+
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(router.state.location.href).toBe('/runs/run-2'));
+
+    answerRuns(runList([]));
+    const reopened = reopenPalette();
+    type(reopened, 'zzz');
+    await screen.findByText(/No matches/);
+    fireEvent.keyDown(reopened, { key: 'Enter' });
+    expect(router.state.location.href).toBe('/runs/run-2');
+    expect(router.history.length).toBe(2);
+  });
+
+  it('focuses the input when the palette opens', async () => {
+    const { input } = await renderPalette();
+    expect(input).toHaveFocus();
+  });
+
+  it('shows the run status and discovery chips beside each run', async () => {
+    answerRuns(
+      runList([{ ...run('run-1', 'Fermentation 12'), program: 'Upstream', campaign: 'C-7' }])
+    );
+    const { input } = await renderPalette();
+
+    type(input, 'Ferm');
+
+    expect(await screen.findByText('completed · Upstream · C-7')).toBeInTheDocument();
+  });
+
+  it('closes on Escape and on a second ⌘K from inside the input', async () => {
+    const { input } = await renderPalette();
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(openModalId()).toBe('none');
+
+    fireEvent.keyDown(reopenPalette(), { key: 'k', metaKey: true });
+    expect(openModalId()).toBe('none');
+  });
+
+  it('shows an error row when the run search fails, and nothing that contradicts it', async () => {
+    answerRuns(refusal(500, 'network down'));
+    const { input } = await renderPalette();
+
+    type(input, 'Ferm');
+
+    expect(await screen.findByText('network down')).toBeInTheDocument();
+    expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+
+    answerRuns(runList([run('run-1', 'Fermentation 12')]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('option', { name: /Fermentation 12/ })).toBeInTheDocument();
+    expect(screen.queryByText('network down')).not.toBeInTheDocument();
+  });
+
+  it('waits for the facet suggestions before declaring that nothing matched', async () => {
+    api.on('get', '/api/runs/facets', new Promise<Response>(() => {}));
+    const { input } = await renderPalette();
+
+    type(input, 'ups');
+
+    expect(await screen.findByText('Searching…')).toBeInTheDocument();
+    expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+  });
+
   it('does not claim nothing matched when the facet request failed', async () => {
     api.on('get', '/api/runs/facets', refusal(500, 'facets down'));
     const { input } = await renderPalette();
@@ -249,6 +334,29 @@ describe('SearchModal command palette', () => {
     expect(
       await screen.findByRole('option', { name: /Filter runs by program: Upstream/ })
     ).toBeInTheDocument();
+  });
+
+  it('drops the error row as soon as the query it belongs to is replaced', async () => {
+    answerRuns(refusal(500, 'network down'));
+    const { input } = await renderPalette();
+
+    type(input, 'Ferm');
+    await screen.findByText('network down');
+
+    type(input, 'Fermentation');
+    expect(screen.queryByText('network down')).not.toBeInTheDocument();
+    expect(screen.getByText('Searching…')).toBeInTheDocument();
+  });
+
+  it('degrades to runs only when the facets request fails', async () => {
+    api.on('get', '/api/runs/facets', refusal(500, 'facets down'));
+    answerRuns(runList([run('run-1', 'Fermentation 12')]));
+    const { input } = await renderPalette();
+
+    type(input, 'Ferm');
+
+    expect(await screen.findByRole('option', { name: /Fermentation 12/ })).toBeInTheDocument();
+    expect(screen.getByText('facets down')).toBeInTheDocument();
   });
 
   it('keeps searching while requests are unsettled, and cancels each on Escape', async () => {
@@ -324,7 +432,11 @@ describe('SearchModal command palette', () => {
 
   it.each([
     ['unparseable storage', '{not json'],
+    ['an entry of the wrong shape', '[{"label":1}]'],
     ['an off-app href', '[{"label":"Elsewhere","href":"https://elsewhere.example"}]'],
+    ['a protocol-relative href', '[{"label":"Elsewhere","href":"//elsewhere.example"}]'],
+    ['a backslash-escaped href', '[{"label":"Elsewhere","href":"/\\\\elsewhere.example"}]'],
+    ['a tab-smuggled href', '[{"label":"Elsewhere","href":"/\\t/elsewhere.example"}]'],
   ])('renders with no history when storage holds %s', async (_case, stored) => {
     vi.mocked(window.localStorage.getItem).mockReturnValue(stored);
 
@@ -332,5 +444,39 @@ describe('SearchModal command palette', () => {
 
     expect(await screen.findByRole('option', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.queryByText('Recent')).not.toBeInTheDocument();
+  });
+
+  it('caps the stored history at five entries and never repeats one', async () => {
+    const stored = [1, 2, 3, 4, 5].map((n) => ({ label: `Run ${n}`, href: `/runs/run-${n}` }));
+    vi.mocked(window.localStorage.getItem).mockReturnValue(JSON.stringify(stored));
+    await renderPalette();
+
+    fireEvent.click(await screen.findByRole('option', { name: 'Run 3' }));
+
+    expect(lastStoredHistory()).toEqual([
+      { label: 'Run 3', href: '/runs/run-3' },
+      { label: 'Run 1', href: '/runs/run-1' },
+      { label: 'Run 2', href: '/runs/run-2' },
+      { label: 'Run 4', href: '/runs/run-4' },
+      { label: 'Run 5', href: '/runs/run-5' },
+    ]);
+
+    reopenPalette();
+    fireEvent.click(screen.getByRole('option', { name: 'Dashboard' }));
+    expect(lastStoredHistory()).toEqual([
+      { label: 'Dashboard', href: '/' },
+      { label: 'Run 1', href: '/runs/run-1' },
+      { label: 'Run 2', href: '/runs/run-2' },
+      { label: 'Run 3', href: '/runs/run-3' },
+      { label: 'Run 4', href: '/runs/run-4' },
+    ]);
+  });
+
+  it('says so when nothing matches', async () => {
+    const { input } = await renderPalette();
+
+    type(input, 'zzz');
+
+    expect(await screen.findByText('No matches for “zzz”.')).toBeInTheDocument();
   });
 });

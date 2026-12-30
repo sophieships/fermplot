@@ -2,9 +2,11 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { type Reply, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { inTurn, type Reply, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { renderApp } from '@/__tests__/test-app';
 import type { DeclaredSolution } from '@/lib/api/endpoints/run-solutions';
+import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
 
 const SOLUTIONS = '/api/runs/{run_id}/solutions';
@@ -52,6 +54,16 @@ describe('RunSolutionsDialog', () => {
     expect(screen.getByText('The stock unit could not be resolved.')).toBeVisible();
   });
 
+  it('reports a failed solutions read and reads again on retry', async () => {
+    await open(inTurn(refusal(500, 'Solutions are offline.'), declared));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Solutions are offline.');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('heading', { name: 'Stock A' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('names the solutions that prevent removing a stock', async () => {
     const api = await open();
     api.on(
@@ -86,5 +98,26 @@ describe('RunSolutionsDialog', () => {
     const { pathParams, headers } = api.lastRequest('delete', SOLUTION);
     expect(pathParams).toEqual({ run_id: runId, solution_id: stock.id });
     expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+  });
+
+  it('disables the menu item for a viewer and explains the required role', async () => {
+    const api = stubApiFetch();
+    await renderApp(
+      <RunActionsMenu
+        run={runDetailFixture({ id: runId })}
+        workspaceRole="viewer"
+        onArchived={vi.fn()}
+      />
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'More run actions' }));
+
+    expect(screen.getByRole('menuitem', { name: 'Solutions' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    expect(
+      screen.getByText('Editing solutions needs the scientist role in this workspace.')
+    ).toBeVisible();
+    expect(api.requests).toHaveLength(0);
   });
 });

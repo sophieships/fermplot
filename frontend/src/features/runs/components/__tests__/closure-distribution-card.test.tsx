@@ -103,9 +103,6 @@ describe('Study response closure cards', () => {
           absent_gases: ['oxygen'],
         }
       ),
-      studyClosure('Aerobic recovery', {
-        closure: { ...electronLedger, totals: { ...electronLedger.totals, oxygen_mol: 9 } },
-      }),
     ]);
 
     const carbon = within(await screen.findByRole('region', { name: /Carbon recovery/ }));
@@ -129,9 +126,6 @@ describe('Study response closure cards', () => {
     expect(electrons.queryByRole('row', { name: /Oxygen uptake/ })).not.toBeInTheDocument();
     expect(electrons.getByRole('row', { name: 'Unaccounted 1.25%' })).toBeVisible();
     expectShareTotal(electrons.getByRole('table', { name: 'Share of input' }));
-
-    const aerobic = within(screen.getByRole('region', { name: /Aerobic recovery/ }));
-    expect(aerobic.getByRole('row', { name: /Oxygen uptake.*37\.5%/ })).toBeVisible();
   });
 
   it('prints a ratio near 1 on its own side of 1', async () => {
@@ -144,6 +138,35 @@ describe('Study response closure cards', () => {
     expect(under.getByText('0.99996 mol/mol')).toBeVisible();
     const over = within(screen.getByRole('region', { name: /Over/ }));
     expect(over.getByText('1.0001 mol/mol')).toBeVisible();
+  });
+
+  it('includes the signed oxygen term in the electron shares', async () => {
+    const electronLedger: ElementLedger = {
+      ...carbonLedger,
+      element: 'electrons',
+      terms: {
+        glucose: terms({ start_mol: 24 }),
+        biomass: terms({ end_mol: 12, withdrawn_mol: 1.2, removed_mol: 0.6 }),
+      },
+      basis: { glucose: 'liquid', biomass: 'broth', oxygen: 'broth' },
+      totals: {
+        ...carbonLedger.totals,
+        in_mol: 24,
+        out_mol: 10.8,
+        oxygen_mol: 9,
+        accumulated_mol: 12,
+        unaccounted_mol: 1.2,
+        unaccounted_if_used_mol: 1.2,
+        closure: 0.95,
+        closure_if_used: 0.95,
+      },
+    };
+    renderClosures([studyClosure('Electron recovery', { value: 0.95, closure: electronLedger })]);
+
+    const table = within(await screen.findByRole('table', { name: 'Share of input' }));
+    expect(table.getByRole('row', { name: /Oxygen uptake.*37.5%/ })).toBeVisible();
+    expect(table.getByRole('row', { name: 'Unaccounted 5%' })).toBeVisible();
+    expectShareTotal(screen.getByRole('table', { name: 'Share of input' }));
   });
 
   it('shows the ratio retained for a partial result and names its missing terms', async () => {
@@ -333,6 +356,30 @@ describe('Study response closure cards', () => {
     expect(endMass.getByRole('row', { name: 'Unaccounted 20 g 1.25%' })).toBeVisible();
     expectShareTotal(card.getByRole('table', { name: 'Mass ledger' }));
     expect(card.queryByText('Closure by shared time')).not.toBeInTheDocument();
+  });
+
+  it('explains unrecorded sampling only for the result with no sampling data', async () => {
+    renderClosures([
+      studyClosure('Unrecorded sampling', { closure: carbonLedger }),
+      studyClosure('Recorded sampling', {
+        withdrawal_source: 'channel',
+        closure: {
+          ...carbonLedger,
+          withdrawal_source: 'channel',
+          terms: { ...carbonLedger.terms, ethanol: terms({ end_mol: 3.3, withdrawn_mol: 0.3 }) },
+          totals: { ...carbonLedger.totals, out_mol: 2.1, accumulated_mol: 3.8 },
+        },
+      }),
+    ]);
+
+    const sentence = 'No sampling data was supplied, so this closure excludes sample withdrawals.';
+    const unrecorded = within(await screen.findByRole('region', { name: /Unrecorded sampling/ }));
+    expect(unrecorded.getByText('Not supplied')).toBeVisible();
+    expect(unrecorded.getByText(sentence)).toBeVisible();
+    const recorded = within(screen.getByRole('region', { name: /Recorded sampling/ }));
+    expect(recorded.getByText('Channel')).toBeVisible();
+    expect(recorded.queryByText(sentence)).not.toBeInTheDocument();
+    expect(within(recorded.getByRole('row', { name: /Ethanol/ })).getByText('5%')).toBeVisible();
   });
 
   it('plots a ratio unit and a reference line beyond the observed range and names refused inputs', async () => {

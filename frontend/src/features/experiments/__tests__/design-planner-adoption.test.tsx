@@ -11,6 +11,7 @@ import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/d
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
+  changeCapabilities,
   design,
   factors,
   field,
@@ -250,17 +251,28 @@ it('keeps one immutable command across busy, uncertain, dismissal and later expe
   }
 });
 
-it.each(['scope', 'role'])('withdraws the open review on a %s change', async (change) => {
-  const { writes, rerender } = await open();
-  await review();
-  field(/Reason for adoption/, reason);
-  if (change === 'scope') session.user = { scopeKey: 'other', role: 'scientist' };
-  if (change === 'role') session.user = { scopeKey: 'scientist', role: 'viewer' };
-  rerender(design({ ...experiment, record_revision: '1', context_revision: '1' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
-  expect(writes).toHaveLength(0);
-});
+it.each(['scope', 'role', 'revision', 'context', 'capability'])(
+  'withdraws the open review on a %s change',
+  async (change) => {
+    const { client, writes, rerender } = await open();
+    await review();
+    field(/Reason for adoption/, reason);
+    if (change === 'scope') session.user = { scopeKey: 'other', role: 'scientist' };
+    if (change === 'role') session.user = { scopeKey: 'scientist', role: 'viewer' };
+    if (change === 'capability')
+      await changeCapabilities(client, (op) => op === 'experiments.read');
+    rerender(
+      design({
+        ...experiment,
+        record_revision: change === 'revision' ? '2' : '1',
+        context_revision: change === 'context' ? '2' : '1',
+      })
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
+    expect(writes).toHaveLength(0);
+  }
+);
 
 it('reads paged history without a preview using only original labels, exact settings and prior capture links', async () => {
   const history = vi.fn(({ query }: RecordedRequest) => {
@@ -301,6 +313,45 @@ it('reads paged history without a preview using only original labels, exact sett
     { limit: '5', offset: '5' },
   ]);
   expect(requests).toHaveLength(0);
+});
+
+it('withdraws the planner and history on an access refusal', async () => {
+  const { user } = await renderPlanner('preview', () => refusal(404, 'not_found'), factors, {
+    history: () => refusal(404, 'not_found'),
+  });
+  await user.click(screen.getByRole('button', { name: 'Adoption history' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/design is unavailable/);
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Run planner' })).toBeNull());
+});
+
+it('preserves the reason on a declined plan change and discards it when editing the comparison', async () => {
+  const { user, writes } = await open(() =>
+    jsonResponse(
+      {
+        detail: {
+          code: 'analysis_plan_equivalence_target_invalid',
+          message: 'The contrast requires exactly two levels.',
+        },
+      },
+      { status: 422 }
+    )
+  );
+  await send();
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The contrast requires exactly two levels.'
+  );
+  const input = screen.getByLabelText(/Reason for adoption/);
+  expect(input).toHaveValue('Prioritize the pressure contrast.');
+  expect(input).not.toHaveAttribute('readonly');
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  await waitFor(() => expect(cancel).toBeEnabled());
+  await user.click(cancel);
+  field(/Noise/, '5');
+  expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
+  compare();
+  await review();
+  expect(screen.getByLabelText(/Reason for adoption/)).toHaveValue('');
+  expect(writes).toHaveLength(1);
 });
 
 it('removes the review and cached decisions after the server refuses access to a write', async () => {

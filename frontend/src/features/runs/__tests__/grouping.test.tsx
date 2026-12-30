@@ -76,7 +76,22 @@ describe('RunsTable grouping', () => {
     expect(onSelectionChange).toHaveBeenLastCalledWith(new Set([runs[0].id, runs[1].id]));
   });
 
-  it.each(['program'] as const)(
+  it('switches between flat and grouped rows without dropping data', async () => {
+    const { rerender } = await renderWithProviders(
+      <RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />
+    );
+    expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
+    expect(dataRows()).toHaveLength(4);
+
+    rerender(<RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="experiment" />);
+    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(3);
+    expect(dataRows()).toHaveLength(4);
+    rerender(<RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />);
+    expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
+    expect(dataRows()).toHaveLength(4);
+  });
+
+  it.each(['program', 'site'] as const)(
     'sorts %s groups alphabetically with missing values last',
     (field) => {
       const records = runs.map((run, index) => ({
@@ -100,4 +115,11 @@ describe('RunsTable grouping', () => {
       }
     }
   );
+
+  it('preserves flat input order and handles an empty group selection', () => {
+    expect(
+      groupData(runs, 'none', new Set()).map((row) => [row.data?.id, row.originalIndex])
+    ).toEqual(runs.map((run, index) => [run.id, index]));
+    expect(groupData([], 'experiment', new Set())).toEqual([]);
+  });
 });

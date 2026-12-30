@@ -131,7 +131,10 @@ describe('atomic scientific datasets', () => {
     );
   });
 
-  it.each([['older', ['1', '2']]] as const)(
+  it.each([
+    ['older', ['1', '2']],
+    ['newer', ['2', '1']],
+  ] as const)(
     'keeps every companion with its curves when the %s read resolves first',
     async (_case, order) => {
       const pending = { '1': deferredBody<WireRunData>(), '2': deferredBody<WireRunData>() };

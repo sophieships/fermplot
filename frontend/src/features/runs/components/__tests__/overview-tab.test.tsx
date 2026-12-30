@@ -98,6 +98,36 @@ describe('run details', () => {
     return terms.map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
   }
 
+  it('names each corpus field once, and the organism from the run instead of metadata', async () => {
+    await renderRun({
+      organism: {
+        code: 'escherichia_coli',
+        scientific_name: 'Escherichia coli',
+        ncbi_taxonomy_id: 562,
+      },
+      strain: 'K-12',
+      metadata: { ...CORPUS_METADATA, organism: 'E. coli' },
+    });
+
+    const entries = detailEntries();
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        'Program: Upstream',
+        'Site: Basel',
+        'Scale (L): 250',
+        'Product: mAb-1',
+        'Campaign: C-7',
+        'Source file: batch-17.csv',
+        'Organism: Escherichia coli',
+        'Strain: K-12',
+      ])
+    );
+    expect(screen.getAllByText('Program')).toHaveLength(1);
+    expect(screen.queryByText('scale_l')).toBeNull();
+    expect(screen.queryByText('E. coli')).toBeNull();
+    expect(screen.getByTestId('run-detail-facts')).toHaveTextContent('Escherichia coli K-12');
+  });
+
   it('dashes a field that is missing, blank, or neither text nor a number', async () => {
     await renderOverview({
       metadata: { program: 'Upstream', site: '  ', scale_l: { nested: true } },
@@ -113,6 +143,21 @@ describe('run details', () => {
         'Strain: --',
       ])
     );
+  });
+
+  it('offers no Provenance when every metadata field is already in the details', async () => {
+    await renderOverview({ metadata: CORPUS_METADATA });
+
+    expect(detailEntries()).toContain('Source file: batch-17.csv');
+    expect(screen.queryByRole('button', { name: 'Provenance' })).toBeNull();
+  });
+
+  it('shows no corpus rows for a run that carries no corpus fields', async () => {
+    await renderOverview({ metadata: { source_file: 'qa.csv' } });
+
+    expect(detailEntries()).toContain('Source file: qa.csv');
+    expect(screen.queryByText('Program')).toBeNull();
+    expect(screen.queryByText('Scale (L)')).toBeNull();
   });
 
   it('shows a simulated run as synthetic and keeps generator internals behind Provenance', async () => {
@@ -227,6 +272,20 @@ describe('latest analysis', () => {
 
     await waitFor(() => expect(summary).toHaveTextContent(shown));
   });
+
+  it('does not report a failed history read as "no analysis"', async () => {
+    const { api, summary } = await renderSummary(new Response('gateway', { status: 500 }));
+
+    await waitFor(() =>
+      expect(summary).toHaveTextContent('The server could not complete that. Try again shortly.')
+    );
+    expect(summary).not.toHaveTextContent('No analysis yet');
+    api.on('get', ANALYSIS_RUNS, analysisPage(analysisRun()));
+
+    await userEvent.click(within(summary).getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(summary).toHaveTextContent('growth_rate'));
+  });
 });
 
 describe('experiment link', () => {
@@ -245,18 +304,19 @@ describe('experiment link', () => {
     });
   }
 
-  it.each([['cannot be read', () => refusal(404, 'Not Found')]])(
-    'labels the link with the id prefix when the experiment %s',
-    async (_case, reply) => {
-      const run = runDetailFixture({ experiment_id: experimentId });
-      const api = serveRunPage(run);
-      api.on('get', EXPERIMENT, reply);
-      await renderPage('/runs/run-1?tab=overview');
+  it.each([
+    ['is still loading', () => new Promise<never>(() => {})],
+    ['cannot be read', () => refusal(404, 'Not Found')],
+    ['has a blank name', () => ({ ...experiment, name: '   ' })],
+  ])('labels the link with the id prefix when the experiment %s', async (_case, reply) => {
+    const run = runDetailFixture({ experiment_id: experimentId });
+    const api = serveRunPage(run);
+    api.on('get', EXPERIMENT, reply);
+    await renderPage('/runs/run-1?tab=overview');
 
-      await waitFor(() => expect(api.requestsTo('get', EXPERIMENT)).not.toHaveLength(0));
-      await expectExperimentLinks('ffffffff');
-    }
-  );
+    await waitFor(() => expect(api.requestsTo('get', EXPERIMENT)).not.toHaveLength(0));
+    await expectExperimentLinks('ffffffff');
+  });
 
   it('labels both links with the experiment name from one read', async () => {
     const api = serveRunPage(runDetailFixture({ experiment_id: experimentId }));
@@ -267,5 +327,12 @@ describe('experiment link', () => {
     expect(api.requestsTo('get', EXPERIMENT).map((request) => request.pathParams)).toEqual([
       { experiment_id: experimentId },
     ]);
+  });
+
+  it('reads no experiment for a run that belongs to none', async () => {
+    const api = await renderRun({ experiment_id: null });
+
+    expect(screen.queryByTestId('run-detail-experiment-link')).toBeNull();
+    expect(api.requestsTo('get', EXPERIMENT)).toHaveLength(0);
   });
 });

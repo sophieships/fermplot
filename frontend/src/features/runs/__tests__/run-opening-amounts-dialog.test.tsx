@@ -69,6 +69,18 @@ it.each([
     { code: 'inoculation_event_missing', inoculation_event_count: 0 },
     'No inoculation event is recorded for this run.',
   ],
+  [
+    { code: 'inoculation_event_missing', inoculation_event_count: 1 },
+    'The inoculation event needs a time on the run clock.',
+  ],
+  [
+    { code: 'inoculation_event_missing', inoculation_event_count: 2 },
+    'This run has 2 inoculation events. Exactly one is required.',
+  ],
+  [
+    { code: 'opening_amount_missing', species: 'product' },
+    'No opening assay in the window or zero declaration for this species.',
+  ],
 ])('shows the reason recorded by the opening check (%j)', async (detail, message) => {
   const user = userEvent.setup();
   const check = vi.fn();

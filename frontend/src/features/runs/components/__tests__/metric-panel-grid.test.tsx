@@ -164,6 +164,17 @@ describe('MetricPanelGrid partial failure', () => {
     expect(screen.getAllByTestId('metric-panel')).toHaveLength(2);
   });
 
+  it('states what the reader can do, and keeps the exception on the title', async () => {
+    state.throwFor = new Set(['Titer']);
+    renderGrid([panel('Glucose'), panel('Titer')]);
+
+    const cause = await screen.findByText(
+      'The chart could not be drawn. Retry, or reload the page.'
+    );
+    expect(cause).toHaveAttribute('title', 'Chart engine failed');
+    expect(screen.queryByText('Chart engine failed')).not.toBeInTheDocument();
+  });
+
   it('counts the failures in one banner above the grid', async () => {
     state.throwFor = new Set(['Titer', 'Lactate']);
     renderGrid([panel('Glucose'), panel('Titer'), panel('Lactate')]);
@@ -171,6 +182,29 @@ describe('MetricPanelGrid partial failure', () => {
     expect(await screen.findByTestId('panel-failure-banner')).toHaveTextContent(
       '2 of 3 panels failed to draw.'
     );
+  });
+
+  it('keeps the swatch and the unit a loaded panel would have shown', async () => {
+    state.throwFor = new Set(['Titer']);
+    renderGrid([panel('Glucose'), panel('Titer')]);
+
+    const failed = await screen.findByTestId('metric-panel-failed');
+    expect(failed).toHaveTextContent('g/L');
+    expect(failed.querySelector('[style*="rgb(1, 0, 0)"]')).not.toBeNull();
+  });
+
+  it('takes the swatch from the shared series slot, not the place in this grid (#1266)', async () => {
+    state.throwFor = new Set(['Titer']);
+    renderGrid([panel('Glucose'), panel('Titer')], undefined, new Map([['titer', 4]]));
+
+    const failed = await screen.findByTestId('metric-panel-failed');
+    expect(failed.querySelector('[style*="rgb(4, 0, 0)"]')).not.toBeNull();
+  });
+
+  it('has no banner when every panel drew', () => {
+    renderGrid([panel('Glucose'), panel('Titer')]);
+
+    expect(screen.queryByTestId('panel-failure-banner')).not.toBeInTheDocument();
   });
 
   it('leaves the healthy panels mounted while the failed ones are retried', async () => {
@@ -187,6 +221,19 @@ describe('MetricPanelGrid partial failure', () => {
     const drawn = screen.getAllByTestId('metric-panel');
     expect(drawn).toHaveLength(2);
     expect(drawn).toContain(survivor);
+  });
+
+  it('redraws the failed panels on retry', async () => {
+    state.throwFor = new Set(['Titer']);
+    renderGrid([panel('Glucose'), panel('Titer')]);
+    const user = userEvent.setup();
+
+    await screen.findByTestId('metric-panel-failed');
+    state.throwFor = new Set();
+    await user.click(screen.getByRole('button', { name: /Retry failed panel/ }));
+
+    expect(await screen.findAllByTestId('metric-panel')).toHaveLength(2);
+    expect(screen.queryByTestId('panel-failure-banner')).not.toBeInTheDocument();
   });
 });
 
@@ -245,6 +292,69 @@ describe('MetricHoverCard', () => {
     expect(footer).toHaveTextContent('Suspect: Acidity');
     expect(footer).toHaveTextContent('Bad: Titer');
     expect(footer).toHaveTextContent('flagged by a quality rule');
+  });
+
+  it('says nothing about quality when nothing is flagged', () => {
+    renderCard([
+      {
+        code: 'ph',
+        name: 'Acidity',
+        unit: null,
+        value: 7,
+        observationHours: 6,
+        nearby: true,
+        slot: 0,
+      },
+    ]);
+
+    expect(screen.queryByText(/flagged by a quality rule/)).not.toBeInTheDocument();
+  });
+
+  it('prints the unit beside every value by default', () => {
+    renderCard([
+      {
+        code: 'titer',
+        name: 'Titer',
+        unit: 'g/L',
+        value: 1.427,
+        observationHours: 6,
+        nearby: true,
+        slot: 0,
+      },
+    ]);
+
+    expect(screen.getByTestId('metric-hover-card')).toHaveTextContent('g/L');
+  });
+
+  it('drops the row units when the card carries the unit in its subtitle', () => {
+    renderCard(
+      [
+        {
+          code: 'a',
+          name: 'run_a',
+          unit: 'g/L',
+          value: 1.427,
+          observationHours: 6,
+          nearby: true,
+          slot: 0,
+        },
+        {
+          code: 'b',
+          name: 'run_b',
+          unit: 'g/L',
+          value: 2.1,
+          observationHours: 6,
+          nearby: true,
+          slot: 1,
+        },
+      ],
+      { showRowUnits: false, subtitle: 'Product Concentration g/L' }
+    );
+
+    expect(screen.getByTestId('hover-card-subtitle')).toHaveTextContent('g/L');
+    for (const row of ['1.427', '2.1']) {
+      expect(screen.getByText(row).textContent).toBe(row);
+    }
   });
 
   // #894: a grid per row sized its value track from that row alone, and a name that would
@@ -326,6 +436,12 @@ describe('MetricTableSheet', () => {
     }
   });
 
+  it('omits the clock column for a run with no absolute start', () => {
+    render(<MetricTableSheet panel={panel('Titer')} clockOriginMs={null} onOpenChange={vi.fn()} />);
+
+    expect(screen.queryByRole('columnheader', { name: 'Clock time' })).not.toBeInTheDocument();
+  });
+
   it('lists an offline metric’s results, with their quality as a glyph and a word', () => {
     render(
       <MetricTableSheet
@@ -360,5 +476,11 @@ describe('MetricTableSheet', () => {
     expect(screen.getByRole('columnheader', { name: 'Quality' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: /Good/ })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: /Suspect/ })).toBeInTheDocument();
+  });
+
+  it('renders nothing while no panel is chosen', () => {
+    render(<MetricTableSheet panel={null} clockOriginMs={null} onOpenChange={vi.fn()} />);
+
+    expect(screen.queryByTestId('metric-table-sheet')).not.toBeInTheDocument();
   });
 });

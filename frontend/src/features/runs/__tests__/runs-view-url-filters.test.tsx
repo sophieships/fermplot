@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { type ApiFetchStub, inTurn, type RecordedRequest, refusal } from '@/__tests__/fetch-stub';
@@ -54,6 +54,9 @@ const expectListQuery = (api: ApiFetchStub, params: Record<string, string | stri
     expect(sent(pages.at(-1)!)).toEqual({ ...DEFAULTS, ...params });
   });
 
+const localMidnight = (year: number, month: number, day: number) =>
+  new Date(year, month - 1, day).toISOString();
+
 async function openFilter(name: RegExp) {
   await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
   await userEvent.click(await screen.findByRole('option', { name }));
@@ -61,11 +64,23 @@ async function openFilter(name: RegExp) {
 
 describe('runs list request from the URL', () => {
   it.each([
+    ['', {}],
+    ['sort=start_time&order=asc', { order: 'asc' }],
     [
       'organism=E.+coli&product=mAb-1&campaign=C-7',
       { organism: 'E. coli', product: 'mAb-1', campaign: 'C-7' },
     ],
     ['page=3', { offset: '100' }],
+    ['scale_l=250', { scale_l_min: '250', scale_l_max: '250' }],
+    [`experiment_id=${EXPERIMENT_ID}`, { experiment_id: EXPERIMENT_ID }],
+    [
+      'status=completed&status=archived&started_after=2024-07-01&started_before=2025-07-01',
+      {
+        status: ['completed', 'archived'],
+        started_after: localMidnight(2024, 7, 1),
+        started_before: localMidnight(2025, 7, 2),
+      },
+    ],
   ])('forwards "%s"', async (search, params) => {
     const api = serve();
     api.on(
@@ -80,18 +95,20 @@ describe('runs list request from the URL', () => {
     expect(router.history.length).toBe(1);
   });
 
-  it.each(['scale_l=big', 'experiment_id=not-a-uuid'])(
-    'drops the malformed "%s" instead of turning the list into an error',
-    async (search) => {
-      const api = serve();
-      await renderRuns(search);
+  it.each([
+    'sort=workspace_id&order=asc',
+    'scale_l=big',
+    'experiment_id=not-a-uuid',
+    'started_after=last-tuesday',
+  ])('drops the malformed "%s" instead of turning the list into an error', async (search) => {
+    const api = serve();
+    await renderRuns(search);
 
-      expect(await screen.findByRole('link', { name: 'Filterable Run' })).toBeInTheDocument();
-      await expectListQuery(api, {});
-      expect(screen.queryByRole('alert')).toBeNull();
-      expect(api.requestsTo('get', EXPERIMENTS)).toHaveLength(0);
-    }
-  );
+    expect(await screen.findByRole('link', { name: 'Filterable Run' })).toBeInTheDocument();
+    await expectListQuery(api, {});
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.requestsTo('get', EXPERIMENTS)).toHaveLength(0);
+  });
 
   it('never sends the order to the facets route', async () => {
     const api = serve();
@@ -107,6 +124,10 @@ describe('runs sort', () => {
   it.each([
     ['Run', '', 'name', 'asc', 'Started'],
     ['Duration', 'sort=name&order=asc', 'duration_hours', 'asc', 'Run'],
+    ['Duration', 'sort=duration_hours&order=asc', 'duration_hours', 'desc', ''],
+    ['Duration', 'sort=duration_hours&order=desc', 'duration_hours', 'asc', ''],
+    ['Started', 'sort=duration_hours&order=asc', 'start_time', 'asc', 'Duration'],
+    ['Started', 'sort=start_time&order=asc', 'start_time', 'desc', ''],
   ])(
     'clicking %s from "%s" sorts the server by %s %s alone and keeps the returned row order',
     async (label, query, sort, order, previous) => {
@@ -176,6 +197,29 @@ describe('runs page', () => {
 });
 
 describe('runs filter builder', () => {
+  it('offers filters for recorded run attributes', async () => {
+    serve();
+    await renderRuns();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+
+    const options = within(await screen.findByRole('listbox')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Status',
+      'Experiment',
+      'Started',
+      'Flagged points',
+      'Program',
+      'Site',
+      'Scale',
+      'Model',
+      'Organism',
+      'Product',
+      'Campaign',
+      'Tag',
+    ]);
+  });
+
   it('offers the populated scale buckets and filters by the chosen one', async () => {
     const buckets = [2, 15, 250, 2000].map((value, index) => ({ value, count: index + 1 }));
     const api = serve();
@@ -203,6 +247,16 @@ describe('runs filter builder', () => {
 
     await waitFor(() => expect(router.state.location.href).toBe('/runs?status=archived'));
     expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Archived');
+  });
+
+  it('adds the flagged filter to the list and the URL', async () => {
+    const api = serve();
+    const { router } = await renderRuns();
+
+    await openFilter(/^Flagged points/);
+
+    await expectListQuery(api, { flagged: 'true' });
+    await waitFor(() => expect(router.state.location.href).toBe('/runs?flagged=true'));
   });
 
   it('picks an experiment by name and puts its id in the URL', async () => {
@@ -233,9 +287,45 @@ describe('runs filter builder', () => {
 
     expect(await screen.findByRole('option', { name: /Glucose feed screen/ })).toBeInTheDocument();
   });
+
+  it('reports a failed experiment list and reads it again on retry', async () => {
+    serve().on(
+      'get',
+      EXPERIMENTS,
+      inTurn(refusal(500, 'Experiments are offline.'), experimentPage([experiment]))
+    );
+    await renderRuns();
+
+    await openFilter(/^Experiment/);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Experiments are offline.');
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('option', { name: /Glucose feed screen/ })).toBeInTheDocument();
+  });
+
+  it('says the experiments are still being read rather than that there are none', async () => {
+    serve().on('get', EXPERIMENTS, () => new Promise(() => {}));
+    await renderRuns();
+
+    await openFilter(/^Experiment/);
+
+    expect(await screen.findByText('Reading experiments…')).toBeInTheDocument();
+    expect(screen.queryByText('No experiments in this workspace.')).toBeNull();
+  });
 });
 
 describe('runs filter chips', () => {
+  it('turns three URL filters into three chips', async () => {
+    serve();
+    await renderRuns('status=completed&status=archived&site=Basel+pilot&started_after=2024-07-01');
+
+    const chips = await screen.findByTestId('runs-filter-chips');
+    expect(chips.querySelectorAll('[data-testid^="filter-chip-"]')).toHaveLength(3);
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Completed, Archived');
+    expect(screen.getByTestId('filter-chip-site')).toHaveTextContent('Basel pilot');
+    expect(screen.getByTestId('filter-chip-started-after')).toHaveTextContent('2024-07-01');
+  });
+
   it.each([
     [
       'status=completed&site=Basel+pilot',
@@ -323,6 +413,17 @@ describe('experiment names', () => {
       expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train')
     );
 
+  it('names the filter chip by the experiment', async () => {
+    serve();
+    await renderRuns(`experiment_id=${EXPERIMENT_ID}`);
+
+    await waitFor(() =>
+      expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent(
+        'ExperimentisGlucose feed screen'
+      )
+    );
+  });
+
   it.each([
     ['is in no page it read', experimentPage([])],
     ['cannot be read', refusal(500, 'names unavailable')],
@@ -336,6 +437,14 @@ describe('experiment names', () => {
     await waitFor(() => expect(api.requestsTo('get', EXPERIMENTS)).not.toHaveLength(0));
     expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('ffffffff');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('names the filter chip for an experiment past the first page', async () => {
+    const api = serveOlder();
+    await renderRuns(`experiment_id=${OLDER_ID}`);
+
+    await olderChipNamed();
+    expect(api.requestsTo('get', EXPERIMENT)).toHaveLength(1);
   });
 
   it('names the group of an experiment past the first page', async () => {
@@ -357,5 +466,15 @@ describe('experiment names', () => {
 
     await olderChipNamed();
     expect(api.requestsTo('get', EXPERIMENT)).toHaveLength(2);
+  });
+
+  it('keeps the id prefix when that experiment cannot be read', async () => {
+    const api = serveOlder();
+    api.on('get', EXPERIMENT, refusal(404, 'Not Found'));
+    await renderRuns(`experiment_id=${OLDER_ID}`);
+
+    await waitFor(() => expect(api.requestsTo('get', EXPERIMENT)).not.toHaveLength(0));
+    expect(await screen.findByTestId('filter-chip-experiment')).toHaveTextContent('eeeeeeee');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

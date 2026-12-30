@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { plannerProbability } from '../components/design-planner-table';
+import type { SizingRead } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
 import { lateBody } from './api-fixtures';
 import { cells, design, field, homePage, pressure, renderPlanner } from './design-planner-fixtures';
@@ -14,14 +14,6 @@ import {
   submit,
 } from './design-sizing-fixtures';
 import { id, snapshot } from './experiment-design-fixtures';
-
-it.each([
-  [0.79996, 0.8, '79.996%'],
-  [0.99995, 0.8, '> 99.99%'],
-  [0.00005, 0.8, '< 0.01% · Below target'],
-])('prints a power of %s on its side of the target %s', (power, target, text) => {
-  expect(plannerProbability(power, target)).toBe(text);
-});
 
 it('sizes the four-cell endpoint contrast and shows each qualifying allocation in execution order', async () => {
   const { requests, user } = await renderPlanner('sizing', () => response());
@@ -82,6 +74,125 @@ it('sizes the four-cell endpoint contrast and shows each qualifying allocation i
   field(/Residual SD 1/, '1.25');
   expect(counts).not.toBeInTheDocument();
   expect(status).toBeEmptyDOMElement();
+});
+
+it.each([
+  ['95.125', 'Target 95.125%'],
+  ['99.999', 'Target 99.999%'],
+])('bounds extreme estimates and preserves an entered %s%% target', async (target, expected) => {
+  const { requests } = await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      inputs: requestedInputs(requests),
+      intact: found(
+        [5, 3, 1, 6, 4, 2],
+        [
+          {
+            standard_error: 0.1,
+            probability: 0.99999999,
+            worst_loss_standard_error: 10,
+            worst_loss_probability: 0.00000001,
+          },
+        ]
+      ),
+      any_one_loss: {
+        digest: null,
+        first_found: null,
+        ranges: [{ first: 6, last: 60, status: 'below_target' }],
+      },
+    })
+  );
+  detect();
+  field(/Target power/, target);
+  submit();
+  const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(counts).toHaveTextContent(expected);
+  const table = within(counts).getByRole('table', { name: /contrast by residual SD/ });
+  expect(cells(within(table).getAllByRole('row')[1])).toEqual([
+    '> 99.99%',
+    '< 0.01% · Below target',
+    '0.1',
+    '10',
+  ]);
+});
+
+it('keeps worst-loss power just below the target distinct from the target', async () => {
+  const intact = reference.intact.first_found!;
+  await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      intact: {
+        ...reference.intact,
+        first_found: {
+          ...intact,
+          metrics: [{ ...intact.metrics[0], worst_loss_probability: 0.79996 }],
+        },
+      },
+    })
+  );
+  detect();
+  submit();
+  const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(counts).toHaveTextContent('Target 80%');
+  const table = within(counts).getByRole('table', { name: /All runs intact · contrast/ });
+  expect(cells(within(table).getAllByRole('row')[1])[1]).toBe('79.996%');
+});
+
+it('reports an unresolved comparison separately from counts outside the catalog', async () => {
+  const result: SizingRead['intact'] = {
+    digest: null,
+    first_found: null,
+    ranges: [
+      { first: 1, last: 4, status: 'insufficient_df' },
+      { first: 5, last: 127, status: 'below_target' },
+      { first: 128, last: 128, status: 'unresolved' },
+      { first: 129, last: 130, status: 'limit_exhausted' },
+    ],
+  };
+  const { requests } = await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      inputs: requestedInputs(requests),
+      intact: result,
+      any_one_loss: result,
+    })
+  );
+  detect();
+  field(/Target power/, '99.99999999999999');
+  field(/Total capacity/, '134');
+  submit();
+  const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(counts).toHaveTextContent('Target 99.99999999999999%');
+  expect(counts).toHaveTextContent(/All runs intact · No qualifying count found/);
+  expect(counts).toHaveTextContent(
+    /5–127 · No listed layout met all probability and rank requirements/
+  );
+  expect(counts).toHaveTextContent(/128 · Numerically unresolved/);
+  expect(counts).toHaveTextContent(/129–130 · Unchecked beyond the catalog limit/);
+});
+
+it('limits the midpoint requirement to the catalog layouts', async () => {
+  const result: SizingRead['intact'] = {
+    digest: null,
+    first_found: null,
+    ranges: [{ first: 7, last: 60, status: 'midpoint_unavailable' }],
+  };
+  await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      inputs: { ...reference.inputs, model: 'full_quadratic' },
+      layouts: [],
+      intact: result,
+      any_one_loss: result,
+    })
+  );
+  detect();
+  field(/Planning model/, 'full_quadratic');
+  field(/Temperature High/, '2');
+  field(/Temperature Increment/, '1');
+  submit();
+  const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(counts).toHaveTextContent('The grid excludes a midpoint required by the catalog layouts');
 });
 
 it('uses an explicit pilot assumption, one-sided confidence and a separate upper SD scenario', async () => {
@@ -316,4 +427,44 @@ it('retains the latest sizing draft across tabs and discards late, edited and mi
   await screen.findByRole('button', { name: 'Refresh design' });
   expect(requests).toHaveLength(3);
   expect(screen.queryByRole('region', { name: 'Run counts' })).toBeNull();
+});
+
+it('allows pilot-only sizing and rejects an unversioned answer', async () => {
+  const { requests, user } = await renderPlanner('sizing', () => reference);
+  openSizing();
+  field(/Analysis scale/, 'raw');
+  field(/Change to detect/, '2');
+  await user.click(screen.getByRole('checkbox', { name: /independent Gaussian pilot/ }));
+  field(/Pilot residual SD/, '0.9');
+  field(/Pilot residual df/, '6');
+  field(/One-sided confidence/, '80');
+  submit();
+  expect(await screen.findByRole('alert')).toHaveTextContent(/current experiment revision/);
+  expect(requestedInputs(requests)).toMatchObject({
+    noise: [],
+    pilot: { sd: 0.9, df: 6, confidence: 0.8 },
+  });
+  expect(screen.queryByRole('region', { name: 'Run counts' })).toBeNull();
+});
+
+it('keeps the entered interaction change across questions and clears it when switching scales', async () => {
+  const { requests } = await renderPlanner('sizing', () => reference);
+  field(/Planning model/, 'two_factor_interactions');
+  field(/Included interactions/, `${id},${pressure}`);
+  field(/Noise/, '1');
+  field(/Meaningful difference of differences/, '4');
+  openSizing();
+  field(/Analysis scale/, 'raw');
+  expect(screen.getByLabelText(/Change to detect/)).toHaveValue(4);
+  submit();
+  await screen.findByRole('alert');
+  expect(requestedInputs(requests)).toMatchObject({
+    goal: { kind: 'detection', change: 4 },
+    term: [id, pressure],
+    noise: [1],
+  });
+  field(/Analysis scale/, 'log');
+  expect(screen.getByLabelText(/Change to detect/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Residual SD 1/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Temperature High/)).toHaveValue('1');
 });

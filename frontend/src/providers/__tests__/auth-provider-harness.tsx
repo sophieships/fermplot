@@ -12,8 +12,9 @@ import { setAuthMode } from '@/lib/auth-mode';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 
 export const adminId = '00000000-0000-0000-0000-000000000202';
+export const scientistId = '00000000-0000-0000-0000-000000000201';
 export const outsiderId = '00000000-0000-0000-0000-000000000299';
-const sandboxId = '00000000-0000-0000-0000-000000000100';
+export const sandboxId = '00000000-0000-0000-0000-000000000100';
 export const companyId = '00000000-0000-0000-0000-000000000101';
 export const sandbox = { id: sandboxId, slug: 'sandbox', name: 'Sandbox', role: 'admin' };
 export const company = { id: companyId, slug: 'company', name: 'Company', role: 'admin' };
@@ -33,6 +34,17 @@ export function admin(overrides: Partial<Principal> = {}): Principal {
     context_required: false,
     ...overrides,
   };
+}
+
+export function scientist(overrides: Partial<Principal> = {}): Principal {
+  return admin({
+    id: scientistId,
+    display_name: 'Scientist',
+    roles: [],
+    workspaces: [{ ...company, role: 'scientist' }],
+    active_workspace: { ...company, role: 'scientist' },
+    ...overrides,
+  });
 }
 
 export function rememberWorkspace(forPrincipalId: string, workspaceId: string): void {

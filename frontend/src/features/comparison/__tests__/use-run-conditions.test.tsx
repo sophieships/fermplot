@@ -1,5 +1,5 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { seriesOf } from '@/__tests__/chart-series';
 import { type ApiFetchStub, stubApiFetch, typedResponse } from '@/__tests__/fetch-stub';
@@ -13,6 +13,7 @@ import type { RenderOptions } from '@/lib/render/artifact-rendering';
 import { renderArtifact } from '@/lib/render/render-artifact';
 import { assignRunColorSlots, assignRunStyles } from '@/lib/run-styles';
 import { RENDERER_PROFILE, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
+import { CohortStrip } from '../components/cohort-strip';
 import { useRunConditions } from '../hooks/use-run-conditions';
 
 type Assignment = components['schemas']['ConditionRead'];
@@ -123,6 +124,47 @@ describe('useRunConditions', () => {
     expect(api.requestsTo('get', CONDITIONS)).toHaveLength(1);
   });
 
+  it('renders numeric condition labels with a unit only where the factor has one', async () => {
+    const api = study(2, () => '3');
+    const shift = assignment(2, '5');
+    serveConditions(api, [
+      assignment(1, '3'),
+      {
+        ...shift,
+        factor_id: 'shift',
+        factor_version: {
+          ...shift.factor_version,
+          id: 'shift-v1',
+          name: 'Temperature shift day',
+          unit_id: null,
+          dimensionless: true,
+        },
+      },
+    ]);
+    const { result } = compared([1, 2]);
+    await waitFor(() => expect(result.current.size).toBe(2));
+    const ids = ['run-1', 'run-2'];
+    const styles = assignRunStyles(ids, assignRunColorSlots(new Map(), ids), result.current);
+    render(
+      <CohortStrip
+        runs={ids.map((id) => ({ id, name: id, ...styles.get(id)! }))}
+        cap={12}
+        viewMode="grid"
+        slotColor={() => 'black'}
+        highlightRunId={null}
+        pinnedRunId={null}
+        onHover={vi.fn()}
+        onFocus={vi.fn()}
+        onTogglePin={vi.fn()}
+        onRemove={vi.fn()}
+        onAddRuns={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Methanol setpoint: 3 g/L')).toBeVisible();
+    expect(screen.getByText('Temperature shift day: 5')).toBeVisible();
+  });
+
   it('matches the captured chart colors when factor names sort differently by case', async () => {
     const api = study(3, () => '1');
     const levels = [
@@ -170,6 +212,17 @@ describe('useRunConditions', () => {
 
     expect(compareColors).toEqual(['blue', 'green', 'magenta']);
     expect(capturedColors).toEqual(['blue', 'green', 'magenta']);
+  });
+
+  it('uses the planned value when the first assignment has an unknown kind', async () => {
+    const api = study(1, () => '2');
+    const inferred = 'inferred' as Assignment['kind'];
+    serveConditions(api, [{ ...assignment(1, '99'), kind: inferred }, assignment(1, '2')]);
+
+    const { result } = compared([1]);
+    await waitFor(() =>
+      expect(result.current.get('run-1')?.label).toBe('Methanol setpoint: 2 g/L')
+    );
   });
 
   it('finds a run whose assignments are past the first page', async () => {

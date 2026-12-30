@@ -7,12 +7,22 @@ import { renderWithProviders } from '@/__tests__/test-utils';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
+import { DesignFactorsPanel } from '../components/design-factors-panel';
 import { DesignUnitsPanel } from '../components/design-units-panel';
 import { uploadDestinationLink } from '../lib/experiment-utils';
-import { command, plannedUnit, serveCapabilities, studyEtag, versioned } from './api-fixtures';
-import { snapshot } from './experiment-design-fixtures';
+import {
+  command,
+  connectionLost,
+  plannedUnit,
+  renderStudy,
+  serveCapabilities,
+  studyEtag,
+  versioned,
+} from './api-fixtures';
+import { factor, snapshot } from './experiment-design-fixtures';
 
 const UNITS = '/api/experiments/{experiment_id}/design-units';
+const FACTORS = '/api/experiments/{experiment_id}/factors';
 const CONDITIONS = '/api/experiments/{experiment_id}/conditions';
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 const empty = plannedUnit({
@@ -66,6 +76,15 @@ it('offers an upload entry only for an empty active unit when the caller permits
   expect(link).toHaveAttribute('href', `/upload?experiment_id=${experimentId}&unit_id=${empty.id}`);
   expect(screen.queryByRole('link', { name: /Upload a file into Unit at position 2/ })).toBeNull();
   expect(screen.getByRole('link', { name: 'View execution' })).toBeInTheDocument();
+});
+
+it('shows no upload entry when the caller withholds it', async () => {
+  await renderWithProviders(
+    <DesignUnitsPanel experimentId={experimentId} active readOnlyReason={null} />
+  );
+
+  await screen.findByText('Unit at position 1');
+  expect(screen.queryByRole('link', { name: /Upload a file/ })).toBeNull();
 });
 it('offers uploads only while a saved prediction awaits its first run', async () => {
   const closed: PlannedUnit = {
@@ -143,6 +162,16 @@ it('saves recorded deviations while keeping the prediction settings fixed', asyn
   });
 });
 
+it('offers a page edit only while the page has an active unit', async () => {
+  serveUnits({ ...empty, retired_at: '2026-08-01T09:00:00Z' });
+  await renderWithProviders(
+    <DesignUnitsPanel experimentId={experimentId} active readOnlyReason={null} />
+  );
+
+  await screen.findByRole('button', { name: 'Add planned unit' });
+  expect(screen.queryByRole('button', { name: 'Edit page' })).toBeNull();
+});
+
 it('saves a whole-plot label through the planned unit editor', async () => {
   api.on('put', UNITS, saved('experiment.design_units.edit'));
   const user = userEvent.setup();
@@ -159,4 +188,26 @@ it('saves a whole-plot label through the planned unit editor', async () => {
     key: expect.stringMatching(/^ui-/),
     revision: studyEtag(),
   });
+});
+
+it('shows the failed factor read and refetches it on Retry', async () => {
+  api.on('get', FACTORS, connectionLost);
+  await renderStudy(
+    <DesignFactorsPanel experimentId={experimentId} active readOnlyReason={null} />
+  );
+  expect(await screen.findByText('Network request failed')).toBeVisible();
+  api.on('get', FACTORS, () => versioned(snapshot.data));
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('button', { name: 'Add factor' })).toBeVisible();
+  expect(screen.queryByText('Network request failed')).toBeNull();
+});
+
+it('offers no page edit when every factor on the page is retired', async () => {
+  const retired = { ...factor, retired_at: '2026-09-05T00:00:00Z' };
+  api.on('get', FACTORS, () => versioned({ ...snapshot.data, factors: [retired] }));
+  await renderStudy(
+    <DesignFactorsPanel experimentId={experimentId} active readOnlyReason={null} />
+  );
+  await screen.findByRole('button', { name: 'Add factor' });
+  expect(screen.queryByRole('button', { name: 'Edit page' })).toBeNull();
 });

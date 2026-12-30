@@ -152,6 +152,30 @@ it('holds Approve on the unit a preview binds until the unit is shown', async ()
   await waitFor(() => expect(approveButton()).toBeEnabled());
 });
 
+it('offers every unit for a metric with no canonical unit and approves under the one chosen', async () => {
+  api.on('get', METRIC, metricFixture(GLUCOSE.code, GLUCOSE.name, { id: GLUCOSE.id }));
+  const user = await openGlucose();
+
+  await user.click(screen.getByRole('button', { name: 'Glucose' }));
+
+  expect(approveButton()).toHaveAccessibleDescription('Choose a unit for “GLC”.');
+  await user.click(await screen.findByRole('combobox', { name: 'Unit for GLC' }));
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([
+    'g/L (grams per liter)',
+    'mg/L (milligrams per liter)',
+    '% (percent)',
+  ]);
+  await user.click(screen.getByRole('option', { name: '% (percent)' }));
+
+  const rule = { action: 'metric', metric_id: GLUCOSE.id, unit_id: PERCENT };
+  await waitFor(() => expect(previewed(api).at(-1)?.channels).toEqual({ GLC: rule }));
+  await waitFor(() => expect(approveButton()).toBeEnabled());
+  await user.click(approveButton());
+
+  await waitFor(() => expect(onUpload).toHaveBeenCalled());
+  expect(createdProfiles(api)[0].channels).toEqual({ GLC: rule });
+});
+
 it('ignores a channel for its reason and approves the profile with that rule', async () => {
   const user = await openGlucose();
 

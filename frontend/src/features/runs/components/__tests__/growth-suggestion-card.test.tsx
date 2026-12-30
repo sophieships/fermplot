@@ -1,7 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { type ApiFetchStub, type Reply, stubApiFetch } from '@/__tests__/fetch-stub';
+import {
+  type ApiFetchStub,
+  inTurn,
+  type Reply,
+  refusal,
+  stubApiFetch,
+} from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import type { GrowthSuggestion } from '@/lib/api/endpoints/runs';
 import { GrowthSuggestionCard } from '../growth-suggestion-card';
@@ -44,6 +50,11 @@ function lastQuery(api: ApiFetchStub) {
   const { pathParams, query } = api.lastRequest('get', SUGGESTION);
   expect(pathParams).toEqual({ run_id: SUGGESTION_RUN_ID });
   return Object.fromEntries(query);
+}
+
+async function chooseMetric(name: string) {
+  await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
+  await userEvent.click(await screen.findByRole('option', { name }));
 }
 
 describe('GrowthSuggestionCard', () => {
@@ -137,6 +148,37 @@ describe('GrowthSuggestionCard', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('shows no number when the search stops at its budget', async () => {
+    await renderCard(
+      fixtureGrowthSuggestion({ outcome: 'search_budget_exceeded', metric: DCW_METRIC })
+    );
+
+    expect(
+      await screen.findByText('Series too long and noisy to search for a window')
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('growth-suggestion-result')).not.toBeInTheDocument();
+  });
+
+  it('offers the metrics with data when the run has no biomass metric', async () => {
+    const message = 'No biomass, viable-cell or optical-density data on this run';
+    const api = await renderCard(
+      fixtureGrowthSuggestion({ message, available_metrics: [GLUCOSE_METRIC] })
+    );
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    api.on(
+      'get',
+      SUGGESTION,
+      fixtureSuggestedGrowth({ available_metrics: [GLUCOSE_METRIC], metric: GLUCOSE_METRIC })
+    );
+    await chooseMetric('Glucose concentration');
+
+    expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
+      'SeriesGlucose concentration (g/L)'
+    );
+    expect(lastQuery(api)).toEqual({ metric_id: GLUCOSE_METRIC.id, quality: 'good' });
+  });
+
   it('shows the dry weight and optical density candidates on first open', async () => {
     const metrics = [DCW_METRIC, GLUCOSE_METRIC, OD_METRIC];
     const api = await renderCard(
@@ -202,5 +244,16 @@ describe('GrowthSuggestionCard', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Include suspect points' }));
 
     await waitFor(() => expect(lastQuery(api)).toEqual({ quality: 'good,suspect' }));
+  });
+
+  it('reports a failed read and reads again on request', async () => {
+    await renderCard(
+      inTurn(refusal(404, 'Metric holds no number on this run'), fixtureSuggestedGrowth())
+    );
+
+    expect(await screen.findByText('Metric holds no number on this run')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByTestId('growth-suggestion-result')).toBeInTheDocument();
   });
 });

@@ -94,6 +94,28 @@ it('clears writes while switching and rejects capability data for the old worksp
     api.requestsTo('get', '/api/capabilities').map(({ headers }) => headers.get('X-Workspace-ID'))
   ).toEqual(['ffffffff-1111-4222-8333-444444444444', auth.workspaceId]);
 });
+it('reports the technician capability grants only as the projection says', async () => {
+  auth.role = 'technician';
+  answer(
+    sessionCapabilities({
+      workspaceId: auth.workspaceId,
+      capabilities: {
+        planning: { enabled: true, operations: ['experiments.read', 'experiments.export'] },
+        artifacts: {
+          enabled: true,
+          operations: ['artifacts.create', 'boards.update', 'templates.instantiate'],
+        },
+      },
+    })
+  );
+  const { result } = setup();
+  await waitFor(() => expect(result.current.enabled('artifacts')).toBe(true));
+  expect(result.current.enabled('agent_access')).toBe(false);
+  expect(result.current.can('artifacts.create')).toBe(true);
+  expect(result.current.can('boards.update')).toBe(true);
+  expect(result.current.can('templates.instantiate')).toBe(true);
+  expect(result.current.can('experiments.create')).toBe(false);
+});
 it('keeps the saved graph readable without giving an admin unadvertised writes', async () => {
   auth.role = 'admin';
   answer(sessionCapabilities({ workspaceId: auth.workspaceId }));
@@ -104,6 +126,25 @@ it('keeps the saved graph readable without giving an admin unadvertised writes',
   expect(result.current.can('templates.preview')).toBe(true);
   expect(result.current.can('artifacts.create')).toBe(false);
   expect(result.current.can('boards.archive')).toBe(false);
+});
+
+it('uses the Reports capability for publication grants and withdraws them on discovery failure', async () => {
+  answer(
+    sessionCapabilities({
+      workspaceId: auth.workspaceId,
+      capabilities: {
+        reports: { enabled: true, operations: ['reports.read', 'reports.publish'] },
+      },
+    })
+  );
+  const { result } = setup();
+  await waitFor(() => expect(result.current.can('reports.publish')).toBe(true));
+  expect(result.current.can('artifacts.create')).toBe(false);
+  answer(refusal(500, 'Discovery failed'));
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() => expect(result.current.can('reports.publish')).toBe(false));
 });
 
 function artifacts(enabled: boolean) {

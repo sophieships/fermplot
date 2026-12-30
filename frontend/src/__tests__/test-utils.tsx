@@ -1,5 +1,7 @@
 import { screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
+import type { Mock } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import { type RenderAppOptions, renderApp } from '@/__tests__/test-app';
 import { type Theme, ThemeProvider } from '@/components/theme-provider';
 import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
@@ -139,4 +141,18 @@ export function runCheckbox(name: string): HTMLElement {
   return screen.getByRole('checkbox', { name: `Select ${name}` });
 }
 
+export function failFirstRead(requests: Mock<typeof fetch>, pathname: string, detail: string) {
+  const serve = requests.getMockImplementation();
+  if (!serve) throw new Error('The fetch double has no implementation to fall back to');
+  let failed = false;
+  requests.mockImplementation(async (input, init) => {
+    if (!failed && new URL(String(input)).pathname === pathname) {
+      failed = true;
+      return jsonResponse({ detail }, { status: 500 });
+    }
+    return serve(input, init);
+  });
+}
+
 export * from '@testing-library/react';
+export { renderWithProviders as render };

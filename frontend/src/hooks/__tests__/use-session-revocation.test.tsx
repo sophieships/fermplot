@@ -40,6 +40,8 @@ function renderPrivateView() {
 it.each([
   [401, { code: 'credential_revoked' }, 'mutation'],
   [401, 'Invalid session token', 'query'],
+  [401, 'Missing session token', 'query'],
+  [401, 'Principal deactivated', 'query'],
 ])(
   'clears cached results and removes painted private rows on %s %j',
   async (status, detail, source) => {

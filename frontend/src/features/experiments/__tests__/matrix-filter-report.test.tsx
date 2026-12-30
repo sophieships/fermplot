@@ -10,6 +10,7 @@ import { ids, study } from './study-results-fixtures';
 it.each([
   [0, 0, 0, 'No runs selected.'],
   [24, 0, 24, 'No runs could be evaluated for this table filter.'],
+  [24, 24, 0, 'No runs match this table filter.'],
 ] as const)(
   'explains a filtered empty page with %i candidates and %i evaluated',
   async (runs, evaluated, excluded, message) => {
@@ -74,5 +75,55 @@ it.each([
         })
       );
     }
+  }
+);
+
+it.each([
+  [false, 'Missing planned value for Dose'],
+  [true, 'Missing planned value for Dose 1'],
+] as const)(
+  'labels a missing factor when a second version is displayed (%s)',
+  async (multiple, reason) => {
+    const column = {
+      factor_id: ids.factor,
+      factor_version_id: ids.factorVersion,
+      factor_name: 'Dose',
+      kind: 'numeric' as const,
+      unit_id: null,
+      dimensionless: true,
+    };
+    const projection = study({
+      selection: {
+        ...study().selection,
+        condition_kind: 'planned',
+        value_filter: {
+          kind: 'factor',
+          factor_version_id: ids.factorVersion,
+          operator: 'gt',
+          value: '1',
+        },
+      },
+      factor_columns: multiple
+        ? [column, { ...column, factor_version_id: ids.specVersion }]
+        : [column],
+      filtered_runs: 1,
+      filter_coverage: {
+        evaluated_runs: 2,
+        not_evaluable_runs: 1,
+        exclusions: [
+          {
+            run_id: ids.secondRun,
+            run_name: 'Missing dose',
+            reason: { kind: 'factor', factor_version_id: ids.factorVersion },
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    await renderAt('/', <MatrixFilterReport study={projection} onHistory={vi.fn()} />);
+    await user.click(screen.getByText('Runs not evaluable'));
+
+    const list = screen.getByRole('list', { name: 'Runs not evaluable' });
+    expect(within(list).getByText(reason, { exact: true })).toBeInTheDocument();
   }
 );

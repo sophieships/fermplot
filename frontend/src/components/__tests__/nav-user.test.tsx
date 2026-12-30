@@ -67,6 +67,52 @@ describe('NavUser', () => {
     cleanup();
   });
 
+  it('renders the server principal and removes unsupported account actions', async () => {
+    signedInAs = developer;
+    const user = userEvent.setup();
+    await renderNav();
+
+    expect(screen.getByText('Developer')).toBeInTheDocument();
+    expect(screen.getByText('developer@fermplot.local')).toBeInTheDocument();
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'D Developer developer@fermplot.local Development Sandbox',
+      })
+    );
+
+    expect(screen.queryByText('Account')).not.toBeInTheDocument();
+    expect(screen.queryByText('Billing')).not.toBeInTheDocument();
+    expect(screen.queryByText('Log out')).not.toBeInTheDocument();
+  });
+
+  it('omits the email row when the principal has no email', async () => {
+    signedInAs = { ...developer, principal: principal(null) };
+    await renderNav();
+
+    expect(screen.getByText('Developer')).toBeInTheDocument();
+    expect(screen.queryByText('developer@fermplot.local')).not.toBeInTheDocument();
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+  });
+
+  it('shows an honest retry state when identity loading fails', async () => {
+    const retry = vi.fn();
+    signedInAs = {
+      ...developer,
+      principal: null,
+      isAuthenticated: false,
+      isWorkspaceReady: false,
+      retry,
+      error: new Error('offline'),
+    };
+    const user = userEvent.setup();
+    await renderNav();
+
+    await user.click(screen.getByRole('button', { name: 'Retry identity' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it('exposes a semantic workspace switcher only for multi-membership users', async () => {
     const selectWorkspace = vi.fn().mockResolvedValue(undefined);
     signedInAs = { ...developer, principal: workspaceAdminPrincipal(), selectWorkspace };
@@ -107,6 +153,23 @@ describe('NavUser', () => {
     );
   });
 
+  it('supports keyboard navigation and selection in the workspace switcher', async () => {
+    const selectWorkspace = vi.fn().mockResolvedValue(undefined);
+    signedInAs = { ...developer, principal: workspaceAdminPrincipal(), selectWorkspace };
+    const user = userEvent.setup();
+    await renderNav();
+    const profileButton = screen.getByRole('button', {
+      name: 'WA Workspace Administrator workspace-administrator@fermplot.local Development Sandbox',
+    });
+    profileButton.focus();
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menuitemradio', { name: 'Development Sandbox admin' })).toHaveFocus();
+
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(selectWorkspace).toHaveBeenCalledWith(companyWorkspace.id);
+  });
+
   it('exposes the persona selector only when development gating is active', async () => {
     const selectDevPersona = vi.fn().mockResolvedValue(undefined);
     signedInAs = {
@@ -144,6 +207,22 @@ describe('NavUser', () => {
 
     await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Sign out and keeps the persona group intact in disabled mode', async () => {
+    setAuthMode('disabled');
+    signedInAs = { ...developer, activeDevPersona: 'developer', devPersonaSelectionEnabled: true };
+    const user = userEvent.setup();
+    await renderNav();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'D Developer developer@fermplot.local Development Sandbox',
+      })
+    );
+
+    expect(screen.getByText('Development profile')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Sign out' })).not.toBeInTheDocument();
   });
 
   it('links the signed-out row to /login under jwt mode, and stays inert otherwise', async () => {

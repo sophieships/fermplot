@@ -9,6 +9,7 @@ import { withTabStorage } from '@/__tests__/session-storage';
 import { toast } from '@/__tests__/toast-mock';
 import { apiClient } from '@/lib/api/client';
 import type { Principal } from '@/lib/api/endpoints/auth';
+import { setAuthMode } from '@/lib/auth-mode';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 import {
   answerMe,
@@ -303,6 +304,27 @@ describe('AuthProvider sessions', () => {
     await flush();
 
     expect(screen.getByText('signed in as Ada')).toBeInTheDocument();
+    expect(router.state.location.href).toBe('/runs');
+  });
+
+  it('routes a 401 on a workspace route to /login under jwt mode', async () => {
+    answerMe(signedOut());
+
+    const { router } = await renderProvider('/runs?tab=data');
+
+    await waitFor(() =>
+      expect(router.state.location.href).toBe('/login?next=%2Fruns%3Ftab%3Ddata')
+    );
+    expect(router.history.length).toBe(1);
+  });
+
+  it('leaves the quiet unauthenticated state outside jwt mode', async () => {
+    setAuthMode('disabled');
+    answerMe(signedOut());
+
+    const { router } = await renderProvider();
+
+    expect(await screen.findByText('anonymous')).toBeInTheDocument();
     expect(router.state.location.href).toBe('/runs');
   });
 });

@@ -54,18 +54,18 @@ describe('LoginForm', () => {
     );
   });
 
-  it.each([['unavailable', { available: false }]])(
-    'hides the demo when the server reports it %s',
-    async (_case, answer) => {
-      api.on('get', '/api/auth/demo', answer);
-      await open();
+  it.each([
+    ['unavailable', { available: false }],
+    ['unreachable', refusal(503, 'Service Unavailable')],
+  ])('hides the demo when the server reports it %s', async (_case, answer) => {
+    api.on('get', '/api/auth/demo', answer);
+    await open();
 
-      await waitFor(() => expect(api.requestsTo('get', '/api/auth/demo')).toHaveLength(1));
-      // Typing gives the settled answer time to draw a link.
-      await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
-      expect(screen.queryByRole('link', { name: 'Try the demo' })).not.toBeInTheDocument();
-    }
-  );
+    await waitFor(() => expect(api.requestsTo('get', '/api/auth/demo')).toHaveLength(1));
+    // Typing gives the settled answer time to draw a link.
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
+    expect(screen.queryByRole('link', { name: 'Try the demo' })).not.toBeInTheDocument();
+  });
 
   it('shows one generic message on 401 and keeps the field values', async () => {
     api.on('post', '/api/auth/login', refusal(401, 'Unauthorized'));
@@ -116,6 +116,21 @@ describe('LoginForm', () => {
     await waitFor(() => expect(router.state.location.href).toBe('/analytics'));
     expect(api.requestsTo('post', '/api/auth/login')).toEqual([]);
   });
+
+  it('binds labels to inputs and links to the access request form', async () => {
+    await open();
+
+    expect(screen.getByLabelText('Email')).toHaveAttribute('type', 'email');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('link', { name: 'Request access' })).toHaveAttribute(
+      'href',
+      '/request-access'
+    );
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password'
+    );
+  });
 });
 
 describe('ForgotPasswordForm', () => {
@@ -137,18 +152,34 @@ describe('ForgotPasswordForm', () => {
     expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login');
   });
 
-  it.each([[429, /too many attempts/i]])(
-    'explains a %i and acknowledges nothing',
-    async (status, message) => {
-      api.on('post', '/api/auth/forgot-password', refusal(status, 'refused'));
-      await renderAt('/', <ForgotPasswordForm />);
+  it.each([
+    [429, /too many attempts/i],
+    [503, /not available right now/i],
+  ])('explains a %i and acknowledges nothing', async (status, message) => {
+    api.on('post', '/api/auth/forgot-password', refusal(status, 'refused'));
+    await renderAt('/', <ForgotPasswordForm />);
 
-      await submit();
+    await submit();
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(message);
-      expect(screen.queryByText(RECEIVED_MESSAGE)).not.toBeInTheDocument();
-    }
-  );
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByText(RECEIVED_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it('asks for a valid address without calling the server', async () => {
+    await renderAt('/', <ForgotPasswordForm />);
+
+    await submit('not-an-address');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/valid email/i);
+    expect(api.requests).toEqual([]);
+  });
+
+  it('links back to sign in from the form', async () => {
+    await renderAt('/', <ForgotPasswordForm />);
+
+    expect(screen.getByLabelText('Email')).toHaveAttribute('type', 'email');
+    expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login');
+  });
 });
 
 describe('RequestAccessForm', () => {
@@ -193,5 +224,16 @@ describe('RequestAccessForm', () => {
       organization: null,
       reason: null,
     });
+  });
+
+  it('shows a retry-later message on 429 and keeps the form', async () => {
+    api.on('post', '/api/auth/request-access', refusal(429, 'Too Many Requests'));
+    await renderAt('/', <RequestAccessForm />);
+
+    await fill();
+    await submit();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/wait a minute/i);
+    expect(screen.getByLabelText('Email')).toHaveValue('ada@example.com');
   });
 });

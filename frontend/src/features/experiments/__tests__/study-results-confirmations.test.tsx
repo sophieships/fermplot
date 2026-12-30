@@ -339,30 +339,34 @@ it.each(['viewer', 'no capability', 'read only', 'no review', 'missing tag'])(
   }
 );
 
-it.each([['execution_block_required', 'Choose an execution block.']] as const)(
-  'keeps the estimate when %s prevents confirmation',
-  async (reason, message) => {
-    serve({
-      prediction: {
-        ...result,
-        prediction:
-          reason === 'execution_block_required'
-            ? { ...result.prediction, block: null, runs: null, prediction: null, one_sided: null }
-            : result.prediction,
-        confirmation: null,
-        confirmation_reason: reason,
-      },
-    });
-    await predict();
-    expect(screen.getByText('Estimate 6.8 g/L')).toBeVisible();
-    expect(screen.getByText(`Confirmation unavailable · ${message}`)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Review confirmation run' })).toBeNull();
-  }
-);
+it.each([
+  ['execution_block_required', 'Choose an execution block.'],
+  ['factor_units_differ', 'Current factor units differ from the fitted design.'],
+  ['unsupported_precision', 'Use at most 38 digits and 18 decimal places per factor value.'],
+  ['undeclared_level', 'A factor level is no longer declared.'],
+] as const)('keeps the estimate when %s prevents confirmation', async (reason, message) => {
+  serve({
+    prediction: {
+      ...result,
+      prediction:
+        reason === 'execution_block_required'
+          ? { ...result.prediction, block: null, runs: null, prediction: null, one_sided: null }
+          : result.prediction,
+      confirmation: null,
+      confirmation_reason: reason,
+    },
+  });
+  await predict();
+  expect(screen.getByText('Estimate 6.8 g/L')).toBeVisible();
+  expect(screen.getByText(`Confirmation unavailable · ${message}`)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Review confirmation run' })).toBeNull();
+});
 
 it.each([
   [412, 'precondition_failed'],
+  [409, 'inputs_changed'],
   [409, 'confirmation_unavailable'],
+  [409, 'idempotency_key_mismatch'],
 ] as const)('discards the review after %s %s', async (status, code) => {
   serve();
   api.on('post', CONFIRMATIONS, refusal(status, { code }));
@@ -421,7 +425,13 @@ it('keeps original predictions separate for the same setting when the current mo
   expect(dialog.getAllByText(/Current model · Two-factor interactions v8/)).toHaveLength(2);
 });
 
-it.each([[26.28, 27, '26.28', '27', '26.2799', '33.2854', '27.4055', '32.1597']] as const)(
+it.each([
+  [26.468657, 27, '26.47', '27', '26.28', '33.29', '27.41', '32.16'],
+  [26.999, 27, '26.999', '27', '26.28', '33.29', '27.41', '32.16'],
+  [27, 27.001, '27', '27.001', '26.28', '33.29', '27.41', '32.16'],
+  [26.28, 27, '26.28', '27', '26.2799', '33.2854', '27.4055', '32.1597'],
+  [26.9, 27.40551, '26.9', '27.40551', '26.28', '33.29', '27.41', '32.16'],
+] as const)(
   'shows observation %s inside the original interval but below %s',
   async (value, lower, observedText, minimumText, intervalStart, intervalEnd, forecastLower, forecastUpper) => {
     const original: EffectsPrediction = {
@@ -474,3 +484,147 @@ it.each([[26.28, 27, '26.28', '27', '26.2799', '33.2854', '27.4055', '32.1597']]
     ).toBeVisible();
   }
 );
+
+const close = {
+  ...result,
+  prediction: {
+    ...result.prediction,
+    estimate: 10.0004,
+    confidence: [10.0002, 10.0006],
+    prediction: [10.0001, 10.0007],
+    one_sided: [10.00016, 10.00064],
+  },
+  limit: { lower: null, upper: 11, verdict: 'pass', bounds: [10.00016, 10.00064] },
+} satisfies EffectsPrediction;
+
+it('reviews a prediction whose interval four figures would collapse', async () => {
+  serve({ prediction: close });
+  await review();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('Titer · Predicted 10.0004 g/L');
+  expect(dialog).toHaveTextContent('10.0001 to 10.0007 g/L');
+});
+
+it('prints a saved estimate and observation in order with every bound beside them', async () => {
+  serve({
+    saved: [
+      entry('8', {
+        original: close,
+        status: 'compared',
+        run_id: ids.run,
+        analysis_result_id: ids.analysisResult,
+        observed: 10.00018,
+        inside: true,
+        meets_original_limit: true,
+      }),
+    ],
+  });
+  await renderStudy(<StudyEffectsPanel experiment={experiment} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Saved predictions' }));
+  await userEvent.click(
+    await screen.findByText('Current observation 10.00018 g/L · Inside original interval')
+  );
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('Original prediction 10.0004 g/L');
+  expect(dialog).toHaveTextContent('10.0001 to 10.0007 g/L');
+  expect(dialog).toHaveTextContent('lower bound 10.00016 g/L · 95% upper bound 10.00064 g/L');
+});
+
+it('refreshes the current result and verdict while keeping the original prediction', async () => {
+  const saved = [
+    entry('8', {
+      original: {
+        ...result,
+        inputs_digest: 'b'.repeat(64),
+        limit: { lower: 7, upper: 8, verdict: 'unknown', bounds: [5.1, 8.6] },
+      },
+      status: 'compared',
+      run_id: ids.run,
+      analysis_result_id: ids.analysisResult,
+      observed: 7,
+      inside: true,
+      meets_original_limit: true,
+    }),
+  ];
+  serve({ saved });
+  const user = userEvent.setup();
+  await renderStudy(<StudyEffectsPanel experiment={experiment} />);
+  await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
+  await user.click(await screen.findByText('Current observation 7 g/L · Inside original interval'));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText('Observation met original limits (7 to 8 g/L)')).toBeVisible();
+  expect(
+    dialog.getByText('Original forecast · Outside model support · Limits 7 to 8 g/L')
+  ).toBeVisible();
+  expect(
+    dialog.getByText('Current model · Two-factor interactions v8 · Plan revision 2')
+  ).toBeVisible();
+  expect(dialog.getByText(`Current result ID · ${ids.analysisResult}`)).toBeVisible();
+  saved[0] = {
+    ...saved[0],
+    analysis_result_id: '87888889-1111-4222-8333-444444444444',
+    observed: 9,
+    inside: false,
+    meets_original_limit: false,
+  };
+  await user.click(dialog.getByRole('button', { name: 'Refresh' }));
+  expect(
+    await dialog.findByText('Current observation 9 g/L · Outside original interval')
+  ).toBeVisible();
+  expect(dialog.getByText('Observation did not meet original limits (7 to 8 g/L)')).toBeVisible();
+  expect(
+    dialog.getByText('Current result ID · 87888889-1111-4222-8333-444444444444')
+  ).toBeVisible();
+  expect(dialog.getByText('Original prediction 6.8 g/L')).toBeVisible();
+  expect(dialog.getByText('95% prediction interval for one run · 5.1 to 8.6 g/L')).toBeVisible();
+
+  saved[0] = {
+    ...saved[0],
+    status: 'unavailable',
+    reason: 'result_not_current',
+    analysis_result_id: null,
+    observed: null,
+    inside: null,
+    meets_original_limit: null,
+  };
+  await user.click(dialog.getByRole('button', { name: 'Refresh' }));
+  expect(await dialog.findByText('Unavailable · Result is out of date')).toBeVisible();
+  expect(dialog.queryByText(/original limit/i)).toBeNull();
+});
+
+it('pages through the saved checks as a viewer without an active response', async () => {
+  const effects = structuredClone(effectsPayload);
+  effects.responses = [];
+  serve({
+    effects,
+    saved: [
+      entry('14', { status: 'compared', run_id: ids.run, observed: 9, inside: false }),
+      entry('13', { status: 'unavailable', reason: 'setting_changed' }),
+      entry('12', { status: 'unavailable', reason: 'no_numeric_result' }),
+      entry('11', { status: 'unavailable', reason: 'response_changed' }),
+      entry('10', { status: 'unavailable', reason: 'result_not_current' }),
+      entry('9', { status: 'unavailable', reason: 'binding_closed' }),
+      entry('8', { status: 'unavailable', reason: 'response_retired' }),
+      entry('7', { status: 'unavailable', reason: 'censored_result' }),
+    ],
+  });
+  const user = userEvent.setup();
+  await renderStudy(<StudyEffectsPanel experiment={experiment} />, { auth: { role: 'viewer' } });
+  await screen.findByText('No active response.');
+  await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
+  expect(
+    await screen.findByText('Current observation 9 g/L · Outside original interval')
+  ).toBeVisible();
+  expect(screen.getByText(/settings differ/)).toBeVisible();
+  expect(screen.getByText('Unavailable · No numeric result')).toBeVisible();
+  expect(screen.getByText(/Response definition or unit changed/)).toBeVisible();
+  expect(screen.getByText(/Result is out of date/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  expect(await screen.findByText(/permanently closed/)).toBeVisible();
+  expect(screen.getByText('Unavailable · Response retired')).toBeVisible();
+  expect(
+    screen.getByText('Unavailable · Unresolved censoring at the reporting limit')
+  ).toBeVisible();
+  await user.click(screen.getByText(/Experiment revision 9/));
+  expect(screen.getAllByText('Current fit unavailable')[0]).toBeVisible();
+});

@@ -17,6 +17,16 @@ function ThrowingComponent({ message }: { message: string }): never {
 }
 
 describe('FeatureErrorBoundary', () => {
+  it('renders children when there is no error', async () => {
+    await renderAt(
+      '/runs',
+      <FeatureErrorBoundary featureName="Runs">
+        <div>Normal content</div>
+      </FeatureErrorBoundary>
+    );
+    expect(screen.getByText('Normal content')).toBeInTheDocument();
+  });
+
   it('names the feature and shows the error when a child throws', async () => {
     const { router } = await renderAt(
       '/runs',

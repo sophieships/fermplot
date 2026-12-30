@@ -381,6 +381,25 @@ describe('Response preview result', () => {
     expect(panel).toHaveTextContent('Original upload · 20,480 bytes');
   });
 
+  it('shows neutral labels for a new resolved window and evidence role', async () => {
+    const preview = previewOf('value', 1.234, null);
+    preview.snapshot.window.kind = 'cycle' as ResponsePreview['snapshot']['window']['kind'];
+    preview.sources[0].role = 'external_source' as ResponsePreview['sources'][number]['role'];
+    api.on('post', PREVIEW, preview);
+    const panel = await previewResult();
+    expect(panel).toHaveTextContent('Unknown window');
+    expect(panel).toHaveTextContent('Unknown source role · 20,480 bytes');
+    expect(panel).toHaveTextContent('1.234 g/L');
+  });
+
+  it('names a resolver exclusion reason in words', async () => {
+    const preview = previewOf('value', 1.234, null);
+    preview.snapshot.resolver_exclusions = { acquisition_not_selected: 2 };
+    api.on('post', PREVIEW, preview);
+    const panel = await previewResult();
+    expect(panel).toHaveTextContent('Acquisition not selected2');
+  });
+
   it('names the time interval a windowed evaluation used, not every observation', async () => {
     const preview = previewOf('value', 1.234, null);
     api.on('post', PREVIEW, {
@@ -404,11 +423,18 @@ describe('Response preview result', () => {
   });
 
   it.each([
+    ['missing', 'No value', 'no observation passed the selection', 'no_eligible_observations'],
     [
       'ambiguous',
       'Ambiguous',
       'more than one acquisition matched this definition',
       'acquisition_ambiguous',
+    ],
+    [
+      'incompatible',
+      'Incompatible',
+      'the observations cannot convert to the requested output unit',
+      'output_unit_incompatible',
     ],
   ] as Array<[Outcome, string, string, ReasonCode]>)(
     'reports a %s outcome with its recorded reason and no value',
@@ -425,7 +451,14 @@ describe('Response preview result', () => {
 describe('Response preview refusals', () => {
   it.each([
     [504, 'preview_deadline_exceeded', 'did not finish inside its 10 seconds'],
+    [503, 'preview_runtime_unavailable', 'The preview runtime did not answer.'],
     [503, 'preview_busy', 'The preview runtime is busy.'],
+    [413, 'preview_input_limit', 'more eligible observations than a preview reads'],
+    [413, 'preview_payload_too_large', 'larger than a preview returns'],
+    [413, 'preview_request_too_large', 'larger than the 64 KiB a preview accepts'],
+    [422, 'preview_validation_failed', 'The server refused this draft definition.'],
+    [422, 'dimensionless_unsupported', 'No approved plan covers a dimensionless value.'],
+    [500, 'preview_internal_error', 'The preview returned no result.'],
   ])('names the %s refusal %s in words', async (status, code, text) => {
     api.on('post', PREVIEW, refusal(status, { code }));
     const user = await openWithRun();
@@ -435,33 +468,46 @@ describe('Response preview refusals', () => {
     expect(screen.queryByRole('button', { name: 'Reload responses' })).toBeNull();
   });
 
-  it.each([['preview_plan_changed', 'The approved plan changed while the preview ran.']])(
-    'invites a reload after the %s conflict',
-    async (code, text) => {
-      api.on('post', PREVIEW, refusal(409, { code }));
-      const user = await openWithRun();
-      await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent(text);
-      await user.click(screen.getByRole('button', { name: 'Reload responses' }));
-      expect(onReload).toHaveBeenCalledTimes(1);
-    }
-  );
+  it.each([
+    ['preview_plan_changed', 'The approved plan changed while the preview ran.'],
+    [
+      'pilot_plan_stale',
+      'Ask an operator to register and activate a plan for the current catalog.',
+    ],
+    ['preview_context_changed', 'The run or experiment changed while the preview ran.'],
+    [
+      'preview_catalogue_changed',
+      'The metric catalog changed after the plan was approved. Review the catalog, then preview again.',
+    ],
+    ['metric_not_approved', 'This metric is not covered by the approved plan'],
+    [
+      'output_conversion_not_approved',
+      'This output unit or rate input basis is not covered by the approved plan',
+    ],
+  ])('invites a reload after the %s conflict', async (code, text) => {
+    api.on('post', PREVIEW, refusal(409, { code }));
+    const user = await openWithRun();
+    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    await user.click(screen.getByRole('button', { name: 'Reload responses' }));
+    expect(onReload).toHaveBeenCalledTimes(1);
+  });
 
-  it.each([['workspace', 2, 'This workspace has reached its limit of 2 interactive preparations']])(
-    'shows the %s admission limit a 429 names',
-    async (scope, limit, text) => {
-      api.on(
-        'post',
-        PREVIEW,
-        refusal(429, { code: 'preparation_concurrency_exceeded', scope, limit })
-      );
-      const user = await openWithRun();
-      await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent(text);
-    }
-  );
+  it.each([
+    ['workspace', 2, 'This workspace has reached its limit of 2 interactive preparations'],
+    ['principal', 6, 'You have reached your limit of 6 interactive preparations'],
+  ])('shows the %s admission limit a 429 names', async (scope, limit, text) => {
+    api.on(
+      'post',
+      PREVIEW,
+      refusal(429, { code: 'preparation_concurrency_exceeded', scope, limit })
+    );
+    const user = await openWithRun();
+    await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  });
 
-  it.each([404])('unmounts the draft through the denied path on %s', async (status) => {
+  it.each([403, 404])('unmounts the draft through the denied path on %s', async (status) => {
     api.on('post', PREVIEW, refusal(status, { code: 'preview_authority_revoked' }));
     const user = await openWithRun();
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));

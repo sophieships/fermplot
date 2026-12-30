@@ -154,6 +154,23 @@ it('replays the first revision decision on its displayed digest after checking a
   expect(api.requestsTo('post', /source-profiles(\/[^/]+\/revisions)?$/)).toEqual([]);
 });
 
+it('matches a longer export while showing its additional skipped rows', async () => {
+  const accounting = previewAccounting({
+    ...preview.accounting,
+    total_rows: 52,
+    rows_read: 32,
+    rows_excluded: 16,
+    rows_unread: 2,
+    unread_row_numbers: [24, 48],
+  });
+  serveSecondExport({ accounting });
+  await review();
+  await screen.findByLabelText(/Check a second export/);
+  await uploadSecond('second.csv');
+  expect(await screen.findByText('Second export matches the example layout')).toBeVisible();
+  expect(screen.getByText(/32 rows read, 16 excluded, 2 unread/)).toBeVisible();
+});
+
 it('compares a subsequent proposal with the approved revision and allows rejection of a refused preview', async () => {
   const pending = {
     ...revision,
@@ -220,6 +237,25 @@ it('keeps review controls off a viewer’s direct link', async () => {
   await screen.findByRole('cell', { name: 'Proposed' });
   expect(screen.queryByRole('button', { name: /Approve|Reject/ })).toBeNull();
   expect(api.requestsTo('post', routes.preview)).toEqual([]);
+});
+
+it('requests a smaller example for a new proposal when the preview exceeds its bound', async () => {
+  api.on(
+    'post',
+    routes.preview,
+    refusal(413, {
+      code: 'preview_bound_exceeded',
+      message: 'Too many records',
+      bound: 'records',
+      limit: 300000,
+      found: 300001,
+    })
+  );
+  await review();
+  expect(await screen.findByText('Too many records')).toBeVisible();
+  expect(screen.getByText(/request a smaller example/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Approve revision 1' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Reject revision' })).toBeEnabled();
 });
 
 it('shows unread blocks and extra vessels on a second export before approving the selected revision', async () => {

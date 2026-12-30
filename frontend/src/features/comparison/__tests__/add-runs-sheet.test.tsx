@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { testQueryWrapper } from '@/__tests__/query-client';
@@ -38,6 +38,16 @@ function run(index: number, experimentId: string | null = SCALE_UP): RunListItem
 }
 
 const LIBRARY = [run(1), run(2), run(3, DOE), run(4, DOE)];
+const methanol: components['schemas']['TreatmentFactorValue'] = {
+  factor_id: 'methanol-factor',
+  factor_version_id: 'methanol-version',
+  factor_name: 'Methanol setpoint',
+  value_numeric: '1.5',
+  value_categorical: null,
+  unit_id: 'grams-per-litre',
+  unit_symbol: 'g/L',
+  dimensionless: false,
+};
 
 function treatmentPage(
   treatments: components['schemas']['TreatmentRead'][],
@@ -119,7 +129,77 @@ function checkboxFor(name: string) {
   return screen.getByRole('checkbox', { name });
 }
 
+describe('factor values', () => {
+  it('shows numeric values with units and categorical values for runs across treatment pages', async () => {
+    api.on('get', TREATMENTS, ({ pathParams, query }) => {
+      if (pathParams.experiment_id !== SCALE_UP) return treatmentPage([]);
+      const offset = Number(query.get('offset'));
+      return treatmentPage(
+        [
+          {
+            id: `treatment-${offset}`,
+            kind: 'planned',
+            label: 'Treatment',
+            run_ids: [LIBRARY[offset].id],
+            factor_values: [
+              { ...methanol, value_numeric: offset === 0 ? '0.5' : '1.5' },
+              {
+                factor_id: 'strain-factor',
+                factor_version_id: 'strain-version',
+                factor_name: 'Strain',
+                value_numeric: null,
+                value_categorical: 'A',
+                unit_id: null,
+                unit_symbol: null,
+                dimensionless: true,
+              },
+            ],
+          },
+        ],
+        offset,
+        2
+      );
+    });
+    renderSheet([]);
+
+    const [first, second, otherExperiment] = await rows();
+    expect(await within(first).findByText('Methanol setpoint 0.5 g/L · Strain A')).toBeVisible();
+    expect(await within(second).findByText('Methanol setpoint 1.5 g/L · Strain A')).toBeVisible();
+    expect(within(otherExperiment).queryByText(/Methanol setpoint/)).not.toBeInTheDocument();
+  });
+
+  it('shows no factor values for a run outside an experiment', async () => {
+    const ungrouped = run(2, null);
+    api.on('get', RUNS, runPage([LIBRARY[0], ungrouped]));
+    api.on(
+      'get',
+      TREATMENTS,
+      treatmentPage([
+        {
+          id: 'treatment-0',
+          kind: 'planned',
+          label: 'Treatment',
+          run_ids: [LIBRARY[0].id],
+          factor_values: [methanol],
+        },
+      ])
+    );
+    renderSheet([]);
+
+    const [bound, outside] = await rows();
+    expect(await within(bound).findByText('Methanol setpoint 1.5 g/L')).toBeVisible();
+    expect(within(outside).getByRole('checkbox', { name: ungrouped.name })).toBeVisible();
+    expect(within(outside).queryByText(/Methanol setpoint/)).not.toBeInTheDocument();
+  });
+});
+
 describe('the cohort cap', () => {
+  it('says nothing about a cap below it', async () => {
+    await openSheet(2);
+
+    expect(screen.queryByTestId('cohort-cap-line')).not.toBeInTheDocument();
+  });
+
   it('requires a named replacement at the cap and preserves the draft on cancellation', async () => {
     const user = userEvent.setup();
     const onApply = renderSheet(cohortOf(CAP));
@@ -152,6 +232,16 @@ describe('the cohort cap', () => {
     expect(onApply).toHaveBeenCalledOnce();
     expect(onApply).toHaveBeenCalledWith(['run-1', 'run-4', 'run-3']);
   });
+
+  it('unticks a run that is in the draft while the cap is reached', async () => {
+    const user = userEvent.setup();
+    await openSheet(CAP);
+
+    await user.click(checkboxFor('run_1003'));
+
+    expect(screen.queryByTestId('swap-picker')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('cohort-cap-line')).not.toBeInTheDocument();
+  });
 });
 
 describe('selecting a whole set of results', () => {
@@ -166,6 +256,37 @@ describe('selecting a whole set of results', () => {
 
     await user.click(screen.getByTestId('apply-cohort'));
     expect(onApply).toHaveBeenCalledWith(['run-1', 'run-2', 'run-3']);
+  });
+
+  it('says nothing about runs left out when every result fits', async () => {
+    const user = userEvent.setup();
+    api.on('get', RUNS, runPage(LIBRARY.slice(0, 2)));
+    await openSheet(0);
+
+    await user.click(screen.getByTestId('select-all-runs'));
+
+    expect(screen.queryByTestId('select-all-left-out')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('cohort-cap-line')).not.toBeInTheDocument();
+  });
+
+  it('drops the left-out note once the search changes', async () => {
+    const user = userEvent.setup();
+    await openSheet(0);
+
+    await user.click(screen.getByTestId('select-all-runs'));
+    expect(screen.getByTestId('select-all-left-out')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('add-runs-search'), { target: { value: 'run' } });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('select-all-left-out')).not.toBeInTheDocument()
+    );
+  });
+
+  it('offers no bulk select once the draft is full', async () => {
+    await openSheet(CAP);
+
+    expect(screen.queryByTestId('select-all-runs')).not.toBeInTheDocument();
   });
 });
 
@@ -198,6 +319,41 @@ describe('the experiment filter', () => {
     );
   });
 
+  it('offers only experiments that have runs', async () => {
+    const user = userEvent.setup();
+    api.on('get', EXPERIMENTS, {
+      experiments: [
+        experimentFixture({ id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 }),
+        experimentFixture({ id: DOE, name: 'Feed DOE 08', run_count: 0 }),
+      ],
+      total: 2,
+      limit: 200,
+      offset: 0,
+    });
+    await openSheet(0);
+
+    await user.click(await screen.findByRole('combobox', { name: 'Experiment' }));
+
+    expect(screen.queryByRole('option', { name: 'Feed DOE 08' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Scale-up SCL01' })).toBeInTheDocument();
+  });
+
+  it('names a run experiment the experiments list did not return', async () => {
+    api.on(
+      'get',
+      RUNS,
+      runPage([{ ...run(1, 'experiment-2019'), experiment_name: 'Archive 2019' }, run(2)])
+    );
+    await openSheet(0);
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
+        'Archive 2019',
+        'Scale-up SCL01',
+      ])
+    );
+  });
+
   it('groups runs without an experiment last', async () => {
     api.on('get', RUNS, runPage([run(1, null), run(2), run(3, null)]));
     await openSheet(0);
@@ -219,6 +375,21 @@ describe('paging through the results', () => {
     api.on('get', RUNS, ({ query }) =>
       query.get('offset') === '50' ? runPage([RUN_51], 51, 50) : runPage(PAGE_ONE, 51, 0)
     );
+  });
+
+  it('reaches the run past the first page', async () => {
+    const user = userEvent.setup();
+    renderSheet(cohortOf(0));
+    expect(await rows()).toHaveLength(50);
+
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'run_51' })).toBeInTheDocument()
+    );
+    expect(lastQuery()).toMatchObject({ limit: '50', offset: '50' });
+    expect(await rows()).toHaveLength(1);
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
   });
 
   it('keeps a run ticked on the first page after Next and Previous', async () => {
@@ -259,6 +430,23 @@ describe('paging through the results', () => {
       })
     );
   });
+
+  it('starts a changed filter on its first page', async () => {
+    const user = userEvent.setup();
+    await openSheet(0);
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    await screen.findByRole('checkbox', { name: 'run_51' });
+
+    await user.click(await screen.findByRole('combobox', { name: 'Experiment' }));
+    await user.click(await screen.findByRole('option', { name: 'Feed DOE 08' }));
+
+    await waitFor(() =>
+      expect(lastQuery()).toMatchObject({
+        experiment_id: DOE,
+        offset: '0',
+      })
+    );
+  });
 });
 
 describe('the run library behind the sheet', () => {
@@ -281,6 +469,33 @@ describe('the run library behind the sheet', () => {
     });
     expect(api.requestsTo('get', RUNS)).toHaveLength(before + 1);
     expect(lastQuery()).toMatchObject({ search: 'clean' });
+  });
+
+  it('says so when the library cannot be read, rather than showing an empty list', async () => {
+    api.on('get', RUNS, refusal(503, 'Network error'));
+    renderSheet(cohortOf(1));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network error');
+    const before = api.requestsTo('get', RUNS).length;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.requestsTo('get', RUNS).length).toBeGreaterThan(before));
+  });
+
+  it('says the search matched nothing, rather than drawing nothing', async () => {
+    api.on('get', RUNS, runPage([]));
+    renderSheet(cohortOf(1));
+
+    expect(await screen.findByText('No run matches these filters.')).toBeInTheDocument();
+  });
+
+  it('names the status filter in words rather than its stored value', async () => {
+    const user = userEvent.setup();
+    await openSheet(0);
+
+    await user.click(screen.getByRole('combobox', { name: 'Status' }));
+    await user.click(await screen.findByRole('option', { name: 'Completed' }));
+
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('Status: Completed');
   });
 
   it('lists two runs of one name as two rows and adds the one ticked', async () => {

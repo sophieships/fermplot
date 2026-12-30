@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { press, renderUpload, selectFiles } from '../components/__tests__/file-upload-harness';
 import {
   access,
@@ -12,6 +12,7 @@ import {
   receipt,
   runId,
   serveStudy,
+  UNITS,
   unit,
   unitId,
 } from './destination-fixtures';
@@ -42,6 +43,25 @@ afterEach(() => {
 });
 
 describe('FileUpload ingestion alerts for a planned unit', () => {
+  it('shows only the queued notice while the job is pending', async () => {
+    await uploadIntoUnit();
+
+    expect(screen.getByText('Upload queued')).toBeInTheDocument();
+    expect(screen.queryByText('Status unavailable')).toBeNull();
+    expect(screen.queryByText('Ingestion could not be completed')).toBeNull();
+    expect(screen.queryByTestId('destination-unconfirmed')).toBeNull();
+    expect(screen.queryByTestId('destination-bound')).toBeNull();
+  });
+
+  it('says the status is unavailable when the job cannot be read', async () => {
+    api.on('get', JOB, refusal(503, 'Unavailable'));
+
+    await uploadIntoUnit();
+
+    expect(screen.getByText('Status unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Upload queued')).toBeInTheDocument();
+  });
+
   it('replaces the queued notice with the binding and its metric resolution', async () => {
     const finished = job('completed');
     if (!finished.result) throw new Error('completed job fixture has no result');
@@ -104,5 +124,32 @@ describe('Planned unit destination load errors', () => {
     api.on('get', '/api/experiments/{experiment_id}', experiment());
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('upload-destination-review')).toBeInTheDocument();
+  });
+
+  it('shows why the experiment list failed and loads it again on retry', async () => {
+    const failure = refusal(500, 'Experiment list unavailable');
+    api.on(
+      'get',
+      '/api/experiments',
+      inTurn(failure, failure, { experiments: [experiment()], total: 1, limit: 20, offset: 0 })
+    );
+    await renderUpload({ destinationAccess: access });
+    pickBoundRun();
+
+    expect(await screen.findByText('Experiment list unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('radio', { name: /Glucose feed screen/ })).toBeInTheDocument();
+  });
+
+  it('shows why the planned units failed and loads them again on retry', async () => {
+    api.on('get', UNITS, refusal(500, 'Planned units unavailable'));
+    await renderUpload({ destinationAccess: access });
+    pickBoundRun();
+    fireEvent.click(await screen.findByRole('radio', { name: /Glucose feed screen/ }));
+
+    expect(await screen.findByText('Planned units unavailable')).toBeInTheDocument();
+    serveStudy(api, experiment(), [unit(unitId)]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('radio', { name: /Reactor A/ })).toBeInTheDocument();
   });
 });

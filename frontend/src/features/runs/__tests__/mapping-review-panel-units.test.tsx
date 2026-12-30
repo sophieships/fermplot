@@ -2,7 +2,8 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
-import { metricMapping as mapping } from '@/__tests__/test-utils';
+import { gasFlowUnits, metricMapping as mapping } from '@/__tests__/test-utils';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import {
@@ -19,6 +20,7 @@ import {
   renderMappings,
   reprocessJob,
   serveMappings,
+  serveMetrics,
   unitPicker,
 } from './mapping-review-fixtures';
 
@@ -98,6 +100,12 @@ describe('unit resolution', () => {
 });
 
 describe('unit choice', () => {
+  it('lists only the units that convert to the metric unit', async () => {
+    serveMappings(glucoseMapping);
+    await renderMappings();
+    expect(await offeredUnits()).toEqual(GLUCOSE_UNITS);
+  });
+
   it('drops a unit chosen for the previous metric when the metric changes', async () => {
     const column = mapping.original_column;
     serveMappings(mapping).on('patch', MAPPING, {
@@ -122,6 +130,38 @@ describe('unit choice', () => {
     expect(await screen.findByText('glucose')).toBeInTheDocument();
     expect(confirmAndReprocess()).not.toBeInTheDocument();
     expect(await offeredUnits(column)).toEqual(GLUCOSE_UNITS);
+  });
+
+  it('offers only the hourly mapping units after loading and reassigning the metric', async () => {
+    const [root, hourly] = gasFlowUnits;
+    const airflow = metricFixture('airflow_lpm', 'Air Flow', { default_unit_id: root.id });
+    const oxygen = metricFixture('o2_flow', 'Oxygen Flow', { default_unit_id: root.id });
+    const column = 'Air Flow [sL/h]';
+    const row: MetricMapping = {
+      ...mapping,
+      original_column: column,
+      current_metric: airflow,
+      unit: null,
+      unit_resolution: 'explicit_unresolved',
+      unit_symbol_raw: 'sL/h',
+      admissible_unit_ids: [root.id, hourly.id],
+      source_data_context: { ...mapping.source_data_context, unit_raw_values: ['sL/h'] },
+    };
+    const api = serveMappings(row);
+    serveMetrics(api, [airflow, oxygen]);
+    api.on('get', '/api/units', gasFlowUnits);
+    api.on('patch', MAPPING, { ...row, current_metric: oxygen, resolution_method: 'manual' });
+    await renderMappings();
+
+    const expected = ['mol/h (molar flow)', 'SL/h 20°C 1 atm (hourly reference)'];
+    expect(await offeredUnits(column)).toEqual(expected);
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(screen.getByRole('button', { name: `Metric for ${column}` }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Oxygen Flow/ }));
+    expect(await screen.findByText('o2_flow')).toBeInTheDocument();
+    expect(api.lastRequest('patch', MAPPING).body).toEqual({ measurement_type_code: 'o2_flow' });
+    expect(await offeredUnits(column)).toEqual(expected);
   });
 
   it('offers Confirm and reprocess for another unit, never for the unit a profile rule gives', async () => {
@@ -188,7 +228,15 @@ describe('Confirm and reprocess', () => {
   });
 
   it('retries only the reprocess, keeping the key of a lost response', async () => {
-    api.on('post', REPROCESS, inTurn(refusal(503, 'Service Unavailable'), reprocessJob));
+    api.on(
+      'post',
+      REPROCESS,
+      inTurn(
+        refusal(503, 'Service Unavailable'),
+        refusal(409, { code: 'ingestion_already_active' }),
+        reprocessJob
+      )
+    );
     await confirmMilligrams();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The result could not be confirmed.'
@@ -196,11 +244,23 @@ describe('Confirm and reprocess', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry reprocess' }));
     await giveReason();
+    expect(
+      await screen.findByText(/This data source already has ingestion work in progress\./)
+    ).toHaveRole('alert');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry reprocess' }));
+    await giveReason();
     expect(await screen.findByRole('status')).toHaveTextContent('Reprocessing the source.');
+    expect(screen.queryByRole('button', { name: 'Retry reprocess' })).not.toBeInTheDocument();
 
     expect(api.requestsTo('patch', MAPPING)).toHaveLength(1);
-    const [lost, retried] = api.requestsTo('post', REPROCESS).map(keyOf);
-    expect(retried).toBe(lost);
+    const sent = api.requestsTo('post', REPROCESS);
+    expect(sent.map(({ pathParams }) => pathParams.data_source_id)).toEqual(
+      Array(3).fill(mapping.data_source_id)
+    );
+    const keys = sent.map(keyOf);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
   });
 
   it('disables the action while the update and the reprocess are in flight', async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { Factor } from '@/lib/api/endpoints/experiment-design';
@@ -8,6 +8,7 @@ import {
   design,
   factors,
   field,
+  homePage,
   mixedPreview,
   pressure,
   proposal,
@@ -16,7 +17,7 @@ import {
   scientist,
   unit,
 } from './design-planner-fixtures';
-import { factor, id } from './experiment-design-fixtures';
+import { factor, id, snapshot } from './experiment-design-fixtures';
 
 const labels = ['1', '01', '10'];
 function strain(levels = labels): Factor {
@@ -195,6 +196,41 @@ it('separates lost replicates from rank loss and identifies which conditional co
   ]);
 });
 
+it('shows one loss panel after switching sheets and marks a surviving target despite rank loss', async () => {
+  const otherLoss = {
+    ...lost,
+    settings: { [id]: '10', [pressure]: '2' },
+    all_runs: {
+      ...lost.all_runs,
+      target_estimable: true,
+      standard_errors: [1, null, 0.70710678, 0.70710678],
+      target_support: intact.target_support,
+    },
+  };
+  const { user } = await renderPlanner(
+    'preview',
+    () => mixedPreview(mixed, { ...mixed, losses: [otherLoss] }),
+    axes
+  );
+  ranges();
+  target();
+  field(/Analysis scale/, 'raw');
+  compare();
+  await user.click(await screen.findByRole('radio', { name: 'Crossed factorial' }));
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByLabelText('Setting to lose')).toHaveDisplayValue(
+    /Strain “10” .*Pressure 2 kPa/
+  );
+  const row = within(screen.getByRole('table', { name: 'Target after loss' })).getByRole('row', {
+    name: /Entire setting/,
+  });
+  expect(within(row).getByText('Estimable')).toBeVisible();
+  expect(within(row).getByText('Rank deficient')).toBeVisible();
+  expect(
+    within(screen.getByRole('table', { name: 'Ordered settings' })).getByText('10')
+  ).toBeVisible();
+});
+
 it('distinguishes extrapolation from power withheld for zero residual df', async () => {
   const fit: Mixed['intact'] = {
     ...intact,
@@ -279,6 +315,29 @@ it('sends a whole numeric contrast with equal label weights and no pair or coeff
   });
 });
 
+it('defines the ordered label difference at numeric midpoints and clears assumptions on rescaling', async () => {
+  const { requests } = await renderPlanner('preview', () => mixedPreview(null), axes);
+  ranges();
+  field(/Target term/, id);
+  field(/First level/, '10');
+  field(/Analysis scale/, 'raw');
+  field(/Runs including centers/, '4');
+  expect(screen.getByLabelText(/Full contrast magnitude/)).toHaveAccessibleDescription(
+    /“10” minus “01” at numeric midpoints/
+  );
+  compare();
+  await screen.findByText(/No complete crossed layout fits/);
+  expect(requests[0].body).toMatchObject({
+    term: [id],
+    categorical: { pair: ['10', '01'] },
+    contrast_size: 2,
+  });
+  field(/Analysis scale/, 'log');
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Full contrast magnitude/)).toHaveValue(null);
+  expect(screen.getByLabelText('First level')).toHaveDisplayValue('10');
+});
+
 it('offers only numeric squares and requires a legal center for one-axis curvature', async () => {
   const { requests } = await renderPlanner('preview', () => mixedPreview(mixed), axes);
   ranges();
@@ -301,7 +360,56 @@ it('offers only numeric squares and requires a legal center for one-axis curvatu
   expect(requests).toHaveLength(0);
 });
 
-it.each([{ axes }])(
+it('keeps a four-axis crossing within the catalog limit for six labels', async () => {
+  const numeric = ['Pressure', 'Temperature', 'Feed', 'Dose'].map((name, i) => ({
+    ...factor,
+    id: String(i),
+    name,
+    position: i + 2,
+  }));
+  await renderPlanner('preview', () => mixedPreview(mixed), [
+    strain(['1', '01', '10', 'a', 'b', 'c']),
+    ...numeric,
+  ]);
+  expect(screen.getByLabelText(/Runs including centers/)).toHaveValue(96);
+  expect(screen.getByRole('option', { name: /Full quadratic .*exceeds 128 runs/ })).toBeDisabled();
+  expect(screen.getByLabelText(/Dose High/)).toBeVisible();
+});
+
+it('keeps the mixed draft until the new experiment and home run count agree', async () => {
+  const { client, rerender } = await renderPlanner('preview', () => mixedPreview(mixed), axes);
+  ranges();
+  target();
+  field(/Analysis scale/, 'raw');
+  compare();
+  await screen.findByRole('region', { name: 'Design comparison' });
+  const etag = `"experiment:${id}:2"`;
+  const key = ['experiment', 'viewer', id];
+  rerender(design({ ...experiment, record_revision: '2' }));
+  await screen.findByRole('button', { name: 'Refresh design' });
+  expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
+  expect(screen.getByLabelText('First level')).toHaveValue('01');
+  client.setQueriesData({ queryKey: [...key, 'design', 'analysis-plan'] }, { etag, data: plan });
+  client.setQueriesData(
+    { queryKey: [...key, 'design', 'factors'] },
+    {
+      etag,
+      data: { ...snapshot.data, factors: axes, total: axes.length },
+    }
+  );
+  const button = screen.getByRole('button', { name: 'Compare designs' });
+  expect(button).toBeDisabled();
+  client.setQueriesData(
+    { queryKey: [...key, 'response-input-runs'] },
+    homePage({ ...experiment, record_revision: '2' })
+  );
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByLabelText('First level')).toHaveValue('01');
+  expect(screen.getByLabelText(/Full contrast magnitude/)).toHaveValue(2);
+  expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
+});
+
+it.each([{ axes }, { axes: factors }])(
   'withholds initial planning when the only home run is archived',
   async ({ axes }) => {
     const { requests } = await renderPlanner('preview', () => mixedPreview(mixed), axes, {
@@ -313,16 +421,20 @@ it.each([{ axes }])(
   }
 );
 
-it.each([{ axes: [strain()], unavailable: /one categorical factor and 1–4 numeric/ }])(
-  'explains unsupported inputs for $unavailable',
-  async ({ axes, unavailable }) => {
-    await renderPlanner('preview', () => mixedPreview(mixed), axes, {
-      unavailable,
-      study: { ...experiment, planned_unit_count: 0 },
-    });
-    expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
-  }
-);
+it.each([
+  { axes: [strain()], unavailable: /one categorical factor and 1–4 numeric/ },
+  {
+    axes: [strain(['a', 'b', 'c', 'd', 'e', 'f', 'g']), factors[1]],
+    unavailable: /Strain needs 2–6 distinct levels/,
+  },
+  { axes, unavailable: /Follow-ups and repairs require numeric/, planned: 1 },
+])('explains unsupported inputs for $unavailable', async ({ axes, unavailable, planned }) => {
+  await renderPlanner('preview', () => mixedPreview(mixed), axes, {
+    unavailable,
+    study: { ...experiment, planned_unit_count: planned ?? 0 },
+  });
+  expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
+});
 
 it('adopts by intact mixed rank and revisits the original label contrast after the design fills', async () => {
   scientist();

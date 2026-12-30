@@ -61,10 +61,6 @@ describe('Effects fit checks', () => {
     ).toBeVisible();
     const terms = within(panel.getByRole('region', { name: 'Terms for Titer' }));
     expect(terms.getAllByText('Withheld').length).toBeGreaterThan(0);
-    expect(terms.getByRole('row', { name: /^Block — / })).toBeVisible();
-    expect(panel.getByText('Lack of fit').parentElement).toHaveTextContent(
-      'No lack-of-fit degrees of freedom'
-    );
   });
 
   it('shows pure error, both F tests, and both fit warnings', async () => {
@@ -90,9 +86,29 @@ describe('Effects fit checks', () => {
     expect(panel.getByText(/Curvature detected/)).toBeVisible();
   });
 
+  it('prints a block difference above the residual SD it exceeds', async () => {
+    const { effects, fit } = fittedResponse(1);
+    fit.warnings = ['blocks_differ'];
+    fit.blocks_differ = { difference: null, ratio: 1.00003, residual_sd_multiple: 1.00004 };
+    await renderEffects(effects);
+    await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+    expect(
+      screen.getByText('Blocks differ by a factor of 1.00003 (1.00004 times the residual SD)')
+    ).toBeVisible();
+  });
+
   it.each([
     [1.00003, 1, 1.00003, '1.00003 g/L (1.00003 times the residual SD)', '1 on 11 df'],
+    [1, 0.99996, 1.00004, '1 g/L (1.00004 times the residual SD)', '0.99996 on 11 df'],
+    [
+      1.0000000000000002,
+      1,
+      1.0000000000000002,
+      '1.0000000000000002 g/L (1.0000000000000002 times the residual SD)',
+      '1 on 11 df',
+    ],
     [0.4123456, 0.2345208, 1.758247, '0.4123 g/L (1.758 times the residual SD)', '0.2345 on 11 df'],
+    [0.00002, 0, null, '2.0e-5 g/L (residual SD is zero)', '0 on 11 df'],
   ])(
     'prints a block difference of %s above a residual SD of %s',
     async (difference, sd, multiple, spread, residual) => {
@@ -108,17 +124,32 @@ describe('Effects fit checks', () => {
     }
   );
 
-  it.each([[1, null, 'a factor that rounds to 1 (residual SD is zero)']])(
-    'explains a block ratio of %s that is %s residual SDs',
-    async (ratio, multiple, spread) => {
-      const { effects, fit } = fittedResponse(1);
-      fit.warnings = ['blocks_differ'];
-      fit.blocks_differ = { difference: null, ratio, residual_sd_multiple: multiple };
-      await renderEffects(effects);
-      await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
-      expect(screen.getByText(/^Blocks differ/)).toHaveTextContent(`Blocks differ by ${spread}`);
-    }
-  );
+  it.each([
+    [1, null, 'a factor that rounds to 1 (residual SD is zero)'],
+    [1, 3.2, 'a factor that rounds to 1 (3.2 times the residual SD)'],
+    [1.0000000000000002, 3.2, 'a factor of 1.0000000000000002 (3.2 times the residual SD)'],
+  ])('explains a block ratio of %s that is %s residual SDs', async (ratio, multiple, spread) => {
+    const { effects, fit } = fittedResponse(1);
+    fit.warnings = ['blocks_differ'];
+    fit.blocks_differ = { difference: null, ratio, residual_sd_multiple: multiple };
+    await renderEffects(effects);
+    await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+    expect(screen.getByText(/^Blocks differ/)).toHaveTextContent(`Blocks differ by ${spread}`);
+  });
+
+  it('shows unavailable fit checks with their reasons on the log scale', async () => {
+    await renderEffects(effectsPayload);
+    await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+    const panel = within(screen.getByRole('region', { name: 'Effects of Titer (log)' }));
+
+    expect(panel.getByRole('heading', { name: 'Fit checks (log scale)' })).toBeVisible();
+    expect(panel.getByText('Lack of fit').parentElement).toHaveTextContent(
+      'No lack-of-fit degrees of freedom'
+    );
+    expect(panel.getByText('Curvature').parentElement).toHaveTextContent(
+      'Requires two non-center levels per numeric factor and a center run'
+    );
+  });
 });
 
 it('shows the split-plot denominator stratum for each term', async () => {
@@ -171,7 +202,7 @@ it('shows square terms and the stationary point with its range for each factor',
         levels: [],
         stationary_point: [
           { factor: 'Temperature', coded: 0.25, natural: '32.5', in_range: true },
-          { factor: 'IPTG', coded: 1.00002, natural: '0.500004', in_range: false },
+          { factor: 'IPTG', coded: 1.5, natural: '0.6', in_range: false },
         ],
       },
     ],
@@ -187,8 +218,105 @@ it('shows square terms and the stationary point with its range for each factor',
   expect(panel.getByText('-2, -1')).toBeVisible();
   expect(panel.getByRole('columnheader', { name: 'Factor range' })).toBeVisible();
   expect(panel.getByRole('row', { name: 'Temperature 0.25 32.5 °C Within' })).toBeVisible();
-  expect(panel.getByRole('row', { name: 'IPTG 1.00002 0.500004 mM Outside' })).toBeVisible();
+  expect(panel.getByRole('row', { name: 'IPTG 1.5 0.6 mM Outside' })).toBeVisible();
 });
+
+it.each([
+  [
+    'just outside the range',
+    { coded: 1.0000299999999998, natural: '1.0000299999999998', in_range: false },
+    { center: '0', half_range: '1', levels: ['-1', '1'], codes: [-1, 1] },
+    '1.00003 1.00003 mM Outside',
+  ],
+  [
+    'below a range of other units',
+    { coded: -1.00002, natural: '29.99996', in_range: false },
+    { center: '32', half_range: '2', levels: ['30', '34'], codes: [-1, 1] },
+    '-1.00002 29.99996 mM Outside',
+  ],
+  [
+    'past the largest deviation that counts as inside',
+    { coded: 1.000000002, natural: '1.000000002', in_range: false },
+    { center: '0', half_range: '1', levels: ['-1', '1'], codes: [-1, 1] },
+    '1.000000002 1.000000002 mM Outside',
+  ],
+  [
+    'past the range within the fitted tolerance',
+    { coded: 1.0000000005, natural: '1.0000000005', in_range: true },
+    { center: '0', half_range: '1', levels: ['-1', '1'], codes: [-1, 1] },
+    '1.0000000005 1.0000000005 mM Within tolerance',
+  ],
+  [
+    'at an endpoint that cannot be stored as a number',
+    { coded: 1, natural: '0.999999999999999999', in_range: true },
+    {
+      center: '0',
+      half_range: '0.999999999999999999',
+      levels: ['-0.999999999999999999', '0.999999999999999999'],
+      codes: [-1, 1],
+    },
+    '1 0.999999999999999999 mM Within',
+  ],
+  [
+    'above a narrow range that four figures cross completely',
+    { coded: 2, natural: '1.00011', in_range: false },
+    { center: '1.00009', half_range: '0.00001', levels: ['1.00008', '1.00010'], codes: [-1, 1] },
+    '2 1.00011 mM Outside',
+  ],
+  [
+    'above a high level with the same binary64 representation',
+    { coded: 2, natural: '1.000000000000000004', in_range: false },
+    {
+      center: '1.000000000000000002',
+      half_range: '0.000000000000000001',
+      levels: ['1.000000000000000001', '1.000000000000000003'],
+      codes: [-1, 1],
+    },
+    '2 1.000000000000000004 mM Outside',
+  ],
+  [
+    'inside an axial level that rounds up',
+    { coded: 1.68179, natural: '1.68179', in_range: true },
+    {
+      center: '0',
+      half_range: '1',
+      levels: ['-1.681793', '1.681793'],
+      codes: [-1.681793, 1.681793],
+    },
+    '1.68179 1.68179 mM Within',
+  ],
+  [
+    'outside a range too narrow for the figures of a number',
+    { coded: 1.00001, natural: '1000000000.00100001', in_range: false },
+    {
+      center: '1000000000',
+      half_range: '0.001',
+      levels: ['999999999.999', '1000000000.001'],
+      codes: [-1, 1],
+    },
+    '1.00001 1000000000.00100001 mM Outside',
+  ],
+])(
+  'prints a stationary coordinate %s',
+  async (_, coordinate, { center, half_range, levels, codes }, text) => {
+    const { effects, fit } = fittedResponse();
+    fit.factor_coding.IPTG = { kind: 'numeric', center, half_range, unit: 'mM' };
+    fit.design_points = fit.design_points.map((point, index) => ({
+      ...point,
+      levels: [point.levels[0], levels[index % 2]],
+      coded: [point.coded[0], codes[index % 2]],
+    }));
+    fit.canonical_analysis = {
+      classification: 'maximum',
+      eigenvalues: [-1],
+      surfaces: [{ levels: [], stationary_point: [{ factor: 'IPTG', ...coordinate }] }],
+    };
+    await renderEffects(effects);
+    const heading = screen.getByRole('columnheader', { name: 'Factor range' });
+    const row = within(heading.closest('table')!).getByRole('row', { name: /^IPTG/ });
+    expect(row).toHaveAccessibleName(`IPTG ${text}`);
+  }
+);
 
 it('shows when a censored response withholds the fit', async () => {
   const effects = structuredClone(effectsPayload);

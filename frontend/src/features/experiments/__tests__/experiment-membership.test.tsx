@@ -1,12 +1,16 @@
-import { screen, waitFor } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
+import { BindingRunSelection } from '../components/binding-selection';
 import { ExperimentMove } from '../components/experiment-move';
 import { ExperimentRunBinding } from '../components/experiment-run-binding';
 import { ExperimentRunUnassign } from '../components/experiment-run-unassign';
@@ -357,4 +361,44 @@ it('warns before moving a run bound to a prediction check on a later unit page',
   expect(
     await screen.findByText(/Moving this run permanently closes its prediction check/)
   ).toBeVisible();
+});
+
+it('notifies once per refused run read and recovers on a later successful read', async () => {
+  const api = stubApiFetch();
+  api.on('get', '/api/runs', refusal(403, 'Forbidden'));
+  const client = createTestQueryClient();
+  const onDenied = vi.fn();
+  function renderSelection(notify: () => void) {
+    return (
+      <QueryClientProvider client={client}>
+        <TestAuthProvider auth={{ role: 'admin' }}>
+          <BindingRunSelection
+            selectedIds={[]}
+            disabled={false}
+            onSelect={vi.fn()}
+            onDenied={notify}
+          />
+        </TestAuthProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  const { rerender } = render(renderSelection(onDenied), { reactStrictMode: true });
+  const unavailable = await screen.findByText(/This experiment design is unavailable/);
+  expect(unavailable).toBeVisible();
+  expect(onDenied).toHaveBeenCalledTimes(1);
+
+  rerender(renderSelection(() => onDenied()));
+  expect(onDenied).toHaveBeenCalledTimes(1);
+
+  api.on('get', '/api/runs', { runs: [], total: 0, offset: 0, limit: 20 });
+  await act(() => client.refetchQueries());
+  expect(await screen.findByText('No unassigned runs are available.')).toBeVisible();
+  expect(unavailable).not.toBeInTheDocument();
+  expect(onDenied).toHaveBeenCalledTimes(1);
+
+  api.on('get', '/api/runs', refusal(403, 'Forbidden'));
+  await act(() => client.refetchQueries());
+  expect(await screen.findByText(/This experiment design is unavailable/)).toBeVisible();
+  expect(onDenied).toHaveBeenCalledTimes(2);
 });

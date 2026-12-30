@@ -5,7 +5,7 @@ import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
 import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '@/hooks/use-active-poll-interval';
 import type { ResponseJobPage } from '@/lib/api/endpoints/experiment-responses';
 import { StudyResults } from '../components/study-results';
-import { command, renderStudy } from './api-fixtures';
+import { command, connectionLost, renderStudy } from './api-fixtures';
 import {
   cell,
   experiment,
@@ -52,15 +52,22 @@ async function openJobs() {
 }
 
 describe('Response job control', () => {
-  it.each([['constructor', 'Constructor']])(
-    'shows a neutral label for %s and offers no cancellation',
-    async (state, label) => {
-      serveJobs(job({ state: state as ReturnType<typeof job>['state'] }));
-      await openJobs();
-      expect(await screen.findByText(label)).toBeVisible();
-      expect(screen.queryByRole('button', { name: /Cancel job/ })).toBeNull();
-    }
-  );
+  it.each([
+    ['waiting_for_input', 'Waiting for input'],
+    ['constructor', 'Constructor'],
+  ])('shows a neutral label for %s and offers no cancellation', async (state, label) => {
+    serveJobs(job({ state: state as ReturnType<typeof job>['state'] }));
+    await openJobs();
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Cancel job/ })).toBeNull();
+  });
+
+  it('names the run and response of each job and its durable state', async () => {
+    await openJobs();
+    const row = screen.getByRole('row', { name: /Run A/ });
+    expect(row).toHaveTextContent('Peak titer');
+    expect(row).toHaveTextContent('Running');
+  });
 
   it('cancels at the job control ETag and never at the study revision', async () => {
     const user = await openJobs();
@@ -104,6 +111,14 @@ describe('Response job control', () => {
     expect(await screen.findByText(/This job changed/)).toBeInTheDocument();
   });
 
+  it('reports the server refusal without claiming anything was cancelled', async () => {
+    const user = await openJobs();
+    api.on('post', CANCEL, refusal(409, { code: 'command_busy' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel job for Run A' }));
+    expect(await screen.findByText(/Another command is still running/)).toBeInTheDocument();
+    expect(screen.queryByText(/Cancellation requested/)).toBeNull();
+  });
+
   it('shows a succeeded job with its execution identifiers and no cancel action', async () => {
     const succeeded = job({
       state: 'succeeded',
@@ -117,6 +132,16 @@ describe('Response job control', () => {
     await user.click(screen.getByRole('button', { name: 'Inspect job for Run A' }));
     const detail = await screen.findByLabelText('Job detail');
     expect(detail).toHaveTextContent(ids.analysisResult);
+  });
+
+  it('shows a failed job read and refetches it on Retry', async () => {
+    api.on('get', JOB, connectionLost);
+    const user = await openJobs();
+    await user.click(screen.getByRole('button', { name: 'Inspect job for Run A' }));
+    expect(await screen.findByText('Network request failed')).toBeVisible();
+    api.on('get', JOB, job());
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Job detail')).toBeVisible();
   });
 
   it('explains a storage refusal in plain words in the list and the detail', async () => {

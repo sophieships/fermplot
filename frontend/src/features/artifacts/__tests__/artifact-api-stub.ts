@@ -25,6 +25,7 @@ export const CANCEL_REQUEST = '/api/artifact-materialization-requests/{request_i
 
 export const METRIC_ID = '88888888-8888-4888-8888-888888888888';
 
+export const pending = () => new Promise<never>(() => undefined);
 export const unavailable = () => new Response(null, { status: 503 });
 
 /** Answers a read with the revision its next command must name in `If-Match`. */

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders as render } from '@/__tests__/test-utils';
+import { failFirstRead, renderWithProviders as render } from '@/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { DeclaredSolution } from '@/lib/api/endpoints/run-solutions';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
@@ -120,6 +120,26 @@ describe('Copy solutions from another run', () => {
     vi.stubGlobal('fetch', fetchRequests);
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('reports a failed source run search and searches again on retry', async () => {
+    serve([medium, stock], []);
+    failFirstRead(fetchRequests, '/api/runs', 'Runs are offline.');
+    const user = userEvent.setup();
+    await render(
+      <RunSolutionsDialog
+        runId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        open
+        onOpenChange={vi.fn()}
+      />
+    );
+    await user.click(await screen.findByRole('button', { name: 'Copy from another run' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Runs are offline.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('option', { name: 'Previous run' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 
   it('copies a recipe without its source run additions', async () => {
     const feed = {

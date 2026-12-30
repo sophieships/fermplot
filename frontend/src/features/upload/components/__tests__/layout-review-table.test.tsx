@@ -25,6 +25,7 @@ import {
   inspectedTables,
   inspectionReply,
   PREVIEW,
+  previewed,
   settle,
 } from '../../__tests__/upload-api';
 import { STAGED } from './layout-review-fixtures';
@@ -84,6 +85,23 @@ it('names the bound of a header row past the sheet and keeps the table it had', 
     sheet: 'Vessel 1',
     header_row: '99',
   });
+});
+
+it('drafts from a header row set by hand and approves what it reads', async () => {
+  openWorkbook();
+  await screen.findByRole('spinbutton', { name: 'Header row' });
+
+  setHeaderRow('1');
+
+  expect(await screen.findByRole('cell', { name: 'OD600' })).toBeVisible();
+  expect(screen.getByRole('spinbutton', { name: 'Header row' })).toHaveValue(1);
+  const approve = approveButton();
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+
+  const profile = await approvedLayout();
+  expect(profile.container).toEqual({ kind: 'workbook', sheet: 'Vessel 1', header_rows: 1 });
+  expect(profile.header).toEqual({ find: ['Time (h)', 'OD600'] });
 });
 
 it('marks hidden, unlikely and chart sheets and keeps unreadable ones unchosen', async () => {
@@ -167,6 +185,22 @@ it('inspects again from another table and drafts from it', async () => {
   expect((await approvedLayout()).header).toEqual({ find: ['Time (h)', 'OD600'] });
 });
 
+it('shows why a chosen sheet has no table and keeps the other sheets to choose', async () => {
+  openWorkbook();
+  fireEvent.click(await screen.findByRole('radio', { name: /^Readme/ }));
+
+  const alert = await screen.findByRole('alert');
+  expect(within(alert).getByText('This sheet cannot be reviewed')).toBeVisible();
+  const message = "Sheet 'Readme' holds no header above rows of readings";
+  expect(within(alert).getByText(message)).toBeVisible();
+  expect(screen.getByRole('radio', { name: /^Readme/ })).toBeChecked();
+  expect(screen.getByRole('spinbutton', { name: 'Header row' })).toHaveValue(null);
+
+  fireEvent.click(screen.getByRole('radio', { name: /^Vessel 1/ }));
+  expect(await screen.findByRole('group', { name: 'Table' })).toBeVisible();
+  expect(inspectedTables(api).at(-1)).toEqual({ source_file_id: STAGED, sheet: 'Vessel 1' });
+});
+
 it('moves the header row on the sheet being switched to, not the one last read', async () => {
   const switched = deferredReply<Inspection>();
   openWorkbook();
@@ -216,3 +250,61 @@ it('holds Approve while the readings shown are of another table', async () => {
   fireEvent.click(approveButton());
   expect((await approvedLayout()).header).toEqual({ find: ['Time (h)', 'OD600'] });
 });
+
+it('counts a two-row header from its first row, not as preamble', async () => {
+  const { container } = workbookInspection;
+  serveInspection(api, {
+    ...workbookInspection,
+    container: { ...container, header_rows: 2 },
+    header_row: 7,
+  });
+  openWorkbook();
+
+  expect(await screen.findByRole('rowheader', { name: '1–6' })).toBeVisible();
+  expect(screen.getByRole('spinbutton', { name: 'Header row' })).toHaveValue(7);
+});
+
+it('shows an unrecognized sheet type as unavailable and describes an unrecognized sheet status', async () => {
+  const sheets = structuredClone(workbookInspection.sheets);
+  Reflect.set(sheets[0], 'kind', 'macro');
+  Reflect.set(sheets[1], 'unlikely', '__proto__');
+
+  serveInspection(api, { ...workbookInspection, sheets });
+  openWorkbook();
+
+  expect(await screen.findByText('This sheet type cannot be selected.')).toBeVisible();
+  expect(screen.getByRole('radio', { name: /^Readme/ })).toBeDisabled();
+  expect(screen.getByText('Unknown sheet status')).toBeVisible();
+});
+
+it.each(['__proto__', 'external_workbook'])(
+  'clears table choices and blocks approval when the container kind is %s',
+  async (kind) => {
+    const unfamiliar = structuredClone(offlineTableInspection);
+    if (unfamiliar.container === null) throw new Error('Workbook container missing');
+    Reflect.set(unfamiliar.container, 'kind', kind);
+    api.on('get', INSPECTION, (request) =>
+      request.query.get('sheet') === 'Vessel 2'
+        ? inspectionReply(unfamiliar)
+        : inspectedTable(request)
+    );
+    openWorkbook();
+
+    const sheets = within(await screen.findByRole('group', { name: 'Sheet' }));
+    expect(sheets.getByRole('radio', { name: /^Vessel 1/ })).toBeChecked();
+    expect(screen.getByRole('group', { name: 'Table' })).toBeVisible();
+    fireEvent.click(sheets.getByRole('radio', { name: /^Vessel 2/ }));
+
+    expect(await screen.findByText('Unknown file container type')).toBeVisible();
+    const currentSheets = within(screen.getByRole('group', { name: 'Sheet' }));
+    for (const radio of currentSheets.getAllByRole('radio')) expect(radio).not.toBeChecked();
+    expect(screen.queryByRole('group', { name: 'Table' })).toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Header row' })).toBeNull();
+    const approve = approveButton();
+    expect(approve).toBeDisabled();
+    fireEvent.click(approve);
+    expect(previewed(api)).toEqual([]);
+    expect(createdProfiles(api)).toEqual([]);
+    expect(onUpload).not.toHaveBeenCalled();
+  }
+);

@@ -21,7 +21,7 @@ import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
 import { plainUploadAccepted } from './upload-fixtures';
 
 export const TIMEZONE = '/api/settings/timezone/default';
-const LIMITS = '/api/upload/limits';
+export const LIMITS = '/api/upload/limits';
 export const FILE_KIND = '/api/upload/file-kind';
 export const UPLOAD = '/api/upload';
 export const JOB = '/api/ingestions/{job_id}';

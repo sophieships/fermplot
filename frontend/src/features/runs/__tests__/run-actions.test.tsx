@@ -81,6 +81,31 @@ async function restore() {
 }
 
 describe('rename from run detail', () => {
+  it('submits the trimmed body, shows the new title and marks cached listings stale', async () => {
+    const api = serveRunPage();
+    api.on('patch', RUN, applyUpdates(api));
+    const { queryClient } = await openRun('admin', { queryClient: clientWithCachedRunListing() });
+
+    const nameField = await openRenameForm();
+    await userEvent.clear(nameField);
+    await userEvent.type(nameField, '  Run A renamed  ');
+    await save();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('run-detail-title')).toHaveTextContent('Run A renamed')
+    );
+    const { pathParams, body, headers } = api.lastRequest('patch', RUN);
+    expect(pathParams).toEqual({ run_id: 'run-1' });
+    expect(body).toEqual({
+      name: 'Run A renamed',
+      description: 'The first run',
+      change_reason: 'correction',
+    });
+    expect(headers.get('Idempotency-Key')).toEqual(UI_KEY);
+    expect(queryClient.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(otherWorkspaceRunsKey)?.isInvalidated).toBe(false);
+  });
+
   it('sends a fresh key when a lost rename is repeated after a later receipt', async () => {
     const api = serveRunPage();
     const apply = applyUpdates(api);
@@ -209,6 +234,43 @@ describe('archive from run detail', () => {
     });
     expect(headers.get('Idempotency-Key')).toEqual(UI_KEY);
     expect(queryClient.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true);
+  });
+
+  it.each([
+    ['response is lost', lostResponse, /The result could not be confirmed/],
+    [
+      'server returns 429',
+      refusal(429, 'Archive rate limit reached.'),
+      'Archive rate limit reached.',
+    ],
+  ])('reuses the archive key when the %s', async (_name, failure, message) => {
+    const api = serveRunPage();
+    api.on('delete', RUN, inTurn(failure, commandReceipt('run.archive', 'run', 'run-1')));
+    const { router } = await openRun();
+
+    await openArchiveForm();
+    await userEvent.click(await screen.findByRole('radio', { name: 'Other' }));
+    // Radix menu content prevents Tab and feeds every character to its own typeahead.
+    const note = await screen.findByLabelText('Note (required)');
+    await userEvent.type(note, 'Probe drift');
+    expect(note).toHaveValue('Probe drift');
+    await archive();
+    await screen.findByText(message);
+    await archive();
+
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    const sent = api.requestsTo('delete', RUN);
+    expect(sent).toHaveLength(2);
+    for (const { pathParams, query } of sent) {
+      expect(pathParams).toEqual({ run_id: 'run-1' });
+      expect(Object.fromEntries(query)).toEqual({
+        change_reason: 'other',
+        change_reason_note: 'Probe drift',
+        reason: 'Probe drift',
+      });
+    }
+    expect(sent[0].headers.get('Idempotency-Key')).toEqual(UI_KEY);
+    expect(sent[1].headers.get('Idempotency-Key')).toBe(sent[0].headers.get('Idempotency-Key'));
   });
 
   it('stays on the run and leaves cached listings alone when the archive is refused', async () => {

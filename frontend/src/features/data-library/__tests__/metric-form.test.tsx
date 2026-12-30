@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { stubApiFetch } from '@/__tests__/fetch-stub';
+import { refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { toast } from '@/__tests__/toast-mock';
@@ -131,12 +131,38 @@ describe('MetricForm', () => {
     }
   );
 
+  it('sends the edited species with its quantity kind', async () => {
+    renderForm(glucose);
+
+    await userEvent.clear(screen.getByLabelText('Species'));
+    await userEvent.type(screen.getByLabelText('Species'), 'fructose');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await sentUpdate()).toMatchObject({
+      quantity_kind: 'concentration',
+      species: 'fructose',
+    });
+  });
+
   it.each([
+    ['a non-admin', 403, 'Forbidden', 'Only a platform administrator can change metrics.'],
     [
       'a duplicate code',
       409,
       "Metric with code 'titer' already exists",
       'A metric with this code already exists.',
+    ],
+    [
+      'invalid limits',
+      422,
+      [
+        {
+          type: 'value_error',
+          loc: ['body', 'validation_max'],
+          msg: 'Value error, validation_max must be greater than validation_min',
+        },
+      ],
+      'Value error, validation_max must be greater than validation_min',
     ],
   ])(
     'says why a create was refused for %s and keeps the draft',
@@ -157,17 +183,74 @@ describe('MetricForm', () => {
     }
   );
 
-  it.each([['vessel_volume', 'volume']] as const)(
-    'takes no species for %s, a %s, and sends none',
-    async (code, kind) => {
-      renderForm({ ...glucose, code, quantity_kind: kind, species: null });
+  it('shows the shared busy message for a 409 command_busy, not the duplicate-code message', async () => {
+    api.on('put', '/api/metrics/{code}', refusal(409, { code: 'command_busy' }));
+    renderForm(glucose);
 
-      expect(screen.getByLabelText('Species')).toBeDisabled();
-      await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-      expect(await sentUpdate(code)).toMatchObject({ quantity_kind: kind, species: null });
-    }
-  );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'Another command is still running. Try again in a moment.'
+      )
+    );
+  });
+
+  it.each([
+    ['vessel_volume', 'volume'],
+    ['airflow_lpm', 'inlet_gas_flow'],
+    ['base_bottle_mass', 'bottle_mass'],
+  ] as const)('takes no species for %s, a %s, and sends none', async (code, kind) => {
+    renderForm({ ...glucose, code, quantity_kind: kind, species: null });
+
+    expect(screen.getByLabelText('Species')).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await sentUpdate(code)).toMatchObject({ quantity_kind: kind, species: null });
+  });
+
+  it('requires a species for an outlet gas fraction', async () => {
+    renderForm({
+      ...glucose,
+      code: 'o2_percent',
+      quantity_kind: 'outlet_gas_fraction',
+      species: 'oxygen',
+    });
+
+    await userEvent.clear(screen.getByLabelText('Species'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(screen.getByText('Species is required for this quantity kind')).toBeInTheDocument();
+    expect(api.requests).toEqual([]);
+  });
+
+  it('shows Analyzer sample flow for the stored sample-flow kind', () => {
+    renderForm({ ...glucose, quantity_kind: 'analyser_sample_flow', species: null });
+
+    expect(screen.getByRole('combobox', { name: 'Quantity kind' })).toHaveTextContent(
+      'Analyzer sample flow'
+    );
+  });
+
+  it('shows bottle mass and submits it without a species', async () => {
+    renderForm({
+      ...glucose,
+      code: 'base_bottle_mass',
+      quantity_kind: 'bottle_mass',
+      species: null,
+    });
+
+    expect(screen.getByRole('combobox', { name: 'Quantity kind' })).toHaveTextContent(
+      'Bottle mass'
+    );
+    expect(screen.getByLabelText('Species')).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await sentUpdate('base_bottle_mass')).toMatchObject({
+      quantity_kind: 'bottle_mass',
+      species: null,
+    });
+  });
 
   it('keeps the draft for the current record and resets it for a different record or reopening', async () => {
     const { rerenderForm } = renderForm(glucose);

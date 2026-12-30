@@ -1,9 +1,10 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseDefinition } from '@/__tests__/fixtures/response';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
@@ -11,7 +12,9 @@ import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
 import { RunStatus } from '@/lib/run-status';
 import { ExperimentLifecycle } from '../components/experiment-lifecycle';
 import { ExperimentReferences } from '../components/experiment-references';
+import { useExperimentAction } from '../hooks/use-experiment-action';
 import { bindingDraft } from '../lib/binding-drafts';
+import { transitionAvailable } from '../lib/lifecycle';
 import { type MoveDraft, prepareMoves } from '../lib/move-drafts';
 import {
   command,
@@ -127,6 +130,79 @@ async function chooseLifecycle(label: string) {
   await user.click(screen.getByRole('menuitem', { name: label }));
   return user;
 }
+it('completes on a conclusion alone while the server raises no incomplete evidence', async () => {
+  await renderStudy(<ExperimentLifecycle experiment={experiment} />, admin);
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByLabelText(/Reason for completing/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(1));
+  expect(transitions()[0]).toEqual({
+    path: `/api/experiments/${id}/transitions`,
+    body: { action: 'complete', conclusion: 'Recorded conclusions' },
+    key: expect.stringMatching(/^ui-/),
+    revision: studyEtag('1'),
+  });
+  expect(transitionAvailable({ ...experiment, status: 'completed' }, 'reopen')).toBe(true);
+});
+
+it('aborts a pending transition when the page closes', async () => {
+  api.on('post', TRANSITIONS, () => new Promise<never>(() => {}));
+  const view = await renderStudy(<ExperimentLifecycle experiment={experiment} />, admin);
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(1));
+  const { signal } = api.lastRequest('post', TRANSITIONS);
+  expect(signal?.aborted).toBe(false);
+  view.unmount();
+  expect(signal?.aborted).toBe(true);
+});
+
+it('offers completion without runs and shows the server refusal', async () => {
+  api.on(
+    'post',
+    TRANSITIONS,
+    inTurn(refusal(409, { code: 'completion_requires_home_execution' }), receipt)
+  );
+  await renderStudy(<ExperimentLifecycle experiment={{ ...experiment, run_count: 0 }} />, {
+    ...admin,
+  });
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Nothing ran');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  expect(
+    await screen.findByText(/needs at least one run that is not archived/)
+  ).toBeInTheDocument();
+});
+
+it('offers an explicit restore state when the archive source state is unknown', async () => {
+  await renderStudy(
+    <ExperimentLifecycle
+      experiment={experimentFixture({
+        status: 'archived',
+        editable: false,
+        archived_from_status: 'paused' as ExperimentDetail['archived_from_status'],
+      })}
+    />,
+    admin
+  );
+  const user = await chooseLifecycle('Restore experiment');
+  expect(screen.getByText('The prior state is unknown.')).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Restore as'), 'planned');
+  await user.type(screen.getByLabelText('Reason'), 'Revisit study');
+  await user.click(screen.getByRole('radio', { name: 'Protocol update' }));
+  await user.click(screen.getByRole('button', { name: 'Restore experiment' }));
+
+  await waitFor(() => expect(transitions()).toHaveLength(1));
+  expect(transitions()[0].body).toEqual({
+    action: 'restore',
+    reason: 'Revisit study',
+    restore_as: 'planned',
+    change_reason: 'protocol_update',
+  });
+});
 
 it('names every refused reason and resubmits only after an explicit acknowledgement', async () => {
   api.on(
@@ -690,4 +766,32 @@ it('requires the complete parent map and explicit reference removal for atomic m
       runs: [{ ...run, experiment_id: null }],
     }).ok
   ).toBe(false);
+});
+
+it('sends one action when the same render submits twice', async () => {
+  let resolve!: (value: typeof receipt) => void;
+  const write = vi.fn(
+    () =>
+      new Promise<typeof receipt>((done) => {
+        resolve = done;
+      })
+  );
+  const { result } = renderHook(
+    () => useExperimentAction({ allowed: true, write, onDenied: vi.fn() }),
+    {
+      wrapper: testQueryWrapper(),
+    }
+  );
+  const submit = result.current.submit;
+  let submission!: Promise<unknown>;
+  act(() => {
+    submission = submit({ action: 'complete' }, { [id]: '1' });
+    void submit({ action: 'complete' }, { [id]: '1' });
+  });
+  expect(write).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    resolve(receipt);
+    await submission;
+  });
+  expect(result.current.busy).toBe(false);
 });

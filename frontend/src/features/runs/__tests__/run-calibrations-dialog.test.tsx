@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runDetailFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders as render } from '@/__tests__/test-utils';
+import { failFirstRead, renderWithProviders as render } from '@/__tests__/test-utils';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { DryWeightFactorsResponse } from '@/lib/api/endpoints/organisms';
 import type { DeclaredCalibration } from '@/lib/api/endpoints/run-calibrations';
@@ -149,23 +149,36 @@ async function openForm(
 describe('Calibrations on the run page', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('reports a failed calibrations read and reads again on retry', async () => {
+    const { requests } = serve([calibration]);
+    failFirstRead(requests, '/api/runs/run-1/calibrations', 'Calibrations are offline.');
+    await render(
+      <RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />,
+      {}
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Calibrations are offline.');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('Lab curve')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('reports a failed metric catalogue in the form and reads it again on retry', async () => {
     const { requests } = serve();
-    const answer = requests.getMockImplementation()!;
-    let failed = false;
-    requests.mockImplementation(async (input, init) => {
-      if (failed || !String(input).includes('/api/metrics')) return answer(input, init);
-      failed = true;
-      return jsonResponse({ detail: 'Metrics are offline.' }, { status: 422 });
-    });
+    failFirstRead(requests, '/api/metrics', 'Metrics are offline.');
     const user = userEvent.setup();
-    await render(<RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />);
+    await render(
+      <RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />,
+      {}
+    );
     await user.click(await screen.findByRole('button', { name: 'Declare calibration' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(screen.getByLabelText(/^Metric/)).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('offers optical density metrics and excludes dry weight', async () => {
@@ -222,6 +235,32 @@ describe('Calibrations on the run page', () => {
       'href',
       'https://doi.org/10.1186/s13068-022-02238-3'
     );
+  });
+
+  it('shows no published hint for a run without an organism', async () => {
+    const { requests } = serve();
+    await openForm();
+
+    expect(screen.queryByText(/^Published at 600 nm/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sources')).not.toBeInTheDocument();
+    expect(requests).not.toHaveBeenCalledWith(
+      expect.stringContaining('/dry-weight-factors'),
+      expect.anything()
+    );
+  });
+
+  it('shows no published hint when the reference has no 600 nm range', async () => {
+    const { requests } = serve([], { ...publishedFactors, range_600_nm: null, rows: [] });
+    await openForm(null, corynebacterium);
+
+    await waitFor(() =>
+      expect(requests).toHaveBeenCalledWith(
+        expect.stringContaining('/dry-weight-factors'),
+        expect.anything()
+      )
+    );
+    expect(screen.queryByText(/^Published at 600 nm/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Sources')).not.toBeInTheDocument();
   });
 
   it('writes selected study runs in sequence and shows each outcome after a refusal', async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { type Reply, typedResponse } from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
@@ -7,14 +7,16 @@ import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
   cells,
+  design,
   factors,
   field,
   pressure,
   proposal,
   renderPlanner,
+  scientist,
   unit,
 } from './design-planner-fixtures';
-import { snapshot } from './experiment-design-fixtures';
+import { id, snapshot } from './experiment-design-fixtures';
 
 const planned: PlannedUnit[] = ['Week 2', 'Week 10', 'Week 10', null, null, 'Week 2'].map(
   (block_label, index) => ({
@@ -154,6 +156,20 @@ it('counts planned units including pending runs and accepts a single center with
   });
 });
 
+it('identifies an unlabeled block as new when every planned unit has a label', async () => {
+  await renderPlanner('preview', () => preview(), factors.slice(1), {
+    planned: planned.map((row) => ({ ...row, block_label: 'Week 2' })),
+    study: {
+      ...experiment,
+      status: 'active',
+      run_count: 5,
+      planned_unit_count: 6,
+      bound_unit_count: 5,
+    },
+  });
+  expect(screen.getByLabelText('Block for additions')).toHaveDisplayValue('New unlabeled block');
+});
+
 it('compares current results with a repair and the returned alternate block, preserving roles and exact values', async () => {
   const { requests, user } = await openFollowUp(() => preview());
   expect(screen.queryByRole('group', { name: 'Planning question' })).toBeNull();
@@ -253,6 +269,35 @@ it('compares current results with a repair and the returned alternate block, pre
   expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
 });
 
+it('keeps missing replicates separate from lost settings and shows the repair refusal for a shifted midpoint', async () => {
+  const { requests, user } = await openFollowUp(() =>
+    preview({
+      missing_settings: [],
+      prediction_block: 'Week 10',
+      proposals: [
+        { ...proposal, key: 'foldover', runs: [{ standard_order: 1, settings, center: false }] },
+      ],
+      warnings: ['Repair requires the original midpoint for each missing center.'],
+    })
+  );
+  field(/Count toward baseline/, unit);
+  await user.selectOptions(screen.getByLabelText('Block for additions'), '“Week 10”');
+  field(/Additions including centers/, '1');
+  assumptions();
+  compare();
+  expect(
+    await screen.findByText(/Repair unavailable · 2 missing results .*0 settings/)
+  ).toBeVisible();
+  expect(requests[0].body).toMatchObject({
+    block_label: 'Week 10',
+    count: 1,
+    centers: 0,
+  });
+  expect(screen.getByText(/requires the original midpoint/)).toBeVisible();
+  expect(screen.getByRole('radio', { name: 'Mirror foldover' })).toBeChecked();
+  expect(screen.getByText('Non-center at midpoint')).toBeVisible();
+});
+
 it('withdraws outcome scores on navigation, shows stale results as a refusal, then clears the form on denied access', async () => {
   const { user } = await openFollowUp(
     vi
@@ -298,4 +343,102 @@ it('withdraws outcome scores on navigation, shows stale results as a refusal, th
   compare();
   expect(await screen.findByRole('alert')).toHaveTextContent(/experiment design is unavailable/);
   expect(screen.queryByLabelText(/Noise/)).toBeNull();
+});
+
+it('keeps compatible inputs while refreshing a follow-up and waits for matching units', async () => {
+  const { client, rerender } = await openFollowUp(() => preview());
+  field(/Count toward baseline/, unit);
+  field(/Additions including centers/, '3');
+  assumptions();
+  compare();
+  await screen.findByRole('radio', { name: 'Repair' });
+  const etag = `"experiment:${id}:2"`;
+  const key = ['experiment', 'viewer', id, 'design'];
+  rerender(
+    design({
+      ...experiment,
+      status: 'active',
+      record_revision: '2',
+      run_count: 6,
+      planned_unit_count: 6,
+      bound_unit_count: 6,
+    })
+  );
+  expect(await screen.findByRole('button', { name: 'Refresh design' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(0.2);
+  const button = screen.getByRole('button', { name: 'Compare designs' });
+  expect(button).toBeDisabled();
+  client.setQueriesData(
+    { queryKey: [...key, 'analysis-plan'] },
+    {
+      etag,
+      data: { ...plan, response_options: [response] },
+    }
+  );
+  client.setQueriesData(
+    { queryKey: [...key, 'factors'] },
+    {
+      etag,
+      data: { ...snapshot.data, factors: factors.slice(1), total: 1 },
+    }
+  );
+  await waitFor(() => expect(screen.getByLabelText(/Count toward baseline/)).toHaveValue(unit));
+  expect(button).toBeDisabled();
+  client.setQueryData([...key, 'unit-selection', null, '2'], {
+    etag,
+    data: planned.map((row) => ({ ...row, current_run_id: row.current_run_id ?? 'run-5' })),
+  });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByLabelText(/Additions including centers/)).toHaveValue(3);
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(0.2);
+  expect(screen.getByLabelText(/Meaningful/)).toHaveValue(0.6);
+  expect(screen.queryByRole('radio')).toBeNull();
+});
+
+it('keeps the inputs on a busy preview and withholds a result on a different scale', async () => {
+  await openFollowUp(
+    vi
+      .fn()
+      .mockReturnValueOnce(
+        jsonResponse(
+          { detail: { code: 'preparation_concurrency_exceeded', scope: 'workspace', limit: 2 } },
+          { status: 429 }
+        )
+      )
+      .mockReturnValueOnce(preview({ response_scale: 'raw' }))
+  );
+  field(/Count toward baseline/, unit);
+  assumptions();
+  compare();
+  expect(await screen.findByRole('alert')).toHaveTextContent(/workspace.*limit of 2/);
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(0.2);
+  compare();
+  expect(await screen.findByRole('button', { name: 'Refresh design' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
+});
+
+it('reviews the requested block even while comparing alternative scores and cancels without writing', async () => {
+  scientist();
+  const { user, writes } = await openFollowUp(() => preview());
+  field(/Count toward baseline/, unit);
+  assumptions();
+  field(/Block for additions/, 'new');
+  field(/New block label/, 'Next 01');
+  field(/Additions including centers/, '2');
+  field(/Center runs/, '1');
+  compare();
+  await user.click(await screen.findByRole('checkbox', { name: 'Compare alternative blocks' }));
+  await user.click(screen.getByRole('button', { name: 'Review adoption' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('heading', { name: /Repair/ })).toBeVisible();
+  expect(dialog.getByText(/Block · “Next 01”/)).toBeVisible();
+  expect(dialog.getByText(/Titer .*natural log scale/)).toBeVisible();
+  expect(dialog.queryByText(/Same block as Week 10/)).toBeNull();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Review adoption' })).toHaveFocus()
+  );
+  expect(writes).toHaveLength(0);
 });

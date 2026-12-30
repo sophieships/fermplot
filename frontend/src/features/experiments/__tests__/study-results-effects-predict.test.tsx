@@ -38,7 +38,7 @@ function renderPredict(fit: EffectsFit, effects = effectsPayload, response = eff
   });
 }
 
-it.each([true])('withholds run bounds for block averages (limit %s)', async (limited) => {
+it.each([true, false])('withholds run bounds for block averages (limit %s)', async (limited) => {
   const { experiment_id: experimentId, factor_ids: factorIds, responses } = effectsPayload;
   const [response] = responses;
   servePrediction(() => ({
@@ -342,6 +342,22 @@ it.each([
     levels: ['0.5', '-2', '-9', '0.25', '0.249999999999999999'],
     ordered: ['-9', '-2', '0.249999999999999999', '0.25', '0.5'],
   },
+  {
+    levels: ['１１', '３', '3', '٣', '२.५', '-０.１'],
+    ordered: ['-０.１', '२.५', '3', '٣', '３', '１１'],
+  },
+  {
+    levels: ['1_1', '5', '+2.0_1', '1e-٢'],
+    ordered: ['1e-٢', '+2.0_1', '5', '1_1'],
+  },
+  {
+    levels: ['2', '11', '1e1000000000000000000'],
+    ordered: ['11', '1e1000000000000000000', '2'],
+  },
+  {
+    levels: ['sample 9', 'sample 10', 'Sample 2', '1.0'],
+    ordered: ['1.0', 'Sample 2', 'sample 10', 'sample 9'],
+  },
 ])('orders excluded levels like the fitted margins for $levels', ({ levels, ordered }) => {
   const fit = fitWithoutIptg();
   fit.design_points = levels.map((level) => ({ ...fit.design_points[0], levels: ['30', level] }));
@@ -349,6 +365,15 @@ it.each([
   const select = screen.getByRole('combobox', { name: 'IPTG' });
   const options = within(select).getAllByRole('option') as HTMLOptionElement[];
   expect(options.map((option) => option.value).filter(Boolean)).toEqual(ordered);
+});
+
+it('offers every planned level when a categorical factor has no fitted margin', async () => {
+  const fit = fitWithoutIptg();
+  renderPredict(fit);
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'IPTG' }), '0.5');
+  await user.click(screen.getByRole('button', { name: 'Predict' }));
+  expect(queries()[0].getAll('setting')).toContain('ffffffff-1111-4222-8333-555555555552:0.5');
 });
 
 it('prints a predicted setting on the side of the declared limit that its verdict needs', async () => {
@@ -405,7 +430,29 @@ it('qualifies the main-effects center mean even when fit checks raise no warning
   ).toBeVisible();
 });
 
+async function predicted(
+  { prediction: forecast, ...result }: PredictionChange,
+  changes: Partial<EffectsFit> = {}
+) {
+  const { effects, response, fit, prediction } = candidateEffects();
+  Object.assign(fit, { candidates: [] }, changes);
+  servePrediction(() => ({
+    response_id: response.response_id,
+    inputs_digest: response.inputs_digest,
+    prediction: { ...prediction, runs_per_unit: [1, 1], ...forecast },
+    ...result,
+  }));
+  renderPredict(fit, effects);
+  return await predictedResults();
+}
+
 it.each([
+  {
+    estimate: 10.0004,
+    confidence: [10.0002, 10.0006],
+    prediction: [10.0001, 10.0007],
+    one_sided: [10.00016, 10.00064],
+  },
   {
     estimate: 10.007,
     confidence: [10.003, 10.011],
@@ -431,18 +478,23 @@ it.each([
   }
 );
 
-async function predicted(
-  { prediction: forecast, ...result }: PredictionChange,
-  changes: Partial<EffectsFit> = {}
-) {
-  const { effects, response, fit, prediction } = candidateEffects();
-  Object.assign(fit, { candidates: [] }, changes);
-  servePrediction(() => ({
-    response_id: response.response_id,
-    inputs_digest: response.inputs_digest,
-    prediction: { ...prediction, runs_per_unit: [1, 1], ...forecast },
-    ...result,
-  }));
-  renderPredict(fit, effects);
-  return await predictedResults();
-}
+it.each([
+  [
+    { difference: null, ratio: 1.00003, residual_sd_multiple: 1.00004 },
+    0.00002999955,
+    'a factor of 1.00003 (1.00004 times the residual SD)',
+  ],
+  [
+    { difference: null, ratio: 1, residual_sd_multiple: null },
+    0,
+    'a factor that rounds to 1 with zero residual variation',
+  ],
+  [
+    { difference: 2.00006, ratio: null, residual_sd_multiple: 1.00003 },
+    2,
+    '2.0001 g/L (1.00003 times the residual SD)',
+  ],
+])('prints the block difference %j above a residual SD of %s', async (spread, sd, text) => {
+  const results = await predicted({ blocks_differ: spread }, { residual_sd: sd });
+  expect(results.getByText(/^Blocks differ/)).toHaveTextContent(`Blocks differ by ${text}`);
+});

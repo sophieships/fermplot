@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { ingestionJob, ingestionResult } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
+import type { FileUploadAcceptedResponse } from '@/lib/api/endpoints/upload';
 import {
   FILE_KIND,
   INSPECTION,
@@ -16,7 +17,14 @@ import {
   uploads,
 } from '../../__tests__/upload-api';
 import { plainUploadAccepted as accepted } from '../../__tests__/upload-fixtures';
-import { press, readAs, renderUpload, SCOPE, selectFiles } from './file-upload-harness';
+import {
+  press,
+  readAs,
+  renderUpload,
+  SCOPE,
+  selectFiles,
+  uploadButton,
+} from './file-upload-harness';
 
 const result = ingestionResult({
   file_id: accepted.file_id,
@@ -93,6 +101,15 @@ describe('FileUpload durable ingestion progress', () => {
     ).toBeInTheDocument();
   });
 
+  it('queues the selected file kind without claiming completion', async () => {
+    await submitUpload();
+
+    expect(screen.getByText(/safely stored/i)).toBeInTheDocument();
+    expect(screen.queryByText('Ingestion complete')).not.toBeInTheDocument();
+    expect(screen.queryByText('Upload Analysis Complete')).not.toBeInTheDocument();
+    expect(uploads(api)[0].get('file_kind')).toBe('timeseries');
+  });
+
   it('preselects the kind the header identifies and uploads with it', async () => {
     api.on('post', FILE_KIND, { file_kind: 'assay' });
     await openWithFile();
@@ -124,7 +141,7 @@ describe('FileUpload durable ingestion progress', () => {
     expect(api.requestsTo('post', FILE_KIND)).toEqual([]);
   });
 
-  it.each(['.xls'])('shows why a %s workbook cannot be reviewed', async (extension) => {
+  it.each(['.xls', '.xlsm'])('shows why a %s workbook cannot be reviewed', async (extension) => {
     const message = `A ${extension} workbook cannot be read; save it as .xlsx`;
     api.on(
       'post',
@@ -151,6 +168,33 @@ describe('FileUpload durable ingestion progress', () => {
 
     expect(kind).toHaveDisplayValue('Sample and assay results');
   });
+
+  it('leaves the kind unchosen when the header cannot be checked', async () => {
+    api.on('post', FILE_KIND, refusal(500, 'Header unreadable'));
+    await openWithFile();
+
+    expect(readAs()).toHaveDisplayValue('Choose how to read this file');
+    expect(uploadButton()).toBeDisabled();
+  });
+
+  it.each(['pending', 'completed'] as const)(
+    'keeps a %s job receipt queued when it has an extra data revision',
+    async (status) => {
+      const receipt: FileUploadAcceptedResponse & { data_revision: string } = {
+        ...accepted,
+        status,
+        data_revision: '4',
+      };
+      api.on('post', UPLOAD, receipt);
+      const onUploadComplete = vi.fn();
+      await renderUpload({ onUploadComplete });
+      await selectFiles('data.csv');
+      await press('Upload');
+
+      expect(screen.getByText('Upload queued')).toBeVisible();
+      expect(onUploadComplete).not.toHaveBeenCalled();
+    }
+  );
 
   it('polls to completion and waits for the user to open the run', async () => {
     api.on('get', JOB, job('completed'));
@@ -190,6 +234,16 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.getByText('7')).toBeInTheDocument();
   });
 
+  it('refreshes immediately on reconnect instead of waiting for the timer', async () => {
+    await submitUpload();
+    expect(polls()).toEqual([]);
+
+    window.dispatchEvent(new Event('online'));
+    await settle();
+
+    expect(polls().map(({ pathParams }) => pathParams.job_id)).toEqual([accepted.job_id]);
+  });
+
   it('backs polling off and caps the interval at five seconds', async () => {
     await submitUpload();
 
@@ -199,6 +253,16 @@ describe('FileUpload durable ingestion progress', () => {
     await advance(5000);
 
     expect(polls()).toHaveLength(4);
+  });
+
+  it('aborts an outstanding poll when the component unmounts', async () => {
+    api.on('get', JOB, deferredReply<IngestionJobDetail>().promise);
+    const view = await submitUpload();
+    await advance(1000);
+
+    view.unmount();
+
+    expect(polls().map(({ signal }) => signal?.aborted)).toEqual([true]);
   });
 
   it('aborts and clears old-workspace progress when scope changes', async () => {
@@ -275,19 +339,48 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
   });
 
-  it.each([403])('pauses %s until manual retry, including focus and visibility', async (status) => {
-    api.on('get', JOB, refusal(status, 'Unavailable'));
+  it.each([401, 403, 404])(
+    'pauses %s until manual retry, including focus and visibility',
+    async (status) => {
+      api.on('get', JOB, refusal(status, 'Unavailable'));
+      await submitUpload();
+      await advance(1000);
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(60000);
+      });
+      expect(polls()).toHaveLength(1);
+      api.on('get', JOB, job('completed'));
+      await press('Retry status');
+      expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
+    }
+  );
+
+  it('stops after ten failed reads until a retry, which is disabled while it reads', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    api.on('get', JOB, refusal(503, 'Unavailable'));
     await submitUpload();
-    await advance(1000);
+    await advance(600000);
+    expect(polls()).toHaveLength(10);
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
-      document.dispatchEvent(new Event('visibilitychange'));
       window.dispatchEvent(new Event('online'));
-      await vi.advanceTimersByTimeAsync(60000);
+      await vi.advanceTimersByTimeAsync(3600000);
     });
-    expect(polls()).toHaveLength(1);
-    api.on('get', JOB, job('completed'));
+    expect(polls()).toHaveLength(10);
+    expect(
+      screen.getByText(/^Status checks are unavailable\. Any displayed progress/)
+    ).toBeInTheDocument();
+
+    const read = deferredReply<IngestionJobDetail>();
+    api.on('get', JOB, read.promise);
     await press('Retry status');
+    expect(polls()).toHaveLength(11);
+    expect(screen.getByRole('button', { name: 'Checking status…' })).toBeDisabled();
+    read.resolve(job('completed'));
+    await settle();
     expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
   });
 });

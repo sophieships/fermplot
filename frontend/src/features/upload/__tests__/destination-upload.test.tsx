@@ -26,6 +26,7 @@ import {
   UPLOAD,
   uploads,
 } from './upload-api';
+import { plainUploadAccepted } from './upload-fixtures';
 
 let api: ApiFetchStub;
 
@@ -67,6 +68,24 @@ describe('Upload into a planned unit', () => {
     expect(review).toHaveTextContent('Order 1 · Treatment · Factorial · Bay 3');
     expect(screen.getByRole('radio', { name: /Reactor B/ })).toBeDisabled();
     expect(screen.getByText(/Has execution/)).toBeInTheDocument();
+  });
+
+  it('shows the full unit note in the destination review', async () => {
+    const note = 'Feed-line-swapped-after-the-second-sampling-window-'.repeat(4);
+    serveStudy(api, experiment(), [
+      unit(unitId, { note }),
+      unit(boundUnitId, { current_run_id: runId }),
+    ]);
+    await renderUpload({ destinationAccess: access });
+
+    await chooseUnitDestination();
+
+    const review = screen.getByTestId('upload-destination-review');
+    const label = within(review).getByText('Unit note');
+    expect(label).toHaveRole('term');
+    const value = label.nextElementSibling;
+    expect(value).toHaveRole('definition');
+    expect(value).toHaveTextContent(note);
   });
 
   it('sends the closed destination with its key and exact If-Match, then reports queued', async () => {
@@ -125,7 +144,8 @@ describe('Upload into a planned unit', () => {
       JOB,
       job('failed', {
         error_code: 'upload_destination_unavailable',
-        safe_error_message: 'The planned destination or upload authority changed.',
+        safe_error_message:
+          'The planned destination or upload authority changed. Upload again with the current destination.',
       })
     );
     await renderUpload({ destinationAccess: access });
@@ -136,9 +156,7 @@ describe('Upload into a planned unit', () => {
 
     await poll();
 
-    expect(
-      screen.getByText('The planned destination or upload authority changed.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('Ingestion could not be completed')).toBeInTheDocument();
     expect(screen.getByTestId('destination-not-bound')).toHaveTextContent('was not bound');
     expect(screen.queryByRole('button', { name: 'Retry ingestion' })).toBeNull();
   });
@@ -181,7 +199,14 @@ describe('Upload into a planned unit', () => {
     expect(screen.getByTestId('destination-queued-revision')).toHaveTextContent('revision 5');
   });
 
-  it.each([['the connection drops', dropConnection, 'connection dropped']])(
+  it.each([
+    ['the connection drops', dropConnection, 'connection dropped'],
+    [
+      'the 202 cannot be decoded',
+      () => new Response('<html>', { headers: { 'Content-Type': 'application/json' } }),
+      'could not be read',
+    ],
+  ])(
     'keeps the exact request when %s and only allows its identical replay',
     async (_case, failure, wording) => {
       api.on('post', UPLOAD, inTurn<UploadDestinationAccepted>(failure, receipt()));
@@ -323,5 +348,18 @@ describe('Upload into a planned unit', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Upload into planned unit' })).toBeDisabled();
     expect(uploads(api)).toEqual([]);
+  });
+
+  it('leaves the ordinary upload untouched when no destination is chosen', async () => {
+    api.on('post', UPLOAD, plainUploadAccepted);
+    await renderUpload({ destinationAccess: access });
+    await selectFiles('data.csv');
+
+    await press('Upload');
+
+    expect(uploads(api)[0].has('destination')).toBe(false);
+    expect(uploads(api)).toHaveLength(1);
+    expect(screen.getByText('Upload queued')).toBeInTheDocument();
+    expect(screen.queryByTestId('destination-queued')).toBeNull();
   });
 });

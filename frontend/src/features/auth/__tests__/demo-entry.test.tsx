@@ -110,6 +110,22 @@ describe('DemoEntry', () => {
     expect(api.requestsTo('get', '/api/artifacts/{artifact_id}')).toEqual([]);
   });
 
+  it('goes to the runs when the overlay holds a single run', async () => {
+    api.on('get', '/api/artifacts', page([artifactRead({ id: lead.id })]));
+    api.on('get', '/api/artifacts/{artifact_id}', overlay(lead.id, runIds.slice(0, 1), null));
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
+
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+  });
+
+  it('goes to the runs when the artifacts cannot be read', async () => {
+    api.on('get', '/api/artifacts', refusal(503, 'Service Unavailable'));
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
+
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('sends a signed-in user to the app without starting a demo session', async () => {
     signedInAs = {
       signIn,
@@ -144,22 +160,22 @@ describe('DemoEntry', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it.each([[404, 'Not Found']])(
-    'says the demo is unavailable on %i and links onward',
-    async (status, text) => {
-      api.on('post', '/api/auth/demo', refusal(status, text));
-      const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
+  it.each([
+    [404, 'Not Found'],
+    [503, 'Service Unavailable'],
+  ])('says the demo is unavailable on %i and links onward', async (status, text) => {
+    api.on('post', '/api/auth/demo', refusal(status, text));
+    const { router } = await renderAt('/demo', <DemoEntry />, { auth: signedInAs });
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'The demo is not available right now'
-      );
-      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
-      expect(screen.getByRole('link', { name: 'Request access' })).toHaveAttribute(
-        'href',
-        '/request-access'
-      );
-      expect(signIn).not.toHaveBeenCalled();
-      expect(router.state.location.href).toBe('/demo');
-    }
-  );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The demo is not available right now'
+    );
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: 'Request access' })).toHaveAttribute(
+      'href',
+      '/request-access'
+    );
+    expect(signIn).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/demo');
+  });
 });

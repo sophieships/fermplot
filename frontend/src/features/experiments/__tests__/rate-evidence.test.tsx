@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import type { components } from '@/lib/api/generated/openapi';
 import { PreparedCellSchema, PreparedEvidenceSchema } from '@/lib/validation/prepared-study.schema';
 import { RetainedScalarResultSchema } from '@/lib/validation/retained-response-result.schema';
 import { RateEvidence } from '../components/rate-evidence';
+import { previewRefusal } from '../lib/preview-display';
 import { cell, ids, scalarResult } from './study-results-fixtures';
 
 const legacy = cell();
@@ -143,5 +145,33 @@ describe('retained rate evidence', () => {
     const current = { ...legacy, method: 'rate:v1', scalar: uncertain };
     const read = { ...current, rate_interval: { interval_low: -2.75, interval_high: 3.5 } };
     expect(PreparedCellSchema.parse(read)).toEqual(read);
+  });
+
+  it('names unknown fit diagnostic reasons without assigning a cause', () => {
+    type Fit = components['schemas']['RetainedRateFit'];
+    const fit: Fit = {
+      n: 3,
+      actual_start_hours: 0,
+      actual_end_hours: 3,
+      r_squared: null,
+      r_squared_reason: 'future_r_squared_reason' as Fit['r_squared_reason'],
+      standard_error: null,
+      degrees_of_freedom: 1,
+      residual_autocorrelation: null,
+      standard_error_reason: 'future_error_reason' as Fit['standard_error_reason'],
+    };
+    render(<RateEvidence scalar={{ ...scalar, fit }} rate={rate} units={[]} />);
+    expect(screen.getByText('Undefined — reason unavailable')).toBeVisible();
+    expect(screen.getByText('Withheld — reason unavailable')).toBeVisible();
+  });
+
+  it('explains rate admission refusals', () => {
+    expect(previewRefusal(409, { code: 'rate_not_approved' })).toMatchObject({
+      reload: true,
+      text: expect.stringContaining('input basis'),
+    });
+    expect(previewRefusal(409, { code: 'rate_unit_incompatible' }).text).toContain(
+      'reviewed relationship'
+    );
   });
 });

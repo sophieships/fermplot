@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub } from '@/__tests__/fetch-stub';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
+import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
+import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import CompareView from '../compare-view';
 import { assaySeries } from './compare-assay-fixtures';
 import {
@@ -12,6 +12,7 @@ import {
   RUN_A,
   RUN_B,
   renderView,
+  runSummary,
   series,
   serveCompare,
   stubCompareApi,
@@ -46,7 +47,98 @@ function atFiveHours(run_id: string, unit: string, value: number | null): AtTime
   };
 }
 
+const RUN_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+
 describe('the cohort summary, panels and presets', () => {
+  describe('summary columns and plotted metrics', () => {
+    beforeEach(() => {
+      const base = comparison([
+        series(RUN_A),
+        series(RUN_B, {
+          values: [1, 5],
+          summary: { last: 5, min: 1, max: 5, mean: 3, last_tie_count: 1 },
+        }),
+        ...[RUN_A, RUN_B].map((runId) =>
+          series(runId, {
+            series_id: 'co2_percent',
+            variable_name: 'co2_percent',
+            variable_display_name: 'Carbon dioxide (%)',
+            unit: '%',
+            descriptor: fixtureDescriptor(runId, { unit_symbol: '%' }),
+          })
+        ),
+      ]);
+      const metrics: typeof base.metrics = [
+        ...base.metrics,
+        {
+          variable_name: 'co2_percent',
+          variable_display_name: 'Carbon dioxide (%)',
+          units: ['%'],
+          measurement_category: 'process_variable',
+          run_ids: [RUN_A, RUN_B],
+        },
+      ];
+      serveCompare(api, (request) => ({
+        ...base,
+        metrics: metrics.filter(
+          (metric) => request.metrics?.includes(metric.variable_name) ?? true
+        ),
+        series: base.series.filter(
+          (entry) => request.metrics?.includes(entry.variable_name) ?? true
+        ),
+      }));
+    });
+
+    it('offers only the metrics plotted by the current preset', async () => {
+      const user = userEvent.setup();
+      await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&preset=gases`);
+      const summary = await screen.findByRole('region', { name: 'Cohort summary' });
+      await user.click(within(summary).getByRole('button', { name: 'Add column' }));
+      const picker = screen.getByRole('dialog');
+
+      expect(within(picker).getByRole('button', { name: /Carbon dioxide/ })).toBeInTheDocument();
+      expect(within(picker).queryByRole('button', { name: /Product Concentration/ })).toBeNull();
+    });
+
+    it('keeps an unplotted column and restores its values when replotted', async () => {
+      const user = userEvent.setup();
+      await renderView(<CompareView />);
+      const summary = await screen.findByRole('region', { name: 'Cohort summary' });
+      await user.click(within(summary).getByRole('button', { name: 'Add column' }));
+      const picker = within(screen.getByRole('dialog'));
+      await user.click(picker.getByRole('button', { name: /Product Concentration/ }));
+      await user.click(picker.getByRole('button', { name: /^max$/i }));
+
+      await user.click(screen.getByRole('radio', { name: 'Gases' }));
+      const unplotted = await screen.findAllByRole(
+        'cell',
+        { name: 'not plotted' },
+        { timeout: 2500 }
+      );
+      expect(unplotted).toHaveLength(4);
+      expect(screen.getByRole('columnheader', { name: /Max Product Concentration/ })).toBeVisible();
+
+      await user.click(screen.getByRole('radio', { name: 'Growth' }));
+      const values = await screen.findAllByRole(
+        'cell',
+        { name: /^4(?:\.0+)?$/ },
+        { timeout: 2500 }
+      );
+      expect(values).toHaveLength(2);
+      expect(screen.getAllByRole('cell', { name: /^5(?:\.0+)?$/ })).toHaveLength(2);
+    });
+
+    it('shows saved columns when the selected metric is unavailable in the cohort', async () => {
+      await renderView(
+        <CompareView />,
+        `runs=${RUN_A},${RUN_B}&metrics=ph&cols=product_concentration:max`
+      );
+
+      expect(await screen.findByText('No metrics selected.')).toBeVisible();
+      expect(screen.getAllByRole('cell', { name: 'not plotted' })).toHaveLength(2);
+    });
+  });
+
   it.each([
     { occurrence: 'first', label: 'Induction or production start', event: 'induction' },
     {
@@ -191,7 +283,79 @@ describe('the cohort summary, panels and presets', () => {
     expect(screen.getByTestId('metric-panel')).toHaveTextContent('4 of 10,394 points shown');
   });
 
-  it.each([{ failed: [RUN_B] }])(
+  it('prints a summary column at one precision and drops the columns every run shares', async () => {
+    const lastAt = (value: number): Partial<RunComparisonSeries> => ({
+      observation_origins: [fixtureOrigin()],
+      times: [48],
+      timestamps: ['2026-08-20T00:00:00Z'],
+      source_time_hours: [48],
+      original_point_count: 1,
+      values: [value],
+      qualities: ['good'],
+      summary: { last: value, min: value, max: value, mean: value, last_tie_count: 1 },
+      gap_after: [false],
+    });
+    const base = comparison([series(RUN_A, lastAt(28.8)), series(RUN_B, lastAt(29.97))]);
+    api.on('post', COMPARE, {
+      ...base,
+      runs: [runSummary(RUN_A, 'run_a'), { ...runSummary(RUN_B, 'run_b'), duration_hours: 36.4 }],
+    });
+    await renderView(<CompareView />);
+    const table = await screen.findByTestId('cohort-summary-table');
+    const rows = () =>
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) =>
+          within(row)
+            .getAllByRole('cell')
+            .map((cell) => cell.textContent)
+        );
+
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        ['run_a', '48 h', '28.80'],
+        ['run_b', '36 h', '29.97'],
+      ])
+    );
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['Run', 'Duration', 'Final Product Concentration (g/L)']);
+  });
+
+  it('fades the right edge of the summary until it is scrolled to the end', async () => {
+    const restore = (['scrollWidth', 'clientWidth'] as const).map((name) => {
+      const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
+      Object.defineProperty(HTMLElement.prototype, name, {
+        configurable: true,
+        get: () => (name === 'scrollWidth' ? 900 : 600),
+      });
+      return () => {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+      };
+    });
+    try {
+      await renderView(<CompareView />);
+      const table = await screen.findByTestId('cohort-summary-table');
+      expect(within(table).getByTestId('cohort-summary-more')).toBeInTheDocument();
+
+      const scroller = within(table).getByRole('table').parentElement as HTMLElement;
+      scroller.scrollLeft = 300;
+      act(() => {
+        scroller.dispatchEvent(new Event('scroll'));
+      });
+
+      await waitFor(() =>
+        expect(within(table).queryByTestId('cohort-summary-more')).not.toBeInTheDocument()
+      );
+    } finally {
+      for (const undo of restore) undo();
+    }
+  });
+
+  it.each([{ failed: [RUN_B] }, { failed: [RUN_B, RUN_C] }])(
     'reports failed runs $failed in the banner, legend and summary',
     async ({ failed }) => {
       const runIds = [RUN_A, ...failed];
@@ -220,6 +384,15 @@ describe('the cohort summary, panels and presets', () => {
       ).toHaveLength(failed.length);
     }
   );
+
+  it('excludes a run whose stored unit is not the panel’s, and names it', async () => {
+    api.on('post', COMPARE, comparison([series(RUN_A), series(RUN_B, { unit: 'mg/L' })]));
+    await renderView(<CompareView />);
+
+    const panel = await screen.findByTestId('metric-panel');
+    await waitFor(() => expect(panel).toHaveTextContent('1 of 2 runs'));
+    expect(panel).toHaveTextContent('1 series excluded from this axis: run_b reports mg/L');
+  });
 
   it('splits a run with a different stored unit into its own panel when asked', async () => {
     const user = userEvent.setup();
@@ -346,5 +519,108 @@ describe('the cohort summary, panels and presets', () => {
       'Final Product Concentration'
     );
     expect(within(table).getByRole('cell', { name: '500 mg/L' })).toBeVisible();
+  });
+
+  it('offers Custom only once the plotted metrics match no preset, already selected', async () => {
+    const base = comparison([series(RUN_A), series(RUN_B)]);
+    api.on('post', COMPARE, {
+      ...base,
+      metrics: [
+        ...base.metrics,
+        {
+          variable_name: 'glucose',
+          variable_display_name: 'Glucose (g/L)',
+          units: ['g/L'],
+          measurement_category: 'process_variable',
+          run_ids: [RUN_A, RUN_B],
+        },
+      ],
+    });
+    const { router } = await renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    const presetNames = () =>
+      within(screen.getByRole('radiogroup', { name: 'Metric preset' }))
+        .getAllByRole('radio')
+        .map((radio) => radio.textContent);
+    expect(presetNames()).toEqual(['Growth', 'Metabolites', 'Process', 'Gases']);
+
+    await act(() =>
+      router.navigate({
+        href: `/analytics/compare?runs=${RUN_A},${RUN_B}&metrics=product_concentration,glucose`,
+      })
+    );
+
+    await waitFor(() => expect(presetNames()).toContain('Custom'));
+    expect(screen.getByRole('radio', { name: 'Custom' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Custom' })).toBeEnabled();
+  });
+
+  it('disables unavailable presets and leaves the current comparison in place', async () => {
+    const { router } = await renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    const metabolites = screen.getByRole('radio', { name: 'Metabolites' });
+
+    expect(metabolites).toBeDisabled();
+    expect(metabolites).toHaveAccessibleDescription('No metrics from this preset are available.');
+    await userEvent.setup().click(metabolites);
+
+    expect(new URLSearchParams(router.state.location.searchStr).get('preset')).toBeNull();
+    expect(screen.getByTestId('metric-panel')).toHaveTextContent('Product Concentration');
+  });
+
+  it('plots methanol and glycerol when Metabolites is chosen for a microbial cohort', async () => {
+    const measurements = [
+      { code: 'agitation', name: 'Agitation', unit: 'rpm' },
+      { code: 'glycerol_conc', name: 'Glycerol', unit: 'g/L' },
+      { code: 'methanol_conc', name: 'Methanol', unit: 'g/L' },
+    ];
+    const runIds = [RUN_A, RUN_B];
+    serveCompare(api, ({ metrics }) => {
+      const selected = measurements.filter(({ code }) => !metrics || metrics.includes(code));
+      return {
+        ...comparison(
+          selected.flatMap(({ code, name, unit }) =>
+            runIds.map((id) =>
+              series(id, {
+                series_id: code,
+                variable_name: code,
+                variable_display_name: name,
+                unit,
+                descriptor: fixtureDescriptor(id, { unit_symbol: unit }),
+              })
+            )
+          )
+        ),
+        metrics: selected.map(({ code, name, unit }) => ({
+          variable_name: code,
+          variable_display_name: name,
+          units: [unit],
+          measurement_category: 'process_variable',
+          run_ids: runIds,
+        })),
+      };
+    });
+    await renderView(<CompareView />);
+    await screen.findByTestId('cohort-panel-grid');
+    const metabolites = screen.getByRole('radio', { name: 'Metabolites' });
+
+    expect(metabolites).toBeEnabled();
+    await userEvent.setup().click(metabolites);
+
+    await waitFor(() =>
+      expect(
+        screen.getAllByTestId('metric-panel').map((panel) => panel.getAttribute('data-metric'))
+      ).toEqual(['Methanol', 'Glycerol'])
+    );
+    expect(metabolites).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: 'Growth' })).toBeDisabled();
+  });
+
+  it('counts a panel’s runs only when it plots fewer than the cohort', async () => {
+    api.on('post', COMPARE, comparison([series(RUN_A)]));
+    await renderView(<CompareView />);
+
+    await screen.findByTestId('cohort-panel-grid');
+    expect(screen.getByTestId('metric-panel')).toHaveTextContent('1 of 2 runs');
   });
 });

@@ -8,6 +8,7 @@ import {
   boardReceipt,
   completeBinding,
   pickMetric,
+  runComparisonTemplate,
   studyResponseTemplate,
   templatePreview,
 } from '@/__tests__/fixtures/board-test-fixtures';
@@ -16,7 +17,7 @@ import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
 import TemplatesView from '../templates-view';
-import { catalogue, sent, stubBoardApi, TEMPLATES } from './board-api-stub';
+import { catalogue, pending, sent, stubBoardApi, TEMPLATES } from './board-api-stub';
 import { METRIC_ID, RUN_A, RUN_B, serveExperiments, stubPickers } from './template-picker-stub';
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
@@ -58,6 +59,30 @@ async function previewCompleteBinding() {
 }
 
 describe('starter template catalogue', () => {
+  it('holds a skeleton while the catalogue is in flight', async () => {
+    api.on('get', TEMPLATES, pending());
+    const { container } = await openLibrary();
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  });
+
+  it('offers a retry when the catalogue cannot be loaded', async () => {
+    api.on('get', TEMPLATES, new Response(null, { status: 500 }));
+    await openLibrary();
+    expect(
+      await screen.findByText('The server could not complete that. Try again shortly.')
+    ).toBeInTheDocument();
+
+    const reads = api.requestsTo('get', TEMPLATES).length;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.requestsTo('get', TEMPLATES).length).toBeGreaterThan(reads));
+  });
+
+  it('says so when this build ships no template', async () => {
+    api.on('get', TEMPLATES, catalogue());
+    await openLibrary();
+    expect(await screen.findByText('This build ships no starter template.')).toBeInTheDocument();
+  });
+
   it('names every typed slot, its bounds and the items the template generates', async () => {
     await openLibrary();
     const slots = await screen.findByRole('region', {
@@ -72,14 +97,58 @@ describe('starter template catalogue', () => {
     expect(within(items).getByText(/cites Run comparison/)).toBeInTheDocument();
     expect(screen.queryByText(/run-comparison:v2/)).not.toBeInTheDocument();
   });
+
+  it('names the items a narrative cites by their titles', async () => {
+    api.on('get', TEMPLATES, catalogue(studyResponseTemplate()));
+    await openLibrary();
+    const items = await screen.findByRole('region', {
+      name: 'Items of Study response table with indicator',
+    });
+    expect(
+      within(items).getByText(', cites Response table and Mean of the selected response')
+    ).toBeInTheDocument();
+  });
+
+  it('shows an unsupported slot without rendering an input for it', async () => {
+    const template = runComparisonTemplate();
+    Reflect.set(template.slots[0], 'slot_type', '__proto__');
+    Reflect.set(template.items[0], 'kind', '__proto__');
+    api.on('get', TEMPLATES, catalogue(template));
+
+    await bind();
+
+    expect(screen.getAllByText('Unsupported binding slot')).toHaveLength(2);
+    expect(screen.getByText(/Unknown artifact kind/)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Fed-batch 12' })).toBeNull();
+  });
 });
 
 describe('binding, preview and instantiation', () => {
+  it('opens and closes the binder from one button that reports its state', async () => {
+    await openLibrary();
+    const toggle = await screen.findByRole('button', { name: 'Bind this template' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
+  });
+
   it('lets a viewer preview a template but not create the board', async () => {
     await bind('viewer');
 
     expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Create the board' })).not.toBeInTheDocument();
+  });
+
+  it('lets a technician create the board from a template', async () => {
+    await bind();
+
+    expect(screen.getByRole('button', { name: 'Create the board' })).toBeEnabled();
   });
 
   it('refuses an incomplete binding without sending a request', async () => {
@@ -123,6 +192,18 @@ describe('binding, preview and instantiation', () => {
     });
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
     expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
+  });
+
+  it('says a previewed narrative has no evidence until the template is instantiated', async () => {
+    await previewCompleteBinding();
+
+    const item = await screen.findByRole('region', {
+      name: 'Prepared item: Aeration study: interpretation',
+    });
+    expect(
+      within(item).getByText(/its citations resolve only once the template is instantiated/)
+    ).toBeInTheDocument();
+    expect(within(item).getByText(/It will cite Run comparison\./)).toBeInTheDocument();
   });
 
   it('picks a response from the chosen experiment and clears it when the experiment changes', async () => {
@@ -186,6 +267,50 @@ describe('binding, preview and instantiation', () => {
     expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
   });
 
+  it('names the bounded read that refused one item, in the words the artifact routes use', async () => {
+    api.on(
+      'post',
+      PREVIEW,
+      refusal(422, {
+        code: 'scientific_query_refused',
+        refusals: [{ limit: 'series_runs', requested: 40, allowed: 12 }],
+      })
+    );
+    await previewCompleteBinding();
+
+    expect(
+      await screen.findByText(
+        'This selection exceeds what one read may cover (runs in a series selection: 40 requested, 12 allowed). Narrow it and try again.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
+  });
+
+  it('says the whole template ran out of interactive time and prepared nothing', async () => {
+    api.on('post', PREVIEW, refusal(503, { code: 'template_deadline_exceeded' }));
+    await previewCompleteBinding();
+
+    expect(
+      await screen.findByText(
+        'The whole template spent the time one interactive read is allowed. Nothing was prepared and nothing was saved.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
+  });
+
+  it('shows no partial preview when a bound identity is not visible', async () => {
+    api.on('post', PREVIEW, refusal(404, { code: 'not_found' }));
+    await previewCompleteBinding();
+
+    expect(
+      await screen.findByText(
+        'One bound run, experiment, metric or response is not visible in this workspace. Nothing was prepared and no board was created.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+  });
+
   it('instantiates under one idempotency key and opens the board it made', async () => {
     const router = await bind();
     await completeBinding();
@@ -195,6 +320,50 @@ describe('binding, preview and instantiation', () => {
     expect(router.history.length).toBe(2);
     expect(creations()).toMatchObject([{ key: expect.stringMatching(/^ui-/) }]);
     expect(api.lastRequest('post', INSTANTIATE).pathParams).toEqual({ key: 'run-comparison:v2' });
+  });
+
+  it('repairs a refused binding, previews it, then instantiates the board it drew', async () => {
+    const router = await bind();
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Fed-batch 12' }));
+    await requestPreview();
+    expect(screen.getByText('Runs: at least 2 are needed; 1 given.')).toBeInTheDocument();
+    expect(previews()).toEqual([]);
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
+    await pickMetric();
+    await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
+    await userEvent.type(
+      screen.getByRole('textbox', { name: /^Narrative/ }),
+      'The treated runs ran higher.'
+    );
+    await requestPreview();
+
+    const drawn = await screen.findByRole('region', {
+      name: 'Prepared item: Aeration study: comparison',
+    });
+    expect(within(drawn).getByRole('table')).toBeInTheDocument();
+    expect(screen.queryByText(/at least 2 are needed/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
+    await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
+    expect(creations()).toHaveLength(1);
+  });
+
+  it('reports an undeclared slot the server refused and creates no board', async () => {
+    api.on(
+      'post',
+      INSTANTIATE,
+      refusal(422, { code: 'template_slot_unknown', slots: ['response_id'] })
+    );
+    const router = await bind();
+    await completeBinding();
+    await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
+
+    expect(
+      await screen.findByText('This template does not declare response_id. Nothing was prepared.')
+    ).toBeInTheDocument();
+    expect(router.state.location.href).toBe('/templates');
   });
 });
 
@@ -238,4 +407,20 @@ describe('a template preview follows the binding it was prepared from', () => {
     expect(previews()[0].body).toMatchObject({ bindings: { title: 'Aeration study' } });
     expect(creations()[0].body).toMatchObject({ bindings: { title: 'Aeration study 2' } });
   });
+});
+
+it('keeps template creation closed for an unfamiliar committed result kind', async () => {
+  const receipt = boardReceipt();
+  Reflect.set(receipt.result, 'kind', 'scheduled_board');
+  api.on('post', INSTANTIATE, receipt);
+  const router = await bind();
+  await completeBinding();
+  await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
+
+  expect(
+    await screen.findByText('Board created. The board link is unavailable.')
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create the board' })).toBeNull();
+  expect(creations()).toHaveLength(1);
+  expect(router.state.location.href).toBe('/templates');
 });

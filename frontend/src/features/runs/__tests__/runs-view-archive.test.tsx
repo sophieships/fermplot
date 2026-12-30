@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
@@ -74,6 +74,17 @@ describe('RunsViewContent bulk archive', () => {
     expect(api.requestsTo('get', FACETS).length).toBeGreaterThan(facetReads);
   });
 
+  it('counts the overflow instead of listing every selected run', async () => {
+    const { dialog } = await selectAllAndOpenDialog(
+      Array.from({ length: 12 }, (_, index) => `Run ${index}`)
+    );
+
+    expect(within(dialog).getByText('Archive 12 runs?')).toBeInTheDocument();
+    expect(within(dialog).getByText('Run 9')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Run 10')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('and 2 more')).toBeInTheDocument();
+  });
+
   it('summarises a partial failure and keeps the failed run selected', async () => {
     const { api } = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
     api.on('delete', RUN, inTurn(archived, refusal(422, 'boom'), archived));
@@ -101,6 +112,13 @@ describe('RunsViewContent bulk archive', () => {
       'Superseded',
       refusal(403, { code: 'workspace_permission_denied' }),
       false,
+    ],
+    ['reuses each key after a 429', 'Superseded', refusal(429, 'Too Many Requests'), true],
+    [
+      'reuses each key after command_busy',
+      'Superseded',
+      refusal(409, { code: 'command_busy' }),
+      true,
     ],
   ])('%s', async (_name, note, failure, reuses) => {
     const { api } = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
@@ -133,6 +151,35 @@ describe('RunsViewContent bulk archive', () => {
     ]);
   });
 
+  it('uses a fresh key after an archive with a different reason succeeds and the run is restored', async () => {
+    const { api } = await selectAllAndOpenDialog(['Run One']);
+    api.on('delete', RUN, inTurn(lost, archived));
+    api.on('get', RUNS, listPage([]));
+
+    await confirm();
+    await waitFor(() =>
+      expect(screen.queryByRole('checkbox', { name: 'Select Run One' })).not.toBeInTheDocument()
+    );
+
+    await openArchiveDialog('Other', 'Probe drift');
+    api.on('get', RUNS, listPage([runNamed('Run One')]));
+    await confirm();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Archived 1 run.'));
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    await openArchiveDialog();
+    await confirm();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
+    const sent = archives(api);
+    expect(sent.map(({ run, query }) => [run, query.reason])).toEqual([
+      ['run-one', 'Superseded'],
+      ['run-one', 'Probe drift'],
+      ['run-one', 'Superseded'],
+    ]);
+    expect(sent[2].key).not.toBe(sent[0].key);
+  });
+
   it('names every distinct failure cause instead of blaming the first', async () => {
     const { api } = await selectAllAndOpenDialog(['Run One', 'Run Two']);
     api.on(
@@ -157,5 +204,79 @@ describe('RunsViewContent bulk archive', () => {
 
     expect(screen.getByTestId('runs-selection-toolbar')).toBeInTheDocument();
     expect(screen.queryByTestId('archive-runs-button')).not.toBeInTheDocument();
+  });
+
+  it('docks the selection bar under the table where the column cannot hold it', async () => {
+    type Entry = {
+      target: Element;
+      contentRect: { width: number };
+      borderBoxSize: { inlineSize: number; blockSize: number }[];
+    };
+    const observed: { callback: (entries: Entry[]) => void; targets: Element[] }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly record: { callback: (entries: Entry[]) => void; targets: Element[] };
+        constructor(callback: (entries: Entry[]) => void) {
+          this.record = { callback, targets: [] };
+          observed.push(this.record);
+        }
+        observe(target: Element) {
+          this.record.targets.push(target);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const layout = (column: number, bar: number) =>
+      act(() => {
+        for (const { callback, targets } of observed) {
+          callback(
+            targets.map((target) => {
+              const width =
+                target.getAttribute('data-testid') === 'runs-selection-toolbar' ? bar : column;
+              return {
+                target,
+                contentRect: { width },
+                borderBoxSize: [{ inlineSize: width, blockSize: 0 }],
+              };
+            })
+          );
+        }
+      });
+    serveRuns(runNamed('Run One'));
+    await renderRuns();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    const placement = () =>
+      screen.getByTestId('runs-selection-toolbar').getAttribute('data-placement');
+    expect(placement()).toBe('floating');
+
+    layout(1128, 638);
+    expect(placement()).toBe('floating');
+
+    layout(965, 638);
+    expect(placement()).toBe('docked');
+
+    layout(966, 638);
+    expect(placement()).toBe('floating');
+
+    layout(966, 670);
+    expect(placement()).toBe('docked');
+  });
+
+  it('keeps the confirm disabled until a valid change reason is given', async () => {
+    serveRuns(runNamed('Run One'));
+    await renderRuns();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    await userEvent.click(screen.getByTestId('archive-runs-button'));
+
+    expect(await screen.findByRole('button', { name: 'Archive run' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Other' }));
+    expect(screen.getByRole('button', { name: 'Archive run' })).toBeDisabled();
+
+    await userEvent.click(screen.getByLabelText('Note (required)'));
+    await userEvent.paste('Superseded');
+    expect(screen.getByRole('button', { name: 'Archive run' })).toBeEnabled();
   });
 });

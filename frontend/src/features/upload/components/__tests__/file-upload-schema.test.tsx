@@ -145,6 +145,17 @@ it('removes the preview and rechecks the original header on undo', async () => {
   expect(request()).toMatchObject({ corrections: {} });
 });
 
+it('leaves a header without a unique correction unresolved', async () => {
+  api.on('post', SPECIFIED_SCHEMA, {
+    ...typo,
+    columns: [{ header: 'Gas [L]', matched: false, suggestion: null }],
+  });
+  await select('export.csv');
+  expect(await screen.findByText('Gas [L]')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Did you mean/ })).toBeNull();
+  expect(uploadButton()).toBeDisabled();
+});
+
 it('requires a sheet and discards corrections when the sheet changes', async () => {
   const sheets = ['Vessel A', 'Vessel B'];
   api.on(
@@ -211,6 +222,13 @@ it('requires a fresh preview when the reviewed bindings have changed', async () 
   await correction();
   expect(uploadButton()).toBeDisabled();
   expect(stagedFiles(api)).toHaveLength(1);
+});
+
+it('requires one source file before staging', async () => {
+  await select('run.csv', 'second.csv');
+  expect(uploadButton()).toHaveAccessibleDescription('Select one file for a specified schema.');
+  expect(uploadButton()).toBeDisabled();
+  expect(stagedFiles(api)).toEqual([]);
 });
 
 it('shows a catalog header without changing the file or accepting a correction', async () => {

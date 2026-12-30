@@ -1,6 +1,7 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { stubApiFetch } from '@/__tests__/fetch-stub';
+import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderApp } from '@/__tests__/test-app';
@@ -48,6 +49,35 @@ describe('ExperimentsOverview', () => {
       .getAllByRole('listitem')
       .map((item) => within(item).getByRole('link').getAttribute('href')?.split('/').at(-1));
   };
+
+  it('links each experiment and shows its status, runs and start', async () => {
+    serve([
+      experiment('e1', {
+        name: 'Titre ramp',
+        status: 'active',
+        program: 'Pichia',
+        run_count: 1,
+        started_at: '2026-08-03T08:00:00Z',
+      }),
+      experiment('e2', { name: 'Feed screen', created_at: '2026-08-01T10:00:00Z' }),
+    ]);
+    await renderApp(<ExperimentsOverview />);
+
+    expect(await screen.findByText('1 active')).toBeInTheDocument();
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Titre ramp');
+    expect(rows[0]).toHaveTextContent('Pichia');
+    expect(rows[0]).toHaveTextContent('Active');
+    expect(rows[0]).toHaveTextContent('1 run');
+    expect(rows[0]).toHaveTextContent('Started 3 Aug 2026');
+    expect(rows[1]).toHaveTextContent('Planned');
+    expect(rows[1]).toHaveTextContent('0 runs');
+    expect(rows[1]).toHaveTextContent('Created 1 Aug 2026');
+    expect(screen.getByRole('link', { name: /Titre ramp/ })).toHaveAttribute(
+      'href',
+      '/experiments/e1'
+    );
+  });
 
   it('lists planned and completed experiments behind ten newer archived ones when none is active', async () => {
     serve([
@@ -98,6 +128,29 @@ describe('ExperimentsOverview', () => {
 
     expect(await names()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
   });
+
+  it('offers to create an experiment when there are none', async () => {
+    serve([]);
+    await renderApp(<ExperimentsOverview />);
+
+    expect(await screen.findByText('No experiments yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create an experiment' })).toHaveAttribute(
+      'href',
+      '/experiments'
+    );
+  });
+
+  it('offers a retry when the experiments fail to load', async () => {
+    api.on('get', '/api/experiments', refusal(500, 'Experiments unreachable'));
+    await renderApp(<ExperimentsOverview />);
+
+    expect(await screen.findByText('Experiments unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('No experiments yet')).toBeNull();
+
+    serve([experiment('e1', { name: 'Titre ramp' })]);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: /Titre ramp/ })).toBeInTheDocument();
+  });
 });
 
 describe('NeedsAttention', () => {
@@ -144,6 +197,20 @@ describe('NeedsAttention', () => {
   beforeEach(() => {
     serveFailed([]);
     serveFlagged([]);
+  });
+
+  it('says what it checked when nothing failed and nothing is flagged', async () => {
+    await renderApp(<NeedsAttention />);
+
+    expect(await screen.findByText('No failed ingestions or flagged runs')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Flagged runs/ })).toBeNull();
+    expect([...api.lastRequest('get', '/api/ingestions').query]).toEqual([
+      ['status', 'failed'],
+      ['status', 'dead_letter'],
+      ['limit', '5'],
+    ]);
+    // There are no run ids to ask the point counts for.
+    expect(api.requestsTo('get', '/api/runs/summary')).toEqual([]);
   });
 
   it('lists failed ingestions without a flagged section when no run is flagged', async () => {
@@ -206,6 +273,19 @@ describe('NeedsAttention', () => {
       '/runs?flagged=true'
     );
   });
+
+  it('retries failed lists without asking for point counts of no runs', async () => {
+    api.on('get', '/api/ingestions', refusal(500, 'Ingestions unreachable'));
+    await renderApp(<NeedsAttention />);
+
+    expect(await screen.findByText('Ingestions unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('No failed ingestions or flagged runs')).toBeNull();
+
+    serveFailed([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('No failed ingestions or flagged runs')).toBeInTheDocument();
+    expect(api.requestsTo('get', '/api/runs/summary')).toEqual([]);
+  });
 });
 
 describe('RecentActivity', () => {
@@ -249,6 +329,17 @@ describe('RecentActivity', () => {
     ]);
   });
 
+  it('shows a neutral activity row for an unfamiliar event kind', async () => {
+    const unfamiliar = event({ label: 'Workspace update' });
+    Reflect.set(unfamiliar, 'kind', 'workspace_update');
+    api.on('get', '/api/activity', { events: [unfamiliar] });
+    await renderApp(<RecentActivity />);
+
+    expect(await screen.findByRole('listitem')).toHaveTextContent(
+      'Workspace activity · Workspace update'
+    );
+  });
+
   it('prints times without a zone and names the local zone once in the heading', async () => {
     api.on('get', '/api/activity', {
       events: [
@@ -264,6 +355,33 @@ describe('RecentActivity', () => {
     expect(times[0]).toMatch(/^19 Feb 2025, \d{2}:\d{2}$/);
     expect(times[1]).toMatch(/^18 Feb 2025, \d{2}:\d{2}$/);
     expect(screen.getAllByText(/^Local time \(.+\)$/)).toHaveLength(1);
+  });
+
+  it('renders skeletons, then says an empty workspace has no activity and names no zone', async () => {
+    const reply = deferredReply<{ events: ActivityEvent[] }>();
+    api.on('get', '/api/activity', reply.promise);
+    const { container } = await renderApp(<RecentActivity />);
+
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+    expect(screen.queryByText('No activity yet')).toBeNull();
+
+    reply.resolve({ events: [] });
+    expect(await screen.findByText('No activity yet')).toBeInTheDocument();
+    expect(screen.queryByText(/^Local time/)).toBeNull();
+  });
+
+  it('offers a retry when the activity fails to load', async () => {
+    api.on(
+      'get',
+      '/api/activity',
+      inTurn(refusal(500, 'Activity unreachable'), { events: [event({ label: 'Fed-batch A' })] })
+    );
+    await renderApp(<RecentActivity />);
+
+    expect(await screen.findByText('Activity unreachable')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('listitem')).toHaveTextContent('Run added · Fed-batch A');
   });
 });
 
@@ -293,5 +411,35 @@ describe('StatsCards', () => {
     expect(linkFor('Runs in workspace')).toHaveAttribute('href', '/runs');
     expect(linkFor('Completed runs')).toHaveAttribute('href', '/runs?status=completed');
     expect(linkFor('Ingestions, last 7 days')).toHaveAttribute('href', '/upload');
+  });
+
+  it('renders skeletons instead of placeholder numbers while loading', async () => {
+    api.on('get', '/api/ingestions', deferredReply<never>().promise);
+    const { container } = await renderApp(<StatsCards />);
+
+    await waitFor(() => expect(api.requests).toHaveLength(3));
+    expect(container.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
+    expect(screen.queryByText('--')).not.toBeInTheDocument();
+  });
+
+  it('offers a retry rather than numbers when the workspace data fails to load', async () => {
+    api.on(
+      'get',
+      '/api/ingestions',
+      inTurn(refusal(500, 'Workspace unreachable'), {
+        jobs: [],
+        total: 5,
+        limit: 1,
+        offset: 0,
+        has_more: true,
+      })
+    );
+    await renderApp(<StatsCards />);
+
+    expect(await screen.findByText('Workspace unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('42')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('42')).toBeInTheDocument();
   });
 });

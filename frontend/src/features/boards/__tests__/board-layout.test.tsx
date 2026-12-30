@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flaggedSeriesFixture } from '@/__tests__/artifact-fixtures';
-import { refusal } from '@/__tests__/fetch-stub';
+import { inTurn, refusal } from '@/__tests__/fetch-stub';
 import { freshness } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -14,11 +14,12 @@ import {
   narrativeItem,
   narrativeMaterialization,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { Theme } from '@/components/theme-provider';
 import { KpiPayloadSchema } from '@/lib/validation/artifacts.schema';
 import BoardEditorView from '../board-editor-view';
-import { BOARD, stubBoardApi } from './board-api-stub';
+import { BOARD, boardReply, MATERIALIZATION, stubBoardApi, unavailable } from './board-api-stub';
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
@@ -40,6 +41,44 @@ const openView = (initialTheme?: Theme) =>
   });
 
 describe('board editor layout', () => {
+  it('keeps every item, its evidence and its controls reachable', async () => {
+    await openView();
+
+    await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Move up' })).toHaveLength(2);
+    expect(screen.getByRole('region', { name: 'Citations of Interpretation' })).toBeInTheDocument();
+  });
+
+  it('names a document narrative and links to its artifact from its options', async () => {
+    await openView();
+    const narrative = await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
+
+    expect(within(narrative).getByRole('heading', { name: 'Interpretation' })).toBeInTheDocument();
+    const options = within(narrative).getByText('Item options').closest('details') as HTMLElement;
+    expect(within(options).getByRole('link', { name: 'Open Interpretation' })).toHaveAttribute(
+      'href',
+      `/artifacts/${boardIds.narrativeArtifact}`
+    );
+  });
+
+  it("reads as a document: no provenance, and status folded under each item's options", async () => {
+    await openView();
+    const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
+    await screen.findByTestId('chart');
+
+    expect(screen.queryByRole('region', { name: 'Provenance' })).not.toBeInTheDocument();
+    const options = within(chart).getByText('Item options').closest('details');
+    expect(options).not.toHaveAttribute('open');
+    expect(
+      within(options as HTMLElement).getByRole('combobox', { name: 'Binding' })
+    ).toBeInTheDocument();
+    expect(
+      within(options as HTMLElement).getByRole('button', { name: 'Move up' })
+    ).toBeInTheDocument();
+    expect(within(chart).getByRole('textbox', { name: 'Caption' }).closest('details')).toBeNull();
+  });
+
   it('shows the run and retained value and reveals copyable provenance for one row at a time', async () => {
     const user = userEvent.setup();
     api.serveBoard(boardDetail([kpiItem()]));
@@ -103,7 +142,7 @@ describe('board editor layout', () => {
   });
 });
 
-describe.each(['light'] as const)('board editor in the %s theme', (initialTheme) => {
+describe.each(['light', 'dark'] as const)('board editor in the %s theme', (initialTheme) => {
   it('states freshness, binding and citation state in words, never in colour alone', async () => {
     api.serveBoard(
       boardDetail([
@@ -143,7 +182,36 @@ describe.each(['light'] as const)('board editor in the %s theme', (initialTheme)
   });
 });
 
+it('renders the frozen response label, terms and means on the board', async () => {
+  const response = { ...effectsPayload.responses[0], label: 'Frozen titer', choices: [] };
+  api.serveBoard(boardDetail([chartItem({ kind: 'effects:v1', title: 'Saved fit' })]));
+  api.serveEvidence(
+    chartMaterialization({
+      payload: {
+        kind: 'effects:v1',
+        schema_version: 1,
+        capture_id: boardIds.chart,
+        cause: 'artifact',
+        analysis_plan_revision: response.analysis_plan_revision,
+        convention_version: response.convention_version,
+        model_version: effectsPayload.model_version,
+        inputs_digest: response.inputs_digest,
+        response,
+      },
+    })
+  );
+
+  await openView();
+  const card = within(await screen.findByRole('article', { name: 'Board item 1: Saved fit' }));
+  expect(await card.findByRole('heading', { name: 'Frozen titer' })).toBeVisible();
+  expect(card.getByRole('region', { name: 'Terms for Frozen titer' })).toHaveTextContent(
+    'Temperature'
+  );
+  expect(card.getByRole('table', { name: /cell means/i })).toHaveTextContent('0.1');
+});
+
 describe('board editor load errors', () => {
+  const UNAVAILABLE = 'The server is unavailable. Try again shortly.';
   const chart = { name: 'Board item 1: Synthetic titer' };
 
   it('says a foreign or absent board is not visible without echoing the id', async () => {
@@ -153,6 +221,15 @@ describe('board editor load errors', () => {
       await screen.findByText('This board is not visible in this workspace.')
     ).toBeInTheDocument();
     expect(screen.queryByText(new RegExp(boardIds.board))).not.toBeInTheDocument();
+  });
+
+  it('shows a failed board read and loads the board on retry', async () => {
+    api.on('get', BOARD, inTurn(unavailable(), boardReply()));
+    await openView();
+    expect(await screen.findByText(UNAVAILABLE)).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('article', chart)).toBeInTheDocument();
   });
 
   it('reports an unavailable item’s evidence rather than drawing nothing', async () => {
@@ -165,5 +242,17 @@ describe('board editor load errors', () => {
         'The evidence this item shows is no longer visible in this workspace.'
       )
     ).toBeInTheDocument();
+  });
+
+  it('shows a failed evidence read and draws the item on retry', async () => {
+    api.serveBoard(boardDetail([chartItem()]));
+    api.on('get', MATERIALIZATION, inTurn(unavailable(), chartMaterialization()));
+    await openView();
+    await screen.findByRole('article', chart);
+    expect(await screen.findByText(UNAVAILABLE)).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    expect(screen.queryByText(UNAVAILABLE)).toBeNull();
   });
 });

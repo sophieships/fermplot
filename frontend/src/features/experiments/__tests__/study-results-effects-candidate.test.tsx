@@ -110,8 +110,39 @@ it('identifies each block even when the settings coincide', async () => {
   ).toBeVisible();
 });
 
+it('distinguishes unlabeled runs from a failed search in a named block', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  response.fit!.candidate_refusal = {
+    reason: 'execution_block_required',
+    response_labels: ['Acetate', 'Titer'],
+    blocks: ['late'],
+  };
+
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderEffects(effects);
+  const section = screen.getByRole('region', { name: 'Candidate for confirmation' });
+  expect(section).toHaveTextContent('Give unlabeled runs a block label to predict one new run.');
+  expect(section).toHaveTextContent(
+    'The search found no supported candidate that meets the limits for Acetate, Titer in block late.'
+  );
+});
+
 it.each([
   ['execution_block_required', 'Give unlabeled runs a block label to predict one new run.'],
+  ['limited_response_not_fitted', 'Could not fit Max methanol for the candidate search.'],
+  [
+    'no_feasible_setting',
+    'The search found no supported setting that meets the limit for Max methanol.',
+  ],
+  [
+    'prediction_interval_too_wide',
+    'The prediction interval for one new unit cannot fit inside the required range for Max methanol.',
+  ],
+  [
+    'prediction_out_of_bounds',
+    'An optimum that meets the limit for Max methanol has a prediction or interval that exceeds the supported numeric range.',
+  ],
 ] as const)('shows the %s search refusal in the candidate section', async (reason, message) => {
   const effects = structuredClone(effectsPayload);
   const response = effects.responses[0];
@@ -138,6 +169,15 @@ it.each<{ refusal: NonNullable<EffectsFit['candidate_refusal']>; message: string
     },
     message:
       'An optimum that meets the limit for Acetate in blocks early, late has a prediction or interval that exceeds the supported numeric range. The search found no supported candidate that meets the limit for Acetate in block cold.',
+  },
+  {
+    refusal: {
+      reason: 'execution_block_required',
+      response_labels: [],
+      out_of_bounds_blocks: ['late'],
+    },
+    message:
+      'Give unlabeled runs a block label to predict one new run. An optimum in block late has a prediction or interval that exceeds the supported numeric range.',
   },
 ])(
   'separates an unrepresentable optimum from an infeasible block: $refusal.reason, $refusal.out_of_bounds_blocks',
@@ -251,6 +291,12 @@ it('distinguishes a single held-out run from the fitted group averages and expla
 
 it.each([
   [[1, 1], [2], 'Unit sizes differ · Observed 2 runs per unit · Fitted 1 run per unit'],
+  [[2, 2], [1, 1], 'Unit sizes differ · Observed 1 run per unit · Fitted 2 runs per unit'],
+  [[2, 2], [6], 'Unit sizes differ · Observed 6 runs per unit · Fitted 2 runs per unit'],
+  [[2, 2], [2, 1], 'Unit sizes vary · Observed 1–2 runs per unit · Fitted 2 runs per unit'],
+  [[1, 3], [2, 2], 'Unit sizes vary · Observed 2 runs per unit · Fitted 1–3 runs per unit'],
+  [[2, 6], [2, 6], 'Unit sizes vary · Observed 2–6 runs per unit · Fitted 2–6 runs per unit'],
+  [[2, 2], [2, 2], null],
 ] as const)(
   'compares fitted sizes %j with observed sizes %j',
   async (fitted, observed, warning) => {
@@ -356,3 +402,91 @@ it('shows the confirmation interval for the current runs and the result of each 
     screen.getByText(/Confirmation limits across responses · 2 pass · 0 fail · 1 unknown/)
   ).toBeVisible();
 });
+
+it('shows the confirmation estimate and support when the interval is unavailable', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  response.fit!.factor_coding.Temperature = {
+    kind: 'numeric',
+    center: '30',
+    half_range: '7.5',
+    unit: '°C',
+  };
+  response.fit!.confirmations = [
+    {
+      natural: { Temperature: '3000000', IPTG: '0.1' },
+      coded: { Temperature: 399996, IPTG: '0.1' },
+      block: null,
+      prediction: {
+        estimate: 3,
+        support: {
+          status: 'outside_range',
+          leverage: 1000000,
+          max_leverage: 0.5,
+          factors: ['Temperature'],
+        },
+        interval: null,
+      },
+      m: 1,
+      units: 1,
+      grouped_units: false,
+      mean: 4,
+      inside: null,
+      runs: [
+        {
+          run_id: '00000000-0000-4000-8000-000000000011',
+          run_name: 'Confirmation A',
+          value: 4,
+          limits: [],
+        },
+      ],
+      reason: 'prediction_out_of_bounds',
+    },
+  ];
+
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderEffects(effects);
+  const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
+  expect(section.getByText('3 g/L')).toBeVisible();
+  expect(section.getByText('Outside tested ranges or combinations: Temperature')).toBeVisible();
+  expect(
+    section.getByText('The interval is outside the range the response scale can represent.')
+  ).toBeVisible();
+  expect(section.getByText('Unavailable')).toBeVisible();
+});
+
+it.each(['future', null])(
+  'keeps observations and explains the missing interval for %s',
+  async (block) => {
+    const effects = structuredClone(effectsPayload);
+    const response = effects.responses[0];
+    response.fit!.confirmations = [
+      {
+        natural: { Temperature: '30', IPTG: '0.1' },
+        coded: { Temperature: '30', IPTG: '0.1' },
+        block,
+        prediction: null,
+        m: 2,
+        units: 2,
+        grouped_units: false,
+        mean: 5.2,
+        inside: null,
+        runs: [5.1, 5.3].map((value, index) => ({
+          run_id: `00000000-0000-4000-8000-00000000001${index}`,
+          run_name: `Confirmation ${index + 1}`,
+          value,
+          limits: [{ lower: 5, upper: null, verdict: 'pass' }],
+        })),
+        reason: 'execution_block_not_fitted',
+      },
+    ];
+    expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+    await renderEffects(effects);
+    const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
+    if (block) expect(section.getByText(block)).toBeVisible();
+    expect(section.getByText('5.2 g/L')).toBeVisible();
+    expect(section.getByRole('row', { name: 'Confirmation 1 5.1 g/L pass' })).toBeVisible();
+    expect(section.getByText('Unavailable')).toBeVisible();
+    expect(section.getByText('These runs do not identify a block used in the fit.')).toBeVisible();
+  }
+);

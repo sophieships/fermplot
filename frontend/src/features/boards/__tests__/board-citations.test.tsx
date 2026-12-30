@@ -12,7 +12,7 @@ import {
 import { renderApp } from '@/__tests__/test-app';
 import type { BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
-import { stubBoardApi } from './board-api-stub';
+import { MATERIALIZATION, stubBoardApi } from './board-api-stub';
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
@@ -59,6 +59,58 @@ async function open(narrativePosition = 2) {
 }
 
 describe('narrative citation pins', () => {
+  it('names the cited item and reports its pin as current', async () => {
+    await open();
+
+    const citations = screen.getByRole('region', { name: 'Citations of Interpretation' });
+    expect(within(citations).getByText('Cites current evidence')).toBeInTheDocument();
+    expect(within(citations).getByText('Synthetic titer')).toBeInTheDocument();
+    expect(within(citations).getByText(`materialization ${boardIds.chart}`)).toBeInTheDocument();
+  });
+
+  it('shows neutral item labels for unfamiliar binding, origin and citation status', async () => {
+    const item = narrativeItem();
+    Reflect.set(item, 'binding', 'constructor');
+    Reflect.set(item, 'origin', '__proto__');
+    Reflect.set(item.citations[0], 'state', '__proto__');
+    api.serveBoard(boardDetail([chartItem(), item]));
+
+    await open();
+
+    const narrative = screen.getByRole('article', { name: 'Board item 2: Interpretation' });
+    expect(within(narrative).getByText('Binding unknown')).toBeInTheDocument();
+    expect(within(narrative).getByText('Origin unknown')).toBeInTheDocument();
+    expect(within(narrative).getByText('Citation status unknown')).toBeInTheDocument();
+  });
+
+  it('says an uncited narrative is the author’s own text', async () => {
+    api.serveBoard(boardDetail([chartItem(), narrativeItem({ citations: [] })]));
+    await open();
+
+    expect(screen.getByText('This narrative cites no evidence on this board.')).toBeInTheDocument();
+  });
+
+  it('moves the chart on a refresh and leaves the citation where its author put it', async () => {
+    api.serveBoard(
+      boardDetail([
+        chartItem({ materialization_id: boardIds.refreshedChart }),
+        narrativeItem({ citations: [pin(boardIds.chart, 'older')] }),
+      ])
+    );
+    serve(boardIds.refreshedChart, boardIds.narrative, boardIds.chart);
+    await open();
+
+    expect(
+      api.requestsTo('get', MATERIALIZATION).map(({ pathParams }) => pathParams.materialization_id)
+    ).toContain(boardIds.refreshedChart);
+    expect(screen.queryByText(new RegExp(boardIds.refreshedChart))).not.toBeInTheDocument();
+    const citations = screen.getByRole('region', { name: 'Citations of Interpretation' });
+    expect(within(citations).getByText('Cites older evidence')).toBeInTheDocument();
+    expect(within(citations).getByText(`materialization ${boardIds.chart}`)).toBeInTheDocument();
+    expect(screen.getByText(/Rebinding is two explicit steps/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rebind citations' })).not.toBeInTheDocument();
+  });
+
   it('keeps the pin through a reorder, so an edit alone never rebinds it', async () => {
     api.serveBoard(
       boardDetail([

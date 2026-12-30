@@ -2,9 +2,13 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
-import { ingestionJob, ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import {
+  ingestionJob,
+  ingestionListItem,
+  ingestionResult,
+} from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type {
   IngestionJobDetail as IngestionJob,
   IngestionJobListItem,
@@ -75,6 +79,19 @@ describe('DataLibraryView', () => {
     vi.restoreAllMocks();
   });
 
+  it('names the page and reaches the metric library, instead of promising a feature', async () => {
+    answerList(listing([job()]));
+    await renderView();
+
+    expect(screen.getByRole('heading', { name: 'Data library' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Metric library/ })).toHaveAttribute(
+      'href',
+      '/data-library/metrics'
+    );
+    expect(screen.queryByText(/Coming Soon/i)).not.toBeInTheDocument();
+    await screen.findByRole('link', { name: 'Fed-batch 12' });
+  });
+
   it('lists each source with what it landed and the run it landed in', async () => {
     answerList(listing([job()]));
     await renderView();
@@ -107,6 +124,21 @@ describe('DataLibraryView', () => {
     await userEvent.click(screen.getByRole('link', { name: 'fedbatch.csv' }));
     const reopened = await screen.findByRole('dialog', { name: 'fedbatch.csv' });
     expect(await within(reopened).findByText('Superseded')).toBeInTheDocument();
+  });
+
+  it('shows the Excel row note in the detail dialog for a completed file', async () => {
+    answerList(listing([]));
+    answerDetail({
+      ...detail('completed'),
+      filename: 'planned.xlsx',
+      result: ingestionResult({ filename: 'planned.xlsx', excel_time_rows: [3, 4] }),
+    });
+    await renderView('ingestion=job-1');
+
+    const dialog = await screen.findByRole('dialog', { name: 'planned.xlsx' });
+    const note = within(dialog).getByText(/less than 1 millisecond apart/);
+    expect(note).toHaveTextContent('Rows 3 and 4');
+    expect(note).toHaveTextContent('CSV or ISO-8601 text');
   });
 
   it('refreshes the running ingestion in the dialog until it completes', async () => {
@@ -199,7 +231,99 @@ describe('DataLibraryView', () => {
     expect(screen.getByText('3 samples · 8 results')).toBeInTheDocument();
   });
 
+  it('labels each job with its state', async () => {
+    answerList(
+      listing([
+        job({ id: 'waiting', run_name: 'Run waiting', status: 'pending' }),
+        job({ id: 'working', run_name: 'Run working', status: 'running' }),
+        job({ id: 'broken', run_name: 'Run broken', status: 'failed' }),
+        job({ id: 'dropped', run_name: 'Run dropped', status: 'dead_letter' }),
+        job({ id: 'replaced', run_name: 'Run replaced', status: 'superseded' }),
+      ])
+    );
+    await renderView();
+    expect(await screen.findByRole('row', { name: /Run waiting/ })).toHaveTextContent('Pending');
+    expect(screen.getByRole('row', { name: /Run working/ })).toHaveTextContent('Running');
+    expect(screen.getByRole('row', { name: /Run broken/ })).toHaveTextContent('Failed');
+    expect(screen.getByRole('row', { name: /Run dropped/ })).toHaveTextContent('Failed');
+    expect(screen.getByRole('row', { name: /Run replaced/ })).toHaveTextContent('Superseded');
+  });
+
+  it('offers the upload path when nothing has been ingested', async () => {
+    answerList(listing([]));
+    await renderView();
+
+    expect(await screen.findByText(/Nothing ingested yet/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Upload a file' })).toHaveAttribute('href', '/upload');
+  });
+
+  it('offers a retry rather than an empty table when the listing fails', async () => {
+    answerList(refusal(500, 'Ingestions unreachable'));
+    await renderView();
+
+    expect(await screen.findByText('Ingestions unreachable')).toBeInTheDocument();
+    expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
+
+    answerList(listing([job()]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('fedbatch.csv')).toBeInTheDocument();
+  });
+
+  it('stops after ten failed reads until a retry, which is disabled while it reads', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    answerList(listing([job({ status: 'running' })]), refusal(503, 'Unavailable'));
+    await renderView();
+    await act(async () => vi.advanceTimersByTimeAsync(600000));
+    expect(listReads()).toHaveLength(11);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(3600000);
+    });
+    expect(listReads()).toHaveLength(11);
+
+    const read = deferredReply<Listing>();
+    answerList(read.promise);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(listReads()).toHaveLength(12);
+    expect(screen.getByRole('button', { name: 'Checking status…' })).toBeDisabled();
+    await act(async () => {
+      read.resolve(listing([job()]));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('1,204 rows')).toBeInTheDocument();
+    expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
+  });
+
   describe('paging the listing', () => {
+    it('says how many ingestions there are, not just how many fit on a page', async () => {
+      answerList(listing(pageOfJobs(1), { total: 619 }));
+      await renderView();
+
+      expect(await screen.findByText('619 ingestions, newest first')).toBeInTheDocument();
+      expect(screen.getByText('Page 1 of 25')).toBeInTheDocument();
+    });
+
+    it('counts a lone ingestion in the singular', async () => {
+      answerList(listing([job()]));
+      await renderView();
+
+      expect(await screen.findByText('1 ingestion, newest first')).toBeInTheDocument();
+    });
+
+    it('asks the server for the page the URL names', async () => {
+      answerList(listing(pageOfJobs(51), { total: 619, offset: 50 }));
+      await renderView('page=3');
+
+      await screen.findByText('file-51.csv');
+      expect(listQueries()).toEqual([{ limit: '25', offset: '50' }]);
+      expect(screen.getByText('Page 3 of 25')).toBeInTheDocument();
+    });
+
     it('pushes the page it moves to onto the URL, so it can be linked to and walked back', async () => {
       answerList(listing(pageOfJobs(1), { total: 619 }));
       const { router } = await renderView();
@@ -208,6 +332,17 @@ describe('DataLibraryView', () => {
       await userEvent.click(screen.getByRole('button', { name: /Next/ }));
 
       await waitFor(() => expect(router.state.location.href).toBe('/data-library?page=2'));
+      expect(router.history.length).toBe(2);
+    });
+
+    it('drops the parameter rather than writing page=1, and keeps the rest of the query', async () => {
+      answerList(listing(pageOfJobs(26), { total: 619, offset: 25 }));
+      const { router } = await renderView('page=2&tab=sources');
+
+      await screen.findByText('file-26.csv');
+      await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
+
+      await waitFor(() => expect(router.state.location.href).toBe('/data-library?tab=sources'));
       expect(router.history.length).toBe(2);
     });
 
@@ -222,5 +357,34 @@ describe('DataLibraryView', () => {
       await waitFor(() => expect(router.state.location.href).toBe('/data-library'));
       expect(router.history.length).toBe(1);
     });
+
+    it('treats a page number that is not one as page 1', async () => {
+      answerList(listing(pageOfJobs(1), { total: 619 }));
+      await renderView('page=-4');
+
+      await screen.findByText('file-1.csv');
+      expect(listQueries()).toEqual([{ limit: '25', offset: '0' }]);
+    });
+
+    it('leaves out the controls when everything fits on one page', async () => {
+      answerList(listing([job()]));
+      await renderView();
+
+      await screen.findByText('fedbatch.csv');
+      expect(
+        screen.queryByRole('navigation', { name: 'Data source pages' })
+      ).not.toBeInTheDocument();
+    });
   });
+});
+
+it('shows an unknown status alongside the uploaded file', async () => {
+  const item = job();
+  Reflect.set(item, 'status', '__proto__');
+  answerList(listing([item]));
+
+  await renderView();
+
+  const row = await screen.findByRole('row', { name: /fedbatch\.csv/i });
+  expect(within(row).getByText('Unknown')).toBeVisible();
 });

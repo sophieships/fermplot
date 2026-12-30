@@ -1,9 +1,9 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Alert } from '@/components/ui/alert';
-import { StatusBadge } from '@/components/ui/badge';
+import { QualityBadge, StatusBadge } from '@/components/ui/badge';
 import { RunStatus } from '@/lib/run-status';
-import { RUN_STATUS_META } from '@/lib/status';
+import { QUALITY_META, RUN_STATUS_META } from '@/lib/status';
 
 afterEach(() => {
   cleanup();
@@ -29,6 +29,11 @@ describe('Alert', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('defaults to info so a variant can never be missing', () => {
+    render(<Alert>Plain</Alert>);
+    expect(screen.getByRole('status')).toHaveTextContent('Plain');
+  });
 });
 
 describe('StatusBadge', () => {
@@ -43,4 +48,17 @@ describe('StatusBadge', () => {
     render(<StatusBadge status="not_a_status" />);
     expect(screen.getByText('Unknown')).toBeInTheDocument();
   });
+});
+
+describe('QualityBadge', () => {
+  it.each(['good', 'suspect', 'bad'] as const)(
+    'pairs the %s flag with a glyph as well as a label',
+    (quality) => {
+      const { container } = render(<QualityBadge quality={quality} />);
+
+      const meta = QUALITY_META[quality];
+      expect(screen.getByText(meta.label)).toBeInTheDocument();
+      expect(container.querySelector('[aria-hidden="true"]')).toHaveTextContent(meta.glyph);
+    }
+  );
 });

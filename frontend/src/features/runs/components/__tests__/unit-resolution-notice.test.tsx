@@ -3,6 +3,24 @@ import { describe, expect, it } from 'vitest';
 import { UnitResolutionNotice } from '../unit-resolution-notice';
 
 describe('UnitResolutionNotice', () => {
+  it('renders nothing when every unit resolved and every assay converted', () => {
+    const { container } = render(
+      <UnitResolutionNotice
+        warnings={[
+          {
+            code: 'duplicate_timestamp',
+            message: '2 curated rows share a time',
+            count: 2,
+            detail: [],
+          },
+        ]}
+        excludedAssays={[]}
+      />
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('names the columns whose unit symbol matched no unit, with their row counts', () => {
     render(
       <UnitResolutionNotice

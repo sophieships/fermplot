@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import type { SizingRecord } from '@/lib/api/endpoints/design-planner';
-import { experiment } from './analysis-plan-fixtures';
+import { experiment, plan } from './analysis-plan-fixtures';
 import {
   cells,
   design,
@@ -13,7 +14,15 @@ import {
   scientist,
   unit,
 } from './design-planner-fixtures';
-import { detect, reference, requestedInputs, response, submit } from './design-sizing-fixtures';
+import {
+  detect,
+  found,
+  openSizing,
+  reference,
+  requestedInputs,
+  response,
+  submit,
+} from './design-sizing-fixtures';
 import { id, snapshot } from './experiment-design-fixtures';
 
 const reason = 'Allow for a lost observation.';
@@ -79,6 +88,77 @@ it('recovers only the reviewed loss-protected allocation after a lost receipt', 
   expect(headers.get('If-Match')).toBe(snapshot.etag);
   expect(headers.get('Idempotency-Key')).toBeTruthy();
   expect(writes[1].headers.get('Idempotency-Key')).toBe(headers.get('Idempotency-Key'));
+});
+
+it('reviews a named precision target and invalidates both policies after a stale write', async () => {
+  scientist();
+  const titer = {
+    id: unit,
+    label: 'Titer',
+    unit_symbol: 'g/L',
+    scale: 'log' as const,
+    retired: false,
+  };
+  const { requests, writes } = await renderPlanner(
+    'sizing',
+    () =>
+      response({
+        ...reference,
+        inputs: requestedInputs(requests),
+        response_label: 'Titer',
+        response_unit_symbol: 'g/L',
+        intact: found(
+          Array.from({ length: 25 }, (_, index) => index + 1),
+          [
+            {
+              probability: 0.9122168308,
+              worst_loss_probability: 0.8699945469,
+              standard_error: 0.40089,
+              worst_loss_standard_error: 0.407,
+            },
+          ]
+        ),
+        any_one_loss: {
+          first_found: null,
+          digest: null,
+          ranges: [{ first: 25, last: 25, status: 'below_target' }],
+        },
+      }),
+    factors,
+    {
+      analysis: { ...plan, response_options: [titer] },
+      apply: () => jsonResponse({ detail: { code: 'inputs_changed' } }, { status: 409 }),
+    }
+  );
+  openSizing();
+  field(/Goal/, 'precision');
+  field(/Target probability/, '90');
+  field(/half-width/, '1');
+  field(/Residual SD 1/, '1');
+  field(/Total capacity/, '29');
+  submit();
+  await screen.findByRole('region', { name: 'Run counts' });
+  expect(screen.getAllByRole('button', { name: /Review adoption/ })).toHaveLength(1);
+  const dialog = await review('All runs intact');
+  expect(dialog).toHaveTextContent(
+    'Titer (g/L) · natural log scale · Temperature · 95% CI half-width ≤ 1'
+  );
+  expect(dialog).toHaveTextContent('Target 90%');
+  expect(within(dialog).getByRole('columnheader', { name: 'Intact probability' })).toBeVisible();
+  expect(dialog).toHaveTextContent('91.22%');
+  field(/Reason for adoption/, 'Meet the interval width target.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Adopt design' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Find run counts again/);
+  expect(writes[0].body).toMatchObject({
+    policy: 'intact',
+    digest: '25'.padStart(64, '0'),
+    request: {
+      response_id: unit,
+      analysis_scale: 'log',
+      goal: { kind: 'precision', half_width: 1 },
+    },
+  });
+  expect(screen.queryByRole('region', { name: 'Run counts' })).toBeNull();
 });
 
 it('reads original signed equivalence and pilot assumptions from the saved decision', async () => {
@@ -154,4 +234,33 @@ it('reads original signed equivalence and pilot assumptions from the saved decis
     'unit-12'
   );
   expect(requests).toHaveLength(0);
+});
+
+it('withdraws an unsubmitted sizing review when the experiment changes', async () => {
+  scientist();
+  const { rerender, writes } = await renderPlanner('sizing', () => response());
+  detect();
+  submit();
+  await review('All runs intact');
+  rerender(design({ ...experiment, context_revision: '2' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Review adoption/ })).toBeNull();
+  expect(writes).toHaveLength(0);
+});
+
+it('requires a refresh if the sizing answer used a different response', async () => {
+  scientist();
+  const { writes } = await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      inputs: { ...reference.inputs, response_id: unit },
+      response_label: 'Yield',
+      response_unit_symbol: '%',
+    })
+  );
+  detect();
+  submit();
+  expect(await screen.findByRole('button', { name: 'Refresh design' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Review adoption/ })).toBeNull();
+  expect(writes).toHaveLength(0);
 });

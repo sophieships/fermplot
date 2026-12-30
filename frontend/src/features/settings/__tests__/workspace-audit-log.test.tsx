@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { deferredReply, stubApiFetch } from '@/__tests__/fetch-stub';
+import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
 import type { AuditLogEntry } from '@/lib/api/endpoints/workspace-audit-logs';
@@ -63,7 +63,7 @@ beforeEach(() => {
 });
 
 describe('WorkspaceAuditLogView', () => {
-  it.each(['scientist'] as const)(
+  it.each(['scientist', 'technician', 'viewer'] as const)(
     'guards the view for non-admin role %s without querying the API',
     async (role) => {
       await openView({ role });
@@ -280,5 +280,40 @@ describe('WorkspaceAuditLogView', () => {
 
     unmount();
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('surfaces CSV export failures cleanly', async () => {
+    const user = userEvent.setup();
+    api.on('get', LOGS, ({ query }) =>
+      query.get('format') === 'csv' ? refusal(429, 'Too Many Requests') : page([updateEntry])
+    );
+
+    await openView();
+    await screen.findByRole('row', { name: /alice@lab\.org/ });
+
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    expect(
+      await screen.findByText('Too many requests. Wait before trying again.')
+    ).toBeInTheDocument();
+  });
+
+  it('shows LoadError on read failure and retries cleanly', async () => {
+    api.on('get', LOGS, inTurn(new Response(null, { status: 503 }), page([updateEntry])));
+    await openView();
+
+    expect(
+      await screen.findByText('The server is unavailable. Try again shortly.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No audit events match the active filters.')).toBeNull();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('row', { name: /alice@lab\.org/ })).toBeInTheDocument();
+  });
+
+  it('keeps requests closed during a workspace switch', async () => {
+    await openView({ isSwitching: true });
+    expect(screen.getByText('Loading audit log…')).toBeInTheDocument();
+    expect(api.requestsTo('get', LOGS)).toEqual([]);
   });
 });

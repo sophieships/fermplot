@@ -17,10 +17,23 @@ import {
   renderMappings,
   reprocessJob,
   serveMappings,
+  serveMetrics,
 } from './mapping-review-fixtures';
 
 const CONFIRM = '/api/metric-mappings/{mapping_id}/confirm';
 const confirmButton = () => screen.findByRole('button', { name: 'Confirm' });
+
+it('reports a failed mappings read and reads again on retry', async () => {
+  const api = serveMappings();
+  api.on('get', MAPPINGS, inTurn(refusal(500, 'Mappings are offline.'), mappingPage([mapping])));
+  await renderMappings();
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Mappings are offline.');
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+  expect(await screen.findByText('OD 600 (AU)')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
 
 it('lets a technician edit mappings and tells a viewer which role it needs', async () => {
   serveMappings(mapping);
@@ -116,6 +129,14 @@ describe('assigning a metric', () => {
     expect(pathParams.mapping_id).toBe(unresolved.id);
     expect(body).toEqual({ measurement_type_code: 'glucose' });
   });
+
+  it('says the catalogue is empty when the server has no metric to offer', async () => {
+    serveMetrics(serveMappings(mapping), []);
+    await renderMappings();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    expect(await screen.findByText('No metrics in the catalog.')).toBeInTheDocument();
+  });
 });
 
 describe('a run with 101 mappings', () => {
@@ -126,6 +147,23 @@ describe('a run with 101 mappings', () => {
   }));
   const pageAt = (query: URLSearchParams) =>
     mappingPage(rows, Number(query.get('offset')), Number(query.get('limit')));
+
+  it('pages the mappings and confirms the one on page 2', async () => {
+    const api = serveMappings();
+    api.on('get', MAPPINGS, ({ query }) => pageAt(query));
+    api.on('post', CONFIRM, { ...rows[100], is_confirmed: true });
+    await renderMappings();
+
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }));
+    expect(await screen.findByText('Column 101')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    await userEvent.click(await confirmButton());
+
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    expect(api.lastRequest('post', CONFIRM).pathParams.mapping_id).toBe(rows[100].id);
+  });
 
   it('keeps the page last asked for when an earlier page answers late', async () => {
     const pageTwo = deferredReply<ReturnType<typeof pageAt>>();

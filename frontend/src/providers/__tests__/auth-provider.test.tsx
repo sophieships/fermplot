@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { deferredReply } from '@/__tests__/fetch-stub';
+import { deferredBody, deferredReply } from '@/__tests__/fetch-stub';
 import { type AppRouter, renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { apiClient } from '@/lib/api/client';
@@ -14,6 +14,7 @@ import {
   askedWorkspaces,
   cleanUpAuthHarness,
   failure,
+  flush,
   meRequests,
   noAnswer,
   rememberWorkspace,
@@ -205,6 +206,17 @@ describe('AuthProvider workspace resolution', () => {
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
+  it('asks without a workspace when nothing is remembered', async () => {
+    answerMe(adminPrincipal(null));
+
+    await renderProvider();
+
+    expect(await screen.findByText('choose')).toBeInTheDocument();
+    expect(meRequests()).toHaveLength(1);
+    expect(askedWorkspaces()[0]).toBe(null);
+    expect(apiClient.getActiveWorkspace()).toBeNull();
+  });
+
   it('discards a remembered workspace the server no longer accepts', async () => {
     const staleWorkspaceId = '00000000-0000-0000-0000-000000000199';
     rememberWorkspace(principalId, staleWorkspaceId);
@@ -288,7 +300,9 @@ describe('AuthProvider workspace resolution', () => {
 
   it.each([
     ['/runs/old-workspace-run', '/runs'],
+    ['/boards/old-workspace-board', '/boards'],
     ['/artifacts/old-workspace-artifact', '/artifacts'],
+    ['/reports/old-workspace-publication', '/reports'],
     ['/experiments/old-workspace-experiment/imports', '/experiments'],
   ])('keeps the old scope blocked until %s reaches %s', async (pathname, listRoute) => {
     answerMe(adminPrincipal(sandboxId), adminPrincipal(companyId));
@@ -330,6 +344,27 @@ describe('AuthProvider workspace resolution', () => {
     expect(router.history.length).toBe(1);
   });
 
+  it.each([
+    ['/experiments/old-workspace-experiment'],
+    ['/experiments?search=private-study&status=archived&page=2'],
+  ])('clears experiment context when switching from %s', async (url) => {
+    answerMe(adminPrincipal(sandboxId), adminPrincipal(companyId));
+    const user = userEvent.setup();
+    const { router } = await renderProvider(url);
+    await screen.findByText('Development Sandbox');
+    const navigation = holdNavigation(router);
+
+    await user.click(screen.getByRole('button', { name: 'Select company' }));
+    await waitFor(() => expect(navigation.targets).toEqual(['/experiments']));
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+
+    await navigation.release();
+
+    expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(companyId);
+    expect(router.state.location.href).toBe('/experiments');
+  });
+
   it('rolls back a persona when safe navigation times out', async () => {
     answerMe(adminPrincipal(sandboxId), companyScientistPrincipal(), adminPrincipal(sandboxId));
     const { router } = await renderProvider('/runs/old-workspace-run');
@@ -361,6 +396,27 @@ describe('AuthProvider workspace resolution', () => {
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
   });
 
+  it('clears a pending persona when navigation throws synchronously', async () => {
+    answerMe(adminPrincipal(sandboxId), companyScientistPrincipal());
+    const { router } = await renderProvider('/runs/old-workspace-run');
+    await screen.findByText('Development Sandbox');
+    vi.spyOn(router, 'navigate').mockImplementationOnce(() => {
+      throw new Error('navigation unavailable');
+    });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Select scientist' }));
+
+    expect(await screen.findByText('navigation unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
+
+    await act(() => router.navigate({ to: '/runs', replace: true }));
+    expect(screen.getByText('Development Sandbox')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+  });
+
   it('settles overlapping selections and lets only the first transition activate', async () => {
     const workspaceSelection = deferredReply<Principal>();
     answerMe(adminPrincipal(sandboxId), workspaceSelection.promise);
@@ -388,6 +444,31 @@ describe('AuthProvider workspace resolution', () => {
     expect(meRequests()).toHaveLength(2);
   });
 
+  it('uses the route committed while workspace validation is pending', async () => {
+    const workspaceSelection = deferredReply<Principal>();
+    answerMe(adminPrincipal(sandboxId), workspaceSelection.promise);
+    const { router } = await renderProvider('/runs');
+    await screen.findByText('Development Sandbox');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select company' }));
+    await waitFor(() => expect(meRequests()).toHaveLength(2));
+
+    await act(() => router.navigate({ href: '/analytics/compare?runs=old-workspace-run' }));
+    const navigation = holdNavigation(router);
+    await act(async () => {
+      workspaceSelection.resolve(adminPrincipal(companyId));
+    });
+
+    await waitFor(() => expect(navigation.targets).toEqual(['/analytics/compare']));
+    expect(screen.getByTestId('switching')).toHaveTextContent('switching');
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+
+    await navigation.release();
+
+    expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
+    expect(apiClient.getActiveWorkspace()).toBe(companyId);
+  });
+
   it('rejects a pending transition when the provider unmounts', async () => {
     answerMe(adminPrincipal(sandboxId), adminPrincipal(companyId));
     const { router, unmount } = await renderProvider('/runs/old-workspace-run');
@@ -401,5 +482,64 @@ describe('AuthProvider workspace resolution', () => {
     unmount();
 
     await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('aborts workspace validation without detached scope changes on unmount', async () => {
+    const workspaceSelection = deferredBody<Principal>();
+    answerMe(adminPrincipal(sandboxId), workspaceSelection.response);
+    const { queryClient, router, unmount } = await renderProvider('/runs/old-workspace-run');
+    queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
+    await screen.findByText('Development Sandbox');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start unmount transition' }));
+    await waitFor(() => expect(meRequests()).toHaveLength(2));
+    await flush();
+    const { signal } = meRequests()[1];
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      workspaceSelection.resolve(adminPrincipal(companyId));
+    });
+
+    await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    expect(queryClient.getQueryData(['runs', sandboxId])).toEqual(['old workspace data']);
+    expect(router.state.location.href).toBe('/runs/old-workspace-run');
+    expect(localStorage.setItem).not.toHaveBeenCalledWith(
+      `fermplot.workspace.${principalId}`,
+      companyId
+    );
+  });
+
+  it('rolls back persona validation without detached scope changes on unmount', async () => {
+    const personaSelection = deferredBody<Principal>();
+    answerMe(adminPrincipal(sandboxId), personaSelection.response);
+    const { queryClient, router, unmount } = await renderProvider('/runs/old-workspace-run');
+    queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
+    await screen.findByText('Development Sandbox');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start persona unmount transition' }));
+    await waitFor(() => expect(meRequests()).toHaveLength(2));
+    expect(document.cookie).toContain('fermplot_dev_persona=company-scientist');
+    await flush();
+    const { signal } = meRequests()[1];
+
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      personaSelection.resolve(companyScientistPrincipal());
+    });
+
+    await expect(personaUnmountTransition).rejects.toMatchObject({ name: 'AbortError' });
+    expect(document.cookie).toContain('fermplot_dev_persona=workspace-administrator');
+    expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
+    expect(queryClient.getQueryData(['runs', sandboxId])).toEqual(['old workspace data']);
+    expect(router.state.location.href).toBe('/runs/old-workspace-run');
+    expect(localStorage.setItem).not.toHaveBeenCalledWith(
+      `fermplot.workspace.${principalId}`,
+      companyId
+    );
   });
 });

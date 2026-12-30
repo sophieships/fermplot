@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyRunFacets } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import { setAuthMode } from '@/lib/auth-mode';
 import { apiClient } from '../../client';
 import { ValidationError } from '../../errors';
-import { type RunListResponse, type RunReceipt, runsAPI } from '../runs';
+import { type RunFacetsResponse, type RunListResponse, type RunReceipt, runsAPI } from '../runs';
 
 global.fetch = vi.fn();
 
@@ -84,6 +85,22 @@ describe('runsAPI started bounds', () => {
     expect(requestUrl(mockFetch.mock.lastCall![0]).params).toMatchObject({
       started_after: '2026-11-01T07:00:00.000Z',
       started_before: '2026-11-02T08:00:00.000Z',
+    });
+  });
+
+  it('applies the same day to the facet counts', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ facets: emptyRunFacets, total: 0 } satisfies RunFacetsResponse)
+    );
+
+    await runsAPI.facets({ started_after: '2026-10-10', started_before: '2026-10-10' });
+
+    expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
+      path: '/api/runs/facets',
+      params: {
+        started_after: '2026-10-10T07:00:00.000Z',
+        started_before: '2026-10-11T07:00:00.000Z',
+      },
     });
   });
 });

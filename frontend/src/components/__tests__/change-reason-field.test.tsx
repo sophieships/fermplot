@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type ChangeReason,
   toChangeReasonPayload,
@@ -38,6 +38,47 @@ function ControlledField({
 }
 
 describe('ChangeReasonField', () => {
+  it('renders all six reasons in an accessible radiogroup and disables the note until selected', () => {
+    render(<ControlledField />);
+
+    const group = screen.getByRole('radiogroup', { name: 'Change reason' });
+    expect(group).toBeInTheDocument();
+    for (const label of [
+      'Correction',
+      'Recalibration',
+      'Data curation',
+      'Protocol update',
+      'Cleanup',
+      'Other',
+    ]) {
+      expect(screen.getByRole('radio', { name: label })).toHaveAttribute('aria-checked', 'false');
+    }
+
+    const noteInput = screen.getByLabelText('Note (optional)');
+    expect(noteInput).toBeDisabled();
+    expect(noteInput).not.toBeRequired();
+    expect(noteInput).toHaveAttribute('maxlength', '500');
+  });
+
+  it('selects a reason in one tap, enables the note, and clears both when deselected in optional mode', async () => {
+    const user = userEvent.setup();
+    render(<ControlledField />);
+
+    const correction = screen.getByRole('radio', { name: 'Correction' });
+    await user.click(correction);
+
+    expect(correction).toHaveAttribute('aria-checked', 'true');
+    const noteInput = screen.getByLabelText('Note (optional)');
+    expect(noteInput).toBeEnabled();
+    await user.type(noteInput, 'Fixed inoculation time');
+    expect(noteInput).toHaveValue('Fixed inoculation time');
+
+    await user.click(correction);
+    expect(correction).toHaveAttribute('aria-checked', 'false');
+    expect(noteInput).toBeDisabled();
+    expect(noteInput).toHaveValue('');
+  });
+
   it('requires a note when Other is selected and prevents clearing when required', async () => {
     const user = userEvent.setup();
     render(<ControlledField required />);
@@ -52,6 +93,24 @@ describe('ChangeReasonField', () => {
 
     await user.click(other);
     expect(other).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('renders validation errors and respects disabled state', () => {
+    const onReasonChange = vi.fn();
+    render(
+      <ChangeReasonField
+        reason="other"
+        note=""
+        onReasonChange={onReasonChange}
+        onNoteChange={vi.fn()}
+        disabled
+        error="Enter a note when selecting Other."
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a note when selecting Other.');
+    expect(screen.getByRole('radio', { name: 'Other' })).toBeDisabled();
+    expect(screen.getByLabelText('Note (required)')).toBeDisabled();
   });
 });
 

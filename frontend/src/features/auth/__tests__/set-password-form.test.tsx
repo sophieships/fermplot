@@ -66,6 +66,13 @@ describe('AcceptInviteForm', () => {
     );
   });
 
+  it('treats a missing token as invalid without calling the server', async () => {
+    await open('/invite/accept');
+
+    expect(await screen.findByText(/removed during the beta/)).toBeInTheDocument();
+    expect(api.requests).toEqual([]);
+  });
+
   it('refuses a short or mismatched password before submitting', async () => {
     await open();
     await screen.findByText('Welcome, New Person');
@@ -154,5 +161,15 @@ describe('ResetPasswordForm', () => {
 
     expect(await screen.findByText('Choose a new password, Ada')).toBeInTheDocument();
     expect(api.requestsTo('get', '/api/auth/password-reset')).toHaveLength(2);
+  });
+
+  it('offers sign-in when the server cannot be reached', async () => {
+    api.on('get', '/api/auth/password-reset', () => Promise.reject(new TypeError('Load failed')));
+    await open();
+
+    expect(await screen.findByRole('link', { name: 'Back to sign in' })).toHaveAttribute(
+      'href',
+      '/login'
+    );
   });
 });

@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { expect, expectTypeOf, it, vi } from 'vitest';
 import { deferredReply, type Reply, typedResponse } from '@/__tests__/fetch-stub';
-import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
+import { jsonResponse } from '@/__tests__/json-response';
+import type { DesignProposalPreview, SizingRead } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
 import { lateBody } from './api-fixtures';
 import {
@@ -16,7 +17,7 @@ import {
   renderPlanner,
   unit,
 } from './design-planner-fixtures';
-import { id, snapshot } from './experiment-design-fixtures';
+import { factor, id, snapshot } from './experiment-design-fixtures';
 
 function response(
   proposals = [proposal],
@@ -58,6 +59,25 @@ function fill() {
 function compare() {
   fireEvent.click(screen.getByRole('button', { name: 'Compare designs' }));
 }
+
+it('lets an unnamed response change scale in fixed-count comparisons', async () => {
+  const { requests } = await openPlanner(() => response([proposal], snapshot.etag, 'raw'));
+  fireEvent.click(screen.getByRole('button', { name: 'How many runs?' }));
+  field(/Analysis scale/, 'log');
+  fireEvent.click(screen.getByRole('button', { name: 'Compare a fixed count' }));
+  expect(screen.getByLabelText(/Analysis scale/)).toHaveValue('log');
+  fill();
+  field(/Analysis scale/, 'raw');
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Meaningful/)).toHaveValue(null);
+  fill();
+  compare();
+  await screen.findByRole('radio');
+  expect(requests[0].body).toMatchObject({ analysis_scale: 'raw' });
+  field(/Analysis scale/, '');
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByLabelText(/Analysis scale/)).not.toBeRequired();
+});
 
 it('compares the entered count as a viewer and preserves the exact grid and run order', async () => {
   const { requests } = await openPlanner();
@@ -212,6 +232,26 @@ it('keeps manual budgets across models and checks increments, center feasibility
   });
 });
 
+it('shows bounds for saturated and near-certain power in fixed-count comparisons', async () => {
+  await openPlanner(() =>
+    response([
+      {
+        ...proposal,
+        metrics: {
+          ...proposal.metrics!,
+          power: 1,
+          worst_loss_full_rank: true,
+          worst_loss_power: 0.99999999,
+        },
+      },
+    ])
+  );
+  fill();
+  compare();
+  const table = await screen.findByRole('table', { name: 'Power and single-run loss' });
+  expect(cells(within(table).getAllByRole('row')[1]).slice(0, 2)).toEqual(['> 99.99%', '> 99.99%']);
+});
+
 it('distinguishes lost model rank, missing power, partial precision and unavailable scores', async () => {
   const { user } = await openPlanner(() =>
     response([
@@ -332,6 +372,79 @@ it('blocks comparison during staggered reads and keeps compatible inputs', async
   await screen.findByRole('radio');
 });
 
+it('withdraws results on experiment and factor changes and rejects a newer preview revision', async () => {
+  const { client, rerender } = await openPlanner(
+    vi
+      .fn()
+      .mockImplementationOnce(() => response())
+      .mockImplementationOnce(() => response())
+      .mockImplementation(() => response([proposal], `"experiment:${id}:2"`))
+  );
+  fill();
+  compare();
+  await screen.findByRole('radio');
+  rerender(design({ ...experiment, context_revision: '2' }));
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Compare designs' })).toBeDisabled();
+  client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'response-input-runs'] },
+    homePage({ ...experiment, context_revision: '2' })
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Compare designs' })).toBeEnabled()
+  );
+  compare();
+  await screen.findByRole('radio');
+  client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'design', 'factors'] },
+    { ...snapshot, data: { ...snapshot.data, factors: [{ ...factor, name: 'New setting' }] } }
+  );
+  expect(await screen.findByLabelText(/New setting Low/)).toHaveValue('');
+  expect(screen.queryByRole('radio')).toBeNull();
+  field(/New setting Low/, '1');
+  field(/New setting High/, '2');
+  field(/Noise/, '1');
+  field(/Meaningful/, '2');
+  compare();
+  expect(await screen.findByRole('button', { name: 'Refresh design' })).toBeVisible();
+  expect(screen.queryByRole('radio')).toBeNull();
+});
+
+it('withdraws inputs and prior results on hidden access', async () => {
+  const { user } = await openPlanner(
+    vi
+      .fn()
+      .mockImplementationOnce(() => response())
+      .mockImplementation(() => jsonResponse({ detail: { code: 'not_found' } }, { status: 404 }))
+  );
+  fill();
+  compare();
+  await screen.findByRole('radio');
+  compare();
+  expect(await screen.findByRole('alert')).toHaveTextContent(/design is unavailable/);
+  await user.click(screen.getByRole('tab', { name: 'Factors' }));
+  await user.click(screen.getByRole('tab', { name: 'Planner' }));
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.queryByLabelText(/Temperature Low/)).toBeNull();
+});
+
+it('restricts larger models to one pair and starts with room for residual error', async () => {
+  const axes = Array.from({ length: 11 }, (_, index) => ({
+    ...factor,
+    id: String(index + 1),
+    name: `Factor ${index + 1}`,
+    position: index + 1,
+  }));
+  await openPlanner(undefined, axes);
+  expect(screen.getByLabelText(/Factor 11 High/)).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'Full quadratic' })).toBeNull();
+  field(/Planning model/, 'two_factor_interactions');
+  expect(screen.getByLabelText('Runs including centers')).toHaveValue(16);
+  expect(screen.queryByRole('option', { name: 'All pairs' })).toBeNull();
+  field(/Included interactions/, '2,11');
+  expect(screen.getByLabelText('Target term')).toHaveDisplayValue('Factor 2 × Factor 11');
+});
+
 it('keeps history available outside preview states and withdraws Planner on lost read access', async () => {
   const { client, rerender } = await openPlanner();
   for (const study of [
@@ -370,4 +483,12 @@ it('keeps an estimable target distinct from unavailable power in a saturated mod
     'No',
     'No',
   ]);
+});
+
+it('lets each planner route answer only with its own document', () => {
+  type Call = Parameters<typeof renderPlanner>;
+  expectTypeOf<['preview', Reply<DesignProposalPreview>]>().toExtend<Call>();
+  expectTypeOf<['sizing', Reply<SizingRead>]>().toExtend<Call>();
+  expectTypeOf<['preview', Reply<SizingRead>]>().not.toExtend<Call>();
+  expectTypeOf<['sizing', Reply<DesignProposalPreview>]>().not.toExtend<Call>();
 });

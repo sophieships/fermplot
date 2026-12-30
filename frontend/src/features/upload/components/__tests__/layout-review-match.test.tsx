@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
-import { type ApiFetchStub, inTurn } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
 import {
   previewAccounting,
   previewOf,
@@ -25,6 +25,7 @@ import {
   inspectionReply,
   PREVIEW,
   PROFILE,
+  PROFILES,
   previewed,
   proposedRevisions,
   REVISION,
@@ -32,7 +33,7 @@ import {
   replayKey,
   serveProfileCommands,
 } from '../../__tests__/upload-api';
-import { STAGED, twoChannelInspection, twoChannels } from './layout-review-fixtures';
+import { overBound, STAGED, twoChannelInspection, twoChannels } from './layout-review-fixtures';
 import {
   approveButton,
   onUpload,
@@ -43,6 +44,7 @@ import {
 
 const OTHER_PROFILE = '12121212-1212-4121-8121-121212121212';
 const OTHER_REVISION = '99999999-9999-4999-8999-999999999999';
+const creationReceipt = profileReceipt('source_profiles.create', 'source_profile', PROFILE_ID);
 const proposalReceipt = profileReceipt(
   'source_profiles.propose_revision',
   'source_profile_revision',
@@ -92,6 +94,15 @@ it('uploads under the one profile revision a file matches exactly, after preview
     timezone: 'UTC',
   });
   expect(api.requestsTo('post', APPROVE)).toEqual([]);
+});
+
+it('shows the preview limit and uploads an exact match using the loaded revision', async () => {
+  api.on('post', PREVIEW, inTurn(overBound, twoChannels));
+  openMatched([profileMatch('exact')]);
+
+  expect(within(await screen.findByRole('alert')).getByText('300,001')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'assay');
 });
 
 it('leaves the choice between two exact matches to the person', async () => {
@@ -157,7 +168,7 @@ it('previews the chosen exact revision before uploading from its sheet', async (
   await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, OTHER_REVISION, 'timeseries'));
 });
 
-it.each([1])('approves the replacement sheet chosen at header row %i', async (row) => {
+it.each([1, 61])('approves the replacement sheet chosen at header row %i', async (row) => {
   const first = { ...LAYOUT, container: workbookInspection.container };
   const book = {
     ...workbookInspection,
@@ -230,6 +241,17 @@ it.each([1])('approves the replacement sheet chosen at header row %i', async (ro
   expect(api.lastRequest('post', APPROVE).body).toMatchObject({
     preview_digest: 'f'.repeat(64),
   });
+});
+
+it('holds a matched upload while the destination blocks it', async () => {
+  const { block } = openMatched([profileMatch('exact')]);
+  await screen.findByRole('heading', { name: 'Matching profile' });
+
+  block('Review a planned unit upload elsewhere.');
+
+  const upload = screen.getByRole('button', { name: 'Upload' });
+  expect(upload).toBeDisabled();
+  expect(upload).toHaveAccessibleDescription('Review a planned unit upload elsewhere.');
 });
 
 it('shows the file and approved time units before proposing a changed clock', async () => {
@@ -327,6 +349,60 @@ it('resends a proposal whose response was lost with the ETag it was first sent w
   expect(replayKey(retried)).toBe(replayKey(lost));
 });
 
+it('offers several partial matches and extends the one picked', async () => {
+  openMatched([
+    profileMatch('partial', { added: ['DO'], layout: LAYOUT }),
+    profileMatch('partial', {
+      profileId: OTHER_PROFILE,
+      name: 'Old export',
+      added: ['pH', 'DO'],
+      layout: LAYOUT,
+    }),
+  ]);
+
+  const choices = within(await screen.findByRole('group', { name: 'Profile' }));
+  fireEvent.click(choices.getByRole('radio', { name: /^Old export, revision 1/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review new columns' }));
+
+  expect(await screen.findByRole('heading', { name: 'New columns for Old export' })).toBeVisible();
+  expect(await screen.findByRole('combobox', { name: 'Reading of pH' })).toBeVisible();
+});
+
+it('reviews a matched file as a new profile on request', async () => {
+  openMatched([profileMatch('exact')]);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'New profile' }));
+
+  expect(await screen.findByRole('heading', { name: 'Review the layout' })).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'Profile name' })).toHaveValue('export');
+});
+
+it('names a profile name already taken and uploads nothing', async () => {
+  api.on(
+    'post',
+    PROFILES,
+    inTurn(refusal(409, { code: 'source_profile_name_taken' }), creationReceipt)
+  );
+  openMatched([]);
+  const approve = await screen.findByRole('button', { name: 'Approve' });
+  await waitFor(() => expect(approve).toBeEnabled());
+
+  fireEvent.click(approve);
+
+  expect(
+    await screen.findByText('A profile with this name exists. Choose another name.')
+  ).toBeVisible();
+  expect(onUpload).not.toHaveBeenCalled();
+  expect(api.requestsTo('post', APPROVE)).toEqual([]);
+
+  fireEvent.change(screen.getByRole('textbox', { name: 'Profile name' }), {
+    target: { value: 'export 2' },
+  });
+  fireEvent.click(approve);
+  await waitFor(() => expect(onUpload).toHaveBeenCalled());
+  expect(createdProfiles(api)[1].name).toBe('export 2');
+});
+
 it('approves the first revision of the profile it created when reading it back failed', async () => {
   api.on('get', PROFILE, inTurn(dropConnection, sourceProfile()));
   openMatched([]);
@@ -341,4 +417,14 @@ it('approves the first revision of the profile it created when reading it back f
   await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'timeseries'));
   expect(createdProfiles(api)).toHaveLength(1);
   expect(proposedRevisions(api)).toEqual([]);
+});
+
+it('opens layout review when the backend supplies an unrecognized match kind', async () => {
+  const match = profileMatch('exact');
+  Reflect.set(match, 'kind', 'similar');
+
+  openMatched([match]);
+
+  expect(await screen.findByRole('heading', { name: 'Review the layout' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /^Upload$/ })).toBeNull();
 });

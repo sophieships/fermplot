@@ -5,6 +5,7 @@ import { type ApiFetchStub } from '@/__tests__/fetch-stub';
 import { responseAuthoring } from '@/__tests__/fixtures/response';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import type { EffectsFit, StudyEffectsRead } from '@/lib/api/endpoints/study-results';
+import { ids } from './study-results-fixtures';
 import { openStudyResults, serveStudyResults } from './study-results-harness';
 
 const EFFECTS = '/api/experiments/{experiment_id}/effects';
@@ -83,6 +84,54 @@ describe('Study effects', () => {
     expect(api.requestsTo('get', '/api/analysis-choices')).toHaveLength(1);
   });
 
+  it('shows a refusal when the response has no analysis plan revision', async () => {
+    const effects = read();
+    const response = effects.responses[0];
+    Object.assign(response, {
+      outcome: 'refused',
+      fit: null,
+      analysis_plan_revision: null,
+      convention_version: null,
+      choices: response.choices.filter((choice) => choice.origin.kind !== 'convention'),
+      inputs_digest: null,
+      refusal: {
+        reason: 'analysis_plan_missing',
+        unit_id: null,
+        unit_name: null,
+        replicate_group: null,
+        units: [],
+        factors: [],
+        levels: [],
+      },
+    } satisfies Partial<typeof response>);
+
+    const panel = await openEffects(effects);
+    expect(within(panel).getByText('This experiment has no analysis plan revision.')).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(await within(panel).findByText('Choices'));
+    expect(within(panel).getByText('Effects model terms')).toBeVisible();
+    expect(within(panel).queryByText(/Analysis plan revision/)).toBeNull();
+  });
+
+  it('shows an unavailable result when the server adds an outcome', async () => {
+    const effects = read();
+    Reflect.set(effects.responses[0], 'outcome', 'deferred');
+    const panel = await openEffects(effects);
+    expect(within(panel).getByText('Effect estimates unavailable.')).toBeInTheDocument();
+    expect(within(panel).queryByRole('region', { name: 'Terms for Titer' })).toBeNull();
+  });
+
+  it('places the tab between Summary and Jobs', async () => {
+    await openEffects();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Matrix',
+      'Summary',
+      'Effects',
+      'Jobs',
+    ]);
+    expect(api.lastRequest('get', EFFECTS).pathParams).toEqual({ experiment_id: ids.experiment });
+  });
+
   it('reads a fitted response as terms, effects and residual without significance words', async () => {
     const panel = await openEffects();
     const terms = within(panel).getByRole('region', { name: 'Terms for Titer' });
@@ -111,6 +160,26 @@ describe('Study effects', () => {
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
     expect(panel).toHaveTextContent('No outlier at 5% · largest Flask 15, adjusted p 1.0000');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
+  });
+
+  it('labels the coding next to each factor and shows cell levels for categorical factors', async () => {
+    const payload = read();
+    const fit = payload.responses[0].fit!;
+    fit.factor_coding.Temperature = {
+      kind: 'numeric',
+      center: '33.5',
+      half_range: '3.5',
+      unit: '°C',
+    };
+    fit.cells = [{ levels: ['0.1'], units: 8, run: true, estimate: 10, low: 9, high: 11 }];
+
+    const panel = await openEffects(payload);
+    const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
+    expect(row(effects, 'Temperature')).toHaveTextContent('numeric');
+    expect(row(effects, 'IPTG')).toHaveTextContent('categorical');
+    const cells = within(panel).getAllByRole('table', { name: 'Cell means' })[0];
+    expect(within(cells).getByRole('columnheader', { name: 'IPTG' })).toBeVisible();
+    expect(within(cells).getByRole('cell', { name: '0.1' })).toBeVisible();
   });
 
   it('reports an effect as not detected without claiming equivalence', async () => {
@@ -224,6 +293,28 @@ describe('Study effects', () => {
       },
       message: 'Possible outlier at 2.5%: Flask 15 (studentized residual -5.25, adjusted p 0.0059)',
     },
+    {
+      test: {
+        kind: 'tested',
+        unit_id: 'U15',
+        unit_name: 'Flask 15',
+        studentized_residual: -2.04,
+        df: 10,
+        p_value: 0.068,
+        adjusted_p_value: 1,
+        significance_level: 0.1,
+        flagged: false,
+      },
+      message: 'No outlier at 10% · largest Flask 15, adjusted p 1.0000',
+    },
+    {
+      test: { kind: 'unavailable', reason: 'insufficient_residual_df' },
+      message: 'Outlier test unavailable: fewer than two residual degrees of freedom',
+    },
+    {
+      test: { kind: 'unavailable', reason: 'exact_fit_without_one_unit' },
+      message: 'Outlier test unavailable: no measurable residual variation without one unit',
+    },
   ])('renders $message from the outlier test result', async ({ test, message }) => {
     const effects = read();
     const fit = effects.responses[0].fit;
@@ -232,7 +323,10 @@ describe('Study effects', () => {
     expect(await openEffects(effects)).toHaveTextContent(message);
   });
 
-  it.each([[2, '15 independent values from 16 runs used']])(
+  it.each([
+    [2, '15 independent values from 16 runs used'],
+    [1, '15 independent values from 15 runs used'],
+  ])(
     'counts runs used when a grouped unit has %i contributing values',
     async (valueCount, expected) => {
       const effects = read();
@@ -275,22 +369,23 @@ describe('Study effects', () => {
     );
   });
 
-  it.each([['two_factor_interactions', 'Try fitting main effects only or add runs']])(
-    'suggests a remedy for confounding in %s',
-    async (model, advice) => {
-      const effects = read();
-      const [fitted, , refused] = effects.responses;
-      refused.refusal!.reason = 'omitted_factor_confounded';
-      refused.choices.push({
-        ...fitted.choices[1],
-        value: { model, factors: ['Feed', 'IPTG'], interaction: [] },
-      });
-      await openEffects(effects);
-      expect(await selectResponse('Acetate')).toHaveTextContent(
-        `excluded factors (Temperature). ${advice}`
-      );
-    }
-  );
+  it.each([
+    ['two_factor_interactions', 'Try fitting main effects only or add runs'],
+    ['full_quadratic', 'Try fitting main effects only or add runs'],
+    ['main_effects', 'Add runs that vary them independently.'],
+  ])('suggests a remedy for confounding in %s', async (model, advice) => {
+    const effects = read();
+    const [fitted, , refused] = effects.responses;
+    refused.refusal!.reason = 'omitted_factor_confounded';
+    refused.choices.push({
+      ...fitted.choices[1],
+      value: { model, factors: ['Feed', 'IPTG'], interaction: [] },
+    });
+    await openEffects(effects);
+    expect(await selectResponse('Acetate')).toHaveTextContent(
+      `excluded factors (Temperature). ${advice}`
+    );
+  });
 
   it('names the run, reason, and refresh status of a withheld fit', async () => {
     await openEffects();
@@ -320,5 +415,38 @@ describe('Study effects', () => {
     expect(await selectResponse('Acetate')).toHaveTextContent(
       'The fitted results exceed the supported numeric range.'
     );
+  });
+
+  it('shows neutral text for an unfamiliar scale, refusal and withheld reason', async () => {
+    const effects = read();
+    const [fitted, , refused, withheld] = effects.responses;
+    Reflect.set(fitted, 'scale', '__proto__');
+    Reflect.set(fitted.fit!, 'scale', '__proto__');
+    Reflect.set(refused.refusal!, 'reason', 'constructor');
+    Reflect.set(withheld, 'withheld', 'constructor');
+
+    const panel = await openEffects(effects);
+
+    expect(within(panel).getByText('Unknown scale')).toBeInTheDocument();
+    expect(within(panel).getByText('Effect estimates unavailable.')).toBeInTheDocument();
+    expect(await selectResponse('Acetate')).toHaveTextContent('The fit was refused.');
+    expect(await selectResponse('Biomass')).toHaveTextContent('Effect estimates withheld.');
+  });
+
+  it('shows a dash for F when the residual is exactly zero', async () => {
+    const effects = read();
+    const [fitted, ...rest] = effects.responses;
+    if (fitted.outcome !== 'fitted' || !fitted.fit)
+      throw new Error('the fixture starts with a fit');
+    const exact = {
+      ...fitted,
+      fit: {
+        ...fitted.fit,
+        terms: fitted.fit.terms.map((term) => ({ ...term, f_statistic: null })),
+      },
+    };
+    const panel = await openEffects({ ...effects, responses: [exact, ...rest] });
+    const terms = within(panel).getByRole('region', { name: 'Terms for Titer' });
+    expect(row(terms, 'Block')).toHaveTextContent('Block—1, 11');
   });
 });

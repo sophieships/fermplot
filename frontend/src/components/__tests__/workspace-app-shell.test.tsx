@@ -40,7 +40,26 @@ describe('WorkspaceAppShell', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it.each([[null, 'Demo workspace: read-only, simulated data.']])(
+  it.each([
+    [null, 'Demo workspace: read-only, simulated data.'],
+    [
+      {
+        id: 'public',
+        name: 'Public example',
+        role: 'viewer',
+        slug: 'public-example',
+        dataset_citation: {
+          authors: ['A. Author'],
+          doi: '10.5281/zenodo.5846028',
+          license: 'CC-BY-4.0',
+          publisher: 'Zenodo',
+          title: 'Example dataset',
+          year: 2022,
+        },
+      },
+      'Public example is read-only.',
+    ],
+  ])(
     'marks a demo session as read-only and links to the access request form (%j)',
     async (workspace, banner) => {
       signedInAs = {
@@ -53,6 +72,17 @@ describe('WorkspaceAppShell', () => {
       await waitFor(() => expect(router.state.location.href).toBe('/request-access'));
     }
   );
+
+  it('shows no demo banner to an ordinary session', async () => {
+    signedInAs = {
+      scopeKey: 'principal:workspace-a',
+      principal: { demo: false },
+    };
+    await renderShell('Run list');
+    expect(screen.getByText('Run list')).toBeInTheDocument();
+    expect(screen.queryByText(/Demo workspace/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Request access' })).not.toBeInTheDocument();
+  });
 
   it('remounts route state when the workspace scope changes', async () => {
     const rendered = await renderShell(<StatefulWorkspace />);
@@ -70,6 +100,13 @@ describe('WorkspaceAppShell', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Selected 0' })).toBeInTheDocument();
+  });
+
+  it('draws the sidebar and header around the page', async () => {
+    await renderShell('Run list');
+
+    expect(screen.getByRole('link', { name: 'Experiments' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'breadcrumb' })).toHaveTextContent('Runs');
   });
 
   it('offers a direct retry when identity loading fails', async () => {

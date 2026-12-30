@@ -86,6 +86,17 @@ function metricCell(row: HTMLElement, header = 'Titer'): HTMLElement {
 }
 
 describe('summary columns', () => {
+  it('names the metric, its unit and its aggregation in the header', async () => {
+    await renderTable([run(1)], [entry(1)]);
+
+    const header = screen.getByRole('columnheader', { name: /Titer/ });
+    expect(header).toHaveTextContent('Titer');
+    expect(header).toHaveTextContent('g/L');
+    expect(header).toHaveTextContent('last');
+    expect(metricCell(dataRows()[0])).toHaveTextContent('14.82');
+    expect(metricCell(dataRows()[0])).not.toHaveTextContent('g/L');
+  });
+
   it.each([
     [
       [-0.49999, 1000],
@@ -96,6 +107,16 @@ describe('summary columns', () => {
       [4.1234, 999.96],
       ['4.1', '1000'],
       [null, '.0'],
+    ],
+    [
+      [0.0123, 1234.5],
+      ['0.01', '1235'],
+      [null, '.00'],
+    ],
+    [
+      [24.65, 22.8],
+      ['24.65', '22.80'],
+      [null, null],
     ],
   ])(
     'keeps small values of %j and lines their points up with blank space',
@@ -113,6 +134,29 @@ describe('summary columns', () => {
       ).toEqual(blanks);
     }
   );
+
+  it('puts the reader’s metric columns after Duration', async () => {
+    await renderTable([run(1)], [entry(1)]);
+
+    const headers = screen
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent?.trim() ?? '');
+    expect(headers).toHaveLength(10);
+    expect(headers[3]).toContain('Quality');
+    expect(headers[4]).toContain('trend');
+    expect(headers[5]).toContain('Operation mode');
+    expect(headers[6]).toContain('Started');
+    expect(headers[7]).toContain('Duration');
+    expect(headers[8]).toContain('Titer');
+    expect(headers[9]).toContain('Row actions');
+  });
+  it('names the resolved headline metric in the trend header', async () => {
+    await renderTable([run(1)], [entry(1)]);
+
+    expect(
+      screen.getByRole('columnheader', { name: 'Viable cell density trend' })
+    ).toBeInTheDocument();
+  });
 
   it('shows the quality glyph and its count, never colour alone', async () => {
     const { router } = await renderTable([run(1)], [entry(1)]);
@@ -203,6 +247,23 @@ describe('summary columns', () => {
     expect(within(cell).getByTitle('2 readings share the final time.')).toBeInTheDocument();
   });
 
+  it('lines up a column of figures at the precision the instruments recorded', async () => {
+    await renderTable(
+      [run(1), run(2)],
+      [
+        entry(1, {
+          metrics: [summaryMetric({ value: 14.82 })],
+        }),
+        entry(2, {
+          metrics: [summaryMetric({ value: 4.0 })],
+        }),
+      ]
+    );
+
+    expect(metricCell(dataRows()[0])).toHaveTextContent('14.82');
+    expect(metricCell(dataRows()[1])).toHaveTextContent('4.00');
+  });
+
   it('says "Clean so far" while a run is still running', async () => {
     await renderTable(
       [run(1, { status: RunStatus.RUNNING })],
@@ -210,6 +271,49 @@ describe('summary columns', () => {
     );
 
     expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('Clean so far');
+  });
+
+  it('draws fifty sparklines as inline SVG and no canvases at all', async () => {
+    const runs = Array.from({ length: 50 }, (_, index) => run(index));
+    const entries = runs.map((_, index) => entry(index));
+    const { container } = await renderTable(runs, entries);
+
+    expect(dataRows()).toHaveLength(50);
+    expect(container.querySelectorAll('tbody svg[role="img"]')).toHaveLength(50);
+    expect(container.querySelectorAll('canvas')).toHaveLength(0);
+  });
+
+  it('says what the trend is a trend of, for a reader who cannot see it', async () => {
+    await renderTable([run(1)], [entry(1)]);
+
+    expect(
+      screen.getByRole('img', {
+        name: 'Viable cell density in 10⁶ cells/mL trend over 400 readings',
+      })
+    ).toBeInTheDocument();
+  });
+});
+
+describe('a metric column the summary has not resolved yet', () => {
+  it('humanises the code rather than printing it', async () => {
+    const columns = buildSummaryColumns({
+      summary: { sparkline_metric: null, columns: [], runs: [] },
+      byRun: new Map(),
+      loading: false,
+      metricColumns: [{ code: 'glucose_delivered', aggregation: 'mean' }],
+    });
+    await renderWithProviders(
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
+    );
+
+    expect(screen.getByRole('columnheader', { name: /Glucose delivered/ })).toBeInTheDocument();
+    expect(screen.queryByText('glucose_delivered')).not.toBeInTheDocument();
   });
 });
 
@@ -260,6 +364,105 @@ describe('a page whose summary has not been asked for yet', () => {
   });
 });
 
+describe('a metric value outside the decimal band', () => {
+  it('keeps the exponent form rather than expanding it', async () => {
+    const columns = buildSummaryColumns({
+      summary: {
+        sparkline_metric: null,
+        columns: [{ code: 'cells', name: 'Cells', aggregation: 'max', unit: null }],
+        runs: [],
+      },
+      byRun: new Map([
+        [
+          'run-1',
+          entry(1, {
+            metrics: [summaryMetric({ code: 'cells', aggregation: 'max', value: 1.2e7 })],
+          }),
+        ],
+      ]),
+      loading: false,
+      metricColumns: [{ code: 'cells', aggregation: 'max' }],
+    });
+    await renderWithProviders(
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
+    );
+
+    expect(metricCell(dataRows()[0], 'Cells')).toHaveTextContent('1.2e7');
+  });
+});
+
+describe('the header cell', () => {
+  it('carries the full label, unit included, as its title', async () => {
+    await renderTable([run(1)], [entry(1)]);
+
+    const header = screen.getByRole('columnheader', { name: /Titer/ });
+    expect(header).toHaveAttribute('title', 'Titer g/L · last');
+    expect(header.querySelector('span[title]')).toBeNull();
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toHaveAttribute(
+      'title',
+      'Viable cell density trend'
+    );
+  });
+
+  it('names the column, unit included, on the control that removes it', async () => {
+    const byRun = new Map([[entry(1).run_id, entry(1)]]);
+    const columns = buildSummaryColumns({
+      summary: { ...RESPONSE, runs: [entry(1)] },
+      byRun,
+      loading: false,
+      metricColumns: [{ code: 'titer', aggregation: 'last' }],
+      onRemoveColumn: vi.fn(),
+    });
+    await renderWithProviders(
+      <RunsTable
+        runs={[run(1)]}
+        onSelectionChange={vi.fn()}
+        groupBy="none"
+        runColumns={columns.runColumns}
+        metricColumns={columns.metricTableColumns}
+      />
+    );
+
+    const remove = screen.getByRole('button', { name: 'Remove the Titer g/L · last column' });
+    expect(remove).toHaveAttribute('title', 'Remove column');
+  });
+});
+
+describe('the table below the mobile breakpoint', () => {
+  async function atWidth(width: number, body: () => Promise<void>) {
+    const original = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { value: width, writable: true });
+    try {
+      await body();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: original, writable: true });
+    }
+  }
+
+  it('drops the trend column, and the table narrows by its width', async () => {
+    let wide = 0;
+    await atWidth(1440, async () => {
+      const { unmount } = await renderTable([run(1)], [entry(1)]);
+      wide = Number(screen.getByRole('table').style.minWidth.replace('px', ''));
+      expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+      unmount();
+    });
+
+    await atWidth(375, async () => {
+      await renderTable([run(1)], [entry(1)]);
+      expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
+      const narrow = Number(screen.getByRole('table').style.minWidth.replace('px', ''));
+      expect(wide - narrow).toBe(80);
+    });
+  });
+});
+
 type ResizeCallback = (entries: { contentRect: { width: number } }[]) => void;
 
 describe('the table in a narrow container', () => {
@@ -299,6 +502,23 @@ describe('the table in a narrow container', () => {
     expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
 
     resize(NARROW_CONTAINER_WIDTH);
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+  });
+
+  it('keeps the trend in a wide card even on a narrow viewport', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 375, writable: true });
+    await renderTable([run(1)], [entry(1)]);
+    expect(screen.queryByRole('columnheader', { name: /trend/ })).toBeNull();
+
+    resize(733);
+    expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
+  });
+
+  it('leaves the viewport answering while the card reports no width', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1440, writable: true });
+    await renderTable([run(1)], [entry(1)]);
+
+    resize(0);
     expect(screen.getByRole('columnheader', { name: /trend/ })).toBeInTheDocument();
   });
 });

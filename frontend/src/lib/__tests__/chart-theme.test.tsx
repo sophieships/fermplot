@@ -79,6 +79,15 @@ describe('readChartTheme', () => {
     expect(theme.primaryForeground).not.toBe(theme.primary);
     expect(theme.mono).not.toBe('');
   });
+
+  it('reads a nominated element rather than the root', () => {
+    const element = document.createElement('div');
+    element.style.setProperty('--chart-axis', 'rgb(1, 2, 3)');
+    document.body.appendChild(element);
+
+    expect(readChartTheme(element).axis).toBe('rgb(1, 2, 3)');
+    element.remove();
+  });
 });
 
 describe('lightChartTheme', () => {
@@ -114,6 +123,13 @@ function ThemeProbe() {
 }
 
 describe('useChartTheme', () => {
+  it('has the tokens on the first render, without waiting for an effect', () => {
+    setTokens(LIGHT_TOKENS);
+    render(<ThemeProbe />);
+
+    expect(screen.getByTestId('axis')).toHaveTextContent(LIGHT_TOKENS['--chart-axis']);
+  });
+
   it('re-reads the tokens when the document theme changes', async () => {
     setTokens(LIGHT_TOKENS);
     render(<ThemeProbe />);
@@ -150,11 +166,23 @@ describe('readableOn', () => {
     expect(r).toBeGreaterThan(g);
     expect(g).toBeGreaterThan(b);
   });
+
+  it('keeps a colour that already reads on its background', () => {
+    expect(readableOn('#dd7733', '#16212c')).toBe('#dd7733');
+  });
+
+  it('keeps a colour it cannot take apart', () => {
+    expect(readableOn('darkorange', 'white')).toBe('darkorange');
+  });
 });
 
 describe('withAlpha', () => {
   it('re-expresses a hex token as rgba the canvas renderer can paint', () => {
     expect(withAlpha('#db7028', 0.04)).toBe('rgba(219, 112, 40, 0.04)');
+  });
+
+  it('expands the short hex form', () => {
+    expect(withAlpha('#abc', 0.5)).toBe('rgba(170, 187, 204, 0.5)');
   });
 
   it('takes the channels out of an rgb() computed value', () => {

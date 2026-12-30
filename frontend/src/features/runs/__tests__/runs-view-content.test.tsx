@@ -6,7 +6,9 @@ import { toast } from '@/__tests__/toast-mock';
 import { preloadRunsTable } from '@/features/runs/__tests__/runs-table-preload';
 import type { RunListResponse, RunSummaryResponse } from '@/lib/api/endpoints/runs';
 import {
+  emptyFacets,
   emptySummary,
+  FACETS,
   listPage,
   oneRowPages,
   RUNS,
@@ -14,6 +16,7 @@ import {
   runNamed,
   SUMMARY,
   serveRuns,
+  stubStorage,
 } from './runs-view-fixtures';
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
@@ -23,7 +26,27 @@ preloadRunsTable();
 afterEach(() => vi.unstubAllGlobals());
 
 describe('runs list', () => {
-  it.each([['list', RUNS, listPage([runNamed('Run 1')])]] as const)(
+  it('shows a skeleton, then the returned run', async () => {
+    const list = deferredReply<RunListResponse>();
+    serveRuns().on('get', RUNS, list.promise);
+    await renderRuns();
+    expect(screen.getByTestId('runs-skeleton')).toBeInTheDocument();
+
+    list.resolve(listPage([runNamed('Loaded run', { operation_mode: 'fed_batch' })]));
+
+    expect(await screen.findByRole('link', { name: 'Loaded run' })).toHaveAttribute(
+      'href',
+      '/runs/loaded-run'
+    );
+    expect(screen.getByRole('columnheader', { name: 'Operation mode' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'fed_batch' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['list', RUNS, listPage([runNamed('Run 1')])],
+    ['filters', FACETS, emptyFacets],
+    ['summaries', SUMMARY, emptySummary],
+  ] as const)(
     'reports %s that cannot be read, and reads them again on retry',
     async (name, route, reply) => {
       serveRuns(runNamed('Run 1')).on(
@@ -89,6 +112,23 @@ describe('runs list', () => {
     expect(router.history.length).toBe(3);
   });
 
+  it('remembers the density the reader picked', async () => {
+    const store = stubStorage();
+    serveRuns(runNamed('Dense Run', { program: 'FP-MAB-411', site: 'Basel pilot' }));
+
+    const { unmount } = await renderRuns();
+    expect(await screen.findByText('FP-MAB-411 · Basel pilot')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Compact' }));
+    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
+    expect(store.get('runs_density')).toBe('compact');
+
+    unmount();
+    await renderRuns();
+    await screen.findByRole('link', { name: 'Dense Run' });
+    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
+  });
+
   it('keeps focus on a run link when the run summaries arrive', async () => {
     const summary = deferredReply<RunSummaryResponse>();
     serveRuns(runNamed('Focused Run')).on('get', SUMMARY, summary.promise);
@@ -105,6 +145,9 @@ describe('runs list', () => {
 });
 
 describe('empty workspace', () => {
+  const active = { id: 'w', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' };
+  const demo = { id: 'demo-workspace', slug: 'alpha', name: 'Alpha Studies', role: 'viewer' };
+
   it('replaces the whole list with onboarding when the workspace has no runs', async () => {
     serveRuns();
     await renderRuns();
@@ -114,6 +157,31 @@ describe('empty workspace', () => {
     expect(screen.queryByTestId('runs-filter-chips')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
+  });
+
+  it('offers the demo workspace when the reader is a member of it', async () => {
+    const selectWorkspace = vi.fn(async () => {});
+    serveRuns();
+    await renderRuns('', {
+      selectWorkspace,
+      principal: { workspaces: [active, demo], example_workspace_id: demo.id },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'See a demo run' }));
+
+    expect(selectWorkspace).toHaveBeenCalledWith('demo-workspace');
+  });
+
+  it.each([
+    ['the reader holds no demo membership', null],
+    ['the empty workspace is itself the demo one', active.id],
+  ])('omits the demo action when %s', async (_case, example_workspace_id) => {
+    serveRuns();
+    await renderRuns('', { principal: { workspaces: [active], example_workspace_id } });
+
+    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'See a demo run' })).not.toBeInTheDocument();
   });
 
   it('keeps the filters and the table header when the filters match nothing', async () => {
@@ -224,5 +292,20 @@ describe('CSV export', () => {
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('Filtered Run 1');
     expect(exportQueries()).toHaveLength(0);
+  });
+
+  it('tells the user when the selected-runs export fails', async () => {
+    vi.mocked(URL.createObjectURL).mockImplementation(() => {
+      throw new Error('download blocked');
+    });
+    serveMatching(3);
+    await renderRuns(FILTER);
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Could not export runs: download blocked')
+    );
   });
 });

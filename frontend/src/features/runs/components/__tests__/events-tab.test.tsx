@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { stubApiFetch } from '@/__tests__/fetch-stub';
+import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import { RUN_EVENTS } from '@/features/runs/__tests__/run-detail-page';
 import type { RunEventsResponse } from '@/lib/api/endpoints/runs';
@@ -97,5 +97,27 @@ describe('EventsTab', () => {
     });
     expect(headers.get('If-Match')).toBe('"run:run-a:1"');
     expect(headers.get('Idempotency-Key')).toBeTruthy();
+  });
+
+  it('retries a failed read and then lists the events', async () => {
+    serve().on(
+      'get',
+      RUN_EVENTS,
+      inTurn(refusal(503, 'Events are unavailable'), eventsFor('run-a', 'Feed started'))
+    );
+    await renderApp(<EventsTab runId="run-a" dataRevision="1" />);
+
+    expect(await screen.findByText('Events are unavailable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('Feed started')).toBeInTheDocument();
+    expect(screen.queryByText('Events are unavailable')).not.toBeInTheDocument();
+  });
+
+  it('says so when the run has no events', async () => {
+    serve().on('get', RUN_EVENTS, { run_id: 'run-a', total: 0, events: [] });
+    await renderApp(<EventsTab runId="run-a" dataRevision="1" />);
+
+    expect(await screen.findByText('No events recorded for this run.')).toBeInTheDocument();
   });
 });
