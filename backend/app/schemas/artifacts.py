@@ -43,6 +43,7 @@ from app.schemas.common import (
     allow_omitted_response_fields,
 )
 from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
+from app.schemas.ph_calibration import ReadingNotes
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy
 from app.schemas.runs import ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
@@ -253,6 +254,7 @@ class SeriesEvidence(Closed):
     timestamps: list[datetime | None]
     values: list[FiniteFloat]
     qualities: list[MeasurementQuality]
+    reading_notes: ReadingNotes = Field(default_factory=dict, exclude_if=lambda notes: not notes)
     gap_after: list[bool]
     median_interval_hours: FiniteFloat | None
     original_point_count: int = Field(ge=0)
