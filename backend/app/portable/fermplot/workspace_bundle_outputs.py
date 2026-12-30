@@ -12,7 +12,7 @@ from .workspace_bundle_models import (
     BoardBundleRecord,
     ExperimentEffectsCapturesRecord,
     ReportBundleRecord,
-    WorkspaceBundleManifest,
+    WorkspaceBundleManifestBase,
 )
 
 _T = TypeVar("_T", bound=BaseModel)
@@ -37,7 +37,7 @@ def _validate_model_member(
 
 
 def _verify_effects_captures(
-    manifest: WorkspaceBundleManifest,
+    manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     experiment_ids: set[str],
     read_member: Callable[[str], bytes],
@@ -90,7 +90,7 @@ _MaterializationMeta = tuple[str, str, str, str]
 
 
 def _verify_artifacts(
-    manifest: WorkspaceBundleManifest,
+    manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     all_capture_ids: set[str],
     capture_replay_manifests: dict[str, list[str]],
@@ -159,7 +159,7 @@ def _verify_artifacts(
 
 
 def _verify_boards(
-    manifest: WorkspaceBundleManifest,
+    manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     artifact_ids: set[str],
     mat_index: dict[str, _MaterializationMeta],
@@ -215,7 +215,7 @@ def _verify_boards(
 
 
 def _verify_reports(
-    manifest: WorkspaceBundleManifest,
+    manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     board_ids: set[str],
     artifact_ids: set[str],
@@ -271,14 +271,14 @@ def _verify_reports(
 
 
 def verify_output_members(
-    manifest: WorkspaceBundleManifest,
+    manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     experiment_ids: set[str],
     *,
     read_member: Callable[[str], bytes],
     errors: list[str],
 ) -> None:
-    """Validate effects captures, artifacts, boards, and reports in a Workspace Bundle v1."""
+    """Validate effects captures, artifacts, boards, and reports in a Workspace Bundle."""
     all_capture_ids, capture_replay_manifests = _verify_effects_captures(
         manifest, member_names, experiment_ids, read_member, errors
     )

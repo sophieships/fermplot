@@ -1,4 +1,4 @@
-"""Portable Pydantic v2 models and dynamic JSON schemas for Workspace Bundle v1."""
+"""Portable Pydantic v2 models for Workspace Bundles."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
 from .closure_receipt import ClosureLedger, Digest
 
 WORKSPACE_BUNDLE_FORMAT = "fermplot-workspace-bundle"
-WORKSPACE_BUNDLE_FORMAT_VERSION = 1
-RUN_BUNDLE_FORMAT_VERSION = 4
+WORKSPACE_BUNDLE_FORMAT_VERSION = 2
+RUN_BUNDLE_FORMAT_VERSION = 5
 WORKSPACE_BUNDLE_MAX_BYTES = 256 * 1024 * 1024
 WorkspaceExportScope = Literal["full", "scientific"]
 
@@ -63,7 +63,7 @@ SAMPLES_HEADER = (
     "correction_history",
     "created_at",
 )
-ASSAYS_HEADER = (
+ASSAYS_HEADER_V4 = (
     "sample_code",
     "sample_time_hours",
     "sample_ts_utc",
@@ -86,6 +86,7 @@ ASSAYS_HEADER = (
     "withdrawal_kind",
     "kind_origin",
 )
+ASSAYS_HEADER = (*ASSAYS_HEADER_V4, "value_json")
 EVENTS_HEADER = (
     "id",
     "event_type",
@@ -195,12 +196,12 @@ class WorkspaceBundleCounts(_StrictModel):
     effects_captures: NonNegativeInt = 0
 
 
-class WorkspaceBundleManifest(_StrictModel):
-    """Root manifest covering every other member of a Workspace Bundle v1 ZIP."""
+class WorkspaceBundleManifestBase(_StrictModel, frozen=True):
+    """Manifest fields that every readable Workspace Bundle version shares."""
 
     bundle_format: Literal["fermplot-workspace-bundle"] = WORKSPACE_BUNDLE_FORMAT
-    bundle_format_version: Literal[1] = WORKSPACE_BUNDLE_FORMAT_VERSION
-    run_bundle_format_version: Literal[4] = RUN_BUNDLE_FORMAT_VERSION
+    bundle_format_version: int
+    run_bundle_format_version: int
     export_scope: WorkspaceExportScope = "full"
     generated_at: datetime
     catalog_fingerprint: str
@@ -210,6 +211,13 @@ class WorkspaceBundleManifest(_StrictModel):
     members: list[WorkspaceBundleMember]
     included_sources: list[WorkspaceBundleIncludedSource] = Field(default_factory=list)
     omitted_sources: list[WorkspaceBundleOmittedSource] = Field(default_factory=list)
+
+
+class WorkspaceBundleManifest(WorkspaceBundleManifestBase, frozen=True):
+    """Root manifest covering every other member of a Workspace Bundle ZIP."""
+
+    bundle_format_version: Literal[2] = WORKSPACE_BUNDLE_FORMAT_VERSION
+    run_bundle_format_version: Literal[5] = RUN_BUNDLE_FORMAT_VERSION
 
 
 class CatalogUnitRecord(_StrictModel):
@@ -639,27 +647,6 @@ class ExperimentEffectsCapturesRecord(_StrictModel):
     completion_pins: list[CompletionEffectsPinRecord] = Field(default_factory=list)
     plan_revision_pins: list[PlanRevisionEffectsPinRecord] = Field(default_factory=list)
     confirmations: list[ExperimentConfirmationRecord] = Field(default_factory=list)
-
-
-WORKSPACE_BUNDLE_SCHEMA_MODELS: dict[str, type[BaseModel]] = {
-    "schemas/manifest.schema.json": WorkspaceBundleManifest,
-    "schemas/workspace.schema.json": WorkspaceMeta,
-    "schemas/experiment.schema.json": ExperimentBundleRecord,
-    "schemas/experiment-effects-captures.schema.json": ExperimentEffectsCapturesRecord,
-    "schemas/run-declarations.schema.json": RunDeclarationsRecord,
-    "schemas/run-retained-results.schema.json": RunRetainedResultsRecord,
-    "schemas/report.schema.json": ReportBundleRecord,
-    "schemas/artifact.schema.json": ArtifactBundleRecord,
-    "schemas/board.schema.json": BoardBundleRecord,
-}
-
-
-def bundle_json_schemas() -> dict[str, dict[str, Any]]:
-    """Generate JSON Schema documents dynamically from the portable Pydantic models."""
-    return {
-        member: model.model_json_schema()
-        for member, model in WORKSPACE_BUNDLE_SCHEMA_MODELS.items()
-    }
 
 
 class WorkspaceBundleReport(_StrictModel):
