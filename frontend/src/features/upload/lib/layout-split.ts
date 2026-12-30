@@ -76,8 +76,33 @@ const REPEATED: Readonly<Record<SplitPlace['kind'], string>> = {
   unit: SPLIT_ROW_MESSAGES.unit_repeated,
 };
 
+const STUDY_CHANGED = 'This study changed between choices. Choose its units again.';
+
+/** The revision tags each study's chosen units were read at. */
+function studyTags(places: readonly SplitPlace[]): ReadonlyMap<string, ReadonlySet<string>> {
+  const tags = new Map<string, Set<string>>();
+  for (const place of places) {
+    if (place.kind !== 'unit' || !place.unit) continue;
+    const { experimentId, etag } = place.unit;
+    tags.set(experimentId, (tags.get(experimentId) ?? new Set()).add(etag));
+  }
+  return tags;
+}
+
+/** The one tag of each placed unit's study. Throws when a study's units were read at several. */
+export function experimentEtags(places: readonly SplitPlace[]): Record<string, string> {
+  return Object.fromEntries(
+    [...studyTags(places)].map(([experimentId, tags]) => {
+      const [etag, ...others] = tags;
+      if (others.length > 0) throw new Error(STUDY_CHANGED);
+      return [experimentId, etag];
+    })
+  );
+}
+
 /**
- * What keeps each row from being sent: an unfinished place, or one another row also names.
+ * What keeps each row from being sent: an unfinished place, one another row also names, or a unit
+ * of a study whose chosen units were read at different revisions.
  * With `runsShared`, several rows may read into one existing run.
  */
 export function placeProblems(
@@ -89,11 +114,16 @@ export function placeProblems(
     const key = placeKey(place, runsShared);
     if (key !== null) named.set(key, (named.get(key) ?? 0) + 1);
   }
+  const tags = studyTags(rows.map(({ place }) => place));
   const problems = new Map<string, string>();
   for (const { label, place } of rows) {
     const key = placeKey(place, runsShared);
     const repeated = key !== null && (named.get(key) ?? 0) > 1;
-    const problem = ownProblem(place) ?? (repeated ? REPEATED[place.kind] : null);
+    const study = place.kind === 'unit' && place.unit ? tags.get(place.unit.experimentId) : null;
+    const problem =
+      ownProblem(place) ??
+      (repeated ? REPEATED[place.kind] : null) ??
+      (study && study.size > 1 ? STUDY_CHANGED : null);
     if (problem !== null) problems.set(label, problem);
   }
   return problems;
@@ -105,14 +135,17 @@ export function splitRequest(
   profile: LayoutFields,
   timezone: string | null
 ): SourceFileSplitBody {
-  const etags: Record<string, string> = {};
   const sent = rows.flatMap(({ label: series, place }): SplitRowBody[] => {
     if (place.kind === 'new') return [{ series, new_run_name: place.name.trim() }];
     if (place.kind === 'run' && place.run) return [{ series, run_id: place.run.id }];
     if (place.kind !== 'unit' || !place.unit) return [];
-    const { experimentId, unitId, etag } = place.unit;
-    etags[experimentId] = etag;
+    const { experimentId, unitId } = place.unit;
     return [{ series, destination: { experiment_id: experimentId, unit_id: unitId } }];
   });
-  return { layout_profile: profile, timezone, rows: sent, experiment_etags: etags };
+  return {
+    layout_profile: profile,
+    timezone,
+    rows: sent,
+    experiment_etags: experimentEtags(rows.map(({ place }) => place)),
+  };
 }
