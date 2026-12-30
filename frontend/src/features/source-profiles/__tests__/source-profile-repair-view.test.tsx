@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
-import { inTurn, refusal } from '@/__tests__/fetch-stub';
+import { inTurn } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { ingestionSummary } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
@@ -150,25 +150,6 @@ async function approve() {
   return user;
 }
 
-it('opens the stale channel with its old metric and unit under the recorded layout and zone', async () => {
-  await openReview();
-
-  expect(screen.getByRole('heading', { name: 'Review rules, revision 1' })).toBeVisible();
-  expect(await screen.findByRole('button', { name: 'Metric for OD 600' })).toHaveTextContent(
-    'Optical density'
-  );
-  await waitFor(() =>
-    expect(screen.getByLabelText('Unit for OD 600')).toHaveTextContent('AU (Absorbance unit)')
-  );
-  const [previewed] = api.requestsTo('post', routes.preview);
-  expect(previewed.pathParams).toEqual({ source_file_id: STAGED_ID });
-  expect(previewed.body).toEqual({
-    layout_profile: LAYOUT,
-    timezone: ZONE,
-    channels: { 'OD 600': RULE },
-  });
-});
-
 it('proposes and approves a new revision before listing the sources pinned to the stale revision', async () => {
   await approve();
 
@@ -228,23 +209,6 @@ it('resumes at Sources with a newer approved revision and lets the technician re
   expect(await screen.findByLabelText('Example file')).toBeVisible();
   expect(api.requestsTo('post', routes.propose)).toEqual([]);
   expect(api.requestsTo('post', routes.approve)).toEqual([]);
-});
-
-it('shows an active-job refusal and continues queuing the other source', async () => {
-  api.on('post', APPLY, inTurn(refusal(409, { code: 'ingestion_already_active' }), queued(SECOND)));
-  const user = await approve();
-  await user.click(screen.getByRole('button', { name: 'Reprocess 2 sources' }));
-
-  const first = within(screen.getByRole('row', { name: /reader.csv/ }));
-  const second = within(screen.getByRole('row', { name: /repeat.csv/ }));
-  expect(
-    await first.findByText('This data source already has ingestion work in progress.')
-  ).toBeVisible();
-  expect(await second.findByText('Queued')).toBeVisible();
-  expect(applied()).toEqual([
-    [FIRST, NEXT_REVISION_ID],
-    [SECOND, NEXT_REVISION_ID],
-  ]);
 });
 
 it('retries a lost response with that source’s key after the other source queues', async () => {

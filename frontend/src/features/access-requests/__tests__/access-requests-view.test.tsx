@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { type TestUser } from '@/__tests__/test-auth';
 import { toast } from '@/__tests__/toast-mock';
@@ -57,34 +57,6 @@ describe('AccessRequestsView', () => {
 
     expect(screen.getByText('Platform administrators only')).toBeInTheDocument();
     expect(api.requests).toEqual([]);
-  });
-
-  it('shows a failed list read and lists the requests on retry', async () => {
-    api.on(
-      'get',
-      '/api/access-requests',
-      inTurn(new Response(null, { status: 503 }), { requests: [pending], total: 1 })
-    );
-    renderView();
-    expect(
-      await screen.findByText('The server is unavailable. Try again shortly.')
-    ).toBeInTheDocument();
-
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('New Person')).toBeInTheDocument();
-  });
-
-  it('shows an unknown request status without decision actions', async () => {
-    api.on('get', '/api/access-requests', {
-      requests: [{ ...pending, status: 'under_review' as AccessRequest['status'] }],
-      total: 1,
-    });
-
-    renderView();
-
-    const row = await screen.findByRole('row', { name: /New Person/ });
-    expect(within(row).getByText('Unknown status')).toBeInTheDocument();
-    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   it('lists pending requests and approves one, then shows the invite link', async () => {

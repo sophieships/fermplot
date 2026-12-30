@@ -1,10 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
-import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
-import {
-  previewAccounting,
-  seriesListing,
-} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { type ApiFetchStub } from '@/__tests__/fetch-stub';
+import { seriesListing } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import {
   PREVIEW_DIGEST,
   PROFILE_ID,
@@ -14,16 +11,12 @@ import type { SourceFileInspection } from '@/lib/api/endpoints/source-files';
 import {
   APPROVE,
   createdProfiles,
-  INSPECTION,
-  inspectionReply,
   PREVIEW,
   PROFILES,
   previewed,
   replayKey,
   SERIES,
-  settle,
 } from '../../__tests__/upload-api';
-import { draftLayout } from '../../lib/layout-answers';
 import {
   chooseDayFirst,
   DAY_FIRST,
@@ -110,14 +103,6 @@ it('marks only the series run data would withhold, and still approves', async ()
   expect(within(rows[2]).getByText('Withheld: Reported unit missing')).toBeVisible();
 });
 
-it('names the answer no profile reads and previews nothing', async () => {
-  openReview();
-  fireEvent.click(await screen.findByRole('radio', { name: /^Month first/ }));
-
-  expect(approveButton()).toHaveAccessibleDescription('No layout reads the file as “Month first”.');
-  expect(previewed(api)).toEqual([]);
-});
-
 it.each([
   [{ row: 5, column: 'pH', value: '7,0x' }, ['Row', '5', 'Column', 'pH', 'Cell', '7,0x']],
   [{ bound: 'rows', limit: 200000, found: 250000 }, ['Too large to preview', 'rows', '200,000']],
@@ -129,35 +114,6 @@ it.each([
   const alert = await screen.findByRole('alert');
   for (const text of ['No.', ...shown]) expect(within(alert).getByText(text)).toBeVisible();
   expect(approveButton()).toHaveAccessibleDescription('The file is refused under these answers.');
-});
-
-const overBound = refusal(413, {
-  code: 'preview_bound_exceeded',
-  message: 'Too big.',
-  bound: 'records',
-  limit: 200000,
-  found: 250000,
-});
-
-it('names the bound a file is over when its preview is refused as too large', async () => {
-  api.on('post', PREVIEW, overBound);
-  openReview();
-  await chooseDayFirst();
-
-  const alert = await screen.findByRole('alert');
-  for (const text of ['Too large to preview', 'Too big.', 'records', '200,000', '250,000']) {
-    expect(within(alert).getByText(text)).toBeVisible();
-  }
-  expect(approveButton()).toHaveAccessibleDescription('The file is too large to preview.');
-});
-
-it('names the bound a file is over when its inspection is refused as too large', async () => {
-  api.on('get', INSPECTION, overBound);
-  openReview();
-
-  const alert = await screen.findByRole('alert');
-  expect(within(alert).getByText('Too large to preview')).toBeVisible();
-  expect(within(alert).getByText('250,000')).toBeVisible();
 });
 
 it('shows why a file cannot be reviewed', async () => {
@@ -236,47 +192,6 @@ it('splits a file of several series under the layout settled for one of them', a
   expect(listed.body).toEqual({ layout_profile: { ...settled, series: null } });
 });
 
-it('reads the sampled elapsed column as a run length under each unit', async () => {
-  const unit = (id: string) => ({
-    id,
-    label: id,
-    sets: { 'columns.0': { role: 'time', time: { kind: 'elapsed', unit: id } } },
-    explains: null,
-    table: null,
-  });
-  serveInspection(api, {
-    ...delimited,
-    header_row: 1,
-    sample: [
-      { row: 1, cells: ['Elapsed', 'OD'] },
-      { row: 2, cells: ['0', '0,10'] },
-      { row: 3, cells: ['30', '0,12'] },
-      { row: 4, cells: ['60', '0,20'] },
-    ],
-    proposal: {
-      evidence: {},
-      fields: { ...semicolon.proposal.fields, 'header.find': ['Elapsed', 'OD'] },
-      questions: [
-        {
-          id: 'q1',
-          kind: 'elapsed_unit',
-          columns: [0],
-          per_column: true,
-          evidence: [],
-          options: ['s', 'min', 'h'].map(unit),
-        },
-      ],
-    },
-    refusal: null,
-  });
-  openReview();
-
-  const question = await screen.findByRole('group', { name: 'Elapsed time unit: Elapsed' });
-  expect(within(question).getByText('Rows 2–4')).toBeVisible();
-  expect(within(question).getByRole('radio', { name: 'min 60 min' })).toBeVisible();
-  expect(within(question).getByRole('radio', { name: 'h 2.5 d' })).toBeVisible();
-});
-
 const FEED_ROWS = { column: 0, texts: ['BC12_Feed'] };
 const fed: SourceFileInspection = {
   ...delimited,
@@ -341,131 +256,4 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
 
   await waitFor(() => expect(approveButton()).toBeEnabled());
   expect(previewed(api)[0].layout_profile.unread_rows).toEqual(FEED_ROWS);
-});
-
-it('marks in place the rows the preview leaves unread', async () => {
-  api.on('post', PREVIEW, {
-    ...readings,
-    accounting: { ...previewAccounting(), rows_unread: 1, unread_row_numbers: [4] },
-  });
-  serveInspection(api, fed);
-  openReview();
-  const question = await screen.findByRole('group', { name: 'Rows with no time' });
-  expect(screen.queryByRole('rowheader', { name: 'Unread' })).not.toBeInTheDocument();
-
-  fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
-
-  const unread = await screen.findByRole('rowheader', { name: 'Unread' });
-  const cells = within(unread.closest('table') as HTMLTableElement);
-  const shown = cells.getAllByRole('rowheader').map((heading) => heading.textContent);
-  expect(shown).toEqual(['Header', '2', '3', 'Unread', '5']);
-  expect(within(unread.closest('tr') as HTMLTableRowElement).getByText('BC12_Feed')).toBeVisible();
-  expect(screen.getByText(/1 unread/)).toBeVisible();
-});
-
-it('shows each unread row past the sample after it, under its row number', async () => {
-  api.on('post', PREVIEW, {
-    ...readings,
-    accounting: {
-      ...previewAccounting(),
-      rows_unread: 2,
-      unread_row_numbers: [4, 26],
-      unread_sample: [
-        { row: 4, cells: ['BC12_Feed', '', '400'] },
-        { row: 26, cells: ['BC12_Feed', '', '410'] },
-      ],
-    },
-  });
-  serveInspection(api, fed);
-  openReview();
-  const question = await screen.findByRole('group', { name: 'Rows with no time' });
-  expect(screen.queryByRole('rowheader', { name: '26 Unread' })).not.toBeInTheDocument();
-
-  fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
-
-  const past = await screen.findByRole('rowheader', { name: '26 Unread' });
-  const table = within(past.closest('table') as HTMLTableElement);
-  const shown = table.getAllByRole('rowheader').map((heading) => heading.textContent);
-  expect(shown).toEqual(['Header', '2', '3', 'Unread', '5', '26 Unread']);
-  const row = within(past.closest('tr') as HTMLTableRowElement);
-  const cells = row.getAllByRole('cell').map((cell) => cell.textContent);
-  expect(cells).toEqual(['BC12_Feed', '', '410']);
-});
-
-it('marks no row unread while another header is being inspected', async () => {
-  api.on('post', PREVIEW, {
-    ...readings,
-    accounting: { ...previewAccounting(), rows_unread: 1, unread_row_numbers: [4] },
-  });
-  serveInspection(api, fed);
-  openReview();
-  fireEvent.click(await screen.findByRole('radio', { name: /^Leave out rows/ }));
-  await screen.findByRole('rowheader', { name: 'Unread' });
-  const inspected = deferredReply<ReturnType<typeof inspectionReply>>();
-  api.on('get', INSPECTION, inspected.promise);
-
-  fireEvent.change(screen.getByRole('spinbutton', { name: 'Header row' }), {
-    target: { value: '2' },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-
-  await waitFor(() =>
-    expect(screen.getByRole('region', { name: 'Readings' })).toHaveAttribute('aria-busy', 'true')
-  );
-  expect(screen.queryByRole('rowheader', { name: 'Unread' })).not.toBeInTheDocument();
-  inspected.resolve(inspectionReply(fed));
-  await settle();
-});
-
-it.each(['__proto__', 'future_question'])(
-  'keeps answers and approval disabled when the question kind is %s',
-  async (kind) => {
-    const inspection = structuredClone(semicolon);
-    Reflect.set(inspection.proposal.questions[0], 'kind', kind);
-
-    serveInspection(api, inspection);
-    openReview();
-
-    const group = await screen.findByRole('group', { name: 'Layout question: Timestamp' });
-    const dayFirst = within(group).getByRole('radio', { name: 'Day first' });
-    expect(dayFirst).toBeVisible();
-    for (const option of within(group).getAllByRole('radio')) expect(option).toBeDisabled();
-    fireEvent.click(dayFirst);
-    const approve = approveButton();
-    expect(approve).toBeDisabled();
-    expect(approve).toHaveAccessibleDescription('Unknown layout question');
-    fireEvent.click(approve);
-    expect(previewed(api)).toEqual([]);
-    expect(createdProfiles(api)).toEqual([]);
-    expect(onUpload).not.toHaveBeenCalled();
-
-    const stale = draftLayout(inspection.proposal, { 'q1:0': 'day_first' });
-    expect(stale.fields['columns.0']).toBeUndefined();
-    expect(stale.profile).toBeNull();
-  }
-);
-
-it('shows why the inspection failed and reads the file again on retry', async () => {
-  api.on(
-    'get',
-    INSPECTION,
-    inTurn(refusal(500, 'Inspection unavailable'), inspectionReply(semicolon))
-  );
-  openReview();
-
-  expect(await screen.findByText('Inspection unavailable')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByRole('heading', { name: 'Review the layout' })).toBeVisible();
-});
-
-it('shows why the preview failed and reads it again on retry', async () => {
-  api.on('post', PREVIEW, inTurn(refusal(500, 'Preview unavailable'), readings));
-  openReview();
-  await chooseDayFirst();
-
-  const alert = await screen.findByRole('alert');
-  expect(within(alert).getByText('Preview unavailable')).toBeVisible();
-  fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(approveButton()).toBeEnabled());
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

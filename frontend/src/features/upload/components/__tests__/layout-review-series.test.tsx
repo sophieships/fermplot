@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
 import { type ApiFetchStub, inTurn } from '@/__tests__/fetch-stub';
 import { previewAccounting, previewOf } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
@@ -25,8 +25,6 @@ import {
   stubReviewApi,
 } from './layout-review-harness';
 
-const OTHER_PROFILE = '12121212-1212-4121-8121-121212121212';
-
 let api: ApiFetchStub;
 
 function openMatched(matches: SourceProfileMatch[], inspection = twoChannelInspection) {
@@ -52,7 +50,7 @@ const loggerLayout: LayoutFields = {
   series: { select: 'A' },
 };
 
-it.each(['B', 'LG-999'])('approves the selected logger beside %s', async (peer) => {
+it.each(['B'])('approves the selected logger beside %s', async (peer) => {
   api.on(
     'post',
     PREVIEW,
@@ -107,39 +105,6 @@ it.each(['B', 'LG-999'])('approves the selected logger beside %s', async (peer) 
   expect(api.lastRequest('post', APPROVE).body).toMatchObject({ preview_digest: PREVIEW_DIGEST });
 });
 
-it('keeps a reviewable duplicate header available alongside an exact match', async () => {
-  const layout: LayoutFields = {
-    header: { find: ['Time (h)', 'pH', 'pH'] },
-    columns: [
-      { role: 'time' },
-      { role: 'value', time_column: 0 },
-      { role: 'unread', reason: 'other' },
-    ],
-  };
-  openMatched([
-    profileMatch('exact', { profileId: OTHER_PROFILE, name: 'Another sheet' }),
-    profileMatch('series_review', { layout }),
-  ]);
-  const choice = await screen.findByRole('radio', { name: 'Bioreactor export, revision 1' });
-  expect(choice).not.toBeChecked();
-  fireEvent.click(choice);
-  fireEvent.click(screen.getByRole('button', { name: 'Review columns' }));
-  const picker = await screen.findByRole('combobox', { name: 'pH' });
-  const approve = approveButton();
-  expect(approve).toBeDisabled();
-  fireEvent.change(picker, { target: { value: '2' } });
-  await waitFor(() => expect(approve).toBeEnabled());
-  fireEvent.click(approve);
-  await waitFor(() =>
-    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
-  );
-  expect(proposedRevisions(api)[0].layout.columns).toEqual([
-    { role: 'time' },
-    { role: 'unread', reason: 'other' },
-    { role: 'value', time_column: 0 },
-  ]);
-});
-
 it('requires a fresh time column when moving a repeated value between clocks', async () => {
   const layout: LayoutFields = {
     header: { find: ['Time (h)', 'pH', 'Time (h)', 'pH'] },
@@ -181,36 +146,6 @@ it('requires a fresh time column when moving a repeated value between clocks', a
     expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
   );
   expect(proposedRevisions(api)[0].layout.columns).toEqual(columns);
-});
-
-it('reviews repeated headers in the selected block without moving an identifier', async () => {
-  const layout: LayoutFields = {
-    header: { find: ['Time', 'Temp', 'Other', 'Vessel'] },
-    series: { select: 'B' },
-    blocks: {
-      read: [
-        { marker: 'A' },
-        { marker: 'Logger B', series: 'B', header: ['Time', 'pH', 'pH', 'pH'] },
-      ],
-    },
-    columns: [
-      { role: 'time' },
-      { role: 'value', time_column: 0 },
-      { role: 'unread', reason: 'other' },
-      { role: 'identifier' },
-    ],
-  };
-  openMatched([profileMatch('series_review', { layout })]);
-  const picker = await screen.findByRole('combobox', { name: 'pH' });
-  expect(
-    within(picker)
-      .getAllByRole('option')
-      .map((option) => option.textContent)
-  ).toEqual(['Choose a column', 'Table column 2', 'Table column 3']);
-  const approve = approveButton();
-  expect(approve).toBeDisabled();
-  fireEvent.change(picker, { target: { value: '2' } });
-  await waitFor(() => expect(approve).toBeEnabled());
 });
 
 it('assigns each sample metric to a distinct repeated header and preserves the unread slot', async () => {

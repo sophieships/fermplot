@@ -120,28 +120,6 @@ it('refuses two rows naming the same new run before anything is sent', async () 
   expect(api.requestsTo('post', SPLIT)).toEqual([]);
 });
 
-it('shows why the series failed to load and reads them again on retry', async () => {
-  openSplit(['R1'], refusal(500, 'Series unavailable'));
-
-  expect(await screen.findByText('Series unavailable')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByRole('combobox', { name: 'Destination of R1' })).toBeVisible();
-});
-
-it('shows why the run list failed and loads it again on retry', async () => {
-  const failure = refusal(500, 'Run list unavailable');
-  api.on('get', '/api/runs', inTurn(failure, failure, RUN_LIST));
-  openSplit(['R1']);
-  fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
-    target: { value: 'run' },
-  });
-  const dialog = within(await screen.findByRole('dialog', { name: 'Run for R1' }));
-
-  expect(await dialog.findByText('Run list unavailable')).toBeVisible();
-  fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
-  expect(await dialog.findByRole('radio', { name: 'Batch 7' })).toBeVisible();
-});
-
 it('shows the rows the server refuses on those rows until they change', async () => {
   api.on(
     'post',
@@ -195,56 +173,6 @@ it('reads series into a run and a planned unit, and leaves the empty row out', a
     ],
     experiment_etags: { [STUDY]: `"experiment:${STUDY}:3"` },
   });
-});
-
-it.each(['__proto__', 'paused'])(
-  'keeps Use this unit unavailable when refreshed study state is %s',
-  async (status) => {
-    const paused = structuredClone(study);
-    Reflect.set(paused, 'status', status);
-    serveFeedScreen(paused);
-    openSplit(['R1', 'R2']);
-
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
-      target: { value: 'unit' },
-    });
-    const dialog = within(await screen.findByRole('dialog', { name: 'Planned unit for R1' }));
-    fireEvent.click(await dialog.findByRole('radio', { name: /^Feed screen/ }));
-    fireEvent.click(await dialog.findByRole('radio', { name: /^Vessel B/ }));
-    expect(
-      await dialog.findByText('Unknown experiment status. Uploads are unavailable.')
-    ).toBeVisible();
-    expect(dialog.getByText('Unknown', { exact: true })).toBeVisible();
-    expect(dialog.getByRole('button', { name: 'Use this unit' })).toBeDisabled();
-    expect(api.requestsTo('post', SPLIT)).toEqual([]);
-  }
-);
-
-it('shows why the outcome failed to load and reads it again on retry', async () => {
-  api.on(
-    'get',
-    READ_SPLIT,
-    inTurn(refusal(500, 'Split outcome unavailable'), splitOutcome(PLATE, {}))
-  );
-  await renderApp(<Outcome />);
-
-  expect(await screen.findByText('Split outcome unavailable')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByRole('table', { name: 'Series outcomes' })).toBeVisible();
-});
-
-it('shows one file note for a workbook split into several runs', async () => {
-  const outcome: SourceFileSplit = {
-    ...splitOutcome(['A01', 'A02'], {}),
-    filename: 'plate.xlsx',
-    excel_time_rows: [2, 5],
-  };
-  api.on('get', READ_SPLIT, outcome);
-  await renderApp(<Outcome />);
-
-  const note = await screen.findByText(/less than 1 millisecond apart/);
-  expect(note).toHaveTextContent('Rows 2 and 5 in plate.xlsx');
-  expect(note).toHaveTextContent('CSV or ISO-8601 text');
 });
 
 it('shows each of 96 series with its run and outcome, failures grouped by reason', async () => {

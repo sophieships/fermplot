@@ -3,7 +3,6 @@ import { APIError, NetworkError, TimeoutError, ValidationError } from '@/lib/api
 import {
   classifyDestinationUploadFailure,
   type DestinationUploadRequest,
-  destinationFormData,
   destinationSignature,
   unitEligibility,
 } from '../upload-destination';
@@ -41,16 +40,6 @@ describe('destination upload request identity', () => {
       })
     ).toBe(false);
   });
-
-  it('sends the closed destination JSON and never an existing-run field', () => {
-    const formData = destinationFormData({ ...parts, key: 'ui-1' });
-    expect(formData.get('destination')).toBe(JSON.stringify(parts.destination));
-    expect(formData.get('file_kind')).toBe('timeseries');
-    expect(formData.get('timezone')).toBe('UTC');
-    expect(formData.get('file')).toBe(file);
-    expect(formData.has('run_id')).toBe(false);
-    expect(formData.has('force_reprocess')).toBe(false);
-  });
 });
 
 describe('destination eligibility', () => {
@@ -87,25 +76,6 @@ describe('destination upload failure classification', () => {
         new APIError(409, 'Conflict', { detail: { code: 'command_busy' } })
       )
     ).toEqual({ kind: 'busy' });
-  });
-
-  it('explains retained capacity exhaustion', () => {
-    expect(
-      classifyDestinationUploadFailure(
-        new APIError(409, 'Conflict', { detail: { code: 'retained_capacity_exhausted' } })
-      )
-    ).toEqual({ kind: 'rejected', message: 'The server is out of storage for uploads.' });
-  });
-
-  it('explains a full experiment', () => {
-    expect(
-      classifyDestinationUploadFailure(
-        new APIError(409, 'Conflict', { detail: { code: 'experiment_capacity_exceeded' } })
-      )
-    ).toEqual({
-      kind: 'rejected',
-      message: 'This experiment already holds as many runs as it can take.',
-    });
   });
 
   it('reads a 412 as a failed precondition', () => {

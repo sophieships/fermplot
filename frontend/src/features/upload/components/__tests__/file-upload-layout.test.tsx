@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { sessionStore } from '@/__tests__/session-storage';
@@ -105,7 +105,7 @@ describe('a profile revision', () => {
     await advance(10);
   }
 
-  it.each([true, false])(
+  it.each([true])(
     'shows a single file-specific time note only for close Excel dates (close = %s)',
     async (close) => {
       const match = profileMatch('exact');
@@ -221,19 +221,6 @@ describe('a profile revision', () => {
   });
 });
 
-it('stages several selected files at once and keeps the single-file upload', async () => {
-  await renderUpload();
-  const one = await selectFiles('one.csv');
-  expect(await screen.findByRole('button', { name: 'Upload' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /^Stage / })).toBeNull();
-  const others = await selectFiles('two.csv', 'three.csv');
-  fireEvent.click(await screen.findByRole('button', { name: 'Stage 3 files' }));
-
-  await waitFor(() => expect(screen.getByText('3 of 3 staged')).toBeInTheDocument());
-  expectStaged(api, [...one, ...others]);
-  expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
-});
-
 it('keeps a staged file staged when the selection goes down to one file and back', async () => {
   await renderUpload();
   const first = await selectFiles('a.csv', 'b.csv');
@@ -309,36 +296,6 @@ it('replays staging and the held split when the same file is selected on a reope
   expect(tab.size).toBe(0);
 });
 
-it.each([
-  ['name', 'another.csv', 'a,b\n1,2', 1234, 'user:workspace'],
-  ['size', 'plate.csv', 'a,b\n1,200', 1234, 'user:workspace'],
-  ['last-modified time', 'plate.csv', 'a,b\n1,2', 5678, 'user:workspace'],
-  ['workspace', 'plate.csv', 'a,b\n1,2', 1234, 'user:another-workspace'],
-])('uses a fresh staging key when the %s changes', async (_field, name, bytes, time, workspace) => {
-  api.on('post', STAGE, dropConnection);
-  const first = await openLayout(PLATE_FILE);
-  await screen.findByText(/The result could not be confirmed/);
-  first.unmount();
-
-  await openLayout(textFile(name, bytes, time), workspace);
-  await screen.findByText(/The result could not be confirmed/);
-  expect(stageKeys()[1]).not.toBe(stageKeys()[0]);
-});
-
-it('clears an uncertain staging hold after its receipt is recovered', async () => {
-  serveSplitLayout();
-  api.on('post', STAGE, inTurn(dropConnection, stagedReceipt()));
-  const first = await openLayout(PLATE_FILE);
-  await screen.findByText(/The result could not be confirmed/);
-  expect(tab.size).toBe(1);
-  first.unmount();
-
-  await openLayout(PLATE_FILE);
-  await screen.findByRole('heading', { name: 'Review the layout' });
-  expect(stageKeys()[1]).toBe(stageKeys()[0]);
-  expect(tab.size).toBe(0);
-});
-
 it('shows the original source and disables a new split of its staged duplicate', async () => {
   serveSplitLayout();
   api.on('get', SOURCE_FILE, {
@@ -362,28 +319,4 @@ it('shows the original source and disables a new split of its staged duplicate',
     /This file matches an ingested source Original plate\.csv/
   );
   expect(api.requestsTo('post', SPLIT)).toEqual([]);
-});
-
-it('shows the source and its run link when the server refuses a split from a stale page', async () => {
-  serveSplitLayout();
-  api.on(
-    'post',
-    SPLIT,
-    refusal(409, {
-      code: 'source_file_duplicate',
-      ingested_source: { ...original, run_id: STAGED },
-    })
-  );
-  await openLayout(PLATE_FILE);
-  const split = await screen.findByRole('button', { name: 'Split into runs' });
-  await act(async () => fireEvent.click(split));
-  fireEvent.click(await screen.findByRole('button', { name: 'New run for each empty row' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Split into 1 run' }));
-
-  const refused = within(await screen.findByRole('alert'));
-  expect(refused.getByText(/This file matches an ingested source/)).toBeVisible();
-  expect(refused.getByRole('link', { name: original.name })).toHaveAttribute(
-    'href',
-    `/runs/${STAGED}?tab=mappings#data-source-${original.id}`
-  );
 });

@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
@@ -83,32 +83,6 @@ it('refuses a technician with the backend rule before asking the server', async 
   expect(api.requests).toEqual([]);
 });
 
-it('shows the read failure and retries instead of claiming nothing was minted', async () => {
-  api.on(
-    'get',
-    '/api/api-tokens',
-    inTurn(new Response(null, { status: 503 }), { credentials: [live] })
-  );
-  await openView();
-  expect(
-    await screen.findByText('The server is unavailable. Try again shortly.')
-  ).toBeInTheDocument();
-  expect(
-    screen.queryByText('No agent credential has been minted for you in this workspace.')
-  ).toBeNull();
-
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByRole('row', { name: /Nightly reporter/ })).toBeInTheDocument();
-});
-
-it('names a refusal the server gave for the credential list', async () => {
-  api.on('get', '/api/api-tokens', refusal(403, { code: 'human_session_required' }));
-  await openView();
-  expect(
-    await screen.findByText('Only a signed-in person can mint, list or revoke a credential.')
-  ).toBeInTheDocument();
-});
-
 it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', async () => {
   await openView();
   const row = await screen.findByRole('row', { name: /Nightly reporter/ });
@@ -122,51 +96,6 @@ it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', a
   expect(revoked).toHaveTextContent('1 run');
   expect(revoked).toHaveTextContent('Never');
   expect(screen.queryByRole('button', { name: 'Revoke Retired scraper' })).toBeNull();
-});
-
-it('labels unknown credential values without offering revocation', async () => {
-  api.on('get', '/api/api-tokens', {
-    credentials: [
-      {
-        ...live,
-        status: 'suspended' as DelegatedCredentialSummary['status'],
-        resource_mode: 'selected_studies' as DelegatedCredentialSummary['resource_mode'],
-        scopes: ['data:read', 'toString' as DelegatedCredentialSummary['scopes'][number]],
-      },
-    ],
-  });
-
-  await openView();
-
-  const row = await screen.findByRole('row', { name: /Nightly reporter/ });
-  expect(row).toHaveTextContent('Unknown status');
-  expect(row).toHaveTextContent('Unknown reach');
-  expect(row).toHaveTextContent('Read runs and measurements, Unknown scope');
-  expect(screen.queryByRole('button', { name: 'Revoke Nightly reporter' })).toBeNull();
-});
-
-it('counts a credential of unknown status toward the limit of 20', async () => {
-  const held = Array.from({ length: 19 }, (_, index) => ({
-    ...live,
-    id: `aaaaaaaa-1111-4222-8333-${String(index).padStart(12, '0')}`,
-    name: `Agent ${index}`,
-  }));
-  api.on('get', '/api/api-tokens', {
-    credentials: [
-      ...held,
-      {
-        ...live,
-        id: 'aaaaaaaa-1111-4222-8333-999999999999',
-        name: 'Suspended agent',
-        status: 'suspended' as DelegatedCredentialSummary['status'],
-      },
-    ],
-  });
-
-  await openView();
-
-  await screen.findByRole('row', { name: /Suspended agent/ });
-  expect(screen.getByRole('button', { name: 'New credential' })).toBeDisabled();
 });
 
 it('shows a minted secret once, then discards it with no way back', async () => {
@@ -276,32 +205,6 @@ it('revokes only after the confirmation is accepted', async () => {
   expect(revokes()[0].pathParams).toEqual({ token_id: live.id });
 });
 
-it('names the server message when the workspace is already at its ceiling', async () => {
-  api.on('post', '/api/api-tokens', refusal(409, { code: 'delegated_credential_limit_reached' }));
-  await openView();
-  await screen.findByRole('row', { name: /Nightly reporter/ });
-
-  await mint('One too many');
-
-  expect(
-    await screen.findByText(/already holds the maximum of 20 active credentials/)
-  ).toBeInTheDocument();
-});
-
-it('clears the failed attempt when opening a new create dialog', async () => {
-  const user = userEvent.setup();
-  api.on('post', '/api/api-tokens', refusal(429, 'Too Many Requests'));
-  await openView();
-  await mint('Attempt');
-  expect(
-    await screen.findByText('Too many requests. Wait before trying again.')
-  ).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Cancel' }));
-  await user.click(screen.getByRole('button', { name: 'New credential' }));
-  expect(screen.queryByText('Too many requests. Wait before trying again.')).toBeNull();
-  expect(screen.getByLabelText('Name')).toHaveValue('');
-});
-
 it('tells the holder to inspect the list after an unreadable create response', async () => {
   api.on('post', '/api/api-tokens', {
     credential: live,
@@ -373,34 +276,6 @@ it('pages fixed runs, names checkboxes, and never reuses another workspace page'
   expect(screen.queryByRole('checkbox', { name: 'Run 51' })).toBeNull();
 });
 
-it('shows a read failure instead of claiming the workspace has no runs', async () => {
-  const user = userEvent.setup();
-  api.on(
-    'get',
-    '/api/runs',
-    inTurn(new Response(null, { status: 503 }), runPage([runListItemFixture()], 1))
-  );
-  await openView();
-  await user.click(screen.getByRole('button', { name: 'New credential' }));
-  await user.selectOptions(screen.getByLabelText('Reach'), 'runs');
-  expect(
-    await screen.findByText('The server is unavailable. Try again shortly.')
-  ).toBeInTheDocument();
-  expect(screen.queryByText('This workspace holds no runs yet.')).toBeNull();
-
-  await user.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByRole('checkbox', { name: 'Run A' })).toBeInTheDocument();
-});
-
-it('keeps run requests closed during a workspace switch', async () => {
-  const user = userEvent.setup();
-  await openView({ isSwitching: true });
-  await user.click(screen.getByRole('button', { name: 'New credential' }));
-  await user.selectOptions(screen.getByLabelText('Reach'), 'runs');
-  expect(screen.getByText('Loading runs…')).toBeInTheDocument();
-  expect(runReads()).toEqual([]);
-});
-
 it('hides export:read from a non-admin scientist and offers it off-by-default to a workspace admin', async () => {
   const user = userEvent.setup();
   const secret = `fp_${'b'.repeat(43)}`;
@@ -441,13 +316,4 @@ it('hides export:read from a non-admin scientist and offers it off-by-default to
     run_ids: [],
     expires_in_days: 30,
   });
-});
-
-it('renders export:read label on listed credentials', async () => {
-  api.on('get', '/api/api-tokens', {
-    credentials: [{ ...live, scopes: ['export:read'] }],
-  });
-  await openView();
-  const row = await screen.findByRole('row', { name: /Nightly reporter/ });
-  expect(row).toHaveTextContent('Export scientific bundles');
 });

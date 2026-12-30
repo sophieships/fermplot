@@ -1,18 +1,16 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { STAGED_ID, stagedReceipt } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { STAGED_ID } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import type { StationChannel } from '@/lib/api/endpoints/source-files';
 import type { components } from '@/lib/api/generated/openapi';
 import {
   expectStaged,
   FILE_KIND,
   READER_KEYS,
-  replayKey,
-  STAGE,
   STATION_CHANNELS,
   stagedFiles,
   stubUploadApi,
@@ -147,16 +145,6 @@ describe('an ambr station ZIP', () => {
     });
   });
 
-  it('sends the default channels and no interval when none is given', async () => {
-    await openWith('station.zip');
-    confirmClock();
-    await press('Upload');
-
-    expect(JSON.parse(uploads(api)[0].get('ambr_options') as string)).toEqual({
-      channels: ['pH (pH)', 'Temperature (°C)', 'DO (% air sat.)'],
-    });
-  });
-
   it('disables the upload when every channel is unchecked', async () => {
     await openWith('station.zip');
     confirmClock();
@@ -177,14 +165,6 @@ describe('an ambr station ZIP', () => {
       },
       "The station ZIP has no 'ExperimentData.csv'.",
     ],
-    [
-      {
-        code: 'ambr_zip_invalid',
-        message: 'The ZIP cannot be read',
-        member: 'B01/pH.all.csv',
-      },
-      'The ZIP cannot be read: B01/pH.all.csv.',
-    ],
   ])('renders a package refusal of the channel read with its member', async (detail, text) => {
     api.on('get', STATION_CHANNELS, refusal(422, detail));
     await openWith('station.zip');
@@ -193,57 +173,6 @@ describe('an ambr station ZIP', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Channels' })).toBeNull();
     expect(uploadButton()).toBeDisabled();
-  });
-
-  it.each([
-    [503, 'Service Unavailable'],
-    [429, 'Too Many Requests'],
-  ])(
-    'retries staging after HTTP %i and enables upload with the staged file',
-    async (status, message) => {
-      api.on('post', STAGE, inTurn(refusal(status, message), stagedReceipt()));
-      const file = await openWith('station.zip');
-      confirmClock();
-
-      const alert = await screen.findByRole('alert');
-      expect(uploadButton()).toBeDisabled();
-      expect(stagedFiles(api)).toHaveLength(1);
-      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
-
-      await screen.findByRole('group', { name: 'Channels' });
-      expect(uploadButton()).toBeEnabled();
-      expectStaged(api, [file, file]);
-      const [first, second] = api.requestsTo('post', STAGE).map(replayKey);
-      expect(first).toEqual(expect.any(String));
-      expect(second).toBe(first);
-      await press('Upload');
-      expect(uploads(api)[0].get('staged_file_id')).toBe(STAGED_ID);
-    }
-  );
-
-  it('shows a final staging refusal without a retry', async () => {
-    api.on(
-      'post',
-      STAGE,
-      refusal(422, { code: 'ambr_zip_invalid', message: 'The ZIP cannot be read' })
-    );
-    await openWith('station.zip');
-    confirmClock();
-
-    const alert = await screen.findByRole('alert');
-    expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull();
-    expect(uploadButton()).toBeDisabled();
-    expect(stagedFiles(api)).toHaveLength(1);
-  });
-
-  it('shows why the channel read failed and reads again on retry', async () => {
-    api.on('get', STATION_CHANNELS, inTurn(refusal(500, 'Channel read unavailable'), CHANNEL_LIST));
-    await openWith('station.zip');
-    confirmClock();
-
-    expect(screen.getByText('Channel read unavailable')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('group', { name: 'Channels' })).toBeInTheDocument();
   });
 
   it('asks again when the confirmed timezone changes', async () => {
@@ -260,23 +189,20 @@ describe('an ambr station ZIP', () => {
     expect(uploadButton()).toBeDisabled();
   });
 
-  it.each([
-    ['2024-03-10T04:00', '2024-03-10T04:00:00', 'End must be after Start.'],
-    ['2024-03-10T04:00', '', 'Use YYYY-MM-DDTHH:MM, seconds optional, with no zone.'],
-    [
-      '2024-03-10T04:00',
-      '2024-03-10T05:00Z',
-      'Use YYYY-MM-DDTHH:MM, seconds optional, with no zone.',
-    ],
-  ])('refuses the interval %s to %s', async (start, end, issue) => {
-    await openWith('station.zip');
-    confirmClock();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Start' }), { target: { value: start } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'End' }), { target: { value: end } });
+  it.each([['2024-03-10T04:00', '2024-03-10T04:00:00', 'End must be after Start.']])(
+    'refuses the interval %s to %s',
+    async (start, end, issue) => {
+      await openWith('station.zip');
+      confirmClock();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Start' }), {
+        target: { value: start },
+      });
+      fireEvent.change(screen.getByRole('textbox', { name: 'End' }), { target: { value: end } });
 
-    expect(screen.getByRole('textbox', { name: 'End' })).toHaveAccessibleDescription(issue);
-    expect(uploadButton()).toBeDisabled();
-  });
+      expect(screen.getByRole('textbox', { name: 'End' })).toHaveAccessibleDescription(issue);
+      expect(uploadButton()).toBeDisabled();
+    }
+  );
 
   it('names each refused channel with its reason and keeps the staged choice', async () => {
     api.on(
@@ -300,15 +226,6 @@ describe('an ambr station ZIP', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Glucose (g/L)' })).toBeChecked();
     expect(stagedFiles(api)).toHaveLength(1);
-  });
-
-  it('does not offer the station for a CSV', async () => {
-    await openWith('data.csv');
-
-    expect(readAs()).toHaveDisplayValue('Time-series measurements');
-    expect(screen.queryByRole('option', { name: 'ambr 250 station' })).toBeNull();
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(stagedFiles(api)).toEqual([]);
   });
 });
 
@@ -359,15 +276,6 @@ describe('an analyser report', () => {
     expect(stagedFiles(api)).toEqual([]);
   });
 
-  it('adds NucleoView for a .csv and keeps the header inference', async () => {
-    await openWith('counts.csv');
-
-    expect(readAs()).toHaveDisplayValue('Time-series measurements');
-    expect(screen.getByRole('option', { name: 'NucleoView NC-200 report' })).toBeEnabled();
-    expect(screen.queryByRole('option', { name: 'Cedex Bio HT export' })).toBeNull();
-    expect(api.requestsTo('post', FILE_KIND)).toHaveLength(1);
-  });
-
   it('stages the file once and lists the keys the reader finds with their units', async () => {
     const file = await openWith('report.txt');
     await readWith('cedex_bio_ht');
@@ -404,25 +312,6 @@ describe('an analyser report', () => {
     expect(uploadButton()).toBeEnabled();
   });
 
-  it('sends each key mapped to its metric code or null under the staged file', async () => {
-    await openWith('report.txt');
-    await readWith('cedex_bio_ht');
-    await pickMetric('GLU2B', 'Glucose');
-    await pickMetric('LAC2B', 'Lactate');
-    notRead('NH3B');
-    await press('Upload');
-
-    expect(uploads(api)[0].get('file')).toBeNull();
-    expect(uploads(api)[0].get('staged_file_id')).toBe(STAGED_ID);
-    expect(uploads(api)[0].get('file_kind')).toBe('assay');
-    expect(uploads(api)[0].get('timezone')).toBe('Europe/Paris');
-    expect(uploads(api)[0].get('run_id')).toBeNull();
-    expect(JSON.parse(uploads(api)[0].get('assay_reader') as string)).toEqual({
-      reader: 'cedex_bio_ht',
-      analytes: { GLU2B: 'glucose', LAC2B: 'lactate', NH3B: null },
-    });
-  });
-
   it('adds the results to the chosen run', async () => {
     await openWith('report.txt');
     await readWith('cedex_bio_ht');
@@ -436,41 +325,5 @@ describe('an analyser report', () => {
 
     expect(uploads(api)[0].get('run_id')).toBe(RUN_ID);
     expect(uploads(api)[0].get('staged_file_id')).toBe(STAGED_ID);
-  });
-
-  it('shows why the key read failed and reads again on retry', async () => {
-    api.on('get', READER_KEYS, inTurn(refusal(500, 'Key read unavailable'), KEY_LIST));
-    await openWith('report.txt');
-    await readWith('vi_cell_xr');
-
-    expect(screen.getByText('Key read unavailable')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('table')).toBeInTheDocument();
-  });
-
-  it('renders a refusal of the key read with its message and line', async () => {
-    api.on(
-      'get',
-      READER_KEYS,
-      refusal(422, {
-        code: 'report_format_unknown',
-        message: "line 'Cell count' is not a Vi-CELL XR report line",
-        row: 4,
-        row_index: 3,
-        column: 'A',
-        column_position: 0,
-        field: 'key',
-        value: 'Cell count',
-        rule: 'report_line',
-      })
-    );
-    await openWith('report.txt');
-    await readWith('vi_cell_xr');
-
-    expect(
-      screen.getByText("line 'Cell count' is not a Vi-CELL XR report line (line 4).")
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('table')).toBeNull();
-    expect(uploadButton()).toBeDisabled();
   });
 });

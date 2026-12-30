@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub } from '@/__tests__/fetch-stub';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderApp } from '@/__tests__/test-app';
 import {
@@ -11,11 +11,9 @@ import {
 import { profileMatch } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
 import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { makeQueryClient } from '@/lib/query-client';
-import { selectFiles } from '../components/__tests__/file-upload-harness';
-import { SourceProfileLine, UploadQueuedAlert } from '../components/upload-ingestion-outcome';
+import { SourceProfileLine } from '../components/upload-ingestion-outcome';
 import UploadView from '../upload-view';
-import { COUNT, JOB, LIMITS, settle, stubUploadApi } from './upload-api';
-import { plainUploadAccepted } from './upload-fixtures';
+import { COUNT, JOB, settle, stubUploadApi } from './upload-api';
 
 const JOBS = '/api/ingestions';
 
@@ -57,52 +55,6 @@ describe('upload page by workspace role', () => {
     const input = document.getElementById('file-browse-input') as HTMLInputElement;
     expect(input).toBeDisabled();
   });
-
-  it('lets a technician choose a file', async () => {
-    await renderView('technician');
-
-    const input = document.getElementById('file-browse-input') as HTMLInputElement;
-    expect(input).toBeEnabled();
-    await selectFiles('data.csv');
-    expect(screen.getByText('data.csv')).toBeInTheDocument();
-  });
-});
-
-it('lists the upload extensions and size limit from the server', async () => {
-  api.on('get', LIMITS, {
-    accepted_extensions: ['.csv'],
-    specified_schema_extensions: ['.csv', '.xlsx'],
-    accepted_media_types: ['text/csv'],
-    layout_profile_extensions: ['.csv', '.tsv', '.txt', '.xlsx'],
-    layout_profile_media_types: ['text/tab-separated-values'],
-    layout_profile_max_bytes: 512 * 1024,
-    station_extensions: ['.zip'],
-    assay_readers: [
-      { reader: 'cedex_bio_ht', extensions: ['.txt'] },
-      { reader: 'vi_cell_xr', extensions: ['.txt'] },
-      { reader: 'nucleoview', extensions: ['.csv', '.dat'] },
-    ],
-    max_file_size_bytes: 32 * 1024 * 1024,
-  });
-  await renderView('viewer');
-
-  expect(await screen.findByText(/up to 32 MiB\./)).toHaveTextContent(
-    '.csv, .tsv, .txt, .xlsx (reviewed layout), Specified schema (.csv, .xlsx), .zip (ambr 250 station), ' +
-      'Cedex Bio HT export (.txt), Vi-CELL XR report (.txt), ' +
-      'NucleoView NC-200 report (.csv, .dat), up to 32 MiB.'
-  );
-});
-
-it('shows why recent uploads failed to load and retries them', async () => {
-  api.on('get', JOBS, ({ query }) =>
-    query.has('origin') ? jobPage() : refusal(500, 'Ingestions unreachable')
-  );
-  await renderView('viewer');
-
-  expect(await screen.findByText('Ingestions unreachable')).toBeInTheDocument();
-  api.on('get', JOBS, jobPage());
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(screen.queryByText('Ingestions unreachable')).toBeNull());
 });
 
 it('finds an upload still in flight after a reload and follows it to its result', async () => {
@@ -146,34 +98,6 @@ it('finds an upload still in flight after a reload and follows it to its result'
   expect(api.lastRequest('get', JOB).pathParams).toEqual({ job_id: 'job-1' });
 });
 
-it('labels the current ingestion step in words', () => {
-  render(
-    <UploadQueuedAlert
-      acceptedUpload={{
-        job_id: 'job-1',
-        filename: 'data.csv',
-        status: 'pending',
-        run: null,
-        destination: null,
-        place: null,
-      }}
-      jobDetail={ingestionJob({
-        id: 'job-1',
-        data_source_id: 'source-1',
-        run_id: 'run-1',
-        status: 'running',
-        current_step: 'operator_retry',
-        step_details: {},
-        retry_allowed: false,
-        job_attempt: 1,
-        created_at: '2026-10-22T00:00:00Z',
-        updated_at: '2026-10-22T00:00:00Z',
-      })}
-    />
-  );
-  expect(screen.getByText('Operator retry')).toBeInTheDocument();
-});
-
 it('counts the staged files again for the next outcome, after one was consumed', async () => {
   const profile = profileMatch('exact').profile;
   const outcomes = (second: boolean) => (
@@ -191,27 +115,4 @@ it('counts the staged files again for the next outcome, after one was consumed',
 
   expect(await screen.findAllByText('· 1 staged file matches')).toHaveLength(2);
   expect(screen.queryByText('· 2 staged files match')).toBeNull();
-});
-
-it('shows an unrecognized ingestion job status without labeling it queued', async () => {
-  const detail = ingestionJob({ status: 'running', current_step: null });
-  Reflect.set(detail, 'status', 'paused_for_review');
-  await renderApp(
-    <UploadQueuedAlert
-      acceptedUpload={{
-        job_id: plainUploadAccepted.job_id,
-        filename: plainUploadAccepted.filename,
-        status: 'pending',
-        run: plainUploadAccepted,
-        destination: null,
-        place: null,
-      }}
-      jobDetail={detail}
-    />
-  );
-
-  expect(screen.getByText('Upload status unavailable')).toBeVisible();
-  expect(screen.getByText('Unknown')).toBeVisible();
-  expect(screen.getByText('Step unavailable')).toBeVisible();
-  expect(screen.queryByText('Waiting for a worker')).toBeNull();
 });

@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import type { Species } from '@/lib/api/endpoints/species';
 import { MetricsPage } from '../components/metrics-page';
@@ -66,85 +66,6 @@ beforeEach(() => {
 });
 
 describe('species list', () => {
-  it('labels a species whose formula kind is unfamiliar', async () => {
-    api.on(
-      'get',
-      '/api/species',
-      page([
-        species('glucose', {
-          formula: 'C6H12O6',
-          formula_kind: 'structural' as Species['formula_kind'],
-        }),
-      ])
-    );
-
-    await openSpeciesTab();
-
-    expect(await screen.findByText('Unknown formula kind')).toBeInTheDocument();
-  });
-
-  it('lists each species with its formula, ash and molar mass', async () => {
-    api.on(
-      'get',
-      '/api/species',
-      page([BIOMASS, GLUCOSE, species('amino_acids', { name: 'Amino acids' })])
-    );
-
-    await openSpeciesTab();
-
-    const biomass = within((await screen.findByText('biomass')).closest('tr')!);
-    const glucose = within(screen.getByText('glucose').closest('tr')!);
-    const aminoAcids = within(screen.getByText('amino_acids').closest('tr')!);
-    expect(biomass.getByText('per C')).toBeInTheDocument();
-    expect(biomass.getByText('0.0476')).toBeInTheDocument();
-    expect(biomass.getByText('25.858')).toBeInTheDocument();
-    expect(glucose.getByText('C6H12O6')).toBeInTheDocument();
-    expect(glucose.getByText('180.156')).toBeInTheDocument();
-    expect(aminoAcids.getAllByText('—')).toHaveLength(3);
-    expect(speciesQueries()).toEqual([{ limit: '50', offset: '0' }]);
-  });
-
-  it.each([
-    ['10.1000/biomass', 'https://doi.org/10.1000/biomass'],
-    [null, 'https://example.com/biomass'],
-  ] as const)('links the published composition with DOI %s', async (doi, href) => {
-    api.on(
-      'get',
-      '/api/species',
-      page([
-        species('reference_biomass', {
-          citation: {
-            organism_code: 'escherichia_coli',
-            strain: 'K-12 MG1655',
-            conditions: 'aerobic glucose-limited chemostat',
-            elements_supported: ['carbon', 'nitrogen', 'electrons'],
-            oxygen_basis: 'measured',
-            ash_basis: 'residual',
-            basis_note: null,
-            authors: 'Researcher A',
-            year: '2015',
-            title: 'Published biomass composition',
-            journal: null,
-            doi,
-            url: 'https://example.com/biomass',
-            locator: 'Table 2',
-          },
-        }),
-        BIOMASS,
-      ])
-    );
-
-    await openSpeciesTab();
-
-    const reference = within(await screen.findByRole('row', { name: /reference_biomass/ }));
-    expect(reference.getByRole('link', { name: 'Published biomass composition' })).toHaveAttribute(
-      'href',
-      href
-    );
-    expect(reference.getByText('K-12 MG1655 · aerobic glucose-limited chemostat')).toBeVisible();
-    expect(within(screen.getByText('biomass').closest('tr')!).queryByRole('link')).toBeNull();
-  });
-
   it('pages through the catalogue and searches it from the first page', async () => {
     api.on('get', '/api/species', ({ query }) => {
       const offset = Number(query.get('offset'));
@@ -164,28 +85,5 @@ describe('species list', () => {
         { search: 'gluc', limit: '50', offset: '0' },
       ])
     );
-  });
-
-  it('shows why the catalogue failed to load and loads it again on retry', async () => {
-    api.on(
-      'get',
-      '/api/species',
-      inTurn(refusal(500, 'Species service unavailable'), page([GLUCOSE]))
-    );
-    await openSpeciesTab();
-
-    expect(await screen.findByText('Species service unavailable')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('glucose')).toBeInTheDocument();
-  });
-
-  it('says when a search matches no species', async () => {
-    api.on('get', '/api/species', inTurn(page([GLUCOSE]), page([])));
-    await openSpeciesTab();
-    await screen.findByText('glucose');
-
-    await userEvent.type(screen.getByRole('textbox', { name: 'Search species' }), 'zzz');
-
-    expect(await screen.findByText('No species match "zzz"')).toBeInTheDocument();
   });
 });

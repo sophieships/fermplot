@@ -18,7 +18,7 @@ import {
   staged,
 } from './batch-fixtures';
 
-export const PROFILE_ROUTE = '/api/source-profiles/{profile_id}';
+const PROFILE_ROUTE = '/api/source-profiles/{profile_id}';
 export const REVISION_ROUTE = '/api/source-profiles/{profile_id}/revisions/{revision_id}';
 export const STAGED_FILES = '/api/source-files';
 export const PLAN = '/api/source-file-batches';

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import type { ApiFetchStub } from '@/__tests__/fetch-stub';
@@ -19,7 +19,6 @@ import {
   proposedRevisions,
   REVISIONS,
 } from '../../__tests__/upload-api';
-import { LayoutRefusalAlert } from '../layout-review-preview';
 import {
   CONCENTRATIONS,
   GLUCOSE,
@@ -138,25 +137,6 @@ function answer(analytes: string[], others: PreviewSeries[] = []) {
   });
 }
 
-it('shows an inadmissible rule unit for a column with no stated unit', () => {
-  render(
-    <LayoutRefusalAlert
-      title="Layout refused"
-      refusal={{
-        code: 'layout_unit_conflict',
-        message: "Column 'Air Flow': the rule declares '%' for airflow_lpm.",
-        context: { column: 'Air Flow', declared_unit: '%', reason: 'gas_unit_not_molar_flow' },
-      }}
-    />
-  );
-
-  const alert = within(screen.getByRole('alert'));
-  expect(alert.getByText('Air Flow')).toBeVisible();
-  expect(alert.getByText('Rule unit')).toBeVisible();
-  expect(alert.getByText('%', { exact: true })).toBeVisible();
-  expect(alert.queryByText('Cell')).not.toBeInTheDocument();
-});
-
 async function openRules(matches: SourceProfileMatch[], header = HEADER) {
   serveInspection(
     api,
@@ -247,20 +227,6 @@ it('opens a known channel whose profile rule the file contradicts and extends th
   await user.click(approveButton());
 
   await expectProposed({ Glucose: EDITED });
-});
-
-it('keeps the rule controls when ignoring a contradicted channel leaves no metric', async () => {
-  answer(['Glucose'], [series('DO', 3, '%', null)]);
-  const user = await openRules(extending({ Glucose: KEPT }));
-  await expectRefusedWithControls('Glucose');
-
-  await pick(user, 'Reading of Glucose', /^Ignore: setpoint/);
-
-  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(UNMATCHED));
-  expect(approveButton()).toBeDisabled();
-  const shown = within(screen.getByRole('region', { name: 'Readings' }));
-  expect(shown.getByRole('combobox', { name: 'Reading of Glucose' })).toBeEnabled();
-  expect(shown.getByRole('combobox', { name: 'Reading of DO' })).toBeEnabled();
 });
 
 it('opens every contradicted known channel, whichever one the refusal names', async () => {

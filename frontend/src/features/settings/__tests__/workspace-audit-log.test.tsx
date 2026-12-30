@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { deferredReply, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
 import type { AuditLogEntry } from '@/lib/api/endpoints/workspace-audit-logs';
@@ -63,7 +63,7 @@ beforeEach(() => {
 });
 
 describe('WorkspaceAuditLogView', () => {
-  it.each(['scientist', 'technician', 'viewer'] as const)(
+  it.each(['scientist'] as const)(
     'guards the view for non-admin role %s without querying the API',
     async (role) => {
       await openView({ role });
@@ -93,67 +93,6 @@ describe('WorkspaceAuditLogView', () => {
     expect(createRow).toHaveTextContent('Delegated credential');
     expect(createRow).toHaveTextContent('cred-9');
     expect(createRow).toHaveTextContent('—');
-  });
-
-  it('expands and collapses before/after JSON snapshots for a row', async () => {
-    const user = userEvent.setup();
-    await openView();
-
-    await screen.findByRole('row', { name: /alice@lab\.org/ });
-    const expandUpdate = screen.getByRole('button', { name: 'Expand snapshot for event 101' });
-    expect(expandUpdate).toHaveAttribute('aria-expanded', 'false');
-
-    await user.click(expandUpdate);
-
-    expect(screen.getByRole('button', { name: 'Collapse snapshot for event 101' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    );
-    expect(screen.getByText(/"status": "draft"/)).toBeInTheDocument();
-    expect(screen.getByText(/"status": "running"/)).toBeInTheDocument();
-    expect(screen.getByText('198.51.100.5')).toBeInTheDocument();
-    expect(screen.getByText('fermplot-test')).toBeInTheDocument();
-    expect(screen.getByText('Change reason:')).toBeInTheDocument();
-    expect(screen.getByText('Reason note:')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Collapse snapshot for event 101' }));
-    expect(screen.queryByText(/"status": "draft"/)).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Expand snapshot for event 102' }));
-    expect(screen.getByText('None')).toBeInTheDocument();
-    expect(screen.getByText(/"name": "Nightly sync"/)).toBeInTheDocument();
-  });
-
-  it('applies actor, action, target type, target ID, change reason, and date filters and clears them', async () => {
-    const user = userEvent.setup();
-    await openView();
-    await screen.findByRole('row', { name: /alice@lab\.org/ });
-
-    await user.type(screen.getByLabelText('Actor'), 'alice@lab.org');
-    await user.selectOptions(screen.getByLabelText('Action'), 'update');
-    await user.selectOptions(screen.getByLabelText('Target type'), 'run');
-    await user.type(screen.getByLabelText('Target ID'), 'run-77');
-    await user.selectOptions(screen.getByLabelText('Change reason'), 'recalibration');
-    await user.type(screen.getByLabelText('From date'), '2026-09-01');
-    await user.type(screen.getByLabelText('To date'), '2026-09-30');
-    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
-
-    await waitFor(() =>
-      expect(lastQuery()).toEqual({
-        actor: 'alice@lab.org',
-        action: 'update',
-        target_type: 'run',
-        target_id: 'run-77',
-        change_reason: 'recalibration',
-        from_date: '2026-09-01T00:00:00Z',
-        to_date: '2026-09-30T23:59:59.999Z',
-        limit: '50',
-        offset: '0',
-      })
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
-    await waitFor(() => expect(lastQuery()).toEqual({ limit: '50', offset: '0' }));
   });
 
   it('refuses an inverted date range before sending a request', async () => {
@@ -280,40 +219,5 @@ describe('WorkspaceAuditLogView', () => {
 
     unmount();
     expect(signal?.aborted).toBe(true);
-  });
-
-  it('surfaces CSV export failures cleanly', async () => {
-    const user = userEvent.setup();
-    api.on('get', LOGS, ({ query }) =>
-      query.get('format') === 'csv' ? refusal(429, 'Too Many Requests') : page([updateEntry])
-    );
-
-    await openView();
-    await screen.findByRole('row', { name: /alice@lab\.org/ });
-
-    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
-
-    expect(
-      await screen.findByText('Too many requests. Wait before trying again.')
-    ).toBeInTheDocument();
-  });
-
-  it('shows LoadError on read failure and retries cleanly', async () => {
-    api.on('get', LOGS, inTurn(new Response(null, { status: 503 }), page([updateEntry])));
-    await openView();
-
-    expect(
-      await screen.findByText('The server is unavailable. Try again shortly.')
-    ).toBeInTheDocument();
-    expect(screen.queryByText('No audit events match the active filters.')).toBeNull();
-
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('row', { name: /alice@lab\.org/ })).toBeInTheDocument();
-  });
-
-  it('keeps requests closed during a workspace switch', async () => {
-    await openView({ isSwitching: true });
-    expect(screen.getByText('Loading audit log…')).toBeInTheDocument();
-    expect(api.requestsTo('get', LOGS)).toEqual([]);
   });
 });

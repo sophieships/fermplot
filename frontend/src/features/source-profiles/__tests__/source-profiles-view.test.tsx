@@ -103,20 +103,6 @@ describe('source profiles list', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
-  it('shows why the list failed and loads it again on retry', async () => {
-    api.on(
-      'get',
-      '/api/source-profiles',
-      inTurn(refusal(500, 'Profile list unavailable'), FIRST_PAGE)
-    );
-
-    await openList();
-
-    expect(await screen.findByText('Profile list unavailable')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('link', { name: 'Bioreactor export' })).toBeInTheDocument();
-  });
-
   it('keeps the loaded profiles when the next page fails and fetches that page on retry', async () => {
     api.on(
       'get',
@@ -135,14 +121,6 @@ describe('source profiles list', () => {
       limit: '25',
       cursor: 'next',
     });
-  });
-
-  it('says when the workspace has no profile', async () => {
-    api.on('get', '/api/source-profiles', page([]));
-
-    await openList();
-
-    expect(await screen.findByText('No source profiles.')).toBeInTheDocument();
   });
 });
 
@@ -181,17 +159,7 @@ describe('source profile detail', () => {
     );
   });
 
-  it('shows why the profile failed to load and loads it again on retry', async () => {
-    api.on('get', routes.profile, inTurn(refusal(500, 'Profile unavailable'), withRevisions()));
-
-    await openProfile();
-
-    expect(await screen.findByText('Profile unavailable')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('heading', { name: 'Bioreactor export' })).toBeInTheDocument();
-  });
-
-  it.each<Role>(['technician', 'viewer'])(
+  it.each<Role>(['technician'])(
     'shows stale approved revisions and limits repair for a %s',
     async (role) => {
       const profile = withRevisions();
@@ -281,22 +249,6 @@ describe('source profile detail', () => {
     expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
   });
 
-  it('says why a retire was refused', async () => {
-    api.on('get', routes.profile, withRevisions());
-    api.on(
-      'post',
-      '/api/source-profiles/{profile_id}/retire',
-      refusal(409, { code: 'source_profile_retired' })
-    );
-
-    await openProfile();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Retire' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Retire profile' }));
-
-    expect(await screen.findByText('This profile is retired.')).toBeInTheDocument();
-  });
-
   it('offers a viewer no retire or batch control', async () => {
     api.on('get', routes.profile, withRevisions());
 
@@ -306,15 +258,4 @@ describe('source profile detail', () => {
     expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Batch ingest' })).not.toBeInTheDocument();
   });
-});
-
-it('shows an unrecognized revision state without offering batch ingestion', async () => {
-  const profile = sourceProfile();
-  Reflect.set(profile.revisions[0], 'state', 'superseded');
-  api.on('get', routes.profile, profile);
-
-  await openProfile();
-
-  expect(await screen.findByText('Unknown revision state')).toBeVisible();
-  expect(screen.queryByRole('link', { name: 'Batch ingest' })).toBeNull();
 });

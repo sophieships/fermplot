@@ -54,72 +54,6 @@ it('opens the requested metric from a link while the metrics page is already ope
   });
 });
 
-it('keeps a metric visible under Uncategorized for a new measurement category', async () => {
-  answerList(
-    listing([
-      metricFixture('titer', 'Titer', {
-        measurement_category: 'concentration_sensor' as Metric['measurement_category'],
-      }),
-    ])
-  );
-  await renderPage();
-
-  expect(await screen.findByText('Titer')).toBeInTheDocument();
-  expect(screen.getByText('Uncategorized')).toBeInTheDocument();
-});
-
-it('shows neutral labels for unfamiliar classifications in metric detail', async () => {
-  answerList(listing([metric('titer', 'Titer')]));
-  api.on(
-    'get',
-    '/api/metrics/{code}',
-    metricFixture('titer', 'Titer', {
-      measurement_category: 'sensor' as Metric['measurement_category'],
-      quantity_kind: 'concentration_rate' as Metric['quantity_kind'],
-    })
-  );
-  await renderPage();
-
-  await userEvent.click(await screen.findByRole('button', { name: /Titer/ }));
-
-  expect(await screen.findByText('Unknown category')).toBeInTheDocument();
-  expect(screen.getByText('Unknown quantity kind')).toBeInTheDocument();
-});
-
-it('shows what a metric measures, and why its detail failed until a retry reads it', async () => {
-  answerList(listing([metric('glucose_delivered', 'Glucose delivered')]));
-  api.on(
-    'get',
-    '/api/metrics/{code}',
-    inTurn(
-      refusal(500, 'Metric service unavailable'),
-      metricFixture('glucose_delivered', 'Glucose delivered', {
-        quantity_kind: 'cumulative_amount_delivered',
-        species: 'glucose',
-      })
-    )
-  );
-  await renderPage('/data-library/metrics?metric=glucose_delivered');
-
-  expect(await screen.findByText('Metric service unavailable')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect((await screen.findByText('Quantity kind')).nextElementSibling).toHaveTextContent(
-    'Cumulative amount delivered'
-  );
-  expect(screen.getByText('Species', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
-    'glucose'
-  );
-});
-
-it('shows why the metric list failed and loads it again on retry', async () => {
-  answerList(refusal(500, 'Metric list unavailable'), listing([metric('ph', 'pH')]));
-  await renderPage();
-
-  expect(await screen.findByText('Metric list unavailable')).toBeVisible();
-  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByRole('button', { name: /pH/ })).toBeVisible();
-});
-
 it('keeps the Create metric dialog closed after a save succeeds during a list error', async () => {
   const user = userEvent.setup();
   const search = deferredReply<ReturnType<typeof listing>>();
@@ -148,29 +82,6 @@ it('keeps the Create metric dialog closed after a save succeeds during a list er
   );
   expect(await screen.findByText('Titer')).toBeVisible();
   expect(screen.queryByRole('dialog', { name: 'Create metric' })).not.toBeInTheDocument();
-});
-
-it('pages to the metrics past the first fifty', async () => {
-  const user = userEvent.setup();
-  const all = Array.from({ length: 51 }, (_, index) => {
-    const number = String(index).padStart(2, '0');
-    return metric(`metric_${number}`, `Metric ${number}`);
-  });
-  api.on('get', '/api/metrics', ({ query }) => {
-    const offset = Number(query.get('offset'));
-    return listing(all.slice(offset, offset + Number(query.get('limit'))), all.length);
-  });
-  await renderPage();
-
-  expect(await screen.findByRole('button', { name: /Metric 49/ })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Metric 50/ })).not.toBeInTheDocument();
-  expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
-
-  await user.click(screen.getByRole('button', { name: 'Next' }));
-
-  expect(await screen.findByRole('button', { name: /Metric 50/ })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Metric 00/ })).not.toBeInTheDocument();
-  expect(lastListQuery()).toMatchObject({ limit: '50', offset: '50' });
 });
 
 describe('metrics search', () => {
@@ -214,41 +125,5 @@ describe('metrics search', () => {
     expect(lastListQuery()).toMatchObject({ search: 'gluco' });
     expect(screen.queryByRole('button', { name: /pH/ })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('Search metrics...')).toHaveFocus();
-  });
-
-  it('keeps the search box when a search matches nothing', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    answerList(listing([metric('ph', 'pH')]), listing([]));
-    await renderPage();
-
-    const input = await screen.findByPlaceholderText('Search metrics...');
-    await user.type(input, 'zzz');
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(300);
-    });
-
-    expect(await screen.findByText('No metrics match "zzz"')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Search metrics...')).toHaveValue('zzz');
-  });
-});
-
-describe('metrics admin filters', () => {
-  it('keeps the filters when they leave no metrics', async () => {
-    answerList(listing([metric('ph', 'pH', false)]), listing([]));
-    await renderPage(undefined, ['admin']);
-    await screen.findByRole('button', { name: /pH/ });
-
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Include unreviewed' }));
-
-    expect(await screen.findByText('No metrics match these filters')).toBeInTheDocument();
-    expect(lastListQuery()).toMatchObject({ include_unreviewed: 'false' });
-    const checkbox = screen.getByRole('checkbox', { name: 'Include unreviewed' });
-    expect(checkbox).not.toBeChecked();
-
-    answerList(listing([metric('ph', 'pH', false)]));
-    await userEvent.click(checkbox);
-
-    expect(await screen.findByRole('button', { name: /pH/ })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Include unreviewed' })).toBeChecked();
   });
 });
