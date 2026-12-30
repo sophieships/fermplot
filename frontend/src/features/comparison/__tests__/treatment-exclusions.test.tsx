@@ -140,6 +140,40 @@ it('lists exclusions for a metric that no run can plot', () => {
   expect(screen.getByText('5 runs excluded from some treatment results')).toBeVisible();
 });
 
+it('calls runs whose series cannot be pooled incompatible without naming a cause', () => {
+  const { comparison } = cohort();
+  const [first, second] = comparison.treatments![1].run_ids;
+  comparison.at_time_results = [
+    {
+      treatment_id: 'setpoint-2',
+      metric_code: 'glucose',
+      requested_hours: 8,
+      unit: null,
+      n: 0,
+      mean: null,
+      sd: null,
+      min: null,
+      max: null,
+      excluded_runs: [first, second].map((run_id) => ({ run_id, reason: 'incompatible_series' })),
+    },
+  ];
+  render(
+    <TreatmentSummaryTable
+      comparison={comparison}
+      panels={panelsOf(comparison, ['glucose'])}
+      metrics={METRICS.slice(1)}
+      columns={[COLUMNS[3]]}
+      onColumnsChange={vi.fn()}
+      spread="sd"
+    />
+  );
+  expect(
+    screen.getByText(
+      'Glucose at 8 h · Setpoint 2 · requested time: Run 4 (Incompatible series), Run 5 (Incompatible series)'
+    )
+  ).toBeInTheDocument();
+});
+
 it('separates a whole missing series from a gap at one time in the panel table', () => {
   const { comparison } = cohort();
   const [product, glucose] = panelsOf(comparison, ['product_concentration', 'glucose']);

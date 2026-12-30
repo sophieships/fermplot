@@ -15,7 +15,7 @@ export const exclusionReasonLabels: Readonly<Record<ExclusionReason, string>> = 
   missing_absolute_timestamps: 'No timestamp',
   missing_relative_time: 'No elapsed time',
   multiple_series: 'Multiple series · withheld',
-  incompatible_series: 'Units or methods differ',
+  incompatible_series: 'Incompatible series',
   no_readings: 'No usable readings',
   no_value: 'No usable value',
   out_of_tolerance: 'Nearest value too far',
