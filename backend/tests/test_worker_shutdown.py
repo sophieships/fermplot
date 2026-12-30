@@ -1,12 +1,13 @@
-"""A worker process asked to stop by SIGTERM or SIGINT finishes its threads and exits 0."""
+"""A worker process ends its threads when it is asked to stop and when its startup fails."""
 
+import os
 import signal
 import subprocess
 import sys
 
 import pytest
 
-WORKER_PROCESS = """
+WORKER_STUBS = """
 import threading
 from types import SimpleNamespace
 from sqlalchemy import create_engine
@@ -16,7 +17,7 @@ def idle(_target, stopping, **kwargs):
     stopping.wait()
 
 def start_job_threads(stopping, *, recompute_engine):
-    thread = threading.Thread(target=idle, args=(None, stopping))
+    thread = threading.Thread(target=idle, args=(None, stopping), name="job")
     thread.start()
     return [thread], []
 
@@ -27,8 +28,9 @@ worker.reservation_sweep = SimpleNamespace(
     sweep_settings=worker.reservation_sweep.sweep_settings, run_until_stopped=idle
 )
 worker.start_job_threads = start_job_threads
-raise SystemExit(worker.main())
 """
+
+WORKER_PROCESS = WORKER_STUBS + "raise SystemExit(worker.main())"
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
@@ -90,3 +92,86 @@ def test_a_stop_signal_that_interrupts_a_log_write_still_stops_the_worker():
 
     assert child.returncode == 0, child.stderr
     assert "Worker stopped" in child.stderr
+
+
+FAILED_STARTUP = """
+from sqlalchemy import event
+
+start = threading.Thread.start
+
+def refuse_upload_storage():
+    raise RuntimeError("upload storage refused")
+
+def start_or_refuse(thread):
+    if thread.name == REFUSED_THREAD:
+        raise RuntimeError("thread refused")
+    start(thread)
+    print("started", thread.name)
+
+def create_worker_engine():
+    engine = create_engine("sqlite://")
+    event.listen(engine, "engine_disposed", lambda _engine: print("engine disposed"))
+    print("engine created")
+    return engine
+
+worker.create_worker_engine = create_worker_engine
+threading.Thread.start = start_or_refuse
+if REFUSE_UPLOAD_STORAGE:
+    worker.resolve_upload_storage_dir = refuse_upload_storage
+try:
+    worker.main()
+finally:
+    print("alive", *(thread.name for thread in threading.enumerate()))
+"""
+
+
+def _failed_startup(
+    *, refuse_upload_storage: bool = False, refused_thread: str | None = None, **env: str
+) -> subprocess.CompletedProcess[str]:
+    settings = (
+        f"REFUSE_UPLOAD_STORAGE = {refuse_upload_storage}\nREFUSED_THREAD = {refused_thread!r}"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", WORKER_STUBS + settings + FAILED_STARTUP],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+        env={**os.environ, **env},
+    )
+
+
+def test_an_invalid_sweep_setting_ends_the_worker_before_it_starts_anything():
+    child = _failed_startup(RESERVATION_SWEEP_INTERVAL_SECONDS="0")
+
+    assert child.returncode == 1, child.stderr
+    assert "RESERVATION_SWEEP_INTERVAL_SECONDS" in child.stderr
+    assert child.stdout.splitlines() == ["alive MainThread"]
+
+
+def test_refused_upload_storage_ends_the_worker_before_it_starts_anything():
+    child = _failed_startup(refuse_upload_storage=True)
+
+    assert child.returncode == 1, child.stderr
+    assert "upload storage refused" in child.stderr
+    assert child.stdout.splitlines() == ["alive MainThread"]
+
+
+@pytest.mark.parametrize(
+    ("refused_thread", "started"),
+    [
+        ("reservation-sweep", ["started session-purge"]),
+        ("job", ["started session-purge", "started reservation-sweep"]),
+    ],
+)
+def test_a_thread_that_cannot_start_ends_the_threads_before_it(refused_thread, started):
+    child = _failed_startup(refused_thread=refused_thread)
+
+    assert child.returncode == 1, child.stderr
+    assert "thread refused" in child.stderr
+    assert child.stdout.splitlines() == [
+        "engine created",
+        *started,
+        "engine disposed",
+        "alive MainThread",
+    ]
