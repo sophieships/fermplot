@@ -34,24 +34,41 @@ def _measured(litres):
     return MeasuredVolume(Series.from_points(litres), VolumeReading.UNGASSED_VOLUME)
 
 
-def _culture_average(volume, *, start=0, end=24, draw=1.0, gap=24, order=SampleOrder.BEFORE):
-    """Reduce a run whose product concentration rises from 0 to 12 g/L at the final harvest."""
+def _productivity(
+    volume,
+    variant,
+    *,
+    start=0,
+    end=24,
+    draw=1.0,
+    gap=24,
+    order=SampleOrder.BEFORE,
+    opening_g_per_l=0.0,
+    assay_hours=None,
+):
+    """Reduce a run whose product concentration rises to 12 g/L at the final harvest."""
+    assayed = start if assay_hours is None else assay_hours
     record = ReactorRecord(
         volume=volume,
-        concentrations_g_per_l={"product": Series([start, end], [0.0, 12.0])},
+        concentrations_g_per_l={"product": Series([assayed, end], [opening_g_per_l, 12.0])},
         withdrawals=[],
         harvested=[(end, draw)],
         final_harvest_hours=end,
         sample_order=order,
-        opening=OpeningContext(RUN, start, assay_origins={"product": {start: "assay"}}),
+        opening=OpeningContext(RUN, start, assay_origins={"product": {assayed: "assay"}}),
     )
+    turnaround = {"turnaround_hours": 2} if variant == "whole_cycle" else {}
     return productivity_balance(
         record,
         start,
         end,
-        ProductivityParameters(max_bracket_gap_hours=gap, variant="culture_average"),
+        ProductivityParameters(max_bracket_gap_hours=gap, variant=variant, **turnaround),
         first_harvest_reading=Fraction(end),
     )
+
+
+def _culture_average(volume, **changes):
+    return _productivity(volume, "culture_average", **changes)
 
 
 CURVED_DENSITY = [(0, 1000), (12, 1050), (24, 1000)]
@@ -183,6 +200,86 @@ def test_the_final_draw_is_excluded_when_the_last_volume_reading_precedes_the_wi
     )
     assert denominator == pytest.approx(float(volume_hours), rel=1e-12)
     assert balance.start_amount_g == 0
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("opening_reading", [[], [(1, 2000)]], ids=["before-start", "at-start"])
+@pytest.mark.parametrize(
+    ("closing_hours", "order"),
+    [
+        (4, SampleOrder.AFTER),
+        (5, SampleOrder.BEFORE),
+        (5, SampleOrder.AFTER),
+    ],
+    ids=["read-after-draw", "between-before", "between-after"],
+)
+@pytest.mark.parametrize(
+    ("volume", "closing_litres", "volume_hours"),
+    [
+        (lambda grams: _weighed(grams, [(0, 1000), (5, 1000)]), Fraction(2), Fraction(6)),
+        (
+            lambda grams: _measured([(time, mass / 1000) for time, mass in grams]),
+            Fraction(2),
+            Fraction(6),
+        ),
+        # Density falls to 800 g/L at 4 h, so 2000 g fill 2 L at 1 h and 2.5 L at 4 h.
+        (
+            lambda grams: _weighed(
+                [(time, mass if mass == 2000 else 800) for time, mass in grams],
+                [(0, 1000), (1, 1000), (4, 800), (5, 800)],
+            ),
+            Fraction(5, 2),
+            Fraction(27, 4),
+        ),
+        (_rebuilt, Fraction(194, 100), Fraction(5865, 1000)),
+    ],
+    ids=["flat-density", "measured", "falling-density", "rebuilt"],
+)
+@pytest.mark.parametrize(
+    "variant", ["final_pre_harvest", "culture_average", "production_phase", "whole_cycle"]
+)
+def test_the_final_draw_is_excluded_from_the_opening_product_amount(
+    variant, volume, closing_litres, volume_hours, closing_hours, order, opening_reading
+):
+    readings = [(0, 2000), *opening_reading, (closing_hours, 500)]
+    balance, denominator, _ = _productivity(
+        volume(readings),
+        variant,
+        start=1,
+        end=4,
+        draw=1.5,
+        gap=5,
+        order=order,
+        opening_g_per_l=4.0,
+    )
+    # 4 g/L in 2 L at 1 h and 12 g/L in the pre-draw volume at 4 h.
+    formed = 12 * closing_litres - 8
+    hours = {"whole_cycle": 5}.get(variant, 3)
+    expected = volume_hours if variant == "culture_average" else closing_litres * hours
+    assert balance.start_amount_g == pytest.approx(8, rel=1e-12)
+    assert balance.end_amount_g == pytest.approx(float(12 * closing_litres), rel=1e-12)
+    assert balance.net_formation_g / denominator == pytest.approx(
+        float(formed / expected), rel=1e-12
+    )
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("opening_reading", [[], [(1.5, 2)]], ids=["before-start", "at-assay"])
+@pytest.mark.parametrize("variant", ["final_pre_harvest", "culture_average"])
+def test_an_opening_assay_after_inoculation_excludes_the_final_draw(variant, opening_reading):
+    balance, denominator, _ = _productivity(
+        _measured([(0, 2), *opening_reading, (4, 0.5)]),
+        variant,
+        start=1,
+        end=4,
+        draw=1.5,
+        order=SampleOrder.AFTER,
+        opening_g_per_l=4.0,
+        assay_hours=1.5,
+    )
+    assert balance.start_amount_g == pytest.approx(8, rel=1e-12)
+    # (12 - 4) g/L * 2 L / (2 L * 3 h).
+    assert balance.net_formation_g / denominator == pytest.approx(8 / 3, rel=1e-12)
 
 
 def test_a_density_reading_does_not_close_a_gap_between_weight_readings():

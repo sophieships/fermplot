@@ -59,8 +59,8 @@ class _Species:
         channel = Channel.LIQUID_FRACTION
         return concentration * offline(self.fraction, channel, self.species, time, 1.0)
 
-    def amount(self, time: float) -> float:
-        return self.vessel.volume_at(time) * self.in_broth(time)
+    def amount(self, time: float, *, closing_draw: tuple[float, float] | None = None) -> float:
+        return self.vessel.volume_at(time, closing_draw=closing_draw) * self.in_broth(time)
 
     def check_solution_channels(self, start: float, end: float) -> None:
         assert self.solution_delivery is not None
@@ -151,21 +151,17 @@ class _Species:
         warnings: tuple[SampleShareWarning, ...],
         opening: OpeningAmountEvidence | None = None,
         *,
-        harvest_volume: float | None = None,
+        closing_draw: tuple[float, float] | None = None,
         include_samples: bool = True,
     ) -> SpeciesBalance:
         assayed = self.sort is None
         amount_start = opening.time_hours if opening is not None else start
         start_amount = (
-            self.amount(amount_start)
+            self.amount(amount_start, closing_draw=closing_draw)
             if assayed and (opening is None or opening.source == "measured")
             else 0.0
         )
-        end_amount = 0.0
-        if assayed:
-            end_amount = (
-                self.amount(end) if harvest_volume is None else harvest_volume * self.in_broth(end)
-            )
+        end_amount = self.amount(end, closing_draw=closing_draw) if assayed else 0.0
         before, delivered = self.delivered(amount_start, end)
         record = self.vessel.record
         charges = record.charges_g.get(self.species, ())
@@ -178,7 +174,7 @@ class _Species:
                 amount_start,
                 end,
                 include_samples=include_samples,
-                pre_harvest=harvest_volume is not None,
+                pre_harvest=closing_draw is not None,
             )
             if assayed
             else 0.0
