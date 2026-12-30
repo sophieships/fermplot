@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.columns import Column, MeasuredColumn, TimeColumn, Timestamp
+from app.core.layout_profile.columns import Column, TimeColumn, Timestamp, reads_numbers
 from app.core.layout_profile.grammar import LayoutProfile, Selection, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
@@ -341,7 +341,7 @@ class SheetTable:
         column = self.columns[position]
         text = self._checked(row, position, _field(column))
         value = self._value(row, self.left + position)
-        if isinstance(value, str) or not isinstance(column, MeasuredColumn):
+        if isinstance(value, str) or not reads_numbers(column):
             return text
         shown = self.facts.shown.get((row, self.left + position))
         if shown is not None:

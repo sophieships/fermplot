@@ -20,7 +20,6 @@ from tests.contract_conformance._metrics_units_cases import (  # noqa: F401
     OPERATIONS,
     _disposable_target,
     catalogue_admin_fixture,
-    known_conditions,
     missing_target,
 )
 
@@ -38,7 +37,6 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     headers = authorized_headers(catalogue_admin)
     missing_ids = {name: pair[1] for name, pair in identifiers.items()}
 
-    known = known_conditions()
     not_found = missing_target(series_study, missing_ids)
 
     def prepare(case, client):
@@ -51,21 +49,19 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     def valid(case):
         if operation.path == "/api/metric-types/selected":
             case.query = {**(case.query or {}), "ids": [str(series_study.catalogue["metric_id"])]}
-        check_case(case, client, prepare=prepare, known=known, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         if operation.path == "/api/metric-types/selected":
             case.query = {**(case.query or {}), "ids": [missing_ids["metric_id"]]}
-        check_case(case, client, known=known, not_found=not_found)
+        check_case(case, client, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found
-        )
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     if operation.path_parameters or operation.path == "/api/metric-types/selected":

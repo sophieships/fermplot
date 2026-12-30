@@ -109,6 +109,22 @@ def test_species_code_must_name_a_seed_row(tmp_path):
         load_biomass_compositions(path)
 
 
+def test_a_title_whose_quote_never_closes_refuses_the_complete_file(tmp_path):
+    path = _write(tmp_path, {**REFERENCE, "title": "OPENED"}, REFERENCE)
+    path.write_text(path.read_text().replace("OPENED", '"OPENED'))
+
+    with pytest.raises(ValueError, match=r"row 2 has a quoted cell that never closes"):
+        load_biomass_compositions(path)
+
+
+def test_a_multiline_title_with_escaped_quotes_loads(tmp_path):
+    title = 'A "biomass"\ncomposition'
+
+    citations = load_biomass_compositions(_write(tmp_path, {**REFERENCE, "title": title}))
+
+    assert citations["biomass"].title == title
+
+
 def test_committed_references_load():
     assert len(load_biomass_compositions(SEED)) == 10
 

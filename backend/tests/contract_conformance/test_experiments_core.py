@@ -4,18 +4,23 @@ from functools import partial
 from uuid import uuid4
 
 import pytest
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 from schemathesis.core import NOT_SET
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID, membership_id
 from tests.artifact_fixtures import build_study
-from tests.contract_conformance._experiments_core_cases import KNOWN, _not_found
+from tests.contract_conformance._experiments_core_cases import (
+    PADDED_BOUND_PINS,
+    _not_found,
+    exceeds_bound_only_by_padding,
+)
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
     missing_refusals,
+    operation_key,
     operations,
     refusal,
     registered,
@@ -101,26 +106,52 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
                 case.body["predecessor_id"] = str(series_study.experiment_id)
         if real_references and isinstance((case.query or {}).get("run_ids"), list):
             case.query["run_ids"] = [str(series_study.run_ids[0])]
-        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=KNOWN, not_found=not_found)
+        check_case(case, client, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found
-        )
+        assume(not exceeds_bound_only_by_padding(case))
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+class PaddedTextAccepted(Exception):
+    """The API accepted text over its published bound (#125)."""
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=PaddedTextAccepted,
+    reason="#125 text bounds are checked after trimming, not on the submitted string",
+)
+@pytest.mark.parametrize("key", PADDED_BOUND_PINS)
+def test_pin_experiments_core_padded_bound(key, series_study, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == key)
+    client = authed_client(series_study)
+    headers = authorized_headers(series_study.actor)
+    current = client.get(f"/api/experiments/{series_study.experiment_id}", headers=headers)
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id)},
+        body=PADDED_BOUND_PINS[key],
+        media_type="application/json",
+        headers={**headers, "Idempotency-Key": str(uuid4()), "If-Match": current.headers["ETag"]},
+    )
+    response = check_case(case, client)
+    if response.is_success:
+        raise PaddedTextAccepted(key)
+    assert response.status_code == 422
 
 
 MISSING = str(uuid4())
@@ -235,9 +266,8 @@ REFUSALS = [
 
 def test_experiment_refusals_conform(experiment_requests):
     client, headers, rows = experiment_requests
-    known = {"known": KNOWN}
     for key, query, body, expected in REFUSALS:
-        response = send(client, headers, key, path=rows, query=query, body=_body(body), **known)
+        response = send(client, headers, key, path=rows, query=query, body=_body(body))
         assert refusal(response) == expected, (key, query, body)
 
     created = send(client, headers, "POST /api/experiments", body=NEW)

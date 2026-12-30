@@ -15,7 +15,6 @@ from tests.contract_conformance._harness import (
     cases,
     check_case,
     missing_refusals,
-    operation_key,
     operations,
     refusal,
     registered,
@@ -146,19 +145,17 @@ def test_experiments_design(operation, series_study, design_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found
-        )
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     missing()
@@ -201,42 +198,6 @@ def _missing_matrix_reference(case, response, reference_ids, response_ids, home_
         and response.json() == {"detail": {"code": "not_found"}}
         and bool(missing)
     )
-
-
-def _custom_validation(case, response):
-    if response.status_code != 422:
-        return False
-    detail = response.json().get("detail")
-    if not isinstance(detail, dict):
-        return False
-    code = detail.get("code")
-    if operation_key(case.operation) in BATCH_VALIDATION_OPERATIONS:
-        return code == "design_validation_failed" and isinstance(detail.get("errors"), list)
-    if case.operation.path.endswith("/design-units"):
-        query = case.query or {}
-        return (
-            code == "unit_filter_conflict"
-            and query.get("unit_id") is not None
-            and query.get("unit_ids") is not None
-        )
-    if not case.operation.path.endswith("/matrix"):
-        return False
-    if code == "invalid_matrix_selection":
-        return True
-    query = case.query or {}
-    return (
-        response.json() == {"detail": {"code": "matrix_sort_response_not_selected"}}
-        and query.get("sort_response_id") is not None
-        and query["sort_response_id"] not in (query.get("response_ids") or [])
-    )
-
-
-BATCH_VALIDATION_OPERATIONS = {
-    operation_key(op) for op in OPERATIONS if op.method in {"put", "post"}
-}
-
-
-KNOWN = (("body-schema", _custom_validation),)
 
 
 MISSING = str(uuid4())
@@ -306,7 +267,7 @@ def test_design_refusals_conform(design_requests):
             (422, "matrix_sort_response_not_selected"),
         ),
     ):
-        response = send(client, headers, key, path=rows, query=query, body=body, known=KNOWN)
+        response = send(client, headers, key, path=rows, query=query, body=body)
         assert refusal(response) == expected, (key, query)
 
     treatments = send(client, headers, f"GET {DESIGN}/treatments", path=rows)

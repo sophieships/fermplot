@@ -1,4 +1,4 @@
-"""Exact request and response conditions for independently pinned artifact defects."""
+"""Missing-target conditions for artifact contract cases."""
 
 from uuid import UUID
 
@@ -88,30 +88,4 @@ def missing_artifact_target(case, response, study, identifiers):
                     return any(
                         db.get(ArtifactMaterialization, identity) is None for identity in cited
                     )
-    return False
-
-
-def known_artifact_defect(case, response):
-    """Match the pinned validation refusals the artifact routes do not declare yet."""
-    if response.status_code != 422:
-        return False
-    key = operation_key(case.operation)
-    body = response.json()
-    if body == {
-        "detail": {
-            "code": "invalid_artifact_request",
-            "message": "Check the request fields and try again.",
-        }
-    }:
-        return key in {
-            "POST /api/artifacts",
-            "POST /api/artifacts/preview",
-            "POST /api/artifacts/{artifact_id}/versions",
-        }
-    if body == {"detail": {"code": "invalid_cursor"}}:
-        return key in {
-            "GET /api/artifacts",
-            "GET /api/artifacts/{artifact_id}/versions",
-            "GET /api/artifact-materialization-requests",
-        } and "cursor" in (case.query or {})
     return False

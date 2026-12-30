@@ -22,8 +22,6 @@ from tests.contract_conformance._misc_cases import (
     _missing_key,
     _missing_query_resource,
     _principal,
-    _query_validation,
-    _template_slots,
 )
 
 pytestmark = pytest.mark.integration
@@ -56,9 +54,6 @@ OPERATIONS = [
 def preparation_budget(monkeypatch):
     for scope in scientific_admission.PREPARATION_MINUTE_LIMITS:
         monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
-
-
-KNOWN = (("body-schema", _template_slots), ("body-schema", _query_validation))
 
 
 @pytest.mark.conformance_sweep
@@ -94,7 +89,7 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
         )
         def exercise(case):
             case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-            check_case(case, client, invalid_body=invalid_body, known=KNOWN, not_found=not_found)
+            check_case(case, client, invalid_body=invalid_body, not_found=not_found)
 
         exercise()
 

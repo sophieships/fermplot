@@ -155,18 +155,6 @@ def _home_as_reference(case, response, *, study):
     )
 
 
-def _custom_validation(case, response):
-    return (
-        response.status_code == 422
-        and operation_key(case.operation) in VALIDATION_CODES
-        and isinstance(response.json().get("detail"), dict)
-        and response.json()["detail"].get("code") == VALIDATION_CODES[operation_key(case.operation)]
-    )
-
-
-KNOWN = (("body-schema", _custom_validation),)
-
-
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_experiments_responses(operation, response_world, ids):
@@ -183,19 +171,17 @@ def test_experiments_responses(operation, response_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found
-        )
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     if operation.path_parameters:

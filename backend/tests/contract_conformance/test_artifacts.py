@@ -18,7 +18,6 @@ from tests.artifact_fixtures import (
     cancel_request,
 )
 from tests.contract_conformance._artifact_conditions import (
-    known_artifact_defect,
     missing_artifact_target,
 )
 from tests.contract_conformance._harness import (
@@ -63,9 +62,6 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
         request_id=accepted.json()["result"]["id"],
     )
     headers = authorized_headers(study.actor)
-    known = tuple(
-        (cls, known_artifact_defect) for cls in ("undeclared-status", "body-schema", "server-error")
-    )
 
     def not_found(case, response):
         return missing_artifact_target(case, response, study, identifiers)
@@ -92,7 +88,6 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
                 client,
                 invalid_body=invalid_body,
                 prepare=None if absent else prepare,
-                known=known,
                 not_found=not_found,
             )
 

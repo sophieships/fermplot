@@ -1,6 +1,6 @@
 """Golden auth requests through persisted accounts and real session credentials."""
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from hypothesis import given
@@ -43,63 +43,6 @@ SESSION_OPERATIONS = [
     for op in OPERATIONS
     if op.path in SESSION_PATHS and not (op.path == "/api/auth/demo" and op.method == "get")
 ]
-
-
-def _detail(response, status, detail):
-    return (
-        response.status_code == status
-        and "application/json" in response.headers.get("content-type", "")
-        and response.json().get("detail") == detail
-    )
-
-
-def _workspace_error(case, response):
-    if case.operation.path != "/api/auth/me":
-        return False
-    raw = next(
-        (value for key, value in (case.headers or {}).items() if key.lower() == "x-workspace-id"),
-        None,
-    )
-    if raw is None:
-        return False
-    try:
-        UUID(raw)
-    except ValueError:
-        return _detail(
-            response,
-            422,
-            {"code": "invalid_workspace_id", "message": "X-Workspace-ID must be a valid UUID."},
-        )
-    return False
-
-
-def _password_policy(case, response):
-    return (
-        case.operation.path in {"/api/auth/accept-invite", "/api/auth/password-reset"}
-        and isinstance(case.body, dict)
-        and isinstance(case.body.get("password"), str)
-        and len(case.body["password"]) < 12
-        and _detail(
-            response,
-            422,
-            {"code": "password_policy", "message": "Password must be at least 12 characters"},
-        )
-    )
-
-
-def _known(mode):
-    def disabled_session(case, response):
-        return (
-            mode == "disabled"
-            and case.operation in SESSION_OPERATIONS
-            and _detail(response, 503, {"code": "session_login_unavailable"})
-        )
-
-    return (
-        ("body-schema", _workspace_error),
-        ("body-schema", _password_policy),
-        ("server-error", disabled_session),
-    )
 
 
 def _session_context(engine, user_id):
@@ -152,6 +95,7 @@ def test_auth(operation, mode, auth_world, api_client, monkeypatch):
     monkeypatch.setenv("ENV", "development" if mode == "disabled" else "production")
     client = api_client(raise_server_exceptions=False)
     user_id, email = _account(auth_world)
+    sign_in_off = mode == "disabled" and operation in SESSION_OPERATIONS
 
     def prepare(case, client):
         client.cookies.clear()
@@ -176,13 +120,13 @@ def test_auth(operation, mode, auth_world, api_client, monkeypatch):
     @settings
     @given(case=cases(operation, headers={"Authorization": "", "X-API-Key": ""}))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=_known(mode))
+        check_case(case, client, prepare=prepare, allow_disabled_session_503=sign_in_off)
 
     @settings
     @given(case=cases(operation, invalid_body=True, headers={"Authorization": "", "X-API-Key": ""}))
     def invalid(case):
         client.cookies.clear()
-        check_case(case, client, invalid_body=True, known=_known(mode))
+        check_case(case, client, invalid_body=True, allow_disabled_session_503=sign_in_off)
 
     valid()
     if any(body.is_negatable for body in operation.body):
@@ -206,7 +150,7 @@ def test_disabled_sessions_answer_their_declared_503(auth_world, api_client, mon
         key = operation_key(operation)
         query = {"token": "0"} if operation.method == "get" else None
         body = bodies[operation.path] if operation.body else NOT_SET
-        response = send(client, {}, key, query=query, body=body, known=_known("disabled"))
+        response = send(client, {}, key, query=query, body=body, allow_disabled_session_503=True)
         answers[key] = refusal(response)
 
     assert answers == dict.fromkeys(answers, (503, "session_login_unavailable"))

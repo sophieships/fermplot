@@ -1,4 +1,4 @@
-"""Catalogue case setup and precise conditions for pinned metric and unit defects."""
+"""Catalogue case setup and missing-target conditions for metric and unit cases."""
 
 from uuid import uuid4
 
@@ -48,28 +48,6 @@ def missing_target(series_study, missing_ids):
             return db.get(Unit, reference) is None
 
     return not_found
-
-
-def known_conditions():
-    """The pinned server errors this lane still excuses."""
-
-    def numeric_overflow(case, response):
-        return (
-            operation_key(case.operation) in {"POST /api/metrics", "PUT /api/metrics/{code}"}
-            and response.status_code == 500
-            and response.text == "Internal Server Error"
-            and isinstance(case.body, dict)
-            and any(
-                isinstance(case.body.get(field), (int, float))
-                and abs(case.body[field]) >= 1000000000
-                for field in ("validation_min", "validation_max")
-            )
-        )
-
-    return (
-        ("server-error", numeric_overflow),
-        ("undeclared-status", numeric_overflow),
-    )
 
 
 def _disposable_target(study, operation):
