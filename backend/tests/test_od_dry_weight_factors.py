@@ -93,3 +93,19 @@ def test_one_locator_can_hold_factors_for_multiple_strains_and_instruments(tmp_p
 
 def test_committed_reference_loads():
     assert load_dry_weight_factors(SEED)
+
+
+def test_a_title_whose_quote_never_closes_refuses_the_complete_file(tmp_path):
+    path = _write(tmp_path, {**REFERENCE, "title": "OPENED"}, REFERENCE)
+    path.write_text(path.read_text().replace("OPENED", '"OPENED'))
+
+    with pytest.raises(ValueError, match=r"row 2 has a quoted cell that never closes"):
+        load_dry_weight_factors(path)
+
+
+def test_a_multiline_title_with_escaped_quotes_loads(tmp_path):
+    title = 'A "dry weight"\nmeasurement'
+
+    rows = load_dry_weight_factors(_write(tmp_path, {**REFERENCE, "title": title}))
+
+    assert [row.title for row in rows] == [title]

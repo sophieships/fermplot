@@ -127,9 +127,6 @@ def test_missing_or_invalid_change_reason_rejected_across_runs_curation_and_repr
             {"operation_mode": "fed_batch"},
             {"If-Match": etag},
         ),
-        ("POST", "/api/curation/measurements/mark-invalid", {"points": [s["point"]]}, {}),
-        ("POST", "/api/curation/measurements/mark-suspect", {"points": [s["point"]]}, {}),
-        ("POST", "/api/curation/measurements/restore-quality", {"points": [s["point"]]}, {}),
         (
             "POST",
             "/api/curation/measurements/deviation-note",
@@ -187,6 +184,36 @@ def test_missing_or_invalid_change_reason_rejected_across_runs_curation_and_repr
     ):
         refused_delete = client.delete(f"/api/runs/{run_id}", params=params, headers=keyed(headers))
         assert refused_delete.status_code == 422, (params, refused_delete.text)
+
+
+def test_quality_writes_refuse_only_for_missing_or_incomplete_change_reason(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    """Each quality write names change_reason in its 422 and succeeds once a valid one is sent."""
+    s = _seed_ingested_run(client, monkeypatch, tmp_path)
+    body = {"points": [s["point"]], "reason": "Probe bubble"}
+    note_required = (
+        ["body"],
+        "Value error, change_reason_note is required when change_reason is 'other'",
+    )
+    refusals = [
+        ({}, (["body", "change_reason"], "Field required")),
+        ({"change_reason": "other"}, note_required),
+        ({"change_reason": "other", "change_reason_note": "   "}, note_required),
+    ]
+
+    for action in ("mark-suspect", "mark-invalid", "restore-quality"):
+        path = f"/api/curation/measurements/{action}"
+        for change, expected in refusals:
+            refused = client.post(path, json={**body, **change}, headers=keyed(s["headers"]))
+            assert refused.status_code == 422, (action, change, refused.text)
+            errors = [(error["loc"], error["msg"]) for error in refused.json()["detail"]]
+            assert errors == [expected], (action, change)
+
+        accepted = client.post(
+            path, json={**body, "change_reason": "data_curation"}, headers=keyed(s["headers"])
+        )
+        assert accepted.status_code == 200, (action, accepted.text)
 
 
 def test_valid_change_reason_persists_to_audit_logs_for_runs_and_curation(

@@ -8,6 +8,7 @@ import {
   CLOCK,
   ELAPSED,
   fileId,
+  fillCsv,
   fillTemplate,
   ingestButton,
   PROFILE,
@@ -71,10 +72,7 @@ describe('BatchView planning', () => {
   it('fills the rows a CSV names, as the template would, and leaves the rest', async () => {
     api.on('get', STAGED_FILES, staged(['F1_a.csv', 'F2_b.csv', 'other.csv']));
     await openBatch();
-    const csv = new File(['file name,run\nF1_a.csv,F1\nF2_b.csv,Fresh run\n'], 'map.csv', {
-      type: 'text/csv',
-    });
-    fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
+    await fillCsv('file name,run\nF1_a.csv,F1\nF2_b.csv,Fresh run\n');
 
     await waitFor(() => expect(destination('F1_a.csv')).toHaveValue('run'));
     expect(destination('F2_b.csv')).toHaveValue('new');
@@ -82,11 +80,49 @@ describe('BatchView planning', () => {
     expect(destination('other.csv')).toHaveValue('none');
   });
 
+  it.each([
+    [
+      'an unclosed quote',
+      'file name,run\n"F1_a.csv,F1\nF2_b.csv,F2\n',
+      'Row 2 of the CSV has a missing or misplaced quote.',
+    ],
+    [
+      'an unclosed quote after a space',
+      'F1_a.csv, "F1\nF2_b.csv,F2',
+      'Row 1 of the CSV has a missing or misplaced quote.',
+    ],
+    [
+      'a repeated file',
+      'file name,run\nF1_a.csv,F1\nF2_b.csv,F2\nF1_a.csv,F9\n',
+      'Rows 2, 4 of the CSV name the same file: F1_a.csv.',
+    ],
+    [
+      'a name two staged files share',
+      'file name,run\nF1_a.csv,F1\ntwin.csv,F1\n',
+      'Several staged files are named twin.csv. Remove it from the CSV and choose their destinations in the table.',
+    ],
+  ])('refuses a CSV with %s and keeps every destination', async (_, text, message) => {
+    api.on('get', STAGED_FILES, staged(['F1_a.csv', 'F2_b.csv', 'twin.csv', 'twin.csv']));
+    await openBatch();
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of F1_a.csv' }), {
+      target: { value: 'new' },
+    });
+    fireEvent.change(runName('F1_a.csv'), { target: { value: 'By hand' } });
+    await fillCsv(text);
+
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(runName('F1_a.csv')).toHaveValue('By hand');
+    expect(destination('F2_b.csv')).toHaveValue('none');
+    for (const twin of screen.getAllByRole('combobox', { name: 'Destination of twin.csv' })) {
+      expect(twin).toHaveValue('none');
+    }
+    expect(api.requestsTo('get', '/api/runs')).toEqual([]);
+  });
+
   it('says why a CSV cannot fill', async () => {
     api.on('get', STAGED_FILES, staged(['F1_a.csv']));
     await openBatch();
-    const csv = new File(['file name,run\nF1_a.csv,\n'], 'map.csv', { type: 'text/csv' });
-    fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
+    await fillCsv('file name,run\nF1_a.csv,\n');
     expect(await screen.findByText('Row 2 of the CSV needs a file name and a run.')).toBeVisible();
   });
 
