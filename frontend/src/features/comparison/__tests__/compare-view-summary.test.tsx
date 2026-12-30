@@ -120,6 +120,86 @@ describe('the cohort summary, panels and presets', () => {
     });
   });
 
+  it.each([
+    { occurrence: 'first', label: 'Induction or production start', event: 'induction' },
+    {
+      occurrence: 'second',
+      label: 'Second induction or production start',
+      event: 'second induction',
+    },
+    {
+      occurrence: 11,
+      label: 'Eleventh induction or production start',
+      event: 'occurrence 11 of induction',
+    },
+  ] as const)('names $event as the clock of at-time columns', async ({ event, ...anchor }) => {
+    const user = userEvent.setup();
+    serveCompare(api, (request) => ({
+      ...comparison([series(RUN_A)]),
+      event_alignment:
+        request.event_anchor_kind === 'induction'
+          ? { rule: 'event_kind_occurrence', event_kind: 'induction', anchors: [], ...anchor }
+          : null,
+    }));
+    const cols = 'cols=product_concentration:at_t:48';
+    const aligned = await renderView(<CompareView />, `runs=${RUN_A}&align=induction&${cols}`);
+
+    expect(
+      await screen.findByRole('columnheader', { name: new RegExp(` 48 h after ${event} `) })
+    ).toBeVisible();
+    async function openPicker() {
+      const summary = await screen.findByRole('region', { name: 'Cohort summary' });
+      await user.click(within(summary).getByRole('button', { name: 'Add column' }));
+      const picker = within(screen.getByRole('dialog'));
+      await user.click(picker.getByRole('button', { name: /Product Concentration/i }));
+      return picker;
+    }
+    const picker = await openPicker();
+    expect(picker.getByRole('spinbutton', { name: `Hours after ${event}` })).toBeVisible();
+    expect(picker.getByText(`after ${event}`)).toBeVisible();
+    aligned.unmount();
+
+    await renderView(<CompareView />, `runs=${RUN_A}&align=elapsed&${cols}`);
+    expect(await screen.findByRole('columnheader', { name: / at 48 h / })).toBeVisible();
+    expect((await openPicker()).getByRole('spinbutton', { name: 'Elapsed hours' })).toBeVisible();
+  });
+
+  it('keeps the at-time reasons when alignment leaves out every series', async () => {
+    const { metrics } = comparison([series(RUN_A)]);
+    serveCompare(api, (request) => ({
+      ...comparison([], [RUN_A, RUN_B]),
+      metrics,
+      missing_series: [RUN_A, RUN_B].map((run_id) => ({
+        run_id,
+        variable_name: 'product_concentration',
+        descriptor: fixtureDescriptor(run_id),
+        reason: 'missing_absolute_timestamps' as const,
+      })),
+      at_time_results: request.at_times?.flatMap((column) =>
+        [RUN_A, RUN_B].map((run_id) => ({
+          ...column,
+          run_id,
+          series_count: 1,
+          acquisition_id: null,
+          unit: 'g/L',
+          value: null,
+          observation_hours: null,
+          distance_hours: null,
+          tie_count: 0,
+          reason: 'missing_absolute_timestamps' as const,
+        }))
+      ),
+    }));
+    await renderView(
+      <CompareView />,
+      `runs=${RUN_A},${RUN_B}&align=induction&cols=product_concentration:at_t:48`
+    );
+
+    const summary = await screen.findByRole('region', { name: 'Cohort summary' });
+    expect(within(summary).getAllByRole('cell', { name: 'No timestamp' })).toHaveLength(2);
+    expect(screen.queryByTestId('cohort-panel-grid')).toBeNull();
+  });
+
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
     const user = userEvent.setup();
     api.on(

@@ -55,6 +55,7 @@ describe('cohort summary value at t', () => {
       observation_hours: 4.123611111,
       distance_hours: 0.876388889,
       tie_count: 1,
+      reason: null,
       label: /^3(\.0+)?$/,
       details: ['Nearest 4.12 h', 'Distance 0.88 h'],
     },
@@ -63,7 +64,8 @@ describe('cohort summary value at t', () => {
       observation_hours: 1,
       distance_hours: 4,
       tie_count: 1,
-      label: 'Unavailable',
+      reason: 'out_of_tolerance' as const,
+      label: 'Nearest value too far',
       details: ['Nearest 1.00 h', 'Distance 4.00 h'],
     },
     {
@@ -71,6 +73,7 @@ describe('cohort summary value at t', () => {
       observation_hours: 2,
       distance_hours: 3,
       tie_count: 2,
+      reason: 'tie' as const,
       label: '2 tied',
       details: ['Distance 3.00 h'],
     },
@@ -90,5 +93,31 @@ describe('cohort summary value at t', () => {
     expect(within(cell).getByText(label, { exact: true })).toBeVisible();
     for (const detail of details) expect(within(cell).getByText(detail)).toBeVisible();
     if (result.tie_count > 1) expect(within(cell).queryByText(/Nearest/)).toBeNull();
+  });
+
+  it.each([
+    ['missing_anchor', 1, 'No anchor event'],
+    ['missing_absolute_timestamps', 1, 'No timestamp'],
+    ['missing_relative_time', 1, 'No elapsed time'],
+    ['no_value', 0, 'No usable value'],
+    ['multiple_series', 3, '3 series · withheld'],
+  ] as const)('explains an empty cell with reason %s in words', (reason, series_count, words) => {
+    const cell = summaryCell(AT_5, 'Titer at 5 h', [
+      {
+        run_id: 'run-a',
+        metric_code: 'titer',
+        requested_hours: 5,
+        series_count,
+        acquisition_id: null,
+        unit: null,
+        value: null,
+        observation_hours: null,
+        distance_hours: null,
+        tie_count: 0,
+        reason,
+      },
+    ]);
+
+    expect(cell.textContent).toBe(words);
   });
 });

@@ -62,6 +62,27 @@ interface SummaryCell {
 type ComparisonTimeResult = NonNullable<RunComparisonResponse['at_time_results']>[number];
 type AtTimeResult = Extract<ComparisonTimeResult, { run_id: string }>;
 
+function emptyCellNote({ reason, series_count, tie_count }: AtTimeResult): string | null {
+  switch (reason) {
+    case 'missing_anchor':
+      return 'No anchor event';
+    case 'missing_absolute_timestamps':
+      return 'No timestamp';
+    case 'missing_relative_time':
+      return 'No elapsed time';
+    case 'multiple_series':
+      return `${series_count} series · withheld`;
+    case 'no_value':
+      return 'No usable value';
+    case 'out_of_tolerance':
+      return 'Nearest value too far';
+    case 'tie':
+      return `${tie_count} tied`;
+    case null:
+      return null;
+  }
+}
+
 interface SummaryRow {
   run: CohortRun;
   summary: RunSummary | undefined;
@@ -101,6 +122,7 @@ interface CohortSummaryTableProps {
   metricOptions: readonly { code: string; name: string; unit: string | null }[];
   plottedMetrics: CohortSummaryTableProps['metricOptions'];
   atTimeResults?: readonly ComparisonTimeResult[];
+  anchorEvent?: string | null;
   loading?: boolean;
   columns: readonly CompareColumn[];
   onColumnsChange: (columns: readonly CompareColumn[]) => void;
@@ -116,6 +138,7 @@ export function CohortSummaryTable({
   metricOptions,
   plottedMetrics,
   atTimeResults,
+  anchorEvent = null,
   loading,
   columns,
   onColumnsChange,
@@ -152,11 +175,9 @@ export function CohortSummaryTable({
             const cellKey = JSON.stringify([run.id, column.metricCode, column.atHours ?? 0]);
             const atTime = canRead ? atTimeByCell.get(cellKey) : undefined;
             const value = atTime?.value ?? null;
-            let note = canRead ? 'Unavailable' : 'not plotted';
-            if (canRead && atTime) {
-              if (atTime.series_count > 1) note = `${atTime.series_count} series · withheld`;
-              else if ((atTime.tie_count ?? 0) > 1) note = `${atTime.tie_count} tied`;
-            } else if (canRead && loading) note = 'Loading…';
+            let note: string | null = 'not plotted';
+            if (atTime) note = emptyCellNote(atTime);
+            else if (canRead) note = loading ? 'Loading…' : 'Unavailable';
             cells[columnKey(column)] = { value, note, atTime };
             continue;
           }
@@ -291,7 +312,8 @@ export function CohortSummaryTable({
               : cellUnits.size === 1
                 ? (cellUnits.values().next().value ?? null)
                 : null,
-            column
+            column,
+            anchorEvent
           );
           const { decimals, places } = columnDecimals(
             data
@@ -334,7 +356,7 @@ export function CohortSummaryTable({
           });
         }),
       ]),
-    [data, columns, panelByCode, metricOptions, onColumnsChange, slotColor]
+    [data, columns, panelByCode, metricOptions, anchorEvent, onColumnsChange, slotColor]
   );
 
   const columnVisibility = useMemo(
@@ -374,6 +396,7 @@ export function CohortSummaryTable({
         <AddColumnPopover
           metrics={plottedMetrics}
           columns={columns}
+          anchorEvent={anchorEvent}
           onAdd={(column) => onColumnsChange([...columns, column])}
         />
       </header>

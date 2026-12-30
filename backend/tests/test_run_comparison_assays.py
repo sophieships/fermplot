@@ -1,6 +1,6 @@
 """Assay populations, sample identity and coordinate placement in Compare."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -111,10 +111,9 @@ def test_compare_returns_assay_points_with_sample_identity(client, assay_auth):
     [readings] = payload["series"]
     assert readings["descriptor"]["acquisition"]["source_kind"] == "timeseries"
     assert readings["values"] == [10.0, 11.0, 12.0]
-    assert [(cell["series_count"], cell["value"]) for cell in payload["at_time_results"]] == [
-        (2, None),
-        (1, 9.0),
-    ]
+    assert [
+        (cell["series_count"], cell["value"], cell["reason"]) for cell in payload["at_time_results"]
+    ] == [(2, None, "multiple_series"), (1, 9.0, None)]
 
 
 def test_assay_metric_remains_available_when_another_runs_assays_are_excluded(client, assay_auth):
@@ -232,14 +231,74 @@ def test_induction_alignment_places_hours_only_samples_from_the_origin(
         db.commit()
         anchor_id = str(event.id)
 
-    response = _compare(client, assay_auth, [run_id], event_anchor_kind="induction")
+    response = _compare(
+        client,
+        assay_auth,
+        [run_id],
+        event_anchor_kind="induction",
+        at_times=[{"metric_code": "glucose", "requested_hours": 3}],
+    )
     assert response.status_code == 200, response.text
+    [cell] = response.json()["at_time_results"]
+    assert (cell["value"], cell["observation_hours"], cell["distance_hours"], cell["reason"]) == (
+        5.0,
+        2.0,
+        1.0,
+        None,
+    )
     [series] = response.json()["assay_series"]
     assert series["times"] == [-2.0, 2.0]
     assert series["source_time_hours"] == [4.0, 8.0]
     assert series["timestamps"] == ["2026-04-02T13:00:00Z", "2026-04-02T17:00:00Z"]
     assert series["frame"] == "anchor_relative"
     assert series["descriptor"]["view"]["anchor_event_id"] == anchor_id
+
+
+def test_treatments_and_at_time_cells_place_hours_only_samples_alike(client, assay_auth):
+    client.headers["Authorization"] = assay_auth
+    first, second, unplaced = (create_run(name) for name in ("First", "Second", "No origin"))
+    plan_treatment_cohort(client, [first, second, unplaced], ["1"] * 3)
+    origin = datetime(2026, 4, 2, 9, tzinfo=UTC)
+    for run_id, value in ((first, 2), (second, 4), (unplaced, 90)):
+        _upload_assays(client, assay_auth, run_id, f"A,,8,glucose,{value},g/L,good\n")
+    with SessionLocal() as db:
+        for run_id in (first, second):
+            run = db.get(Run, run_id)
+            assert run is not None
+            run.origin_ts_utc, run.origin_kind = origin, "declared"
+        db.add_all(
+            RunEvent(
+                run_id=run_id,
+                event_type="Induction",
+                event_kind="induction",
+                event_ts_utc=origin + timedelta(hours=6),
+            )
+            for run_id in (first, second, unplaced)
+        )
+        db.commit()
+
+    options = {
+        "event_anchor_kind": "induction",
+        "at_times": [{"metric_code": "glucose", "requested_hours": 2}],
+    }
+    grouped = _compare(
+        client, assay_auth, [first, second, unplaced], group_by="treatment", **options
+    )
+    assert grouped.status_code == 200, grouped.text
+    [grid], [line] = grouped.json()["treatment_grids"], grouped.json()["treatment_series"]
+    [pooled] = grouped.json()["at_time_results"]
+    assert (grid["times"], line["n"], line["mean"]) == ([2.0], [2], [3.0])
+    assert (pooled["n"], pooled["mean"]) == (2, 3.0)
+    assert pooled["excluded_runs"] == [
+        {"run_id": unplaced, "reason": "missing_absolute_timestamps"}
+    ]
+
+    per_run = _compare(client, assay_auth, [first, second, unplaced], **options)
+    assert per_run.status_code == 200, per_run.text
+    assert [
+        (cell["value"], cell["observation_hours"], cell["reason"])
+        for cell in per_run.json()["at_time_results"]
+    ] == [(2.0, 2.0, None), (4.0, 2.0, None), (None, None, "missing_absolute_timestamps")]
 
 
 @pytest.mark.parametrize(("has_origin", "hours"), [(False, 4), (True, 1e20)])
@@ -277,10 +336,18 @@ def test_induction_alignment_names_runs_whose_samples_have_no_instant(
         )
         db.commit()
 
-    response = _compare(client, assay_auth, [run], event_anchor_kind="induction")
+    response = _compare(
+        client,
+        assay_auth,
+        [run],
+        event_anchor_kind="induction",
+        at_times=[{"metric_code": "glucose", "requested_hours": 2}],
+    )
     assert response.status_code == 200, response.text
     payload = response.json()
     assert "assay_series" not in payload
+    [cell] = payload["at_time_results"]
+    assert (cell["value"], cell["reason"]) == (None, "missing_absolute_timestamps")
     [missing] = payload["missing_series"]
     assert missing["reason"] == "missing_absolute_timestamps"
     assert missing["descriptor"]["acquisition"]["source_kind"] == "assay"
@@ -310,8 +377,15 @@ def test_a_timestamp_only_sample_without_an_origin_is_missing_relative_time(clie
         client, auth, sample, measurement_type_code="glucose", unit_symbol="g/L", value_numeric=3
     )
 
-    response = _compare(client, assay_auth, [run])
+    response = _compare(
+        client,
+        assay_auth,
+        [run],
+        at_times=[{"metric_code": "glucose", "requested_hours": 2}],
+    )
     assert response.status_code == 200, response.text
+    [cell] = response.json()["at_time_results"]
+    assert (cell["value"], cell["reason"]) == (None, "missing_relative_time")
     [missing] = response.json()["missing_series"]
     assert missing["reason"] == "missing_relative_time"
     assert missing["descriptor"]["acquisition"]["source_kind"] == "assay"
