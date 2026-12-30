@@ -75,7 +75,14 @@ consumed, and ratios of concentration differences are not yields.
   `V_final`: `final_pre_harvest` (`/ (V_final · Δt)`), `culture_average` (adding back
   samples and partial harvests, `/ ∫ V(t) dt`), `production_phase` (from a chosen start
   event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). Continuous and
-  perfusion runs refuse.
+  perfusion runs refuse. `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
+  every volume or weight reading, plus the density, off-gas and evaporation readings that
+  `V(t)` uses. The gap cap still applies to the volume or weight readings alone, and
+  volumes after the last of these before `final_harvest` exclude the final draw, also
+  when that reading precedes the window.
+  Leaving out the other readings would change the result by at most the largest relative
+  distance of `V(t)` from its chord between volume or weight readings, and by about half
+  of that for one intermediate reading (2.44% for a 5% density rise midway).
 - **Specific growth rate on amounts (`growth_rate_on_amounts:v1`):** OLS slope over time
   of `y(t) = ln n(t) + Σ [−ln(1 − v_k / V_before,k)] + ∫ dVs / V`, canceling dilution and
   sampling (`dn/dt = μ n − (n / V) dVs/dt`). Reports a 95% slope interval covering fit
@@ -88,6 +95,18 @@ consumed, and ratios of concentration differences are not yields.
   formation (or consumption, sign reversed) by total `E(t₁)`
   ([Metiner et al., 2026][metiner-2026]). `viable_cell_integrals:v1` reports
   volume-weighted IVCC (`cells·day`) and concentration IVCD (`cells·day/L`).
+- **Reported IVCD comparison:** an imported cumulative IVCD is optional, and only its
+  change over the calculated window is shown beside the computed IVCD. Each window edge
+  needs a reading at that time or two bracketing readings at most `max_bracket_gap_hours`
+  apart, compared in whole microseconds; spacing between the edges does not affect the
+  change. Otherwise the comparison alone is withheld, with the reason in `reported_reason`
+  (`bracket_too_wide` or `no_online_bracket`). When the imported input itself is
+  unresolved, such as two eligible acquisitions (`acquisition_ambiguous`), none is chosen:
+  the input is listed in `unread_inputs` with empty accounting, and the computed IVCC and
+  IVCD stand. The same applies when the imported IVCD and the required inputs have no
+  common clock (`native_time_frame_incompatible`), such as separate elapsed-time files
+  without a clock alignment. An ambiguous required input, or required inputs without a
+  common clock, still refuse the result.
 - **Repeat assay pooling:** hierarchical equal-weight averaging (injections → aliquots →
   samples at identical time) in exact rationals; relative spread `(max − min) / |mean|`
   above a declared acceptance limit refuses (`repeats_disagree`) per

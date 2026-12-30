@@ -1,18 +1,18 @@
-"""Offline verifier for Workspace Bundle v1 ZIP archives."""
+"""Offline verifier for Workspace Bundle ZIP archives."""
 
 from __future__ import annotations
 
 import io
 import json
 import stat
-import sys
 import zipfile
 import zlib
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from pydantic import ValidationError
 
+from ._digests import load_digests
 from .workspace_bundle_models import (
     AUDIT_MEMBER,
     MANIFEST_MEMBER,
@@ -20,35 +20,16 @@ from .workspace_bundle_models import (
     WORKSPACE_MEMBER,
     ExperimentBundleRecord,
     WorkspaceBundleManifest,
+    WorkspaceBundleManifestBase,
     WorkspaceBundleMember,
     WorkspaceBundleReport,
     WorkspaceMeta,
-    bundle_json_schemas,
 )
 from .workspace_bundle_outputs import verify_output_members
 from .workspace_bundle_runs import verify_run_members
+from .workspace_bundle_schemas import WorkspaceBundleManifestV1, bundle_json_schemas
 
 _STREAM_CHUNK_BYTES = 64 * 1024
-
-
-class _Hasher(Protocol):
-    def update(self, chunk: bytes) -> None: ...
-    def hexdigest(self) -> str: ...
-
-
-def _new_sha256() -> _Hasher:
-    """Create a streaming SHA-256 hasher via ``app.core.digests`` (in-repo or wheel)."""
-    try:
-        from app.core.digests import Sha256Stream
-    except ModuleNotFoundError:
-        bundled = Path(__file__).with_name("_readers")
-        root = bundled if bundled.is_dir() else Path(__file__).resolve().parents[3]
-        sys.path.insert(0, str(root))
-        try:
-            from app.core.digests import Sha256Stream
-        finally:
-            sys.path.remove(str(root))
-    return Sha256Stream()
 
 
 def _unsafe_member_reason(info: zipfile.ZipInfo) -> str | None:
@@ -74,7 +55,7 @@ def _hash_member(
     *,
     remaining_bytes: int,
 ) -> tuple[str, int]:
-    digest = _new_sha256()
+    digest = load_digests().Sha256Stream()
     size = 0
     with archive.open(info, "r") as stream:
         while chunk := stream.read(_STREAM_CHUNK_BYTES):
@@ -120,15 +101,21 @@ def _verify_json_object(
     return payload
 
 
+def _parse_manifest(payload: Any) -> WorkspaceBundleManifestBase:
+    if isinstance(payload, dict) and payload.get("bundle_format_version") == 1:
+        return WorkspaceBundleManifestV1.model_validate(payload)
+    return WorkspaceBundleManifest.model_validate(payload)
+
+
 def _verify_schemas(
     archive: zipfile.ZipFile,
-    manifest: WorkspaceBundleManifest,
+    manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     *,
     max_bytes: int,
     errors: list[str],
 ) -> None:
-    expected = bundle_json_schemas()
+    expected = bundle_json_schemas(type(manifest))
     declared: set[str] = set()
     for schema_path in manifest.schemas:
         if schema_path in declared:
@@ -161,7 +148,7 @@ def _verify_schemas(
 
 def _verify_bundle_contents(
     archive: zipfile.ZipFile,
-    manifest: WorkspaceBundleManifest,
+    manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     manifest_map: dict[str, WorkspaceBundleMember],
     *,
@@ -272,7 +259,7 @@ def verify_workspace_bundle(
     *,
     max_bytes: int = WORKSPACE_BUNDLE_MAX_BYTES,
 ) -> WorkspaceBundleReport:
-    """Verify a Workspace Bundle v1 ZIP offline without touching any database."""
+    """Verify a Workspace Bundle ZIP offline without touching any database."""
     errors: list[str] = []
     try:
         archive = zipfile.ZipFile(path, "r")
@@ -330,8 +317,7 @@ def verify_workspace_bundle(
             )
 
         try:
-            manifest_raw = json.loads(manifest_bytes)
-            manifest = WorkspaceBundleManifest.model_validate(manifest_raw)
+            manifest = _parse_manifest(json.loads(manifest_bytes))
         except (ValueError, UnicodeDecodeError, ValidationError) as exc:
             return WorkspaceBundleReport(
                 ok=False,

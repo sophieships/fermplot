@@ -18,7 +18,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased, undef
 from sqlalchemy.orm.query import RowReturningQuery
 
 from app.core.clock import utc_now
-from app.core.digests import Sha256Stream
+from app.core.digests import ASCII_SPACED, Sha256Stream, canonical_bytes
 from app.core.quality import QUALITY_VALUES
 from app.db.database import ScientificReadUnavailable
 from app.kernel.roles import role_at_least
@@ -708,6 +708,9 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             sample.volume_ml,
             sample.withdrawal_kind,
             json.dumps(sample.kind_origin, sort_keys=True),
+            canonical_bytes(result.value_json, ASCII_SPACED).decode()
+            if result.value_json is not None
+            else None,
         )
 
 

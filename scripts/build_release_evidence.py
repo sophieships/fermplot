@@ -130,10 +130,12 @@ def build_evidence_pack(
             source_member="evidence/nist-strd.junit.xml",
         )
         if nist_summary.nist_strd_cases <= 0:
-            raise ValueError(f"NIST StRD JUnit report {nist_strd_junit} has no NIST StRD cases")
+            raise ValueError(
+                f"NIST StRD JUnit report {nist_strd_junit} has no executed passing NIST StRD cases"
+            )
         suites.append(nist_summary)
     elif sum(suite.nist_strd_cases for suite in suites) <= 0:
-        raise ValueError("Reference JUnit reports recorded zero NIST StRD test cases")
+        raise ValueError("Reference JUnit reports have no executed passing NIST StRD cases")
 
     if not lean_replay_log.is_file():
         raise ValueError(f"Lean replay log does not exist: {lean_replay_log}")

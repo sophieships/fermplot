@@ -23,6 +23,14 @@ describe('columnHeaderText', () => {
       columnHeaderText('Titer', 'g/L', { metricCode: 'titer', aggregation: 'at_t', atHours: 10.2 })
     ).toBe('Titer at 10.2 h (g/L)');
   });
+
+  it.each([
+    [48, 'Titer 48 h after induction (g/L)'],
+    [-2, 'Titer 2 h before induction (g/L)'],
+  ])('measures hour %s of an `at t` column from the anchor event', (atHours, header) => {
+    const column = { metricCode: 'titer', aggregation: 'at_t' as const, atHours };
+    expect(columnHeaderText('Titer', 'g/L', column, 'induction')).toBe(header);
+  });
 });
 
 describe('compare columns in the URL', () => {

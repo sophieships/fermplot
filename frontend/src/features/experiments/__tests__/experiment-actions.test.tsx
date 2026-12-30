@@ -3,9 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { responseDefinition } from '@/__tests__/fixtures/response';
 import { testQueryWrapper } from '@/__tests__/query-client';
+import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
+import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
 import { RunStatus } from '@/lib/run-status';
 import { ExperimentLifecycle } from '../components/experiment-lifecycle';
 import { ExperimentReferences } from '../components/experiment-references';
@@ -23,10 +26,20 @@ import {
   studyEtag,
   versioned,
 } from './api-fixtures';
+import {
+  cell,
+  preparedResponse,
+  run as preparedRun,
+  scalarResult,
+  study,
+} from './study-results-fixtures';
 
 const STUDY = '/api/experiments/{experiment_id}';
 const TRANSITIONS = '/api/experiments/{experiment_id}/transitions';
 const REFERENCES = '/api/experiments/{experiment_id}/reference-runs';
+const REMOVE = '/api/experiments/{experiment_id}/reference-runs/{run_id}/remove';
+const RESPONSES = '/api/experiments/{experiment_id}/responses';
+const MATRIX = '/api/experiments/{experiment_id}/matrix';
 const admin = { auth: { role: 'admin' } } as const;
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const otherId = 'eeeeeeee-1111-4222-8333-444444444444';
@@ -77,6 +90,25 @@ const receipt: ExperimentReceipt = {
   result: { kind: 'experiment', id, record_revision: '2', context_revision: '1' },
 };
 
+const interval: ReferenceRun = {
+  id,
+  run_id: runId,
+  run_name: run.name,
+  run_status: RunStatus.COMPLETED,
+  label: 'Reference',
+  position: 1,
+  added_at: experiment.created_at,
+  added_change_id: id,
+  removed_at: null,
+  removed_change_id: null,
+  historical: false,
+};
+const replacement: ReferenceRun = {
+  ...interval,
+  id: otherId,
+  added_change_id: otherId,
+  label: 'Replacement',
+};
 const noReferences = { references: [], total: 0, limit: 20, offset: 0 };
 let api: ApiFetchStub;
 const transitions = () => api.requestsTo('post', TRANSITIONS).map(command);
@@ -285,6 +317,247 @@ it('requires deliberate revision review after a conflict and clears scope-privat
   expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument();
 });
 
+/** Serves one revision of the study. Like the server, the matrix defaults to four responses. */
+function serveRevision(
+  record_revision: string,
+  latest: Partial<PreparedStudy>,
+  secondPage: PreparedStudy['rows'] = []
+) {
+  const full = study({ record_revision, ...latest });
+  api.on('get', STUDY, { ...experiment, record_revision });
+  api.on('get', REFERENCES, () => versioned(noReferences, record_revision));
+  api.on('get', RESPONSES, () =>
+    versioned(
+      {
+        responses: full.responses.map(({ id }) => responseDefinition({ id })),
+        total: full.responses.length,
+        limit: 50,
+        offset: 0,
+      },
+      record_revision
+    )
+  );
+  api.on('get', MATRIX, ({ query }) => {
+    const selected = query.getAll('response_ids');
+    const responses = selected.length
+      ? full.responses.filter(({ id }) => selected.includes(id))
+      : full.responses.slice(0, 4);
+    const shown = new Set(responses.map(({ id }) => id));
+    const rows = query.get('offset') === '0' ? full.rows : secondPage;
+    return {
+      ...full,
+      responses,
+      rows: rows.map((row) => ({
+        ...row,
+        cells: row.cells.filter((item) => shown.has(item.response_id)),
+      })),
+    };
+  });
+}
+async function loadLatest(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Load latest experiments' }));
+  return screen.findByRole('button', { name: 'Use reviewed revisions for my changes' });
+}
+/** Acknowledges one reviewed warning, meets a 412, then loads revision 2 with `latest` evidence. */
+async function conflictAfterAcknowledging(
+  latest: Partial<PreparedStudy>,
+  secondPage?: PreparedStudy['rows']
+) {
+  api.on(
+    'post',
+    TRANSITIONS,
+    inTurn(
+      refusal(409, {
+        code: 'completion_acknowledgment_required',
+        reasons: ['no_response_definitions'],
+      }),
+      refusal(412, 'Changed'),
+      receipt
+    )
+  );
+  serveRevision('2', latest, secondPage);
+  await renderStudy(<ExperimentLifecycle experiment={experiment} />, admin);
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await user.click(await screen.findByRole('checkbox'));
+  await user.type(screen.getByLabelText(/Reason for completing/), 'Exploratory study');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  return { user, accept: await loadLatest(user) };
+}
+const totals = (unexecuted_units: number) => ({ ...study().totals, unexecuted_units });
+
+it('requires a new acknowledgment when a conflict adds a completion warning', async () => {
+  const { user, accept } = await conflictAfterAcknowledging({
+    responses: [],
+    rows: [],
+    totals: totals(1),
+  });
+  expect(
+    await screen.findByText('New warning: planned units were never executed')
+  ).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Complete experiment' })).toBeDisabled();
+  expect(transitions()).toHaveLength(2);
+
+  await user.click(screen.getByRole('checkbox'));
+  const reason = screen.getByLabelText(/Reason for completing/);
+  await user.clear(reason);
+  await user.type(reason, 'The last unit was cancelled');
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(3));
+  expect(transitions()[2]).toMatchObject({
+    body: {
+      action: 'complete',
+      conclusion: 'Recorded conclusions',
+      acknowledge_incomplete: true,
+      reason: 'The last unit was cancelled',
+    },
+    revision: studyEtag('2'),
+  });
+  await waitFor(() => expect(screen.queryByLabelText('Conclusion')).not.toBeInTheDocument());
+});
+
+it('keeps the acknowledgment when a conflict leaves the completion warnings unchanged', async () => {
+  const { user, accept } = await conflictAfterAcknowledging({
+    responses: [],
+    rows: [],
+    totals: totals(0),
+  });
+  await waitFor(() => expect(accept).toBeEnabled());
+  expect(screen.getByRole('checkbox')).toBeChecked();
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(3));
+  const [, conflicted, retried] = transitions();
+  expect(retried.body).toEqual(conflicted.body);
+  expect(retried.body).toMatchObject({
+    acknowledge_incomplete: true,
+    reason: 'Exploratory study',
+  });
+  expect(retried.key).not.toBe(conflicted.key);
+  expect(retried.revision).toBe(studyEtag('2'));
+});
+
+it('lists every response warning found after a conflict', async () => {
+  const { accept } = await conflictAfterAcknowledging({
+    totals: totals(0),
+    rows: [
+      preparedRun({
+        cells: [
+          cell({ freshness: 'stale' }),
+          cell({ freshness: 'uncomputed', scalar: null }),
+          cell({ freshness: 'unavailable', scalar: null }),
+          cell({ scalar: { ...scalarResult(), outcome: 'missing', value: null } }),
+        ],
+      }),
+    ],
+  });
+  await screen.findByText('Resolved warning: this experiment has no response definitions');
+  expect(screen.getAllByText(/^New warning: /).map((item) => item.textContent)).toEqual([
+    'New warning: a response produced no numeric value',
+    'New warning: a response is out of date',
+    'New warning: a response’s stored result can no longer be read',
+    'New warning: a response has not been computed',
+  ]);
+  expect(accept).toBeDisabled();
+});
+
+it('finds a completion warning past the first page of runs', async () => {
+  const { accept } = await conflictAfterAcknowledging(
+    { totals: { ...totals(0), runs: 201 }, rows: [preparedRun()] },
+    [preparedRun({ cells: [cell({ freshness: 'stale' })] })]
+  );
+  expect(await screen.findByText('New warning: a response is out of date')).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+});
+
+it('finds a completion warning on the fifth active response', async () => {
+  const responses = [1, 2, 3, 4, 5].map((position) => ({
+    ...preparedResponse,
+    id: `eeeeeee${position}-1111-4222-8333-444444444444`,
+    position,
+  }));
+  const cells = responses.map(({ id, position }) =>
+    cell({
+      response_id: id,
+      ...(position === 5 ? { freshness: 'uncomputed' as const, scalar: null } : {}),
+    })
+  );
+  const { accept } = await conflictAfterAcknowledging({
+    totals: totals(0),
+    responses,
+    rows: [preparedRun({ cells })],
+  });
+  expect(
+    await screen.findByText('New warning: a response has not been computed')
+  ).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+});
+
+it('reviews the first completion warning when it arrives with a conflict', async () => {
+  api.on('post', TRANSITIONS, inTurn(refusal(412, 'Changed'), receipt));
+  serveRevision('2', { totals: totals(1) });
+  await renderStudy(<ExperimentLifecycle experiment={experiment} />, admin);
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  const accept = await loadLatest(user);
+  expect(
+    await screen.findByText('New warning: planned units were never executed')
+  ).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+
+  await user.click(screen.getByRole('checkbox'));
+  await user.type(screen.getByLabelText(/Reason for completing/), 'The last unit was cancelled');
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(2));
+  expect(transitions()[1]).toMatchObject({
+    body: { acknowledge_incomplete: true, reason: 'The last unit was cancelled' },
+    revision: studyEtag('2'),
+  });
+});
+
+it('keeps a superseded acknowledgment cleared when the original warnings return', async () => {
+  const original = { responses: [], rows: [], totals: totals(0) };
+  const { user } = await conflictAfterAcknowledging({ ...original, totals: totals(1) });
+  await screen.findByText('New warning: planned units were never executed');
+  serveRevision('3', original);
+  const accept = await loadLatest(user);
+  expect(
+    await screen.findByText('Resolved warning: planned units were never executed')
+  ).toBeInTheDocument();
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(accept).toBeDisabled();
+  await user.click(screen.getByRole('checkbox'));
+  expect(accept).toBeEnabled();
+});
+
+it('drops the acknowledgment when a conflict resolves every completion warning', async () => {
+  const { user, accept } = await conflictAfterAcknowledging({ totals: totals(0) });
+  await waitFor(() => expect(accept).toBeEnabled());
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(3));
+  expect(transitions()[2].body).toEqual({
+    action: 'complete',
+    conclusion: 'Recorded conclusions',
+  });
+});
+
+it('blocks acceptance while the warnings come from another revision', async () => {
+  const { accept } = await conflictAfterAcknowledging({ record_revision: '3' });
+  expect(
+    await screen.findByText(/changed while its completion warnings were loading/)
+  ).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+});
+
 it('adds separately labeled references with an explicit display order', async () => {
   await renderStudy(<ExperimentReferences experiment={experiment} active />, admin);
   const user = userEvent.setup();
@@ -300,6 +573,148 @@ it('adds separately labeled references with an explicit display order', async ()
     body: { run_id: runId, label: 'Historical control evidence', position: 2 },
     revision: studyEtag('1'),
   });
+});
+
+/** Like the server, removal closes whichever interval of the run is active at the matched revision. */
+function serveReferences() {
+  const server = { revision: '1', active: [interval] };
+  api.on('get', STUDY, () => ({ ...experiment, record_revision: server.revision }));
+  api.on('get', REFERENCES, () =>
+    versioned(
+      { references: server.active, total: server.active.length, limit: 20, offset: 0 },
+      server.revision
+    )
+  );
+  api.on('post', REMOVE, ({ headers, pathParams }) => {
+    if (headers.get('If-Match') !== studyEtag(server.revision)) return refusal(412, 'Changed');
+    server.active = server.active.filter((item) => item.run_id !== pathParams.run_id);
+    server.revision = String(Number(server.revision) + 1);
+    return { ...receipt, operation: 'experiment.references.remove' };
+  });
+  return server;
+}
+const removals = () => api.requestsTo('post', REMOVE).map(command);
+async function openRemoval() {
+  const server = serveReferences();
+  const view = await renderStudy(<ExperimentReferences experiment={experiment} active />, admin);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Remove reference Reference' }));
+  return { server, user, view };
+}
+
+it('removes the reviewed reference', async () => {
+  const { server, user } = await openRemoval();
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  expect(await screen.findByText('No active reference runs.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(server.active).toEqual([]);
+  expect(removals()).toEqual([
+    {
+      path: `/api/experiments/${id}/reference-runs/${runId}/remove`,
+      body: {},
+      key: expect.stringMatching(/^ui-/),
+      revision: studyEtag('1'),
+    },
+  ]);
+});
+
+it('replays a reference removal whose response was lost', async () => {
+  const { user } = await openRemoval();
+  api.on(
+    'post',
+    REMOVE,
+    inTurn(connectionLost, { ...receipt, operation: 'experiment.references.remove' })
+  );
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  await user.click(await screen.findByRole('button', { name: 'Retry saved request' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  const [first, retry] = removals();
+  expect(retry).toEqual(first);
+});
+
+it('removes the same reference interval after reviewing a newer revision', async () => {
+  const { server, user } = await openRemoval();
+  server.revision = '2';
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  const accept = await loadLatest(user);
+  await waitFor(() => expect(accept).toBeEnabled());
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(server.active).toEqual([]);
+  const [conflicted, retried] = removals();
+  expect(retried.revision).toBe(studyEtag('2'));
+  expect(retried.key).not.toBe(conflicted.key);
+});
+
+it('keeps a replacement reference that appears during a removal conflict', async () => {
+  const { server, user } = await openRemoval();
+  Object.assign(server, { revision: '3', active: [replacement] });
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  const accept = await loadLatest(user);
+  expect(await screen.findByText(/was removed and added again/)).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Remove reference' })).toBeDisabled();
+  expect(removals()).toHaveLength(1);
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(await screen.findByRole('button', { name: 'Remove reference Replacement' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Remove Replacement · Reference run');
+  expect(server.active).toEqual([replacement]);
+});
+
+it('blocks removal of a reference that was already removed', async () => {
+  const { server, user } = await openRemoval();
+  Object.assign(server, { revision: '2', active: [] });
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  const accept = await loadLatest(user);
+  expect(await screen.findByText('This reference was already removed.')).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByText('No active reference runs.')).toBeInTheDocument();
+  expect(removals()).toHaveLength(1);
+});
+
+it('blocks removal while the references come from another revision', async () => {
+  const { server, user } = await openRemoval();
+  server.revision = '3';
+  api.on('get', STUDY, { ...experiment, record_revision: '2' });
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  const accept = await loadLatest(user);
+  expect(await screen.findByText(/changed while its references were loading/)).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+
+  api.on('get', STUDY, { ...experiment, record_revision: '3' });
+  await loadLatest(user);
+  await waitFor(() => expect(accept).toBeEnabled());
+});
+
+it('keeps a replacement reference when the page refreshes under an open removal', async () => {
+  const { server, user, view } = await openRemoval();
+  Object.assign(server, { revision: '3', active: [replacement] });
+  view.rerender(
+    <ExperimentReferences experiment={{ ...experiment, record_revision: '3' }} active />
+  );
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  await screen.findByRole('button', { name: 'Load latest experiments' });
+  expect(removals()[0].revision).toBe(studyEtag('1'));
+  expect(server.active).toEqual([replacement]);
+});
+
+it('reads the references again when the experiment revision advances', async () => {
+  const server = serveReferences();
+  const view = await renderStudy(<ExperimentReferences experiment={experiment} active />, admin);
+  await screen.findByRole('button', { name: 'Remove reference Reference' });
+  Object.assign(server, { revision: '3', active: [replacement] });
+  view.rerender(
+    <ExperimentReferences experiment={{ ...experiment, record_revision: '3' }} active />
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Remove reference Replacement' })
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Remove reference Reference' })
+  ).not.toBeInTheDocument();
 });
 
 it('says why Add reference run is unavailable at the reference limit', async () => {
@@ -323,24 +738,11 @@ it('requires the complete parent map and explicit reference removal for atomic m
     experimentName: 'Destination',
     acknowledgeReference: false,
   };
-  const reference = {
-    id,
-    run_id: runId,
-    run_name: run.name,
-    run_status: RunStatus.COMPLETED,
-    label: 'Reference',
-    position: 1,
-    added_at: experiment.created_at,
-    added_change_id: id,
-    removed_at: null,
-    removed_change_id: null,
-    historical: false,
-  };
   const review = {
     parents: [experiment, destination],
     runs: [{ ...run, experiment_id: id }],
     units: [draft.unit!],
-    references: { [otherId]: [reference] },
+    references: { [otherId]: [interval] },
   };
   expect(prepareMoves([draft], 'Correct home', review).ok).toBe(false);
   const prepared = prepareMoves([{ ...draft, acknowledgeReference: true }], 'Correct home', review);

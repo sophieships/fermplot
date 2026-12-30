@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from itertools import groupby, pairwise
 from operator import itemgetter
 
-from app.core.feed_rates import RateBasis
 from app.core.withdrawal_kinds import SAMPLE_SHARE_WARNING
 from app.services.balance.kernel.balance_results import RebuiltVolumeCorrection, SampleShareWarning
 from app.services.balance.kernel.reading import (
@@ -301,10 +300,23 @@ class Vessel:
         return denominator, numerator
 
     def integrated_volume(self, start: float, end: float, end_volume: float) -> float:
-        """Integrate the recorded working volume through the supplied closing reading."""
+        """Integrate working volume on the vessel clock through the supplied closing reading."""
         check_span(self.series, Channel.VOLUME, None, start, end, self.gap)
-        clock = knots(start, end, self.series.times_hours)
-        readings = [self.volume_at(time) for time in clock[:-1]]
+        times = self.series.times_hours
+        last_reading = times[bisect_left(times, end) - 1]
+        recorded, closing_density = self._volume_terms(end)
+        undrawn = end_volume * closing_density - recorded
+        clock = knots(start, end, self.clock)
+        readings = []
+        for time in clock[:-1]:
+            numerator, denominator = self._volume_terms(time)
+            if time > last_reading:
+                # Interpolation after the last reading already includes part of the closing draw,
+                # and that reading can precede the start.
+                numerator += undrawn * (time - last_reading) / (end - last_reading)
+            if numerator <= 0:
+                raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
+            readings.append(numerator / denominator)
         return trapezoid(Series(clock, [*readings, end_volume]))[-1]
 
     def sampled_litres(self, start: float, end: float) -> float | None:
@@ -395,65 +407,6 @@ def online_value(
         return online(series, channel, species, time_hours, max_bracket_gap_hours)
     except BalanceRefused as refused:
         return refused.refusal
-
-
-def cumulative_from_rate(
-    rate: Series, *, max_bracket_gap_hours: float, channel: Channel, species: str | None = None
-) -> Series | Refusal:
-    """Return the trapezoid sum of a rate on its own times, 0 at its first, under the gap cap.
-
-    A rate built from several series is evaluated on their merged times first.
-
-    Raises:
-        ValueError: the gap is not a number or is negative.
-    """
-    check_gap(max_bracket_gap_hours)
-    times = rate.times_hours
-    try:
-        distinct(rate, channel, species)
-        if times:
-            check_span(rate, channel, species, times[0], times[-1], max_bracket_gap_hours)
-    except BalanceRefused as refused:
-        return refused.refusal
-    return Series(times, trapezoid(rate))
-
-
-def integrate_feed_rate(
-    rate: Series,
-    basis: RateBasis,
-    record: ReactorRecord | None,
-    *,
-    max_bracket_gap_hours: float,
-) -> tuple[Series, float | None]:
-    """Return cumulative delivery in grams or liters and the initial volume if used."""
-    check_gap(max_bracket_gap_hours)
-    initial_volume = None
-    scaled = rate
-    if basis != "vessel":
-        inoculation = (
-            require_inoculation(
-                record.opening if record is not None else None, channel=Channel.VOLUME
-            )
-            if basis == "initial_volume"
-            else None
-        )
-        volume = record.volume if record is not None else None
-        vessel = Vessel(ReactorRecord(volume, {}), max_bracket_gap_hours)
-        if inoculation is not None:
-            initial_volume = vessel.volume_at(inoculation)
-            values = [value * initial_volume for value in rate.values]
-        else:
-            values = [
-                value * vessel.volume_at(time)
-                for time, value in zip(rate.times_hours, rate.values, strict=True)
-            ]
-        scaled = Series(rate.times_hours, values)
-    amount = cumulative_from_rate(
-        scaled, max_bracket_gap_hours=max_bracket_gap_hours, channel=Channel.DELIVERED
-    )
-    if isinstance(amount, Refusal):
-        raise BalanceRefused(amount)
-    return amount, initial_volume
 
 
 def density_at(density: Density, time_hours: float) -> float | Refusal:

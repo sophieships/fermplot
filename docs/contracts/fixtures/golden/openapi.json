@@ -8467,6 +8467,18 @@
         "title": "ComparisonRequestOrigin",
         "type": "object"
       },
+      "ComparisonTimeReason": {
+        "enum": [
+          "missing_anchor",
+          "missing_absolute_timestamps",
+          "missing_relative_time",
+          "multiple_series",
+          "no_value",
+          "out_of_tolerance",
+          "tie"
+        ],
+        "type": "string"
+      },
       "CompleteExperiment": {
         "additionalProperties": false,
         "description": "Record a conclusion, acknowledging any incomplete prepared response evidence.",
@@ -38494,6 +38506,16 @@
             ],
             "title": "Observation Hours"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonTimeReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "requested_hours": {
             "maximum": 1000000.0,
             "minimum": -1000000.0,
@@ -38546,7 +38568,8 @@
           "value",
           "observation_hours",
           "distance_hours",
-          "tie_count"
+          "tie_count",
+          "reason"
         ],
         "title": "RunComparisonTimeResult",
         "type": "object"
@@ -53458,15 +53481,16 @@
         "description": "One member whose nearest observation cannot contribute to a treatment cell.",
         "properties": {
           "reason": {
-            "enum": [
-              "multiple_series",
-              "tie",
-              "out_of_tolerance",
-              "no_value",
-              "incompatible_series"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonTimeReason"
+              },
+              {
+                "const": "incompatible_series",
+                "type": "string"
+              }
             ],
-            "title": "Reason",
-            "type": "string"
+            "title": "Reason"
           },
           "run_id": {
             "title": "Run Id",
@@ -55076,6 +55100,17 @@
                 "type": "null"
               }
             ]
+          },
+          "reported_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Reason"
           }
         },
         "required": [
@@ -66422,6 +66457,41 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "database_unavailable",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The database could not be reached"
           }
         },
         "summary": "Get live database schema information",
@@ -66506,6 +66576,41 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "database_unavailable",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The database could not be reached"
           }
         },
         "summary": "Get table list with row counts",

@@ -228,6 +228,66 @@ describe('BatchView planning', () => {
     });
   });
 
+  /** Serves a two-vessel study found at `revision`, whose units are read at `unitsAt`. */
+  function serveFeedScreen(revision: number, unitsAt = revision) {
+    const study = experimentFixture({
+      id: STUDY,
+      name: 'Feed screen',
+      record_revision: String(revision),
+    });
+    api.on('get', '/api/experiments', { experiments: [study], total: 1, limit: 200, offset: 0 });
+    api.on('get', UNITS, () =>
+      unitPage(
+        [plannedUnit(UNIT, 'V1'), plannedUnit(fileId(80), 'V2')],
+        `"experiment:${STUDY}:${unitsAt}"`
+      )
+    );
+  }
+
+  it.each([
+    ['first', 'a.csv,V1,Feed screen', 'b.csv,V2,Feed screen'],
+    ['last', 'b.csv,V2,Feed screen', 'a.csv,V1,Feed screen'],
+  ])(
+    'holds ingest while the %s row has an older revision of the same study',
+    async (_, older, newer) => {
+      api.on('get', STAGED_FILES, staged(['a.csv', 'b.csv']));
+      serveFeedScreen(3);
+      await openBatch();
+      await fillCsv(older);
+      await waitFor(() => expect(destination(older.slice(0, 5))).toHaveValue('unit'));
+      serveFeedScreen(4);
+      await fillCsv(newer);
+      await waitFor(() => expect(destination(newer.slice(0, 5))).toHaveValue('unit'));
+
+      const changed = 'This study changed between choices. Choose its units again.';
+      expect(destination('a.csv')).toHaveAccessibleDescription(changed);
+      expect(destination('b.csv')).toHaveAccessibleDescription(changed);
+      expect(ingestButton()).toBeDisabled();
+      expect(ingestButton()).toHaveAccessibleDescription('Fix the marked rows.');
+
+      await fillCsv(older);
+      await waitFor(() => expect(ingestButton()).toBeEnabled());
+      fireEvent.click(ingestButton());
+      await waitFor(() => expect(plans(api)).toHaveLength(1));
+      expect(plans(api)[0].body.experiment_etags).toEqual({
+        [STUDY]: `"experiment:${STUDY}:4"`,
+      });
+    }
+  );
+
+  it('fills nothing from a study that changes before its units are read', async () => {
+    api.on('get', STAGED_FILES, staged(['a.csv']));
+    serveFeedScreen(3, 4);
+    await openBatch();
+    await fillCsv('a.csv,V1,Feed screen');
+
+    expect(
+      await screen.findByText('A study changed while its units were read. Fill again.')
+    ).toBeVisible();
+    expect(destination('a.csv')).toHaveValue('none');
+    expect(ingestButton()).toBeDisabled();
+  });
+
   it('asks no timezone for elapsed times and sends none', async () => {
     api.on('get', STAGED_FILES, staged(['F2_b.csv']));
     await openBatch();

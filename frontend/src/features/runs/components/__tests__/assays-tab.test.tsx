@@ -155,6 +155,24 @@ describe('the results table', () => {
     expect((await resultRows())[0].slice(0, 5)).toEqual(['--', '--', 'Observation', 'clear', '--']);
   });
 
+  it('shows structured values as JSON and leaves the marker to absent ones', async () => {
+    serveResults(
+      result({ id: 'o', metric_display_name: 'Peaks', value_json: { area: [1.5, null] } }),
+      result({ id: 'l', metric_display_name: 'Trace', value_json: [0.1, 'low'] }),
+      result({ id: 'e', metric_display_name: 'Empty', value_json: [] }),
+      result({ id: 'a', metric_display_name: 'Absent' })
+    );
+    await renderAssays();
+
+    const shown = (await resultRows()).map((cells) => [cells[2], cells[3]]);
+    expect(Object.fromEntries(shown)).toEqual({
+      Peaks: '{"area":[1.5,null]}',
+      Trace: '[0.1,"low"]',
+      Empty: '[]',
+      Absent: '--',
+    });
+  });
+
   it('renders each quality flag as a glyph and a label, never the raw enum', async () => {
     serveResults(
       ...(['good', 'suspect', 'bad'] as const).map((quality, index) =>
@@ -466,6 +484,15 @@ describe('in a phone-width column', () => {
     );
     expect(within(item).getByText('HPLC')).toBeInTheDocument();
     expect(within(item).getByText('20')).toBeInTheDocument();
+  });
+
+  it('leads a structured result with its JSON', async () => {
+    serveResults({ ...glucose, value_numeric: null, value_json: { area: [1.5, null] } });
+    await renderAssays();
+
+    const [item] = await items();
+    expect(within(item).getByText('{"area":[1.5,null]}')).toBeInTheDocument();
+    expect(within(item).queryByText('--')).not.toBeInTheDocument();
   });
 
   it('leads a censored result with its bound, and reverses from the sort direction button', async () => {
