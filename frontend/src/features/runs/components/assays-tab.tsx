@@ -85,6 +85,7 @@ interface AssayRow {
   valueNumeric: number | null;
   censoring: Censoring | null;
   valueText: string | null;
+  valueJson: AssayResultRead['value_json'];
   unit: string | null;
   canonicalValue: number | null;
   canonicalUnit: string | null;
@@ -98,6 +99,7 @@ function displayValue(row: AssayRow): string {
   if (row.canonicalValue != null) return formatAssayValue(row.canonicalValue, row.censoring);
   if (row.valueNumeric != null) return formatAssayValue(row.valueNumeric, row.censoring);
   if (row.valueText != null) return row.valueText;
+  if (row.valueJson != null) return JSON.stringify(row.valueJson);
   return '--';
 }
 
@@ -211,6 +213,7 @@ export function AssaysTab({ runId, dataRevision, onAssaysChanged }: AssaysTabPro
         valueNumeric: result.value_numeric ?? null,
         censoring: result.censoring ?? null,
         valueText: result.value_text ?? null,
+        valueJson: result.value_json,
         unit: result.unit_symbol ?? null,
         canonicalValue: result.canonical_value_numeric ?? null,
         canonicalUnit: result.canonical_unit_symbol ?? null,
@@ -413,7 +416,15 @@ export function AssaysTab({ runId, dataRevision, onAssaysChanged }: AssaysTabPro
                         <TableCell className="font-medium">{row.sampleCode}</TableCell>
                         <TableCell>{row.sampleTime ?? '--'}</TableCell>
                         <TableCell>{row.analyte}</TableCell>
-                        <TableCell>{displayValue(row)}</TableCell>
+                        <TableCell
+                          className={
+                            row.valueJson != null
+                              ? 'max-w-80 min-w-40 break-words whitespace-normal'
+                              : undefined
+                          }
+                        >
+                          {displayValue(row)}
+                        </TableCell>
                         <TableCell>{displayUnit(row)}</TableCell>
                         {showReported && (
                           <TableCell className={SECONDARY_COLUMN}>

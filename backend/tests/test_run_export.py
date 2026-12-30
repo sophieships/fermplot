@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import sys
 import zipfile
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
@@ -22,6 +23,7 @@ from app.models.domain import (
     RunEvent,
     Sample,
 )
+from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from app.services import run_export, run_export_timeseries
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
@@ -32,6 +34,7 @@ from app.services.run_export import (
     iter_run_bundle,
     parse_bundle_components,
 )
+from app.services.workspace_export import prepare_workspace_bundle
 from tests.run_export_fixtures import NOW, _archive, _manifest
 from tests.run_export_fixtures import export_run as export_run
 from tests.scientific_query_fixtures import _seed_runs
@@ -50,6 +53,7 @@ from tests.unit_resolution_support import keyed, seen_channel
 
 
 def _csv_rows(archive, member):
+    csv.field_size_limit(sys.maxsize)
     return list(csv.DictReader(io.StringIO(archive.read(member).decode(), newline="")))
 
 
@@ -154,7 +158,7 @@ def test_default_bundle_carries_every_component(export_run):
         "included": True,
         "members": ["series.csv", "timeseries.csv"],
     }
-    assert manifest["bundle_format_version"] == 4
+    assert manifest["bundle_format_version"] == 5
     assert manifest["csv_formula_escaping"] == {
         "prefix": "'",
         "triggers": ["\t", "\r", "+", "-", "=", "@"],
@@ -484,6 +488,63 @@ def test_legacy_assays_export_without_curated_identity_or_unit(export_run):
     assay = _csv_rows(archive, "assays.csv")[0]
     assert assay["value"] == "" and assay["reported_value"] == "trace"
     assert assay["ineligibility_reason"] == "acquisition_unresolved"
+
+
+@pytest.mark.core
+@pytest.mark.integration
+def test_run_and_workspace_bundles_keep_every_form_of_assay_value(export_run, tmp_path):
+    structured = {
+        "peaks": [{"rt_min": 2.5, "area": 1e-07}, {"rt_min": 3, "area": None}],
+        "note": 'a "quoted", µ-scale\nline',
+        "=flag": True,
+    }
+    trace = [index / 7 for index in range(10_000)]
+    values = {
+        "NUM": {"value_numeric": 4.2},
+        "CENSORED": {"value_numeric": 0.1, "censoring": "left"},
+        "TEXT": {"value_text": '{"not": "structured"}'},
+        "ABSENT": {},
+        "OBJECT": {"value_json": structured},
+        "LIST": {"value_json": [1, "two", [3.0]]},
+        "EMPTY": {"value_json": {}},
+        "TRACE": {"value_json": trace},
+    }
+    for code, value in values.items():
+        export_run.assay(
+            export_run.sample(sample_code=code), resolved="value_numeric" in value, **value
+        )
+    db, run = export_run.db, export_run.run
+
+    _, run_archive = export_run.bundle({"assays"})
+    prepared = prepare_workspace_bundle(db, export_run.actor)
+    workspace_path = prepared.path.rename(tmp_path / "workspace.zip")
+
+    report = verify_workspace_bundle(workspace_path)
+    assert report.errors == []
+    with zipfile.ZipFile(workspace_path) as workspace_archive:
+        exported = [
+            _csv_rows(run_archive, "assays.csv"),
+            _csv_rows(workspace_archive, f"runs/{run.id}/assays.csv"),
+        ]
+    for rows in exported:
+        cells = {row["sample_code"]: row for row in rows}
+        assert {
+            code: (row["value"], row["reported_value"], row["censoring"])
+            for code, row in cells.items()
+        } == {
+            "NUM": ("4.2", "4.2", ""),
+            "CENSORED": ("", "0.1", "left"),
+            "TEXT": ("", '{"not": "structured"}', ""),
+            **{code: ("", "", "") for code in ("ABSENT", "OBJECT", "LIST", "EMPTY", "TRACE")},
+        }
+        assert {
+            code: json.loads(row["value_json"]) for code, row in cells.items() if row["value_json"]
+        } == {
+            "OBJECT": structured,
+            "LIST": [1, "two", [3.0]],
+            "EMPTY": {},
+            "TRACE": trace,
+        }
 
 
 def test_bundle_filename_slugs_the_run_name():

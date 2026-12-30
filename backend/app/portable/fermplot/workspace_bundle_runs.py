@@ -1,4 +1,4 @@
-"""Run-directory verification stage for Workspace Bundle v1 archives."""
+"""Run-directory verification stage for Workspace Bundle archives."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from .workspace_bundle_models import (
     REQUIRED_RUN_MEMBERS,
     RunDeclarationsRecord,
     RunRetainedResultsRecord,
-    WorkspaceBundleManifest,
+    WorkspaceBundleManifestBase,
     WorkspaceBundleMember,
 )
 
@@ -51,7 +51,7 @@ def _verify_json_array(
 
 def verify_run_members(
     archive: zipfile.ZipFile,
-    manifest: WorkspaceBundleManifest,
+    manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
     manifest_map: dict[str, WorkspaceBundleMember],
     experiment_ids: set[str],
@@ -158,7 +158,13 @@ def verify_run_members(
                             errors.append(f"{ret_member}: snapshot sha256 mismatch for {bundled}")
                         if snapshot.get("bytes") != member_entry.bytes:
                             errors.append(f"{ret_member}: snapshot size mismatch for {bundled}")
-        total_samples += verify_run_csvs(archive, prefix, rel_members, errors)
+        total_samples += verify_run_csvs(
+            archive,
+            prefix,
+            rel_members,
+            errors,
+            run_bundle_format_version=manifest.run_bundle_format_version,
+        )
 
     if total_samples != manifest.counts.samples:
         errors.append("sample count does not match manifest.counts.samples")

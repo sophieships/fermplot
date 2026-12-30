@@ -245,6 +245,61 @@ def test_complete_drift_candidates_require_matching_detected_pipeline_proof(monk
     report.verify_candidate()
 
 
+@pytest.mark.parametrize(
+    "keys, original, replacement, location",
+    [
+        (("ingestion", "measurement_points"), 2216, 2216.0, "ingestion.measurement_points"),
+        (
+            ("responses", "product-max", "units", 0, "factor_numerator"),
+            1,
+            True,
+            "responses.product-max.units[0].factor_numerator",
+        ),
+        (("ingestion", "measurement_points"), 2216, 2217, "ingestion.measurement_points"),
+    ],
+    ids=["integer-to-float", "integer-to-boolean", "numeric-drift"],
+)
+def test_candidate_verification_rejects_what_comparison_rejects(
+    monkeypatch, tmp_path, keys, original, replacement, location
+):
+    import json
+    import re
+
+    from tests.scientific_regression import coverage, report
+    from tests.scientific_regression.profile import FIXTURES
+
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_OUTPUT", str(tmp_path / "reports"))
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_CANDIDATE", str(tmp_path / "candidates"))
+    monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "candidate-types")
+    directory = report.prepare()
+    monkeypatch.setattr(coverage, "check_case", lambda case, actual: None)
+    cases = {case.key: case for case in load_profile().cases}
+    for key, case in cases.items():
+        report.compare(case, json.loads((FIXTURES / f"{key}.json").read_text()), {}, {})
+    report.write_json(
+        directory / "pipeline-perturbation.proof.json",
+        {**report.invocation_manifest(), "status": "detected"},
+    )
+    (directory / "pipeline-perturbation.diff.md").write_text("Perturbation detected")
+    report.verify_candidate()
+
+    case = cases["quality-1001_clean"]
+    candidate_path = tmp_path / "candidates/candidate-types" / f"{case.key}.json"
+    changed = json.loads(candidate_path.read_text())
+    target = changed
+    for key in keys[:-1]:
+        target = target[key]
+    assert target[keys[-1]] == original
+    target[keys[-1]] = replacement
+    report.write_json(candidate_path, changed)
+
+    reported = re.escape(f"{case.key}: ") + ".* at " + re.escape(f"{location};")
+    with pytest.raises(AssertionError, match=reported):
+        report.verify_candidate()
+    with pytest.raises(AssertionError, match=reported):
+        report.compare(case, changed, {}, {})
+
+
 def test_completion_error_marks_an_already_compared_case_failed(monkeypatch, tmp_path):
     import json
 

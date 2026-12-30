@@ -50,7 +50,11 @@ from app.services.scientific_catalog import (
     run_data_catalog_fingerprint,
     scientific_catalog_fingerprint,
 )
-from app.services.series_diagnostics import SeriesDiagnostic, series_diagnostic
+from app.services.series_diagnostics import (
+    SeriesDiagnostic,
+    compatibility_diagnostics,
+    series_diagnostic,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +174,8 @@ class PreparedSeriesMetric:
     variable_name: str
     variable_display_name: str
     units: tuple[str, ...]
+    methods: tuple[str, ...]
+    bases: tuple[str, ...]
     run_ids: tuple[str, ...]
 
 
@@ -367,62 +373,6 @@ def _non_numeric_diagnostics(
     return diagnostics
 
 
-def _compatibility_diagnostics(
-    selection: SeriesSelection,
-    display_names: dict[str, str],
-    units: dict[str, set[str]],
-    methods: dict[str, set[str]],
-    bases: dict[str, set[str]],
-) -> list[SeriesDiagnostic]:
-    diagnostics: list[SeriesDiagnostic] = []
-    for variable_name in sorted(display_names):
-        metric_units = units.get(variable_name, set())
-        if len(metric_units) > 1:
-            diagnostics.append(
-                series_diagnostic(
-                    AnalysisWarningCode.UNIT_MISMATCH,
-                    f"Metric '{variable_name}' has multiple units; "
-                    "values are returned without conversion.",
-                    variable_name=variable_name,
-                    units=sorted(metric_units),
-                )
-            )
-        if selection.requested_unit is not None and (
-            not metric_units or selection.requested_unit not in metric_units
-        ):
-            diagnostics.append(
-                series_diagnostic(
-                    AnalysisWarningCode.UNSAFE_CONVERSION,
-                    f"Metric '{variable_name}' was requested as "
-                    f"'{selection.requested_unit}' but conversion is not automatic.",
-                    variable_name=variable_name,
-                    requested_unit=selection.requested_unit,
-                    units=sorted(metric_units),
-                )
-            )
-    diagnostics.extend(
-        series_diagnostic(
-            AnalysisWarningCode.METHOD_MISMATCH,
-            f"Metric '{variable_name}' has multiple methods.",
-            variable_name=variable_name,
-            methods=sorted(values),
-        )
-        for variable_name, values in sorted(methods.items())
-        if len(values) > 1
-    )
-    diagnostics.extend(
-        series_diagnostic(
-            AnalysisWarningCode.BASIS_MISMATCH,
-            f"Metric '{variable_name}' has multiple reporting bases.",
-            variable_name=variable_name,
-            bases=sorted(values),
-        )
-        for variable_name, values in sorted(bases.items())
-        if len(values) > 1
-    )
-    return diagnostics
-
-
 def prepare_series(
     db: Session,
     actor: Principal,
@@ -530,8 +480,12 @@ def prepare_series(
 
     diagnostics.extend(_non_numeric_diagnostics(result, run_index))
     diagnostics.extend(
-        _compatibility_diagnostics(
-            selection, metric_display_names, metric_units, metric_methods, metric_bases
+        compatibility_diagnostics(
+            selection.requested_unit,
+            metric_display_names,
+            metric_units,
+            metric_methods,
+            metric_bases,
         )
     )
 
@@ -776,6 +730,8 @@ def prepare_series(
                 variable_name=variable_name,
                 variable_display_name=metric_display_names.get(variable_name, variable_name),
                 units=tuple(sorted(metric_units.get(variable_name, set()))),
+                methods=tuple(sorted(metric_methods.get(variable_name, set()))),
+                bases=tuple(sorted(metric_bases.get(variable_name, set()))),
                 run_ids=tuple(
                     sorted(
                         metric_run_ids.get(variable_name, set()),
