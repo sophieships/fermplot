@@ -478,4 +478,4 @@ def test_unpublished_attempts_leave_analysis_plan_revision_unmarked(retained_stu
     job = client.get(job_path).json()
     assert job["state"] == "succeeded"
     assert job["result"]["analysis_run_id"]
-    edit_leaves_the_plan_unmarked("factor_effects")
+    edit_leaves_the_plan_unmarked("difference_from_control")

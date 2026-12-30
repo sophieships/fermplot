@@ -635,13 +635,13 @@ def _counts(engine):
 
 
 def test_the_storage_measurement_reports_the_artifact_payload_bytes_it_holds(
-    series_study, tmp_path
+    artifact_study, tmp_path
 ):
     from time import monotonic
 
     from app.services.retained_storage_operations import measure
 
-    with Session(series_study.engine) as db:
+    with Session(artifact_study.engine) as db:
         before = measure(
             db,
             workspace_id=DEVELOPMENT_SANDBOX_ID,
@@ -652,9 +652,9 @@ def test_the_storage_measurement_reports_the_artifact_payload_bytes_it_holds(
     assert before.workspace_ledger.artifact_payload_count == 0
     assert before.workspace_ledger.artifact_payload_bytes == 0
 
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    saved = _detail(series_study, artifact_id)["head_materialization"]
-    with Session(series_study.engine) as db:
+    artifact_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
+    saved = _detail(artifact_study, artifact_id)["head_materialization"]
+    with Session(artifact_study.engine) as db:
         after = measure(
             db,
             workspace_id=DEVELOPMENT_SANDBOX_ID,
