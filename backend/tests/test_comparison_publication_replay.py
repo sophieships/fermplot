@@ -169,10 +169,19 @@ def _exported_readings(archive, evidence):
 
 def _frozen_readings(evidence):
     return [
-        {"setpoint": series["run_condition"]["order"][0], "hour": hour, "value": value}
+        {
+            "run_id": series["run_id"],
+            "setpoint": series["run_condition"]["order"][0],
+            "hour": hour,
+            "value": value,
+        }
         for series in evidence["series"]
         for hour, value in zip(series["times"], series["values"], strict=True)
     ]
+
+
+def _observations(readings):
+    return sorted((row["run_id"], row["hour"], row["value"]) for row in readings)
 
 
 def _statistics(readings):
@@ -268,6 +277,7 @@ def test_a_published_comparison_replays_from_the_export_and_outlives_a_later_edi
         )
         [action] = _json(archive, f"runs/{spiked}/curation_actions.json")
         assert (action["id"], action["reason"]) == (curated["id"], "Probe spike at feed")
+        assert _observations(contributing) == _observations(_frozen_readings(evidence))
         assert _statistics(contributing) == _approx(displayed)
         assert _statistics(_frozen_readings(evidence)) == _approx(displayed)
 
