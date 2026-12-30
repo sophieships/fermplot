@@ -31,15 +31,14 @@ from app.services.balance.evaluator.results import (
     refused_run_fact,
 )
 from app.services.balance.kernel import (
-    Channel,
     GasTotals,
     Refusal,
     RefusalReason,
     Series,
-    online_value,
     window_change,
 )
 from app.services.balance.run_facts import RunFacts
+from app.services.balance_clock import time_key
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     Outcome,
@@ -136,15 +135,16 @@ def _reported_ivcd(
         run_input, quality, (start, end), online=True, logged=False, allow_left_censored=False
     )
     series = Series.from_points((time, value) for time, value, _ in readings)
+    cap = time_key(max_bracket_gap_hours)
+    assert cap is not None
     for time in (start, end):
-        reading = online_value(
-            series,
-            time,
-            max_bracket_gap_hours=max_bracket_gap_hours,
-            channel=Channel.CONCENTRATION,
-        )
-        if isinstance(reading, Refusal):
-            return accounting, reading
+        left = time_key(max((t for t in series.times_hours if t <= time), default=None))
+        right = time_key(min((t for t in series.times_hours if t >= time), default=None))
+        if left is None or right is None:
+            return accounting, Refusal(RefusalReason.NO_ONLINE_BRACKET)
+        # Subtracting binary hours can put a bracket exactly at the cap over it (36.2 - 12.2 > 24).
+        if right - left > cap:
+            return accounting, Refusal(RefusalReason.BRACKET_TOO_WIDE)
     diff, times = window_change(series, start, end)
     if not math.isfinite(diff):
         return accounting, Refusal(RefusalReason.OUT_OF_RANGE)

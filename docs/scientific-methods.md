@@ -91,12 +91,12 @@ consumed, and ratios of concentration differences are not yields.
 - **Reported IVCD comparison:** an imported cumulative IVCD is optional, and only its
   change over the calculated window is shown beside the computed IVCD. Each window edge
   needs a reading at that time or two bracketing readings at most `max_bracket_gap_hours`
-  apart; spacing between the edges does not affect the change. Otherwise the comparison
-  alone is withheld, with the reason in `reported_reason` (`bracket_too_wide` or
-  `no_online_bracket`). When the imported input itself is unresolved, such as two eligible
-  acquisitions (`acquisition_ambiguous`), none is chosen: the input is listed in
-  `unread_inputs` with empty accounting, and the computed IVCC and IVCD stand. An
-  ambiguous required input still refuses the result.
+  apart, compared in whole microseconds; spacing between the edges does not affect the
+  change. Otherwise the comparison alone is withheld, with the reason in `reported_reason`
+  (`bracket_too_wide` or `no_online_bracket`). When the imported input itself is
+  unresolved, such as two eligible acquisitions (`acquisition_ambiguous`), none is chosen:
+  the input is listed in `unread_inputs` with empty accounting, and the computed IVCC and
+  IVCD stand. An ambiguous required input still refuses the result.
 - **Repeat assay pooling:** hierarchical equal-weight averaging (injections → aliquots →
   samples at identical time) in exact rationals; relative spread `(max − min) / |mean|`
   above a declared acceptance limit refuses (`repeats_disagree`) per

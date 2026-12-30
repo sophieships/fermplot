@@ -682,7 +682,15 @@ def test_viable_cell_reference_case():
     ("imported", "value", "times", "reason"),
     [
         ([(12, 0.4), (36, 1.2), (60, 3.55), (84, 6.05)], 4.0e9, (12, 36, 60, 84), None),
+        (
+            [(12.2, 0.4), (36.2, 1.2), (60.4, 3.55), (84.4, 6.05)],
+            3.965e9,
+            (12.2, 36.2, 60.4, 84.4),
+            None,
+        ),
         ([(24, 0.8), (72, 4.8)], 4.0e9, (24, 72), None),
+        ([(12.2, 0.4), (36.2 + 1 / 3600, 1.2), (72, 4.8)], None, None, "bracket_too_wide"),
+        ([(24, 0.8), (60.4, 3.55), (84.4 + 1 / 3600, 6.05)], None, None, "bracket_too_wide"),
         ([(11.9, 0.4), (36, 1.2), (72, 4.8)], None, None, "bracket_too_wide"),
         ([(24, 0.8), (60, 3.55), (84.1, 6.05)], None, None, "bracket_too_wide"),
         ([(0, 0), (72, 4.8)], None, None, "bracket_too_wide"),
@@ -691,7 +699,10 @@ def test_viable_cell_reference_case():
     ],
     ids=[
         "both-edges-at-the-cap",
+        "fractional-hours-at-the-cap",
         "both-edges-observed",
+        "start-one-second-over-the-cap",
+        "end-one-second-over-the-cap",
         "start-over-the-cap",
         "end-over-the-cap",
         "whole-window-segment",
