@@ -279,7 +279,8 @@ export function AssaysTab({ runId, dataRevision, onAssaysChanged }: AssaysTabPro
     );
   }
 
-  const entryReady = !loading && !loadError && canEnter;
+  // Loaded once is enough: unmounting the form on a failed refresh would discard the entry in it.
+  const entryReady = samplesQuery.data && resultsQuery.data && canEnter;
   // With no results the form is the tab's only content; once results exist it opens on demand.
   // Hidden, not unmounted, so a half-typed entry survives closing the form.
   const entryCollapsible = entryReady && rows.length > 0;

@@ -112,6 +112,9 @@ export function UploadReadOptions({
               Select a timezone
             </option>
           )}
+          {timezone && !COMMON_TIMEZONES.some((tz) => tz.value === timezone) && (
+            <option value={timezone}>{timezone}</option>
+          )}
           {COMMON_TIMEZONES.map((tz) => (
             <option key={tz.value} value={tz.value}>
               {tz.label}

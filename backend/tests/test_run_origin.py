@@ -24,6 +24,7 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.initiating_authority import host_operator
+from app.services.run_origin_sample_hours import RunOriginHoursDisagree
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_time_frame_publication import RunOriginChanged, publish_run_time_frame
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
@@ -556,6 +557,118 @@ def test_first_origin_projects_existing_timestamp_only_sample(
         sample = db.query(Sample).filter(Sample.run_id == run_id).one()
         assert sample.sample_time_hours == 2.0
         assert db.get_one(Run, run_id).data_revision == revision + 1
+
+
+def _create_sample(auth, client, run_id: UUID, code: str, instant: datetime, hours) -> str:
+    response = client.post(
+        f"/api/runs/{run_id}/samples",
+        headers=keyed({"Authorization": auth}),
+        json={
+            "sample_code": code,
+            "sample_ts_utc": instant.isoformat(),
+            "sample_time_hours": hours,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["result"]["id"]
+
+
+def _sample_hours(run_id: UUID) -> dict[str, float | None]:
+    with SessionLocal() as db:
+        return {
+            sample.sample_code: sample.sample_time_hours
+            for sample in db.query(Sample).filter(Sample.run_id == run_id)
+        }
+
+
+@pytest.mark.integration
+def test_a_first_derived_origin_refuses_samples_whose_supplied_hours_disagree(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    auth = ingest_session()
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    run_id = _create_run("supplied hours before origin")
+    late = _create_sample(auth, client, run_id, "late", T0 + timedelta(hours=3), 5.0)
+    early = _create_sample(auth, client, run_id, "early", T0 + timedelta(hours=1), 0.5)
+    _create_sample(auth, client, run_id, "agrees", T0 + timedelta(hours=2), 2.0)
+    _create_sample(auth, client, run_id, "unplaced", T0 + timedelta(hours=4), None)
+    stored = {"late": 5.0, "early": 0.5, "agrees": 2.0, "unplaced": None}
+    with SessionLocal() as db:
+        before = _run_time_frame(db, run_id)
+    assert before[0] is None
+
+    payload = _upload(
+        auth, client, run_id=run_id, filename="first-origin.csv", content=_timestamp_csv(0)
+    )
+    with SessionLocal() as db:
+        with pytest.raises(RunOriginHoursDisagree):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    job_id = payload["job_id"]
+    headers = {"Authorization": auth}
+    job = client.get(f"/api/ingestions/{job_id}", headers=headers).json()
+    assert (job["status"], job["error_code"]) == ("dead_letter", "run_origin_hours_disagree")
+    assert job["safe_error_message"] == (
+        "Stored sample hours disagree with the origin this file gives the run, "
+        "2025-01-01T08:00:00+00:00. "
+        f"Sample 'early' ({early}): 0.5 h supplied, 1.0 h from its timestamp. "
+        f"Sample 'late' ({late}): 5.0 h supplied, 3.0 h from its timestamp. "
+        "Correct the samples or declare the run's origin, then try again."
+    )
+    with SessionLocal() as db:
+        detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
+        assert detail is not None
+        assert detail["conflicts"] == [
+            {
+                "kind": "sample",
+                "id": early,
+                "sample_code": "early",
+                "supplied_hours": 0.5,
+                "derived_hours": 1.0,
+            },
+            {
+                "kind": "sample",
+                "id": late,
+                "sample_code": "late",
+                "supplied_hours": 5.0,
+                "derived_hours": 3.0,
+            },
+        ]
+        assert _run_time_frame(db, run_id) == before
+    assert _sample_hours(run_id) == stored
+
+    _declare_origin(auth, client, run_id, T0)
+    retried = client.post(f"/api/ingestions/{job_id}/retry", headers=keyed(headers))
+    assert retried.status_code in {200, 202}, retried.text
+    _run_next_job()
+    with SessionLocal() as db:
+        assert _channel_hours(db, run_id=run_id) == [0.0, 1.0]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("supplied", "accepted"),
+    [(3.001, True), (2.999, True), (3.00101, False), (2.99899, False)],
+)
+def test_a_first_derived_origin_holds_supplied_hours_to_the_tolerance(
+    requires_postgres, client, supplied, accepted
+):
+    auth = ingest_session()
+    run_id = _create_run(f"supplied hours at tolerance {supplied}")
+    _create_sample(auth, client, run_id, "S1", T0 + timedelta(hours=3), supplied)
+
+    with SessionLocal() as db:
+        if accepted:
+            publish_run_time_frame(db, run_id, T0, (None, None))
+            db.commit()
+        else:
+            with pytest.raises(RunOriginHoursDisagree):
+                publish_run_time_frame(db, run_id, T0, (None, None))
+            db.commit()
+
+    with SessionLocal() as db:
+        assert db.get_one(Run, run_id).origin_ts_utc == (T0 if accepted else None)
+    assert _sample_hours(run_id) == {"S1": supplied}
 
 
 PROJECTED_HOURS = [-9961.823156372362, -0.0000000001388888888888889, 3776.1851204543054]

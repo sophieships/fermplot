@@ -274,7 +274,6 @@ def test_runs(
                     Acquisition.run_id == series_study.run_ids[0],
                 )
             }
-    known = _known(identifiers, acquisition_ids, series_study)
 
     not_found = partial(
         _not_found, identifiers=identifiers, study=series_study, acquisition_ids=acquisition_ids
@@ -308,20 +307,18 @@ def test_runs(
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=known, not_found=not_found)
+        check_case(case, client, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found
-        )
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     if operation.path_parameters:
@@ -361,24 +358,7 @@ def _matches_pin(pin, case, response, identifiers, acquisition_ids, study):
         selected = selected if isinstance(selected, list) else [selected]
         if not selected or not any(str(value) not in acquisition_ids for value in selected):
             return False
-    body = response.json()
-    expected = pin["response"]
-    if pin["status"] == 409:
-        return body.get("detail", {}).get("code") == expected["detail"]["code"]
-    return body == expected
-
-
-def _known(identifiers, acquisition_ids, study):
-    return tuple(
-        (
-            pin["failure_class"],
-            lambda case, response, pin=pin: _matches_pin(
-                pin, case, response, identifiers, acquisition_ids, study
-            ),
-        )
-        for pin in PINS
-        if "issue" in pin and pin["id"] not in VALIDATION_PINS
-    )
+    return response.json() == pin["response"]
 
 
 @pytest.mark.parametrize(
@@ -403,22 +383,7 @@ def test_compare_response_conforms(group_by, include_members, series_study, auth
     assert response.status_code == 200, response.text
 
 
-@pytest.mark.parametrize(
-    "pin",
-    [
-        pytest.param(
-            pin,
-            id=pin["id"],
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=f"#{pin['issue']} contract-conformance {pin['failure_class']}: {pin['method']} {pin['path']}",
-            )
-            if "issue" in pin and pin["id"] not in VALIDATION_PINS
-            else (),
-        )
-        for pin in PINS
-    ],
-)
+@pytest.mark.parametrize("pin", PINS, ids=lambda pin: pin["id"])
 def test_pin_runs(pin, series_study, authed_client, ids, principal_factory):
     actor = principal_factory(
         "admin",
@@ -473,12 +438,12 @@ def test_pin_runs(pin, series_study, authed_client, ids, principal_factory):
         client,
         invalid_body=pin in INVALID_BODY_PINS,
         not_found=partial(_not_found, identifiers=identifiers, study=series_study)
-        if pin.get("status") == 404 and "issue" not in pin
+        if pin.get("status") == 404
         else None,
     )
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
-    elif "issue" not in pin and pin["id"] == "runs-15":
+    elif pin["id"] == "runs-15":
         detail = response.json()["detail"]
         assert len(detail.pop("current_catalog_fingerprint")) == 64
         assert (response.status_code, detail) == (
@@ -488,7 +453,7 @@ def test_pin_runs(pin, series_study, authed_client, ids, principal_factory):
                 "current_data_revision": "0",
             },
         )
-    elif "issue" not in pin:
+    else:
         assert (response.status_code, response.json()) == (pin["status"], pin["response"])
     if "location" in pin:
         assert_nul_refused(response, *pin["location"])
