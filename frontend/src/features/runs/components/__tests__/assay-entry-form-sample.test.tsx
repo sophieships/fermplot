@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
 import { renderApp } from '@/__tests__/test-app';
 import type { SampleReceipt } from '@/lib/api/endpoints/samples';
@@ -14,6 +14,7 @@ import {
   chooseUnit,
   fillRequiredFields,
   openAnalytes,
+  pinReaderZone,
   RESULT_CORRECTIONS,
   RESULTS,
   RUN_ID,
@@ -44,6 +45,8 @@ const newSample = {
   source_type: 'manual',
 };
 
+pinReaderZone();
+
 let api: ApiFetchStub;
 beforeEach(() => {
   api = serveCommands();
@@ -54,14 +57,18 @@ const assaysPosted = () => api.requestsTo('post', SAMPLE_RESULTS);
 const enterVolume = (volume: string) =>
   userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), volume);
 
-describe('a duplicate refusal', () => {
-  const duplicate = () =>
-    refusal(409, {
-      code: 'assay_result_exists',
-      message: 'An assay result already exists for this sample, analyte, and method.',
-      existing_result_id: RESULT_ID,
-    });
+const replaceIn = async (label: string, text: string) => {
+  await userEvent.clear(screen.getByLabelText(label));
+  await userEvent.type(screen.getByLabelText(label), text);
+};
+const duplicate = () =>
+  refusal(409, {
+    code: 'assay_result_exists',
+    message: 'An assay result already exists for this sample, analyte, and method.',
+    existing_result_id: RESULT_ID,
+  });
 
+describe('a duplicate refusal', () => {
   it('opens Correct for the result it names', async () => {
     const assay = makeAssay({
       id: RESULT_ID,
@@ -223,6 +230,124 @@ describe('the sample of a new result', () => {
       { measurement_type_code: 'do_percent', unit_symbol: '%', value_numeric: 41, quality: 'good' },
     ]);
     expect(samplesPosted().map(({ body }) => body)).toEqual([{ ...newSample, volume_ml: 5.5 }]);
+  });
+});
+
+describe('the collection time of an existing sample', () => {
+  const lockedTime = () => screen.getByLabelText('Existing sample time');
+
+  it('replaces a conflicting typed time before the assay is attached', async () => {
+    await renderForm({ existingSamples: [{ ...sample, sample_time_hours: 6 }] });
+
+    await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
+    await fillRequiredFields();
+
+    expect(lockedTime()).toHaveValue('6 h');
+    expect(lockedTime()).toHaveAttribute('readonly');
+    await save();
+    expect(await screen.findByText('Assay result saved.')).toBeVisible();
+    expect(samplesPosted()).toHaveLength(0);
+    expect(assayPosted(api)).toEqual([SAMPLE_ID, glucosePosted]);
+  });
+
+  it('gives the typed time back when the code names a new sample', async () => {
+    await renderForm({ existingSamples: [{ ...sample, sample_time_hours: 6 }] });
+
+    await userEvent.type(screen.getByLabelText('Sample time (h)'), '24');
+    await fillRequiredFields();
+    await userEvent.type(screen.getByLabelText('Sample code'), '-B');
+    expect(screen.getByLabelText('Sample time (h)')).toHaveValue(24);
+    await save();
+
+    expect(await screen.findByText('Assay result saved.')).toBeVisible();
+    expect(samplesPosted().map(({ body }) => body)).toEqual([
+      { ...newSample, sample_code: 'S-001-B' },
+    ]);
+  });
+
+  it.each([
+    ['its timestamp', '2026-03-08T12:00:00Z', /^8 Mar 2026, 08:00/],
+    ['a dash', null, /^--$/],
+  ])('without hours is %s, and does not block the assay', async (_, sample_ts_utc, shown) => {
+    await renderForm({
+      existingSamples: [{ ...sample, sample_time_hours: null, sample_ts_utc }],
+    });
+
+    await fillRequiredFields();
+    expect((lockedTime() as HTMLInputElement).value).toMatch(shown);
+    await save();
+
+    expect(await screen.findByText('Assay result saved.')).toBeVisible();
+    expect(assayPosted(api)).toEqual([SAMPLE_ID, glucosePosted]);
+  });
+
+  it('is locked once the sample is created, even when its assay is refused', async () => {
+    api.on(
+      'post',
+      SAMPLE_RESULTS,
+      refusal(422, { code: 'assay_unit_incompatible', message: 'Unit RPM is not a concentration' })
+    );
+    await renderForm();
+
+    await fillRequiredFields();
+    await save();
+
+    expect(await screen.findByText('Unit RPM is not a concentration')).toBeVisible();
+    expect(lockedTime()).toHaveValue('24 h');
+  });
+});
+
+describe('a response that arrives after the entry was edited', () => {
+  it('keeps the newer value and note, and names the result it saved', async () => {
+    const response = deferredReply<SampleReceipt>();
+    api.on('post', SAMPLE_RESULTS, () => response.promise);
+    const onCreated = await renderForm({ existingSamples: [sample] });
+
+    await fillRequiredFields();
+    await save();
+    await waitFor(() => expect(assaysPosted()).toHaveLength(1));
+    await replaceIn('Sample code', 'S-002');
+    await replaceIn('Value', '7.7');
+    await userEvent.type(screen.getByLabelText('Deviation note (optional)'), 'late draw');
+    response.resolve(assayReceipt('9'));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('9'));
+    expect(assayPosted(api)).toEqual([SAMPLE_ID, glucosePosted]);
+    expect(screen.getByLabelText('Value')).toHaveValue(7.7);
+    expect(screen.getByLabelText('Deviation note (optional)')).toHaveValue('late draw');
+    expect(screen.getByText('Glucose result for S-001 saved.')).toBeVisible();
+  });
+
+  it('keeps the volume entered for another sample', async () => {
+    const response = deferredReply<SampleReceipt>();
+    api.on('post', SAMPLES, () => response.promise);
+    const onCreated = await renderForm();
+
+    await fillRequiredFields();
+    await enterVolume('5');
+    await save();
+    await waitFor(() => expect(samplesPosted()).toHaveLength(1));
+    await replaceIn('Sample code', 'S-002');
+    response.resolve(commandReceipt('sample.create', 'sample', SAMPLE_ID, '8'));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('9'));
+    expect(screen.getByLabelText('Sample volume (mL, optional)')).toHaveValue(5);
+    expect(screen.getByLabelText('Value')).toHaveValue(4.2);
+  });
+
+  it('does not offer a repeat of a refused duplicate for another sample', async () => {
+    const response = deferredReply<SampleReceipt>();
+    api.on('post', SAMPLE_RESULTS, () => response.promise);
+    await renderForm({ existingSamples: [sample] });
+
+    await fillRequiredFields();
+    await save();
+    await waitFor(() => expect(assaysPosted()).toHaveLength(1));
+    await replaceIn('Sample code', 'S-002');
+    response.resolve(duplicate());
+
+    expect(await screen.findByText(/An assay result already exists/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Add a repeat' })).not.toBeInTheDocument();
   });
 });
 
