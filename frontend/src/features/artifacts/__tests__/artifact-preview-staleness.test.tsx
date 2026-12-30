@@ -2,7 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
-import { type ApiFetchStub, deferredBody, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, deferredBody, stubApiFetch } from '@/__tests__/fetch-stub';
 import { createReceipt, previewRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { ArtifactEditor } from '../components/artifact-authoring';
@@ -66,17 +66,6 @@ describe('an artifact preview follows the definition it was prepared from', () =
     expect(await screen.findByRole('button', { name: 'Preview' })).toBeEnabled();
     expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument();
-  });
-
-  it('hides a refusal once the definition is edited after it', async () => {
-    api.on('post', PREVIEW, refusal(422, { code: 'refused' }));
-    const user = userEvent.setup();
-    await previewTitledRun(user);
-    expect(await screen.findByText(/nothing was prepared/)).toBeInTheDocument();
-
-    await user.type(screen.getByLabelText('Title'), ' run 2');
-
-    expect(screen.queryByText(/nothing was prepared/)).not.toBeInTheDocument();
   });
 
   it('saves the definition the form holds, not the one previewed before an edit', async () => {

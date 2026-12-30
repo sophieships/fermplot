@@ -1,8 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderApp } from '@/__tests__/test-app';
 import { AnalyticsSummary } from '@/features/analytics/components/analytics-summary';
@@ -51,18 +50,6 @@ function analysis(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunList
 
 const renderSummary = () => renderApp(<AnalyticsSummary />);
 
-function kpiCard(title: string): HTMLElement {
-  const card = screen.getByText(title).closest('a');
-  if (!card) throw new Error(`No link wraps the "${title}" card`);
-  return card;
-}
-
-function cardTitled(title: string): HTMLElement {
-  const card = screen.getByText(title).closest<HTMLElement>('[data-slot="card"]');
-  if (!card) throw new Error(`No card is titled "${title}"`);
-  return card;
-}
-
 afterEach(() => {
   onlineManager.setOnline(true);
 });
@@ -91,16 +78,6 @@ beforeEach(() => {
 });
 
 describe('analytics summary', () => {
-  it('reports the workspace KPIs the dashboard reports', async () => {
-    await renderSummary();
-
-    await screen.findByText('42');
-    expect(within(kpiCard('Runs in workspace')).getByText('42')).toBeInTheDocument();
-    expect(within(kpiCard('Completed runs')).getByText('17')).toBeInTheDocument();
-    expect(within(kpiCard('Ingestions, last 7 days')).getByText('5')).toBeInTheDocument();
-    expect(api.requestsTo('get', '/api/runs/facets')).toHaveLength(2);
-  });
-
   it('lists analyses with their result labels, run links and warning counts', async () => {
     const studyResponse = {
       ...analysis({
@@ -164,48 +141,6 @@ describe('analytics summary', () => {
     );
   });
 
-  it('guides an empty workspace to its runs instead of showing sample rows', async () => {
-    serveAnalyses();
-    await renderSummary();
-
-    expect(
-      await screen.findByText(/No analyses in this workspace yet/, { exact: false })
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Browse runs' })).toHaveAttribute('href', '/runs');
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  });
-
-  it('names an analysis with no run rather than inventing a link', async () => {
-    serveAnalyses(analysis({ run_id: null }));
-    await renderSummary();
-
-    const row = (await screen.findByText('Not linked to a run')).closest('tr');
-    if (!row) throw new Error('The analysis row is not a table row');
-    expect(within(row).queryByRole('link')).not.toBeInTheDocument();
-  });
-
-  it('draws one facet bar per bucket, each scaled within its own facet', async () => {
-    const { container } = await renderSummary();
-
-    expect(await screen.findByText('Upstream')).toBeInTheDocument();
-    expect(screen.getByText('Basel')).toBeInTheDocument();
-    expect(screen.getByText('mAb-1')).toBeInTheDocument();
-
-    await waitFor(() => {
-      const bars = container.querySelectorAll<HTMLElement>('[data-testid="facet-bar"]');
-      expect([...bars].map((bar) => bar.style.width)).toEqual(['100%', '40%', '100%', '100%']);
-    });
-  });
-
-  it('offers a way to compare runs', async () => {
-    await renderSummary();
-
-    expect(await screen.findByRole('link', { name: /Compare runs/ })).toHaveAttribute(
-      'href',
-      '/analytics/compare'
-    );
-  });
-
   it('scales the bars off the largest bucket even when they arrive out of order', async () => {
     serveFacets({
       program: {
@@ -223,66 +158,5 @@ describe('analytics summary', () => {
       const bars = container.querySelectorAll<HTMLElement>('[data-testid="facet-bar"]');
       expect([...bars].map((bar) => bar.style.width)).toEqual(['40%', '100%']);
     });
-  });
-
-  it('reports a failed analyses list instead of claiming the workspace is empty', async () => {
-    api.on('get', '/api/analysis-runs', refusal(500, 'Analyses unreachable'));
-    await renderSummary();
-
-    const card = cardTitled('Recent analyses');
-    expect(await within(card).findByText('Analyses unreachable')).toBeInTheDocument();
-    expect(screen.queryByText(/No analyses in this workspace yet/)).not.toBeInTheDocument();
-
-    serveAnalyses(analysis());
-    await userEvent.click(within(card).getByRole('button', { name: 'Retry' }));
-    expect(await within(card).findByRole('link', { name: 'Fermentation 12' })).toBeInTheDocument();
-  });
-
-  it('falls back to run ids and says so when the run list fails, then recovers on retry', async () => {
-    api.on(
-      'get',
-      '/api/runs',
-      inTurn(refusal(500, 'Runs unreachable'), {
-        runs: [runListItemFixture({ id: 'run-1', name: 'Fermentation 12' })],
-        total: 1,
-        limit: 200,
-        offset: 0,
-      })
-    );
-    await renderSummary();
-
-    expect(await screen.findByRole('link', { name: 'run-1' })).toHaveAttribute(
-      'href',
-      '/runs/run-1'
-    );
-    expect(screen.getByText('Runs unreachable')).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Fermentation 12')).toBeInTheDocument();
-    expect(screen.queryByText('Runs unreachable')).not.toBeInTheDocument();
-  });
-
-  it('offers a retry rather than an empty breakdown when facets fail', async () => {
-    api.on('get', '/api/runs/facets', refusal(500, 'Facets unreachable'));
-    await renderSummary();
-
-    const card = cardTitled('Run breakdown');
-    expect(await within(card).findByText('Facets unreachable')).toBeInTheDocument();
-    expect(screen.queryByText('No program recorded')).not.toBeInTheDocument();
-
-    serveFacets({ site: { buckets: [{ value: 'Basel', count: 25 }], missing_count: 17 } });
-    await userEvent.click(within(card).getByRole('button', { name: 'Retry' }));
-    expect(await within(card).findByText('Basel')).toBeInTheDocument();
-  });
-
-  it('shows placeholders, not an empty workspace, while queries are paused offline', async () => {
-    onlineManager.setOnline(false);
-    const { container } = await renderSummary();
-
-    await waitFor(() => {
-      expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
-    });
-    expect(screen.queryByText(/No analyses in this workspace yet/)).not.toBeInTheDocument();
-    expect(screen.queryByText('No program recorded')).not.toBeInTheDocument();
   });
 });

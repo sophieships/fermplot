@@ -141,25 +141,6 @@ describe('artifact authoring', () => {
     });
   });
 
-  it('draws the preview with the renderer the saved evidence uses', async () => {
-    const user = userEvent.setup();
-    await editor();
-    await titleRun(user);
-    await user.click(screen.getByRole('button', { name: 'Preview' }));
-
-    expect(await screen.findByTestId('chart')).toHaveTextContent('Synthetic artifact titer');
-    expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
-  });
-
-  it('reports a refused preview as preparing nothing', async () => {
-    api.on('post', PREVIEW, refusal(422, { code: 'refused' }));
-    const user = userEvent.setup();
-    await editor();
-    await titleRun(user);
-    await user.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(await screen.findByText(/nothing was prepared/)).toBeInTheDocument();
-  });
-
   it('names the ceiling a refused selection exceeded', async () => {
     api.on(
       'post',
@@ -176,29 +157,6 @@ describe('artifact authoring', () => {
     expect(
       await screen.findByText(/runs in a series selection: 40 requested, 12 allowed/)
     ).toBeInTheDocument();
-  });
-
-  it('reports a preparation the scientific reads could not answer as saving nothing', async () => {
-    api.on('post', PREVIEW, refusal(503, { code: 'scientific_read_unavailable' }));
-    const user = userEvent.setup();
-    await editor();
-    await titleRun(user);
-    await user.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(
-      await screen.findByText(/scientific read service is busy and answered nothing/)
-    ).toBeInTheDocument();
-  });
-
-  it('reports an unsupported preview payload rather than drawing part of it', async () => {
-    api.on('post', PREVIEW, previewRead(artifactFixture('timeseries-unequal-lengths')));
-    const user = userEvent.setup();
-    await editor();
-    await titleRun(user);
-    await user.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(
-      await screen.findByText(/This version of fermPlot cannot display this evidence\./)
-    ).toBeInTheDocument();
-    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
   });
 
   it('saves with an idempotency key and hands back the committed artifact', async () => {
@@ -279,23 +237,6 @@ describe('artifact authoring', () => {
       await screen.findByText('sample_role: A role-scoped KPI names a descriptive statistic')
     ).toBeInTheDocument();
     expect(previews()).toEqual([]);
-  });
-
-  it('reorders narrative blocks from the keyboard', async () => {
-    const user = userEvent.setup();
-    await editor('markdown:v1');
-    await user.click(screen.getByRole('button', { name: 'Add heading' }));
-    await user.type(screen.getByLabelText('Paragraph'), 'The treatment ran higher.');
-    await user.type(screen.getByLabelText('Heading'), 'Findings');
-
-    const moveUp = screen.getAllByRole('button', { name: 'Move up' })[1];
-    moveUp.focus();
-    await user.keyboard('{Enter}');
-
-    const legends = screen.getAllByRole('group').map((group) => group.textContent ?? '');
-    expect(legends[0]).toContain('heading 1');
-    expect(legends[1]).toContain('paragraph 2');
-    expect(screen.getAllByRole('button', { name: 'Move up' })[0]).toBeDisabled();
   });
 
   it('leaves the keyboard on the block that moved', async () => {

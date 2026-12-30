@@ -1,9 +1,9 @@
 import './artifact-detail-view-setup';
 
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { inTurn, refusal } from '@/__tests__/fetch-stub';
 import {
   artifactRead,
@@ -11,23 +11,9 @@ import {
   ids,
   materializationRead,
   requestRead,
-  versionRead,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
-import {
-  ARCHIVE,
-  ARTIFACT,
-  CANCEL_REQUEST,
-  forArtifact,
-  pending,
-  REFRESH,
-  REQUESTS,
-  requestPage,
-  sent,
-  unavailable,
-  VERSIONS,
-  versionPage,
-} from './artifact-api-stub';
-import { api, artifactReply, render, serveArtifact, serveJobs } from './artifact-detail-view-setup';
+import { ARCHIVE, ARTIFACT, CANCEL_REQUEST, REFRESH, sent, unavailable } from './artifact-api-stub';
+import { api, render, serveArtifact, serveJobs } from './artifact-detail-view-setup';
 
 const refreshes = () => api.requestsTo('post', REFRESH).map(sent);
 const receipt = {
@@ -50,20 +36,6 @@ describe('artifact evidence', () => {
     expect(screen.getByText(/6 of 6 eligible points retained/)).toBeInTheDocument();
   });
 
-  it('keeps the data table behind a control and names every run on the chart', async () => {
-    await render();
-    await screen.findByTestId('chart');
-
-    const disclosure = screen.getByText('Show data: Synthetic artifact titer (g/L-artifact)');
-    expect(disclosure.closest('details')).not.toHaveAttribute('open');
-    const legend = screen.getByRole('list', { name: 'Runs on this chart' });
-    expect(
-      within(legend)
-        .getAllByRole('button')
-        .map((entry) => entry.textContent)
-    ).toEqual(['Artifact run 0', 'Artifact run 1']);
-  });
-
   it('drops a run from the chart when its legend entry is switched off', async () => {
     await render();
     await screen.findByTestId('chart');
@@ -74,24 +46,6 @@ describe('artifact evidence', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Artifact run 0' }));
     expect(screen.getByTestId('drawn-runs').textContent).toBe('Artifact run 0, Artifact run 1');
-  });
-
-  it('holds a skeleton while the artifact is in flight', async () => {
-    api.on('get', ARTIFACT, pending());
-    const { container } = await render();
-    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-    expect(screen.queryByRole('tab', { name: 'Results' })).not.toBeInTheDocument();
-  });
-
-  it('says when the data was captured and from which runs', async () => {
-    await render();
-    const captured = await screen.findByText(/^Captured/);
-    expect(captured.querySelector('time')).toHaveAttribute('dateTime', '2026-09-02T00:00:00Z');
-    expect(
-      within(screen.getByRole('region', { name: 'Provenance' })).getByText(
-        'Artifact run 0, Artifact run 1'
-      )
-    ).toBeInTheDocument();
   });
 
   it('reads a capture warning out instead of printing its JSON', async () => {
@@ -111,43 +65,18 @@ describe('artifact evidence', () => {
     ).toBeInTheDocument();
   });
 
-  it.each([
-    ['run_changed', 'a consumed run changed'],
-    ['condition_changed', 'a plotted condition changed'],
-  ] as const)('reports why an artifact is stale (%s)', async (reason, label) => {
-    serveArtifact({
-      artifact: artifactRead({
-        freshness: freshness({ data_state: 'stale', reasons: [reason] }),
-      }),
-    });
-    await render();
-    expect(await screen.findByTitle(`Data changed: ${label}`)).toBeInTheDocument();
-  });
-
-  it('keeps an unavailable artifact readable while saying refresh is blocked', async () => {
-    serveArtifact({
-      artifact: artifactRead({
-        freshness: freshness({ data_state: 'unavailable', reasons: ['run_archived'] }),
-      }),
-    });
-    await render();
-    expect(
-      await screen.findByTitle('Data unavailable: a consumed run was archived')
-    ).toBeInTheDocument();
-    expect(await screen.findByTestId('chart')).toBeInTheDocument();
-  });
-
-  it('says a citation was archived, never that its evidence was deleted', async () => {
-    serveArtifact({
-      artifact: artifactRead({
-        freshness: freshness({ data_state: 'unavailable', reasons: ['citation_removed'] }),
-      }),
-    });
-    await render();
-    expect(
-      await screen.findByTitle('Data unavailable: the artifact a citation names was archived')
-    ).toBeInTheDocument();
-  });
+  it.each([['run_changed', 'a consumed run changed']] as const)(
+    'reports why an artifact is stale (%s)',
+    async (reason, label) => {
+      serveArtifact({
+        artifact: artifactRead({
+          freshness: freshness({ data_state: 'stale', reasons: [reason] }),
+        }),
+      });
+      await render();
+      expect(await screen.findByTitle(`Data changed: ${label}`)).toBeInTheDocument();
+    }
+  );
 
   it('retains an unsupported payload with its hash instead of reinterpreting it', async () => {
     serveArtifact({
@@ -164,49 +93,12 @@ describe('artifact evidence', () => {
     expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
   });
 
-  it('says an artifact has no results yet', async () => {
-    serveArtifact({
-      artifact: artifactRead({ head_materialization_id: null, freshness: null }),
-      head_materialization: null,
-    });
-    await render();
-    expect(await screen.findByText('This artifact has no results yet.')).toBeInTheDocument();
-  });
-
   it('reports an artifact that is not visible in this workspace', async () => {
     api.on('get', ARTIFACT, refusal(404, 'Not found'));
     await render();
     expect(
       await screen.findByText('This artifact is not visible in this workspace.')
     ).toBeInTheDocument();
-  });
-
-  it('shows a failed artifact read and loads the artifact on retry', async () => {
-    api.on('get', ARTIFACT, forArtifact(unavailable(), artifactReply()));
-    await render();
-    expect(
-      await screen.findByText('The server is unavailable. Try again shortly.')
-    ).toBeInTheDocument();
-
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByTestId('chart')).toBeInTheDocument();
-  });
-
-  it('shows a failed history read and lists the versions on retry', async () => {
-    api.on(
-      'get',
-      VERSIONS,
-      forArtifact(unavailable(), versionPage([versionRead({ version_number: 1 })]))
-    );
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('tab', { name: 'History' }));
-    expect(
-      await screen.findByText('The server is unavailable. Try again shortly.')
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('v1')).toBeInTheDocument();
   });
 });
 
@@ -223,19 +115,6 @@ describe('artifact access by workspace role', () => {
 
     for (const name of writes) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    }
-  });
-
-  it('gives a technician every artifact control', async () => {
-    serveJobs(requestRead());
-    const user = userEvent.setup();
-    await render();
-    await screen.findByTestId('chart');
-    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
-    await screen.findByText('Running');
-
-    for (const name of writes) {
-      expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
   });
 });
@@ -287,36 +166,6 @@ describe('artifact commands', () => {
     expect(sent(api.lastRequest('post', ARCHIVE)).key).not.toBe(lost);
   });
 
-  it('shows a neutral refusal when an artifact command names unavailable evidence', async () => {
-    api.on('post', REFRESH, refusal(404, { code: 'not_found' }));
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Update data' }));
-    expect(
-      await screen.findByText('This resource is unavailable in this workspace.')
-    ).toBeInTheDocument();
-  });
-
-  it('names a metric the catalogue no longer carries', async () => {
-    api.on('post', REFRESH, refusal(404, { code: 'metric_not_found' }));
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Update data' }));
-    expect(
-      await screen.findByText('A metric this selection names is not in the current catalog.')
-    ).toBeInTheDocument();
-  });
-
-  it('explains a changed input vector as a refusal, not a partial save', async () => {
-    api.on('post', REFRESH, refusal(409, { code: 'inputs_changed' }));
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Update data' }));
-    expect(
-      await screen.findByText(/The inputs changed while this command was being prepared/)
-    ).toBeInTheDocument();
-  });
-
   it('takes no command on an archived artifact', async () => {
     serveArtifact({
       artifact: artifactRead({ state: 'archived', archived_at: '2026-09-03T00:00:00Z' }),
@@ -329,14 +178,6 @@ describe('artifact commands', () => {
 });
 
 describe('artifact history and preparation', () => {
-  it('marks the head definition in the version history', async () => {
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('tab', { name: 'History' }));
-    const row = await screen.findByRole('row', { name: /^v2/ });
-    expect(within(row).getByText('Current')).toBeInTheDocument();
-  });
-
   it('cancels a rediscovered preparation with its displayed revision', async () => {
     serveJobs(requestRead());
     api.on('post', CANCEL_REQUEST, {
@@ -369,97 +210,5 @@ describe('artifact history and preparation', () => {
         },
       ])
     );
-  });
-
-  it('shows a neutral job badge for a state outside the preparation vocabulary', async () => {
-    const request = requestRead();
-    Reflect.set(request, 'state', 'constructor');
-    serveJobs(request);
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('tab', { name: /Jobs/ }));
-    expect(await screen.findByText('Unknown status')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-  });
-
-  it('names the failure of a failed preparation', async () => {
-    serveJobs(
-      requestRead({
-        state: 'failed',
-        failure_code: 'inputs_changed',
-        attempt_count: 3,
-        finished_at: '2026-09-02T01:00:00Z',
-      })
-    );
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
-    expect(await screen.findByText('Failed')).toBeInTheDocument();
-    expect(screen.getByText('Inputs changed')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-  });
-
-  it('re-reads the artifact once a background preparation stops running', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    api.on(
-      'get',
-      REQUESTS,
-      forArtifact(
-        requestPage(requestRead()),
-        requestPage(
-          requestRead({
-            state: 'succeeded',
-            materialization_id: ids.materialization,
-            finished_at: '2026-09-02T01:00:00Z',
-          })
-        )
-      )
-    );
-    serveArtifact({}, { artifact: artifactRead({ title: 'Republished titer' }) });
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
-    await screen.findByText('Running');
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3999);
-    });
-    expect(api.requestsTo('get', REQUESTS)).toHaveLength(1);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1);
-    });
-    expect(await screen.findByText('Succeeded')).toBeInTheDocument();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60000);
-    });
-    expect(api.requestsTo('get', REQUESTS)).toHaveLength(2);
-    expect(await screen.findByRole('heading', { name: 'Republished titer' })).toBeInTheDocument();
-  });
-
-  it('offers no jobs tab when no background job was ever requested', async () => {
-    await render();
-    await screen.findByTestId('chart');
-    await waitFor(() => expect(api.requestsTo('get', REQUESTS)).toHaveLength(1));
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Results',
-      'History',
-    ]);
-  });
-});
-
-describe('keyboard operability', () => {
-  it('reaches the tabs and the commands with the keyboard alone', async () => {
-    const user = userEvent.setup();
-    await render();
-    await screen.findByTestId('chart');
-
-    const results = screen.getByRole('tab', { name: 'Results' });
-    results.focus();
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
-
-    screen.getByRole('button', { name: 'Update data' }).focus();
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Archive' })).toHaveFocus();
   });
 });

@@ -22,13 +22,12 @@ import type { BoardDocument } from '@/lib/validation/boards.schema';
 
 export const ARTIFACTS = '/api/artifacts';
 export const ARTIFACT = '/api/artifacts/{artifact_id}';
-export const MATERIALIZATION = '/api/artifact-materializations/{materialization_id}';
+const MATERIALIZATION = '/api/artifact-materializations/{materialization_id}';
 export const BOARDS = '/api/boards';
 export const BOARD = '/api/boards/{board_id}';
 export const ARCHIVE_BOARD = '/api/boards/{board_id}/archive';
 export const TEMPLATES = '/api/templates';
 
-export const pending = () => new Promise<never>(() => undefined);
 export const unavailable = () => new Response(null, { status: 503 });
 
 /** Answers a read with the revision its next command must name in `If-Match`. */

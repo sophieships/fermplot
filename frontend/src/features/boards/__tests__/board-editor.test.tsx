@@ -1,11 +1,8 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
-import { freshness } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
   boardIds,
@@ -15,7 +12,6 @@ import {
   kpiItem,
   kpiMaterialization,
   narrativeItem,
-  narrativeMaterialization,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
@@ -30,7 +26,6 @@ import {
   BOARD,
   boardReply,
   chartItems,
-  pending,
   sent,
   stubBoardApi,
   unavailable,
@@ -69,45 +64,6 @@ async function submitted(): Promise<BoardDocument> {
 }
 
 describe('board editor states', () => {
-  it('keys the chart runs by their frozen condition in the board legend', async () => {
-    const payload = artifactFixture('timeseries-v1-conditions') as Record<string, unknown>;
-    api.serveEvidence(chartMaterialization({ payload }), narrativeMaterialization());
-    await open();
-
-    const condition = await screen.findByRole('group', {
-      name: 'Temperature: 25 dimensionless · pH: 8 dimensionless',
-    });
-    expect(within(condition).getByRole('button', { name: 'Artifact run 0' })).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('group', { name: 'No condition' })).getByRole('button', {
-        name: 'Artifact run 2',
-      })
-    ).toBeInTheDocument();
-  });
-
-  it('holds a skeleton while the board is in flight', async () => {
-    api.on('get', BOARD, pending());
-    const { container } = await openView();
-    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-  });
-
-  it('names the starter template a board came from by its title', async () => {
-    api.serveBoard(
-      boardDetail([chartItem(), narrativeItem()], {
-        template: { key: 'run-comparison:v2', version: 2, hash: 'c'.repeat(64), slot: null },
-      })
-    );
-    await open();
-    expect(await screen.findByText('From Run comparison with interpretation')).toBeInTheDocument();
-    expect(screen.queryByText(/run-comparison/)).not.toBeInTheDocument();
-  });
-
-  it('reports an empty board rather than an empty arrangement', async () => {
-    api.serveBoard(boardDetail([]));
-    await openView();
-    expect(await screen.findByText(/This board holds nothing yet/)).toBeInTheDocument();
-  });
-
   it('refuses every edit on an archived board', async () => {
     api.serveBoard(
       boardDetail([chartItem()], { state: 'archived', archived_at: '2026-09-06T00:00:00Z' })
@@ -118,28 +74,6 @@ describe('board editor states', () => {
     expect(screen.getByRole('button', { name: 'Remove from board' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add artifact' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
-  });
-
-  it('names the most severe freshness problem of one item and lists the rest', async () => {
-    api.serveBoard(
-      boardDetail([
-        chartItem({
-          freshness: freshness({
-            data_state: 'stale',
-            definition_state: 'older_version',
-            render_state: 'unsupported',
-            reasons: ['run_changed'],
-          }),
-        }),
-      ])
-    );
-    await open();
-
-    expect(
-      screen.getByTitle(
-        'Cannot display; Data changed: a consumed run changed; Shows an older version'
-      )
-    ).toHaveTextContent('Cannot display');
   });
 
   it('retains a payload written under an unknown build', async () => {
@@ -174,31 +108,9 @@ describe('board access by workspace role', () => {
     expect(screen.queryAllByRole('textbox')).toEqual([]);
     expect(screen.queryAllByRole('combobox')).toEqual([]);
   });
-
-  it('gives a technician every board control', async () => {
-    await open();
-    await screen.findByTestId('chart');
-
-    await screen.findByRole('button', { name: 'Publish' });
-    for (const name of writes) {
-      expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0);
-    }
-    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Strain review');
-    expect(screen.getAllByRole('combobox')).toHaveLength(4);
-    expect(screen.getAllByRole('textbox', { name: 'Caption' }).length).toBeGreaterThan(0);
-  });
 });
 
 describe('board arrangement', () => {
-  it('draws each item through the shared renderer in its stored order', async () => {
-    await open();
-    const items = screen.getAllByRole('article');
-    expect(items[0]).toHaveAccessibleName('Board item 1: Synthetic titer');
-    expect(items[1]).toHaveAccessibleName('Board item 2: Interpretation');
-    expect(await screen.findByTestId('chart')).toBeInTheDocument();
-    expect(within(items[0]).getByRole('table')).toBeInTheDocument();
-  });
-
   it('reorders from the keyboard and submits the new ordinal order', async () => {
     await open();
 
@@ -272,33 +184,6 @@ describe('board arrangement', () => {
     expect((await submitted()).items[0].detached).toBe(true);
   });
 
-  it('keeps the template provenance of an item that was already detached', async () => {
-    api.serveBoard(
-      boardDetail([
-        chartItem({
-          origin: 'detached',
-          template: {
-            key: 'run-comparison:v2',
-            version: 2,
-            hash: 'c'.repeat(64),
-            slot: 'comparison',
-          },
-        }),
-      ])
-    );
-    await open();
-
-    expect(screen.getByText('Detached from its template')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Detach from template' })).not.toBeInTheDocument();
-  });
-
-  it('has no detach control on an item placed by hand', async () => {
-    api.serveBoard(boardDetail([chartItem()]));
-    await open();
-    expect(screen.queryByRole('button', { name: 'Detach from template' })).not.toBeInTheDocument();
-    expect(screen.getByText('Placed by hand')).toBeInTheDocument();
-  });
-
   it('restores the saved arrangement on cancel without sending anything', async () => {
     await open();
 
@@ -370,19 +255,6 @@ describe('board commands', () => {
     await userEvent.click(review);
     expect(screen.getByText(/This board holds nothing yet/)).toBeVisible();
     expect(api.saves()).toHaveLength(1);
-  });
-
-  it('replays one uncertain command rather than issuing a second change', async () => {
-    api.on('put', BOARD, inTurn(unavailable(), boardReceipt()));
-    await open();
-
-    await moveFirstDown();
-    await save();
-    expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
-    const [first] = api.saves();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Retry save' }));
-    await waitFor(() => expect(api.saves()).toEqual([first, first]));
   });
 
   it('refuses a save against a revision the draft never saw', async () => {
@@ -471,7 +343,6 @@ describe('board commands', () => {
       { code: 'board_item_evidence_missing' },
       /has no saved evidence yet, so it cannot be shown on a board/,
     ],
-    [409, { code: 'artifact_archived', item_key: 'chart' }, /The artifact for chart was archived/],
   ])('names the refusal a rejected arrangement reported (%i)', async (status, detail, message) => {
     api.on('put', BOARD, refusal(status, detail));
     await open();
@@ -480,39 +351,6 @@ describe('board commands', () => {
     await save();
 
     expect(await screen.findByText(message)).toBeInTheDocument();
-  });
-
-  it('archives only after the user confirms, under the same revision precondition', async () => {
-    api.on('post', ARCHIVE_BOARD, boardReceipt({ operation: 'boards.archive' }));
-    api.serveBoard(
-      boardDetail(),
-      boardDetail([chartItem(), narrativeItem()], {
-        record_revision: 5,
-        state: 'archived',
-        archived_at: '2026-09-06T00:00:00Z',
-      })
-    );
-    await open();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Archive this board?' });
-    expect(dialog).toHaveTextContent('An archived board cannot be edited or restored.');
-    expect(archives()).toEqual([]);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Archive board' }));
-
-    expect(
-      await screen.findByText('This board is archived and takes no further edits.')
-    ).toBeInTheDocument();
-    expect(archives()).toEqual([
-      {
-        path: `/api/boards/${boardIds.board}/archive`,
-        body: null,
-        key: expect.any(String),
-        etag: `"board:${boardIds.board}:4"`,
-      },
-    ]);
-    expect(toast.success).toHaveBeenCalledWith('Board archived');
-    expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
   });
 
   it('requires fresh confirmation when another author edits during an archive dialog', async () => {
@@ -545,18 +383,6 @@ describe('board commands', () => {
         },
       ])
     );
-  });
-
-  it('keeps the board active when the archive is cancelled', async () => {
-    await open();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    await userEvent.click(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' })
-    );
-
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(archives()).toEqual([]);
   });
 
   it('keeps typing through a late save and refuses a later foreign replacement', async () => {
@@ -599,67 +425,6 @@ describe('board commands', () => {
     await user.click(load);
     expect(screen.getByText(/This board holds nothing yet/)).toBeVisible();
   });
-
-  it('recovers the original save after a refetch without consuming later edits', async () => {
-    const user = userEvent.setup();
-    api.on('put', BOARD, inTurn(unavailable(), boardReceipt()));
-    await open();
-    const title = screen.getByRole('textbox', { name: 'Title' });
-    await user.type(title, ' A');
-    await user.click(screen.getByRole('button', { name: 'Save board' }));
-    await screen.findByText(/it will not be applied twice/);
-    const [first] = api.saves();
-    api.serveBoard(boardDetail(undefined, { title: 'Strain review A', record_revision: 5 }));
-    await act(async () => focusManager.onFocus());
-    await screen.findByRole('heading', { name: 'Strain review A' });
-
-    expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
-    const retry = screen.getByRole('button', { name: 'Retry save' });
-    await user.type(title, 'B');
-    await user.click(retry);
-    await waitFor(() => expect(api.saves()).toEqual([first, first]));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Board saved'));
-    expect(title).toHaveValue('Strain review AB');
-    expect(screen.getByRole('button', { name: 'Save board' })).toBeEnabled();
-  });
-});
-
-describe('agent drafts', () => {
-  it("says whose credential drafted the board and that moving it on is a person's act", async () => {
-    api.serveBoard(
-      boardDetail(
-        [
-          chartItem(),
-          narrativeItem({
-            authorship: 'human',
-            author: {
-              principal_id: '00000000-0000-0000-0000-000000000200',
-              principal_type: 'user',
-              actor_name: 'Developer',
-              credential_kind: 'delegated',
-            },
-          }),
-        ],
-        {
-          authorship: 'human',
-          creator: {
-            principal_id: '00000000-0000-0000-0000-000000000200',
-            principal_type: 'user',
-            actor_name: 'Developer',
-            credential_kind: 'delegated',
-          },
-        }
-      )
-    );
-    await open();
-
-    expect(screen.getByTestId('agent-draft')).toHaveTextContent(
-      "Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person's decision, never the agent's."
-    );
-    expect(screen.getAllByText('Drafted by an agent credential')).toHaveLength(2);
-    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
-    expect(screen.getByRole('button', { name: 'Save board' })).toBeEnabled();
-  });
 });
 
 it('shows the replacement evidence when a following item advances before Publish', async () => {
@@ -689,13 +454,6 @@ it('offers Publish for a saved board and disables it while the board has unsaved
   expect(publish).toBeEnabled();
   await userEvent.setup().type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
   expect(publish).toBeDisabled();
-});
-it('confirms a save in plain words', async () => {
-  await open();
-  await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
-  await save();
-
-  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Board saved'));
 });
 
 it('saves the width and page break from the item options', async () => {

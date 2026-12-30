@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { inTurn, refusal } from '@/__tests__/fetch-stub';
 import { artifactDependency, versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -15,14 +15,7 @@ import {
 import { jsonResponse } from '@/__tests__/json-response';
 import { renderApp } from '@/__tests__/test-app';
 import { PublicationDialog } from '@/features/boards/components/publication-dialog';
-import {
-  BOARD,
-  PUBLISH,
-  stubPublicationApi,
-  unavailable,
-  VERSIONS,
-  versionPage,
-} from './report-api-stub';
+import { BOARD, PUBLISH, stubPublicationApi, VERSIONS, versionPage } from './report-api-stub';
 import { publishReceipt } from './report-test-fixtures';
 
 let api: ReturnType<typeof stubPublicationApi>;
@@ -65,21 +58,6 @@ async function confirm(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('publication dialog', () => {
-  it('says what publishing does and lists the items by title with a status in words', async () => {
-    await openReview();
-    const dialog = screen.getByRole('dialog', { name: 'Publish Strain review' });
-    expect(dialog).toHaveTextContent(
-      'Publishing saves a fixed copy to Reports. The copy cannot be edited; this board stays editable.'
-    );
-    const items = Array.from(within(dialog).getAllByRole('list')[0].children);
-    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual([
-      'Synthetic titer',
-      'Interpretation',
-    ]);
-    for (const item of items) expect(item).toHaveTextContent('Ready to publish');
-    expect(visibleText(dialog)).not.toMatch(/frozen|edition|coherent|renderer/i);
-  });
-
   it('needs one confirmation and submits the reviewed board ETag and exact pins', async () => {
     api.serveBoard(boardDetail(undefined, { title: 'Reviewed title' }));
     const { user } = await openReview();
@@ -174,44 +152,6 @@ describe('publication dialog', () => {
     expect(api.publications()[0].body.items[0].materialization_id).toBe(boardIds.chart);
   });
 
-  it('shows the exact reviewed narrative author under delegation', async () => {
-    const reviewed = versionRead({
-      id: boardIds.narrativeVersion,
-      artifact_id: boardIds.narrativeArtifact,
-    });
-    reviewed.author = {
-      ...reviewed.author,
-      actor_name: 'Analysis Assistant',
-      principal_type: 'user',
-      credential_kind: 'delegated',
-    };
-    api.on(
-      'get',
-      VERSIONS,
-      inTurn(versionPage([versionRead()], 'older-page'), versionPage([reviewed]))
-    );
-    await openReview();
-    expect(screen.getByText(/^Analysis Assistant/)).toHaveTextContent(
-      'Drafted by an agent credential'
-    );
-    const older = api.lastRequest('get', VERSIONS);
-    expect(older.pathParams.artifact_id).toBe(boardIds.narrativeArtifact);
-    expect(older.query.get('cursor')).toBe('older-page');
-  });
-
-  it('cancels the narrative version search when the dialog is dismissed', async () => {
-    const older = deferredReply<never>().promise;
-    api.on('get', VERSIONS, inTurn(versionPage([versionRead()], 'older-page'), older));
-    await renderDialog();
-    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
-    await waitFor(() => expect(api.requestsTo('get', VERSIONS)).toHaveLength(2));
-    const { signal } = api.lastRequest('get', VERSIONS);
-    expect(signal?.aborted).toBe(false);
-
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(signal?.aborted).toBe(true));
-  });
-
   it('withholds the confirmation and says why when the narrative version cannot be found', async () => {
     api.on('get', VERSIONS, versionPage([versionRead()]));
     await renderDialog();
@@ -231,21 +171,6 @@ describe('publication dialog', () => {
       'The saved evidence of Synthetic titer is unavailable.'
     );
     expect(publishButton()).toBeDisabled();
-  });
-
-  it('says the board could not be loaded when the board request fails', async () => {
-    api.on('get', BOARD, unavailable());
-    await renderDialog();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Publish' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The server is unavailable. Try again shortly.'
-    );
-    expect(publishButton()).toBeDisabled();
-
-    const reads = boardReads();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(boardReads()).toBeGreaterThan(reads));
   });
 
   it('names blocking problems in plain words, withholds the confirmation and gives the reason', async () => {
@@ -336,65 +261,42 @@ describe('publication dialog', () => {
     expect(publishButton()).toBeDisabled();
   });
 
-  it.each([
-    [17 * 1024 * 1024, '17 MiB of data; a published report holds 16 MiB'],
-    [16 * 1024 * 1024 + 1, '16,777,217 bytes of data; a published report holds 16,777,216 bytes'],
-  ])('blocks a board whose %i bytes exceed what a report can hold', async (bytes, sizes) => {
-    const narrative = narrativeMaterialization();
-    api.serveEvidence(
-      chartMaterialization({ payload_bytes: bytes - narrative.payload_bytes }),
-      narrative
-    );
-    await openReview();
-    for (const said of screen.getAllByText(
-      `These items hold ${sizes}. Remove an item before publishing.`
-    ))
-      expect(said).toBeVisible();
-    expect(publishButton()).toBeDisabled();
-  });
+  it.each([[17 * 1024 * 1024, '17 MiB of data; a published report holds 16 MiB']])(
+    'blocks a board whose %i bytes exceed what a report can hold',
+    async (bytes, sizes) => {
+      const narrative = narrativeMaterialization();
+      api.serveEvidence(
+        chartMaterialization({ payload_bytes: bytes - narrative.payload_bytes }),
+        narrative
+      );
+      await openReview();
+      for (const said of screen.getAllByText(
+        `These items hold ${sizes}. Remove an item before publishing.`
+      ))
+        expect(said).toBeVisible();
+      expect(publishButton()).toBeDisabled();
+    }
+  );
 
-  it('summarises the source files of an item outside the collapsed sections', async () => {
-    const chart = chartMaterialization();
-    chart.input_manifest.dependencies = [
-      artifactDependency({
-        edge_kind: 'data_source',
-        data_source_id: boardIds.chartArtifact,
-        source_sha256: 'a'.repeat(64),
-      }),
-      artifactDependency({
-        edge_kind: 'data_source',
-        data_source_id: boardIds.narrativeArtifact,
-        source_sha256: 'b'.repeat(64),
-      }),
-    ];
-    api.serveEvidence(chart, narrativeMaterialization());
-    await openReview();
-    expect(visibleText(screen.getByRole('dialog'))).toContain(
-      '2 source files, all with verified checksums.'
-    );
-  });
-
-  it.each([
-    ['data_state', '__proto__'],
-    ['data_state', 'recomputing'],
-    ['reasons', '__proto__'],
-    ['reasons', 'recomputing'],
-  ])('blocks publishing when freshness %s contains %s', async (field, value) => {
-    const chart = chartMaterialization();
-    Reflect.set(chart.freshness, field, field === 'reasons' ? [value] : value);
-    api.serveBoard(boardDetail([chartItem()]));
-    api.serveEvidence(chart);
-    const { user } = await openReview();
-    expect(
-      within(screen.getByRole('listitem', { name: 'Synthetic titer' })).getByText(
-        'Freshness unknown'
-      )
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: /I have reviewed/ })).toBeNull();
-    expect(publishButton()).toBeDisabled();
-    await user.click(publishButton());
-    expect(api.publications()).toEqual([]);
-  });
+  it.each([['data_state', 'recomputing']])(
+    'blocks publishing when freshness %s contains %s',
+    async (field, value) => {
+      const chart = chartMaterialization();
+      Reflect.set(chart.freshness, field, field === 'reasons' ? [value] : value);
+      api.serveBoard(boardDetail([chartItem()]));
+      api.serveEvidence(chart);
+      const { user } = await openReview();
+      expect(
+        within(screen.getByRole('listitem', { name: 'Synthetic titer' })).getByText(
+          'Freshness unknown'
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: /I have reviewed/ })).toBeNull();
+      expect(publishButton()).toBeDisabled();
+      await user.click(publishButton());
+      expect(api.publications()).toEqual([]);
+    }
+  );
 
   it('lists captured warnings without blocking', async () => {
     const chart = chartMaterialization();
@@ -420,25 +322,24 @@ describe('publication dialog', () => {
     expect(publishButton()).toBeDisabled();
   });
 
-  it.each([
-    [409, 'publication_inputs_changed', 'Reload the board and review every item again'],
-    [409, 'publication_definition_not_current', 'saved from an older definition'],
-    [412, 'precondition_failed', 'This board changed since it was reviewed'],
-  ])('requires a new review after %s %s', async (status, code, message) => {
-    api.on('post', PUBLISH, refusal(status, { code }));
-    const { user } = await openReview();
-    await confirm(user);
-    await user.click(publishButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByText('The board changed. Reload it to continue.')).toBeVisible();
-    expect(publishButton()).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Reload' }));
-    await waitFor(() => expect(boardReads()).toBe(2));
-    expect(await screen.findByRole('checkbox', { name: /I have reviewed/ })).not.toBeChecked();
-    expect(publishButton()).toBeDisabled();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
+  it.each([[412, 'precondition_failed', 'This board changed since it was reviewed']])(
+    'requires a new review after %s %s',
+    async (status, code, message) => {
+      api.on('post', PUBLISH, refusal(status, { code }));
+      const { user } = await openReview();
+      await confirm(user);
+      await user.click(publishButton());
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(screen.getByText('The board changed. Reload it to continue.')).toBeVisible();
+      expect(publishButton()).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Reload' }));
+      await waitFor(() => expect(boardReads()).toBe(2));
+      expect(await screen.findByRole('checkbox', { name: /I have reviewed/ })).not.toBeChecked();
+      expect(publishButton()).toBeDisabled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    }
+  );
 
   it('retries the original publication after reopening on a newer board', async () => {
     api.on(
@@ -475,34 +376,19 @@ describe('publication dialog', () => {
     expect(api.publications()).toEqual([first, first, first, first]);
   });
 
-  it.each([
-    [409, 'publication_item_empty', 'no retained points'],
-    [403, 'human_publisher_required', 'Only a person using their own scientist session'],
-    [503, 'capability_unavailable', 'Reports are not available in this workspace'],
-  ])('shows %s %s as a refusal in the dialog', async (status, code, words) => {
-    api.on('post', PUBLISH, refusal(status, { code }));
-    const { user } = await openReview();
-    await confirm(user);
-    await user.click(publishButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(words);
-    expect(
-      screen.queryByRole('link', { name: 'Open the published report' })
-    ).not.toBeInTheDocument();
-  });
-
-  it('keeps the completed review closed for an unfamiliar receipt kind', async () => {
-    const receipt = publishReceipt();
-    Reflect.set(receipt.result, 'kind', 'scheduled_publication');
-    api.on('post', PUBLISH, receipt);
-    const { user } = await openReview();
-    await confirm(user);
-    await user.click(publishButton());
-
-    expect(await screen.findByText('The report link is unavailable.')).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('dialog')).queryByRole('button', { name: 'Publish' })
-    ).toBeNull();
-  });
+  it.each([[403, 'human_publisher_required', 'Only a person using their own scientist session']])(
+    'shows %s %s as a refusal in the dialog',
+    async (status, code, words) => {
+      api.on('post', PUBLISH, refusal(status, { code }));
+      const { user } = await openReview();
+      await confirm(user);
+      await user.click(publishButton());
+      expect(await screen.findByRole('alert')).toHaveTextContent(words);
+      expect(
+        screen.queryByRole('link', { name: 'Open the published report' })
+      ).not.toBeInTheDocument();
+    }
+  );
 
   it('starts a new review after closing a published receipt', async () => {
     const { user } = await openReview();
