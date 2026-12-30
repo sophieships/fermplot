@@ -15,6 +15,15 @@ describe('parseCsv', () => {
       ['a', 'b, c', 'say "hi"'],
       ['two\nlines', 'x'],
     ]);
+    expect(parseCsv('5" tube.csv,"",""" "\n')).toEqual([['5" tube.csv', '', '" ']]);
+  });
+
+  it.each([
+    ['never closed', 'a.csv,F1\n"b.csv,F2\nc.csv,F3\n'],
+    ['closed by the quote that opens a later cell', 'a.csv,F1\n"b.csv,F2\n"c.csv",F3\n'],
+    ['closed only by a doubled quote', 'a.csv,F1\nb.csv,"F2""\nc.csv,F3\n'],
+  ])('names the record whose quote is %s', (_, csv) => {
+    expect(parseCsv(csv)).toBe('Row 2 of the CSV has a missing or misplaced quote.');
   });
 });
 
@@ -33,6 +42,14 @@ describe('fillRows', () => {
       'Row 2 of the CSV needs a file name and a run.'
     );
     expect(fillRows('file name,run\n')).toBe('The CSV has no rows.');
+  });
+
+  it.each([
+    ['F1 first', 'file name,run\na.csv,F1\nb.csv,F1\na.csv,F2\n'],
+    ['F2 first', 'file name,run\na.csv,F2\nb.csv,F1\n a.csv ,F1\n'],
+    ['the same run twice', 'file name,run\na.csv,F1\nb.csv,F1\na.csv,F1\n'],
+  ])('names the rows that repeat a file, with %s', (_, csv) => {
+    expect(fillRows(csv)).toBe('Rows 2, 4 of the CSV name the same file: a.csv.');
   });
 });
 

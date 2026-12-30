@@ -1,20 +1,26 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { testQueryWrapper } from '@/__tests__/query-client';
+import type { RunListResponse } from '@/lib/api/endpoints/runs';
 import type { SourceFileBatch, SourceFileBatchReceipt } from '@/lib/api/endpoints/source-files';
+import { useBatchPlan } from '../hooks/use-batch-plan';
 import {
   approvedRevision,
   BATCH,
   batchFile,
   batchRead,
   CLOCK,
+  ELAPSED,
   fileId,
+  fillCsv,
   fillTemplate,
   ingestButton,
   PROFILE,
   RECEIPT,
   REVISION,
   RUN,
+  run,
   staged,
 } from './batch-fixtures';
 import {
@@ -293,4 +299,134 @@ it.each([
   await planThenReturn();
   await screen.findByRole('button', { name: /^Ingest \d+ files?$/ });
   expect(plans(api)).toHaveLength(1);
+});
+
+describe('BatchView ingest while destinations fill', () => {
+  const FILES = ['F1_a.csv', 'F2_b.csv'];
+  const runs: RunListResponse = { runs: [run(RUN, 'F1')], total: 1, limit: 200, offset: 0 };
+  const runName = (name: string) => screen.getByRole('textbox', { name: `Run name of ${name}` });
+  const nameByHand = async (file: string, name: string) => {
+    fireEvent.change(await screen.findByRole('combobox', { name: `Destination of ${file}` }), {
+      target: { value: 'new' },
+    });
+    fireEvent.change(runName(file), { target: { value: name } });
+  };
+  const fills: [string, () => Promise<void>][] = [
+    ['template', () => fillTemplate('{run}_{skip}.csv')],
+    ['CSV', () => fillCsv('file name,run\nF1_a.csv,F1\nF2_b.csv,F2\n')],
+  ];
+
+  it.each(fills)(
+    'holds ingest until a %s fill settles, then sends what it chose',
+    async (_, fill) => {
+      const lookup = deferredReply<RunListResponse>();
+      api.on('get', '/api/runs', lookup.promise);
+      api.on('get', STAGED_FILES, staged(FILES));
+      await openBatch();
+      await nameByHand('F1_a.csv', 'Old 1');
+      await nameByHand('F2_b.csv', 'Old 2');
+      expect(ingestButton()).toBeEnabled();
+      await fill();
+      await waitFor(() => expect(api.requestsTo('get', '/api/runs')).toHaveLength(1));
+
+      expect(ingestButton()).toBeDisabled();
+      expect(ingestButton()).toHaveAccessibleDescription('Destinations are being filled.');
+      await act(async () => lookup.resolve(runs));
+      await waitFor(() => expect(ingestButton()).toBeEnabled());
+      expect(plans(api)).toEqual([]);
+
+      fireEvent.click(ingestButton());
+      await waitFor(() => expect(plans(api)).toHaveLength(1));
+      expect(plans(api)[0].body.rows).toEqual([
+        { source_file_id: fileId(0), timezone: null, run_id: RUN },
+        { source_file_id: fileId(1), timezone: null, new_run_name: 'F2' },
+      ]);
+    }
+  );
+
+  it.each(fills)(
+    'keeps a destination chosen by hand while a %s fill is pending',
+    async (_, fill) => {
+      const lookup = deferredReply<RunListResponse>();
+      api.on('get', '/api/runs', lookup.promise);
+      api.on('get', STAGED_FILES, staged(FILES));
+      await openBatch();
+      await fill();
+      await waitFor(() => expect(api.requestsTo('get', '/api/runs')).toHaveLength(1));
+      await nameByHand('F1_a.csv', 'By hand');
+      await act(async () => lookup.resolve(runs));
+
+      await waitFor(() => expect(ingestButton()).toBeEnabled());
+      fireEvent.click(ingestButton());
+      await waitFor(() => expect(plans(api)).toHaveLength(1));
+      expect(plans(api)[0].body.rows).toEqual([
+        { source_file_id: fileId(0), timezone: null, new_run_name: 'By hand' },
+        { source_file_id: fileId(1), timezone: null, new_run_name: 'F2' },
+      ]);
+    }
+  );
+
+  it.each(fills)(
+    'keeps every destination and sends nothing when a %s fill fails',
+    async (_, fill) => {
+      const lookup = deferredReply<RunListResponse>();
+      api.on('get', '/api/runs', lookup.promise);
+      api.on('get', STAGED_FILES, staged(FILES));
+      await openBatch();
+      await nameByHand('F1_a.csv', 'Old 1');
+      await fill();
+      await waitFor(() => expect(api.requestsTo('get', '/api/runs')).toHaveLength(1));
+      await nameByHand('F2_b.csv', 'By hand');
+      expect(ingestButton()).toBeDisabled();
+      await act(async () => lookup.resolve(refusal(422, 'Runs unavailable')));
+
+      expect(await screen.findByText('Runs unavailable')).toBeVisible();
+      expect(runName('F1_a.csv')).toHaveValue('Old 1');
+      expect(runName('F2_b.csv')).toHaveValue('By hand');
+      expect(ingestButton()).toBeEnabled();
+      expect(plans(api)).toEqual([]);
+    }
+  );
+
+  it('sends several files to one existing run from quoted CSV cells', async () => {
+    const names = ['F1 "a", 1.csv', 'F1_b.csv', 'two\nlines.csv'];
+    api.on('get', STAGED_FILES, staged(names));
+    await openBatch();
+    await fillCsv('file name,run\n"F1 ""a"", 1.csv",F1\nF1_b.csv,F1\n"two\nlines.csv","F2"\n');
+    await waitFor(() => expect(ingestButton()).toBeEnabled());
+    fireEvent.click(ingestButton());
+
+    await waitFor(() => expect(plans(api)).toHaveLength(1));
+    const { items } = staged(names);
+    expect(plans(api)[0].body.rows).toEqual(
+      expect.arrayContaining([
+        { source_file_id: items[0].id, timezone: null, run_id: RUN },
+        { source_file_id: items[1].id, timezone: null, run_id: RUN },
+        { source_file_id: items[2].id, timezone: null, new_run_name: 'F2' },
+      ])
+    );
+  });
+
+  it('refuses a submit made before the pending fill is drawn', async () => {
+    const lookup = deferredReply<RunListResponse>();
+    api.on('get', '/api/runs', lookup.promise);
+    api.on('get', STAGED_FILES, staged(['F1_a.csv']));
+    const revision = { ...approvedRevision(ELAPSED), layout: {} };
+    const { result } = renderHook(() => useBatchPlan(revision, vi.fn()), {
+      wrapper: testQueryWrapper(),
+    });
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    act(() => result.current.place(fileId(0), { kind: 'new', name: 'Old' }));
+    await act(async () => {
+      void result.current.fillFromTemplate(() => 'F1');
+      await result.current.submit();
+    });
+    expect(plans(api)).toEqual([]);
+
+    await act(async () => lookup.resolve(runs));
+    await act(async () => void (await result.current.submit()));
+    expect(plans(api)[0].body.rows).toEqual([
+      { source_file_id: fileId(0), timezone: null, run_id: RUN },
+    ]);
+  });
 });
