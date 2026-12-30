@@ -33,11 +33,15 @@ export const experimentsAPI = {
       { ...config, params: undefined, schema: ExperimentListTimestampsSchema }
     ),
 
-  get: (experimentId: string, config: RequestConfig = {}) =>
+  get: (
+    experimentId: string,
+    config: RequestConfig = {},
+    query?: paths['/api/experiments/{experiment_id}']['get']['parameters']['query']
+  ) =>
     openapiRequest(
       'get',
       '/api/experiments/{experiment_id}',
-      { params: { path: { experiment_id: experimentId } } },
+      { params: { path: { experiment_id: experimentId }, query } },
       { ...config, schema: ExperimentLifecycleTimestampsSchema }
     ),
   create: (body: ExperimentCreate, key: string, config: RequestConfig = {}) =>

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
-import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -35,7 +34,6 @@ import {
 } from '@/lib/validation/experiment-actions.schema';
 import { ArchivedFromStatusSchema } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useCompletionWarnings } from '../hooks/use-completion-warnings';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { INCOMPLETE_REASON_LABELS } from '../lib/completion-display';
 import { designSelectClass } from '../lib/design-utils';
@@ -87,6 +85,7 @@ function TransitionDialog({
   const needsChangeReason = action === 'archive' || action === 'restore' || action === 'reopen';
   const command = useExperimentAction<ExperimentTransition>({
     allowed,
+    reviewsCompletion: action === 'complete',
     write: (body, key, revisions, signal) =>
       experimentActionsAPI.transition(experiment.id, body, key, revisions[experiment.id], {
         signal,
@@ -103,13 +102,13 @@ function TransitionDialog({
   });
   const latest = command.latest?.find((row) => row.id === experiment.id);
   const reviewsWarnings = action === 'complete' && command.conflict;
-  const latestWarnings = useCompletionWarnings(latest, reviewsWarnings);
-  const [loadedWarnings, setLoadedWarnings] = useState(latestWarnings.data);
-  if (latestWarnings.data && latestWarnings.data !== loadedWarnings) {
-    setLoadedWarnings(latestWarnings.data);
-    const changes = warningChanges(incomplete, latestWarnings.data);
+  const latestWarnings = latest?.completion_warnings;
+  const [loadedWarnings, setLoadedWarnings] = useState(latestWarnings);
+  if (latestWarnings && latestWarnings !== loadedWarnings) {
+    setLoadedWarnings(latestWarnings);
+    const changes = warningChanges(incomplete, latestWarnings);
     if (changes.length > 0) {
-      setIncomplete(latestWarnings.data);
+      setIncomplete(latestWarnings);
       setAcknowledged(false);
       setChangedWarnings(changes);
     }
@@ -315,15 +314,9 @@ function TransitionDialog({
               canAccept={
                 allowed &&
                 Boolean(latest && transitionAvailable(latest, action)) &&
-                (!reviewsWarnings || (latestWarnings.isSuccess && (!hasWarnings || acknowledged)))
+                (!reviewsWarnings || (Boolean(latestWarnings) && (!hasWarnings || acknowledged)))
               }
             >
-              {latestWarnings.isError && (
-                <LoadError
-                  error={latestWarnings.error}
-                  onRetry={() => void latestWarnings.refetch()}
-                />
-              )}
               {changedWarnings.length > 0 && (
                 <Alert variant="error">
                   <AlertDescription>
