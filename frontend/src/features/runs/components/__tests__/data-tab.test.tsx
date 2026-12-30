@@ -625,6 +625,43 @@ describe('DataTab empty states', () => {
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
 
+  it('refreshes when the running ingestion completes', async () => {
+    const serveJob = (status: string) =>
+      api.on('get', /\/ingestions$/, {
+        run_id: RUN_ID,
+        jobs: [
+          {
+            id: 'job-1',
+            data_source_id: 'ds-1',
+            status,
+            current_step: null,
+            completed_at: null,
+            created_at: '2026-10-09T12:00:00Z',
+          },
+        ],
+      });
+    serveJob('running');
+    serveData(nothingMapped());
+    const onDataRevisionObserved = vi.fn();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderTab('', { onDataRevisionObserved });
+
+      const processing = await screen.findByTestId('run-data-processing-state');
+      expect(processing).toHaveTextContent('Processing upload');
+      expect(processing).toHaveTextContent('Running');
+      expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
+
+      serveJob('completed');
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
+      expect(screen.queryByText('Processing upload')).toBeNull();
+      expect(onDataRevisionObserved).toHaveBeenCalledWith();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('explains mapped columns that carried no plottable point', async () => {
     serveData(
       runData({

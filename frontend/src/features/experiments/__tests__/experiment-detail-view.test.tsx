@@ -100,9 +100,12 @@ beforeEach(() => {
 });
 
 describe('Experiment page', () => {
-  it('lists the linked runs with a way into each one and into Compare', async () => {
+  it('shows the description and lists the linked runs with a way into each one and into Compare', async () => {
     await openStudy();
 
+    expect(await screen.findByTestId('experiment-description')).toHaveTextContent(
+      'Two-factor DOE on feed rate and pH. Second line.'
+    );
     await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(await screen.findByRole('link', { name: 'Run 1' })).toHaveAttribute(
       'href',

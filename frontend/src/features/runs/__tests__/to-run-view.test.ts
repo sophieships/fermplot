@@ -17,6 +17,14 @@ const BASE_SUMMARY: RunSummary = {
 };
 
 describe('toRunView', () => {
+  it('reads the start, end and creation times', () => {
+    expect(toRunView(BASE_SUMMARY)).toMatchObject({
+      startTime: new Date('2024-01-15T08:00:00Z'),
+      endTime: new Date('2024-01-22T20:30:00Z'),
+      createdAt: new Date('2024-01-14T10:00:00Z'),
+    });
+  });
+
   it('returns undefined for startTime/endTime when date string is invalid', () => {
     const invalidSummary = {
       ...BASE_SUMMARY,

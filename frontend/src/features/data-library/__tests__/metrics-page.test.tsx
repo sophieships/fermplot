@@ -42,7 +42,14 @@ beforeEach(() => {
 
 it('opens the requested metric from a link while the metrics page is already open', async () => {
   answerList(listing([metric('ph', 'pH')]));
-  api.on('get', '/api/metrics/{code}', metric('methanol_conc', 'Methanol concentration'));
+  api.on(
+    'get',
+    '/api/metrics/{code}',
+    metricFixture('methanol_conc', 'Methanol concentration', {
+      quantity_kind: 'cumulative_amount_delivered',
+      species: 'methanol',
+    })
+  );
   const { router } = await renderPage('/data-library/metrics');
   await userEvent.click(await screen.findByRole('tab', { name: 'Species' }));
 
@@ -52,6 +59,12 @@ it('opens the requested metric from a link while the metrics page is already ope
   expect(api.lastRequest('get', '/api/metrics/{code}').pathParams).toEqual({
     code: 'methanol_conc',
   });
+  expect(screen.getByText('Quantity kind').nextElementSibling).toHaveTextContent(
+    'Cumulative amount delivered'
+  );
+  expect(screen.getByText('Species', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+    'methanol'
+  );
 });
 
 it('keeps the Create metric dialog closed after a save succeeds during a list error', async () => {

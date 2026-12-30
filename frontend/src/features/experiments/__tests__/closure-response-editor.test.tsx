@@ -72,6 +72,35 @@ it.each([true, false])('sets the new gas form for cohort coverage %s', async (co
   else expect(spec).not.toHaveProperty('gas');
 });
 
+it('says which species a refused closure preview could not resolve', async () => {
+  const { user } = await setup({
+    previewed: {
+      method: 'closure:v1',
+      outcome: 'ambiguous',
+      value: null,
+      reason: 'run_fact_acquisition_ambiguous',
+      role: 'species.0.concentration',
+      time_hours: 2,
+      bounds: null,
+      actual_start_hours: null,
+      actual_end_hours: null,
+      fit: null,
+      interval_withheld: null,
+      repeat_disagreements: { 'species.1.concentration': [{}] },
+    },
+  });
+  await addClosure(user);
+  await pick(user, 'Entry 1', 'Concentration', /^Glucose\b/);
+  await user.selectOptions(
+    screen.getByLabelText('Run'),
+    await screen.findByRole('option', { name: /Fermenter A/ })
+  );
+  await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
+  const panel = await screen.findByRole('region', { name: 'Preview result' });
+  expect(panel).toHaveTextContent('Multiple acquisitions for Glucose · Concentration at 2 h');
+  expect(panel).toHaveTextContent('Entry 2 · Concentration1 repeat disagreement');
+});
+
 it('saves the three species in entry order with a descriptive objective and no range', async () => {
   const { user, saves } = await setup();
   await addClosure(user);
