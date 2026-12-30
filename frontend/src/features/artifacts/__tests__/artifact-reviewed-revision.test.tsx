@@ -17,14 +17,7 @@ import { renderApp } from '@/__tests__/test-app';
 import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import type { ArtifactSpec } from '@/lib/validation/artifacts.schema';
 import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
-import {
-  ARTIFACT,
-  ARTIFACTS,
-  forArtifact,
-  REFRESH,
-  sent,
-  VERSIONS,
-} from './artifact-api-stub';
+import { ARTIFACT, ARTIFACTS, forArtifact, REFRESH, sent, VERSIONS } from './artifact-api-stub';
 import { api, artifactReply, render, serveArtifact, serveJobs } from './artifact-detail-view-setup';
 
 const savedVersions = () =>
