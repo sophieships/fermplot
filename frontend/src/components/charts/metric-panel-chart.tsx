@@ -1,12 +1,5 @@
 import { IconDots } from '@tabler/icons-react';
-import {
-  CustomChart,
-  type CustomSeriesOption,
-  LineChart,
-  type LineSeriesOption,
-  ScatterChart,
-  type ScatterSeriesOption,
-} from 'echarts/charts';
+import { CustomChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -39,6 +32,7 @@ import { EChart } from './echart';
 import { PANEL_RIGHT_PX } from './event-label-placement';
 import {
   buildMetricPanelOption,
+  type MetricPanelExtraSeries,
   type MetricPanelInput,
   metricPanelLogOmissions,
   nearestPlottedHours,
@@ -65,9 +59,7 @@ echarts.use([
 
 export interface MetricPanelProps {
   chart: Omit<MetricPanelInput, 'theme'>;
-  extraSeries?: (
-    input: MetricPanelInput
-  ) => (CustomSeriesOption | LineSeriesOption | ScatterSeriesOption)[];
+  extraSeries?: MetricPanelExtraSeries;
   /** Apart from `chart`, so a change in one panel's ticks keeps the other panels' chart objects. */
   gutterPx?: number;
   groupId: string;
@@ -123,36 +115,31 @@ export function MetricPanel({
   const headingId = useId();
   const logReasonId = useId();
   const unit = formatUnitSymbol(chart.unit);
-  const buildOption = useCallback(
-    (input: MetricPanelInput) => {
-      const option = buildMetricPanelOption(input);
-      if (extraSeries && Array.isArray(option.series)) option.series.push(...extraSeries(input));
-      return option;
-    },
-    [extraSeries]
-  );
   // Memoised: `echarts-for-react` deep-compares `option` and a differing one costs the
   // zoom, and a rebuilt option never compares equal because its formatters are functions.
   const option = useMemo(
-    () => buildOption({ ...chart, gutterPx, theme }),
-    [buildOption, chart, gutterPx, theme]
+    () => buildMetricPanelOption({ ...chart, gutterPx, theme }, extraSeries),
+    [extraSeries, chart, gutterPx, theme]
   );
 
   const [instance, setInstance] = useState<EChartsInstance | null>(null);
   const fade = useCallback(
     (target: EChartsInstance) => {
       if (!dimmedSeriesKeys) return;
-      const faded = buildOption({
-        ...chart,
-        series: chart.series?.map((entry) => ({
-          ...entry,
-          dimmed: dimmedSeriesKeys.has(entry.key),
-        })),
-        theme,
-      });
+      const faded = buildMetricPanelOption(
+        {
+          ...chart,
+          series: chart.series?.map((entry) => ({
+            ...entry,
+            dimmed: dimmedSeriesKeys.has(entry.key),
+          })),
+          theme,
+        },
+        extraSeries
+      );
       target.setOption({ series: faded.series }, { notMerge: false });
     },
-    [buildOption, dimmedSeriesKeys, chart, theme]
+    [extraSeries, dimmedSeriesKeys, chart, theme]
   );
   const fadeRef = useRef(fade);
   fadeRef.current = fade;

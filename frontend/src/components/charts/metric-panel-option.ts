@@ -564,9 +564,15 @@ export function insideTimeZoom(): DataZoomComponentOption {
   };
 }
 
+/** Layers a caller draws over the panel's own series. */
+export type MetricPanelExtraSeries = (
+  input: MetricPanelInput
+) => (CustomSeriesOption | LineSeriesOption | ScatterSeriesOption)[];
+
 /** The option for one panel. Linking panels (`echarts.connect`) is the caller's job. */
 export function buildMetricPanelOption(
-  input: MetricPanelInput
+  input: MetricPanelInput,
+  extraSeries?: MetricPanelExtraSeries
 ): MetricPanelOption & { grid: { left: number } } {
   const { theme } = input;
   const log = input.yScale === 'log';
@@ -707,6 +713,7 @@ export function buildMetricPanelOption(
         )
       ),
       ...(annotation ? [annotation] : []),
+      ...(extraSeries?.(input) ?? []),
     ],
   };
 }
