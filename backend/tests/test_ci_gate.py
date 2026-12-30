@@ -140,11 +140,12 @@ def _evaluate(expression, values):
         ("pull_request", "full", "", (), "test-tooling", False),
     ],
 )
-def test_the_event_and_the_diff_select_the_tooling_and_browser_jobs(
+def test_the_event_and_the_diff_select_the_tooling_browser_and_weights_jobs(
     ci_jobs, event, mode, probe, selected, tooling, browser
 ):
     values = {
         "github.event_name": event,
+        "inputs.test_files": '["tests/test_probe.py"]' if probe else "",
         "steps.mode.outputs.mode": mode,
         "steps.probe.outputs.probe": "true" if probe else "",
         "steps.probe.outputs.browser": "true" if probe == "browser" else "",
@@ -158,6 +159,7 @@ def test_the_event_and_the_diff_select_the_tooling_and_browser_jobs(
     if tooling:
         assert _evaluate(outputs["tooling_target"], values) == tooling
     assert _evaluate(outputs["browser_journey"], values) is browser
+    assert _evaluate(ci_jobs["integration-durations"]["if"], values) is not bool(probe)
 
 
 @pytest.mark.parametrize(

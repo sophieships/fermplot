@@ -188,9 +188,10 @@ jobs:
           AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
 
   # Every shard must weigh the split alike, so one job prepares the weights they share. It
-  # waits for nothing, so it ends about when change detection does.
+  # waits for nothing, so it ends about when change detection does. A probe uses no weights.
   integration-durations:
     name: Integration durations
+    if: github.event_name != 'workflow_dispatch' || inputs.test_files == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
