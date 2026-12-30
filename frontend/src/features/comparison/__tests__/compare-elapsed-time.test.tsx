@@ -203,6 +203,7 @@ describe('runs with elapsed hours only', () => {
         observation_hours: 14.2,
         distance_hours: 4,
         tie_count: 1,
+        reason: null,
       })),
     }));
     const view = await renderView(

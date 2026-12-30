@@ -50,6 +50,7 @@ from app.schemas.experiment_design import TreatmentRead
 from app.schemas.organisms import OrganismCode
 from app.schemas.run_comparison_treatments import (
     MAX_TREATMENT_RUNS,
+    ComparisonTimeReason,
     TreatmentGrid,
     TreatmentSeries,
     TreatmentSummary,
@@ -679,6 +680,7 @@ class RunComparisonTimeResult(RunComparisonTimeRequest):
     observation_hours: FiniteFloat | None = None
     distance_hours: FiniteFloat | None = None
     tie_count: int = 0
+    reason: ComparisonTimeReason | None = None
 
 
 class ComparisonRequestOrigin(ResponseModel):

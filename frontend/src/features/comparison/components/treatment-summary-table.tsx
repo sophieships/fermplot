@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { decimalPlaces, NO_VALUE } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
+import { anchorEventName } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { type CompareColumn, columnKey } from '../lib/compare-summary';
 import {
@@ -80,6 +81,7 @@ export function TreatmentSummaryTable({
         <AddColumnPopover
           metrics={metrics}
           columns={columns}
+          anchorEvent={anchorEventName(comparison)}
           onAdd={(column) => onColumnsChange([...columns, column])}
         />
       </header>

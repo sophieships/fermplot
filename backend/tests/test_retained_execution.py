@@ -1,6 +1,7 @@
 """Exact retained encoding, bounded extraction and atomic scalar publication contracts."""
 
 import csv
+import hashlib
 import io
 import json
 import math
@@ -33,6 +34,7 @@ from app.models.domain import (
     AnalysisRun,
     AssayResult,
     AuditLog,
+    DataSource,
     Experiment,
     ExperimentCompletionScalarPin,
     ExperimentCompletionSnapshot,
@@ -51,6 +53,7 @@ from app.models.domain import (
     ScientificStorageBudget,
     ScientificStorageReservation,
     Unit,
+    UploadedFile,
     User,
 )
 from app.schemas.analysis_results import AnalysisResultRead
@@ -93,6 +96,7 @@ from tests.retained_matrix_fixtures import retained_matrix as retained_matrix
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import (
     FixtureReading,
+    curated_measurement,
     establish_scientific_read_fixture,
     insert_legacy_assay_projection,
     legacy_manual_acquisition,
@@ -163,15 +167,6 @@ def test_resolver_exclusions_publish_as_canonical_analysis_warnings():
     assert publishing.resolver_exclusion_warnings({}) == []
 
 
-def _unbound_spec(fixture):
-    payload = fixture.spec.model_dump(mode="json")
-    payload["input"]["acquisition_selection"] = {
-        "policy": "explicit_per_run:v1",
-        "bindings": [{"run_id": str(uuid4()), "acquisition_id": str(uuid4())}],
-    }
-    return ScientificSpecV1.model_validate(payload)
-
-
 @pytest.mark.integration
 def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_change(scalar_fixture):
     fixture = scalar_fixture
@@ -202,13 +197,7 @@ def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_chan
 
     event.listen(fixture.engine, "before_cursor_execute", record)
     try:
-        replayed = replay_retained_scalar(
-            fixture.engine,
-            fixture.actor,
-            published.execution_id,
-            storage_root=restored_root,
-            checkpoint=lambda: None,
-        )
+        replayed = replay(fixture, published, restored_root)
     finally:
         event.remove(fixture.engine, "before_cursor_execute", record)
     assert replayed == prepared.context.result
@@ -306,20 +295,14 @@ def test_cancelled_snapshot_closes_its_actual_backend_and_keeps_unknown_charge(s
 @pytest.mark.integration
 def test_replay_authenticates_all_files_even_for_an_unresolved_result(scalar_fixture):
     fixture = scalar_fixture
-    fixture.spec = _unbound_spec(fixture)
+    fixture.spec = bound_spec(fixture, uuid4(), uuid4())
     prepared, guard = prepare(fixture)
     published = publish(fixture, prepared, guard)
     for path in (fixture.root / prepared.chunks[0].storage_key, fixture.source_path):
         intact = path.read_bytes()
         path.write_bytes(b"tampered retained evidence")
         with pytest.raises(RetainedStorageError, match="digest_mismatch"):
-            replay_retained_scalar(
-                fixture.engine,
-                fixture.actor,
-                published.execution_id,
-                storage_root=fixture.root,
-                checkpoint=lambda: None,
-            )
+            replay(fixture, published)
         path.write_bytes(intact)
 
 
@@ -364,12 +347,7 @@ def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_
         fixture.spec = ScientificSpecV1.model_validate(payload)
         prepared, _ = prepare(fixture)
         assert prepared.context.result.value == (3 if window["kind"] == "event" else 2)
-        records = [
-            record
-            for chunk in prepared.chunks
-            if chunk.kind == "observations"
-            for record in _chunk_records(fixture.root, chunk, lambda: None)
-        ]
+        records = observations(fixture, prepared)
         second = next(record for record in records if record.native_time_hours.decode() == 1)
         assert second.evaluation_time_hours.decode() == (
             11 if window["kind"] in {"phase", "event"} else 1
@@ -581,12 +559,7 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         payload["output"]["unit_id"] = str(unit.id)
         fixture.spec = ScientificSpecV1.model_validate(payload)
     prepared, _ = prepare(fixture)
-    records = [
-        record
-        for chunk in prepared.chunks
-        if chunk.kind == "observations"
-        for record in _chunk_records(fixture.root, chunk, lambda: None)
-    ]
+    records = observations(fixture, prepared)
     if overflow:
         assert prepared.context.result.reason == "non_finite_value"
         assert prepared.context.result.accounting.non_finite == 1
@@ -1085,9 +1058,46 @@ def preview(fixture, spec=None):
     return context, sources, guard
 
 
-def retained(fixture, spec=None):
-    prepared, _guard = prepare(SimpleNamespace(**{**vars(fixture), "spec": spec or fixture.spec}))
-    return prepared
+def observations(fixture, prepared):
+    return [
+        record
+        for chunk in prepared.chunks
+        if chunk.kind == "observations"
+        for record in _chunk_records(fixture.root, chunk, lambda: None)
+    ]
+
+
+def replay(fixture, published, root=None):
+    return replay_retained_scalar(
+        fixture.engine,
+        fixture.actor,
+        published.execution_id,
+        storage_root=root or fixture.root,
+        checkpoint=lambda: None,
+    )
+
+
+def bound_spec(fixture, run_id, acquisition_id):
+    payload = fixture.spec.model_dump(mode="json")
+    payload["input"]["acquisition_selection"] = {
+        "policy": "explicit_per_run:v1",
+        "bindings": [{"run_id": str(run_id), "acquisition_id": str(acquisition_id)}],
+    }
+    return ScientificSpecV1.model_validate(payload)
+
+
+def agreed(fixture, spec=None):
+    """Prepare a scalar on the preview and durable paths and require one outcome from both."""
+    context, sources, previewed = preview(fixture, spec)
+    prepared, guard = prepare(SimpleNamespace(**{**vars(fixture), "spec": spec or fixture.spec}))
+    assert previewed.closed and previewed.checks >= 4
+    assert dict(context) == {
+        key: value for key, value in dict(prepared.context).items() if key != "reservation_id"
+    }
+    assert [(item.data_source_id, item.role, item.sha256) for item in sources] == [
+        (item.data_source_id, item.role, item.sha256) for item in prepared.sources
+    ]
+    return context, prepared, guard
 
 
 def _domain_counts(engine):
@@ -1131,39 +1141,83 @@ def test_a_preview_agrees_with_the_retained_scalar_and_writes_nothing(scalar_fix
         files = sorted(path.name for path in fixture.root.rglob("*") if path.is_file())
         return _domain_counts(fixture.engine), files
 
-    def agree(spec):
-        before = stored()
-        context, sources, guard = preview(fixture, spec)
-        assert stored() == before
-        assert guard.closed and guard.checks >= 4
-        prepared = retained(fixture, spec)
-        assert dict(context) == {
-            key: value for key, value in dict(prepared.context).items() if key != "reservation_id"
-        }
-        assert [(item.data_source_id, item.role, item.sha256) for item in sources] == [
-            (item.data_source_id, item.role, item.sha256) for item in prepared.sources
-        ]
-        return context
+    before = stored()
+    preview(fixture)
+    assert stored() == before
 
-    assert agree(fixture.spec).selected_count == 4
-    at_event = agree(
+    context, _prepared, _guard = agreed(fixture)
+    assert context.selected_count == 4
+    at_event, _prepared, _guard = agreed(
+        fixture,
         ScientificSpecV1.model_validate(
             payload
             | {
                 "selection": {"window": event_window},
                 "calculation": {"method": "event_value:v1", "parameters": nearest},
             }
-        )
+        ),
     )
     assert at_event.result.method == "event_value:v1"
-    incompatible = agree(
+    incompatible, _prepared, _guard = agreed(
+        fixture,
         fixture.spec.model_copy(
             update={"output": fixture.spec.output.model_copy(update={"unit_id": foreign})}
-        )
+        ),
     )
     assert incompatible.output_unit_reason is not None
     assert incompatible.result.outcome != "value"
-    assert agree(_unbound_spec(fixture)).acquisition is None
+    unbound, _prepared, _guard = agreed(fixture, bound_spec(fixture, uuid4(), uuid4()))
+    assert unbound.acquisition is None
+    assert unbound.acquisition_reason == "acquisition_binding_missing"
+
+
+@pytest.mark.integration
+def test_a_preview_keeps_the_true_outcome_of_an_ambiguous_acquisition(scalar_fixture):
+    fixture = scalar_fixture
+    control, _sources, _guard = preview(fixture)
+    assert (control.eligible_acquisition_count, control.result.value) == (1, 2.0)
+    with Session(fixture.engine) as db:
+        run = db.get_one(Run, fixture.run_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
+        (channel,) = establish_scientific_read_fixture(
+            db,
+            readings=[
+                curated_measurement(run, metric, time_hours=hour, value=value, quality="good")
+                for hour, value in enumerate((10.0, 14.0))
+            ],
+            new_acquisition=True,
+        )
+        second = channel.acquisition_id
+        source = db.get_one(DataSource, channel.data_source_id)
+        content = b"synthetic second source: 10,14\n"
+        (fixture.root / "second.csv").write_bytes(content)
+        uploaded = UploadedFile(
+            id=uuid4(),
+            workspace_id=run.workspace_id,
+            filename="second.csv",
+            file_path="second.csv",
+            file_size=len(content),
+        )
+        db.add(uploaded)
+        db.flush()
+        source.uploaded_file_id = uploaded.id
+        source.checksum = hashlib.sha256(content).hexdigest()
+        db.commit()
+    for selected, reason, value in (
+        (None, "acquisition_ambiguous", None),
+        (control.acquisition.id, None, 2.0),
+        (second, None, 12.0),
+    ):
+        spec = bound_spec(fixture, fixture.run_id, selected) if selected else None
+        context, prepared, guard = agreed(fixture, spec)
+        assert len({item.sha256 for item in prepared.sources}) == 2
+        assert context.eligible_acquisition_count == 2
+        assert context.acquisition_reason == reason
+        assert (context.acquisition and context.acquisition.id) == selected
+        assert context.result.outcome == ("ambiguous" if reason else "value")
+        assert context.result.reason == reason
+        assert context.result.value == value
+        assert replay(fixture, publish(fixture, prepared, guard)) == context.result
 
 
 @pytest.mark.integration
@@ -1235,7 +1289,7 @@ def test_a_preview_refuses_an_oversized_input_exactly_as_the_durable_path_does(
     ):
         with monkeypatch.context() as patched:
             patched.setattr(module, limit, ceiling)
-            for read in (preview, retained):
+            for read in (preview, prepare):
                 with pytest.raises(RetainedStorageError, match=refusal):
                     read(scalar_fixture)
     assert _domain_counts(scalar_fixture.engine)["AnalysisRun"] == 0
@@ -1385,9 +1439,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
             "output": {"unit_id": output_id},
         }
     )
-    context, _sources, _guard = preview(fixture, fixture.spec)
-    prepared, guard = prepare(fixture)
-    assert context.result == prepared.context.result
+    context, prepared, guard = agreed(fixture)
     assert context.result.value == 2 / 7 and context.result.fit.r_squared == 4 / 7
     assert context.result.fit.standard_error == pytest.approx(3**0.5 / 7, rel=1e-15)
     assert context.result.fit.degrees_of_freedom == 1
@@ -1399,14 +1451,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
             text("DELETE FROM scientific_rate_units WHERE output_unit_id=:id"), {"id": output_id}
         )
         db.commit()
-    replayed = replay_retained_scalar(
-        fixture.engine,
-        fixture.actor,
-        published.execution_id,
-        storage_root=fixture.root,
-        checkpoint=lambda: None,
-    )
-    assert replayed == context.result
+    assert replay(fixture, published) == context.result
 
 
 @pytest.mark.integration
@@ -1469,25 +1514,12 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
             "output": {"unit_id": inverse_id},
         }
     )
-    context, _sources, _guard = preview(fixture)
+    context, prepared, guard = agreed(fixture)
     assert context.result.value == pytest.approx(0.6931471805599453, abs=1e-15)
     assert context.result.fit.n == 3
     assert context.resolver_exclusions == {"log_unit_incompatible": 1}
     assert context.selected_count == 4
-    prepared, guard = prepare(fixture)
-    assert prepared.context.result == context.result
-    assert prepared.context.resolver_exclusions == context.resolver_exclusions
-    published = publish(fixture, prepared, guard)
-    assert (
-        replay_retained_scalar(
-            fixture.engine,
-            fixture.actor,
-            published.execution_id,
-            storage_root=fixture.root,
-            checkpoint=lambda: None,
-        )
-        == context.result
-    )
+    assert replay(fixture, publish(fixture, prepared, guard)) == context.result
 
 
 @pytest.mark.integration

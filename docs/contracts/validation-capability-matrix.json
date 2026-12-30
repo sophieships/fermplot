@@ -119,7 +119,7 @@
     {
       "id": "EXP-01",
       "domain": "Exports & Reporting",
-      "capability": "Run v4 and Workspace v1 ZIP exports with provenance, CSV escaping, and fp verify-bundle.",
+      "capability": "Run v5 and Workspace v2 ZIP exports with provenance, CSV escaping, and fp verify-bundle.",
       "scope_boundary": "Sync exports cap at 64 MiB/10 s (run) and 256 MiB/30 s (workspace).",
       "code_evidence": ["backend/app/services/run_export.py", "backend/app/services/workspace_export.py", "backend/app/portable/fermplot/workspace_bundle.py"],
       "contract_evidence": ["docs/run-bundle-pandas.md"],

@@ -1,6 +1,6 @@
 """Assay populations, sample identity and coordinate placement in Compare."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -9,6 +9,8 @@ from sqlalchemy import select
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development
 from app.models.domain import AssayResult, ProcessPhase, Run, RunEvent, Sample, Unit
+from app.services.scientific_eligibility import EVIDENCE_KEY
+from tests.planning_fixtures import plan_treatment_cohort
 from tests.scientific_query_fixtures import compare_cohort
 from tests.scientific_query_fixtures import compare_env as compare_env
 from tests.unit_resolution_support import (
@@ -109,10 +111,9 @@ def test_compare_returns_assay_points_with_sample_identity(client, assay_auth):
     [readings] = payload["series"]
     assert readings["descriptor"]["acquisition"]["source_kind"] == "timeseries"
     assert readings["values"] == [10.0, 11.0, 12.0]
-    assert [(cell["series_count"], cell["value"]) for cell in payload["at_time_results"]] == [
-        (2, None),
-        (1, 9.0),
-    ]
+    assert [
+        (cell["series_count"], cell["value"], cell["reason"]) for cell in payload["at_time_results"]
+    ] == [(2, None, "multiple_series"), (1, 9.0, None)]
 
 
 def test_assay_metric_remains_available_when_another_runs_assays_are_excluded(client, assay_auth):
@@ -230,14 +231,74 @@ def test_induction_alignment_places_hours_only_samples_from_the_origin(
         db.commit()
         anchor_id = str(event.id)
 
-    response = _compare(client, assay_auth, [run_id], event_anchor_kind="induction")
+    response = _compare(
+        client,
+        assay_auth,
+        [run_id],
+        event_anchor_kind="induction",
+        at_times=[{"metric_code": "glucose", "requested_hours": 3}],
+    )
     assert response.status_code == 200, response.text
+    [cell] = response.json()["at_time_results"]
+    assert (cell["value"], cell["observation_hours"], cell["distance_hours"], cell["reason"]) == (
+        5.0,
+        2.0,
+        1.0,
+        None,
+    )
     [series] = response.json()["assay_series"]
     assert series["times"] == [-2.0, 2.0]
     assert series["source_time_hours"] == [4.0, 8.0]
     assert series["timestamps"] == ["2026-04-02T13:00:00Z", "2026-04-02T17:00:00Z"]
     assert series["frame"] == "anchor_relative"
     assert series["descriptor"]["view"]["anchor_event_id"] == anchor_id
+
+
+def test_treatments_and_at_time_cells_place_hours_only_samples_alike(client, assay_auth):
+    client.headers["Authorization"] = assay_auth
+    first, second, unplaced = (create_run(name) for name in ("First", "Second", "No origin"))
+    plan_treatment_cohort(client, [first, second, unplaced], ["1"] * 3)
+    origin = datetime(2026, 4, 2, 9, tzinfo=UTC)
+    for run_id, value in ((first, 2), (second, 4), (unplaced, 90)):
+        _upload_assays(client, assay_auth, run_id, f"A,,8,glucose,{value},g/L,good\n")
+    with SessionLocal() as db:
+        for run_id in (first, second):
+            run = db.get(Run, run_id)
+            assert run is not None
+            run.origin_ts_utc, run.origin_kind = origin, "declared"
+        db.add_all(
+            RunEvent(
+                run_id=run_id,
+                event_type="Induction",
+                event_kind="induction",
+                event_ts_utc=origin + timedelta(hours=6),
+            )
+            for run_id in (first, second, unplaced)
+        )
+        db.commit()
+
+    options = {
+        "event_anchor_kind": "induction",
+        "at_times": [{"metric_code": "glucose", "requested_hours": 2}],
+    }
+    grouped = _compare(
+        client, assay_auth, [first, second, unplaced], group_by="treatment", **options
+    )
+    assert grouped.status_code == 200, grouped.text
+    [grid], [line] = grouped.json()["treatment_grids"], grouped.json()["treatment_series"]
+    [pooled] = grouped.json()["at_time_results"]
+    assert (grid["times"], line["n"], line["mean"]) == ([2.0], [2], [3.0])
+    assert (pooled["n"], pooled["mean"]) == (2, 3.0)
+    assert pooled["excluded_runs"] == [
+        {"run_id": unplaced, "reason": "missing_absolute_timestamps"}
+    ]
+
+    per_run = _compare(client, assay_auth, [first, second, unplaced], **options)
+    assert per_run.status_code == 200, per_run.text
+    assert [
+        (cell["value"], cell["observation_hours"], cell["reason"])
+        for cell in per_run.json()["at_time_results"]
+    ] == [(2.0, 2.0, None), (4.0, 2.0, None), (None, None, "missing_absolute_timestamps")]
 
 
 @pytest.mark.parametrize(("has_origin", "hours"), [(False, 4), (True, 1e20)])
@@ -275,10 +336,18 @@ def test_induction_alignment_names_runs_whose_samples_have_no_instant(
         )
         db.commit()
 
-    response = _compare(client, assay_auth, [run], event_anchor_kind="induction")
+    response = _compare(
+        client,
+        assay_auth,
+        [run],
+        event_anchor_kind="induction",
+        at_times=[{"metric_code": "glucose", "requested_hours": 2}],
+    )
     assert response.status_code == 200, response.text
     payload = response.json()
     assert "assay_series" not in payload
+    [cell] = payload["at_time_results"]
+    assert (cell["value"], cell["reason"]) == (None, "missing_absolute_timestamps")
     [missing] = payload["missing_series"]
     assert missing["reason"] == "missing_absolute_timestamps"
     assert missing["descriptor"]["acquisition"]["source_kind"] == "assay"
@@ -308,8 +377,15 @@ def test_a_timestamp_only_sample_without_an_origin_is_missing_relative_time(clie
         client, auth, sample, measurement_type_code="glucose", unit_symbol="g/L", value_numeric=3
     )
 
-    response = _compare(client, assay_auth, [run])
+    response = _compare(
+        client,
+        assay_auth,
+        [run],
+        at_times=[{"metric_code": "glucose", "requested_hours": 2}],
+    )
     assert response.status_code == 200, response.text
+    [cell] = response.json()["at_time_results"]
+    assert (cell["value"], cell["reason"]) == (None, "missing_relative_time")
     [missing] = response.json()["missing_series"]
     assert missing["reason"] == "missing_relative_time"
     assert missing["descriptor"]["acquisition"]["source_kind"] == "assay"
@@ -366,6 +442,195 @@ def test_phase_filter_and_point_budget_apply_to_assay_series(client, assay_auth)
         item for item in response.json()["warnings"] if item["code"] == "series_downsampled"
     ]
     assert (warning["detail"]["original_point_count"], warning["detail"]["point_count"]) == (13, 10)
+
+
+COMPATIBILITY_CODES = {"unit_mismatch", "unsafe_conversion", "method_mismatch", "basis_mismatch"}
+
+
+def _assay(client, auth, run_id, code, *, unit="g/L", method=None, quality="good"):
+    """Upload one glucose assay whose canonical unit and method are the given ones."""
+    _upload_assays(client, auth, run_id, f"{code},,1,glucose,2,g/L,{quality}\n")
+    with SessionLocal() as db:
+        result = db.scalars(
+            select(AssayResult)
+            .join(Sample)
+            .where(Sample.run_id == run_id, Sample.sample_code == code)
+        ).one()
+        unit_id = db.scalar(select(Unit.id).where(Unit.symbol == unit))
+        result.canonical_unit_id = unit_id
+        # An assay is eligible only while its recorded evidence names its canonical unit.
+        assert result.result_metadata is not None
+        metadata = dict(result.result_metadata)
+        metadata[EVIDENCE_KEY] = {**metadata[EVIDENCE_KEY], "canonical_unit_id": str(unit_id)}
+        result.result_metadata = metadata
+        result.method = method
+        db.commit()
+
+
+def _glucose_channel(client, auth, run_id):
+    job = ingest(client, auth, "channel.csv", "Time (h),Glucose (g/L)\n0,10\n1,11\n", run_id)
+    assert job["status"] == "completed", job
+
+
+def _compatibility(warnings):
+    return [
+        (item["code"], item["detail"]) for item in warnings if item["code"] in COMPATIBILITY_CODES
+    ]
+
+
+def _assert_incompatible(client, auth, run_ids, expected, **options):
+    strict = _compare(client, auth, run_ids, compatibility_mode="strict", **options)
+    assert strict.status_code == 422, strict.text
+    refusal = strict.json()["detail"]
+    assert refusal["code"] == "comparison_incompatible"
+    assert _compatibility(refusal["warnings"]) == expected
+    warned = _compare(client, auth, run_ids, **options)
+    assert warned.status_code == 200, warned.text
+    assert _compatibility(warned.json()["warnings"]) == expected
+    return warned.json()
+
+
+@pytest.mark.parametrize("group_by", ["run", "treatment"])
+@pytest.mark.parametrize(
+    ("first", "second", "requested_unit", "expected"),
+    [
+        ({}, {}, "kg", ("unsafe_conversion", {"requested_unit": "kg", "units": ["g/L"]})),
+        ({}, {"unit": "mM"}, None, ("unit_mismatch", {"units": ["g/L", "mM"]})),
+        (
+            {"method": "HPLC"},
+            {"method": "enzymatic"},
+            None,
+            ("method_mismatch", {"methods": ["HPLC", "enzymatic"]}),
+        ),
+    ],
+    ids=["requested-unit", "unit", "method"],
+)
+def test_strict_compare_refuses_incompatible_assays(
+    client, assay_auth, group_by, first, second, requested_unit, expected
+):
+    client.headers["Authorization"] = assay_auth
+    run_ids = [create_run("First assay"), create_run("Second assay")]
+    if group_by == "treatment":
+        plan_treatment_cohort(client, run_ids, ["1", "1"])
+    for run_id, fields in zip(run_ids, (first, second), strict=True):
+        _assay(client, assay_auth, run_id, "S-1", **fields)
+
+    code, detail = expected
+    _assert_incompatible(
+        client,
+        assay_auth,
+        run_ids,
+        [(code, {"variable_name": "glucose", **detail})],
+        group_by=group_by,
+        requested_unit=requested_unit,
+    )
+
+
+@pytest.mark.parametrize("missing", ["relative_time", "absolute_timestamps", "anchor"])
+@pytest.mark.parametrize(
+    "grouping",
+    [
+        {"group_by": "run"},
+        {"group_by": "treatment", "include_members": True},
+        {"group_by": "treatment", "include_members": False},
+    ],
+    ids=["run", "treatment", "treatment-hidden-members"],
+)
+def test_compatibility_leaves_out_assay_series_that_cannot_be_placed(
+    client, assay_auth, grouping, missing
+):
+    client.headers["Authorization"] = assay_auth
+    placed, excluded = create_run("Placed assay"), create_run("Excluded assay")
+    if grouping["group_by"] == "treatment":
+        plan_treatment_cohort(client, [placed, excluded], ["1", "1"])
+    _assay(client, assay_auth, placed, "S-1", method="HPLC")
+    _assay(client, assay_auth, excluded, "S-1", unit="mM", method="enzymatic")
+    instant = datetime(2026, 4, 2, 13, tzinfo=UTC)
+    with SessionLocal() as db:
+        samples = {
+            str(sample.run_id): sample
+            for sample in db.scalars(select(Sample).where(Sample.run_id.in_([placed, excluded])))
+        }
+        if missing == "relative_time":
+            samples[excluded].sample_time_hours = None
+            samples[excluded].sample_ts_utc = instant
+        else:
+            samples[placed].sample_ts_utc = instant
+            for run_id in [placed] if missing == "anchor" else [placed, excluded]:
+                db.add(
+                    RunEvent(
+                        run_id=run_id,
+                        event_type="Induction",
+                        event_kind="induction",
+                        event_ts_utc=instant,
+                    )
+                )
+        db.commit()
+
+    options = {
+        **grouping,
+        "event_anchor_kind": None if missing == "relative_time" else "induction",
+        "requested_unit": "mM",
+    }
+    unsafe = {"variable_name": "glucose", "requested_unit": "mM", "units": ["g/L"]}
+    response = _compare(client, assay_auth, [placed, excluded], **options)
+    assert response.status_code == 200, response.text
+    assert [(item["run_id"], item["reason"]) for item in response.json()["missing_series"]] == [
+        (excluded, f"missing_{missing}")
+    ]
+    assert _compatibility(response.json()["warnings"]) == [("unsafe_conversion", unsafe)]
+
+    if grouping["group_by"] == "run":
+        alone = _compare(client, assay_auth, [excluded], **{**options, "requested_unit": "kg"})
+        assert alone.status_code == 200, alone.text
+        assert _compatibility(alone.json()["warnings"]) == []
+
+
+@pytest.mark.parametrize("requested_unit", [None, "kg", "mM"])
+def test_strict_compare_checks_channel_and_assay_units_together(client, assay_auth, requested_unit):
+    run = create_run("Channel and assay in different units")
+    _glucose_channel(client, assay_auth, run)
+    _assay(client, assay_auth, run, "S-1", unit="mM")
+
+    units = {"variable_name": "glucose", "units": ["g/L", "mM"]}
+    expected = [("unit_mismatch", units)]
+    if requested_unit == "kg":
+        expected.append(("unsafe_conversion", {**units, "requested_unit": "kg"}))
+    payload = _assert_incompatible(
+        client, assay_auth, [run], expected, requested_unit=requested_unit
+    )
+    assert payload["metrics"][0]["units"] == ["g/L", "mM"]
+
+
+@pytest.mark.parametrize("group_by", ["run", "treatment"])
+def test_strict_compare_accepts_compatible_channels_and_assays(client, assay_auth, group_by):
+    client.headers["Authorization"] = assay_auth
+    run_ids = [create_run("First run"), create_run("Second run")]
+    if group_by == "treatment":
+        plan_treatment_cohort(client, run_ids, ["1", "1"])
+    for run_id in run_ids:
+        _glucose_channel(client, assay_auth, run_id)
+        _assay(client, assay_auth, run_id, "S-1", method="HPLC")
+    # A quality-excluded assay is not compared, so its unit and method cannot conflict.
+    _assay(client, assay_auth, run_ids[0], "S-2", unit="mM", method="enzymatic", quality="bad")
+
+    options = {"group_by": group_by, "requested_unit": "g/L", "include_members": True}
+    if group_by == "run":
+        del options["include_members"]
+    strict = _compare(client, assay_auth, run_ids, compatibility_mode="strict", **options)
+    assert strict.status_code == 200, strict.text
+    payload = strict.json()
+    assert _compatibility(payload["warnings"]) == []
+    assert [item["values"] for item in payload["series"]] == [[10.0, 11.0]] * 2
+    assert [item["values"] for item in payload["assay_series"]] == [[2.0]] * 2
+    assert [(item["quality"], item["count"]) for item in payload["quality_exclusions"]] == [
+        ("bad", 1)
+    ]
+    if group_by == "treatment":
+        compared = [line for line in payload["treatment_series"] if line["run_ids"]]
+        assert [(line["run_ids"], line["excluded_runs"]) for line in compared] == [
+            (run_ids, [])
+        ] * 2
 
 
 @pytest.fixture
