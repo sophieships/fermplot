@@ -285,6 +285,7 @@ def test_panel_grid_is_shared_and_uses_full_resolution_channel_readings(planning
     assert summary["mean"] == {"n": 1, "mean": 0.1, "sd": None, "min": None, "max": None}
 
 
+@pytest.mark.reference
 def test_all_bad_channel_acquisition_does_not_exclude_its_run(planning):
     client, engine, _ = planning
     first, second = _execution_rows(engine, statuses=("completed",) * 2)
@@ -448,6 +449,7 @@ def test_assays_use_the_sample_union_and_remain_separate_from_channels(client, a
     }
 
 
+@pytest.mark.reference
 def test_all_bad_assay_acquisition_does_not_exclude_its_run(client, assay_auth):
     client.headers["Authorization"] = assay_auth
     first, second = create_run("Two assays"), create_run("One assay")
