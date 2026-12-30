@@ -86,9 +86,10 @@ def test_manual_glucose_quality_flags_and_correction(client, headers):
     ("unit_symbol", "value", "bounds", "change", "rule"),
     [
         ("g/L", 150, {"validation_max": 200}, {"validation_max": 100}, "above_range"),
+        ("g/L", 150, {"validation_min": 100}, {"validation_min": 200}, "below_range"),
         ("mg/L", 150_000, {"validation_max": 200}, {"default_unit_id": None}, "above_range"),
     ],
-    ids=["upper-bound", "default-unit"],
+    ids=["upper-bound", "lower-bound", "default-unit"],
 )
 def test_metric_revision_refreshes_assay_range_flags(
     client, headers, unit_symbol, value, bounds, change, rule

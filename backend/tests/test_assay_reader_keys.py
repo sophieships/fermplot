@@ -65,19 +65,6 @@ def test_a_cedex_export_lists_each_test_code_once_with_its_unit(staging, client)
     assert listed == [("ODB", "OD"), ("GLC3B", "mmol/L"), ("AC2B", "mmol/L")]
 
 
-def test_a_vi_cell_report_lists_exactly_its_result_lines_with_the_units_they_state(staging, client):
-    staged_id = _staged(client, staging, VI_CELL)
-
-    listed = dict(_listed(client, staging, staged_id, "vi_cell_xr"))
-
-    assert list(listed) == _results_section(VI_CELL)
-    assert (listed["Viability (%)"], listed["Total viable cells / ml (x 10^6)"]) == (
-        "%",
-        "10^6 cells/mL",
-    )
-    assert listed["Images"] is None
-
-
 def test_a_cedex_export_read_as_a_vi_cell_report_is_refused_with_the_format_code(staging, client):
     staged_id = _staged(client, staging, CEDEX)
 
@@ -127,12 +114,18 @@ def test_a_file_over_the_preview_byte_bound_is_refused_before_it_is_read(
     )
 
 
-def test_an_upload_mapping_every_listed_key_completes_and_one_key_short_fails(staging, client):
+def test_a_vi_cell_report_lists_its_result_lines_and_an_upload_must_map_every_one(staging, client):
     picked = "Viability (%)"
     staged_id = _staged(client, staging, VI_CELL)
-    keys = [key for key, _ in _listed(client, staging, staged_id, "vi_cell_xr")]
-    analytes = {key: "viability_percent" if key == picked else None for key in keys}
-    dropped = next(key for key in reversed(keys) if key != picked)
+    listed = dict(_listed(client, staging, staged_id, "vi_cell_xr"))
+    assert list(listed) == _results_section(VI_CELL)
+    assert (listed[picked], listed["Total viable cells / ml (x 10^6)"], listed["Images"]) == (
+        "%",
+        "10^6 cells/mL",
+        None,
+    )
+    analytes = {key: "viability_percent" if key == picked else None for key in listed}
+    dropped = next(key for key in reversed(listed) if key != picked)
 
     complete = _uploaded(client, staging, analytes)
     _ingest()

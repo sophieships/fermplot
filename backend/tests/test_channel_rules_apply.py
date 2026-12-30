@@ -341,36 +341,39 @@ def test_applying_rules_races_a_source_then_run_writer(profiling, client, shape)
         assert pins(source_id) == (first, newer, 2)
 
 
-def test_rules_that_ignore_every_channel_a_source_holds_are_refused_and_keep_its_readings(
+def test_rules_must_leave_a_source_one_channel_it_holds_even_one_the_pinned_rules_ignored(
     profiling, client
 ):
     headers = profiling.session()
     layout = document(
         ["Time", "Tag", "Value"], [HOURS, {"role": "tag"}, value()], shape="long", units="none"
     )
-    example = b"Time,Tag,Value\n0,One,5\n1,One,6\n0,Two,7\n1,Two,8\n"
-    staged_id = _staged(client, headers, "example.csv", example)
-    rules = {"One": metric_rule("glucose", "g/L"), "Two": metric_rule("glucose", "g/L")}
+    held = b"Time,Tag,Value\n0,One,5\n1,One,6\n0,Two,7\n1,Two,8\n"
+    staged_id = _staged(client, headers, "example.csv", held + b"0,Absent,9\n")
+    glucose = metric_rule("glucose", "g/L")
+    rules = {"One": glucose, "Two": IGNORE, "Absent": glucose}
     profile_id, first = _approved_revision(client, headers, staged_id, layout, channels=rules)
     response = client.post(
         "/api/upload",
         data={"timezone": "UTC", "source_profile_revision_id": first},
-        files={"file": ("one-only.csv", b"Time,Tag,Value\n0,One,5\n1,One,6\n", "text/csv")},
+        files={"file": ("held.csv", held, "text/csv")},
         headers=keyed(headers),
     )
     assert response.status_code == 202, response.text
     _ingest()
     source_id = source_state(response.json()["job_id"])["source_id"]
-    _, second = _approved_revision(
+    with Session(engine) as db:
+        readings = _counted(db, source_id)
+    _, ignoring = _approved_revision(
         client,
         headers,
         staged_id,
         layout,
         profile_id=profile_id,
-        channels={**rules, "One": {"action": "ignore", "reason": "not_wanted"}},
+        channels={**rules, "One": IGNORE},
     )
 
-    refused = apply(client, headers, source_id, second)
+    refused = apply(client, headers, source_id, ignoring)
 
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
@@ -378,7 +381,18 @@ def test_rules_that_ignore_every_channel_a_source_holds_are_refused_and_keep_its
     )
     assert pins(source_id) == (first, first, 1)
     with Session(engine) as db:
-        assert _counted(db, source_id) == Counter({"One": 2})
+        assert _counted(db, source_id) == readings
+
+    _, swapped = _approved_revision(
+        client,
+        headers,
+        staged_id,
+        layout,
+        profile_id=profile_id,
+        channels={**rules, "One": IGNORE, "Two": glucose},
+    )
+    applied = apply(client, headers, source_id, swapped)
+    assert applied.status_code == 202, applied.text
 
 
 def test_the_database_never_moves_a_rules_pin_to_a_retired_profiles_revision(profiling, client):

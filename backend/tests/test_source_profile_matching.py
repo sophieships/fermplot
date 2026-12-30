@@ -168,6 +168,22 @@ def test_swapped_loggers_require_column_review_before_profile_reuse(profiling, c
         ).all()
         assert [val for channel in channels for val in channel.value] == [6.2]
 
+    unread = {"role": "unread", "reason": "other"}
+    unlabelled = document(["Time (h)", "pH"] * 2, [HOURS, value(), HOURS, unread])
+    _, unlabelled_revision = _approved_revision(
+        client, headers, first, unlabelled, name="Repeated headers without a series"
+    )
+    refused = _plain_upload(
+        client,
+        headers=keyed(headers),
+        content=swapped,
+        source_profile_revision_id=unlabelled_revision,
+    )
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (
+        409,
+        "source_profile_series_review_required",
+    )
+
 
 def test_two_profiles_that_read_a_file_exactly_are_both_listed_until_the_bound_is_reached(
     profiling, client, monkeypatch

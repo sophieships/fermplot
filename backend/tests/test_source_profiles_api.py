@@ -12,7 +12,7 @@ from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import engine
 from app.kernel.refusals import Refusal
 from app.kernel.wire import REPLAYED_HEADER
-from app.models.domain import AuditLog
+from app.models.domain import AuditLog, Species
 from app.services.source_profiles import require_session_credential
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
@@ -121,39 +121,46 @@ def test_a_profile_is_proposed_on_its_example_approved_once_and_read_back(profil
     assert (taken.status_code, _code(taken)) == (409, "source_profile_name_taken")
 
 
-def test_an_approval_is_refused_once_a_bound_metric_changes_until_its_new_preview_is_seen(
+def test_an_approval_is_refused_once_a_bound_metric_or_species_changes_until_its_new_preview_is_seen(
     profiling, client
 ):
     headers = profiling.session()
-    staged_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
-    profile_id = _propose(client, headers, staged_id).json()["result"]["id"]
+    layout = document(["Time (h)", "Acetate (g/L)"], [HOURS, value()])
+    staged_id = _staged(client, headers, "acetate.csv", b"Time (h),Acetate (g/L)\n0,1\n1,2\n")
+    profile_id = _propose(client, headers, staged_id, layout).json()["result"]["id"]
     revision = _profile(client, headers, profile_id)["revisions"][0]
 
     admin = dict(profiling.admin)
     catalogue_admin(admin)
-    edited = client.put("/api/metrics/od_600", json={"display_name": "Turbidity"}, headers=admin)
+    edited = client.put("/api/metrics/acetate_conc", json={"display_name": "Acetic"}, headers=admin)
     assert edited.status_code == 200, edited.text
 
     headers = profiling.session()
-    stale = _decide(
-        client,
-        headers,
-        profile_id,
-        revision["id"],
-        preview_digest=revision["preview_digest"],
-        source_file_id=staged_id,
-    )
+
+    def approval(digest):
+        return _decide(
+            client,
+            headers,
+            profile_id,
+            revision["id"],
+            preview_digest=digest,
+            source_file_id=staged_id,
+        )
+
+    stale = approval(revision["preview_digest"])
     assert (stale.status_code, _code(stale)) == (409, "preview_digest_mismatch")
-    current = _previewed(client, headers, staged_id, PROFILE_LAYOUT, "UTC")["preview_digest"]
-    assert current != revision["preview_digest"]
-    approved = _decide(
-        client,
-        headers,
-        profile_id,
-        revision["id"],
-        preview_digest=current,
-        source_file_id=staged_id,
-    )
+    renamed = _previewed(client, headers, staged_id, layout, "UTC")["preview_digest"]
+    assert renamed != revision["preview_digest"]
+
+    with Session(engine) as db:
+        acetate = db.get_one(Species, "acetate")
+        acetate.formula, acetate.charge = "C2H4O2", 0
+        db.commit()
+    stale = approval(renamed)
+    assert (stale.status_code, _code(stale)) == (409, "preview_digest_mismatch")
+
+    current = _previewed(client, headers, staged_id, layout, "UTC")["preview_digest"]
+    approved = approval(current)
     assert approved.status_code == 200, approved.text
     stored = _profile(client, headers, profile_id)["revisions"][0]
     assert (stored["preview_digest"], stored["approved_preview_digest"]) == (

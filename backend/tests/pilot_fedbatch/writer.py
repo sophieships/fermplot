@@ -43,7 +43,6 @@ CONTROLLER = (
     "CER (mol/h)",
     "RQ (1)",
 )
-SAMPLED_VOLUME = "Sampled volume total (mL)"
 OFFLINE = (
     "Sample code",
     "Draw time",
@@ -81,8 +80,7 @@ def write_controller(
     )
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, delimiter=";", lineterminator="\n")
-        twice = variant.get("add_sample_total", False)
-        writer.writerow([*CONTROLLER, SAMPLED_VOLUME] if twice else CONTROLLER)
+        writer.writerow(CONTROLLER)
         gap = variant.get("gap")
         for minute in range(0, len(readings), step_min):
             point = readings[minute]
@@ -108,8 +106,6 @@ def write_controller(
             cells = [_decimal_comma(value, instrument) for value, instrument in values]
             if gap and to_minute(gap["start_hour"]) <= minute <= to_minute(gap["end_hour"]):
                 cells[0] = gap["marker"]
-            if twice:
-                cells.append(_decimal_comma(point.sampled_l * 1000, "sample_volume_ml"))
             writer.writerow(
                 [(start + timedelta(minutes=minute)).isoformat(), CASE["vessel"]["label"], *cells]
             )

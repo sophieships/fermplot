@@ -19,7 +19,6 @@ HEADER = ["Time (h)", "Temp (°C)"]
 FIRST = [[0, 30.5], [1, 31.0], [2, 31.5], [3, 32.0]]
 SECOND = [[0, 20.5], [1, 21.0], [2, 21.5], [3, 22.0]]
 ROWS = [HEADER, *FIRST, [], HEADER, *SECOND]
-CSV = "".join(",".join(str(cell) for cell in row) + "\n" for row in ROWS).encode()
 NAMED = "Rows 1 and 7 hold the layout profile's header."
 
 

@@ -26,15 +26,12 @@ def _post_upload(
     csv_content: str,
     timezone: str | None = "UTC",
     run_id: str | None = None,
-    force_reprocess: bool = False,
 ):
     data = {}
     if timezone is not None:
         data["timezone"] = timezone
     if run_id is not None:
         data["run_id"] = run_id
-    if force_reprocess:
-        data["force_reprocess"] = "true"
 
     files = {"file": (filename, io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
     return client.post(

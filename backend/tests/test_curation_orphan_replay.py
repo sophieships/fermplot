@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import AuditLog, CurationAction, IngestionJob
+from app.models.domain import AuditLog, CurationAction, IngestionJob, Run
 from app.services.correction_service import CorrectionService
 from app.workers.ingestion import IngestionWorker
 from tests.test_curation_reprocess import (
@@ -213,7 +213,7 @@ def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_r
 
 
 @pytest.mark.integration
-def test_reversed_orphan_stays_retired_when_its_row_returns(
+def test_a_reversed_suspect_mark_whose_column_left_stays_retired_when_it_returns(
     requires_postgres,
     client,
     monkeypatch,
@@ -223,7 +223,14 @@ def test_reversed_orphan_stays_retired_when_its_row_returns(
     source_id = payload["data_source_id"]
     original_quality = _glucose_quality(source_id)
     with SessionLocal() as db:
-        action_id = str(_mark_first_glucose_invalid(db, source_id).id)
+        glucose = _measurement_for_source_cell(
+            db, source_id=source_id, column_name="Glucose (g/L)", row_index=0
+        )
+        action_id = str(
+            CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
+            .mark_suspect([glucose.cell], ctx=_ctx(), reason="The probe drifted")
+            .id
+        )
         db.commit()
     _reprocess_with(source_id, WITHOUT_GLUCOSE_CSV)
 
@@ -294,17 +301,19 @@ def test_each_source_shows_its_outcome_and_a_reversal_restores_only_where_it_rep
 ):
     source_a = _upload_and_ingest(client, monkeypatch, tmp_path, filename="source-a.csv")
     source_b = _upload_and_ingest(client, monkeypatch, tmp_path, filename="source-b.csv")
+    untouched = _upload_and_ingest(client, monkeypatch, tmp_path, filename="untouched.csv")
     a_id, b_id = source_a["data_source_id"], source_b["data_source_id"]
+    untouched_id = untouched["data_source_id"]
     with SessionLocal() as db:
         cells = [
             _measurement_for_source_cell(
                 db, source_id=source_id, column_name="Glucose (g/L)", row_index=row_index
             ).cell
-            for source_id, row_index in ((a_id, 0), (b_id, 0), (b_id, 1))
+            for source_id, row_index in ((a_id, 0), (b_id, 0), (b_id, 1), (untouched_id, 1))
         ]
         action_id = str(
             CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
-            .mark_invalid(cells, ctx=_ctx(), reason="Three probe readings failed")
+            .mark_invalid(cells, ctx=_ctx(), reason="Four probe readings failed")
             .id
         )
         db.commit()
@@ -322,9 +331,15 @@ def test_each_source_shows_its_outcome_and_a_reversal_restores_only_where_it_rep
         key=lambda outcome: outcome["data_source_id"],
     )
     assert (_glucose_quality(a_id), _glucose_quality(b_id)) == ("bad", "suspect")
+    assert (_glucose_quality(a_id, 1), _glucose_quality(untouched_id, 1)) == ("good", "bad")
+    with SessionLocal() as db:
+        revision = db.get_one(Run, UUID(untouched["run_id"])).data_revision
 
     response = _reverse(client, monkeypatch, action_id)
 
     assert response.status_code == 200, response.text
-    assert response.json()["affected_count"] == 1
+    assert response.json()["affected_count"] == 2
     assert (_glucose_quality(a_id), _glucose_quality(b_id)) == ("good", "suspect")
+    assert _glucose_quality(untouched_id, 1) == "good"
+    with SessionLocal() as db:
+        assert db.get_one(Run, UUID(untouched["run_id"])).data_revision == revision + 1

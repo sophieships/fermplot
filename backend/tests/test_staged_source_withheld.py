@@ -35,6 +35,7 @@ pytestmark = pytest.mark.integration
 SERIES = {
     "pH": ("ph", None),
     "Temp (g/L)": ("temperature", "reported_unit_incompatible"),
+    "DO (zorp)": ("do", "reported_unit_unresolved"),
     "CO2 (%)": ("co2_percent", "unit_evidence_unreviewed"),
     "Glucosee (mg/L)": ("glucose", "mapping_unconfirmed"),
 }
@@ -76,7 +77,7 @@ def _csv(headers) -> bytes:
 def _assert_withheld_alike(client, auth, run_id, series, expected) -> None:
     """The preview, the stored channels and run data withhold the same series.
 
-    A unit of another dimension stores no channel, so run data does not name it.
+    An unknown unit or one of another dimension stores no channel, so run data does not name it.
     """
     values, exclusions = run_data_admission(client, auth, run_id)
     reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
@@ -88,7 +89,7 @@ def _assert_withheld_alike(client, auth, run_id, series, expected) -> None:
     stored = {
         column: reason
         for column, reason in expected.items()
-        if reason != "reported_unit_incompatible"
+        if reason not in ("reported_unit_incompatible", "reported_unit_unresolved")
     }
     assert _stored_reasons(run_id) == {column: {reason} for column, reason in stored.items()}
     assert sorted(reported, key=str) == sorted((shown[column] for column in stored), key=str)
@@ -96,11 +97,14 @@ def _assert_withheld_alike(client, auth, run_id, series, expected) -> None:
 
 def test_a_preview_withholds_each_series_as_run_data_withholds_its_readings(previewing, client):
     _review_ph()
-    activate_ph_plan("adopt_canonical")
+    activate_ph_plan("withhold")
     staged_id = _staged(client, previewing, "withheld.csv", _csv(SERIES))
     layout = profile(["Time (h)", *SERIES], [HOURS, *[value()] * len(SERIES)])
+    withholding = _previewed(client, previewing, staged_id, layout, "UTC")
+    activate_ph_plan("adopt_canonical")
 
-    series = _previewed(client, previewing, staged_id, layout, "UTC")["series"]
+    preview = _previewed(client, previewing, staged_id, layout, "UTC")
+    series = preview["series"]
     run_id = create_run("withheld")
     _promoted(client, previewing, staged_id, layout, "UTC", run_id)
     _ingest()
@@ -109,6 +113,11 @@ def test_a_preview_withholds_each_series_as_run_data_withholds_its_readings(prev
         column: code for column, (code, _reason) in SERIES.items()
     }
     expected = {column: reason for column, (_code, reason) in SERIES.items()}
+    assert {row["channel"]: row["withheld"] for row in withholding["series"]} == {
+        **expected,
+        "pH": "reported_unit_missing",
+    }
+    assert withholding["preview_digest"] != preview["preview_digest"]
     _assert_withheld_alike(client, previewing["Authorization"], run_id, series, expected)
 
 

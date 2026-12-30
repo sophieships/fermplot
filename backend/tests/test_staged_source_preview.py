@@ -110,6 +110,26 @@ def _row_counts() -> dict[str, int]:
         }
 
 
+def _assert_german_series_as_written(series: list[dict]) -> None:
+    assert [s["channel"] for s in series] == ["DO (%)", "Temp (°C)", "pH"]
+    _, temperature, ph = series
+    assert (temperature["unit_symbol"], temperature["record_count"]) == ("°C", 3)
+    assert temperature["first"] == {
+        "row": 2,
+        "time_hours": 0.0,
+        "ts_utc": "2026-11-01T12:00:00Z",
+        "value": 37.0,
+        "value_raw": "37,0",
+    }
+    assert (temperature["last"]["row"], temperature["last"]["value_raw"]) == (4, "37,2")
+    assert temperature["binding"]["method"] == "exact"
+    assert temperature["binding"]["unit_resolution"] == "resolved"
+    assert (ph["binding"]["unit_resolution"], ph["binding"]["unit"]["symbol"]) == (
+        "absent_default",
+        "pH",
+    )
+
+
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_a_preview_shows_the_series_the_ingestion_of_its_promotion_stores(previewing, client, case):
     filename, content, profile, timezone = CASES[case]
@@ -128,32 +148,8 @@ def test_a_preview_shows_the_series_the_ingestion_of_its_promotion_stores(previe
     accounting = preview["accounting"]
     assert accounting["rows_read"] == max(stored_counts.values())
     assert (accounting["header_row"], accounting["rows_excluded"]) == (1, 0)
-
-
-def test_a_preview_reads_the_german_export_on_its_own_axis_as_written(previewing, client):
-    filename, content, profile, timezone = CASES["csv"]
-    staged_id = _staged(client, previewing, filename, content)
-
-    preview = _previewed(client, previewing, staged_id, profile, timezone)
-
-    temperature = next(s for s in preview["series"] if s["channel"] == "Temp (°C)")
-    assert [s["channel"] for s in preview["series"]] == ["DO (%)", "Temp (°C)", "pH"]
-    assert (temperature["unit_symbol"], temperature["record_count"]) == ("°C", 3)
-    assert temperature["first"] == {
-        "row": 2,
-        "time_hours": 0.0,
-        "ts_utc": "2026-11-01T12:00:00Z",
-        "value": 37.0,
-        "value_raw": "37,0",
-    }
-    assert (temperature["last"]["row"], temperature["last"]["value_raw"]) == (4, "37,2")
-    assert temperature["binding"]["method"] == "exact"
-    assert temperature["binding"]["unit_resolution"] == "resolved"
-    ph = next(s for s in preview["series"] if s["channel"] == "pH")
-    assert (ph["binding"]["unit_resolution"], ph["binding"]["unit"]["symbol"]) == (
-        "absent_default",
-        "pH",
-    )
+    if case == "csv":
+        _assert_german_series_as_written(preview["series"])
 
 
 def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previewing, client):

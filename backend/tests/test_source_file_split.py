@@ -332,15 +332,14 @@ def test_a_split_that_loses_its_staged_file_to_another_split_is_refused_as_consu
         assert db.scalar(select(func.count()).select_from(Run).where(Run.name == "Second")) == 0
 
 
-def test_a_split_of_more_than_ninety_six_rows_is_refused(splitting):
+def test_a_split_takes_ninety_six_rows_and_refuses_ninety_seven(splitting):
     client, engine = splitting
     wells = [f"{row}{column:02d}" for row in "ABCDEFGHI" for column in range(1, 13)][:97]
     staged_id = _staged(client, _plate(wells, hours=1))
+    rows = [{"series": well, "new_run_name": f"Plate {well}"} for well in wells]
     before = _counts(engine)
 
-    refused = _split(
-        client, staged_id, [{"series": well, "new_run_name": f"Plate {well}"} for well in wells]
-    )
+    refused = _split(client, staged_id, rows)
 
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"] == {
@@ -349,6 +348,8 @@ def test_a_split_of_more_than_ninety_six_rows_is_refused(splitting):
         "found": 97,
     }
     assert _counts(engine) == before
+    split = _split(client, staged_id, rows[:96])
+    assert split.status_code == 202, split.text
 
 
 def _refused_at_commit(engine, statement: str, parameters: dict) -> str:
