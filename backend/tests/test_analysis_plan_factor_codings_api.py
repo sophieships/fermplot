@@ -9,7 +9,13 @@ from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Experiment, FactorDefinition
 from tests.migration_fixtures import _refused
-from tests.planning_fixtures import _design_edit, _design_seed, _duplicate_command
+from tests.planning_fixtures import (
+    _binding_command,
+    _design_edit,
+    _design_seed,
+    _duplicate_command,
+    _execution_rows,
+)
 from tests.planning_fixtures import planning as planning
 from tests.test_analysis_plans_api import (
     EMPTY,
@@ -206,3 +212,83 @@ def test_factor_codings_refuse_foreign_factors_and_protect_the_revision(planning
     ):
         assert _refused(engine, statement, {"revision": current["id"]})[0] == "23514"
     assert _read(client, experiment)["current"] == current
+
+
+def test_a_center_point_entered_before_any_corner_leaves_the_plan_readable(planning):
+    client, engine, _ = planning
+    experiment = _new_experiment(client)
+
+    def edit(path, body):
+        result = _design_edit(client, experiment, path, body)
+        assert result.status_code == 200, result.text
+
+    edit(
+        "factors",
+        {
+            "factors": [
+                {"name": name, "kind": "numeric", "dimensionless": True, "position": position}
+                for position, name in enumerate(("Dose", "Feed"), start=1)
+            ]
+        },
+    )
+    edit(
+        "design-units",
+        {
+            "units": [
+                {
+                    "sample_role": "treatment",
+                    "design_role": "center_point" if position == 1 else "factorial",
+                    "replicate_kind": "independent",
+                    "position": position,
+                }
+                for position in range(1, 6)
+            ]
+        },
+    )
+    factors = client.get(f"/api/experiments/{experiment}/factors").json()["factors"]
+    units = client.get(f"/api/experiments/{experiment}/design-units").json()["units"]
+
+    def assign(rows):
+        edit(
+            "conditions",
+            {
+                "assignments": [
+                    {
+                        "unit_id": unit["id"],
+                        "factor_id": factor["id"],
+                        "kind": "planned",
+                        "value_numeric": level,
+                    }
+                    for unit, levels in rows
+                    for factor, level in zip(factors, levels, strict=True)
+                ]
+            },
+        )
+
+    runs = _execution_rows(engine, statuses=("completed",) * len(units))
+    bound = _binding_command(
+        client,
+        experiment,
+        {
+            "bindings": [
+                {"run_id": run, "unit_id": unit["id"]}
+                for run, unit in zip(runs, units, strict=True)
+            ]
+        },
+    )
+    assert bound.status_code == 200, bound.text
+
+    center, *corners = units
+    assign([(center, ("30", "2"))])
+    partial = _read(client, experiment)
+    assert partial["effects_model_suggestion"] is None
+    assert [item["coding"] for item in partial["effects_factor_coding_suggestions"]] == [None, None]
+
+    levels = [("20", "1"), ("20", "3"), ("40", "1"), ("40", "3")]
+    assign(list(zip(corners, levels, strict=True)))
+    complete = _read(client, experiment)
+    assert complete["effects_model_suggestion"]["model"] == "two_factor_interactions"
+    assert [item["coding"] for item in complete["effects_factor_coding_suggestions"]] == [
+        "number",
+        "number",
+    ]

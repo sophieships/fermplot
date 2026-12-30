@@ -43,6 +43,15 @@ export const OBJECTIVE_LABELS: Record<ResponseObjective, string> = {
   target: 'Target value',
   within_range: 'Within range',
 };
+const DEFINITION_FIELDS = [
+  'label',
+  'position',
+  'objective',
+  'target_value',
+  'range_low',
+  'range_high',
+  'is_primary',
+] as const;
 const ResponseBatchSchema = responseBatchSchema<ScientificSpecV2Input>();
 
 export type ResponseDraft = {
@@ -203,6 +212,28 @@ export function hasExistingResponseMutation(
 }
 
 /**
+ * Lists the drafted responses that have changed or retired since the draft was opened.
+ * `latest` must hold every active response and no retired one.
+ *
+ * Every draft counts, edited or not, because each stays editable from its original values once
+ * the latest revision is accepted.
+ */
+export function responseContextChanges(
+  drafts: readonly ResponseDraft[],
+  latest: readonly ResponseDefinition[]
+): string[] {
+  return drafts.flatMap(({ original }) => {
+    if (!original) return [];
+    const current = latest.find((row) => row.id === original.id);
+    if (!current) return [`${original.label} was retired.`];
+    return current.active_spec.id === original.active_spec.id &&
+      DEFINITION_FIELDS.every((field) => current[field] === original[field])
+      ? []
+      : [`The definition of ${original.label} changed.`];
+  });
+}
+
+/**
  * The atomic batch: changed definition fields only, explicit null to clear a target or range,
  * and a spec only when its effective content differs so a context-only edit keeps the version.
  */
@@ -267,15 +298,7 @@ export function prepareResponses(
     if (draft.original) {
       const previous = draft.original;
       const changes: Record<string, unknown> = {};
-      for (const field of [
-        'label',
-        'position',
-        'objective',
-        'target_value',
-        'range_low',
-        'range_high',
-        'is_primary',
-      ] as const) {
+      for (const field of DEFINITION_FIELDS) {
         const oldValue = previous[field];
         if (values[field] !== (typeof oldValue === 'string' ? oldValue.trim() : oldValue))
           changes[field] = values[field];

@@ -7,7 +7,14 @@ from uuid import uuid4
 import pytest
 
 from app.schemas.study_effects import EffectsFit
-from app.services.effects.fit import Refusal, Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.fit import (
+    Refusal,
+    Scale,
+    StudyEffects,
+    StudyUnit,
+    effects_coding_defaults,
+    fit_study_effects,
+)
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.designs import box_behnken, plackett_burman
@@ -365,3 +372,27 @@ def test_missing_response_exposes_partial_alias_of_excluded_main_effect(numeric)
     for name in ("A", "B"):
         assert shifts[name].coefficient == pytest.approx(-0.0769230769230769)
         assert shifts[name].correlation == pytest.approx(-0.0714285714285714)
+
+
+@pytest.mark.parametrize(
+    ("corners", "expected"),
+    [([], set()), (list(product(("20", "40"), ("1", "3"))), {"Dose", "Feed"})],
+    ids=["center-only", "complete"],
+)
+def test_coding_defaults_accept_a_center_point_before_any_corner(corners, expected):
+    names = ("Dose", "Feed")
+    units = [
+        StudyUnit(
+            str(index),
+            None,
+            dict(zip(names, levels, strict=True)),
+            [None],
+            True,
+            center=index == 0,
+        )
+        for index, levels in enumerate([("30", "2"), *corners])
+    ]
+    shape, numeric = effects_coding_defaults(units, names, names, None)
+    assert not shape.response_surface
+    assert not shape.definitive_screening
+    assert numeric == expected

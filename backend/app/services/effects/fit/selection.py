@@ -228,7 +228,7 @@ def effects_coding_defaults(
     if shape.response_surface or shape.definitive_screening:
         return shape, frozenset(numeric)
     non_center = [p for u, p in zip(units, points, strict=True) if not u.center]
-    grid = [set(levels) for levels in zip(*non_center, strict=True)]
+    grid = [{point[i] for point in non_center} for i in range(len(names))]
     admitted = [
         u
         for u, p in zip(units, points, strict=True)
