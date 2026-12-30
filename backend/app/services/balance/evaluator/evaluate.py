@@ -30,7 +30,15 @@ from app.services.balance.evaluator.results import (
     refused,
     refused_run_fact,
 )
-from app.services.balance.kernel import GasTotals, Refusal, RefusalReason, Series, window_change
+from app.services.balance.kernel import (
+    Channel,
+    GasTotals,
+    Refusal,
+    RefusalReason,
+    Series,
+    online_value,
+    window_change,
+)
 from app.services.balance.run_facts import RunFacts
 from app.services.scientific_methods import (
     REASON_OUTCOME,
@@ -118,20 +126,32 @@ def consumed_gas(gas: CompositionGas) -> CompositionGas:
 
 
 def _reported_ivcd(
-    run_input: RunEvaluationInput, quality: frozenset[str], start: float, end: float
-) -> tuple[BalanceInputAccounting, ReportedIVCD | None]:
+    run_input: RunEvaluationInput,
+    quality: frozenset[str],
+    start: float,
+    end: float,
+    max_bracket_gap_hours: float,
+) -> tuple[BalanceInputAccounting, ReportedIVCD | Refusal]:
     accounting, readings, _ = classify_balance_observations(
         run_input, quality, (start, end), online=True, logged=False, allow_left_censored=False
     )
     series = Series.from_points((time, value) for time, value, _ in readings)
-    change = window_change(series, start, end)
-    if change is None or not math.isfinite(change[0]):
-        return accounting, None
-    diff, times = change
+    for time in (start, end):
+        reading = online_value(
+            series,
+            time,
+            max_bracket_gap_hours=max_bracket_gap_hours,
+            channel=Channel.CONCENTRATION,
+        )
+        if isinstance(reading, Refusal):
+            return accounting, reading
+    diff, times = window_change(series, start, end)
+    if not math.isfinite(diff):
+        return accounting, Refusal(RefusalReason.OUT_OF_RANGE)
     try:
         value = normalize_value(diff, MILLION_CELL_DAYS_PER_MILLILITER, CELL_DAYS_PER_LITER)
     except ConversionOverflowError:
-        return accounting, None
+        return accounting, Refusal(RefusalReason.OUT_OF_RANGE)
     assert value is not None
     return accounting, ReportedIVCD(
         time_hours=times[-1], value_cell_days_per_l=value, reading_times_hours=times
@@ -236,23 +256,31 @@ def evaluate_balance_run(
         harvest=run.harvest,
     )
     integrals = result.viable_cell_integrals
-    if (
-        integrals is not None
-        and REPORTED_IVCD_INPUT in run.metric_ids
-        and REPORTED_IVCD_INPUT not in run.reasons
-    ):
-        assert result.actual_start_hours is not None and result.actual_end_hours is not None
-        accounting, reported = _reported_ivcd(
-            run.read(REPORTED_IVCD_INPUT),
-            quality,
-            result.actual_start_hours,
-            result.actual_end_hours,
-        )
+    unread = result.unread_inputs
+    if integrals is not None and REPORTED_IVCD_INPUT in run.metric_ids:
+        if (unresolved := run.reasons.get(REPORTED_IVCD_INPUT)) is not None:
+            accounting = BalanceInputAccounting()
+            unread = (*unread, REPORTED_IVCD_INPUT)
+            reported = Refusal(unresolved[0])
+        else:
+            assert result.actual_start_hours is not None and result.actual_end_hours is not None
+            accounting, reported = _reported_ivcd(
+                run.read(REPORTED_IVCD_INPUT),
+                quality,
+                result.actual_start_hours,
+                result.actual_end_hours,
+                spec.calculation.parameters.max_bracket_gap_hours,
+            )
         run_accounting[REPORTED_IVCD_INPUT] = accounting
-        integrals = integrals.model_copy(update={"reported": reported})
+        integrals = integrals.model_copy(
+            update={"reported_reason": reported.reason}
+            if isinstance(reported, Refusal)
+            else {"reported": reported}
+        )
     return replace(
         result,
         accounting={**result.accounting, **run_accounting},
+        unread_inputs=unread,
         viable_cell_integrals=integrals,
     )
 

@@ -285,6 +285,7 @@ export const RetainedBalanceResultSchema = z
             reading_times_hours: z.array(z.number()).optional(),
           })
           .nullable(),
+        reported_reason: z.string().optional(),
       })
       .nullable()
       .optional(),
