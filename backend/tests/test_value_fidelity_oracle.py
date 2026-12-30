@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -74,9 +75,9 @@ except psycopg.OperationalError:
     assert completed.stdout.split() == ["False", disposable], completed.stderr
 
 
-def test_regeneration_refuses_a_process_that_already_bound_an_engine(monkeypatch, no_connection):
-    import app.db.database  # noqa: F401
-
+def test_regeneration_refuses_a_process_that_already_bound_an_engine(
+    production_app, monkeypatch, no_connection
+):
     monkeypatch.setenv("TEST_DATABASE_URL", DISPOSABLE_URL)
     monkeypatch.setenv("TEST_MIGRATION_DATABASE_URL", DISPOSABLE_URL)
 
@@ -84,3 +85,11 @@ def test_regeneration_refuses_a_process_that_already_bound_an_engine(monkeypatch
         value_fidelity_oracle.main()
 
     assert os.environ["DATABASE_URL"] == "postgresql+psycopg://ambient@localhost/unchanged"
+
+
+def test_committed_fixture_is_the_generated_text_of_every_configured_file():
+    committed = (value_fidelity_oracle.FIXTURE_DIR / "expected.json").read_text(encoding="utf-8")
+    files = json.loads(committed)["files"]
+
+    assert files.keys() == value_fidelity_oracle.FILE_SPECS.keys()
+    assert value_fidelity_oracle.fixture_text(files) == committed

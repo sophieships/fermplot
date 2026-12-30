@@ -396,6 +396,11 @@ def with_stable_identities(observed: dict[str, Any]) -> dict[str, Any]:
     return _renamed(observed, names)
 
 
+def fixture_text(files: dict[str, Any]) -> str:
+    """Serialize the observations of every fixture file as the content of expected.json."""
+    return stable_json({"files": files, "format_version": 1}) + "\n"
+
+
 def main() -> None:
     """Regenerate expected.json through the shared production observation path."""
     from app.db.routing_guard import without_libpq_routing_environment
@@ -432,17 +437,9 @@ def main() -> None:
             seed_metrics(db)
         limiter.enabled = False
         with TestClient(app) as client:
-            expected = {
-                "files": {
-                    filename: with_stable_identities(
-                        observe_file(client, filename, ingest_session())
-                    )
-                    for filename in FILE_SPECS
-                },
-                "format_version": 1,
+            files = {
+                filename: with_stable_identities(observe_file(client, filename, ingest_session()))
+                for filename in FILE_SPECS
             }
 
-    (FIXTURE_DIR / "expected.json").write_text(
-        stable_json(expected) + "\n",
-        encoding="utf-8",
-    )
+    (FIXTURE_DIR / "expected.json").write_text(fixture_text(files), encoding="utf-8")
