@@ -797,8 +797,21 @@ def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedA
         raise InputsChanged()
 
 
-def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
-    fence_prepared(db, workspace_id, [prepared])
+def fence_input_vector(
+    db: Session, workspace_id: UUID, prepared: PreparedArtifact, *, pinned_compare: bool = False
+) -> None:
+    """Fence one prepared artifact's inputs.
+
+    Raises:
+        CompareCaptureChanged: Inputs changed and ``pinned_compare`` is true.
+        InputsChanged: Inputs changed and ``pinned_compare`` is false.
+    """
+    try:
+        fence_prepared(db, workspace_id, [prepared])
+    except InputsChanged as exc:
+        if not pinned_compare:
+            raise
+        raise CompareCaptureChanged() from exc
 
 
 def insert_materialization(
@@ -953,16 +966,8 @@ def create_artifact(
     *,
     pinned_compare: bool = False,
 ) -> CommandResult:
-    """Fence inputs and publish a new artifact.
-
-    Translates ``InputsChanged`` to ``CompareCaptureChanged`` when ``pinned_compare`` is true.
-    """
-    try:
-        fence_input_vector(db, context.workspace_id, prepared)
-    except InputsChanged as exc:
-        if not pinned_compare:
-            raise
-        raise CompareCaptureChanged() from exc
+    """Fence inputs and publish a new artifact."""
+    fence_input_vector(db, context.workspace_id, prepared, pinned_compare=pinned_compare)
     artifact, _ = insert_artifact(db, context, spec, prepared)
     return CommandResult(
         status_code=201,
@@ -998,8 +1003,10 @@ def add_version(
     artifact: Artifact,
     spec: ArtifactSpec,
     prepared: PreparedArtifact,
+    *,
+    pinned_compare: bool = False,
 ) -> CommandResult:
-    fence_input_vector(db, context.workspace_id, prepared)
+    fence_input_vector(db, context.workspace_id, prepared, pinned_compare=pinned_compare)
     version = _new_version(db, context, artifact.id, spec, prepared, artifact.version_count + 1)
     materialization = insert_materialization(db, context, artifact.id, version, prepared)
     db.flush()
