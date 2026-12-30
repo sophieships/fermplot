@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any, Literal
 from zipfile import ZipFile
 
+from .workspace_bundle_csv import iter_assay_rows
+
 _MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
 _ASSAY_COLUMNS = (
     "sample_time_hours",
@@ -102,10 +104,8 @@ def readings(
                     }
             return
 
-        # A structured assay value can pass csv's 128 KiB field limit; the bundle budget bounds it.
-        csv.field_size_limit(max(csv.field_size_limit(), _MAX_UNCOMPRESSED_BYTES))
         with bundle.open("assays.csv") as raw:
-            for row in csv.DictReader(TextIOWrapper(raw, encoding="utf-8", newline="")):
+            for row in iter_assay_rows(raw, "assays.csv", manifest["bundle_format_version"]):
                 yield {
                     **header,
                     **{key: row[key] for key in _ASSAY_COLUMNS},

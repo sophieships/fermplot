@@ -6,6 +6,10 @@ import csv
 import io
 import json
 import zipfile
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
+from itertools import count
+from typing import IO
 
 from ._digests import load_digests
 from .workspace_bundle_models import (
@@ -146,30 +150,58 @@ def _is_canonical_structure(text: str) -> bool:
     return isinstance(value, (dict, list)) and spelling == text.encode()
 
 
-def _validate_assays_csv(archive: zipfile.ZipFile, member: str, errors: list[str]) -> None:
+@contextmanager
+def _whole_archive_field_limit() -> Generator[None, None, None]:
     # A structured value can pass csv's 128 KiB field limit; the archive budget bounds it.
-    csv.field_size_limit(max(csv.field_size_limit(), WORKSPACE_BUNDLE_MAX_BYTES))
-    value_json = ASSAYS_HEADER.index("value_json")
+    previous = csv.field_size_limit(WORKSPACE_BUNDLE_MAX_BYTES)
+    try:
+        yield
+    finally:
+        csv.field_size_limit(previous)
+
+
+def iter_assay_rows(
+    raw: IO[bytes], member: str, run_bundle_format_version: int
+) -> Iterator[dict[str, str]]:
+    """Yield each ``assays.csv`` row once it matches its run bundle format.
+
+    Raises:
+        ValueError: The header, a row's width or a ``value_json`` cell breaks the format.
+    """
+    expected = ASSAYS_HEADER_V4 if run_bundle_format_version == 4 else ASSAYS_HEADER
+    reader = csv.reader(io.TextIOWrapper(raw, encoding="utf-8", newline=""))
+    if tuple(next(reader, ())) != expected:
+        raise ValueError(f"{member}: CSV header mismatch")
+    for line_no in count(2):
+        # The limit is process-wide, so it is not held while a caller has the row.
+        with _whole_archive_field_limit():
+            cells = next(reader, None)
+        if cells is None:
+            return
+        if len(cells) != len(expected):
+            raise ValueError(
+                f"{member}:{line_no}: expected {len(expected)} columns, got {len(cells)}"
+            )
+        row = dict(zip(expected, cells, strict=True))
+        value_json = row.get("value_json", "")
+        if value_json and not _is_canonical_structure(value_json):
+            raise ValueError(
+                f"{member}:{line_no}: value_json must be a canonical JSON object or array"
+            )
+        yield row
+
+
+def _validate_assays_csv(
+    archive: zipfile.ZipFile, member: str, run_bundle_format_version: int, errors: list[str]
+) -> None:
     try:
         with archive.open(member, "r") as raw:
-            reader = csv.reader(io.TextIOWrapper(raw, encoding="utf-8", newline=""))
-            header = next(reader, None)
-            if header is None or tuple(header) != ASSAYS_HEADER:
-                errors.append(f"{member}: CSV header mismatch")
-                return
-            for line_no, row in enumerate(reader, start=2):
-                if len(row) != len(ASSAYS_HEADER):
-                    errors.append(
-                        f"{member}:{line_no}: expected {len(ASSAYS_HEADER)} columns, got {len(row)}"
-                    )
-                    return
-                if row[value_json] and not _is_canonical_structure(row[value_json]):
-                    errors.append(
-                        f"{member}:{line_no}: value_json must be a canonical JSON object or array"
-                    )
-                    return
+            for _row in iter_assay_rows(raw, member, run_bundle_format_version):
+                pass
     except (UnicodeDecodeError, csv.Error, KeyError) as exc:
         errors.append(f"{member}: unreadable CSV ({exc})")
+    except ValueError as exc:
+        errors.append(str(exc))
 
 
 def verify_run_csvs(
@@ -196,10 +228,7 @@ def verify_run_csvs(
             count_rows=True,
         )
     if "assays.csv" in rel_members:
-        if run_bundle_format_version == 4:
-            _check_csv_header(archive, f"{prefix}/assays.csv", ASSAYS_HEADER_V4, errors)
-        else:
-            _validate_assays_csv(archive, f"{prefix}/assays.csv", errors)
+        _validate_assays_csv(archive, f"{prefix}/assays.csv", run_bundle_format_version, errors)
     for csv_name in ("events.csv", "phases.csv"):
         if csv_name in rel_members:
             _check_csv_header(archive, f"{prefix}/{csv_name}", CSV_MEMBER_HEADERS[csv_name], errors)

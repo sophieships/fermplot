@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import csv
 import json
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from app.portable.fermplot import bundle
 from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from app.portable.fermplot.workspace_bundle_models import ASSAYS_HEADER
-from tests.test_workspace_bundle_verifier import _csv_bytes, _write_valid_bundle
+from tests.test_workspace_bundle_verifier import NOW, _csv_bytes, _write_valid_bundle
 
 MANIFEST_SCHEMA = "schemas/manifest.schema.json"
 # The manifest schema and an assay table as the last v1 release wrote them.
@@ -112,3 +115,61 @@ def test_assay_row_without_every_column_fails(tmp_path):
     report = verify_workspace_bundle(bundle_path)
 
     assert len(report.errors) == 1 and "assays.csv:2: expected" in report.errors[0]
+
+
+def _run_bundle(path: Path, version: int, assays: bytes) -> Path:
+    manifest = {
+        "bundle_format_version": version,
+        "selection": {"resolution": "full"},
+        "components": {"assays": {"included": True}},
+        "run": {"id": "run-1"},
+        "data_revision": "1",
+        "generated_at": NOW.isoformat(),
+    }
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(manifest))
+        archive.writestr("assays.csv", assays)
+    return path
+
+
+V4_ROW = V1_ASSAYS + b"S-1" + b"," * V1_ASSAYS.count(b",") + b"\r\n"
+
+
+@pytest.mark.parametrize(
+    ("version", "assays"),
+    [(4, V4_ROW), (5, _assays_csv("")), (5, _assays_csv('{"a": [1.5, null]}'))],
+)
+def test_run_reader_yields_the_same_columns_from_each_format(tmp_path, version, assays):
+    (row,) = bundle.readings(_run_bundle(tmp_path / "run.zip", version, assays), "assays")
+
+    assert (row["run_id"], row["value"], row["advisory"]) == ("run-1", "", "")
+    assert "value_json" not in row
+
+
+@pytest.mark.parametrize(
+    ("version", "assays", "error"),
+    [
+        (5, V4_ROW, "assays.csv: CSV header mismatch"),
+        (4, _assays_csv(""), "assays.csv: CSV header mismatch"),
+        *(
+            (5, _assays_csv(cell), "assays.csv:2: value_json must be a canonical JSON")
+            for cell in ("[NaN]", '{"a":1}', "trace")
+        ),
+    ],
+)
+def test_run_reader_refuses_assays_that_break_the_format(tmp_path, version, assays, error):
+    path = _run_bundle(tmp_path / "run.zip", version, assays)
+
+    with pytest.raises(ValueError, match=error):
+        list(bundle.readings(path, "assays"))
+
+
+def test_reading_a_large_structured_value_leaves_the_csv_field_limit_alone(tmp_path):
+    trace = json.dumps([index / 7 for index in range(10_000)])
+    limit = csv.field_size_limit()
+    assert len(trace) > limit
+    path = _run_bundle(tmp_path / "run.zip", 5, _assays_csv(trace))
+
+    for _row in bundle.readings(path, "assays"):
+        assert csv.field_size_limit() == limit
+    assert csv.field_size_limit() == limit
