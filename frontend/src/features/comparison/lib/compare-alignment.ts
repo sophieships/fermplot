@@ -61,6 +61,7 @@ export function anchorEventName(
   const { event_kind: kind, occurrence, label } = comparison.event_alignment ?? {};
   if (!kind) return null;
   const name = (humanizeCode(kind) || kind).toLowerCase();
+  if (typeof occurrence === 'number') return `occurrence ${occurrence} of ${name}`;
   // The server puts the occurrence in the label only when a run repeats the event.
   return label?.toLowerCase().startsWith(`${occurrence} `) ? `${occurrence} ${name}` : name;
 }

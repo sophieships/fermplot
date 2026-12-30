@@ -169,6 +169,7 @@ export default function CompareView() {
   const showSummary =
     group === 'run' &&
     (panels.length > 0 ||
+      Boolean(comparison?.at_time_results?.length) ||
       (!loading &&
         !metricsLoading &&
         !error &&
