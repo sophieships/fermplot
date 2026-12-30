@@ -83,7 +83,12 @@ def test_revising_another_responses_limit_captures_the_old_search(study):
 
     before = read_peak()
     assert not before["fit"].get("candidates")
-    assert before["fit"]["candidate_refusal"]["reason"] == "no_feasible_setting"
+    assert before["fit"]["candidate_refusal"] == {
+        "reason": "no_feasible_setting",
+        "response_labels": ["Other response"],
+        "response_runs_per_unit": [[1, 1]],
+        "limited_response_ids": [other],
+    }
     saved = revise(20)
     assert saved.status_code == 200, saved.text
     after = read_peak()
@@ -127,21 +132,10 @@ def test_candidate_search_can_require_a_second_response_to_pass(study):
     assert constrained["prediction"]["estimate"] < unconstrained["prediction"]["estimate"]
 
 
-@pytest.mark.parametrize(
-    ("study", "refresh_limit", "verdict", "reason"),
-    [
-        (("box-behnken", "maximize", "F"), False, "unknown", "limited_response_not_fitted"),
-        (LIMITED, True, "fail", "no_feasible_setting"),
-    ],
-    indirect=["study"],
-    ids=["unfitted-limit", "infeasible-limit"],
-)
-def test_limited_search_explains_why_it_found_no_candidate(study, refresh_limit, verdict, reason):
+@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F")], indirect=True)
+def test_limited_search_explains_that_the_other_response_is_not_fitted(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
-    if refresh_limit:
-        other = _versions(study.client, study.experiment_id)["Other response"]["id"]
-    else:
-        other = add_other_response(study, study.experiment_id, primary=False)
+    other = add_other_response(study, study.experiment_id, primary=False)
     limits = {**QUADRATIC, "response_limits": [{"response_id": other, "upper": 2}]}
     saved = _revise(study.client, study.experiment_id, limits)
     assert saved.status_code == 200, saved.text
@@ -154,16 +148,15 @@ def test_limited_search_explains_why_it_found_no_candidate(study, refresh_limit,
         return response["fit"]
 
     [candidate] = read_fit()["candidates"]
-    assert candidate["limits"][0]["verdict"] == verdict
+    assert candidate["limits"][0]["verdict"] == "unknown"
     saved = _revise(study.client, study.experiment_id, {**limits, "constrain_candidates": True})
     assert saved.status_code == 200, saved.text
 
     fit = read_fit()
     assert not fit.get("candidates")
     assert fit["candidate_refusal"] == {
-        "reason": reason,
+        "reason": "limited_response_not_fitted",
         "response_labels": ["Other response"],
-        **({"response_runs_per_unit": [[1, 1]]} if refresh_limit else {}),
         "limited_response_ids": [str(other)],
     }
 

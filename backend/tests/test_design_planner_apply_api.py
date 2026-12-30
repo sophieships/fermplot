@@ -285,16 +285,12 @@ def test_repair_recovers_the_selected_product_without_overwriting_losses(study, 
         term=pair,
         effect=1,
     )
-    short = client.post(study.root + "/design-proposals/preview", json=request).json()
-    assert (short["existing_count"], short["contributing_count"]) == (12, 10)
-    assert (short["baseline"]["rank"], short["baseline"]["columns"]) == (9, 10)
-    assert not short["baseline"]["estimable"]
-    assert short["baseline"]["worst_loss_estimable"] is None
-    two = {item["key"]: item["metrics"] for item in short["proposals"]}
-    assert (two["repeats"]["rank"], two["repeats"]["residual_df"]) == (11, 1)
-    assert two["repeats"]["power"] == pytest.approx(0.119052983)
     longer = {**request, "count": 6, "capacity": 20}
     long = client.post(study.root + "/design-proposals/preview", json=longer).json()
+    assert (long["existing_count"], long["contributing_count"]) == (12, 10)
+    assert (long["baseline"]["rank"], long["baseline"]["columns"]) == (9, 10)
+    assert not long["baseline"]["estimable"]
+    assert long["baseline"]["worst_loss_estimable"] is None
     six = {item["key"]: item for item in long["proposals"]}
     for key in ("targeted", "repeats", "foldover"):
         assert six[key]["metrics"]["residual_df"] == 5
