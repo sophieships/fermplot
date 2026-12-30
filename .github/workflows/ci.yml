@@ -4,7 +4,7 @@ on:
   # No paths filter on pull_request: "CI success" is the required check on main and
   # only resolves if the workflow runs.
   pull_request:
-    types: [ opened, synchronize, reopened, ready_for_review, converted_to_draft ]
+    types: [ opened, synchronize, reopened ]
   push:
     branches: [ main ]
   workflow_dispatch:
@@ -37,7 +37,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read
       contents: read
       pull-requests: read
       issues: read
@@ -105,9 +104,7 @@ jobs:
               pull_number: context.payload.pull_request.number,
             });
             const current = pull.data.head.sha === context.payload.pull_request.head.sha;
-            // A draft push queued past ready_for_review: the ready_for_review run gates the head.
-            const sameState = context.payload.pull_request.draft === pull.data.draft;
-            core.setOutput('active', String(current && sameState));
+            core.setOutput('active', String(current));
 
       - name: Checkout
         if: steps.live.outputs.active == 'true'
@@ -115,12 +112,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-
-      # The API does not report the merge commit a run tested, so this step's name records it.
-      - name: Observe base ${{ github.event.pull_request.base.sha }} merge ${{ github.sha }}
-        if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: ./.github/actions/observe-draft-run
 
       # scripts/ci_probe_files.py says what a probe runs.
       - name: Read the merge train probe's test files
@@ -771,11 +762,10 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
   ci-success:
-    # A draft's or a dispatched branch's run reports under its own name, so it never stands
-    # in for the ready head's check, which the train reads by name.
+    # A dispatched branch's run reports under its own name, so it never stands in for the
+    # pull request's check, which the train reads by name.
     name: >-
-      ${{ github.event.pull_request.draft && 'CI success (draft)'
-      || github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'train/') && 'CI success (branch run)'
+      ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'train/') && 'CI success (branch run)'
       || 'CI success' }}
     # The sole required status check (ruleset protect_main): the per-area jobs are
     # path-gated and cannot resolve on a diff that skips them. EVERY job in this file
@@ -796,7 +786,7 @@ jobs:
       - browser-journey
       - train-probe
       - metrics-ratchet
-    # Cancellation of a ready run must fail the gate; a skipped check permits merging.
+    # A cancelled run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
