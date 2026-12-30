@@ -208,6 +208,7 @@ def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():
             metric_id=METRIC,
             output_unit_id=UNIT,
             output_dimensionless=False,
+            choices=[],
             created_at=datetime.now(timezone.utc),
         ),
     )

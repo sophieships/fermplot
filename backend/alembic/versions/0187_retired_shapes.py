@@ -4,7 +4,7 @@ Requires every acquisition to be ``recorded``, every analysis plan revision to n
 change and control state, every response job to pin its dependencies, every response
 specification version to hold its choices, and every pilot registration to hold its
 approved catalogue. The upgrade fails, and changes nothing, if a row lacks one. Alpha
-needs no corpus reload: its generation 4 slot holds no such row.
+needs no corpus reload beyond the slot rebuild that data generation 4 already forces.
 
 Revision ID: retired_shapes_20261230
 Revises: export_read_scope_20261228
