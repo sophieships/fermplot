@@ -5,12 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import SourceFileBatchFile
-from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.source_file_split_fixtures import _counts, _plate, _split, _staged
-from tests.test_experiment_confirmations import _bind, _commit, _draft, _review
+from tests.test_experiment_confirmations import NOISY, _bind, _commit, _draft, _review
 from tests.test_source_file_batches import _plan, _readings, _revision
 
 pytestmark = pytest.mark.integration
@@ -19,7 +18,6 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def closed_destination(study, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    refresh_effects_values(study, (2.9, 3.1, 3.1, 2.9))
     _, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
     run_id = _draft(study)
@@ -30,6 +28,7 @@ def closed_destination(study, monkeypatch, tmp_path):
     return destination, {experiment_id: _etag(study.client, experiment_id)}
 
 
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_split_refuses_a_closed_confirmation_before_queuing_any_series(study, closed_destination):
     destination, etags = closed_destination
     staged_id = _staged(study.client, _plate(["A01", "A02"]))
@@ -51,6 +50,7 @@ def test_split_refuses_a_closed_confirmation_before_queuing_any_series(study, cl
     assert study.client.get(f"/api/source-files/{staged_id}").status_code == 200
 
 
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_batch_refuses_a_closed_confirmation_before_planning_any_file(study, closed_destination):
     destination, etags = closed_destination
     revision_id = _revision(study.client)

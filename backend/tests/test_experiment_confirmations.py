@@ -1,5 +1,6 @@
 """Prospective checks use the reviewed prediction and one fresh bound run."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -15,7 +16,7 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import MeasurementType, Run, Unit
 from app.workers.ingestion import IngestionWorker
-from tests.analysis_plan_fixtures import refresh_effects_values
+from tests.analysis_plan_fixtures import StudyCase, refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.delegated_fixtures import VIEWER_USER_ID
 from tests.migration_fixtures import _refused
@@ -29,10 +30,7 @@ from tests.test_effects_artifact_api import _invalidate
 
 pytestmark = pytest.mark.integration
 PATH = "/effects/confirmations"
-
-
-def _seed_noisy(study, values=(2.9, 3.1, 3.1, 2.9)):
-    refresh_effects_values(study, values)
+NOISY = StudyCase(values=(2.9, 3.1, 3.1, 2.9))
 
 
 def _review(study, *, block=None, **values):
@@ -196,9 +194,8 @@ def test_model_changes_before_the_result_and_only_the_original_interval_governs(
 
 
 @pytest.mark.core
-@pytest.mark.parametrize("study", ["mixed"], indirect=True)
+@pytest.mark.parametrize("study", [replace(NOISY, variant="mixed")], indirect=True)
 def test_exact_setting_reserved_once_and_sealed_to_the_plan_and_response(study, migrated_engine):
-    _seed_noisy(study)
     study.write(
         "PUT",
         "/design-units",
@@ -296,8 +293,8 @@ def test_block_average_and_substitutions_cannot_be_committed(study):
 
 
 @pytest.mark.core
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_stale_inputs_before_and_during_commit_leave_no_unit(study, monkeypatch):
-    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     before = study.client.get(study.root + "/design-units").json()
     prepare = experiment_effects.prepare_confirmation
@@ -321,10 +318,10 @@ def test_stale_inputs_before_and_during_commit_leave_no_unit(study, monkeypatch)
 
 
 @pytest.mark.core
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_commit_requires_scientist_visibility_key_and_review_etag(
     study, api_client, principal_factory
 ):
-    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     path = study.root + PATH
     assert (
@@ -373,11 +370,11 @@ def test_commit_requires_scientist_visibility_key_and_review_etag(
         assert hidden.json() == {"detail": {"code": "not_found"}}
 
 
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_binding_and_move_reject_prior_runs_and_replacement_after_unassignment(
     study, scalar_fixture
 ):
     old = _draft(study)
-    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     unit_id = item["unit_id"]
@@ -412,10 +409,10 @@ def test_binding_and_move_reject_prior_runs_and_replacement_after_unassignment(
     assert closed["inside"] is None
 
 
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_recorded_deviation_or_replaced_response_never_judges_the_saved_prediction(
     study, scalar_fixture
 ):
-    _seed_noisy(study)
     original, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     run = _draft(study)
@@ -448,8 +445,8 @@ def test_recorded_deviation_or_replaced_response_never_judges_the_saved_predicti
     assert changed["original"] == original
 
 
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_prediction_must_be_exactly_storable_in_the_active_factor_units(study):
-    _seed_noisy(study)
     path = study.root + PATH
     for dose in ("6.0000000000000000001", "6"):
         read, body, headers = _review(study, Dose=dose)
@@ -480,11 +477,10 @@ def test_prediction_must_be_exactly_storable_in_the_active_factor_units(study):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", ["log"], indirect=True)
+@pytest.mark.parametrize("study", [replace(NOISY, variant="log")], indirect=True)
 def test_log_prediction_retains_reporting_units_and_withholds_a_nonpositive_result(
     study, scalar_fixture
 ):
-    _seed_noisy(study)
     read, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     review = item["original"]["confirmation"]
@@ -504,9 +500,9 @@ def test_log_prediction_retains_reporting_units_and_withholds_a_nonpositive_resu
     assert check["inside"] is None
 
 
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_upload_to_a_committed_unit_compares_the_published_result(study, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    _seed_noisy(study)
     original, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     queued = _destination_upload(

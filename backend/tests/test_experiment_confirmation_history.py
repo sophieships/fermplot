@@ -1,5 +1,7 @@
 """Availability of the observed response for one committed prediction."""
 
+from dataclasses import replace
+
 import pytest
 from sqlalchemy.orm import Session
 
@@ -12,13 +14,13 @@ from tests.scientific_regression.edge_fixtures import create_reporting_limit_ass
 from tests.test_analysis_plan_limits_api import _response_id, _save
 from tests.test_effects_artifact_api import _invalidate
 from tests.test_experiment_confirmations import (
+    NOISY,
     _bind,
     _commit,
     _draft,
     _history,
     _publish,
     _review,
-    _seed_noisy,
 )
 from tests.test_study_effects_censoring_api import _prepare_response
 
@@ -64,7 +66,7 @@ def test_retired_response_closes_the_check_and_preserves_the_prediction(
 ):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _declare_limit(study, lower=3)
-    _seed_noisy(study)
+    refresh_effects_values(study, NOISY.values)
     original, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
     study.write("PUT", "/responses", {"responses": [{"id": body["response_id"], "retire": True}]})
@@ -127,9 +129,9 @@ def test_saved_and_live_comparisons_require_a_resolved_assay_result(
         assert observed["limits"][0]["verdict"] == "unknown"
 
 
+@pytest.mark.parametrize("study", [NOISY], indirect=True)
 def test_a_withdrawn_run_closes_the_check_and_refuses_an_upload(study, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
 
@@ -151,9 +153,8 @@ def test_a_withdrawn_run_closes_the_check_and_refuses_an_upload(study, monkeypat
     assert _history(study)[0]["reason"] == "binding_closed"
 
 
-@pytest.mark.parametrize("study", ["mixed"], indirect=True)
+@pytest.mark.parametrize("study", [replace(NOISY, variant="mixed")], indirect=True)
 def test_removed_label_prevents_committing_the_old_prediction(study):
-    _seed_noisy(study)
     original, _, _ = _review(study, Dose="6", Feed="low:light")
     feed = original["confirmation"]["factor_values"][1]
     study.write(
