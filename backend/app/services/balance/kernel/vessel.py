@@ -302,7 +302,8 @@ class Vessel:
     def integrated_volume(self, start: float, end: float, end_volume: float) -> float:
         """Integrate working volume on the vessel clock through the supplied closing reading."""
         check_span(self.series, Channel.VOLUME, None, start, end, self.gap)
-        last_reading = knots(start, end, self.series.times_hours)[-2]
+        times = self.series.times_hours
+        last_reading = times[bisect_left(times, end) - 1]
         recorded, closing_density = self._volume_terms(end)
         undrawn = end_volume * closing_density - recorded
         clock = knots(start, end, self.clock)
@@ -310,7 +311,8 @@ class Vessel:
         for time in clock[:-1]:
             numerator, denominator = self._volume_terms(time)
             if time > last_reading:
-                # Interpolation after the last reading already includes part of the closing draw.
+                # Interpolation after the last reading already includes part of the closing draw,
+                # and that reading can precede the start.
                 numerator += undrawn * (time - last_reading) / (end - last_reading)
             if numerator <= 0:
                 raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
