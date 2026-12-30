@@ -262,7 +262,7 @@ def study(scalar_fixture, api_client, request):
 
 def _build_study(fixture, client, variant, objective):
     factorial = variant in ("factorial", "screening", "mixed", "unexecuted-cell")
-    saturated = variant in ("lenth", "lenth-log")
+    saturated = variant == "lenth-log"
     quadratic = variant in ("quadratic", "quadratic-saturated")
     reference_name = {
         "box-behnken": "F",
@@ -276,9 +276,7 @@ def _build_study(fixture, client, variant, objective):
         if reference_design
         else list("ABCDEFG")
         if saturated
-        else (
-            ["Dose", "Feed"] if factorial or variant in ("grid", "comparison-budget") else ["Dose"]
-        )
+        else (["Dose", "Feed"] if factorial or variant == "grid" else ["Dose"])
     )
     absent = 3 if variant == "unexecuted-cell" else None
     blocks = None
@@ -306,14 +304,6 @@ def _build_study(fixture, client, variant, objective):
     elif variant == "grid":
         settings = list(product(("1", "2", "3"), repeat=2))
         centers = {4}
-    elif variant == "comparison-budget":
-        # Comparing the eight unbalanced doses with the best leaves too little for the feeds.
-        settings = [[f"D{index % 8}", f"F{index % 5}"] for index in range(14)]
-        categorical = {
-            name: {level: level for level in sorted({row[column] for row in settings})}
-            for column, name in enumerate(names)
-        }
-        centers = set()
     elif variant == "replicated-quadratic":
         settings = [[level] for level in ("-1", "0", "1") for _ in range(2)]
         centers = {2, 3}

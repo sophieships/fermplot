@@ -66,10 +66,12 @@ def _repair(study, **changes):
     return study.client.post(study.root + "/design-proposals/preview", json={**body, **changes})
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_missing_replicate_is_repaired_even_when_its_setting_has_a_value(study):
     with Session(study.engine) as db, db.begin():
         _lose_value(db, study.run_ids[0])
-    study.refresh(study.run_ids)
+    _invalidate(study, study.run_ids[0])
+    study.refresh(study.run_ids[:1])
     result = _repair(study)
     assert result.status_code == 200, result.text
     preview = result.json()

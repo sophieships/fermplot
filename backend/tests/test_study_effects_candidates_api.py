@@ -3,6 +3,7 @@
 import pytest
 
 from tests.analysis_plan_fixtures import (
+    StudyCase,
     add_other_response,
 )
 from tests.analysis_plan_fixtures import study as study
@@ -12,6 +13,10 @@ from tests.test_analysis_plans_api import EMPTY, _revise
 from tests.test_study_effects_prediction_api import _effects, _prediction
 
 pytestmark = pytest.mark.integration
+
+# Both responses hold the same peaks, so a limit on one bounds the search for the other.
+LIMITED = StudyCase("replicated-quadratic", "maximize", (12, 14, 14, 16, 12, 14), other=True)
+QUADRATIC = {**EMPTY, "effects_model": "full_quadratic"}
 
 
 @pytest.mark.reference
@@ -50,7 +55,7 @@ def test_candidate_range_judges_each_block_even_when_the_average_fits(study):
             assert limit["bounds"][1] < lower
 
 
-@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F", True)], indirect=True)
+@pytest.mark.parametrize("study", [LIMITED], indirect=True)
 def test_revising_another_responses_limit_captures_the_old_search(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     other = _versions(study.client, study.experiment_id)["Other response"]["id"]
@@ -62,6 +67,7 @@ def test_revising_another_responses_limit_captures_the_old_search(study):
             {
                 **EMPTY,
                 "constrain_candidates": True,
+                "effects_model": "full_quadratic",
                 "response_limits": [{"response_id": other, "upper": upper}],
             },
         )
@@ -78,7 +84,7 @@ def test_revising_another_responses_limit_captures_the_old_search(study):
     before = read_peak()
     assert not before["fit"].get("candidates")
     assert before["fit"]["candidate_refusal"]["reason"] == "no_feasible_setting"
-    saved = revise(7)
+    saved = revise(20)
     assert saved.status_code == 200, saved.text
     after = read_peak()
     [candidate] = after["fit"]["candidates"]
@@ -95,11 +101,11 @@ def test_revising_another_responses_limit_captures_the_old_search(study):
     assert capture.json()["response"] == before
 
 
-@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F", True)], indirect=True)
+@pytest.mark.parametrize("study", [LIMITED], indirect=True)
 def test_candidate_search_can_require_a_second_response_to_pass(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     other = _versions(study.client, study.experiment_id)["Other response"]["id"]
-    limits = {**EMPTY, "response_limits": [{"response_id": other, "upper": 6.5}]}
+    limits = {**QUADRATIC, "response_limits": [{"response_id": other, "upper": 18}]}
     saved = _revise(study.client, study.experiment_id, limits)
     assert saved.status_code == 200, saved.text
 
@@ -117,7 +123,7 @@ def test_candidate_search_can_require_a_second_response_to_pass(study):
     constrained = candidate()
     [limit] = constrained["limits"]
     assert limit["verdict"] == "pass"
-    assert limit["bounds"][1] == pytest.approx(6.5, abs=1e-6)
+    assert limit["bounds"][1] == pytest.approx(18, abs=1e-6)
     assert constrained["prediction"]["estimate"] < unconstrained["prediction"]["estimate"]
 
 
@@ -125,7 +131,7 @@ def test_candidate_search_can_require_a_second_response_to_pass(study):
     ("study", "refresh_limit", "verdict", "reason"),
     [
         (("box-behnken", "maximize", "F"), False, "unknown", "limited_response_not_fitted"),
-        (("box-behnken", "maximize", "F", True), True, "fail", "no_feasible_setting"),
+        (LIMITED, True, "fail", "no_feasible_setting"),
     ],
     indirect=["study"],
     ids=["unfitted-limit", "infeasible-limit"],
@@ -136,7 +142,7 @@ def test_limited_search_explains_why_it_found_no_candidate(study, refresh_limit,
         other = _versions(study.client, study.experiment_id)["Other response"]["id"]
     else:
         other = add_other_response(study, study.experiment_id, primary=False)
-    limits = {**EMPTY, "response_limits": [{"response_id": other, "upper": 2}]}
+    limits = {**QUADRATIC, "response_limits": [{"response_id": other, "upper": 2}]}
     saved = _revise(study.client, study.experiment_id, limits)
     assert saved.status_code == 200, saved.text
 

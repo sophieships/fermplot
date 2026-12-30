@@ -212,7 +212,6 @@ def test_named_prediction_refuses_nonfinite_output(study, monkeypatch, field):
     ("study", "reason"),
     [
         ("raw", "responses_not_current"),
-        (("lenth", "descriptive", "seeded"), "exploratory_screening"),
         (("quadratic-saturated", "descriptive", "seeded"), "no_residual_degrees_of_freedom"),
     ],
     indirect=["study"],

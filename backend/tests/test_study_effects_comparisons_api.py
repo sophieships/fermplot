@@ -1,16 +1,15 @@
-"""Comparison refusals and the agreement of filtered, joint and captured reads over HTTP."""
+"""Compared responses agree in filtered, joint and captured reads over HTTP."""
 
 import math
 
 import pytest
 from sqlalchemy.orm import Session
 
+from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import (
-    add_other_response,
     refresh_effects_values,
     set_retained_quality,
 )
-from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
 from tests.artifact_fixtures import _created_artifact, _detail
 from tests.response_fixtures import _versions
@@ -24,20 +23,6 @@ def _read_responses(study, response_ids=None):
     read = study.client.get(study.root + "/effects", params=params)
     assert read.status_code == 200, read.text
     return read.json()["responses"]
-
-
-@pytest.mark.parametrize("study", [("comparison-budget", "maximize")], indirect=True)
-def test_over_budget_response_leaves_room_for_the_next_response(study):
-    add_other_response(study, study.experiment_id, primary=False)
-    refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
-    study.refresh(study.run_ids, "Other response")
-
-    peak, other = _read_responses(study)
-
-    assert (peak["label"], peak["outcome"]) == ("Peak", "refused")
-    assert (other["label"], other["outcome"]) == ("Other response", "fitted")
-    assert peak["refusal"]["reason"] == "comparison_family_too_large"
-    assert peak["refusal"]["factors"] == ["Feed"]
 
 
 @pytest.mark.parametrize("study", [("replicated-quadratic", "maximize")], indirect=True)

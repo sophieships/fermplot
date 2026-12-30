@@ -353,8 +353,12 @@ def test_a_first_limited_result_stales_the_saved_search_refusal(study):
     assert (freshness["data_state"], freshness["reasons"]) == ("stale", ["result_changed"])
 
 
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_withheld_fit_refuses_every_write_without_publishing(study):
     spec = effects_artifact_spec(study)
+    artifact_id = _created_artifact(study, spec)
+    before = _head(study, artifact_id)
+    _invalidate(study, study.run_ids[0])
     assert study.effects()["outcome"] == "withheld"
 
     def refused(answer):
@@ -365,26 +369,19 @@ def test_withheld_fit_refuses_every_write_without_publishing(study):
         }
 
     refused(_create(study, spec))
-    assert _counts(study) == (0, 0, 0, 0)
-
-    study.refresh(study.run_ids)
-    artifact_id = _created_artifact(study, spec)
-    before = _head(study, artifact_id)
-    _invalidate(study, study.run_ids[0])
     refused(_command(study, artifact_id, "refresh", {}))
     refused(_command(study, artifact_id, "versions", {"spec": {**spec, "title": "New title"}}))
     assert _counts(study) == (1, 1, 1, 1)
     assert _head(study, artifact_id)["payload_hash"] == before["payload_hash"]
 
 
-@pytest.mark.parametrize("study", ["quadratic-saturated"], indirect=True)
+@pytest.mark.parametrize("study", [("quadratic-saturated", "descriptive", "seeded")], indirect=True)
 def test_a_refused_fit_is_saved_and_a_retired_response_is_unavailable(study):
     study.write(
         "PUT",
         "/analysis-plan",
         {"document": {"schema_version": 1, "effects_model": "full_quadratic"}},
     )
-    study.refresh(study.run_ids)
     live = study.effects()
     assert live["outcome"] == "refused"
     artifact_id = _created_artifact(study, effects_artifact_spec(study))
