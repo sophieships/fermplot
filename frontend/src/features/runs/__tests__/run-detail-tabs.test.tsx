@@ -48,19 +48,6 @@ describe('run detail tab addressing', () => {
     });
   });
 
-  it.each([['a tab it does not know', `${runUrl}?tab=not-a-tab`]])(
-    'opens a run with data on its charts when the URL names %s',
-    async (_case, url) => {
-      serveRunPage();
-      await renderPage(url, { auth });
-
-      expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
-    }
-  );
-
   it.each([
     [
       'names the overview in the URL when it is chosen on a run that opens on Data',

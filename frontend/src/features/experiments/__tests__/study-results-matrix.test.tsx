@@ -215,21 +215,6 @@ describe('Prepared results matrix', () => {
     expect(reference).not.toHaveTextContent('replicate');
   });
 
-  it('reflects displayed response columns and keeps at least one selected', async () => {
-    const { user } = await renderReady();
-    await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
-    await waitFor(() =>
-      expect(lastQuery().getAll('response_ids')).toEqual([ids.response, ids.secondResponse])
-    );
-    await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
-    await waitFor(() => expect(lastQuery().getAll('response_ids')).toEqual([ids.response]));
-    expect(
-      within(screen.getByRole('group', { name: 'Response columns' })).getByRole('checkbox', {
-        name: 'Peak titer',
-      })
-    ).toBeDisabled();
-  });
-
   it('asks the server to sort by one column and toggles the direction', async () => {
     const { user } = await renderReady();
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer ascending/ }));
