@@ -128,6 +128,7 @@ export function useExperimentAction<TBody extends object>({
       if (active(controller)) setLatest(rows);
     } catch (failure) {
       if (!active(controller)) return;
+      if (reviewsCompletion) setLatest(null);
       if (isAccessRefusal(failure)) denied(ids);
       // eslint-disable-next-line no-restricted-syntax -- a conflict reload inside a command; the message says the draft is kept.
       else setError('Could not load the latest experiments. Your draft is preserved.');

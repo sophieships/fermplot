@@ -467,22 +467,32 @@ it('drops the acknowledgment when a conflict resolves every completion warning',
   });
 });
 
-it('keeps the draft and blocks completion while the latest warnings cannot be read', async () => {
-  api.on('post', TRANSITIONS, inTurn(refusal(412, 'Changed'), receipt));
-  api.on('get', STUDY, refusal(409, { code: 'prepared_cohort_over_capacity' }));
-  await renderStudy(<ExperimentLifecycle experiment={experiment} />, admin);
-  const user = await chooseLifecycle('Complete experiment');
-  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
-  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
-  await user.click(await screen.findByRole('button', { name: 'Load latest experiments' }));
-  expect(await screen.findByText(/Could not load the latest experiments/)).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Use reviewed revisions/ })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Complete experiment' })).toBeDisabled();
-  expect(screen.getByLabelText('Conclusion')).toHaveValue('Recorded conclusions');
+it.each([
+  ['a refusal', refusal(409, { code: 'prepared_cohort_over_capacity' })],
+  ['a server failure', refusal(503, 'Unavailable')],
+])(
+  'discards the reviewed warnings and keeps the draft when a reload meets %s',
+  async (_, failure) => {
+    const { user, accept } = await conflictAfterAcknowledging(['no_response_definitions']);
+    expect(accept).toBeEnabled();
 
-  serveRevision('2', []);
-  expect(await loadLatest(user)).toBeEnabled();
-});
+    api.on('get', STUDY, failure);
+    await user.click(screen.getByRole('button', { name: 'Load latest experiments' }));
+    expect(await screen.findByText(/Could not load the latest experiments/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Use reviewed revisions/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Complete experiment' })).toBeDisabled();
+    expect(screen.getByLabelText('Conclusion')).toHaveValue('Recorded conclusions');
+    expect(screen.getByLabelText(/Reason for completing/)).toHaveValue('Exploratory study');
+
+    serveRevision('3', ['no_response_definitions']);
+    const recovered = await loadLatest(user);
+    expect(recovered).toBeEnabled();
+    await user.click(recovered);
+    await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+    await waitFor(() => expect(transitions()).toHaveLength(3));
+    expect(transitions()[2].revision).toBe(studyEtag('3'));
+  }
+);
 
 it('adds separately labeled references with an explicit display order', async () => {
   await renderStudy(<ExperimentReferences experiment={experiment} active />, admin);
