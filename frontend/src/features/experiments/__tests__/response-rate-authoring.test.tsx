@@ -181,6 +181,18 @@ describe('Reviewed rate authoring', () => {
   });
 });
 
+it('lets a custom event response replace the served default tolerance', async () => {
+  const user = userEvent.setup();
+  await renderWithProviders(<RateFields />);
+  await screen.findByText('Titer (titer) · Inactive');
+  await user.selectOptions(screen.getByLabelText('Calculation'), 'event_value:v1');
+  const tolerance = screen.getByLabelText('Tolerance (hours, inclusive) · Default');
+  expect(tolerance).toHaveValue('0.5');
+  await user.clear(tolerance);
+  await user.type(tolerance, '3');
+  expect(screen.getByLabelText('Tolerance (hours, inclusive)')).toHaveValue('3');
+});
+
 it('requests eligible metrics and authors a harvest titer with source-specific tolerance', async () => {
   const metric = {
     ...glucose,

@@ -38,8 +38,11 @@ describe('axisLayout', () => {
     }
   );
 
-  it('lays an unmeasured chart out as one of the assumed width', () => {
-    expect(axisLayout(null, [1, 2, 3])).toEqual(axisLayout(UNMEASURED_WIDTH_PX, [1, 2, 3]));
+  it('leaves most of the assumed width to the plot before the chart is measured', () => {
+    const layout = axisLayout(null, [1, 2, 3, 4]);
+
+    expect(layout.gridLeft).toBe(AXIS_NAME_ROOM_PX);
+    expect(layout.gridLeft + layout.gridRight).toBeLessThan(UNMEASURED_WIDTH_PX / 2);
   });
 
   it.each([40])('keeps the grid margins inside a %ipx container', (width) => {

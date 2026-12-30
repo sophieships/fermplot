@@ -9,6 +9,7 @@ import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/ex
 import { ConditionDraftEditor } from '../components/condition-draft-editor';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
+import { DesignUnitPaste } from '../components/design-unit-paste';
 import { DesignUnitsPanel } from '../components/design-units-panel';
 import {
   conditionDraft,
@@ -241,6 +242,38 @@ it('retains a conflicted draft and requires explicit revision review before anot
   expect(retry.revision).toBe(studyEtag('2'));
   expect(retry.key).not.toBe(first.key);
   expect(retry.body).toEqual(first.body);
+});
+
+it('advances the suggested order for repeated paste and preserves an explicitly edited order', async () => {
+  const onApply = vi.fn();
+  const user = userEvent.setup();
+  const view = await renderStudy(
+    <DesignUnitPaste firstPosition={1} disabled={false} onApply={onApply} />
+  );
+  await user.click(screen.getByText('Paste planned units'));
+  await user.type(
+    screen.getByRole('textbox', { name: 'Tab-separated planned units' }),
+    'Feed A\ttreatment\nControl A\tcontrol'
+  );
+  await user.click(screen.getByRole('button', { name: 'Preview pasted units' }));
+  await user.click(screen.getByRole('button', { name: 'Add 2 previewed units to draft' }));
+  expect(onApply.mock.calls[0][0].map((row: { position: string }) => row.position)).toEqual([
+    '1',
+    '2',
+  ]);
+  view.rerender(<DesignUnitPaste firstPosition={3} disabled={false} onApply={onApply} />);
+  expect(screen.getByLabelText('First order position')).toHaveValue(3);
+  await user.type(
+    screen.getByRole('textbox', { name: 'Tab-separated planned units' }),
+    'Feed B\ttreatment'
+  );
+  await user.click(screen.getByRole('button', { name: 'Preview pasted units' }));
+  await user.click(screen.getByRole('button', { name: 'Add 1 previewed units to draft' }));
+  expect(onApply.mock.calls[1][0][0].position).toBe('3');
+  await user.clear(screen.getByLabelText('First order position'));
+  await user.type(screen.getByLabelText('First order position'), '42');
+  view.rerender(<DesignUnitPaste firstPosition={4} disabled={false} onApply={onApply} />);
+  expect(screen.getByLabelText('First order position')).toHaveValue(42);
 });
 
 it('requires a run only for recorded condition edits', async () => {

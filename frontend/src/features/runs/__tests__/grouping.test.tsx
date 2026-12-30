@@ -8,7 +8,7 @@ import {
   runCheckbox,
 } from '@/__tests__/test-utils';
 import { RunsTable } from '../components/runs-table';
-import { groupByExperiment } from '../lib/grouping';
+import { groupByExperiment, groupData } from '../lib/grouping';
 
 const runs = generateTestRuns(4).map((run, index) => ({
   ...run,
@@ -75,4 +75,29 @@ describe('RunsTable grouping', () => {
     await user.click(runCheckbox(runs[1].name));
     expect(onSelectionChange).toHaveBeenLastCalledWith(new Set([runs[0].id, runs[1].id]));
   });
+
+  it.each(['program'] as const)(
+    'sorts %s groups alphabetically with missing values last',
+    (field) => {
+      const records = runs.map((run, index) => ({
+        ...run,
+        [field]: [undefined, 'Zurich', 'Basel', undefined][index],
+      }));
+      for (const ordered of [records, [...records.slice(1), records[0]]]) {
+        const grouped = groupData(ordered, field, new Set([`${field}-Basel`]));
+        expect(
+          grouped
+            .filter((row) => row.rowType === 'group')
+            .map((row) => [row.groupName, row.groupCount])
+        ).toEqual([
+          ['Basel', 1],
+          ['Zurich', 1],
+          [`No ${field}`, 2],
+        ]);
+        expect(grouped.filter((row) => row.rowType === 'data').map((row) => row.data?.id)).toEqual([
+          runs[2].id,
+        ]);
+      }
+    }
+  );
 });

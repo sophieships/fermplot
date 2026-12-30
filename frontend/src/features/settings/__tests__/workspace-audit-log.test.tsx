@@ -95,6 +95,67 @@ describe('WorkspaceAuditLogView', () => {
     expect(createRow).toHaveTextContent('—');
   });
 
+  it('expands and collapses before/after JSON snapshots for a row', async () => {
+    const user = userEvent.setup();
+    await openView();
+
+    await screen.findByRole('row', { name: /alice@lab\.org/ });
+    const expandUpdate = screen.getByRole('button', { name: 'Expand snapshot for event 101' });
+    expect(expandUpdate).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(expandUpdate);
+
+    expect(screen.getByRole('button', { name: 'Collapse snapshot for event 101' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    expect(screen.getByText(/"status": "draft"/)).toBeInTheDocument();
+    expect(screen.getByText(/"status": "running"/)).toBeInTheDocument();
+    expect(screen.getByText('198.51.100.5')).toBeInTheDocument();
+    expect(screen.getByText('fermplot-test')).toBeInTheDocument();
+    expect(screen.getByText('Change reason:')).toBeInTheDocument();
+    expect(screen.getByText('Reason note:')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Collapse snapshot for event 101' }));
+    expect(screen.queryByText(/"status": "draft"/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Expand snapshot for event 102' }));
+    expect(screen.getByText('None')).toBeInTheDocument();
+    expect(screen.getByText(/"name": "Nightly sync"/)).toBeInTheDocument();
+  });
+
+  it('applies actor, action, target type, target ID, change reason, and date filters and clears them', async () => {
+    const user = userEvent.setup();
+    await openView();
+    await screen.findByRole('row', { name: /alice@lab\.org/ });
+
+    await user.type(screen.getByLabelText('Actor'), 'alice@lab.org');
+    await user.selectOptions(screen.getByLabelText('Action'), 'update');
+    await user.selectOptions(screen.getByLabelText('Target type'), 'run');
+    await user.type(screen.getByLabelText('Target ID'), 'run-77');
+    await user.selectOptions(screen.getByLabelText('Change reason'), 'recalibration');
+    await user.type(screen.getByLabelText('From date'), '2026-09-01');
+    await user.type(screen.getByLabelText('To date'), '2026-09-30');
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+    await waitFor(() =>
+      expect(lastQuery()).toEqual({
+        actor: 'alice@lab.org',
+        action: 'update',
+        target_type: 'run',
+        target_id: 'run-77',
+        change_reason: 'recalibration',
+        from_date: '2026-09-01T00:00:00Z',
+        to_date: '2026-09-30T23:59:59.999Z',
+        limit: '50',
+        offset: '0',
+      })
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(lastQuery()).toEqual({ limit: '50', offset: '0' }));
+  });
+
   it('refuses an inverted date range before sending a request', async () => {
     const user = userEvent.setup();
     await openView();

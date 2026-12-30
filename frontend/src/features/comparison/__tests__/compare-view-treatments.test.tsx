@@ -241,4 +241,39 @@ describe('Compare treatment mean lines', () => {
     expect(plotted().bands).toHaveLength(2);
     expect(within(screen.getByTestId('treatment-strip')).getByText('n = 3')).toBeVisible();
   });
+
+  it('offers treatment exports and changes the spread in the panel table', async () => {
+    const user = userEvent.setup();
+    const { search } = serveTreatments(api, [3]);
+    const view = await renderView(
+      <CompareView />,
+      `${search}&band=ci&cols=product_concentration:at_t:8`
+    );
+    await screen.findByTestId('cohort-panel-grid');
+    expect(compared(api).at(-1)).toEqual(
+      expect.objectContaining({
+        group_by: 'treatment',
+        at_times: [{ metric_code: 'product_concentration', requested_hours: 8 }],
+      })
+    );
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /^Export$/ }));
+    expect(screen.getByRole('menuitem', { name: 'CSV, treatment readings' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'CSV, treatment summary' })).toBeEnabled();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('radio', { name: 'Range' }));
+    await waitFor(() =>
+      expect(new URLSearchParams(view.router.state.location.searchStr).get('band')).toBe('range')
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByRole('menuitem', { name: 'Export PNG' })).toBeEnabled();
+    expect(menu.getByRole('menuitem', { name: 'Export CSV, 1 treatment' })).toBeEnabled();
+    await user.click(menu.getByRole('menuitem', { name: 'View as table' }));
+    const table = await screen.findByRole('dialog', { name: /Bracketed linear interpolation/ });
+    expect(
+      within(table).getByRole('row', { name: /Setpoint 1.*3.*4.1.*3.70 to 4.50 · range/ })
+    ).toBeVisible();
+  });
 });

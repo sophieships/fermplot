@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, deferredBody, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { apiClient } from '@/lib/api/client';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { previewOf, STAGED_ID } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import type { components } from '@/lib/api/generated/openapi';
 import {
@@ -210,4 +211,31 @@ it('requires a fresh preview when the reviewed bindings have changed', async () 
   await correction();
   expect(uploadButton()).toBeDisabled();
   expect(stagedFiles(api)).toHaveLength(1);
+});
+
+it('shows a catalog header without changing the file or accepting a correction', async () => {
+  api.on('get', '/api/metrics', {
+    metrics: [metricFixture('lactate_conc', 'Lactate concentration', { default_unit_id: 'grams' })],
+    total: 1,
+    limit: 100,
+    offset: 0,
+  });
+  api.on('get', '/api/units', [
+    unitFixture({
+      id: 'grams',
+      name: 'Grams per liter',
+      symbol: 'g/L',
+      unit_type: 'mass',
+      base_unit_id: null,
+    }),
+  ]);
+  api.on('post', SPECIFIED_SCHEMA, typo);
+  await select('export.csv');
+  await correction();
+  fireEvent.click(screen.getByText('Header format'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Look up a column header' }));
+  fireEvent.click(await screen.findByText('Lactate concentration'));
+  expect(await screen.findByText('lactate_conc [g/L]')).toBeVisible();
+  expect(uploadButton()).toBeDisabled();
+  expect(api.requestsTo('post', SPECIFIED_SCHEMA)).toHaveLength(1);
 });

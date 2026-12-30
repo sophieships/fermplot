@@ -1,10 +1,11 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders as render } from '@/__tests__/test-utils';
 import { RunActionsMenu } from '../components/run-actions-menu';
+import { RunOpeningAmountsDialog } from '../components/run-opening-amounts-dialog';
 
 const runId = 'run-1';
 const path = `/api/runs/${runId}/opening-amounts`;
@@ -61,4 +62,31 @@ it('removes a declaration through run actions and refreshes the list', async () 
   expect(remove).toHaveBeenCalledOnce();
   expect(remove).toHaveBeenCalledWith(expect.stringMatching(/\S/));
   expect(screen.queryByText(declaration.reason)).toBeNull();
+});
+
+it.each([
+  [
+    { code: 'inoculation_event_missing', inoculation_event_count: 0 },
+    'No inoculation event is recorded for this run.',
+  ],
+])('shows the reason recorded by the opening check (%j)', async (detail, message) => {
+  const user = userEvent.setup();
+  const check = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname !== path) throw new Error(`Unexpected request ${url.pathname}`);
+      const species = url.searchParams.get('check_species');
+      if (!species) return jsonResponse([]);
+      check(species);
+      return jsonResponse({ detail }, { status: 409 });
+    })
+  );
+  await render(<RunOpeningAmountsDialog runId={runId} canEdit onClose={vi.fn()} />, {});
+  await user.type(screen.getByRole('textbox', { name: 'Species code' }), 'product');
+  await user.click(screen.getByRole('button', { name: 'Check opening' }));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(message));
+  expect(check).toHaveBeenCalledWith('product');
+  expect(screen.getByRole('button', { name: 'Declare zero' })).toBeDisabled();
 });

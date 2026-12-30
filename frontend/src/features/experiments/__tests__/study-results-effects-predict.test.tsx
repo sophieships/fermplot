@@ -405,6 +405,32 @@ it('qualifies the main-effects center mean even when fit checks raise no warning
   ).toBeVisible();
 });
 
+it.each([
+  {
+    estimate: 10.007,
+    confidence: [10.003, 10.011],
+    prediction: [10.001, 10.013],
+    one_sided: [10.002, 10.012],
+  },
+] satisfies NonNullable<PredictionChange['prediction']>[])(
+  'nests the bounds printed around $estimate',
+  async (forecast) => {
+    const results = await predicted({
+      prediction: forecast,
+      limit: { lower: null, upper: 11, verdict: 'pass', bounds: forecast.one_sided },
+    });
+    const { estimate, confidence, prediction: interval, one_sided } = forecast;
+    expect(results.getByText(`Estimate ${estimate} g/L`)).toBeVisible();
+    expect(results.getByText(/^95% confidence/)).toHaveTextContent(
+      `${confidence.join(' to ')} g/L`
+    );
+    expect(results.getByText(/^95% prediction/)).toHaveTextContent(`${interval.join(' to ')} g/L`);
+    expect(results.getByText(/^Pass · < 11 g\/L/)).toHaveTextContent(
+      `${one_sided.join(' to ')} g/L`
+    );
+  }
+);
+
 async function predicted(
   { prediction: forecast, ...result }: PredictionChange,
   changes: Partial<EffectsFit> = {}

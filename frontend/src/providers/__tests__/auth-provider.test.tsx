@@ -387,4 +387,19 @@ describe('AuthProvider workspace resolution', () => {
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(meRequests()).toHaveLength(2);
   });
+
+  it('rejects a pending transition when the provider unmounts', async () => {
+    answerMe(adminPrincipal(sandboxId), adminPrincipal(companyId));
+    const { router, unmount } = await renderProvider('/runs/old-workspace-run');
+    await screen.findByText('Development Sandbox');
+    const navigation = holdNavigation(router);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start unmount transition' }));
+    await waitFor(() => expect(navigation.targets).toEqual(['/runs']));
+    expect(unmountTransition).not.toBeNull();
+
+    unmount();
+
+    await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
+  });
 });

@@ -140,6 +140,11 @@ function panelLines(panel: CohortPanel) {
 describe('comparison colours follow the run, not the panel', () => {
   const slots = assignRunColorSlots(new Map(), [RUN_A, RUN_B]);
 
+  it('colours every cohort series by its run slot', () => {
+    const [panel] = panelsFor([RUN_A, RUN_B], slots);
+    expect(panelLines(panel).map((line) => line.itemStyle?.color)).toEqual(['blue', 'green']);
+  });
+
   it('keeps a run its colour when the cohort in front of it shrinks', () => {
     const [both] = panelsFor([RUN_A, RUN_B], slots);
     const survivors = assignRunColorSlots(slots, [RUN_B]);

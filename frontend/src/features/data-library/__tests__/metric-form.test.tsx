@@ -2,7 +2,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubApiFetch } from '@/__tests__/fetch-stub';
+import { jsonResponse } from '@/__tests__/json-response';
 import { testQueryWrapper } from '@/__tests__/query-client';
+import { toast } from '@/__tests__/toast-mock';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { Metric } from '@/lib/api/endpoints/metrics';
 import { MetricForm } from '../components/metric-form';
@@ -126,6 +128,32 @@ describe('MetricForm', () => {
 
       expect(screen.getByText(message)).toBeInTheDocument();
       expect(api.requests).toEqual([]);
+    }
+  );
+
+  it.each([
+    [
+      'a duplicate code',
+      409,
+      "Metric with code 'titer' already exists",
+      'A metric with this code already exists.',
+    ],
+  ])(
+    'says why a create was refused for %s and keeps the draft',
+    async (_case, status, detail, message) => {
+      api.on('post', '/api/metrics', jsonResponse({ detail }, { status }));
+      const { onSuccess } = renderForm();
+
+      await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
+      await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
+        expect(screen.getByRole('button', { name: 'Create metric' })).toBeEnabled();
+      });
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog', { name: 'Create metric' })).toBeVisible();
+      expect(screen.getByLabelText('Display name')).toHaveValue('Titer');
     }
   );
 

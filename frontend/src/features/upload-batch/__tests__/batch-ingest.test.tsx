@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import type { SourceFileBatchReceipt } from '@/lib/api/endpoints/source-files';
 import {
@@ -98,6 +98,59 @@ describe('BatchView ingest', () => {
       expect(within(counts).getByText('Ingested').nextSibling).toHaveTextContent('2')
     );
     expect(api.requestsTo('post', INGEST)).toHaveLength(2);
+  });
+
+  it('lists several hundred failures as one line per reason, most frequent first', async () => {
+    const failed = (position: number, code: string) =>
+      batchFile(position, {
+        position,
+        source_file_id: fileId(position),
+        filename: `run-${position}.csv`,
+        status: 'failed',
+        run: null,
+        reason: { code, message: null, row: 4, column: 'B', cell: 'n/a' },
+      });
+    const rows = [
+      ...Array.from({ length: 120 }, (_, index) => failed(index, 'layout_not_matched')),
+      ...Array.from({ length: 280 }, (_, index) => failed(120 + index, 'value_not_numeric')),
+    ];
+    const read = batchRead({
+      failed: 400,
+      reasons: [
+        { status: 'failed', code: 'layout_not_matched', count: 120 },
+        { status: 'failed', code: 'value_not_numeric', count: 280 },
+      ],
+      files: rows,
+    });
+    api.on('post', INGEST, read);
+    api.on('get', READ_BATCH, read);
+    const saved = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:failures');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
+    await openBatch(BATCH);
+
+    const reasons = await screen.findByRole('list', { name: 'Reasons' });
+    const lines = within(reasons).getAllByRole('button');
+    expect(lines.map((line) => line.textContent)).toEqual([
+      '280FailedValue not numeric',
+      '120FailedThis file no longer matches the revision.',
+    ]);
+    fireEvent.click(lines[0]);
+    expect(lines[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(within(reasons).getByText('run-120.csv').parentElement).toHaveTextContent(
+      'run-120.csv, row 4, column B, cell "n/a"'
+    );
+    expect(within(reasons).getAllByText(/^run-\d+\.csv$/)).toHaveLength(50);
+    expect(within(reasons).getByText('230 more in the CSV')).toBeVisible();
+    expect(plans(api)).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect(click.mock.contexts).toEqual([
+      expect.objectContaining({ download: `batch-${BATCH}-failures.csv` }),
+    ]);
+    const records = (await (saved.mock.calls[0][0] as Blob).text()).split('\r\n');
+    expect(records).toHaveLength(401);
+    expect(records[0]).toBe('file,status,code,message,row,column,cell');
+    expect(records[1]).toBe('run-0.csv,failed,layout_not_matched,,4,B,n/a');
   });
 });
 

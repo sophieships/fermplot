@@ -192,6 +192,47 @@ it('splits a file of several series under the layout settled for one of them', a
   expect(listed.body).toEqual({ layout_profile: { ...settled, series: null } });
 });
 
+it('reads the sampled elapsed column as a run length under each unit', async () => {
+  const unit = (id: string) => ({
+    id,
+    label: id,
+    sets: { 'columns.0': { role: 'time', time: { kind: 'elapsed', unit: id } } },
+    explains: null,
+    table: null,
+  });
+  serveInspection(api, {
+    ...delimited,
+    header_row: 1,
+    sample: [
+      { row: 1, cells: ['Elapsed', 'OD'] },
+      { row: 2, cells: ['0', '0,10'] },
+      { row: 3, cells: ['30', '0,12'] },
+      { row: 4, cells: ['60', '0,20'] },
+    ],
+    proposal: {
+      evidence: {},
+      fields: { ...semicolon.proposal.fields, 'header.find': ['Elapsed', 'OD'] },
+      questions: [
+        {
+          id: 'q1',
+          kind: 'elapsed_unit',
+          columns: [0],
+          per_column: true,
+          evidence: [],
+          options: ['s', 'min', 'h'].map(unit),
+        },
+      ],
+    },
+    refusal: null,
+  });
+  openReview();
+
+  const question = await screen.findByRole('group', { name: 'Elapsed time unit: Elapsed' });
+  expect(within(question).getByText('Rows 2–4')).toBeVisible();
+  expect(within(question).getByRole('radio', { name: 'min 60 min' })).toBeVisible();
+  expect(within(question).getByRole('radio', { name: 'h 2.5 d' })).toBeVisible();
+});
+
 const FEED_ROWS = { column: 0, texts: ['BC12_Feed'] };
 const fed: SourceFileInspection = {
   ...delimited,

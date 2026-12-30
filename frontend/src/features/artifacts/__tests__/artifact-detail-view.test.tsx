@@ -178,6 +178,13 @@ describe('artifact commands', () => {
 });
 
 describe('artifact history and preparation', () => {
+  it('marks the head definition in the version history', async () => {
+    const user = userEvent.setup();
+    await render();
+    await user.click(await screen.findByRole('tab', { name: 'History' }));
+    const row = await screen.findByRole('row', { name: /^v2/ });
+    expect(within(row).getByText('Current')).toBeInTheDocument();
+  });
   it('cancels a rediscovered preparation with its displayed revision', async () => {
     serveJobs(requestRead());
     api.on('post', CANCEL_REQUEST, {
