@@ -90,34 +90,28 @@ def test_total_nitrogen_uploaded_as_100_mmol_per_litre_is_stored_as_1_4007_grams
     assert reason is None
 
 
-@pytest.mark.parametrize(
-    ("code", "value", "unit", "canonical", "species", "molar_mass"),
-    [
-        ("acetate_conc", 10, "mmol/L", 0.59044, "acetate", 59.044),
-        ("ammonia_conc", 170.31, "mg/L", 10.0, "ammonia", 17.031),
-    ],
-    ids=["moles-to-grams", "grams-to-moles"],
-)
 def test_an_assay_in_the_other_amount_is_stored_by_the_formulas_molar_mass_and_names_its_species(
-    ingest_env, client, code, value, unit, canonical, species, molar_mass
+    ingest_env, client
 ):
-    run_id = create_run(f"species-{code}")
+    run_id = create_run("species-both-ways")
     ingest(
         client,
         ingest_env,
         "species.csv",
-        f"{ASSAY_CSV}S-1,8,{code},{value},{unit}\n",
+        f"{ASSAY_CSV}S-1,8,acetate_conc,10,mmol/L\nS-1,8,ammonia_conc,170.31,mg/L\n",
         run_id,
         file_kind="assay",
     )
 
-    ((stored, reason),) = _stored(run_id)
-    assert stored.canonical_value_numeric == pytest.approx(canonical, rel=1e-12)
-    assert stored.result_metadata is not None
-    evidence = stored.result_metadata["scientific_unit_evidence"]
-    assert evidence["species"] == species
-    assert evidence["molar_mass"] == pytest.approx(molar_mass, rel=1e-12)
-    assert reason is None
+    for (stored, reason), (canonical, species, molar_mass) in zip(
+        _stored(run_id), [(0.59044, "acetate", 59.044), (10.0, "ammonia", 17.031)], strict=True
+    ):
+        assert stored.canonical_value_numeric == pytest.approx(canonical, rel=1e-12)
+        assert stored.result_metadata is not None
+        evidence = stored.result_metadata["scientific_unit_evidence"]
+        assert evidence["species"] == species
+        assert evidence["molar_mass"] == pytest.approx(molar_mass, rel=1e-12)
+        assert reason is None
 
 
 def test_an_upload_for_a_species_with_no_formula_is_refused_as_today(ingest_env, client):
@@ -155,58 +149,55 @@ def test_an_upload_for_a_species_with_no_formula_is_refused_as_today(ingest_env,
     assert _stored(run_id) == []
 
 
-@pytest.mark.parametrize(
-    ("code", "reported_as", "refusal"),
-    [
-        ("broth_density", None, {"reason": "metric_species_missing", "species": None}),
-        (
-            "glutamine_conc",
-            "nitrogen",
-            {"reason": "reported_as_not_convertible", "species": "nitrogen"},
-        ),
-    ],
-    ids=["no-species", "two-nitrogens-per-glutamine"],
-)
+NO_SPECIES = [
+    ("broth_density", None, {"reason": "metric_species_missing", "species": None}),
+    (
+        "glutamine_conc",
+        "nitrogen",
+        {"reason": "reported_as_not_convertible", "species": "nitrogen"},
+    ),
+]
+
+
 def test_a_manual_assay_with_no_species_to_convert_through_is_refused_naming_why(
-    ingest_env, client, code, reported_as, refusal
+    ingest_env, client
 ):
-    if reported_as is not None:
-        with SessionLocal() as db:
-            db.execute(
-                update(MeasurementType)
-                .where(MeasurementType.code == code)
-                .values(reported_as=reported_as)
-            )
-            db.commit()
-    run_id = create_run(f"manual-{code}")
-    headers = {"Authorization": ingest_env}
-    sample = client.post(
-        f"/api/runs/{run_id}/samples",
-        json={"sample_code": "S-1", "sample_time_hours": 8},
-        headers=keyed(headers),
-    )
-    assert sample.status_code == 201, sample.text
+    for code, reported_as, refusal in NO_SPECIES:
+        if reported_as is not None:
+            with SessionLocal() as db:
+                db.execute(
+                    update(MeasurementType)
+                    .where(MeasurementType.code == code)
+                    .values(reported_as=reported_as)
+                )
+                db.commit()
+        run_id = create_run(f"manual-{code}")
+        headers = {"Authorization": ingest_env}
+        sample = client.post(
+            f"/api/runs/{run_id}/samples",
+            json={"sample_code": "S-1", "sample_time_hours": 8},
+            headers=keyed(headers),
+        )
+        assert sample.status_code == 201, sample.text
 
-    refused = client.post(
-        f"/api/samples/{sample.json()['result']['id']}/assay-results",
-        json={"measurement_type_code": code, "unit_symbol": "mmol/L", "value_numeric": 10},
-        headers=keyed(headers),
-    )
+        refused = client.post(
+            f"/api/samples/{sample.json()['result']['id']}/assay-results",
+            json={"measurement_type_code": code, "unit_symbol": "mmol/L", "value_numeric": 10},
+            headers=keyed(headers),
+        )
 
-    assert refused.status_code == 422, refused.text
-    detail = refused.json()["detail"]
-    assert {key: detail[key] for key in ("code", "analyte", "reason", "species")} == {
-        "code": "assay_unit_incompatible",
-        "analyte": code,
-        **refusal,
-    }
-    assert _stored(run_id) == []
+        assert refused.status_code == 422, refused.text
+        detail = refused.json()["detail"]
+        assert {key: detail[key] for key in ("code", "analyte", "reason", "species")} == {
+            "code": "assay_unit_incompatible",
+            "analyte": code,
+            **refusal,
+        }
+        assert _stored(run_id) == []
 
 
 def test_a_species_formula_change_expires_the_immutable_run_data_address(
-    ingest_env,
-    client,
-    monkeypatch,
+    ingest_env, client, monkeypatch
 ):
     monkeypatch.setenv("IMAGE_TAG", "species-catalog-test")
     run_id = create_run("species-cache-address")
@@ -257,79 +248,73 @@ def test_a_species_formula_change_expires_the_immutable_run_data_address(
     ] == [("unit_evidence_unreviewed", 1)]
 
 
-@pytest.mark.parametrize(
-    ("unit", "canonical"),
-    [("mg/L", "mM"), ("mg/L", None), ("mM", "mM")],
-    ids=["mass-with-canonical", "mass-without-canonical", "molar"],
-)
-def test_an_ammonium_header_mapped_to_ammonia_can_only_report_moles(
-    ingest_env,
-    client,
-    unit,
-    canonical,
-):
-    if canonical is None:
-        with SessionLocal() as db:
-            db.execute(
-                update(MeasurementType)
-                .where(MeasurementType.code == "ammonia_conc")
-                .values(default_unit_id=None)
-            )
-            db.commit()
-    run_id = create_run("profiled-ammonium")
-    field = f"NH4+ ({unit})"
-    layout = document(
-        ["Sample", "Drawn", field],
-        [SAMPLE_CODE, timestamp(), analyte("ammonia_conc")],
-        target="samples",
-    )
-    amount = "180.39" if unit == "mg/L" else "10"
-    uploaded = client.post(
-        "/api/upload",
-        data={
-            "run_id": run_id,
-            "file_kind": "assay",
-            "timezone": "UTC",
-            "layout_profile": json.dumps(layout),
-        },
-        files={
-            "file": (
-                "ammonium.csv",
-                f"Sample,Drawn,{field}\nS1,2026-11-27T00:00:00Z,{amount}\n",
-                "text/csv",
-            )
-        },
-        headers=keyed({"Authorization": ingest_env}),
-    )
-    assert uploaded.status_code == 202, uploaded.text
-    job_id = uploaded.json()["job_id"]
+AMMONIUM_UNITS = [("mg/L", "mM"), ("mM", "mM"), ("mg/L", None)]
 
-    with SessionLocal() as db:
-        worker = IngestionWorker(db, heartbeat_session_factory=None)
-        if unit == "mg/L":
-            with pytest.raises(AssayRowResolutionError):
-                worker.run_once()
-        else:
-            worker.run_once()
 
-    if unit == "mg/L":
-        job = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": ingest_env}).json()
-        assert (job["status"], job["error_code"]) == ("dead_letter", "assay_unit_incompatible")
-        assert job["safe_error_message"] == (
-            "Row 2 reports ammonium in mg/L under the ammonia_conc metric. "
-            "Convert the ammonium concentration to mmol/L before uploading again."
+def test_an_ammonium_header_mapped_to_ammonia_can_only_report_moles(ingest_env, client):
+    for unit, canonical in AMMONIUM_UNITS:
+        if canonical is None:
+            with SessionLocal() as db:
+                db.execute(
+                    update(MeasurementType)
+                    .where(MeasurementType.code == "ammonia_conc")
+                    .values(default_unit_id=None)
+                )
+                db.commit()
+        run_id = create_run("profiled-ammonium")
+        field = f"NH4+ ({unit})"
+        layout = document(
+            ["Sample", "Drawn", field],
+            [SAMPLE_CODE, timestamp(), analyte("ammonia_conc")],
+            target="samples",
         )
-        assert _stored(run_id) == []
-    else:
-        (row,) = _read(client, ingest_env, run_id)
-        assert (row["canonical_value_numeric"], row["canonical_unit_symbol"]) == (10.0, "mM")
+        amount = "180.39" if unit == "mg/L" else "10"
+        uploaded = client.post(
+            "/api/upload",
+            data={
+                "run_id": run_id,
+                "file_kind": "assay",
+                "timezone": "UTC",
+                "layout_profile": json.dumps(layout),
+            },
+            files={
+                "file": (
+                    "ammonium.csv",
+                    f"Sample,Drawn,{field}\nS1,2026-11-27T00:00:00Z,{amount}\n",
+                    "text/csv",
+                )
+            },
+            headers=keyed({"Authorization": ingest_env}),
+        )
+        assert uploaded.status_code == 202, uploaded.text
+        job_id = uploaded.json()["job_id"]
+
+        with SessionLocal() as db:
+            worker = IngestionWorker(db, heartbeat_session_factory=None)
+            if unit == "mg/L":
+                with pytest.raises(AssayRowResolutionError):
+                    worker.run_once()
+            else:
+                worker.run_once()
+
+        if unit == "mg/L":
+            job = client.get(
+                f"/api/ingestions/{job_id}", headers={"Authorization": ingest_env}
+            ).json()
+            assert (job["status"], job["error_code"]) == ("dead_letter", "assay_unit_incompatible")
+            assert job["safe_error_message"] == (
+                "Row 2 reports ammonium in mg/L under the ammonia_conc metric. "
+                "Convert the ammonium concentration to mmol/L before uploading again."
+            )
+            assert _stored(run_id) == []
+        else:
+            (row,) = _read(client, ingest_env, run_id)
+            assert (row["canonical_value_numeric"], row["canonical_unit_symbol"]) == (10.0, "mM")
 
 
 @pytest.mark.parametrize("edit", ["metric_species", "species_formula"])
 def test_changing_the_metric_species_stales_converted_assays_on_a_fixed_nitrogen_basis(
-    ingest_env,
-    client,
-    edit,
+    ingest_env, client, edit
 ):
     with SessionLocal() as db:
         db.execute(
@@ -369,9 +354,7 @@ def test_changing_the_metric_species_stales_converted_assays_on_a_fixed_nitrogen
 
 
 def test_a_catalog_edit_during_csv_assay_resolution_keeps_the_attempt_retryable(
-    ingest_env,
-    client,
-    monkeypatch,
+    ingest_env, client, monkeypatch
 ):
     run_id = create_run("assay upload catalog race")
     response = upload(

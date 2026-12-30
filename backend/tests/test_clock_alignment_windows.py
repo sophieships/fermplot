@@ -103,21 +103,9 @@ def _alignment_evidence(fixture) -> dict[str, str]:
         }
 
 
-@pytest.mark.parametrize("stated", ["phase-hours", "phase-instants", "event"])
-def test_an_unaligned_elapsed_time_source_refuses_every_physical_window(scalar_fixture, stated):
-    _mark(scalar_fixture, stated)
-
-    context = _resolve(scalar_fixture, stated)
-
-    assert (context.window.kind, context.window.reason) == ("unresolved", INCOMPATIBLE)
-    assert "clock_alignment" not in context.window.evidence
-    assert context.result.value is None
-
-
-@pytest.mark.parametrize("origin", ["declared", "derived", "none"])
-def test_an_aligned_source_resolves_an_hours_phase_whatever_the_run_origin(scalar_fixture, origin):
+def test_an_aligned_source_resolves_an_hours_phase_without_a_run_origin(scalar_fixture):
     _mark(scalar_fixture, "phase-hours")
-    _set_origin(scalar_fixture, origin)
+    _set_origin(scalar_fixture, "none")
     _align(scalar_fixture)
 
     context = _resolve(scalar_fixture, "phase-hours")
@@ -125,19 +113,29 @@ def test_an_aligned_source_resolves_an_hours_phase_whatever_the_run_origin(scala
     window = context.window
     assert (window.kind, window.start_hours, window.end_hours) == ("phase", 0.0, 1.0)
     assert window.evidence["clock_alignment"] == _alignment_evidence(scalar_fixture)
-    assert window.evidence["run_origin_kind"] == (None if origin == "none" else origin)
+    assert window.evidence["run_origin_kind"] is None
     assert context.result.value == 2
 
 
+def _assert_incompatible(context) -> None:
+    assert (context.window.kind, context.window.reason) == ("unresolved", INCOMPATIBLE)
+    assert context.result.value is None
+
+
 @pytest.mark.parametrize(
-    ("stated", "value"), [("phase-instants", 2), ("event", 3)], ids=["phase", "event"]
+    ("stated", "value", "undeclared"),
+    [("phase-instants", 2, "none"), ("event", 3, "derived")],
+    ids=["phase", "event"],
 )
-def test_an_aligned_source_resolves_an_instant_against_a_declared_origin(
-    scalar_fixture, stated, value
+def test_an_instant_resolves_only_once_aligned_and_against_a_declared_origin(
+    scalar_fixture, stated, value, undeclared
 ):
     _mark(scalar_fixture, stated)
-    _align(scalar_fixture)
+    unaligned = _resolve(scalar_fixture, stated)
+    _assert_incompatible(unaligned)
+    assert "clock_alignment" not in unaligned.window.evidence
 
+    _align(scalar_fixture)
     context = _resolve(scalar_fixture, stated)
 
     window = context.window
@@ -148,21 +146,10 @@ def test_an_aligned_source_resolves_an_instant_against_a_declared_origin(
     assert window.evidence["clock_alignment"] == _alignment_evidence(scalar_fixture)
     assert context.result.value == value
 
-
-@pytest.mark.parametrize("stated", ["phase-instants", "event"])
-@pytest.mark.parametrize("origin", ["derived", "none"])
-def test_an_aligned_source_refuses_an_instant_without_a_declared_origin(
-    scalar_fixture, stated, origin
-):
-    _mark(scalar_fixture, stated)
-    _set_origin(scalar_fixture, origin)
-    _align(scalar_fixture)
-
-    context = _resolve(scalar_fixture, stated)
-
-    assert (context.window.kind, context.window.reason) == ("unresolved", INCOMPATIBLE)
-    assert context.window.evidence["clock_alignment"] == _alignment_evidence(scalar_fixture)
-    assert context.result.value is None
+    _set_origin(scalar_fixture, undeclared)
+    without_origin = _resolve(scalar_fixture, stated)
+    _assert_incompatible(without_origin)
+    assert without_origin.window.evidence["clock_alignment"] == _alignment_evidence(scalar_fixture)
 
 
 def test_an_aligned_phase_whose_instant_and_hours_disagree_is_refused(scalar_fixture):

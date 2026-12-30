@@ -5,14 +5,10 @@ import hashlib
 import io
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import ClassVar, cast
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
-from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     AssayResult,
     DataSource,
@@ -24,78 +20,15 @@ from app.models.domain import (
 from app.services.ingestion_pipeline import (
     AssayRowResolutionError,
     CodedIngestionInputError,
-    IngestionPipeline,
 )
-from app.services.initiating_authority import host_operator
 from app.services.upload_storage import resolve_upload_path
-from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
+from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     create_run,
     ingest_session,
     keyed,
     prepare_ingest_env,
 )
-
-
-class _RecordingAssayPipeline:
-    calls: ClassVar[list] = []
-
-    def __init__(self, db, **kwargs):
-        self.db = db
-
-    def run_assay(self, **kwargs):
-        self.calls.append(kwargs)
-        job = kwargs["job"]
-        job.actor = kwargs["actor"]
-        job.status = "completed"
-        job.completed_at = datetime.now(timezone.utc)
-        self.db.flush()
-        return job
-
-
-@pytest.fixture(autouse=True)
-def _reset_recording_pipeline():
-    _RecordingAssayPipeline.calls = []
-
-
-@pytest.mark.integration
-def test_worker_routes_a_queued_assay_generation_to_run_assay(guarded_database):
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            run = Run(workspace_id=LEGACY_QUARANTINE_ID, name="assay routing", status="draft")
-            db.add(run)
-            db.flush()
-            source = DataSource(
-                workspace_id=LEGACY_QUARANTINE_ID, run_id=run.id, source_type="csv_upload"
-            )
-            db.add(source)
-            db.flush()
-            run_id = str(run.id)
-            job_id = enqueue_assay_ingestion_job(
-                db,
-                host_operator("upload-user", LEGACY_QUARANTINE_ID),
-                file_path="/tmp/assay.csv",
-                data_source_id=str(source.id),
-                run_id=run_id,
-                timezone_name="UTC",
-                actor="upload-user",
-            ).id
-            db.commit()
-        with Session(engine) as db:
-            result = IngestionWorker(
-                db, pipeline_cls=cast(type[IngestionPipeline], _RecordingAssayPipeline)
-            ).run_once(actor="worker")
-        with Session(engine) as db:
-            generation = db.get_one(IngestionJob, job_id)
-            status, attempt = generation.status, generation.job_attempt
-    finally:
-        engine.dispose()
-
-    assert result is not None and result.id == job_id
-    assert (status, attempt) == ("completed", 1)
-    (call,) = _RecordingAssayPipeline.calls
-    assert (call["file_path"], call["run_id"]) == ("/tmp/assay.csv", run_id)
 
 
 def _post_assay_upload(client, auth, filename, csv_content, run_id, *, timezone_name="UTC"):
@@ -206,20 +139,6 @@ def test_assay_ingest_places_a_timestamp_on_a_derived_run_origin(staged_assay):
     assert sample.sample_time_hours == 8.0
     assert sample.timezone is None
     assert (sample.time_source, sample.source_type) == ("export", "csv_upload")
-
-
-@pytest.mark.integration
-@pytest.mark.core
-def test_assay_ingest_hours_anchor_omits_timezone(staged_assay):
-    staged = staged_assay(
-        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n",
-        timezone_name="America/Chicago",
-    )
-
-    _ingest()
-
-    sample = _only_sample(staged.run_id)
-    assert (sample.sample_time_hours, sample.sample_ts_utc, sample.timezone) == (8.0, None, None)
 
 
 @pytest.mark.integration

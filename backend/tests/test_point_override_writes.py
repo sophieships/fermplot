@@ -222,51 +222,49 @@ def test_reversed_quality_mark_follows_automatic_quality_through_reprocess(inges
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    ("order", "first_quality"), [((0, 1), "suspect"), ((1, 0), "bad")], ids=["older", "newer"]
-)
-def test_quality_reversals_keep_the_remaining_mark(ingested, order, first_quality):
+def test_quality_reversals_keep_the_remaining_mark(ingested):
     payload, curation = ingested
     source_id, run_id = payload["data_source_id"], payload["run_id"]
-    target = _point(source_id, GLUCOSE, 0)
-    marks = [curation.mark(kind, target) for kind in ("mark-invalid", "mark-suspect")]
+    for row, order, first_quality in ((0, (0, 1), "suspect"), (1, (1, 0), "bad")):
+        target = _point(source_id, GLUCOSE, row)
+        marks = [curation.mark(kind, target) for kind in ("mark-invalid", "mark-suspect")]
 
-    first = curation.reverse(marks[order[0]])
-    assert curation.read_point(run_id, target)["curated_quality"] == first_quality
-    with SessionLocal() as db:
-        reversal = db.get_one(CurationAction, UUID(first))
-        assert reversal.after_state is not None
-        assert reversal.after_state["measurements"][0]["quality"] == first_quality
+        first = curation.reverse(marks[order[0]])
+        assert curation.read_point(run_id, target)["curated_quality"] == first_quality
+        with SessionLocal() as db:
+            reversal = db.get_one(CurationAction, UUID(first))
+            assert reversal.after_state is not None
+            assert reversal.after_state["measurements"][0]["quality"] == first_quality
 
-    second = curation.reverse(marks[order[1]])
-    assert curation.read_point(run_id, target)["curated_quality"] == "good"
-    assert _overrides(marks[0]) == [(source_id, GLUCOSE, 0, "bad", None)]
-    assert _overrides(marks[1]) == [(source_id, GLUCOSE, 0, "suspect", None)]
-    assert _overrides(first) + _overrides(second) == []
+        second = curation.reverse(marks[order[1]])
+        assert curation.read_point(run_id, target)["curated_quality"] == "good"
+        assert _overrides(marks[0]) == [(source_id, GLUCOSE, row, "bad", None)]
+        assert _overrides(marks[1]) == [(source_id, GLUCOSE, row, "suspect", None)]
+        assert _overrides(first) + _overrides(second) == []
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    ("order", "first_value"), [((0, 1), 14.5), ((1, 0), 14.0)], ids=["older", "newer"]
-)
-def test_value_reversals_keep_the_remaining_edit(ingested, order, first_value):
+def test_value_reversals_keep_the_remaining_edit(ingested):
     payload, curation = ingested
     source_id, run_id = payload["data_source_id"], payload["run_id"]
-    target = _point(source_id, GLUCOSE, 0)
-    edits = [curation.edit(target, value) for value in (14.0, 14.5)]
+    for row, order, first_value in ((0, (0, 1), 14.5), (1, (1, 0), 14.0)):
+        target = _point(source_id, GLUCOSE, row)
+        original = curation.read_point(run_id, target)["curated_value_numeric"]
+        edits = [curation.edit(target, value) for value in (14.0, 14.5)]
 
-    first = curation.reverse(edits[order[0]])
-    assert curation.read_point(run_id, target)["curated_value_numeric"] == first_value
-    with SessionLocal() as db:
-        reversal = db.get_one(CurationAction, UUID(first))
-        assert reversal.after_state is not None
-        assert reversal.after_state["measurements"][0]["value_numeric"] == first_value
+        first = curation.reverse(edits[order[0]])
+        assert curation.read_point(run_id, target)["curated_value_numeric"] == first_value
+        with SessionLocal() as db:
+            reversal = db.get_one(CurationAction, UUID(first))
+            assert reversal.after_state is not None
+            assert reversal.after_state["measurements"][0]["value_numeric"] == first_value
 
-    second = curation.reverse(edits[order[1]])
-    assert curation.read_point(run_id, target)["curated_value_numeric"] == 13.0
-    assert _overrides(edits[0]) == [(source_id, GLUCOSE, 0, None, 14.0)]
-    assert _overrides(edits[1]) == [(source_id, GLUCOSE, 0, None, 14.5)]
-    assert _overrides(first) + _overrides(second) == []
+        second = curation.reverse(edits[order[1]])
+        assert original not in (14.0, 14.5)
+        assert curation.read_point(run_id, target)["curated_value_numeric"] == original
+        assert _overrides(edits[0]) == [(source_id, GLUCOSE, row, None, 14.0)]
+        assert _overrides(edits[1]) == [(source_id, GLUCOSE, row, None, 14.5)]
+        assert _overrides(first) + _overrides(second) == []
 
 
 @pytest.mark.integration

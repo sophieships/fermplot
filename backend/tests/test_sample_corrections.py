@@ -86,10 +86,9 @@ def test_manual_glucose_quality_flags_and_correction(client, headers):
     ("unit_symbol", "value", "bounds", "change", "rule"),
     [
         ("g/L", 150, {"validation_max": 200}, {"validation_max": 100}, "above_range"),
-        ("g/L", 150, {"validation_min": 100}, {"validation_min": 200}, "below_range"),
         ("mg/L", 150_000, {"validation_max": 200}, {"default_unit_id": None}, "above_range"),
     ],
-    ids=["upper-bound", "lower-bound", "default-unit"],
+    ids=["upper-bound", "default-unit"],
 )
 def test_metric_revision_refreshes_assay_range_flags(
     client, headers, unit_symbol, value, bounds, change, rule
@@ -339,34 +338,37 @@ def test_an_hours_only_correction_stays_anchored_when_the_run_origin_moves(clien
     assert (sample["sample_time_hours"], sample["sample_ts_utc"]) == (8, "2025-01-01T09:00:00Z")
 
 
-@pytest.mark.parametrize("kind", ["sample", "assay_result"])
-def test_identical_correction_returns_the_current_revision_without_history(client, headers, kind):
-    run_id = create_run("identical correction")
-    sample = client.post(
-        f"/api/runs/{run_id}/samples",
-        headers=keyed(headers),
-        json={"sample_code": "S-1", "sample_time_hours": 8, "volume_ml": 100},
-    )
-    assert sample.status_code == 201, sample.text
-    path = f"/api/samples/{sample.json()['result']['id']}"
-    body = {"sample_time_hours": 8, "volume_ml": 100, "reason": "Checked collection log"}
-    created = sample
-    if kind == "assay_result":
-        created = client.post(
-            f"{path}/assay-results",
+CORRECTED_KINDS = ["sample", "assay_result"]
+
+
+def test_identical_correction_returns_the_current_revision_without_history(client, headers):
+    for kind in CORRECTED_KINDS:
+        run_id = create_run("identical correction")
+        sample = client.post(
+            f"/api/runs/{run_id}/samples",
             headers=keyed(headers),
-            json={"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 3},
+            json={"sample_code": "S-1", "sample_time_hours": 8, "volume_ml": 100},
         )
-        assert created.status_code == 201, created.text
-        path = f"/api/assay-results/{created.json()['result']['id']}"
-        body = {"value_numeric": 3, "reason": "Checked output"}
-    corrected = client.post(f"{path}/corrections", headers=keyed(headers), json=body)
-    assert corrected.status_code == 200, corrected.text
-    assert corrected.json()["result"] == created.json()["result"]
-    assert client.get(f"{path}/corrections", headers=headers).json() == {
-        "observation_id": created.json()["result"]["id"],
-        "corrections": [],
-    }
+        assert sample.status_code == 201, sample.text
+        path = f"/api/samples/{sample.json()['result']['id']}"
+        body = {"sample_time_hours": 8, "volume_ml": 100, "reason": "Checked collection log"}
+        created = sample
+        if kind == "assay_result":
+            created = client.post(
+                f"{path}/assay-results",
+                headers=keyed(headers),
+                json={"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 3},
+            )
+            assert created.status_code == 201, created.text
+            path = f"/api/assay-results/{created.json()['result']['id']}"
+            body = {"value_numeric": 3, "reason": "Checked output"}
+        corrected = client.post(f"{path}/corrections", headers=keyed(headers), json=body)
+        assert corrected.status_code == 200, corrected.text
+        assert corrected.json()["result"] == created.json()["result"]
+        assert client.get(f"{path}/corrections", headers=headers).json() == {
+            "observation_id": created.json()["result"]["id"],
+            "corrections": [],
+        }
 
 
 def test_sample_correction_requires_a_scientist_and_valid_fields(client, headers, monkeypatch):

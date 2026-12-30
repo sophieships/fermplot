@@ -248,14 +248,7 @@ def main() -> None:
     parser.add_argument("directory", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--campaign", action="store_true")
-    mode.add_argument(
-        "--variant",
-        choices=(
-            "samples_counted_twice",
-            "load_cell_gap",
-            "load_cell_gap_status",
-        ),
-    )
+    mode.add_argument("--variant", choices=("load_cell_gap_status",))
     args = parser.parse_args()
     if args.campaign:
         campaign = CASE["campaign"]

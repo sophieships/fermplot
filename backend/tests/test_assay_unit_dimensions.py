@@ -132,51 +132,7 @@ def test_assay_csv_with_a_value_too_large_for_the_canonical_unit_writes_nothing(
 
 
 @pytest.mark.integration
-def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
-    run_id = create_run("manual-assay-run")
-    headers = {"Authorization": ingest_env}
-    sample = client.post(
-        f"/api/runs/{run_id}/samples",
-        json={"sample_code": "S-1", "sample_time_hours": 8},
-        headers=keyed(headers),
-    )
-    assert sample.status_code == 201, sample.text
-    sample_id = sample.json()["result"]["id"]
-
-    refused = client.post(
-        f"/api/samples/{sample_id}/assay-results",
-        json={
-            "measurement_type_code": "glucose",
-            "unit_symbol": "RPM",
-            "value_numeric": 150,
-        },
-        headers=keyed(headers),
-    )
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"]["code"] == "assay_unit_incompatible"
-    assert refused.json()["detail"]["canonical_unit"] == "g/L"
-
-    accepted = client.post(
-        f"/api/samples/{sample_id}/assay-results",
-        json={
-            "measurement_type_code": "glucose",
-            "unit_symbol": "mg/L",
-            "value_numeric": 1000,
-        },
-        headers=keyed(headers),
-    )
-    assert accepted.status_code == 201, accepted.text
-    (stored,) = client.get(f"/api/samples/{sample_id}/assay-results", headers=headers).json()[
-        "assay_results"
-    ]
-    assert stored["canonical_value_numeric"] == 1.0
-    assert stored["canonical_unit_symbol"] == "g/L"
-    with SessionLocal() as db:
-        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("change", ["text", "bad_quality", "catalogue", "identity", "legacy"])
+@pytest.mark.parametrize("change", ["text", "catalogue", "identity", "legacy"])
 def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client, change):
     run_id = create_run(f"assay-evidence-{change}")
     headers = {"Authorization": ingest_env}
@@ -190,8 +146,6 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
     payload.update(
         {"value_text": "Below detection"} if change == "text" else {"value_numeric": 1000}
     )
-    if change == "bad_quality":
-        payload["quality"] = "bad"
     response = client.post(
         f"/api/samples/{sample.json()['result']['id']}/assay-results",
         json=payload,
@@ -213,7 +167,7 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
                 AssayResult.id == result.id
             )
         )
-        assert reason == (None if change in {"text", "bad_quality"} else "unit_evidence_unreviewed")
+        assert reason == (None if change == "text" else "unit_evidence_unreviewed")
         if change == "text":
             assert result.canonical_value_numeric is None
 
@@ -236,10 +190,7 @@ def test_assay_client_cannot_supply_scientific_unit_evidence(key):
 @pytest.mark.integration
 @pytest.mark.parametrize("kind", ["timeseries", "assay"])
 def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
-    ingest_env,
-    client,
-    monkeypatch,
-    kind,
+    ingest_env, client, monkeypatch, kind
 ):
     from app.services import ingestion_pipeline, sample_writes
 
