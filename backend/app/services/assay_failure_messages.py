@@ -88,6 +88,11 @@ def assay_message(code: str | None, detail: Mapping[str, object]) -> str | None:
         and detail.get("rule") is not None
     ):
         return invalid_assay_repeat_message(detail)
+    if code == "assay_csv_invalid" and detail.get("reason") == "quote_unterminated":
+        return (
+            f"The record starting on row {detail.get('row')} has a quoted cell that never "
+            "closes. Close or remove the quote and upload the file again."
+        )
     if code == "assay_sample_metadata_conflict" and detail.get("row") is not None:
         existing = detail.get("existing_source_ids")
         sources = existing if isinstance(existing, list) and existing else ["manual metadata"]
