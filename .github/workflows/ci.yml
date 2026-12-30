@@ -50,9 +50,12 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_DRAFT: ${{ github.event.pull_request.draft }}
     outputs:
       active: ${{ steps.live.outputs.active }}
       mode: ${{ steps.mode.outputs.mode }}
+      # True on a pull request that is no draft. It takes the train's lanes.
+      ready: ${{ steps.mode.outputs.ready }}
       backend: ${{ steps.changes.outputs.backend }}
       full_backend: >-
         ${{ steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true' &&
@@ -69,7 +72,7 @@ jobs:
       docstyle: ${{ steps.mode.outputs.mode == 'full' && steps.changes.outputs.docstyle }}
       synth: >-
         ${{ steps.changes.outputs.backend == 'true' && steps.probe.outputs.probe != 'true' &&
-            (steps.mode.outputs.mode == 'full' || steps.changes.outputs.synth == 'true') }}
+            steps.changes.outputs.synth == 'true' }}
       support_proof: ${{ steps.probe.outputs.probe != 'true' && steps.changes.outputs.support_proof }}
       # A full run takes every tooling test, whatever the diff selects.
       tooling: >-
@@ -81,7 +84,9 @@ jobs:
       # A probe runs the journey only when one of its specs is named.
       browser_journey: >-
         ${{ steps.probe.outputs.browser == 'true' || steps.probe.outputs.probe != 'true' &&
-            (github.event_name != 'pull_request' || steps.changes.outputs.browser_journey == 'true') }}
+            (github.event_name != 'pull_request' || steps.changes.outputs.browser_journey == 'true' ||
+             steps.mode.outputs.ready == 'true' &&
+             (steps.changes.outputs.backend == 'true' || steps.changes.outputs.frontend == 'true')) }}
       golden_openapi: ${{ steps.mode.outputs.mode == 'full' && steps.changes.outputs.golden_openapi }}
       dependencies: ${{ steps.mode.outputs.mode == 'full' && steps.dependencies.outputs.dependencies }}
       # Set only on a merge-train probe (test_files not empty).
@@ -330,24 +335,28 @@ jobs:
 
       - name: Run unit tests
         id: unit-tests
+        continue-on-error: ${{ needs.detect-changes.outputs.ready == 'true' }}
         env:
           CI_UNIT_WORKERS: "4"
           RATE_LIMIT_DATA: 2/minute
         run: >-
           uv run python -m pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
           -p tests.ci_rerun -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/backend.xml"
-          tests -m "$PYTEST_MARKERS"
+          tests -m "$PYTEST_MARKERS" || { echo "status=$?" >> "$GITHUB_OUTPUT"; exit 1; }
 
+      # Decides the job on a ready pull request, so an intermittent failure stays green there.
+      # A train stays red.
       - name: Rerun failed unit tests serially
-        if: failure() && steps.unit-tests.outcome == 'failure'
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.unit-tests.outcome == 'failure' }}
+        continue-on-error: ${{ needs.detect-changes.outputs.ready != 'true' }}
+        uses: ./.github/actions/rerun-failures
         env:
           RATE_LIMIT_DATA: 2/minute
-        run: |
-          python3 ../scripts/ci_failure_summary.py report backend "$RUNNER_TEMP/backend.xml" "$RUNNER_TEMP/backend-selection.json"
-          uv run python -m pytest -n 0 -p tests.ci_rerun -o junit_family=xunit1 \
-            --ci-rerun-from="$RUNNER_TEMP/backend-selection.json" --junitxml="$RUNNER_TEMP/backend-rerun.xml" \
-            tests -m "$PYTEST_MARKERS"
+        with:
+          job: backend
+          status: ${{ steps.unit-tests.outputs.status }}
+          junit: ${{ runner.temp }}/backend.xml
+          rerun: ${{ runner.temp }}/backend-rerun.xml
 
       - name: Validate production worker compose
         if: needs.detect-changes.outputs.full_backend == 'true'
@@ -364,7 +373,7 @@ jobs:
         wait: audit
 
       - name: Report unit test failures
-        if: failure()
+        if: failure() || steps.unit-tests.outcome == 'failure'
         uses: ./.github/actions/ci-failure-report
         with:
           job: backend
@@ -454,6 +463,7 @@ jobs:
 
       - name: Run integration tests
         id: integration-tests
+        continue-on-error: ${{ needs.detect-changes.outputs.ready == 'true' }}
         env:
           CI_INTEGRATION_WORKERS: "3"
           CI_SHARD_DURATIONS_OUT: ${{ runner.temp }}/integration-durations-${{ matrix.shard }}.json
@@ -461,23 +471,22 @@ jobs:
           uv run python -m app.db.test_database run -- uv run python -m pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
           -p tests.ci_rerun -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/integration.xml"
-          tests -m "$PYTEST_MARKERS"
+          tests -m "$PYTEST_MARKERS" || { echo "status=$?" >> "$GITHUB_OUTPUT"; exit 1; }
 
+      # Decides the job on a ready pull request, as the unit rerun does.
       - name: Rerun failed integration tests serially
-        if: failure() && steps.integration-tests.outcome == 'failure'
-        continue-on-error: true
+        if: ${{ !cancelled() && steps.integration-tests.outcome == 'failure' }}
+        continue-on-error: ${{ needs.detect-changes.outputs.ready != 'true' }}
+        uses: ./.github/actions/rerun-failures
         env:
-          SHARD: ${{ matrix.shard }}
           # The shard verification reads the original scientific evidence.
           SCIENTIFIC_REGRESSION_OUTPUT: ${{ runner.temp }}/scientific-rerun
-        run: |
-          python3 ../scripts/ci_failure_summary.py report "backend-integration-$SHARD" \
-            "$RUNNER_TEMP/integration.xml" "$RUNNER_TEMP/integration-selection.json"
-          uv run python -m tests.scientific_regression.report prepare
-          uv run python -m app.db.test_database run -- uv run python -m pytest \
-            -n 0 -p tests.ci_rerun -o junit_family=xunit1 \
-            --ci-rerun-from="$RUNNER_TEMP/integration-selection.json" --junitxml="$RUNNER_TEMP/integration-rerun.xml" \
-            tests -m "$PYTEST_MARKERS"
+        with:
+          job: backend-integration-${{ matrix.shard }}
+          status: ${{ steps.integration-tests.outputs.status }}
+          junit: ${{ runner.temp }}/integration.xml
+          rerun: ${{ runner.temp }}/integration-rerun.xml
+          database: "true"
 
       - name: Require complete scientific profile
         if: ${{ !cancelled() && matrix.shard == 1 }}
@@ -505,7 +514,7 @@ jobs:
           retention-days: 1
 
       - name: Report integration test failures
-        if: failure()
+        if: failure() || steps.integration-tests.outcome == 'failure'
         uses: ./.github/actions/ci-failure-report
         with:
           job: backend-integration-${{ matrix.shard }}
@@ -887,7 +896,7 @@ jobs:
             }
 
       - name: Publish the CI test failure summary
-        if: failure() && !cancelled()
+        if: ${{ !cancelled() && (failure() || needs.detect-changes.outputs.ready == 'true') }}
         uses: ./.github/actions/ci-failure-summary
 
   # GitHub starts no workflow_run for a run the merge train dispatched, so a train's run

@@ -16,10 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from backend_import_graph import backend_graph, closure, dependents, module_name  # noqa: E402
 from ci_changed import (  # noqa: E402
     CONFIG_TESTS,
-    DEPENDENCY_FILES,
     FRONTEND_SOURCE_SUFFIXES,
     GOLDEN_OPENAPI,
-    PROPOSER_INPUTS,
     SCIENTIFIC_SPECIFICATIONS,
     classify_paths,
     diff_sides,
@@ -27,6 +25,7 @@ from ci_changed import (  # noqa: E402
     is_inert,
     worktree_changed_files,
 )
+from ci_job_inputs import DEPENDENCY_FILES, PROPOSER_INPUTS  # noqa: E402
 from ci_sensitive import DiffSides, sensitive_reasons  # noqa: E402
 from frontend_import_graph import frontend_graph  # noqa: E402
 from test_sets import (  # noqa: E402
@@ -414,9 +413,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mode", action="store_true", help="print mode=fast or mode=full")
     args = parser.parse_args(argv)
 
-    if args.mode and args.github and os.environ.get("EVENT_NAME") != "pull_request":
-        print("full lanes: only a pull request may take the fast gate", file=sys.stderr)
-        print("mode=full")
+    pull_request = os.environ.get("EVENT_NAME") == "pull_request"
+    if args.mode and args.github and not (pull_request and os.environ.get("PR_DRAFT") == "true"):
+        print("full lanes: only a draft pull request may take the fast gate", file=sys.stderr)
+        print(f"mode=full\nready={str(pull_request).lower()}")
         return 0
     if args.paths_from_stdin:
         paths: list[str] | None = [line.strip() for line in sys.stdin if line.strip()]

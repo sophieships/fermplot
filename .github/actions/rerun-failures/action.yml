@@ -1,0 +1,49 @@
+name: Rerun failed backend tests
+description: >-
+  Rerun one job's failed tests serially. Succeeds only if every failed test passes, so the
+  caller can let the rerun decide the job.
+inputs:
+  job:
+    description: Report name, as ci-failure-report takes it
+    required: true
+  status:
+    description: Exit status of the pytest run that failed
+    required: true
+  junit:
+    description: JUnit file that run wrote
+    required: true
+  rerun:
+    description: JUnit file to write for the rerun
+    required: true
+  database:
+    description: Set to true when the tests need the integration database
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Rerun the failures and require that all pass
+      shell: bash
+      working-directory: backend
+      env:
+        JOB: ${{ inputs.job }}
+        STATUS: ${{ inputs.status }}
+        JUNIT: ${{ inputs.junit }}
+        RERUN: ${{ inputs.rerun }}
+        DATABASE: ${{ inputs.database }}
+      run: |
+        # Pytest exits 1 when tests failed. After any other status some tests may not have run.
+        if [ "$STATUS" != 1 ]; then
+          echo "::error::The test run ended with status '$STATUS', so a rerun of its failures proves nothing."
+          exit 1
+        fi
+        selection="$RUNNER_TEMP/$JOB-selection.json"
+        python3 ../scripts/ci_failure_summary.py report "$JOB" "$JUNIT" "$selection"
+        run=(uv run python -m pytest)
+        if [ "$DATABASE" = true ]; then
+          uv run python -m tests.scientific_regression.report prepare
+          run=(uv run python -m app.db.test_database run -- "${run[@]}")
+        fi
+        "${run[@]}" -n 0 -p tests.ci_rerun -o junit_family=xunit1 \
+          --ci-rerun-from="$selection" --junitxml="$RERUN" tests -m "$PYTEST_MARKERS"
+        python3 ../scripts/ci_failure_summary.py report "$JOB" "$JUNIT" "$selection" \
+          --rerun "$RERUN" --require-flaky

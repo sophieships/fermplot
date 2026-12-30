@@ -128,30 +128,35 @@ def _evaluate(expression, values):
 
 
 @pytest.mark.parametrize(
-    ("event", "mode", "probe", "selected", "tooling", "browser"),
+    ("event", "mode", "ready", "probe", "selected", "tooling", "browser"),
     [
-        ("push", "full", "", (), "test-tooling", True),
-        ("workflow_dispatch", "full", "", (), "test-tooling", True),
-        ("workflow_dispatch", "full", "true", ("tooling", "browser_journey"), None, False),
-        ("workflow_dispatch", "full", "browser", (), None, True),
-        ("pull_request", "fast", "", (), None, False),
-        ("pull_request", "fast", "", ("tooling_tree",), "test-tooling-tree", False),
-        ("pull_request", "fast", "", ("tooling", "tooling_tree"), "test-tooling", False),
-        ("pull_request", "fast", "", ("browser_journey",), None, True),
-        ("pull_request", "full", "", (), "test-tooling", False),
+        ("push", "full", "", "", (), "test-tooling", True),
+        ("workflow_dispatch", "full", "", "", (), "test-tooling", True),
+        ("workflow_dispatch", "full", "", "true", ("tooling", "browser_journey"), None, False),
+        ("workflow_dispatch", "full", "", "browser", (), None, True),
+        ("pull_request", "fast", "", "", (), None, False),
+        ("pull_request", "fast", "", "", ("tooling_tree",), "test-tooling-tree", False),
+        ("pull_request", "fast", "", "", ("tooling", "tooling_tree"), "test-tooling", False),
+        ("pull_request", "fast", "", "", ("browser_journey",), None, True),
+        ("pull_request", "fast", "", "", ("backend", "frontend"), None, False),
+        ("pull_request", "full", "", "", ("backend",), "test-tooling", False),
+        ("pull_request", "full", "true", "", (), "test-tooling", False),
+        ("pull_request", "full", "true", "", ("backend",), "test-tooling", True),
+        ("pull_request", "full", "true", "", ("frontend",), "test-tooling", True),
     ],
 )
 def test_the_event_and_the_diff_select_the_tooling_and_browser_jobs(
-    ci_jobs, event, mode, probe, selected, tooling, browser
+    ci_jobs, event, mode, ready, probe, selected, tooling, browser
 ):
     values = {
         "github.event_name": event,
         "steps.mode.outputs.mode": mode,
+        "steps.mode.outputs.ready": ready,
         "steps.probe.outputs.probe": "true" if probe else "",
         "steps.probe.outputs.browser": "true" if probe == "browser" else "",
     } | {
         f"steps.changes.outputs.{name}": str(name in selected).lower()
-        for name in ("tooling", "tooling_tree", "browser_journey")
+        for name in ("tooling", "tooling_tree", "browser_journey", "backend", "frontend")
     }
     outputs = ci_jobs["detect-changes"]["outputs"]
 
@@ -164,7 +169,8 @@ def test_the_event_and_the_diff_select_the_tooling_and_browser_jobs(
 @pytest.mark.parametrize(
     ("mode", "probe", "backend", "backend_unit", "synth", "runs"),
     [
-        ("full", "", "true", "", "false", {"backend", "backend-integration", "synth", DURATIONS}),
+        ("full", "", "true", "", "false", {"backend", "backend-integration", DURATIONS}),
+        ("full", "", "true", "", "true", {"backend", "backend-integration", "synth", DURATIONS}),
         ("fast", "", "true", "true", "false", {"backend", DURATIONS}),
         ("fast", "", "true", "true", "true", {"backend", "synth", DURATIONS}),
         ("fast", "", "true", "false", "false", {DURATIONS}),
@@ -172,7 +178,16 @@ def test_the_event_and_the_diff_select_the_tooling_and_browser_jobs(
         ("full", "true", "true", "", "true", set()),
         ("full", "", "false", "", "false", set()),
     ],
-    ids=["full", "bounded-backend", "bounded-synth", "scripts", "frontend", "probe", "no-backend"],
+    ids=[
+        "full",
+        "full-synth",
+        "bounded-backend",
+        "bounded-synth",
+        "scripts",
+        "frontend",
+        "probe",
+        "no-backend",
+    ],
 )
 def test_a_bounded_run_moves_the_whole_unit_suite_to_the_backend_job(
     ci_jobs, mode, probe, backend, backend_unit, synth, runs
@@ -196,6 +211,61 @@ def test_a_bounded_run_moves_the_whole_unit_suite_to_the_backend_job(
         for job in ("backend", "backend-integration", "synth", DURATIONS)
         if _evaluate(ci_jobs[job]["if"], outputs)
     } == runs
+
+
+@pytest.mark.parametrize(
+    ("job", "tests"), [("backend", "unit-tests"), ("backend-integration", "integration-tests")]
+)
+def test_only_a_ready_pull_request_lets_the_rerun_decide_the_job(ci_jobs, job, tests):
+    (first,) = [step for step in ci_jobs[job]["steps"] if step.get("id") == tests]
+    (rerun,) = [
+        step for step in ci_jobs[job]["steps"] if step.get("uses", "").endswith("/rerun-failures")
+    ]
+
+    def tolerated(step, ready):
+        return _evaluate(step["continue-on-error"], {"needs.detect-changes.outputs.ready": ready})
+
+    assert (tolerated(first, "true"), tolerated(rerun, "true")) == (True, False)
+    assert (tolerated(first, "false"), tolerated(rerun, "false")) == (False, True)
+    assert (tolerated(first, ""), tolerated(rerun, "")) == (False, True)
+
+
+FAILED = (
+    '<testsuite><testcase file="tests/test_a.py" classname="tests.test_a" name="test_b">'
+    "{}</testcase></testsuite>"
+)
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome", "passes"),
+    [("1", "", True), ("1", "<failure/>", False), ("2", "", False), ("", "", False)],
+    ids=["intermittent", "failed-again", "collection-error", "no-status"],
+)
+def test_a_rerun_passes_only_after_a_complete_run_whose_failures_all_pass(
+    tmp_path, status, outcome, passes
+):
+    action = yaml.safe_load((REPO_ROOT / ".github/actions/rerun-failures/action.yml").read_text())
+    junit, rerun = tmp_path / "first.xml", tmp_path / "rerun.xml"
+    junit.write_text(FAILED.format("<failure/>"))
+    (tmp_path / "uv").write_text(f"#!/bin/sh\necho '{FAILED.format(outcome)}' > '{rerun}'\n")
+    (tmp_path / "uv").chmod(0o755)
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", action["runs"]["steps"][0]["run"]],
+        cwd=REPO_ROOT / "backend",
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "PYTEST_MARKERS": "not integration",
+            "JOB": "backend",
+            "STATUS": status,
+            "JUNIT": str(junit),
+            "RERUN": str(rerun),
+        },
+        check=False,
+    )
+
+    assert (result.returncode == 0) == passes
 
 
 @pytest.mark.parametrize("job", ["backend-integration", "pr-gate-integration"])

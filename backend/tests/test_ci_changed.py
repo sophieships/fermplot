@@ -78,10 +78,17 @@ def test_unknown_path_fails_open_to_full_gate():
         ("backend/tests/workbook_fixtures.py", True),
         ("backend/tests/test_synth_numerics.py", True),
         ("backend/sample-data/demo.csv", True),
+        ("backend/app/core/data_generation.py", True),
+        ("backend/uv.lock", True),
+        ("backend/app/db/corpus/loader.py", True),
+        ("backend/app/core/layout_profile/grammar.py", True),
+        ("backend/app/services/balance/evaluator/closure.py", True),
         ("backend/app/services/assay_csv.py", False),
+        ("backend/app/services/boards.py", False),
+        ("backend/tests/test_boards_api.py", False),
     ],
 )
-def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, synth):
+def test_the_generator_and_what_it_imports_select_the_synthetic_data_tests(path, synth):
     lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []
@@ -493,6 +500,33 @@ def test_train_dispatch_selects_lanes_from_the_batch_diff(
     }
 
 
+@pytest.mark.parametrize(
+    ("path", "backend", "frontend", "tooling_tree"),
+    [
+        ("backend/app/services/boards.py", True, False, True),
+        ("frontend/src/router.tsx", False, True, True),
+        ("docs/overview.md", False, False, False),
+        (".github/workflows/ci.yml", True, True, True),
+    ],
+    ids=["backend-only", "frontend-only", "docs-only", "ci-only"],
+)
+def test_a_pull_request_that_changes_one_side_skips_the_other(
+    github_diff, tmp_path, monkeypatch, capsys, path, backend, frontend, tooling_tree
+):
+    base, head = github_diff(path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("EVENT_NAME", "pull_request")
+    monkeypatch.setenv("PR_BASE_SHA", base)
+    monkeypatch.setenv("PR_HEAD_SHA", head)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT_PATH), "--github"])
+
+    assert ci_changed.main() == 0
+    outputs = dict(line.split("=") for line in capsys.readouterr().out.splitlines())
+    assert outputs["backend"] == str(backend).lower()
+    assert outputs["frontend"] == str(frontend).lower()
+    assert outputs["tooling_tree"] == str(tooling_tree).lower()
+
+
 def test_train_dispatch_runs_backend_when_a_shared_test_file_is_renamed(
     github_diff, git_repo, tmp_path, monkeypatch
 ):
@@ -577,7 +611,30 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
         "support_proof=true\ntooling=true\ntooling_tree=true\n"
         "golden_openapi=false\nbrowser_journey=true"
     )
-    assert mode.stdout.strip() == "mode=full"
+    assert mode.stdout.strip() == "mode=full\nready=false"
+
+
+@pytest.mark.parametrize(
+    ("draft", "expected"),
+    [("true", {"mode": "fast"}), ("false", {"mode": "full", "ready": "true"})],
+)
+def test_only_a_draft_pull_request_takes_the_bounded_gate(tmp_path, github_diff, draft, expected):
+    base, head = github_diff("backend/app/services/boards.py")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "PR_"))}
+    env.update(EVENT_NAME="pull_request", PR_BASE_SHA=base, PR_HEAD_SHA=head, PR_DRAFT=draft)
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH.parent / "test_changed.py"), "--github", "--mode"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    outputs = dict(line.split("=") for line in result.stdout.splitlines())
+    assert {name: outputs.get(name) for name in expected} == expected
+    assert outputs.get("ready", "false") == str(draft == "false").lower()
 
 
 @pytest.mark.parametrize(

@@ -1,8 +1,12 @@
-"""Decide which paths select the tooling and browser-journey CI jobs."""
+"""Decide which paths select the tooling, browser-journey and synthetic-data CI jobs."""
 
 from __future__ import annotations
 
+import ast
+from functools import cache
 from pathlib import Path, PurePosixPath
+
+from backend_import_graph import imported_modules, module_name
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,3 +67,50 @@ def selects_tooling(path: str) -> bool:
 
 def selects_browser_journey(paths: list[str]) -> bool:
     return any(path.startswith(BROWSER_JOURNEY_INPUTS) and not path.endswith(".md") for path in paths)
+
+
+DEPENDENCY_FILES = (
+    "backend/pyproject.toml",
+    "backend/uv.lock",
+)
+# What the synthetic-data generator tests read besides the modules they import.
+SYNTH_INPUTS = (
+    *DEPENDENCY_FILES,
+    "backend/app/core/data_generation.py",
+    "backend/sample-data/",
+    "backend/scripts/analysis_scoring/",
+    "backend/scripts/synth_data/",
+    "backend/tests/test_synth_",
+)
+PROPOSER_INPUTS = {
+    "backend/scripts/proposer_score.py",
+    "backend/scripts/proposer_cases.py",
+    "backend/tests/synth_layout_fixtures.py",
+    "backend/tests/layout_profile_fixtures.py",
+    "backend/tests/workbook_fixtures.py",
+}
+
+
+@cache
+def _synth_imports() -> tuple[str, ...]:
+    """Return the backend modules that the generator, its tests and its scoring import directly."""
+    sources = [REPO_ROOT / path for path in PROPOSER_INPUTS]
+    for prefix in SYNTH_INPUTS:
+        pattern = f"{prefix}**/*.py" if prefix.endswith("/") else f"{prefix}*.py"
+        sources.extend(REPO_ROOT.glob(pattern))
+    return tuple({
+        f"{name}." for path in sources
+        for name in imported_modules(path, ast.parse(path.read_text(), str(path)))
+    })
+
+
+def selects_synth(paths: list[str]) -> bool:
+    """Select the generator tests on their inputs and on the modules they import directly.
+
+    Following imports further reaches almost the whole application, so the nightly run in
+    contract-conformance.yml covers the rest. An imported package counts with its submodules.
+    """
+    if any(path.startswith(SYNTH_INPUTS) or path in PROPOSER_INPUTS for path in paths):
+        return True
+    changed = [name for path in paths if (name := module_name(REPO_ROOT / path))]
+    return any(f"{name}.".startswith(_synth_imports()) for name in changed)

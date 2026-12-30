@@ -106,9 +106,26 @@ jobs:
             echo EOF
           } >> "$GITHUB_OUTPUT"
 
+  # A pull request or train runs these only when `selects_synth` in scripts/ci_job_inputs.py selects them.
+  synth:
+    name: Synthetic-data generator tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+
+      - name: Run the synthetic-data generator tests
+        run: make test-synth BACKEND_GROUPS="--group test"
+
   report:
-    name: Track the sweep in an issue
-    needs: sweep
+    name: Track the nightly runs in issues
+    needs: [sweep, synth]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -122,6 +139,11 @@ jobs:
       - uses: ./.github/actions/scheduled-workflow-issue
         with:
           title: Nightly contract conformance sweep is failing
-          results: ${{ toJSON(needs.*.result) }}
+          results: '["${{ needs.sweep.result }}"]'
           label: contract-conformance
           failure-details: ${{ needs.sweep.outputs.failure-details }}
+      - uses: ./.github/actions/scheduled-workflow-issue
+        if: ${{ !cancelled() }}
+        with:
+          title: Nightly synthetic-data generator tests are failing
+          results: '["${{ needs.synth.result }}"]'

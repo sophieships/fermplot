@@ -14,7 +14,12 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
 from backend_import_graph import module_name, source_closure
-from ci_job_inputs import selects_browser_journey, selects_tooling
+from ci_job_inputs import (
+    DEPENDENCY_FILES,
+    selects_browser_journey,
+    selects_synth,
+    selects_tooling,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LANE_NAMES = (
@@ -129,10 +134,6 @@ def is_inert(path: str) -> bool:
     )
 
 
-DEPENDENCY_FILES = (
-    "backend/pyproject.toml",
-    "backend/uv.lock",
-)
 # What can change the support proof's result besides the files `selects_support_proof` derives.
 SUPPORT_PROOF_INPUTS = (
     SUPPORT_PROOF,
@@ -172,21 +173,6 @@ SCIENTIFIC_CASE_INPUTS = (
     "backend/tests/scientific_regression/",
     "backend/sample-data/",
 )
-
-# What the synthetic-data generator tests read besides the application code they import.
-SYNTH_INPUTS = (
-    "backend/sample-data/",
-    "backend/scripts/analysis_scoring/",
-    "backend/scripts/synth_data/",
-    "backend/tests/test_synth_",
-)
-PROPOSER_INPUTS = {
-    "backend/scripts/proposer_score.py",
-    "backend/scripts/proposer_cases.py",
-    "backend/tests/synth_layout_fixtures.py",
-    "backend/tests/layout_profile_fixtures.py",
-    "backend/tests/workbook_fixtures.py",
-}
 
 @dataclass
 class LaneSelection:
@@ -262,6 +248,8 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
     lanes = LaneSelection(docs_prose=True)
     if selects_support_proof([path.strip() for path in paths]):
         lanes.enable("support_proof")
+    if selects_synth([path.strip() for path in paths]):
+        lanes.enable("synth")
     unknown: list[str] = []
     for raw_path in paths:
         repo_path = PurePosixPath(raw_path.strip())
@@ -271,8 +259,6 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         # Backend integration runs the scientific profile and verifies it complete.
         if path.startswith(SCIENTIFIC_CASE_INPUTS):
             lanes.enable("backend")
-        if path.startswith(SYNTH_INPUTS) or path in PROPOSER_INPUTS:
-            lanes.enable("synth")
         if path.startswith("scripts/") and repo_path.suffix == ".py":
             lanes.enable("backend", "docstyle")
         if selects_tooling(path):
@@ -516,6 +502,10 @@ def main() -> int:
             )
 
     if args.format == "outputs":
+        if paths and os.environ.get("EVENT_NAME") == "pull_request":
+            # Only the train runs the backend tests that read frontend sources.
+            rest = [path for path in paths if not path.startswith("frontend/")]
+            lanes.backend = bool(rest) and classify_paths(rest)[0].backend
         print(lanes.outputs())
         check_api = not args.github or os.environ.get("EVENT_NAME") == "pull_request"
         golden_changed = check_api and (paths is None or GOLDEN_OPENAPI in paths)

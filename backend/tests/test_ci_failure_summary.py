@@ -125,6 +125,35 @@ def test_reproduction_command_for_each_job(tmp_path, job, attributes, command):
     assert [entry["repro"] for entry in failures] == [command]
 
 
+@pytest.mark.parametrize(
+    ("initial", "rerun", "passes"),
+    [
+        ("<failure/>", "", True),
+        ("<failure/>", "<failure/>", False),
+        ("<failure/>", "<skipped/>", False),
+        ("<failure/>", None, False),
+        ("", "", False),
+    ],
+    ids=["intermittent", "failed-again", "skipped", "missing-from-rerun", "no-failure"],
+)
+def test_only_failures_that_all_pass_their_rerun_count_as_intermittent(
+    tmp_path, initial, rerun, passes
+):
+    case = '<testcase file="tests/test_runs.py" classname="tests.test_runs" name="test_query">'
+    first, second = tmp_path / "first.xml", tmp_path / "second.xml"
+    first.write_text(f"<testsuite>{case}{initial}</testcase></testsuite>")
+    body = "" if rerun is None else f"{case}{rerun}</testcase>"
+    second.write_text(f"<testsuite>{body}</testsuite>")
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "report", "backend", str(first), os.devnull]
+        + ["--rerun", str(second), "--require-flaky"],
+        check=False,
+    )
+
+    assert (result.returncode == 0) == passes
+
+
 def test_merges_job_reports_and_writes_one_markdown_table(tmp_path):
     _report(
         tmp_path,

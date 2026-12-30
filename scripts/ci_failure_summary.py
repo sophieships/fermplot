@@ -125,6 +125,10 @@ def main() -> None:
     report.add_argument("initial", type=Path)
     report.add_argument("output", type=Path)
     report.add_argument("--rerun", type=Path)
+    report.add_argument(
+        "--require-flaky", action="store_true",
+        help="fail unless there is a failure and the rerun passed every one",
+    )
     merge = commands.add_parser("merge")
     merge.add_argument("output", type=Path)
     merge.add_argument("reports", type=Path, nargs="*")
@@ -142,6 +146,8 @@ def main() -> None:
     with args.output.open("w", encoding="utf-8") as output:
         json.dump(failures, output, indent=2)
         output.write("\n")
+    if args.command == "report" and args.require_flaky:
+        raise SystemExit({failure["status"] for failure in failures} != {"flaky"})
 
 
 if __name__ == "__main__":
