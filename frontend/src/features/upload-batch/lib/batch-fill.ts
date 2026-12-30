@@ -4,7 +4,8 @@ import { experimentDisplayName } from '@/features/experiments/lib/experiment-uti
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
-import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { type Experiment, experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { loadRunIndex, placeForRun } from './batch-rows';
 
 const PAGE = 200;
@@ -86,19 +87,33 @@ export function fillRows(text: string): FillRow[] | string {
   return rows.length > 0 ? rows : 'The CSV has no rows.';
 }
 
+/** The studies of that exact name: all of them, or the first two or more found. */
+async function studiesNamed(name: string): Promise<Experiment[]> {
+  const found: Experiment[] = [];
+  let total: number | null = null;
+  for (let offset = 0; ; offset += PAGE) {
+    const page = await experimentsAPI.list({ search: name, limit: PAGE, offset });
+    // A match that appears or disappears between pages shifts the rows after it.
+    if (total !== null && page.total !== total) {
+      throw new Error('Studies changed while they were read. Fill again.');
+    }
+    total = page.total;
+    found.push(...page.experiments.filter((experiment) => experiment.name.trim() === name));
+    if (found.length > 1 || page.experiments.length < PAGE || offset + PAGE >= total) return found;
+  }
+}
+
 async function studyNamed(name: string): Promise<StudyUnits | null> {
-  const page = await experimentsAPI.list({ search: name, limit: PAGE });
-  const found = page.experiments.filter((experiment) => experiment.name.trim() === name);
+  const found = await studiesNamed(name);
   if (found.length !== 1) return null;
   const [study] = found;
+  const etag = experimentEtag(study);
   const units: PlannedUnit[] = [];
-  let etag: string | null = null;
   for (let offset = 0; ; offset += PAGE) {
     const read = await experimentDesignAPI.units(study.id, { limit: PAGE, offset });
-    if (etag !== null && read.etag !== etag) {
+    if (read.etag !== etag) {
       throw new Error('A study changed while its units were read. Fill again.');
     }
-    etag = read.etag;
     units.push(...read.data.units);
     if (read.data.units.length < PAGE || units.length >= read.data.total) break;
   }
