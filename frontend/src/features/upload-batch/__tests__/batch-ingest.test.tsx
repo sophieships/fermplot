@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
-import type { SourceFileBatchReceipt } from '@/lib/api/endpoints/source-files';
+import type { SourceFileBatch, SourceFileBatchReceipt } from '@/lib/api/endpoints/source-files';
 import {
   approvedRevision,
   BATCH,
@@ -53,6 +53,47 @@ describe('BatchView ingest', () => {
     expect(note).toHaveTextContent('Rows 7 and 9 in burst.xlsx');
     expect(note).toHaveTextContent('CSV or ISO-8601 text');
     expect(screen.queryByRole('list', { name: 'Reasons' })).toBeNull();
+  });
+
+  it('keeps recovery and failure controls above paged Excel rows for a large batch', async () => {
+    const code = 'value_not_numeric';
+    const workbooks = Array.from({ length: 998 }, (_, i) =>
+      batchFile(i, {
+        status: 'ingested',
+        filename: `burst-${i + 1}.xlsx`,
+        excel_time_rows: [i + 2, i + 3],
+      })
+    );
+    api.on('post', INGEST, refusal(500, 'Step interrupted'));
+    api.on(
+      'get',
+      READ_BATCH,
+      batchRead({
+        ingested: 998,
+        failed: 1,
+        pending: 1,
+        reasons: [{ status: 'failed', code, count: 1 }],
+        files: [
+          ...workbooks,
+          batchFile(998, { reason: { code, message: null, row: 4, column: 'B', cell: 'n/a' } }),
+          batchFile(999, { status: 'pending' }),
+        ],
+      })
+    );
+    await openBatch(BATCH);
+
+    const heading = await screen.findByRole('heading', { name: /less than 1 millisecond apart/ });
+    expect(screen.getByText('Step interrupted')).toAppearBefore(heading);
+    expect(screen.getByRole('button', { name: 'Resume' })).toAppearBefore(heading);
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toAppearBefore(heading);
+    expect(screen.getByRole('list', { name: 'Reasons' })).toAppearBefore(heading);
+    expect(screen.getByText(/CSV or ISO-8601 text/)).toBeVisible();
+    const list = within(screen.getByRole('list', { name: 'Affected files' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(50);
+    const next = screen.getByRole('button', { name: 'Next' });
+    for (let page = 1; page < 20; page++) fireEvent.click(next);
+    expect(next).toBeDisabled();
+    expect(list.getByText('burst-998.xlsx').parentElement).toHaveTextContent('Rows 999 and 1000');
   });
 
   it('retries a lost plan under its key through a rate limit, then steps until nothing is pending', async () => {
@@ -154,6 +195,18 @@ describe('BatchView ingest', () => {
   });
 });
 
+it('shows why the batch outcome failed to load and reads it again on retry', async () => {
+  const failure = () => refusal(503, 'Batch read unavailable');
+  api.on('post', INGEST, inTurn(refusal(409, 'Step refused'), batchRead()));
+  api.on('get', READ_BATCH, inTurn<SourceFileBatch>(failure, failure, batchRead()));
+  await openBatch(BATCH);
+
+  expect(await screen.findByText('Batch read unavailable')).toBeVisible();
+  expect(screen.getByText('Step refused')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('progressbar', { name: 'Ingest progress' })).toBeVisible();
+});
+
 async function planThenReturn() {
   api.on('get', STAGED_FILES, staged(['F1_a.csv']));
   const first = await openBatch();
@@ -210,16 +263,18 @@ it('starts the batch whose plan was answered after the screen left', async () =>
   expect(again).toEqual([plan]);
 });
 
-it.each([['a server error', () => refusal(503, 'Unavailable')]])(
-  'sends the plan again under its key when the screen returns after %s',
-  async (_, failure) => {
-    api.on('post', PLAN, inTurn<SourceFileBatchReceipt>(failure, RECEIPT));
-    await planThenReturn();
-    await waitFor(() => expect(plans(api)).toHaveLength(2));
-    const [plan, again] = plans(api);
-    expect(again.key).toBe(plan.key);
-  }
-);
+it.each([
+  ['a lost response', dropConnection],
+  ['a server error', () => refusal(503, 'Unavailable')],
+  ['a rate limit', () => refusal(429, 'Too many requests')],
+  ['a busy command', () => refusal(409, { code: 'command_busy' })],
+])('sends the plan again under its key when the screen returns after %s', async (_, failure) => {
+  api.on('post', PLAN, inTurn<SourceFileBatchReceipt>(failure, RECEIPT));
+  await planThenReturn();
+  await waitFor(() => expect(plans(api)).toHaveLength(2));
+  const [plan, again] = plans(api);
+  expect(again.key).toBe(plan.key);
+});
 
 it.each([
   [
@@ -231,6 +286,8 @@ it.each([
         error_total: 1,
       }),
   ],
+  ['a changed study', () => refusal(412, 'Changed')],
+  ['a key held for another plan', () => refusal(409, { code: 'idempotency_key_mismatch' })],
 ])('sends nothing when the screen returns after %s', async (_, failure) => {
   api.on('post', PLAN, failure);
   await planThenReturn();
