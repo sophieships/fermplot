@@ -12,7 +12,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -662,6 +662,7 @@ def _write_complete_outputs_bundle(
     *,
     mutate_files: Any = None,
     counts_override: dict[str, int] | None = None,
+    manifest_overrides: dict[str, Any] | None = None,
 ) -> Path:
     ws_id = uuid4()
     exp_id = uuid4()
@@ -670,8 +671,12 @@ def _write_complete_outputs_bundle(
     ver_id = uuid4()
     mat_id = uuid4()
     man_id = uuid4()
+    note_id = uuid4()
+    note_ver_id = uuid4()
+    note_mat_id = uuid4()
+    note_man_id = uuid4()
     board_id = uuid4()
-    item_id = uuid4()
+    note_item_id = uuid4()
     pub_id = uuid4()
     cap_id = uuid4()
     resp_id = uuid4()
@@ -765,26 +770,34 @@ def _write_complete_outputs_bundle(
         .model_dump_json(indent=2)
         .encode()
     )
-    files[f"artifacts/{art_id}/artifact.json"] = (
-        ArtifactBundleRecord(
-            id=art_id,
+
+    def saved_artifact(
+        ids: tuple[UUID, UUID, UUID, UUID],
+        kind: str,
+        manifest_kind: str,
+        payload: dict[str, Any],
+        dependency: ArtifactDependencyRecord,
+    ) -> bytes:
+        artifact_id, version_id, materialization_id, manifest_id = ids
+        record = ArtifactBundleRecord(
+            id=artifact_id,
             workspace_id=ws_id,
-            kind="effects:v1",
+            kind=kind,
             title="Peak effects",
             state="active",
             record_revision=1,
             version_count=1,
-            head_version_id=ver_id,
-            head_materialization_id=mat_id,
+            head_version_id=version_id,
+            head_materialization_id=materialization_id,
             author=author,
             created_at=NOW,
             versions=[
                 ArtifactVersionRecord(
-                    id=ver_id,
+                    id=version_id,
                     version_number=1,
                     title="Peak effects",
                     spec_schema_version=1,
-                    spec={"kind": "effects:v1"},
+                    spec={"kind": kind},
                     definition_hash=digest,
                     author=author,
                     created_at=NOW,
@@ -792,10 +805,10 @@ def _write_complete_outputs_bundle(
             ],
             materializations=[
                 ArtifactMaterializationRecord(
-                    id=mat_id,
-                    version_id=ver_id,
-                    input_manifest_id=man_id,
-                    payload={"kind": "effects:v1", "model_version": 48},
+                    id=materialization_id,
+                    version_id=version_id,
+                    input_manifest_id=manifest_id,
+                    payload={"kind": kind, **payload},
                     payload_bytes=42,
                     payload_hash=digest,
                     presentation_hash=digest,
@@ -807,28 +820,41 @@ def _write_complete_outputs_bundle(
                     captured_at=NOW,
                     created_at=NOW,
                     input_manifest=ArtifactInputManifestRecord(
-                        id=man_id,
-                        manifest_kind="prepared_study:v1",
+                        id=manifest_id,
+                        manifest_kind=manifest_kind,
                         schema_version=1,
                         root_sha256=digest,
                         selection={},
                         edge_count=1,
                         created_at=NOW,
-                        dependencies=[
-                            ArtifactDependencyRecord(
-                                ordinal=0,
-                                edge_kind="effects_capture",
-                                experiment_id=exp_id,
-                                response_id=resp_id,
-                                capture_id=cap_id,
-                            )
-                        ],
+                        dependencies=[dependency],
                     ),
                 )
             ],
         )
-        .model_dump_json(indent=2)
-        .encode()
+        return record.model_dump_json(indent=2).encode()
+
+    files[f"artifacts/{art_id}/artifact.json"] = saved_artifact(
+        (art_id, ver_id, mat_id, man_id),
+        "effects:v1",
+        "prepared_study:v1",
+        {"model_version": 48},
+        ArtifactDependencyRecord(
+            ordinal=0,
+            edge_kind="effects_capture",
+            experiment_id=exp_id,
+            response_id=resp_id,
+            capture_id=cap_id,
+        ),
+    )
+    files[f"artifacts/{note_id}/artifact.json"] = saved_artifact(
+        (note_id, note_ver_id, note_mat_id, note_man_id),
+        "markdown:v1",
+        "citations:v1",
+        {},
+        ArtifactDependencyRecord(
+            ordinal=0, edge_kind="materialization", materialization_id=mat_id, digest=digest
+        ),
     )
     files[f"boards/{board_id}/board.json"] = (
         BoardBundleRecord(
@@ -837,12 +863,12 @@ def _write_complete_outputs_bundle(
             title="Effects board",
             state="active",
             record_revision=1,
-            item_count=1,
+            item_count=2,
             author=author,
             created_at=NOW,
             items=[
                 BoardItemRecord(
-                    id=item_id,
+                    id=uuid4(),
                     item_key="effects",
                     position=1,
                     artifact_id=art_id,
@@ -854,10 +880,21 @@ def _write_complete_outputs_bundle(
                     origin="manual",
                     author=author,
                     created_at=NOW,
+                ),
+                BoardItemRecord(
+                    id=note_item_id,
+                    item_key="notes",
+                    position=2,
+                    artifact_id=note_id,
+                    kind="markdown:v1",
+                    binding="current",
+                    origin="manual",
+                    author=author,
+                    created_at=NOW,
                     citations=[
                         BoardCitationRecord(
                             id=uuid4(),
-                            item_id=item_id,
+                            item_id=note_item_id,
                             narrative_kind="markdown:v1",
                             ordinal=0,
                             evidence_item_key="effects",
@@ -868,7 +905,7 @@ def _write_complete_outputs_bundle(
                             created_at=NOW,
                         )
                     ],
-                )
+                ),
             ],
         )
         .model_dump_json(indent=2)
@@ -882,7 +919,7 @@ def _write_complete_outputs_bundle(
             board_revision=1,
             edition_number=1,
             title="Effects report edition 1",
-            item_count=1,
+            item_count=2,
             chart_panel_count=0,
             retained_point_count=0,
             catalogue_epoch=1,
@@ -914,7 +951,22 @@ def _write_complete_outputs_bundle(
                     payload_bytes=42,
                     retained_point_count=0,
                     layout={"width": "full"},
-                )
+                ),
+                ReportPublicationItemRecord(
+                    ordinal=1,
+                    item_key="notes",
+                    artifact_id=note_id,
+                    version_id=note_ver_id,
+                    materialization_id=note_mat_id,
+                    input_manifest_id=note_man_id,
+                    kind="markdown:v1",
+                    definition_hash=digest,
+                    payload_hash=digest,
+                    presentation_hash=digest,
+                    input_vector_hash=digest,
+                    payload_bytes=42,
+                    retained_point_count=0,
+                ),
             ],
             citations=[
                 ReportPublicationCitationRecord(
@@ -973,7 +1025,7 @@ def _write_complete_outputs_bundle(
         "omitted_sources": 0,
         "audit_events": 0,
         "reports": 1,
-        "artifacts": 1,
+        "artifacts": 2,
         "boards": 1,
         "effects_captures": 1,
     }
@@ -988,10 +1040,11 @@ def _write_complete_outputs_bundle(
         members=members,
         omitted_sources=[],
     )
+    manifest_payload = manifest.model_dump(mode="json") | (manifest_overrides or {})
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
             archive.writestr(name, content)
-        archive.writestr(MANIFEST_MEMBER, manifest.model_dump_json(indent=2))
+        archive.writestr(MANIFEST_MEMBER, json.dumps(manifest_payload, indent=2))
     return path
 
 

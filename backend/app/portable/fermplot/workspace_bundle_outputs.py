@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TypeVar
+from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 
@@ -16,6 +17,7 @@ from .workspace_bundle_models import (
 )
 
 _T = TypeVar("_T", bound=BaseModel)
+_CaptureScope = tuple[UUID, UUID]
 
 
 def _validate_model_member(
@@ -42,9 +44,9 @@ def _verify_effects_captures(
     experiment_ids: set[str],
     read_member: Callable[[str], bytes],
     errors: list[str],
-) -> tuple[set[str], dict[str, list[str]]]:
+) -> tuple[dict[UUID, _CaptureScope], dict[str, list[str]]]:
     capture_count = 0
-    all_capture_ids: set[str] = set()
+    capture_scopes: dict[UUID, _CaptureScope] = {}
     capture_replay_manifests: dict[str, list[str]] = {}
     for name in sorted(member_names):
         if not name.startswith("experiments/"):
@@ -62,28 +64,30 @@ def _verify_effects_captures(
             errors.append(f"{name}: experiment_id does not match directory {exp_dir_id}")
         if record.workspace_id != manifest.workspace.id:
             errors.append(f"{name}: workspace_id does not match manifest")
-        capture_ids: set[str] = set()
         for capture in record.captures:
             cid = str(capture.id)
-            if cid in capture_ids or cid in all_capture_ids:
+            if capture.id in capture_scopes:
                 errors.append(f"{name}: duplicate capture id {cid}")
-            capture_ids.add(cid)
-            all_capture_ids.add(cid)
+            capture_scopes[capture.id] = (capture.response_id, record.experiment_id)
             if capture.replay_manifest_ids:
                 capture_replay_manifests[cid] = [str(mid) for mid in capture.replay_manifest_ids]
-        for pin in record.completion_pins:
-            if str(pin.capture_id) not in capture_ids:
-                errors.append(f"{name}: completion pin references unknown capture {pin.capture_id}")
-        for pin in record.plan_revision_pins:
-            if str(pin.capture_id) not in capture_ids:
-                errors.append(
-                    f"{name}: plan revision pin references unknown capture {pin.capture_id}"
-                )
+        for label, pins in (
+            ("completion pin", record.completion_pins),
+            ("plan revision pin", record.plan_revision_pins),
+        ):
+            for pin in pins:
+                response_id, experiment_id = capture_scopes.get(pin.capture_id, (None, None))
+                if experiment_id != record.experiment_id:
+                    errors.append(f"{name}: {label} references unknown capture {pin.capture_id}")
+                elif response_id != pin.response_id:
+                    errors.append(
+                        f"{name}: {label} response does not match capture {pin.capture_id}"
+                    )
         capture_count += len(record.captures)
 
     if capture_count != manifest.counts.effects_captures:
         errors.append("effects capture count does not match manifest.counts.effects_captures")
-    return all_capture_ids, capture_replay_manifests
+    return capture_scopes, capture_replay_manifests
 
 
 _MaterializationMeta = tuple[str, str, str, str]
@@ -92,7 +96,7 @@ _MaterializationMeta = tuple[str, str, str, str]
 def _verify_artifacts(
     manifest: WorkspaceBundleManifestBase,
     member_names: set[str],
-    all_capture_ids: set[str],
+    capture_scopes: dict[UUID, _CaptureScope],
     capture_replay_manifests: dict[str, list[str]],
     read_member: Callable[[str], bytes],
     errors: list[str],
@@ -118,14 +122,14 @@ def _verify_artifacts(
         if record.version_count != len(record.versions):
             errors.append(f"{name}: version_count does not match versions length")
         version_ids = {v.id for v in record.versions}
-        mat_ids = {m.id for m in record.materializations}
+        mat_versions = {m.id: m.version_id for m in record.materializations}
         if record.head_version_id is not None and record.head_version_id not in version_ids:
             errors.append(f"{name}: head_version_id not found in versions")
-        if (
-            record.head_materialization_id is not None
-            and record.head_materialization_id not in mat_ids
-        ):
-            errors.append(f"{name}: head_materialization_id not found in materializations")
+        if record.head_materialization_id is not None:
+            if record.head_materialization_id not in mat_versions:
+                errors.append(f"{name}: head_materialization_id not found in materializations")
+            elif mat_versions[record.head_materialization_id] != record.head_version_id:
+                errors.append(f"{name}: head_materialization_id does not belong to head_version_id")
         for mat in record.materializations:
             if mat.version_id not in version_ids:
                 errors.append(f"{name}: materialization {mat.id} references unknown version")
@@ -135,10 +139,17 @@ def _verify_artifacts(
                 errors.append(f"{name}: materialization {mat.id} edge_count mismatch")
             manifest_ids.add(str(mat.input_manifest_id))
             for dep in mat.input_manifest.dependencies:
-                if dep.capture_id is not None and str(dep.capture_id) not in all_capture_ids:
+                if dep.capture_id is None:
+                    continue
+                if dep.capture_id not in capture_scopes:
                     errors.append(
                         f"{name}: materialization {mat.id} references unknown capture "
                         f"{dep.capture_id}"
+                    )
+                elif (dep.response_id, dep.experiment_id) != capture_scopes[dep.capture_id]:
+                    errors.append(
+                        f"{name}: materialization {mat.id} names another response or experiment "
+                        f"than capture {dep.capture_id}"
                     )
             mat_index[str(mat.id)] = (
                 str(record.id),
@@ -184,9 +195,15 @@ def _verify_boards(
             errors.append(f"{name}: workspace_id does not match manifest")
         if record.item_count != len(record.items):
             errors.append(f"{name}: item_count does not match items length")
+        placements = {(item.item_key, item.artifact_id) for item in record.items}
         for item in record.items:
             if str(item.artifact_id) not in artifact_ids:
                 errors.append(f"{name}: item {item.item_key} references unknown artifact")
+            pins = (item.pinned_version_id, item.pinned_materialization_id)
+            if pins.count(None) != (0 if item.binding == "pinned" else 2):
+                errors.append(
+                    f"{name}: item {item.item_key} binding does not match its pinned identities"
+                )
             if item.pinned_materialization_id is not None:
                 meta = mat_index.get(str(item.pinned_materialization_id))
                 if meta is None or meta[0] != str(item.artifact_id):
@@ -198,6 +215,16 @@ def _verify_boards(
                         f"{name}: item {item.item_key} pinned version mismatches materialization"
                     )
             for citation in item.citations:
+                if (citation.item_id, citation.narrative_kind) != (item.id, item.kind):
+                    errors.append(
+                        f"{name}: item {item.item_key} citation belongs to another narrative item"
+                    )
+                # A citation may pin evidence older than the item now shows.
+                if (citation.evidence_item_key, citation.cited_artifact_id) not in placements:
+                    errors.append(
+                        f"{name}: item {item.item_key} citation does not name evidence "
+                        "placed on this board"
+                    )
                 if str(citation.cited_artifact_id) not in artifact_ids:
                     errors.append(f"{name}: citation references unknown artifact")
                 cmeta = mat_index.get(str(citation.cited_materialization_id))
@@ -254,7 +281,18 @@ def _verify_reports(
                 item.payload_hash,
             ):
                 errors.append(f"{name}: item {item.item_key} references mismatched materialization")
+        item_keys = {item.item_key for item in record.items}
+        placements = {(item.item_key, item.materialization_id) for item in record.items}
         for citation in record.citations:
+            if (
+                citation.narrative_item_key not in item_keys
+                or citation.narrative_item_key == citation.evidence_item_key
+                or (citation.evidence_item_key, citation.cited_materialization_id) not in placements
+            ):
+                errors.append(
+                    f"{name}: citation does not name a narrative and its cited evidence "
+                    "in this report"
+                )
             if str(citation.cited_artifact_id) not in artifact_ids:
                 errors.append(f"{name}: citation references unknown artifact")
             cmeta = mat_index.get(str(citation.cited_materialization_id))
@@ -279,11 +317,11 @@ def verify_output_members(
     errors: list[str],
 ) -> None:
     """Validate effects captures, artifacts, boards, and reports in a Workspace Bundle."""
-    all_capture_ids, capture_replay_manifests = _verify_effects_captures(
+    capture_scopes, capture_replay_manifests = _verify_effects_captures(
         manifest, member_names, experiment_ids, read_member, errors
     )
     artifact_ids, mat_index = _verify_artifacts(
-        manifest, member_names, all_capture_ids, capture_replay_manifests, read_member, errors
+        manifest, member_names, capture_scopes, capture_replay_manifests, read_member, errors
     )
     board_ids = _verify_boards(manifest, member_names, artifact_ids, mat_index, read_member, errors)
     _verify_reports(manifest, member_names, board_ids, artifact_ids, mat_index, read_member, errors)
