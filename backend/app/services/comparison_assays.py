@@ -30,7 +30,12 @@ from app.services.run_companions import (
 )
 from app.services.run_frame_hours import sample_instant, sample_run_hours
 from app.services.scientific_eligibility import RESULT_CENSORED
-from app.services.series_diagnostics import SeriesDiagnostic, series_diagnostic
+from app.services.series_diagnostics import (
+    COMPATIBILITY_CODES,
+    SeriesDiagnostic,
+    compatibility_diagnostics,
+    series_diagnostic,
+)
 from app.services.series_queries import (
     PreparedMissingSeries,
     PreparedSeriesMetric,
@@ -325,10 +330,13 @@ def with_comparison_assays(
         metric.variable_name: metric.variable_display_name for metric in prepared.metrics
     }
     metric_units = {metric.variable_name: set(metric.units) for metric in prepared.metrics}
+    metric_methods = {metric.variable_name: set(metric.methods) for metric in prepared.metrics}
+    metric_bases = {metric.variable_name: set(metric.bases) for metric in prepared.metrics}
     metric_runs = {metric.variable_name: set(metric.run_ids) for metric in prepared.metrics}
     assay_series = []
     missing = []
-    diagnostics = list(prepared.diagnostics)
+    # Assays join the channels here, so compatibility is judged again over both.
+    diagnostics = [item for item in prepared.diagnostics if item.code not in COMPATIBILITY_CODES]
     run_index = {run_id: index for index, run_id in enumerate(views)}
     for group in sorted(
         groups.values(),
@@ -339,6 +347,10 @@ def with_comparison_assays(
             metric_runs.setdefault(group.code, set()).add(group.run_id)
             if group.descriptor.unit_symbol is not None:
                 metric_units.setdefault(group.code, set()).add(group.descriptor.unit_symbol)
+            if group.descriptor.method is not None:
+                metric_methods.setdefault(group.code, set()).add(group.descriptor.method)
+            if group.descriptor.basis is not None:
+                metric_bases.setdefault(group.code, set()).add(group.descriptor.basis)
         missing_by_quality.pop(group.descriptor.series_id(), None)
         item = group.prepare(prepared, diagnostics)
         if treatments is not None:
@@ -351,6 +363,11 @@ def with_comparison_assays(
             missing.append(item)
         elif item is not None:
             assay_series.append(item)
+    diagnostics.extend(
+        compatibility_diagnostics(
+            selection.requested_unit, metric_names, metric_units, metric_methods, metric_bases
+        )
+    )
     missing.extend(missing_by_quality.values())
     discovered = {(group.run_id, group.code) for group in groups.values()}
     discovered.update((item.run_id, item.variable_name) for item in missing)
@@ -377,6 +394,8 @@ def with_comparison_assays(
                 code,
                 name,
                 tuple(sorted(metric_units.get(code, set()))),
+                tuple(sorted(metric_methods.get(code, set()))),
+                tuple(sorted(metric_bases.get(code, set()))),
                 tuple(run_id for run_id in views if run_id in metric_runs[code]),
             )
             for code, name in sorted(metric_names.items())

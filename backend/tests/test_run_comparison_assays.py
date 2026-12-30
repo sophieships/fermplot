@@ -9,6 +9,8 @@ from sqlalchemy import select
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development
 from app.models.domain import AssayResult, ProcessPhase, Run, RunEvent, Sample, Unit
+from app.services.scientific_eligibility import EVIDENCE_KEY
+from tests.planning_fixtures import plan_treatment_cohort
 from tests.scientific_query_fixtures import compare_cohort
 from tests.scientific_query_fixtures import compare_env as compare_env
 from tests.unit_resolution_support import (
@@ -366,6 +368,135 @@ def test_phase_filter_and_point_budget_apply_to_assay_series(client, assay_auth)
         item for item in response.json()["warnings"] if item["code"] == "series_downsampled"
     ]
     assert (warning["detail"]["original_point_count"], warning["detail"]["point_count"]) == (13, 10)
+
+
+COMPATIBILITY_CODES = {"unit_mismatch", "unsafe_conversion", "method_mismatch", "basis_mismatch"}
+
+
+def _assay(client, auth, run_id, code, *, unit="g/L", method=None, quality="good"):
+    """Upload one glucose assay whose canonical unit and method are the given ones."""
+    _upload_assays(client, auth, run_id, f"{code},,1,glucose,2,g/L,{quality}\n")
+    with SessionLocal() as db:
+        result = db.scalars(
+            select(AssayResult)
+            .join(Sample)
+            .where(Sample.run_id == run_id, Sample.sample_code == code)
+        ).one()
+        unit_id = db.scalar(select(Unit.id).where(Unit.symbol == unit))
+        result.canonical_unit_id = unit_id
+        # An assay is eligible only while its recorded evidence names its canonical unit.
+        assert result.result_metadata is not None
+        metadata = dict(result.result_metadata)
+        metadata[EVIDENCE_KEY] = {**metadata[EVIDENCE_KEY], "canonical_unit_id": str(unit_id)}
+        result.result_metadata = metadata
+        result.method = method
+        db.commit()
+
+
+def _glucose_channel(client, auth, run_id):
+    job = ingest(client, auth, "channel.csv", "Time (h),Glucose (g/L)\n0,10\n1,11\n", run_id)
+    assert job["status"] == "completed", job
+
+
+def _compatibility(warnings):
+    return [
+        (item["code"], item["detail"]) for item in warnings if item["code"] in COMPATIBILITY_CODES
+    ]
+
+
+def _assert_incompatible(client, auth, run_ids, expected, **options):
+    strict = _compare(client, auth, run_ids, compatibility_mode="strict", **options)
+    assert strict.status_code == 422, strict.text
+    refusal = strict.json()["detail"]
+    assert refusal["code"] == "comparison_incompatible"
+    assert _compatibility(refusal["warnings"]) == expected
+    warned = _compare(client, auth, run_ids, **options)
+    assert warned.status_code == 200, warned.text
+    assert _compatibility(warned.json()["warnings"]) == expected
+    return warned.json()
+
+
+@pytest.mark.parametrize("group_by", ["run", "treatment"])
+@pytest.mark.parametrize(
+    ("first", "second", "requested_unit", "expected"),
+    [
+        ({}, {}, "kg", ("unsafe_conversion", {"requested_unit": "kg", "units": ["g/L"]})),
+        ({}, {"unit": "mM"}, None, ("unit_mismatch", {"units": ["g/L", "mM"]})),
+        (
+            {"method": "HPLC"},
+            {"method": "enzymatic"},
+            None,
+            ("method_mismatch", {"methods": ["HPLC", "enzymatic"]}),
+        ),
+    ],
+    ids=["requested-unit", "unit", "method"],
+)
+def test_strict_compare_refuses_incompatible_assays(
+    client, assay_auth, group_by, first, second, requested_unit, expected
+):
+    client.headers["Authorization"] = assay_auth
+    run_ids = [create_run("First assay"), create_run("Second assay")]
+    if group_by == "treatment":
+        plan_treatment_cohort(client, run_ids, ["1", "1"])
+    for run_id, fields in zip(run_ids, (first, second), strict=True):
+        _assay(client, assay_auth, run_id, "S-1", **fields)
+
+    code, detail = expected
+    _assert_incompatible(
+        client,
+        assay_auth,
+        run_ids,
+        [(code, {"variable_name": "glucose", **detail})],
+        group_by=group_by,
+        requested_unit=requested_unit,
+    )
+
+
+@pytest.mark.parametrize("requested_unit", [None, "kg", "mM"])
+def test_strict_compare_checks_channel_and_assay_units_together(client, assay_auth, requested_unit):
+    run = create_run("Channel and assay in different units")
+    _glucose_channel(client, assay_auth, run)
+    _assay(client, assay_auth, run, "S-1", unit="mM")
+
+    units = {"variable_name": "glucose", "units": ["g/L", "mM"]}
+    expected = [("unit_mismatch", units)]
+    if requested_unit == "kg":
+        expected.append(("unsafe_conversion", {**units, "requested_unit": "kg"}))
+    payload = _assert_incompatible(
+        client, assay_auth, [run], expected, requested_unit=requested_unit
+    )
+    assert payload["metrics"][0]["units"] == ["g/L", "mM"]
+
+
+@pytest.mark.parametrize("group_by", ["run", "treatment"])
+def test_strict_compare_accepts_compatible_channels_and_assays(client, assay_auth, group_by):
+    client.headers["Authorization"] = assay_auth
+    run_ids = [create_run("First run"), create_run("Second run")]
+    if group_by == "treatment":
+        plan_treatment_cohort(client, run_ids, ["1", "1"])
+    for run_id in run_ids:
+        _glucose_channel(client, assay_auth, run_id)
+        _assay(client, assay_auth, run_id, "S-1", method="HPLC")
+    # A quality-excluded assay is not compared, so its unit and method cannot conflict.
+    _assay(client, assay_auth, run_ids[0], "S-2", unit="mM", method="enzymatic", quality="bad")
+
+    options = {"group_by": group_by, "requested_unit": "g/L", "include_members": True}
+    if group_by == "run":
+        del options["include_members"]
+    strict = _compare(client, assay_auth, run_ids, compatibility_mode="strict", **options)
+    assert strict.status_code == 200, strict.text
+    payload = strict.json()
+    assert _compatibility(payload["warnings"]) == []
+    assert [item["values"] for item in payload["series"]] == [[10.0, 11.0]] * 2
+    assert [item["values"] for item in payload["assay_series"]] == [[2.0]] * 2
+    assert [(item["quality"], item["count"]) for item in payload["quality_exclusions"]] == [
+        ("bad", 1)
+    ]
+    if group_by == "treatment":
+        compared = [line for line in payload["treatment_series"] if line["run_ids"]]
+        assert [(line["run_ids"], line["excluded_runs"]) for line in compared] == [
+            (run_ids, [])
+        ] * 2
 
 
 @pytest.fixture
