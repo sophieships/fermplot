@@ -3,6 +3,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
+import { renderWithProviders } from '@/__tests__/test-utils';
+import { makeQueryClient } from '@/lib/query-client';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import CompareView from '../compare-view';
 import { rememberCohort } from '../lib/recent-cohorts';
@@ -35,6 +37,23 @@ beforeEach(() => {
 });
 
 const RUN_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const PIN_WARNING = /shared comparison is out of date/;
+const PINNED_SEARCH = `runs=${RUN_A},${RUN_B}&metrics=product_concentration&snapshot=${encodeURIComponent(
+  JSON.stringify({
+    series_representation: 'acquisition-v2',
+    input_revisions: [RUN_A, RUN_B].map((run_id) => ({ run_id, data_revision: '7' })),
+    catalog_fingerprint: 'a'.repeat(64),
+    fingerprint: 'b'.repeat(64),
+  })
+)}`;
+
+function servePinnedConflict() {
+  serveCompare(api, (body) =>
+    body.expected_revisions?.[0].expected_data_revision === '7'
+      ? refusal(409, { code: 'comparison_revision_mismatch' })
+      : comparison([series(RUN_A), series(RUN_B)])
+  );
+}
 
 describe('CompareView', () => {
   it('offers a viewer no way to save the comparison as an artifact', async () => {
@@ -166,6 +185,86 @@ describe('CompareView', () => {
     await waitFor(() => expect(compared(api).length).toBeGreaterThan(before));
     expect(screen.getByTestId('cohort-panel-grid')).toBeInTheDocument();
     expect(screen.queryByText(/out of date/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps the conflict on a pinned link through window focus until Retry is clicked', async () => {
+    servePinnedConflict();
+    await renderView(<CompareView />, PINNED_SEARCH);
+    await screen.findByText(PIN_WARNING);
+    const before = plottedRequests(api).length;
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(plottedRequests(api)).toHaveLength(before);
+    expect(screen.getByText(PIN_WARNING)).toBeInTheDocument();
+    expect(screen.queryByTestId('cohort-panel-grid')).not.toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('cohort-panel-grid');
+    expect(screen.queryByText(PIN_WARNING)).not.toBeInTheDocument();
+  });
+
+  describe('reconnecting with an expired metric list that lost the plotted metric', () => {
+    const metricLists = () => compared(api).filter((body) => body.max_points_per_series === 10);
+
+    async function openPinnedLink() {
+      await renderWithProviders(<CompareView />, {
+        url: `/analytics/compare?${PINNED_SEARCH}`,
+        queryClient: makeQueryClient(),
+      });
+    }
+
+    function loseMetric() {
+      const respond = comparison([series(RUN_A), series(RUN_B)]);
+      serveCompare(api, (body) =>
+        body.max_points_per_series === 10 ? { ...respond, metrics: [] } : respond
+      );
+    }
+
+    async function reconnectAfterExpiry() {
+      vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+      await act(async () => {
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    it('keeps the pinned conflict, and rereads the list again after Retry', async () => {
+      servePinnedConflict();
+      await openPinnedLink();
+      await screen.findByText(PIN_WARNING);
+      loseMetric();
+
+      await reconnectAfterExpiry();
+      expect(screen.getByText(PIN_WARNING)).toBeInTheDocument();
+      expect(metricLists()).toHaveLength(1);
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+      await screen.findByTestId('cohort-panel-grid');
+
+      await reconnectAfterExpiry();
+      await waitFor(() => expect(metricLists()).toHaveLength(2));
+      await waitFor(() =>
+        expect(screen.queryByTestId('cohort-panel-grid')).not.toBeInTheDocument()
+      );
+    });
+
+    it('keeps the loaded pinned chart', async () => {
+      await openPinnedLink();
+      await screen.findByTestId('cohort-panel-grid');
+      loseMetric();
+
+      await reconnectAfterExpiry();
+      expect(screen.getByTestId('cohort-panel-grid')).toBeInTheDocument();
+      expect(metricLists()).toHaveLength(1);
+    });
   });
 
   it('keeps the chart and offers a retry when rereading the inputs fails', async () => {
