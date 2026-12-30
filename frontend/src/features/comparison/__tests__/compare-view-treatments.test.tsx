@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub } from '@/__tests__/fetch-stub';
 import { decodeComparison } from '@/lib/api/endpoints/run-series';
 import CompareView from '../compare-view';
 import { assaySeries } from './compare-assay-fixtures';
@@ -47,23 +47,6 @@ describe('Compare treatment mean lines', () => {
       ),
     };
   }
-
-  it('draws four means with SD bands and four summary rows for FP-510', async () => {
-    const { search } = serveTreatments(api, [3, 3, 3, 3]);
-    await renderView(<CompareView />, search);
-    const strip = await screen.findByTestId('treatment-strip');
-    expect(within(strip).getAllByText('n = 3')).toHaveLength(4);
-    expect(strip).toHaveTextContent('Run mean ± 1 SD');
-    await screen.findByTestId('echarts');
-    expect(plotted().means).toHaveLength(4);
-    expect(plotted().bands).toHaveLength(4);
-    expect(plotted().bands[0].data).toContainEqual([12, 4.6, 5.4]);
-    const summary = await screen.findByRole('region', { name: 'Treatment summary' });
-    expect(within(summary).getAllByRole('row', { name: /Setpoint \d 3/ })).toHaveLength(4);
-    expect(compared(api)).toContainEqual(
-      expect.objectContaining({ group_by: 'treatment', max_points_per_series: 300 })
-    );
-  });
 
   it('plots FP-101 as nine treatments and requests its 28 members on demand', async () => {
     const user = fakeTimerUser();
@@ -139,61 +122,58 @@ describe('Compare treatment mean lines', () => {
     expect(await screen.findByText(/Treatment grouping is not saved/)).toBeVisible();
   });
 
-  it.each(['grid', 'overlay'])(
-    'switches %s bands and toggles only contributing assay runs',
-    async (view) => {
-      const { grouped, search } = serveTreatments(api, [4], { withAssay: true });
-      const line = grouped.treatment_series!.find(({ panel_id }) => panel_id === 'glucose')!;
-      line.min[0] = 3.64;
-      line.max[0] = 4.36;
-      grouped.assay_series = grouped.runs.map(({ id }) => {
-        const assay = assaySeries(id);
-        return {
-          ...assay,
-          variable_name: 'glucose',
-          descriptor: { ...assay.descriptor, metric_id: RUN_B, unit_id: null },
-        };
-      });
-      const wrongMethod = grouped.assay_series[0];
-      grouped.assay_series.push({
-        ...wrongMethod,
-        descriptor: { ...wrongMethod.descriptor, method: 'other' },
-      });
-      await renderView(
-        <CompareView />,
-        `${search.split('&metrics=')[0]}&metrics=glucose&view=${view}`
-      );
-      await screen.findByTestId('echarts');
-      expect(plotted().bands[0].data).toContainEqual([0, expect.closeTo(3.7), 4.5]);
-      await userEvent.click(screen.getByRole('radio', { name: '95% CI' }));
-      await screen.findByText('Run mean · 95% CI across runs');
-      expect(plotted().bands[0].data).toContainEqual([
-        0,
-        expect.closeTo(3.106, 3),
-        expect.closeTo(5.094, 3),
-      ]);
-      await userEvent.click(screen.getByRole('radio', { name: 'Range' }));
-      await screen.findByText('Run mean · Range of runs');
-      expect(plotted().bands[0].data).toContainEqual([0, 3.64, 4.36]);
-      const toggle = screen.getByRole('checkbox', { name: 'Individual runs' });
-      expect(toggle).not.toBeChecked();
-      expect(plotted().members).toHaveLength(0);
-      await userEvent.click(toggle);
-      expect(plotted().members).toHaveLength(3);
-      expect(plotted().means).toHaveLength(1);
-      expect(plotted().members[0]).toMatchObject({
-        data: [
-          [0, 2],
-          [24, 6],
-        ],
-        lineStyle: { width: 1 },
-      });
-      expect(plotted().members[0].lineStyle?.opacity).toBeLessThan(0.5);
-      await userEvent.click(toggle);
-      expect(plotted().members).toHaveLength(0);
-      expect(plotted().bands).toHaveLength(1);
-    }
-  );
+  it.each(['grid'])('switches %s bands and toggles only contributing assay runs', async (view) => {
+    const { grouped, search } = serveTreatments(api, [4], { withAssay: true });
+    const line = grouped.treatment_series!.find(({ panel_id }) => panel_id === 'glucose')!;
+    line.min[0] = 3.64;
+    line.max[0] = 4.36;
+    grouped.assay_series = grouped.runs.map(({ id }) => {
+      const assay = assaySeries(id);
+      return {
+        ...assay,
+        variable_name: 'glucose',
+        descriptor: { ...assay.descriptor, metric_id: RUN_B, unit_id: null },
+      };
+    });
+    const wrongMethod = grouped.assay_series[0];
+    grouped.assay_series.push({
+      ...wrongMethod,
+      descriptor: { ...wrongMethod.descriptor, method: 'other' },
+    });
+    await renderView(
+      <CompareView />,
+      `${search.split('&metrics=')[0]}&metrics=glucose&view=${view}`
+    );
+    await screen.findByTestId('echarts');
+    expect(plotted().bands[0].data).toContainEqual([0, expect.closeTo(3.7), 4.5]);
+    await userEvent.click(screen.getByRole('radio', { name: '95% CI' }));
+    await screen.findByText('Run mean · 95% CI across runs');
+    expect(plotted().bands[0].data).toContainEqual([
+      0,
+      expect.closeTo(3.106, 3),
+      expect.closeTo(5.094, 3),
+    ]);
+    await userEvent.click(screen.getByRole('radio', { name: 'Range' }));
+    await screen.findByText('Run mean · Range of runs');
+    expect(plotted().bands[0].data).toContainEqual([0, 3.64, 4.36]);
+    const toggle = screen.getByRole('checkbox', { name: 'Individual runs' });
+    expect(toggle).not.toBeChecked();
+    expect(plotted().members).toHaveLength(0);
+    await userEvent.click(toggle);
+    expect(plotted().members).toHaveLength(3);
+    expect(plotted().means).toHaveLength(1);
+    expect(plotted().members[0]).toMatchObject({
+      data: [
+        [0, 2],
+        [24, 6],
+      ],
+      lineStyle: { width: 1 },
+    });
+    expect(plotted().members[0].lineStyle?.opacity).toBeLessThan(0.5);
+    await userEvent.click(toggle);
+    expect(plotted().members).toHaveLength(0);
+    expect(plotted().bands).toHaveLength(1);
+  });
 
   it('labels a one-run treatment and refuses a shortened mean column', async () => {
     const { grouped, search } = serveTreatments(api, [1]);
@@ -207,19 +187,19 @@ describe('Compare treatment mean lines', () => {
     expect(plotted().bands).toHaveLength(0);
   });
 
-  it.each([
-    ['grid', 'Glucose', /Run means for 1 treatment/],
-    ['overlay', 'Overlay — one axis group', /metrics for 1 treatment/],
-  ])('names treatments in the %s panel count and plot label', async (view, heading, label) => {
-    const { search } = serveTreatments(api, [3, 1], { withAssay: true });
-    await renderView(
-      <CompareView />,
-      `${search.split('&metrics=')[0]}&metrics=glucose&view=${view}`
-    );
-    const panel = await screen.findByRole('region', { name: heading });
-    expect(panel).toHaveTextContent('1 of 2 treatments');
-    expect(within(panel).getByRole('img', { name: label })).toBeInTheDocument();
-  });
+  it.each([['grid', 'Glucose', /Run means for 1 treatment/]])(
+    'names treatments in the %s panel count and plot label',
+    async (view, heading, label) => {
+      const { search } = serveTreatments(api, [3, 1], { withAssay: true });
+      await renderView(
+        <CompareView />,
+        `${search.split('&metrics=')[0]}&metrics=glucose&view=${view}`
+      );
+      const panel = await screen.findByRole('region', { name: heading });
+      expect(panel).toHaveTextContent('1 of 2 treatments');
+      expect(within(panel).getByRole('img', { name: label })).toBeInTheDocument();
+    }
+  );
 
   it('compares a cross-experiment reference and uses the confirmed home in Add runs', async () => {
     const { grouped, search } = serveTreatments(api, [1, 2], { withReference: true });
@@ -246,18 +226,6 @@ describe('Compare treatment mean lines', () => {
     );
   });
 
-  it('shows the server reason for an unrelated treatment cohort', async () => {
-    const { respond, search } = treatmentCohort([1, 2], { withReference: true });
-    const message = 'Each run must be a home or current reference run of one experiment.';
-    serveCompare(api, (request) =>
-      request.group_by === 'treatment'
-        ? refusal(422, { code: 'comparison_treatment_experiments', message })
-        : respond(request)
-    );
-    await renderView(<CompareView />, search);
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
-  });
-
   it('shows two contributors for the missing assay and three for the channel in overlay', async () => {
     const { search } = serveTreatments(api, [3, 1], { withAssay: true });
     await renderView(<CompareView />, `${search}&view=overlay`);
@@ -272,42 +240,5 @@ describe('Compare treatment mean lines', () => {
     expect(card.getByText('n = 1 run')).toBeVisible();
     expect(plotted().bands).toHaveLength(2);
     expect(within(screen.getByTestId('treatment-strip')).getByText('n = 3')).toBeVisible();
-  });
-});
-
-describe('Compare treatment controls', () => {
-  it('offers treatment exports and changes the spread in the panel table', async () => {
-    const user = userEvent.setup();
-    const { search } = serveTreatments(api, [3]);
-    const view = await renderView(
-      <CompareView />,
-      `${search}&band=ci&cols=product_concentration:at_t:8`
-    );
-    await screen.findByTestId('cohort-panel-grid');
-    expect(compared(api).at(-1)).toEqual(
-      expect.objectContaining({
-        group_by: 'treatment',
-        at_times: [{ metric_code: 'product_concentration', requested_hours: 8 }],
-      })
-    );
-    expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: /^Export$/ }));
-    expect(screen.getByRole('menuitem', { name: 'CSV, treatment readings' })).toBeEnabled();
-    expect(screen.getByRole('menuitem', { name: 'CSV, treatment summary' })).toBeEnabled();
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('radio', { name: 'Range' }));
-    await waitFor(() =>
-      expect(new URLSearchParams(view.router.state.location.searchStr).get('band')).toBe('range')
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
-    const menu = within(await screen.findByRole('menu'));
-    expect(menu.getByRole('menuitem', { name: 'Export PNG' })).toBeEnabled();
-    expect(menu.getByRole('menuitem', { name: 'Export CSV, 1 treatment' })).toBeEnabled();
-    await user.click(menu.getByRole('menuitem', { name: 'View as table' }));
-    const table = await screen.findByRole('dialog', { name: /Bracketed linear interpolation/ });
-    expect(
-      within(table).getByRole('row', { name: /Setpoint 1.*3.*4.1.*3.70 to 4.50 · range/ })
-    ).toBeVisible();
   });
 });

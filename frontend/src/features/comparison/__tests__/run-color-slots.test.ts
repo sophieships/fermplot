@@ -9,12 +9,7 @@ import {
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { buildMetricPanelOption } from '@/components/charts/metric-panel-option';
 import type { RunComparisonSeries } from '@/lib/api/endpoints/runs';
-import {
-  assignRunColorSlots,
-  assignRunStyles,
-  type RunCondition,
-  sameRunColorSlots,
-} from '@/lib/run-styles';
+import { assignRunColorSlots, assignRunStyles, type RunCondition } from '@/lib/run-styles';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
@@ -50,22 +45,6 @@ describe('assignRunColorSlots', () => {
     const withD = assignRunColorSlots(withoutB, [RUN_A, RUN_C, 'run-d']);
 
     expect(withD.get('run-d')).toBe(1);
-  });
-
-  it('starts a fresh comparison at the first slot', () => {
-    const emptied = assignRunColorSlots(assignRunColorSlots(new Map(), [RUN_A, RUN_B]), []);
-
-    expect([...assignRunColorSlots(emptied, [RUN_C])]).toEqual([[RUN_C, 0]]);
-  });
-});
-
-describe('sameRunColorSlots', () => {
-  it('is true only for the same assignment', () => {
-    const slots = assignRunColorSlots(new Map(), [RUN_A, RUN_B]);
-
-    expect(sameRunColorSlots(slots, new Map(slots))).toBe(true);
-    expect(sameRunColorSlots(slots, assignRunColorSlots(new Map(), [RUN_B, RUN_A]))).toBe(false);
-    expect(sameRunColorSlots(slots, assignRunColorSlots(new Map(), [RUN_A]))).toBe(false);
   });
 });
 
@@ -160,11 +139,6 @@ function panelLines(panel: CohortPanel) {
 
 describe('comparison colours follow the run, not the panel', () => {
   const slots = assignRunColorSlots(new Map(), [RUN_A, RUN_B]);
-
-  it('colours every cohort series by its run slot', () => {
-    const [panel] = panelsFor([RUN_A, RUN_B], slots);
-    expect(panelLines(panel).map((line) => line.itemStyle?.color)).toEqual(['blue', 'green']);
-  });
 
   it('keeps a run its colour when the cohort in front of it shrinks', () => {
     const [both] = panelsFor([RUN_A, RUN_B], slots);

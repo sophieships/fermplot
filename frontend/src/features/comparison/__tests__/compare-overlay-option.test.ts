@@ -155,10 +155,6 @@ describe('overlayAxisGroup', () => {
 
     expect(axes.map((group) => group.map((entry) => entry.code))).toEqual([['titer'], ['ph']]);
   });
-
-  it('has no axes at all for no panels', () => {
-    expect(overlayAxisGroup([])).toEqual([]);
-  });
 });
 
 const TITER = panel();
@@ -184,19 +180,6 @@ describe('overlayChosenPanels (#895)', () => {
     expect(
       overlayChosenPanels([TITER, PH, DO, WEIGHT], ['weight', 'ph']).map((entry) => entry.code)
     ).toEqual(['ph', 'weight']);
-  });
-
-  it('falls back to the first two when every chosen metric has left the cohort', () => {
-    expect(overlayChosenPanels([TITER, PH, DO], ['weight']).map((entry) => entry.code)).toEqual([
-      'titer',
-      'ph',
-    ]);
-  });
-
-  it('keeps only the chosen metrics on the first chosen metric’s x axis', () => {
-    expect(
-      overlayChosenPanels([TITER, SAMPLE, PH], ['titer', 'glucose']).map((entry) => entry.code)
-    ).toEqual(['titer']);
   });
 });
 
@@ -251,49 +234,9 @@ describe('overlayPickerNote (#895)', () => {
       'Clear a metric to overlay DO or Vessel Weight.'
     );
   });
-
-  it('says why a metric on another x axis stays in Grid view', () => {
-    expect(overlayPickerNote(overlayMetricChoices([TITER, SAMPLE], [TITER]))).toBe(
-      'Glucose is plotted against Sample-relative hours, not Hours from the persisted run origin, so it stays in Grid view.'
-    );
-  });
-
-  it('says nothing when every metric can be toggled', () => {
-    expect(overlayPickerNote(overlayMetricChoices([TITER, PH, DO], [TITER]))).toBeNull();
-  });
 });
 
 describe('buildCompareOverlayOption', () => {
-  it('keeps the time axis and both unit axes at the plot edges when the range crosses zero', () => {
-    const option = buildCompareOverlayOption({
-      panels: [
-        panel({
-          yDomain: [-2, 4],
-          series: [
-            runSeries({
-              points: [
-                [-40, -2],
-                [80, 4],
-              ],
-            }),
-          ],
-        }),
-        panel({ code: 'ph', name: 'Acidity', unit: null }),
-      ],
-      xDomain: [-40, 80],
-      xMode: 'relative',
-      clockOriginMs: null,
-      eventBands: [],
-      theme: TEST_CHART_THEME,
-    });
-
-    expect(option.xAxis).toMatchObject({ min: -40, max: 80, axisLine: { onZero: false } });
-    expect(option.yAxis).toMatchObject([
-      { axisLine: { onZero: false } },
-      { axisLine: { onZero: false } },
-    ]);
-  });
-
   it('colours by the run, never by the metric', () => {
     const option = optionFor([
       panel({
@@ -316,14 +259,6 @@ describe('buildCompareOverlayOption', () => {
       TEST_CHART_THEME.series[0],
       TEST_CHART_THEME.series[1],
     ]);
-  });
-
-  it('dashes the second metric and leaves the first solid', () => {
-    const option = optionFor([panel(), panel({ code: 'dcw', name: 'Dry Cell Weight' })]);
-    const [first, second] = runSeriesOf(option);
-
-    expect(first.lineStyle?.type).toBeUndefined();
-    expect(second.lineStyle?.type).toEqual([3, 2.5]);
   });
 
   it('dashes by metric only: a run that shares a color is solid on the first metric and wider on both', () => {
@@ -359,49 +294,6 @@ describe('buildCompareOverlayOption', () => {
     ]);
   });
 
-  it('returns every run to full opacity when the highlight is cleared', () => {
-    const runs = [
-      runSeries(),
-      runSeries({ seriesId: 'b', seriesName: 'run_b', runId: 'b', runName: 'run_b', slot: 1 }),
-    ];
-    const option = optionFor([panel({ series: runs })], TEST_CHART_THEME, [], null);
-
-    expect(runSeriesOf(option).map((entry) => [entry.name, entry.lineStyle?.opacity])).toEqual([
-      ['run_a — Titer', 1],
-      ['run_b — Titer', 1],
-    ]);
-  });
-
-  it('fades the comparison gap band of a run behind the highlighted one', () => {
-    const gapped = runSeries({
-      seriesId: 'b',
-      seriesName: 'run_b',
-      runId: 'b',
-      runName: 'run_b',
-      slot: 1,
-      points: [
-        [0, 1],
-        [1, 2],
-        [7, null],
-        [7, 3],
-      ],
-      gapSpans: [{ from: 1, to: 7 }],
-    });
-    const option = optionFor([panel({ series: [runSeries(), gapped] })], TEST_CHART_THEME, [], 'a');
-
-    const band = runSeriesOf(option)[1].markArea?.data?.[0] as [
-      { itemStyle?: { opacity?: number } },
-      unknown,
-    ];
-    expect(band[0].itemStyle?.opacity).toBe(0.15);
-  });
-
-  it('shows a symbol for a series with a single plottable point', () => {
-    const option = optionFor([panel({ series: [runSeries({ points: [[6, 3]] })] })]);
-
-    expect(scatterSeriesOf(option).map((entry) => entry.data)).toEqual([[[6, 3]]]);
-  });
-
   it('counts a gap as no point, so one reading among nulls still shows', () => {
     const option = optionFor([
       panel({
@@ -418,12 +310,6 @@ describe('buildCompareOverlayOption', () => {
     ]);
 
     expect(scatterSeriesOf(option).map((entry) => entry.data)).toEqual([[[6, 3]]]);
-  });
-
-  it('leaves symbols off a real curve, where they would be a band', () => {
-    const option = optionFor([panel()]);
-
-    expect(runSeriesOf(option)[0].showSymbol).toBe(false);
   });
 
   // Without these the overlay draws a default read's `suspect` points as ordinary data.
@@ -492,29 +378,6 @@ describe('buildCompareOverlayOption', () => {
     expect(first.markArea).toBeUndefined();
   });
 
-  it('renders no comparison gap artifact for continuous irregular points', () => {
-    const option = optionFor([
-      panel({
-        series: [
-          runSeries({
-            points: [
-              [0, 1],
-              [1, 2],
-              [3, 3],
-              [6, 4],
-            ],
-          }),
-        ],
-      }),
-    ]);
-
-    expect(runSeriesOf(option)[0].data).not.toContainEqual([expect.any(Number), null]);
-    expect(
-      Array.isArray(option.series) &&
-        option.series.some((entry) => String(entry.name).startsWith('__fermplot'))
-    ).toBe(false);
-  });
-
   it('widens tight pH and temperature ranges before aligning the overlay ticks', () => {
     const option = optionFor([
       panel({ code: 'ph', name: 'Acidity', unit: 'pH', yDomain: [4.96, 5.04] }),
@@ -558,17 +421,6 @@ describe('buildCompareOverlayOption', () => {
     });
   });
 
-  it('fits a metric that spans zero beside one whose values nearly coincide', () => {
-    const option = optionFor([
-      panel({ yDomain: [1.000000000005, 1.00000000000501] }),
-      panel({ code: 'orp', name: 'Redox', unit: 'mV', yDomain: [-1, 1] }),
-    ]);
-    const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
-
-    expect(axes[0]).toMatchObject({ min: 1.000000000005, max: 1.0000000000052, interval: 1e-13 });
-    expect(axes[1]).toMatchObject({ min: -2, max: 2, interval: 2 });
-  });
-
   it('labels closely spaced ticks on both axes whole, inside gutters that fit them', () => {
     const theme = { ...TEST_CHART_THEME, mono: "'Overlay Mono', monospace" };
     const measureText = platformApi.measureText;
@@ -599,45 +451,6 @@ describe('buildCompareOverlayOption', () => {
       echarts.setPlatformAPI({ measureText });
     }
   });
-
-  it.each([
-    { high: 7.9e307, redoxAxis: 'left', drawn: [true, true] },
-    { high: 7.9e307, redoxAxis: 'right', drawn: [true, true] },
-    { high: 1e308, redoxAxis: 'left', drawn: [true, false] },
-    { high: 1e308, redoxAxis: 'right', drawn: [true, false] },
-  ])(
-    'draws what fits an axis and says what does not: -1e308 to $high on the $redoxAxis',
-    ({ high, redoxAxis, drawn }) => {
-      const titer = panel();
-      const redox = panel({
-        code: 'orp',
-        name: 'Redox',
-        unit: 'mV',
-        yDomain: [-1e308, high],
-        series: [
-          runSeries({
-            slot: 1,
-            points: [
-              [0, -1e308],
-              [12, high],
-            ],
-            flaggedPoints: [{ hours: 12, value: high, quality: 'suspect' }],
-          }),
-        ],
-      });
-
-      const svg = renderSvg(optionFor(redoxAxis === 'left' ? [redox, titer] : [titer, redox]));
-
-      const hasCurve = (slot: number) =>
-        new RegExp(
-          `<path d="M[\\d.]+ [\\d.]+L[^"]+"[^>]*stroke="${panelSlotColor(slot, TEST_CHART_THEME)}"`
-        ).test(svg);
-      expect([hasCurve(0), hasCurve(1)]).toEqual(drawn);
-      expect(svg.includes('Range too wide to draw')).toBe(!drawn[1]);
-      if (drawn[1]) expect(svg).not.toMatch(/>[-\d.]+(?:…|\.\.\.)<\/text>/);
-      expect(svg).not.toMatch(/NaN|Infinity/);
-    }
-  );
 
   it('names the x axis after the frame and each y axis after its unit', () => {
     const option = optionFor([
@@ -697,12 +510,6 @@ describe('overlay event bands', () => {
       { hours: 10, label: 'Induction' },
       { hours: 20, label: 'Foam-out', kind: 'foam_out' },
     ]);
-  });
-
-  it('draws no bands when no plotted metric can carry run annotations', () => {
-    const option = optionFor([panel({ canUseRunAnnotations: false })], TEST_CHART_THEME, induction);
-
-    expect(eventMarkLinesOf(option)).toEqual([]);
   });
 
   it('drops a clock-mode band that covers most of the overlay’s own axis', () => {

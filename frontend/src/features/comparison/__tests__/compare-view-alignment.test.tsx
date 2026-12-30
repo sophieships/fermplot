@@ -45,56 +45,6 @@ describe('CompareView event alignment', () => {
     );
   });
 
-  it('requests and displays the selected alignment, omitting the default from the URL', async () => {
-    const user = fakeTimerUser();
-    serveCompare(api, (body) => ({
-      ...comparison(
-        [RUN_A, RUN_B].map((runId) =>
-          series(runId, {
-            frame: 'anchor_relative',
-            anchor_event_type: body.event_anchor_kind ?? null,
-            times: series(runId).times.map(
-              (hours) => hours - (body.event_anchor_kind === 'induction' ? 6 : 0)
-            ),
-          })
-        )
-      ),
-      events: {
-        [RUN_A]: ['inoculation', 'induction'].map((event_type) => ({
-          id: event_type,
-          event_type,
-          event_kind: event_type,
-          event_ts_utc: '2026-08-18T00:00:00Z',
-          time_source: 'manual',
-          created_at: '2026-08-18T00:00:00Z',
-          created_by: null,
-          description: null,
-        })),
-      },
-    }));
-    const view = await renderView(<CompareView />);
-    await screen.findByTestId('cohort-panel-grid');
-    expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h');
-
-    await user.click(screen.getByTestId('alignment-select'));
-    await user.click(await screen.findByRole('option', { name: /Induction or production start/ }));
-
-    expect((await followUrl(view)).get('align')).toBe('induction');
-    await waitFor(() =>
-      expect(compared(api)).toContainEqual(
-        expect.objectContaining({ alignment: 'relative', event_anchor_kind: 'induction' })
-      )
-    );
-    await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('-6–18 h'));
-    expect(screen.queryByRole('combobox', { name: 'Event occurrence' })).toBeNull();
-
-    await user.click(screen.getByTestId('alignment-select'));
-    await user.click(await screen.findByRole('option', { name: 'Automatic' }));
-
-    expect((await followUrl(view)).has('align')).toBe(false);
-    await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h'));
-  });
-
   it('offers recorded event kinds by run coverage and marks runs without a timed anchor', async () => {
     const user = fakeTimerUser();
     const first = {

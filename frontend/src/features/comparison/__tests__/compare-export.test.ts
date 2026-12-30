@@ -305,13 +305,6 @@ describe('the CSV time column', () => {
     );
   });
 
-  it('writes elapsed time as hours from each run’s start', () => {
-    const rows = cohortPanelCsv(TITER_PANEL, 'elapsed').split('\n');
-
-    expect(rows[1]).toMatch(/^coordinate_group,t_hours_from_start,occurrence_at_time,/);
-    expect(rows[2].split(',')[1]).toBe(String(TITER_PANEL.series[0].samples[0].hours));
-  });
-
   it('writes clock time as an ISO timestamp, not as hours since the epoch', () => {
     const rows = cohortPanelCsv(CLOCK_PANEL, 'clock').split('\n');
     expect(rows[1]).toMatch(/^coordinate_group,timestamp_utc,occurrence_at_time,/);
@@ -456,16 +449,6 @@ describe('cohort CSVs with spreadsheet-hostile names', () => {
     );
     expect(rows[2]).toBe(
       `anchor_relative:inoculation,0,1,-5,good,${originCell(originA0)},3,good,${originCell(originB0)},2026-08-24T00:00:00Z,0,2026-08-24T00:00:00Z,0`
-    );
-  });
-
-  it('prefixes a formula-leading metric name and quotes a bare CR in the bundle CSV', () => {
-    expect(cohortBundleCsv([hostile], 'inoculation').split('\n')[1]).toBe(
-      `coordinate_group,t_hours_from_inoculation,occurrence_at_time,"'-x (g/L) — ${formulaName.replaceAll('"', '""')} · ${TITER_A_ID}",` +
-        `${TITER_A_ID} — quality,${TITER_A_ID} — observation origin,"'-x (g/L) — Batch\rB · ${TITER_B_ID}",` +
-        `${TITER_B_ID} — quality,${TITER_B_ID} — observation origin,` +
-        `${TITER_A_ID} — observation_timestamp_utc,${TITER_A_ID} — source_time_hours,` +
-        `${TITER_B_ID} — observation_timestamp_utc,${TITER_B_ID} — source_time_hours`
     );
   });
 

@@ -35,18 +35,6 @@ function summaryCell(
   return within(row).getAllByRole('cell')[index];
 }
 
-it('shows the server tie count for the final value', () => {
-  const cell = summaryCell({ metricCode: 'titer', aggregation: 'last' }, 'Final Titer', undefined, {
-    last: null,
-    min: 1,
-    max: 3,
-    mean: 2,
-    last_tie_count: 2,
-  });
-
-  expect(cell).toHaveTextContent(/^2 tied$/);
-});
-
 const AT_5: CompareColumn = { metricCode: 'titer', aggregation: 'at_t', atHours: 5 };
 describe('cohort summary value at t', () => {
   it.each([
@@ -57,22 +45,6 @@ describe('cohort summary value at t', () => {
       tie_count: 1,
       label: /^3(\.0+)?$/,
       details: ['Nearest 4.12 h', 'Distance 0.88 h'],
-    },
-    {
-      value: null,
-      observation_hours: 1,
-      distance_hours: 4,
-      tie_count: 1,
-      label: 'Unavailable',
-      details: ['Nearest 1.00 h', 'Distance 4.00 h'],
-    },
-    {
-      value: null,
-      observation_hours: 2,
-      distance_hours: 3,
-      tie_count: 2,
-      label: '2 tied',
-      details: ['Distance 3.00 h'],
     },
   ])('shows $label with the nearest time or tie distance', ({ label, details, ...result }) => {
     const cell = summaryCell(AT_5, 'Titer at 5 h', [

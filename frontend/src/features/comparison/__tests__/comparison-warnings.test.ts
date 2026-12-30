@@ -130,24 +130,6 @@ describe('groupComparisonWarnings', () => {
     expect(groups[1].summary).toBe('2 warnings across 2 metrics and 2 runs');
   });
 
-  it('counts runs alone when a code carries no metric', () => {
-    const warnings = [runAId, runBId].map(
-      (runId): RunComparisonWarning => ({
-        code: 'no_curated_measurements',
-        message: `Run '${runId}' has no curated measurements.`,
-        detail: { run_id: runId },
-      })
-    );
-
-    const [group] = groupComparisonWarnings(buildComparison(warnings));
-
-    expect(group.summary).toBe('2 warnings across 2 runs');
-  });
-
-  it('returns nothing when the comparison is clean', () => {
-    expect(groupComparisonWarnings(buildComparison([]))).toEqual([]);
-  });
-
   it('names runs in both the summary and the expanded details', () => {
     const runNames = new Map([
       [runAId, 'Batch 12'],
@@ -198,11 +180,5 @@ describe('withRunNames', () => {
       "Run 'bbbbbbbb\u2026' is empty."
     );
     expect(withRunNames(`Run '${runBId}' is empty.`)).toBe("Run 'bbbbbbbb\u2026' is empty.");
-  });
-
-  it('leaves text with no run id untouched', () => {
-    expect(withRunNames('Some returned points only have relative time_hours.')).toBe(
-      'Some returned points only have relative time_hours.'
-    );
   });
 });

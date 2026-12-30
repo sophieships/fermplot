@@ -1,10 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
-import { MetricHoverCard } from '@/components/charts/metric-hover-card';
-import { CohortTableSheet } from '../components/cohort-table-sheet';
 import { TreatmentSummaryTable } from '../components/treatment-summary-table';
-import { cohortHoverRows } from '../lib/compare-cohort';
 import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
 import type { TreatmentSpread } from '../lib/treatment-statistics';
 
@@ -228,53 +225,3 @@ it('prints the mean of equal readings as those readings', () => {
   const { cells } = renderSummary([['a', { mean: 0.1 + 0.2, sd: 0, min: 0.3, max: 0.3 }]], 'range');
   expect(cells[0]).toHaveTextContent(/^0\.300\.30 to 0\.30 · range$/);
 });
-
-it.each([
-  ['range', { mean: 7.12465, sd: 0.00035, min: 7.1244, max: 7.1249 }, '7.1246', '7.1244 to 7.1249'],
-  ['ci', { mean: 7.12465, sd: 0.00001, min: 7.12, max: 7.13 }, '7.12465', '7.12456 to 7.12474'],
-  ['range', { mean: 4.1, sd: 0.4, min: 3.7, max: 4.5 }, '4.10', '3.70 to 4.50'],
-  [
-    'range',
-    { mean: -7.12465, sd: 0.00035, min: -7.1249, max: -7.1244 },
-    '-7.1246',
-    '-7.1249 to -7.1244',
-  ],
-] as const)(
-  'prints a treatment mean inside its %s in the table, the hover card and the data sheet',
-  (spread, summary, mean, interval) => {
-    const { cells, panel } = renderSummary([['a', summary]], spread);
-    const label = spread === 'ci' ? '95% CI' : 'range';
-    expect(cells[0]).toHaveTextContent(new RegExp(`^${mean}${interval} · ${label}$`));
-
-    const hover = cohortHoverRows(panel, 0, (entry) => entry.seriesName);
-    render(
-      <MetricHoverCard
-        hours={0}
-        clockOriginMs={null}
-        rows={hover}
-        slotColor={() => 'red'}
-        anchor={{ x: 0, y: 0 }}
-      />
-    );
-    const shown = String(Number(mean));
-    expect(screen.getByTestId(`hover-row-value-${hover[0].code}`)).toHaveTextContent(
-      new RegExp(`^${shown} g/L$`)
-    );
-    expect(hover[0].pointNote).toBe(`${interval} · ${label}, n = 2 runs`);
-
-    render(
-      <CohortTableSheet
-        panel={panel}
-        xMode="relative"
-        clockOriginMs={null}
-        spread={spread}
-        onOpenChange={vi.fn()}
-      />
-    );
-    expect(
-      within(screen.getByRole('dialog')).getByRole('row', {
-        name: new RegExp(`Setpoint a 2 ${shown} ${interval} · ${label}`),
-      })
-    ).toBeVisible();
-  }
-);

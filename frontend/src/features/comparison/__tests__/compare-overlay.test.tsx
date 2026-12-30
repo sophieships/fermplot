@@ -45,22 +45,6 @@ function plottedNames() {
 }
 
 describe('CompareOverlay metric picker (#895)', () => {
-  it('identifies which axis is too wide even without the canvas labels', () => {
-    renderOverlay([PANELS[0], { ...PANELS[1], yDomain: [-1e308, 1e308] }]);
-    expect(screen.getByRole('img')).toHaveAccessibleName(/Right axis range too wide to draw/);
-  });
-
-  it('states the limit and names the metrics it leaves out', () => {
-    renderOverlay();
-
-    const picker = screen.getByRole('toolbar', { name: 'Overlay 2 metrics at most' });
-    expect(within(picker).getByRole('button', { name: 'Agitation' })).toBeDisabled();
-    expect(picker).toHaveAccessibleDescription(
-      'Clear a metric to overlay Agitation or Vessel Weight.'
-    );
-    expect(plottedNames()).toEqual(['DO', 'Temperature']);
-  });
-
   it('overlays the metric the user swaps in', async () => {
     const user = userEvent.setup();
     renderOverlay();

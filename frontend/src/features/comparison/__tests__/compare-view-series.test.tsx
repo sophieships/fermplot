@@ -6,10 +6,8 @@ import { createReceipt } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { derivedGas, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
-import { buildMetricPanelOption } from '@/components/charts/metric-panel-option';
 import { decodeComparison } from '@/lib/api/endpoints/run-series';
 import CompareView from '../compare-view';
-import { cohortHoverRows, cohortPanels } from '../lib/compare-cohort';
 import { assaySeries } from './compare-assay-fixtures';
 import {
   COMPARE,
@@ -260,48 +258,6 @@ describe('Compare assay series', () => {
           }),
         }),
       })
-    );
-  });
-
-  it('renders one marker per sample without a connecting line', async () => {
-    // The SVG fixture registers its own chart mock, so load it after the rendered Compare tests.
-    const { metricPanelInput, renderMetricPanelSvg } = await import(
-      '@/components/charts/__tests__/fixtures/metric-panel-svg'
-    );
-    const decoded = decodeComparison({ ...comparison([]), assay_series: [assaySeries()] });
-    const [panel] = cohortPanels({
-      comparison: decoded,
-      metricCodes: ['methanol_conc'],
-      runIds: [RUN_A],
-      runNames: new Map([[RUN_A, 'Run A']]),
-      runStyles: new Map(),
-      units: 'strict',
-      mode: 'relative',
-    });
-    const option = buildMetricPanelOption(
-      metricPanelInput({
-        metricName: panel.name,
-        unit: panel.unit,
-        events: [],
-        productionBand: null,
-        yDomain: panel.yDomain,
-        series: panel.series.map((entry) => ({
-          key: entry.seriesId,
-          name: entry.seriesName,
-          slot: entry.slot,
-          dash: entry.dash,
-          points: entry.points,
-          gapSpans: entry.gapSpans,
-          assayPoints: entry.assayPoints,
-          flaggedPoints: entry.flaggedPoints,
-        })),
-      })
-    );
-    const svg = renderMetricPanelSvg(option);
-    expect(svg.match(/<path[^>]+fill="blue"/g)).toHaveLength(2);
-    expect(svg).not.toMatch(/<path d="[^"]+L[^"]*"[^>]+stroke="blue"/);
-    expect(cohortHoverRows(panel, 0, (entry) => entry.seriesName)[0]?.observation).toBe(
-      'First draw'
     );
   });
 

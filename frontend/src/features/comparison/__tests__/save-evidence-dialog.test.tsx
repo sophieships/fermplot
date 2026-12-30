@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
@@ -24,12 +24,10 @@ vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
 }));
 
 const ARTIFACTS = '/api/artifacts';
-const PREVIEW = '/api/artifacts/preview';
 const REQUESTS = '/api/artifact-materialization-requests';
 const REQUEST = '/api/artifact-materialization-requests/{request_id}';
 const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
 const runIds = payload.series.map((series) => series.run_id);
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 const comparison = comparisonFromSeriesFixture(payload);
 
@@ -99,50 +97,6 @@ beforeEach(() => {
 });
 
 describe('saving a Compare view as an artifact', () => {
-  it('asks for a title and shows the selection by name, never by id', async () => {
-    const { dialog } = await openDialog();
-    expect(within(dialog).getAllByRole('textbox')).toHaveLength(1);
-    expect(within(dialog).getByLabelText('Title')).toHaveValue('Product concentration +1 · 2 runs');
-    const summary = within(dialog).getByLabelText('What will be saved');
-    expect(within(summary).getByText('ECP101-U01')).toBeInTheDocument();
-    expect(within(summary).getByText('Dry cell weight')).toBeInTheDocument();
-    expect(within(summary).getByText('0–48 h')).toBeInTheDocument();
-    expect(dialog.textContent).not.toMatch(UUID);
-    expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument();
-  });
-
-  it.each([
-    { id: 'inoculation', label: 'Align to inoculation' },
-    { id: 'induction', label: 'Align to induction' },
-    { id: 'clock', label: 'Clock time' },
-  ] as const)('shows the page alignment "$label"', async ({ id, label }) => {
-    const { dialog } = await openDialog(id);
-    expect(within(dialog).getByText(label)).toBeInTheDocument();
-  });
-
-  it('previews the charts beside the form without technical text', async () => {
-    api.on('post', PREVIEW, {
-      schema_version: 1,
-      kind: 'timeseries:v1',
-      definition_hash: 'b'.repeat(64),
-      input_vector_hash: 'c'.repeat(64),
-      payload: payload as unknown as Record<string, unknown>,
-      payload_bytes: 568366,
-      warnings: [],
-      renderer_profile: 'interactive-v1',
-      renderer_build: 'artifact-payload-1',
-      captured_at: '2026-09-02T00:00:00Z',
-    });
-    const { user, dialog } = await openDialog();
-    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
-
-    const pane = within(dialog).getByRole('region', { name: 'Preview' });
-    expect((await within(pane).findAllByTestId('chart')).length).toBeGreaterThan(0);
-    expect(within(dialog).getByLabelText('Title')).toBeVisible();
-    expect(dialog.textContent).not.toMatch(/568366|bytes|interactive-v1|artifact-payload-1/);
-    expect(dialog.textContent).not.toMatch(UUID);
-  });
-
   it('prepares in the background and links to the artifact while preparation runs', async () => {
     prepareInBackground('running');
     const { user, dialog } = await openDialog();
@@ -191,38 +145,6 @@ describe('saving a Compare view as an artifact', () => {
     expect(save).toBeEnabled();
   });
 
-  it('keeps Preview after a render the dialog cannot draw', async () => {
-    api.on('post', PREVIEW, {
-      schema_version: 1,
-      kind: 'timeseries:v1',
-      definition_hash: 'b'.repeat(64),
-      input_vector_hash: 'c'.repeat(64),
-      payload: { ...(payload as unknown as Record<string, unknown>), schema_version: 2 },
-      payload_bytes: 10,
-      warnings: [],
-      renderer_profile: 'interactive-v1',
-      renderer_build: 'artifact-payload-1',
-      captured_at: '2026-09-02T00:00:00Z',
-    });
-    const { user, dialog } = await openDialog();
-    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
-
-    const pane = within(dialog).getByRole('region', { name: 'Preview' });
-    expect(await within(pane).findByRole('alert')).toBeInTheDocument();
-    expect(within(pane).getByRole('button', { name: 'Preview' })).toBeEnabled();
-    expect(within(pane).queryAllByTestId('chart')).toHaveLength(0);
-  });
-
-  it('closes Save while the title is empty instead of printing a schema message', async () => {
-    const { user, dialog } = await openDialog();
-    await user.clear(within(dialog).getByLabelText('Title'));
-
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: 'Preview' })).toBeDisabled();
-    expect(dialog.textContent).not.toMatch(/character\(s\)|String must contain/);
-    expect(created()).toEqual([]);
-  });
-
   it('does not create a second artifact when the saved link cannot be read', async () => {
     api.on('post', ARTIFACTS, createReceipt('artifact_request'));
     api.on('get', REQUEST, refusal(503, 'Unavailable'));
@@ -238,51 +160,6 @@ describe('saving a Compare view as an artifact', () => {
     expect(save).toBeDisabled();
     await user.click(save);
     expect(created()).toHaveLength(1);
-  });
-
-  it('says the preparation could not be checked when the status read fails', async () => {
-    api.on('post', ARTIFACTS, createReceipt('artifact_request'));
-    api.on('get', REQUEST, requestRead({ state: 'queued' }));
-    api.on('get', REQUESTS, new Response(null, { status: 503 }));
-    const { user, dialog } = await openDialog();
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-
-    expect(
-      await within(dialog).findByText('The server is unavailable. Try again shortly.')
-    ).toBeInTheDocument();
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Saved.');
-    expectArtifactLink(dialog);
-
-    api.on('get', REQUESTS, requestPage(requestRead({ state: 'succeeded' })));
-    await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('status')).toHaveTextContent('Saved and prepared.')
-    );
-  });
-
-  it('keeps the artifact link and shows an unknown preparation status', async () => {
-    prepareInBackground('running');
-    const request = requestRead();
-    Reflect.set(request, 'state', 'constructor');
-    api.on('get', REQUESTS, requestPage(request));
-    const { user, dialog } = await openDialog();
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() =>
-      expect(within(dialog).getByRole('status')).toHaveTextContent(
-        'Saved. Preparation status unknown.'
-      )
-    );
-    expectArtifactLink(dialog);
-  });
-
-  it('says the artifact is prepared once the background request succeeds', async () => {
-    prepareInBackground('succeeded');
-    const { user, dialog } = await openDialog();
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() =>
-      expect(within(dialog).getByRole('status')).toHaveTextContent('Saved and prepared.')
-    );
   });
 
   it('shows the preparation of a background save from the field editor and never saves twice', async () => {

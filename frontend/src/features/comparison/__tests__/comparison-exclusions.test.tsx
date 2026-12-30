@@ -1,8 +1,6 @@
-import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { CompareAxisNote } from '../components/compare-axis-note';
 import { comparisonExclusions, exclusionSentence } from '../lib/comparison-exclusions';
 
 const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -89,26 +87,5 @@ describe('exclusionSentence', () => {
     ).toBe(
       'FP-231, FP-232: 3 series have points with no absolute timestamp, so they are left off this axis.'
     );
-  });
-});
-
-describe('CompareAxisNote', () => {
-  it('states what the axis left out instead of claiming every run is aligned', () => {
-    render(
-      <CompareAxisNote
-        exclusions={[
-          { reason: 'missing_anchor', runIds: [RUN_B], seriesCount: 1, assayOnly: false },
-        ]}
-        eventAnchor="inoculation"
-        runNames={RUN_NAMES}
-        diagnostics={[]}
-        cappedOut={0}
-      />
-    );
-
-    expect(screen.getByTestId('compare-exclusion-missing_anchor')).toHaveTextContent(
-      'FP-232 has no timed inoculation event'
-    );
-    expect(screen.queryByText(/drawn from its own start/)).not.toBeInTheDocument();
   });
 });

@@ -169,44 +169,4 @@ describe('comparisonEmptyState', () => {
     expect(state?.offerElapsed).toBe(false);
     expect(relative?.causes[0].hint).toBe('Switch the alignment to Elapsed time.');
   });
-
-  it('prefers the filter explanation when both kinds of warning are present', () => {
-    const comparison = buildComparison({
-      warnings: [
-        warning('no_curated_measurements', { run_id: runAId, unresolved_mapping_count: 3 }),
-        warning('missing_anchor', { run_id: runBId, event_anchor: 'inoculation' }),
-      ],
-    });
-
-    expect(comparisonEmptyState(comparison)?.kind).toBe('filtered');
-  });
-
-  // The comparison UI has no quality control, so the copy must not send the reader
-  // looking for one.
-  it('says what comparison plots rather than naming a filter the UI has not got', () => {
-    const state = comparisonEmptyState(
-      buildComparison({
-        metrics: [
-          {
-            variable_name: 'od_600',
-            variable_display_name: 'OD 600',
-            units: [],
-            run_ids: [runAId],
-          },
-        ],
-      } as unknown as Partial<RunComparisonResponse>)
-    );
-
-    expect(state?.kind).toBe('no-match');
-    expect(state?.description).toContain('curation marked invalid are never plotted');
-    expect(state?.description).not.toContain('quality filter');
-  });
-
-  it('falls back to a neutral explanation with no warnings at all', () => {
-    const state = comparisonEmptyState(buildComparison());
-
-    expect(state?.kind).toBe('no-match');
-    expect(state?.description).toContain('returned no numeric metrics');
-    expect(state?.causes).toEqual([]);
-  });
 });

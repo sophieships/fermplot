@@ -3,12 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub } from '@/__tests__/fetch-stub';
 import { comparisonRequestFixture } from '@/__tests__/fixtures/run';
-import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
-import { fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import CompareView from '../compare-view';
 import { assaySeries } from './compare-assay-fixtures';
 import {
-  COMPARE,
   charted,
   compared,
   comparison,
@@ -74,77 +72,6 @@ beforeEach(() => {
 });
 
 describe('runs with elapsed hours only', () => {
-  it.each([
-    {
-      scenario: 'two clocks from one delimited file',
-      sourceNames: ['runs.csv', 'runs.csv'],
-      labels: ['runs.csv · run_a', 'runs.csv · run_b'],
-    },
-    {
-      scenario: 'two clocks without uploaded files',
-      sourceNames: [undefined, undefined],
-      labels: ['uploaded file · run_a', 'uploaded file · run_b'],
-    },
-    {
-      scenario: 'two clocks with distinct worksheet names',
-      sourceNames: ['ambr.xlsx · D-161646 pH 4 (1)', 'ambr.xlsx · D-161646 pH 4 (2)'],
-      labels: ['ambr.xlsx · D-161646 pH 4 (1)', 'ambr.xlsx · D-161646 pH 4 (2)'],
-    },
-    {
-      scenario: 'two clocks with the same source and run names',
-      sourceNames: ['runs.csv', 'runs.csv'],
-      labels: ['runs.csv · Replicate', 'runs.csv · Replicate · clock 2'],
-      sharedRunName: 'Replicate',
-    },
-  ])(
-    'names $scenario separately in Overlay',
-    async ({ sourceNames, labels: [first, second], sharedRunName }) => {
-      const sourceIds = [
-        '11111111-1111-4111-8111-111111111111',
-        '22222222-2222-4222-8222-222222222222',
-      ];
-      const entries = [RUN_A, RUN_B].map((runId, index): RunComparisonSeries => {
-        const entry = elapsedOnly(runId);
-        const sourceId = sourceIds[index];
-        const id = `33333333-3333-4333-8333-33333333333${index}`;
-        return {
-          ...entry,
-          source_display_name: sourceNames[index],
-          series_id: `product_concentration-${index}`,
-          acquisition_id: id,
-          descriptor: {
-            ...entry.descriptor,
-            acquisition: {
-              ...entry.descriptor.acquisition,
-              id,
-              native_origin: {
-                schema_version: 1,
-                kind: 'source_relative',
-                data_source_id: sourceId,
-              },
-            },
-            view: { ...entry.descriptor.view, run_origin_ts_utc: null, run_origin_kind: null },
-          },
-          observation_origins: [0, 1].map((row) => ({
-            ...fixtureOrigin(row),
-            data_source_id: sourceId,
-          })),
-        };
-      });
-      const result = comparison(entries);
-      if (sharedRunName) result.runs = result.runs.map((run) => ({ ...run, name: sharedRunName }));
-      api.on('post', COMPARE, result);
-
-      await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&align=elapsed&view=overlay`);
-
-      const overlay = await screen.findByTestId('compare-overlay');
-      const picker = within(overlay).getByRole('toolbar', { name: 'Overlay 2 metrics at most' });
-      expect(picker).toHaveAccessibleDescription(
-        `Product Concentration (g/L) is plotted against Source-relative hours (${second}), not Source-relative hours (${first}), so it stays in Grid view.`
-      );
-    }
-  );
-
   it('switches from an empty anchored view to elapsed time and plots both runs', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

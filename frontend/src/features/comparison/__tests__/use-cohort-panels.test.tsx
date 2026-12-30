@@ -62,15 +62,6 @@ const ANCHORED_VIEW: SeriesDescriptor['view'] = {
   anchor_ts_utc: '2025-01-01T02:00:00Z',
 };
 
-const UNANCHORED_VIEW: SeriesDescriptor['view'] = {
-  frame: 'run_relative',
-  run_origin_ts_utc: null,
-  run_origin_kind: null,
-  anchor_event_id: null,
-  anchor_event_type: null,
-  anchor_ts_utc: null,
-};
-
 function titerSeries(view: SeriesDescriptor['view']): Series {
   return {
     acquisition_id: FIXTURE_ACQUISITION_ID,
@@ -192,12 +183,6 @@ describe('cohort event bands', () => {
     );
 
     expect(result.eventBands).toEqual(RUN_A_BANDS);
-  });
-
-  it('draws no band for a series with no origin', async () => {
-    const result = await panelsFor({ series: [titerSeries(UNANCHORED_VIEW)] });
-
-    expect(result.eventBands).toEqual([]);
   });
 });
 

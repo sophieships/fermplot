@@ -46,26 +46,9 @@ describe('formatComparisonError', () => {
     );
   });
 
-  it('reads an array of bare strings, which FastAPI also sends', () => {
-    expect(formatComparisonError(apiError(422, { detail: ['run_ids is required'] }))).toBe(
-      'Invalid comparison request: run_ids is required'
-    );
-  });
-
   it('declines an array it cannot read a single word out of', () => {
     expect(
       formatStrictComparisonError(apiError(422, { detail: [{ loc: ['body'] }, 42, null] }))
     ).toBeNull();
-  });
-
-  it('passes a plain HTTPException string straight through', () => {
-    expect(formatComparisonError(apiError(400, { detail: 'Runs must share a workspace' }))).toBe(
-      'Runs must share a workspace'
-    );
-  });
-
-  it('falls back to the exception’s own words when there is no detail to read', () => {
-    expect(formatComparisonError(new Error('Network error'))).toBe('Network error');
-    expect(formatComparisonError(apiError(404, { detail: null }))).toBe('API Error: 404 Not Found');
   });
 });

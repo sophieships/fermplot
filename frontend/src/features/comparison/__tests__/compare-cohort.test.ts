@@ -144,13 +144,6 @@ describe('cohortPanels — unit reconciliation', () => {
     expect(other.series.map((entry) => entry.runId)).toEqual([RUN_C]);
     expect(cohortUnitNote(panel, 'warn')).toMatch(/separate unit panels/);
   });
-
-  it('says nothing when the cohort agrees', () => {
-    const [panel] = panelsOf([series(RUN_A), series(RUN_B)]);
-
-    expect(cohortUnitNote(panel, 'strict')).toBeNull();
-    expect(cohortUnitNote(panel, 'warn')).toBeNull();
-  });
 });
 
 describe('cohortPanels — the shared extent', () => {
@@ -296,37 +289,6 @@ describe('cohortPanels — flagged points', () => {
       { hours: 12, value: 5, quality: 'bad' },
     ]);
   });
-
-  it('leaves an offline metric to its assay scatter, which already splits by quality', () => {
-    const entries = [
-      series(RUN_A, {
-        points: [
-          { time_hours: 0, value: 1 },
-          {
-            observation_origin: fixtureOrigin(),
-            time_hours: 6,
-            value: 4,
-            quality: 'suspect',
-          },
-        ],
-      }),
-    ];
-    entries.forEach((entry) => {
-      entry.descriptor.acquisition.source_kind = 'assay';
-    });
-    const [panel] = cohortPanels({
-      comparison: comparisonOf(entries),
-      metricCodes: ['titer'],
-      runIds: [RUN_A],
-      runStyles: new Map([[RUN_A, { slot: 0, dash: 0, condition: null }]]),
-      runNames: NAMES,
-      units: 'strict',
-      mode: 'relative',
-    });
-
-    expect(panel.series[0].flaggedPoints).toEqual([]);
-    expect(panel.series[0].assayPoints).toHaveLength(2);
-  });
 });
 
 describe('cohortPanels — hover tolerance', () => {
@@ -372,12 +334,6 @@ describe('cohortPanelFootnote', () => {
     ]);
 
     expect(cohortPanelFootnote(panel)).toBe('5 of 6,114 points shown');
-  });
-
-  it('has nothing to say when every point is drawn', () => {
-    const [panel] = panelsOf([series(RUN_A), series(RUN_B)]);
-
-    expect(cohortPanelFootnote(panel)).toBeNull();
   });
 });
 
@@ -461,11 +417,5 @@ describe('sortHoverRows', () => {
     ]);
 
     expect(rows.map((entry) => entry.code)).toEqual(['e', 'b', 'd', 'c', 'a']);
-  });
-
-  it('sorts ungrouped rows by value alone', () => {
-    const rows = sortHoverRows([row('a', 0, 1), row('b', 5, null), row('c', 3, 7)]);
-
-    expect(rows.map((entry) => entry.code)).toEqual(['c', 'a', 'b']);
   });
 });

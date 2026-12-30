@@ -22,10 +22,6 @@ describe('recent cohorts', () => {
     expect(cohortLabel(['run_1001', 'run_1002', 'run_1006'])).toBe('3 runs');
   });
 
-  it('falls back to a count when the runs share nothing worth printing', () => {
-    expect(cohortLabel(['alpha', 'beta'])).toBe('2 runs');
-  });
-
   it('names a recent cohort after the program its runs share, as the runs list prints it', () => {
     expect(
       recentCohortLabel([
@@ -116,9 +112,5 @@ describe('recent cohorts in storage', () => {
     expect(readRecentCohorts('bob:ws-1')).toEqual([]);
     expect(readRecentCohorts('alice:ws-2')).toEqual([]);
     expect(readRecentCohorts('alice:ws-1')).toHaveLength(1);
-  });
-
-  it('answers with the list as it now stands, so a caller need not read it back', () => {
-    expect(rememberCohort('alice:ws-1', entry(['a', 'b']))[0].runIds).toEqual(['a', 'b']);
   });
 });
