@@ -116,6 +116,7 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
     monkeypatch.setenv("CI_VITEST_WORKERS", "2")
 
     monkeypatch.setenv("EVENT_NAME", "pull_request")
+    monkeypatch.setenv("PR_DRAFT", "true")
     monkeypatch.setattr(test_changed, "github_paths", lambda: paths)
     assert test_changed.main(["--github", "--mode"]) == 0
     mode = dict(line.split("=") for line in capsys.readouterr().out.splitlines())
