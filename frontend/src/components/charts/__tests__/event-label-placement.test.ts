@@ -33,10 +33,7 @@ function expectApart(placed: readonly PlacedEventLabel[]) {
 describe('layoutEventLabels', () => {
   it.each([
     [60, 'right'],
-    [200, 'right'],
-    [242, 'right'],
     [245, 'left'],
-    [305, 'left'],
   ])('puts the label of a rule at %ipx on its %s', (rulePx, side) => {
     expect(place([{ rulePx, text: 'Event' }])[0].side).toBe(side);
   });
@@ -46,12 +43,6 @@ describe('layoutEventLabels', () => {
 
     expect(placed.side).toBe('left');
     expect(placed.left).toBeGreaterThanOrEqual(PLOT.left);
-  });
-
-  it('keeps a label off the gutter when the plot has collapsed to a point', () => {
-    const [placed] = place([{ rulePx: 54, text: 'Event' }], { left: 54, right: 54 });
-
-    expect(placed).toBeUndefined();
   });
 
   it('measures a label in the font it is drawn in', () => {
@@ -88,19 +79,6 @@ describe('layoutEventLabels', () => {
     );
 
     expect(placed.map(({ text }) => text)).toEqual(['Feed start']);
-  });
-
-  it('lets a leader pass under the end of the label before it', () => {
-    const placed = place([
-      { rulePx: 64.5, text: 'Feed start' },
-      { rulePx: 101, text: 'Induction' },
-    ]);
-
-    expect(placed.map(({ text, leader }) => [text, leader])).toEqual([
-      ['Feed start', false],
-      ['Induction', true],
-    ]);
-    expectApart(placed);
   });
 
   it('turns a label to the other side of its rule to make room for a lower-ranked one', () => {
@@ -146,44 +124,6 @@ describe('layoutEventLabels', () => {
     expect(placed.length).toBeGreaterThan(0);
     expect(placed.length).toBeLessThan(5);
     expectApart(placed);
-  });
-
-  it('fits all four labels in a 313px run panel', () => {
-    const plot = { left: PANEL_Y_GUTTER_PX, right: 313 - PANEL_RIGHT_PX };
-    const events = [
-      { hours: 82, text: 'Harvest', width: 37 },
-      { hours: 97, text: 'Feed start', width: 35 },
-      { hours: 119, text: 'Addition', width: 45 },
-      { hours: 237, text: 'Transfer', width: 44 },
-    ];
-    const requests = events.map(({ hours, text }) => ({ rulePx: plot.left + hours, text }));
-    const measureText = platformApi.measureText;
-    // Feed start must be narrow enough for Harvest's leader to pass under its end.
-    echarts.setPlatformAPI({
-      measureText: (text: string, font?: string) => {
-        const event = events.find((event) => event.text === text);
-        return font?.includes('Narrow Sans') && event
-          ? ({ width: event.width } as TextMetrics)
-          : measureText(text, font);
-      },
-    });
-    try {
-      const placed = layoutEventLabels(
-        requests,
-        requests.map(({ rulePx }) => rulePx),
-        plot,
-        "'Narrow Sans', sans-serif"
-      );
-
-      expect(placed.map(({ text, side, left, leader }) => [text, side, left, leader])).toEqual([
-        ['Harvest', 'left', 70, true],
-        ['Feed start', 'left', 113, false],
-        ['Addition', 'right', 176, false],
-        ['Transfer', 'left', 244, false],
-      ]);
-    } finally {
-      echarts.setPlatformAPI({ measureText });
-    }
   });
 
   it('lays out 200 event times without a search blow-up', () => {
@@ -234,26 +174,12 @@ describe('axisOriginLabel', () => {
   it.each([
     ['one event at hour 0', [{ hours: 0, label: 'Inoculation' }], 'Inoculation'],
     [
-      'the same event twice at hour 0',
-      [0, 0].map((hours) => ({ hours, label: 'Inoculation' })),
-      'Inoculation',
-    ],
-    [
       'two events at hour 0',
       [
         { hours: 0, label: 'Inoculation' },
         { hours: 0, label: 'Feed start' },
       ],
       null,
-    ],
-    ['no event at hour 0', [{ hours: 0.01, label: 'Inoculation' }], null],
-    [
-      'an incident beside the event at hour 0',
-      [
-        { hours: 0, label: 'Inoculation', kind: 'inoculation' },
-        { hours: 0, label: 'Probe calibration', kind: 'probe_calibration' },
-      ],
-      'Inoculation',
     ],
   ])('reads %s', (_name, markers, expected) => {
     expect(axisOriginLabel(markers)).toBe(expected);

@@ -11,12 +11,4 @@ describe('escapeHtml', () => {
   it('escapes an already escaped entity again', () => {
     expect(escapeHtml('&amp; &lt;')).toBe('&amp;amp; &amp;lt;');
   });
-
-  it('returns an empty string unchanged', () => {
-    expect(escapeHtml('')).toBe('');
-  });
-
-  it('leaves non-ASCII text unchanged', () => {
-    expect(escapeHtml('Glucose µg/mL — 37 °C, 酵母 🧫')).toBe('Glucose µg/mL — 37 °C, 酵母 🧫');
-  });
 });

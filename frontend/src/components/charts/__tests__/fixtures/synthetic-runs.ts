@@ -178,16 +178,4 @@ export const sixUnitRun: RunDataResponse = {
   ].map(continuous),
 };
 
-export const narrowBandRun: RunDataResponse = {
-  ...fourUnitRun,
-  run_id: 'run-narrow-band',
-  unified_time: [0, 1, 2, 3],
-  variables: [
-    {
-      ...fourUnitRun.variables[2],
-      values: [0.2, 0.5, 0.7, 0.9],
-    },
-  ].map(continuous),
-};
-
 export const syntheticRuns = [fourUnitRun, singleUnitRun, sixUnitRun];

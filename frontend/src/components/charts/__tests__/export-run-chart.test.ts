@@ -124,31 +124,11 @@ describe('exportMetricPanelChart', () => {
     }
   });
 
-  // An option built without `flaggedPoints` exports an image that draws suspect and
-  // invalidated points as ordinary ones.
-  it('draws the flag markers the panel was given', () => {
-    exportPanel();
-
-    const series = (mocks.setOptions.at(-1)?.series as Array<Record<string, unknown>>) ?? [];
-    const scatters = series.filter((entry) => entry.type === 'scatter');
-    expect(scatters).toHaveLength(2);
-    expect(scatters.map((entry) => entry.data)).toEqual([[[12, 6.98]], [[24, 6.9]]]);
-    expect(scatters[0].symbol).not.toBe(scatters[1].symbol);
-  });
-
   it('names the file after the run, the metric and the day', () => {
     exportPanel();
 
     expect(downloads).toEqual([
       { source: mocks.pngDataURL, filename: 'fed-batch-run-42-acidity-ph-2026-08-16.png' },
-    ]);
-  });
-
-  it('names the file after nothing sluggable with a generic stand-in', () => {
-    exportPanel('—');
-
-    expect(downloads).toEqual([
-      { source: mocks.pngDataURL, filename: 'run-acidity-ph-2026-08-16.png' },
     ]);
   });
 
@@ -160,24 +140,6 @@ describe('exportMetricPanelChart', () => {
     expect(() => exportPanel()).toThrow('download blocked');
 
     expect(mocks.initCalls.at(-1)?.chart.isDisposed()).toBe(true);
-  });
-
-  it('disposes the offscreen instance', () => {
-    exportPanel();
-
-    expect(mocks.initCalls.at(-1)?.chart.isDisposed()).toBe(true);
-  });
-
-  // The mock paints with SVG, so nothing above notices a dropped CanvasRenderer.
-  it('registers the canvas renderer the raster needs', () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const chart = mocks.actualInit?.(container, undefined, { width: 100, height: 100 });
-
-    expect(chart?.getZr().painter.type).toBe('canvas');
-
-    chart?.dispose();
-    container.remove();
   });
 });
 

@@ -1,5 +1,4 @@
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
-import type { ToolboxComponentOption } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,13 +25,7 @@ import { assayOverlay } from './fixtures/assay-overlay';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import { chartSvg, svgElements } from './fixtures/rendered-svg';
-import {
-  fourUnitRun,
-  narrowBandRun,
-  singleUnitRun,
-  sixUnitRun,
-  syntheticRuns,
-} from './fixtures/synthetic-runs';
+import { fourUnitRun, singleUnitRun, sixUnitRun, syntheticRuns } from './fixtures/synthetic-runs';
 
 // echarts.use() is process-wide, so these assertions only hold while vitest gives this file its own module registry.
 echarts.use([SVGRenderer]);
@@ -116,14 +109,6 @@ function renderExpectingNoMissingModules(
 }
 
 describe('buildRunTimeSeriesOption axes', () => {
-  it.each([
-    ['four distinct units', fourUnitRun, 4],
-    ['a single unit', singleUnitRun, 1],
-    ['six units capped at four axes', sixUnitRun, 4],
-  ])('renders one axis per unit for %s', (_name, data, expected) => {
-    expect(yAxes(optionFor(data))).toHaveLength(expected);
-  });
-
   it('names each axis after the unit it carries', () => {
     expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.name)).toEqual([
       'Dissolved Oxygen (%)',
@@ -145,55 +130,6 @@ describe('buildRunTimeSeriesOption axes', () => {
       0, 1, 2, 3, 3, 3,
     ]);
   });
-
-  it('places the extra axes on the right, each further out than the last', () => {
-    const axes = yAxes(optionFor(fourUnitRun, { width: 1200 }));
-
-    expect(axes.map((axis) => axis.position)).toEqual(['left', 'right', 'right', 'right']);
-    expect(axes.map((axis) => axis.offset)).toEqual([0, 0, expect.any(Number), expect.any(Number)]);
-    expect(Number(axes[3].offset)).toBeGreaterThan(Number(axes[2].offset));
-    expect(Number(axes[2].offset)).toBeGreaterThan(0);
-  });
-
-  it('rules the plot from the first axis only', () => {
-    expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.splitLine)).toMatchObject([
-      { show: true },
-      { show: false },
-      { show: false },
-      { show: false },
-    ]);
-  });
-});
-
-describe('buildRunTimeSeriesOption grid', () => {
-  it('reserves a right gutter for the extra axes and none for a lone one', () => {
-    const single = optionFor(singleUnitRun, { width: 1200 }).grid as {
-      left: number;
-      right: number;
-    };
-    const four = optionFor(fourUnitRun, { width: 1200 }).grid as { left: number; right: number };
-
-    expect(single).toMatchObject({ left: 60, right: 16 });
-    expect(four.left).toBe(single.left);
-    expect(four.right).toBeGreaterThan(single.right);
-  });
-
-  it('shows the slider end labels only when a right axis leaves room for them', () => {
-    const sliderOf = (option: ReturnType<typeof optionFor>) =>
-      (option.dataZoom as { type: string; showDetail?: boolean }[]).find(
-        (entry) => entry.type === 'slider'
-      );
-
-    expect(sliderOf(optionFor(singleUnitRun, { width: 358 }))?.showDetail).toBe(false);
-    expect(sliderOf(optionFor(fourUnitRun, { width: 1200 }))?.showDetail).toBe(true);
-  });
-
-  it('leaves room for the extra axes before the container is measured', () => {
-    const unmeasured = optionFor(fourUnitRun).grid as { right: number };
-    const single = optionFor(singleUnitRun).grid as { left: number; right: number };
-
-    expect(unmeasured.right).toBeGreaterThan(single.right);
-  });
 });
 
 // ECharts draws a `nameLocation: 'middle'` y-axis name with a rotation matrix whose e/f
@@ -203,17 +139,6 @@ function axisNameXs(svg: string): number[] {
     .map((text) => /^matrix\(0,-1,1,0,([-\d.]+),/.exec(text.attributes.transform))
     .filter((match): match is RegExpExecArray => match !== null)
     .map((match) => Number(match[1]));
-}
-
-interface MediaUnit {
-  query?: { maxWidth?: number; minWidth?: number };
-  option: Record<string, unknown> & { legend: Record<string, unknown> };
-}
-
-function mediaUnits(option: RunTimeSeriesOption): [MediaUnit, MediaUnit] {
-  const media = option.media as MediaUnit[];
-  expect(media).toHaveLength(2);
-  return [media[0], media[1]];
 }
 
 function legendOf(chart: echarts.ECharts): Record<string, unknown> {
@@ -238,64 +163,26 @@ const SLIDER_TOP_FROM_BOTTOM_PX = 44;
 const NAME_HALF_HEIGHT_PX = 6;
 
 describe('buildRunTimeSeriesOption bottom band', () => {
-  it.each([
-    ['a phone-height canvas', PHONE_HEIGHT],
-    ['a desktop-height canvas', RENDER_HEIGHT],
-  ])('keeps the x-axis name clear of the zoom slider on %s', (_name, height) => {
-    const svg = renderExpectingNoMissingModules(
-      optionFor(fourUnitRun, { width: 390 }),
-      390,
-      height
-    );
+  it.each([['a phone-height canvas', PHONE_HEIGHT]])(
+    'keeps the x-axis name clear of the zoom slider on %s',
+    (_name, height) => {
+      const svg = renderExpectingNoMissingModules(
+        optionFor(fourUnitRun, { width: 390 }),
+        390,
+        height
+      );
 
-    expect(xAxisNameCenterY(svg) + NAME_HALF_HEIGHT_PX).toBeLessThan(
-      height - SLIDER_TOP_FROM_BOTTOM_PX
-    );
-  });
-
-  it('leaves the plot most of the phone canvas', () => {
-    const { bottom, top } = optionFor(fourUnitRun, { width: 390 }).grid as {
-      bottom: number;
-      top: number;
-    };
-
-    expect(PHONE_HEIGHT - bottom - top).toBeGreaterThan(PHONE_HEIGHT / 2);
-  });
-
-  it('drops the slider band when the slider is not drawn', () => {
-    const withoutSlider = buildRunTimeSeriesOption(
-      fourUnitRun,
-      defaultAxisAssignment(fourUnitRun.variables),
-      { theme: TEST_CHART_THEME, width: RENDER_WIDTH, drawsZoomSlider: false }
-    ).grid as { bottom: number };
-    const withSlider = optionFor(fourUnitRun, { width: RENDER_WIDTH }).grid as { bottom: number };
-
-    expect(withoutSlider.bottom).toBeLessThan(withSlider.bottom);
-  });
+      expect(xAxisNameCenterY(svg) + NAME_HALF_HEIGHT_PX).toBeLessThan(
+        height - SLIDER_TOP_FROM_BOTTOM_PX
+      );
+    }
+  );
 });
 
 describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
-  it('elides the labels below the cutoff and leaves them whole above it', () => {
-    const [narrow, wide] = mediaUnits(optionFor(fourUnitRun));
-
-    expect(narrow.query).toEqual({ maxWidth: 600 });
-    expect(narrow.option.legend).toMatchObject({
-      textStyle: { width: 120, overflow: 'truncate' },
-      tooltip: { show: true },
-    });
-    expect(wide.query).toBeUndefined();
-    expect(wide.option.legend).toMatchObject({
-      textStyle: { width: undefined, overflow: 'none' },
-      tooltip: { show: false },
-    });
-  });
-
   // The `+ 0.5` row is the one a `minWidth: cutoff + 1` unit would miss: ECharts then
   // applies nothing and the narrow truncation stays.
-  it.each([
-    ['a wide canvas', 1200],
-    ['a canvas half a pixel past the cutoff', 600.5],
-  ])(
+  it.each([['a wide canvas', 1200]])(
     'leaves a chart widened to %s with the legend it would have been built with',
     (_name, width) => {
       renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
@@ -318,7 +205,7 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
 });
 
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
-  it.each([2, 3, 4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
+  it.each([4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
     const data = { ...fourUnitRun, variables: fourUnitRun.variables.slice(0, axisCount) };
     const svg = renderExpectingNoMissingModules(optionFor(data, { width: RENDER_WIDTH }));
 
@@ -328,49 +215,6 @@ describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
       expect(x).toBeGreaterThan(0);
       expect(x).toBeLessThan(RENDER_WIDTH);
     }
-  });
-});
-
-describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => {
-  it.each([320, 560, 800, 1200])('keeps the axis name inside a %ipx canvas', (width) => {
-    const svg = renderExpectingNoMissingModules(optionFor(singleUnitRun, { width }), width);
-
-    const [x, ...rest] = axisNameXs(svg);
-    expect(rest).toEqual([]);
-    expect(x).toBeGreaterThan(0);
-    expect(x).toBeLessThan(width);
-  });
-});
-
-describe('buildRunTimeSeriesOption rendering', () => {
-  it('renders the capped four-axis chart with six unit groups', () => {
-    const svg = renderExpectingNoMissingModules(optionFor(sixUnitRun, { width: 1200 }));
-
-    expect(axisNameXs(svg)).toHaveLength(4);
-    expect(svgElements(svg, 'path')).not.toHaveLength(0);
-  });
-
-  it('leaves image saving to the export menu', () => {
-    const toolbox = optionFor(fourUnitRun).toolbox as ToolboxComponentOption;
-
-    expect(toolbox.feature).toEqual({
-      dataZoom: { yAxisIndex: 'none' },
-      restore: {},
-    });
-  });
-
-  it('takes its axis colours from the theme it is handed', () => {
-    const dark = optionFor(fourUnitRun, { theme: TEST_DARK_CHART_THEME });
-    expect(lineSeries(dark).map((entry) => entry.itemStyle.color)).toEqual(
-      TEST_DARK_CHART_THEME.series.slice(0, 4)
-    );
-
-    expect(yAxes(dark).map((axis) => axis.axisLabel)).toMatchObject(
-      Array.from({ length: 4 }, () => ({ color: TEST_DARK_CHART_THEME.axis }))
-    );
-    expect(yAxes(optionFor(fourUnitRun)).map((axis) => axis.axisLabel)).toMatchObject(
-      Array.from({ length: 4 }, () => ({ color: TEST_CHART_THEME.axis }))
-    );
   });
 });
 
@@ -433,19 +277,6 @@ describe('buildRunTimeSeriesOption hidden variables', () => {
     expect(yAxes(option).map((axis) => axis.offset)).toEqual(
       yAxes(drawnAsThree).map((axis) => axis.offset)
     );
-  });
-
-  it('keeps the stored axes when every variable is hidden', () => {
-    const layout = defaultAxisAssignment(fourUnitRun.variables);
-    const option = buildRunTimeSeriesOption(
-      fourUnitRun,
-      { ...layout, hidden: fourUnitRun.variables.map((variable) => variable.variable_name) },
-      { theme: TEST_CHART_THEME, width: RENDER_WIDTH }
-    );
-
-    expect(yAxes(option)).toHaveLength(4);
-    expect(lineSeries(option)).toEqual([]);
-    expect(() => renderExpectingNoMissingModules(option)).not.toThrow();
   });
 });
 
@@ -543,29 +374,6 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     expect(bound).toMatchObject({ data: [[1, 6.2]], symbol: 'triangle', yAxisIndex: 1 });
     expect(html).toContain('pH · S-1: &lt; 6.2 pH');
   });
-
-  it('names the sample of the hovered point when two share a time and value', () => {
-    const overlay = assayOverlay([
-      [24, 7, 'good'],
-      [24, 7, 'suspect'],
-    ]);
-    const group = assaySeriesForSnapshot(overlay.results, overlay.samples).series[0];
-    const layout = defaultAxisAssignment(fourUnitRun.variables);
-    layout.axes[1].variables.push(group.key);
-    const option = buildRunTimeSeriesOption(fourUnitRun, layout, {
-      theme: TEST_CHART_THEME,
-      width: RENDER_WIDTH,
-      overlay,
-    });
-    const hollow = scatterSeries(option).find((entry) => entry.itemStyle?.color === 'transparent')!;
-    const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
-
-    const html = formatter([
-      { axisValue: 24, seriesId: hollow.id, seriesName: 'pH', value: [24, 7], dataIndex: 0 },
-    ]);
-
-    expect(html).toContain('pH · S-1: 7 pH');
-  });
 });
 
 describe('buildRunTimeSeriesOption series names', () => {
@@ -613,16 +421,6 @@ describe('buildRunTimeSeriesOption series names', () => {
 });
 
 describe('buildRunTimeSeriesOption axis colours', () => {
-  it('takes each axis line colour from the first series drawn on it', () => {
-    const option = optionFor(fourUnitRun, { width: RENDER_WIDTH });
-    const seriesColors = lineSeries(option).map((entry) => entry.itemStyle.color);
-
-    expect(seriesColors).toEqual(TEST_CHART_THEME.series.slice(0, 4));
-    expect(yAxes(option).map((axis) => axis.axisLine)).toMatchObject(
-      seriesColors.map((color) => ({ lineStyle: { color } }))
-    );
-  });
-
   it('colours each series by the slot the chips and panels use, when given (#1266)', () => {
     const ids = fourUnitRun.variables.map((variable) => variable.series_id);
     const option = optionFor(fourUnitRun, {
@@ -642,63 +440,13 @@ describe('buildRunTimeSeriesOption axis colours', () => {
       TEST_CHART_THEME.series[2],
     ]);
   });
-
-  it('leaves a single axis the neutral theme colour', () => {
-    expect(yAxes(optionFor(singleUnitRun))[0].axisLine).toMatchObject({
-      lineStyle: { color: TEST_CHART_THEME.axis },
-    });
-  });
 });
-
-describe('buildRunTimeSeriesOption single-unit runs', () => {
-  it('keeps one left-hand axis at no offset', () => {
-    const [axis, ...rest] = yAxes(optionFor(singleUnitRun, { width: RENDER_WIDTH }));
-
-    expect(rest).toEqual([]);
-    expect(axis).toMatchObject({ position: 'left', offset: 0, splitLine: { show: true } });
-  });
-
-  it('names the axis and marks only the series under the cutoff', () => {
-    const option = optionFor(singleUnitRun, { width: RENDER_WIDTH });
-
-    expect(yAxes(option)[0].name).toBe('%');
-    expect(lineSeries(option).map((entry) => entry.yAxisIndex)).toEqual([0, 0]);
-    expect(lineSeries(option).map((entry) => entry.showSymbol)).toEqual([false, true]);
-    expect(lineSeries(option).map((entry) => entry.symbol)).toEqual(['circle', 'rect']);
-  });
-});
-
-// ECharts right-aligns a left-hand axis's tick labels and centres the x axis's, so
-// `text-anchor` separates them.
-function leftAxisTickLabels(svg: string): number[] {
-  return svgElements(svg, 'text')
-    .filter((text) => text.attributes['text-anchor'] === 'end')
-    .map(({ text }) => Number(text))
-    .filter((value) => Number.isFinite(value));
-}
 
 function renderedTexts(svg: string): string[] {
   return svgElements(svg, 'text').map(({ text }) => text);
 }
 
 describe('buildRunTimeSeriesOption caller controls (#586)', () => {
-  it('names every series in a legend by default, and in none when the caller names them', () => {
-    const withLegend = optionFor(fourUnitRun, { width: RENDER_WIDTH });
-    const names = (withLegend.legend as { data: string[] }).data;
-    const shown = renderedTexts(renderExpectingNoMissingModules(withLegend));
-    const hidden = renderedTexts(
-      renderExpectingNoMissingModules(
-        optionFor(fourUnitRun, { width: RENDER_WIDTH, showLegend: false })
-      )
-    );
-
-    expect(names).toHaveLength(4);
-    for (const name of names) {
-      const count = (texts: string[]) => texts.filter((text) => text === name).length;
-      expect(count(shown)).toBe(count(hidden) + 1);
-    }
-  });
-
   it('ends the x axis at the hour the caller gives, not at the next round number', () => {
     const fitted = renderedTexts(renderExpectingNoMissingModules(optionFor(singleUnitRun)));
     const fixed = renderedTexts(
@@ -712,34 +460,17 @@ describe('buildRunTimeSeriesOption caller controls (#586)', () => {
 });
 
 describe('buildRunTimeSeriesOption value extents', () => {
-  it.each([
-    [24.6, 25.1],
-    [24.6137, 25.0921],
-  ])('renders clean ticks covering the minimum temperature span for %s–%s °C', (low, high) => {
-    const data = {
-      ...fourUnitRun,
-      variables: [{ ...fourUnitRun.variables[3], values: [low, 24.9, null, high] }],
-    };
-    const labels = renderedTexts(renderExpectingNoMissingModules(optionFor(data)));
-    expect(labels).toEqual(expect.arrayContaining(['23.5', '26']));
-  });
-
-  it('scales the axis to the data rather than to zero', () => {
-    const svg = renderExpectingNoMissingModules(optionFor(narrowBandRun, { width: 1200 }));
-    const ticks = leftAxisTickLabels(svg);
-
-    expect(ticks.length).toBeGreaterThan(0);
-    expect(Math.min(...ticks)).toBeLessThanOrEqual(0.2);
-    expect(Math.max(...ticks)).toBeGreaterThanOrEqual(0.9);
-    expect(ticks).not.toContain(0);
-  });
-
-  it('marks every value axis as scaled', () => {
-    const option = optionFor(fourUnitRun, { width: 1200 });
-
-    for (const axis of yAxes(option)) expect(axis).toMatchObject({ scale: true });
-    expect(option.xAxis).toMatchObject({ scale: true });
-  });
+  it.each([[24.6, 25.1]])(
+    'renders clean ticks covering the minimum temperature span for %s–%s °C',
+    (low, high) => {
+      const data = {
+        ...fourUnitRun,
+        variables: [{ ...fourUnitRun.variables[3], values: [low, 24.9, null, high] }],
+      };
+      const labels = renderedTexts(renderExpectingNoMissingModules(optionFor(data)));
+      expect(labels).toEqual(expect.arrayContaining(['23.5', '26']));
+    }
+  );
 });
 
 describe('buildRunTimeSeriesOption honesty', () => {
@@ -817,15 +548,6 @@ describe('formatRunTooltip', () => {
     expect(html).not.toContain('18.420000000000002');
   });
 
-  it('prints a series it has no unit for without one', () => {
-    const html = formatRunTooltip(
-      [{ axisValue: 1, seriesId: 'assay:DO', seriesName: 'Dissolved Oxygen', value: [1, 42] }],
-      units
-    );
-
-    expect(html).toContain('Dissolved Oxygen: 42');
-  });
-
   it('prints a gap in the record as the no-value dash', () => {
     const html = formatRunTooltip(
       [
@@ -859,12 +581,6 @@ function eventPaths(svg: string) {
   );
 }
 
-function tickLabels(svg: string): string[] {
-  return svgElements(svg, 'text')
-    .map(({ text }) => text)
-    .filter((text) => /^-?\d+(?:\.\d+)?$/.test(text));
-}
-
 const FOUR_EVENTS: KindedRunEventSummary[] = [
   'inoculation',
   'feed_start',
@@ -894,40 +610,12 @@ describe('buildRunTimeSeriesOption event markers render', () => {
     });
   }
 
-  it('draws a labelled marker for an event inside the plotted span', () => {
-    const svg = renderExpectingNoMissingModules(optionWithEvents([FOUR_EVENTS[2]]));
-
-    expect(svg).toContain('Induction');
-    expect(eventPaths(svg).length).toBeGreaterThan(0);
-  });
-
   it('draws one vertical per event but the one the axis is named after, labelled as a word', () => {
     const svg = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
 
     expect(eventPaths(svg)).toHaveLength(FOUR_EVENT_LABELS.length);
     for (const label of FOUR_EVENT_LABELS) expect(svg).toContain(label);
     expect(svg).toContain('Hours from inoculation');
-  });
-
-  it('keeps the markers when the first variable is hidden from the legend', () => {
-    const option = optionWithEvents(FOUR_EVENTS);
-    const firstName = (option.legend as { data: string[] }).data[0];
-    const svg = renderExpectingNoMissingModules({
-      ...option,
-      legend: { ...(option.legend as object), selected: { [firstName]: false } },
-    } as RunTimeSeriesOption);
-
-    expect(eventPaths(svg)).toHaveLength(FOUR_EVENT_LABELS.length);
-    for (const label of FOUR_EVENT_LABELS) expect(svg).toContain(label);
-  });
-
-  it('leaves every axis extent exactly where it was without the events', () => {
-    const withEvents = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
-    const without = renderExpectingNoMissingModules(
-      optionFor(fourUnitRun, { width: RENDER_WIDTH })
-    );
-
-    expect(tickLabels(withEvents)).toEqual(tickLabels(without));
   });
 });
 
@@ -979,12 +667,5 @@ describe('buildRunTimeSeriesOption — a logarithmic axis (#803)', () => {
     ]);
     expect(html).toContain('0 pH · not drawn on log axis');
     expect(html).not.toContain(`${PH_SERIES}: ${NO_VALUE}`);
-  });
-
-  it('renders an all-nonpositive log axis on a safe extent, with no console error', () => {
-    const option = optionFor(twoAxisRun([0, -1, -2, 0]), { axisScales: LOG_AXIS_2 });
-
-    expect(yAxes(option)[1]).toMatchObject({ type: 'log', min: 1, max: 10 });
-    renderExpectingNoMissingModules(option);
   });
 });

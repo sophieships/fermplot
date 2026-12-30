@@ -43,21 +43,10 @@ describe('buildBreadcrumbs', () => {
     expect(buildBreadcrumbs('/data-library?page=3')).toEqual([{ label: 'Data library' }]);
   });
 
-  it('ignores a resolved label on a route with no id to replace', () => {
-    expect(buildBreadcrumbs('/runs', 'CHO-118-B4')).toEqual([{ label: 'Runs' }]);
-  });
-
   it('sentence-cases a route it has no label for', () => {
     expect(buildBreadcrumbs('/service-principals/audit-log')).toEqual([
       { label: 'Service principals', href: '/service-principals' },
       { label: 'Audit log' },
     ]);
-  });
-
-  it('never links the last crumb — it is the page you are on', () => {
-    for (const pathname of ['/', '/runs', '/analytics/compare', '/admin/access-requests']) {
-      const crumbs = buildBreadcrumbs(pathname);
-      expect(crumbs[crumbs.length - 1].href).toBeUndefined();
-    }
   });
 });

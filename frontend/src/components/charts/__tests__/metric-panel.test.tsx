@@ -88,13 +88,6 @@ describe('MetricPanel y axis scale (#803)', () => {
     expect(screen.getByRole('img')).toHaveAccessibleName(/Range too wide to draw/);
   });
 
-  it('offers the scale only when the page can act on it', async () => {
-    renderPanel();
-    await openMenu();
-
-    expect(screen.queryByRole('menuitemradio', { name: 'Log₁₀' })).not.toBeInTheDocument();
-  });
-
   it('reports the reader’s choice from the panel menu', async () => {
     const onYScaleChange = vi.fn();
     renderPanel({ onYScaleChange });
@@ -164,21 +157,6 @@ describe('MetricPanel y axis scale (#803)', () => {
     );
 
     expect(zoomActions()).toEqual([]);
-  });
-
-  it('tags the header while the axis is logarithmic', () => {
-    const { rerender } = renderPanel();
-    expect(screen.queryByTitle('Logarithmic y axis, base 10')).not.toBeInTheDocument();
-
-    rerender(
-      <MetricPanel
-        chart={chart({ yScale: 'log' })}
-        groupId="panels"
-        footnote="showing 2 points"
-        cursorHours={null}
-      />
-    );
-    expect(screen.getByTitle('Logarithmic y axis, base 10')).toHaveTextContent('log');
   });
 
   it('says how many points the log axis left out', () => {

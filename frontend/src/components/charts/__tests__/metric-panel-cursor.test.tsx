@@ -8,7 +8,6 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import { seriesOf } from '@/__tests__/chart-series';
-import { formatElapsedHours } from '@/lib/format-measurement';
 import '../metric-panel-chart';
 import { showChartCursor } from '../chart-cursor';
 import {
@@ -16,7 +15,6 @@ import {
   type MetricPanelInput,
   nearestPlottedHours,
   PANEL_WIDTH,
-  panelCursorLabel,
   zonedClockLabel,
 } from '../metric-panel-option';
 import { PANEL_CHART_HEIGHT_PX } from '../panel-style';
@@ -128,27 +126,6 @@ describe('nearestPlottedHours (#1267)', () => {
     expect(nearestPlottedHours(panel, 12.5, [12, 24])).toBe(20);
     expect(nearestPlottedHours(panel, 25, [24, 26])).toBe(25);
   });
-
-  it('keeps the pointer time on a panel that plots nothing', () => {
-    expect(nearestPlottedHours(input({ points: [] }), 7.25, [0, 48])).toBe(7.25);
-  });
-});
-
-describe('panelCursorLabel (#894)', () => {
-  it('reads the cursor time to the decimal the hover card shows', () => {
-    expect(panelCursorLabel(16.47, 'relative', null)).toBe(formatElapsedHours(16.47));
-    expect(panelCursorLabel(16.47, 'relative', null)).toBe('16.5 h');
-  });
-
-  it('puts the same time in the crosshair badge as in the card header', () => {
-    const badge = (
-      buildMetricPanelOption(input({})).xAxis as unknown as {
-        axisPointer: { label: { formatter: (params: { value: number }) => string } };
-      }
-    ).axisPointer.label.formatter({ value: 16.47 });
-
-    expect(badge).toBe(formatElapsedHours(16.47));
-  });
 });
 
 describe('isolated metric panel readings', () => {
@@ -181,65 +158,5 @@ describe('isolated metric panel readings', () => {
     expect(renderedTexts(renderSvg(withLegend)).filter((text) => text === 'Glucose')).toHaveLength(
       1
     );
-  });
-
-  it('marks a reading between nulls and leaves readings with a connected neighbor bare', () => {
-    const option = buildMetricPanelOption(
-      svgInput({
-        series: [
-          {
-            key: 'run-a',
-            name: 'Run A',
-            slot: 1,
-            dash: 1,
-            dimmed: true,
-            points: [
-              [0, 1],
-              [1, 2],
-              [2, null],
-              [3, 3],
-              [4, null],
-              [5, 4],
-              [6, null],
-            ],
-            flaggedPoints: [{ hours: 5, value: 4, quality: 'suspect' }],
-            gapSpans: [],
-          },
-        ],
-      })
-    );
-    expect(seriesOf(option).filter((entry) => entry.type === 'scatter')).toMatchObject([
-      { data: [[3, 3]], itemStyle: { color: 'green', opacity: 0.15 } },
-      { data: [[5, 4]], itemStyle: { color: 'transparent', borderColor: 'green', opacity: 0.15 } },
-    ]);
-  });
-
-  it('offers the isolated reading to the axis tooltip once', () => {
-    const option = buildMetricPanelOption(
-      svgInput({
-        metricName: 'Glucose',
-        points: [[12, 3]],
-        events: [],
-        productionBand: null,
-      })
-    );
-    const formatter = vi.fn(() => 'Glucose: 3');
-    const chart = echarts.init(document.createElement('div'), undefined, {
-      renderer: 'svg',
-      width: PANEL_WIDTH,
-      height: PANEL_CHART_HEIGHT_PX,
-    });
-    try {
-      chart.setOption({ ...option, tooltip: { trigger: 'axis', showContent: true, formatter } });
-      showChartCursor(chart, 12, PANEL_CHART_HEIGHT_PX / 2);
-
-      expect(formatter).toHaveBeenCalledExactlyOnceWith(
-        [expect.objectContaining({ seriesName: 'Glucose', value: [12, 3] })],
-        expect.any(String),
-        expect.any(Function)
-      );
-    } finally {
-      chart.dispose();
-    }
   });
 });

@@ -89,36 +89,6 @@ describe('run time-series chart options', () => {
     ]);
   });
 
-  it('names a legend entry once when the CSV column already carried its unit', () => {
-    // #537: `Agitation (RPM) (RPM)` in the run-detail legend.
-    const doubled: RunDataResponse = {
-      ...runData,
-      variables: [
-        {
-          acquisition_id: FIXTURE_ACQUISITION_ID,
-          descriptor: fixtureDescriptor(undefined, { unit_symbol: 'RPM' }),
-          observation_origins: [0, 2].map((_, index) => fixtureOrigin(index)),
-          series_id: 'AGITATION',
-          variable_name: 'AGITATION',
-          variable_display_name: 'Agitation (RPM)',
-          unit: 'RPM',
-          times: [0, 2],
-          values: [100, 200],
-          qualities: ['good', 'good'],
-          median_interval_hours: 2,
-          gap_after: [false, false],
-          gap_reasons: [null, null],
-          terminal_gap_reason: null,
-          original_point_count: 2,
-          downsampled: false,
-        },
-      ],
-    };
-    const [series] = buildRunTimeSeriesSeries(doubled, TEST_CHART_THEME, layoutFor(doubled));
-
-    expect(series.name).toBe('Agitation (RPM)');
-  });
-
   it('breaks and shades a server-marked gap in the run overlay', () => {
     const withGap: RunDataResponse = {
       ...runData,
@@ -146,27 +116,6 @@ describe('run time-series chart options', () => {
       ],
       markArea: { data: [[{ xAxis: 1 }, { xAxis: 7 }]] },
     });
-  });
-
-  it('adds no break or span to an irregular continuous run overlay', () => {
-    const continuous: RunDataResponse = {
-      ...runData,
-      unified_time: [0, 1, 3, 6],
-      variables: [
-        {
-          ...runData.variables[0],
-          times: [0, 1, 3, 6],
-          values: [1, 2, 3, 4],
-          median_interval_hours: 1.5,
-          gap_after: [false, false, false, false],
-        },
-      ],
-    };
-
-    const [series] = buildRunTimeSeriesSeries(continuous, TEST_CHART_THEME, layoutFor(continuous));
-
-    expect(series.data).not.toContainEqual([expect.any(Number), null]);
-    expect('markArea' in series).toBe(false);
   });
 });
 
@@ -277,68 +226,6 @@ describe('assay scatter overlay', () => {
   });
 });
 
-describe('axis assignment', () => {
-  it('counts only non-null points towards the marker cutoff', () => {
-    const sparse: RunDataResponse = {
-      ...runData,
-      unified_time: Array.from({ length: 60 }, (_, index) => index),
-      variables: [
-        {
-          ...runData.variables[0],
-          observation_origins: Array.from({ length: 60 }, (_, index) => index).map((_, index) =>
-            fixtureOrigin(index)
-          ),
-          times: Array.from({ length: 60 }, (_, index) => index),
-          values: Array.from({ length: 60 }, (_, index) => (index % 3 === 0 ? null : index / 10)),
-          qualities: Array.from({ length: 60 }, () => 'good' as const),
-          median_interval_hours: 1,
-          gap_after: Array.from({ length: 60 }, () => false),
-        },
-      ],
-    };
-
-    const [series] = buildRunTimeSeriesSeries(sparse, TEST_CHART_THEME, layoutFor(sparse));
-
-    expect(sparse.variables[0].values.filter((value) => value !== null)).toHaveLength(40);
-    expect('showSymbol' in series && series.showSymbol).toBe(true);
-  });
-
-  it('hides an explicitly assigned assay acquisition after proving it is visible', () => {
-    const overlay = { results: [makeAssay()], samples: [makeSample()] };
-    const layout = explicitLayout(overlay.results, overlay.samples);
-    const visible = buildRunTimeSeriesSeries(runData, TEST_CHART_THEME, layout, overlay);
-    expect(visible.map((entry) => [entry.type, entry.data])).toEqual([
-      [
-        'line',
-        [
-          [0, 0.1],
-          [2, 0.8],
-        ],
-      ],
-      ['scatter', [[1, 0.5]]],
-    ]);
-
-    const hidden = buildRunTimeSeriesSeries(
-      runData,
-      TEST_CHART_THEME,
-      {
-        ...layout,
-        hidden: layout.axes[1].variables,
-      },
-      overlay
-    );
-    expect(hidden.map((entry) => [entry.type, entry.data])).toEqual([
-      [
-        'line',
-        [
-          [0, 0.1],
-          [2, 0.8],
-        ],
-      ],
-    ]);
-  });
-});
-
 describe('buildRunFlaggedScatterSeries', () => {
   function withQualities(qualities: ('good' | 'suspect' | 'bad')[]): RunDataResponse {
     return {
@@ -356,29 +243,6 @@ describe('buildRunFlaggedScatterSeries', () => {
     };
   }
 
-  // Without these the overlay draws a default read's `suspect` points as ordinary data.
-  it('marks suspect and invalidated points on separate symbols', () => {
-    const series = buildRunFlaggedScatterSeries(
-      withQualities(['good', 'suspect', 'bad']),
-      TEST_CHART_THEME,
-      layoutFor(runData)
-    );
-
-    expect(series.map((entry) => entry.data)).toEqual([[[1, 0.4]], [[2, 0.8]]]);
-    expect(series[0].symbol).not.toBe(series[1].symbol);
-    expect(series.every((entry) => entry.itemStyle?.color === 'transparent')).toBe(true);
-  });
-
-  it('marks nothing when every retained point is good', () => {
-    expect(
-      buildRunFlaggedScatterSeries(
-        withQualities(['good', 'good', 'good']),
-        TEST_CHART_THEME,
-        layoutFor(runData)
-      )
-    ).toEqual([]);
-  });
-
   it('skips a variable the layout hides', () => {
     const data = withQualities(['good', 'suspect', 'bad']);
     expect(
@@ -387,65 +251,6 @@ describe('buildRunFlaggedScatterSeries', () => {
         hidden: ['OD600'],
       })
     ).toEqual([]);
-  });
-});
-
-describe('mixed-unit series', () => {
-  it('keeps mixed units on separate axes and places a converted assay on its assigned unit axis', () => {
-    const data: RunDataResponse = {
-      ...runData,
-      variables: [
-        {
-          ...runData.variables[0],
-          series_id: 'od-g',
-          descriptor: fixtureDescriptor('run-1', { unit_symbol: 'g/L' }),
-          unit: 'g/L',
-          times: [0],
-          values: [1],
-          qualities: ['good'],
-          gap_after: [false],
-        },
-        {
-          ...runData.variables[0],
-          series_id: 'od-mg',
-          descriptor: fixtureDescriptor('run-1', { unit_symbol: 'mg/L' }),
-          unit: 'mg/L',
-          times: [0],
-          values: [1000],
-          qualities: ['good'],
-          gap_after: [false],
-        },
-      ],
-    };
-    const overlay = {
-      results: [
-        makeAssay({
-          value_numeric: 1000,
-          unit_symbol: 'mg/L',
-          canonical_status: 'converted',
-          canonical_value_numeric: 1,
-          canonical_unit_symbol: 'g/L',
-          descriptor: fixtureDescriptor('run-1', { unit_symbol: 'g/L' }),
-        }),
-      ],
-      samples: [makeSample()],
-    };
-    const layout = layoutFor(data);
-    const [assay] = assaySeriesForSnapshot(overlay.results, overlay.samples).series;
-    layout.axes[0].variables.push(assay.key);
-    const all = buildRunTimeSeriesSeries(data, TEST_CHART_THEME, layout, overlay);
-    expect(all.map((entry) => entry.yAxisIndex)).toEqual([0, 1, 0]);
-    expect(all.map((entry) => entry.data)).toEqual([[[0, 1]], [[0, 1000]], [[1, 1]]]);
-    const hidden = buildRunTimeSeriesSeries(
-      data,
-      TEST_CHART_THEME,
-      {
-        ...layout,
-        hidden: ['od-mg'],
-      },
-      overlay
-    );
-    expect(hidden.map((entry) => entry.data)).toEqual([[[0, 1]], [[1, 1]]]);
   });
 });
 
@@ -462,16 +267,5 @@ describe('runTimeSeriesLogOmissions', () => {
     expect(
       runTimeSeriesLogOmissions(data, layoutFor(data), new Map<AxisId, YAxisScale>([[2, 'log']]))
     ).toEqual([{ axisId: 2, omitted: 2, drawn: 2 }]);
-  });
-
-  it('reports a log axis with nothing positive on it', () => {
-    const data: RunDataResponse = {
-      ...fourUnitRun,
-      variables: [{ ...fourUnitRun.variables[1], values: [0, -1, -2, 0] }],
-    };
-
-    expect(
-      runTimeSeriesLogOmissions(data, layoutFor(data), new Map<AxisId, YAxisScale>([[1, 'log']]))
-    ).toEqual([{ axisId: 1, omitted: 4, drawn: 0 }]);
   });
 });

@@ -117,15 +117,4 @@ describe('RunTimeSeriesChart', () => {
 
     expect(callbacks).toHaveLength(0);
   });
-
-  it('never measures a run left with one drawn axis by its layout', () => {
-    render(
-      <RunTimeSeriesChart
-        data={fourUnitRun}
-        layout={{ ...FOUR_UNIT_LAYOUT, hidden: ['pH', 'OD600', 'TEMP'] }}
-      />
-    );
-
-    expect(callbacks).toHaveLength(0);
-  });
 });

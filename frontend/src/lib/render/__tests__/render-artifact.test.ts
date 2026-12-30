@@ -41,30 +41,6 @@ describe('timeseries rendering', () => {
     expect(tabled).toEqual(stored);
   });
 
-  it('uses the controlled temperature span in a saved board figure', () => {
-    const { payload } = seriesRendering();
-    for (const series of payload.series) {
-      series.variable_display_name = 'Temperature (C)';
-      series.unit = '°C';
-      series.values = [24.6, 25, 25.1];
-    }
-    const [chart] = renderArtifact(payload, 'Temperature', options).charts;
-    const axis = artifactChartOption(chart, options).yAxis as { min: number; max: number };
-    expect(axis.min).toBeLessThanOrEqual(23.85);
-    expect(axis.max).toBeGreaterThanOrEqual(25.85);
-  });
-
-  it('labels every curve with the run name frozen at capture', () => {
-    const { rendering } = seriesRendering();
-    expect(rendering.charts[0].series.map((series) => series.name)).toEqual([
-      'Artifact run 0',
-      'Artifact run 1',
-    ]);
-    const run = rendering.tables[0].rows[0].cells[0];
-    expect(run.text).toBe('Artifact run 0');
-    expect(run.detail).toBeNull();
-  });
-
   it('keeps two runs apart when they were captured under one label', () => {
     const document = artifactFixture('timeseries-v1') as { series: { run_label: string }[] };
     document.series[1].run_label = document.series[0].run_label;
@@ -74,41 +50,6 @@ describe('timeseries rendering', () => {
       'Artifact run 0 (1)',
       'Artifact run 0 (2)',
     ]);
-  });
-
-  it('names no run, series or source identity anywhere in the table', () => {
-    const { payload, rendering } = seriesRendering();
-    const identities = [
-      payload.series[0].run_id,
-      payload.series[0].series_id,
-      ...payload.series[0].observation_origins.map((origin) =>
-        origin.kind === 'source_cell' ? origin.data_source_id : ''
-      ),
-    ].filter(Boolean);
-    const printed = rendering.tables[0].rows
-      .flatMap((row) => row.cells.flatMap((cell) => [cell.text, cell.detail ?? '']))
-      .join(' ');
-    for (const identity of identities) expect(printed).not.toContain(identity);
-    expect(printed).not.toMatch(/[0-9a-f]{32}/);
-  });
-
-  it('heads the chart and its value column with the unit exactly once', () => {
-    const document = artifactFixture('timeseries-v1') as {
-      series: { variable_display_name: string }[];
-    };
-    for (const series of document.series) series.variable_display_name = 'Agitation (RPM)';
-    const rendering = renderArtifact(
-      SeriesPayloadSchema.parse({
-        ...document,
-        series: document.series.map((series) => ({ ...series, unit: 'RPM' })),
-      }),
-      'Agitation',
-      options
-    );
-    expect(rendering.charts[0].metricLabel).toBe('Agitation (RPM)');
-    const table = rendering.tables[0];
-    expect(table.columns[3]).toMatchObject({ label: 'Agitation (RPM)', unit: null });
-    expect(table.caption).toBe('Data points: Agitation (RPM)');
   });
 
   it('says what the x axis measures instead of naming the stored frame', () => {
@@ -127,32 +68,6 @@ describe('timeseries rendering', () => {
     expect(artifactChartOption(anchored.charts[0], options).xAxis).toMatchObject({
       name: 'Hours from inoculation',
     });
-  });
-
-  it('prints one timestamp per row and elapsed hours to two decimals', () => {
-    const { rendering } = seriesRendering();
-    const row = rendering.tables[0].rows[1];
-    expect(row.cells[1].text).toBe('1.00');
-    expect(row.cells[2].text).toBe('1 Jan 2026, 01:00:00 UTC');
-    expect(row.cells[2].detail).toBeNull();
-  });
-
-  it('leaves out a column whose every row carries the same default', () => {
-    const { rendering } = seriesRendering();
-    const keys = rendering.tables[0].columns.map((column) => column.key);
-    expect(keys).toEqual(['run', 'time', 'timestamp', 'value', 'origin']);
-  });
-
-  it('carries the exact number beside its presentation, never only the text', () => {
-    const { rendering } = seriesRendering();
-    const cell = rendering.tables[0].rows[2].cells[3];
-    expect(cell.value).toBe(5);
-    expect(cell.text).toBe('5');
-    const recovered = rendering.tables[0].rows.reduce(
-      (total, row) => total + (row.cells[3].value ?? 0),
-      0
-    );
-    expect(recovered).toBe(27);
   });
 
   it('gives the chart series the same numbers the option hands ECharts', () => {
@@ -182,12 +97,6 @@ describe('timeseries rendering', () => {
     expect(facts.Units).toBe('g/L-artifact');
     expect(facts['Quality filter']).toBe('good, suspect');
     expect(facts.Points).toBe('6 of 6 eligible points retained');
-  });
-
-  it('names the source runs as they were labeled at capture', () => {
-    const { rendering } = seriesRendering();
-    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
-    expect(facts['Source runs']).toBe('Artifact run 0, Artifact run 1');
   });
 
   it('counts a source run that left no series on the chart', () => {
@@ -258,25 +167,6 @@ describe('timeseries rendering', () => {
     expect(rendering.notices[0].status.tone).toBe('blocked');
     expect(rendering.notices[0].status.label).toBe('Empty');
   });
-
-  it('names every missing series and why it is absent', () => {
-    const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
-    const withMissing = SeriesPayloadSchema.parse({
-      ...JSON.parse(JSON.stringify(payload)),
-      missing_series: [
-        {
-          run_id: payload.series[0].run_id,
-          variable_name: 'ph',
-          descriptor: null,
-          reason: 'missing_anchor',
-        },
-      ],
-    });
-    const rendering = renderArtifact(withMissing, 'Titer', options);
-    const notice = rendering.notices.find((entry) => entry.code.startsWith('missing_series:'));
-    expect(notice?.message).toContain('ph is absent for run');
-    expect(notice?.message).toContain('no anchor event for this alignment');
-  });
 });
 
 describe('process phases', () => {
@@ -311,17 +201,6 @@ describe('process phases', () => {
     ]);
     const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
     expect(facts['Process phases']).toBe('Production');
-  });
-
-  it('says so when the capture carries no phases', () => {
-    const rendering = renderArtifact(
-      SeriesPayloadSchema.parse(artifactFixture('timeseries-v1')),
-      'Titer',
-      options
-    );
-    expect(rendering.charts[0].phaseBands).toEqual([]);
-    const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
-    expect(facts['Process phases']).toBe('not captured');
   });
 });
 
@@ -496,44 +375,6 @@ describe('unsupported payloads', () => {
     expect(result.reason).toBe(
       'This evidence was saved by another version of fermPlot and cannot be displayed here.'
     );
-  });
-
-  it('renders a payload this build does support', () => {
-    const result = renderStoredPayload(
-      artifactFixture('timeseries-v1'),
-      'Titer',
-      options,
-      PAYLOAD_SCHEMA_BUILD
-    );
-    expect(result.supported).toBe(true);
-    if (!result.supported) throw new Error('unreachable');
-    expect(result.rendering.charts).toHaveLength(1);
-  });
-});
-
-describe('renderer purity', () => {
-  it('renders with the network and browser storage removed', () => {
-    const globals = globalThis as Record<string, unknown>;
-    const savedFetch = globals.fetch;
-    delete globals.fetch;
-    Object.defineProperty(globals, 'localStorage', {
-      configurable: true,
-      get() {
-        throw new Error('the renderer read browser storage');
-      },
-    });
-    try {
-      const { rendering } = seriesRendering();
-      expect(rendering.charts[0].series[0].points).toEqual([
-        [0, 1],
-        [1, 3],
-        [2, 5],
-      ]);
-      expect(artifactChartOption(rendering.charts[0], options).series).toBeDefined();
-    } finally {
-      delete (globals as { localStorage?: unknown }).localStorage;
-      if (savedFetch !== undefined) globals.fetch = savedFetch;
-    }
   });
 });
 

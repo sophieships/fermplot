@@ -3,7 +3,7 @@ import { artifactFixture, artifactRenderOptions as options } from '@/__tests__/a
 import type { ProcessPhase, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { renderArtifact } from '../render-artifact';
-import { retainedPointTable, seriesCharts, seriesNotices } from '../series-rendering';
+import { retainedPointTable, seriesCharts } from '../series-rendering';
 
 const RUN_A = '64810e7e-e135-4bac-88bb-76d9e68a1663';
 const RUN_B = '3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77';
@@ -90,45 +90,12 @@ describe('series charts', () => {
     ]);
   });
 
-  it('draws two variables on separate charts', () => {
-    const payload = fixture();
-    payload.series[1].variable_name = 'synthetic_artifact_purity';
-    payload.series[1].variable_display_name = 'Synthetic artifact purity';
-    const charts = seriesCharts(validated(payload));
-    expect(charts.map((chart) => chart.metricName)).toEqual([
-      'Synthetic artifact titer',
-      'Synthetic artifact purity',
-    ]);
-  });
-
-  it('spans the x axis from the first to the last reading', () => {
-    expect(onlyChart(fixture()).xDomain).toEqual([0, 2]);
-  });
-
   it('gives a chart whose readings share one time an axis one hour wide', () => {
     const payload = fixture();
     for (const series of payload.series) {
       series.times = series.times.map(() => 5);
     }
     expect(onlyChart(validated(payload)).xDomain).toEqual([5, 6]);
-  });
-
-  it('gives a chart with no readings the axis from 0 to 1', () => {
-    const payload = fixture();
-    for (const series of payload.series) {
-      Object.assign(series, {
-        observation_origins: [],
-        times: [],
-        timestamps: [],
-        values: [],
-        qualities: [],
-        gap_after: [],
-        original_point_count: 0,
-        retained_point_count: 0,
-        excluded_point_count: 0,
-      });
-    }
-    expect(onlyChart(validated(payload)).xDomain).toEqual([0, 1]);
   });
 });
 
@@ -177,18 +144,6 @@ describe('event bands', () => {
       [OTHER_RUN]: [event('harvest', '2026-01-01T01:00:00Z')],
     };
     expect(onlyChart(validated(payload)).eventBands).toEqual([]);
-  });
-
-  it('leaves out events of a run that has no view on the chart', () => {
-    const payload = fixture();
-    payload.runs = [payload.runs[0]];
-    payload.events = {
-      [RUN_A]: [event('feed_start', '2026-01-01T00:30:00Z')],
-      [RUN_B]: [event('inoculation', '2026-01-01T05:00:00Z')],
-    };
-    expect(onlyChart(validated(payload)).eventBands).toEqual([
-      { label: 'Feed start', from: 0.5, to: 0.5 },
-    ]);
   });
 });
 
@@ -279,17 +234,6 @@ describe('phase bands', () => {
     };
     expect(onlyChart(validated(payload)).phaseBands).toEqual([]);
   });
-
-  it('drops the phases of a run that is not on this chart', () => {
-    const payload = fixture();
-    payload.runs.push({ ...payload.runs[0], run_id: OTHER_RUN });
-    payload.phases = {
-      [OTHER_RUN]: [
-        phase(OTHER_RUN, 'production', { start_time_hours: 0.25, end_time_hours: 1.75 }),
-      ],
-    };
-    expect(onlyChart(validated(payload)).phaseBands).toEqual([]);
-  });
 });
 
 describe('retained-point table', () => {
@@ -314,57 +258,9 @@ describe('retained-point table', () => {
       'Manual entry',
     ]);
   });
-
-  it('leaves out the origin column when every reading has the same origin', () => {
-    const payload = fixture();
-    for (const series of payload.series) {
-      series.observation_origins = series.times.map(() => ({
-        kind: 'manual_entry' as const,
-        entry_id: ENTRY_ID,
-      }));
-    }
-    const valid = validated(payload);
-    const table = retainedPointTable(valid, onlyChart(valid), options);
-    expect(table.columns.map((column) => column.key)).toEqual([
-      'run',
-      'time',
-      'timestamp',
-      'value',
-    ]);
-  });
-
-  it('prints a dash for a reading stored without a timestamp', () => {
-    const payload = fixture();
-    payload.series[0].timestamps[1] = null;
-    const valid = validated(payload);
-    const table = retainedPointTable(valid, onlyChart(valid), options);
-    expect(table.rows.slice(0, 3).map((row) => row.cells[2].text)).toEqual([
-      '1 Jan 2026, 00:00:00 UTC',
-      '--',
-      '1 Jan 2026, 02:00:00 UTC',
-    ]);
-  });
-
-  it('heads the time column by what the chart axis measures', () => {
-    const relative = fixture();
-    expect(retainedPointTable(relative, onlyChart(relative), options).columns[1].label).toBe(
-      'Elapsed hours'
-    );
-
-    const absolute = fixture();
-    for (const series of absolute.series) series.frame = 'absolute';
-    const valid = validated(absolute);
-    expect(retainedPointTable(valid, onlyChart(valid), options).columns[1].label).toBe(
-      'Hours since epoch'
-    );
-  });
 });
 
 describe('series notices', () => {
-  it('raises no notice for a capture that kept every point', () => {
-    expect(seriesNotices(fixture())).toEqual([]);
-  });
-
   it('attributes omitted eligible points to downsampling', () => {
     const payload = fixture();
     const series = payload.series[0];

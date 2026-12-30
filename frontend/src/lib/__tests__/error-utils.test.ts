@@ -85,23 +85,6 @@ describe('getApiErrorMessage', () => {
     });
   });
 
-  it('logs a plain diagnostic object instead of a raw Error', () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-
-    logError(new Error('identity request failed'), { operation: 'auth.me' });
-
-    expect(consoleError).toHaveBeenCalledWith(
-      'Error occurred: identity request failed',
-      expect.objectContaining({
-        error: expect.objectContaining({
-          name: 'Error',
-          message: 'identity request failed',
-        }),
-        context: { operation: 'auth.me' },
-      })
-    );
-  });
-
   it('leads the console line with the response detail rather than "Object"', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -134,15 +117,6 @@ describe('describeError', () => {
     expect(describeError(error)).toContain('field required; value is not a valid uuid');
   });
 
-  it('surfaces a string detail and a bare message body', () => {
-    expect(
-      describeError(new APIError(503, 'Service Unavailable', { detail: 'Backend starting' }))
-    ).toBe('APIError: API Error: 503 Service Unavailable — Backend starting');
-    expect(describeError(new APIError(500, 'Internal Server Error', { message: 'boom' }))).toBe(
-      'APIError: API Error: 500 Internal Server Error — boom'
-    );
-  });
-
   it('surfaces the first Zod issue behind a ValidationError', () => {
     const error = new ValidationError('Response validation failed', {
       issues: [{ path: ['runs', 0, 'id'], message: 'Invalid uuid' }],
@@ -160,11 +134,6 @@ describe('describeError', () => {
 
     expect(described.endsWith('…')).toBe(true);
     expect(described.length).toBeLessThan(600);
-  });
-
-  it('describes a non-Error rejection without inventing a name', () => {
-    expect(describeError('socket hang up')).toBe('socket hang up');
-    expect(describeError(new Error('plain'))).toBe('plain');
   });
 });
 

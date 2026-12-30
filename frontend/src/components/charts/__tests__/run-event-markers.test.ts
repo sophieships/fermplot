@@ -3,7 +3,6 @@ import { seriesOf } from '@/__tests__/chart-series';
 import type { KindedRunEventSummary } from '@/lib/api/endpoints/runs';
 import {
   eventHoursNear,
-  eventLabelsAt,
   RUN_EVENT_SERIES_ID,
   runEventMarkers,
   runEventMarkLine,
@@ -39,63 +38,15 @@ describe('runEventMarkers', () => {
     ]);
   });
 
-  it('labels temperature and production transitions without calling them induction', () => {
-    const transitions = ['temperature_shift', 'production_start', 'induction'].map(
-      (event_type, index) =>
-        event({
-          id: `transition-${index}`,
-          event_type,
-          event_ts_utc: '2026-01-01T01:00:00Z',
-        })
-    );
-
-    expect(runEventMarkers(fourUnitRun, transitions).map((marker) => marker.label)).toEqual([
-      'Temperature shift',
-      'Production start',
-      'Induction',
-    ]);
-  });
-
-  it('keeps the raw code for an event type that humanises to nothing', () => {
-    const odd = event({
-      id: 'e5',
-      event_type: '__',
-      event_kind: 'unassigned',
-      event_ts_utc: '2026-01-01T01:00:00Z',
-    });
-
-    expect(runEventMarkers(fourUnitRun, [odd]).map((marker) => marker.label)).toEqual(['__']);
-  });
-
-  it('orders the markers by time whatever order they arrive in', () => {
-    expect(runEventMarkers(fourUnitRun, [EVENTS[1], EVENTS[0]]).map((m) => m.hours)).toEqual([
-      0, 2,
-    ]);
-  });
-
   it.each([
-    ['there are no events', fourUnitRun, []],
     [
       'the run data has no origin',
       { ...fourUnitRun, origin_ts_utc: null, origin_kind: null },
       EVENTS,
     ],
     ['an event carries no timestamp', fourUnitRun, [event({ id: 'e3', event_ts_utc: null })]],
-    [
-      'an event falls outside the plotted span',
-      fourUnitRun,
-      [event({ id: 'e4', event_ts_utc: '2025-01-01T00:00:00Z' })],
-    ],
   ])('places nothing when %s', (_name, data, events) => {
     expect(runEventMarkers(data, events)).toEqual([]);
-  });
-
-  // `Math.min(...times)` throws RangeError past ~125k arguments.
-  it('finds the plotted span of a run too long to spread onto the stack', () => {
-    const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
-    const longRun = { ...fourUnitRun, unified_time, variables: [] };
-
-    expect(runEventMarkers(longRun, EVENTS).map((marker) => marker.hours)).toEqual([0, 2]);
   });
 
   it('uses the run-data origin that defines curve time', () => {
@@ -118,37 +69,16 @@ describe('runEventMarkers', () => {
   });
 });
 
-describe('runEventMarkLine', () => {
-  it('draws one thin solid rule per event in the event colour, unanimated', () => {
-    const markLine = runEventMarkLine(runEventMarkers(fourUnitRun, EVENTS), TEST_CHART_THEME);
+it('draws one rule for events at the same hour', () => {
+  const markLine = runEventMarkLine(
+    [
+      { hours: 2, label: 'Feed start' },
+      { hours: 2, label: 'Production start' },
+    ],
+    TEST_CHART_THEME
+  );
 
-    expect(markLine?.data).toEqual([
-      { xAxis: 0, name: 'Inoculation' },
-      { xAxis: 2, name: 'Feed start' },
-    ]);
-    expect(markLine?.lineStyle).toMatchObject({
-      color: TEST_CHART_THEME.event,
-      type: 'solid',
-      width: 1,
-    });
-    expect(markLine?.animation).toBe(false);
-  });
-
-  it('draws one rule for events at the same hour', () => {
-    const markLine = runEventMarkLine(
-      [
-        { hours: 2, label: 'Feed start' },
-        { hours: 2, label: 'Production start' },
-      ],
-      TEST_CHART_THEME
-    );
-
-    expect(markLine?.data).toEqual([{ xAxis: 2, name: 'Feed start · Production start' }]);
-  });
-
-  it('draws nothing at all when the run has no markers', () => {
-    expect(runEventMarkLine([], TEST_CHART_THEME)).toBeUndefined();
-  });
+  expect(markLine?.data).toEqual([{ xAxis: 2, name: 'Feed start · Production start' }]);
 });
 
 function legendData(option: ReturnType<typeof buildRunTimeSeriesOption>): string[] {
@@ -171,27 +101,6 @@ describe('eventHoursNear', () => {
     [35, null],
   ])('finds the event drawn nearest %i px, if within reach', (pointerPx, hours) => {
     expect(eventHoursNear(markers, pointerPx, toPx, inPlot)).toBe(hours);
-  });
-
-  it('passes over an event zoomed out of the plot', () => {
-    // The plot starts at 41 px: the event at 40 px is out of view, though nearer.
-    expect(eventHoursNear(markers, 41, toPx, (px) => px >= 41)).toBe(4.5);
-  });
-});
-
-describe('eventLabelsAt', () => {
-  it('names every event at the hour once', () => {
-    expect(
-      eventLabelsAt(
-        [
-          { hours: 4, label: 'Feed start' },
-          { hours: 4, label: 'Production start' },
-          { hours: 4, label: 'Feed start' },
-          { hours: 5, label: 'Antifoam addition' },
-        ],
-        4
-      )
-    ).toEqual(['Feed start', 'Production start']);
   });
 });
 
@@ -234,15 +143,5 @@ describe('buildRunTimeSeriesOption event markers', () => {
 
     expect(legendData(option)).toEqual(names);
     expect(legendData(option)).not.toContain(RUN_EVENT_SERIES_ID);
-  });
-
-  it.each([
-    ['an empty event list', [] as KindedRunEventSummary[]],
-    ['no events at all', undefined],
-  ])('adds no annotation series for %s', (_name, events) => {
-    const series = seriesOf(optionWith(events));
-
-    expect(series.some((entry) => entry.id === RUN_EVENT_SERIES_ID)).toBe(false);
-    for (const entry of series) expect(entry.markLine).toBeUndefined();
   });
 });

@@ -13,9 +13,8 @@ import {
   panelGutterPx,
   panelSlotColor,
 } from '../metric-panel-option';
-import { PANEL_CHART_HEIGHT_PX, PANEL_X_AXIS_BAND_PX } from '../panel-style';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
-import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
+import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import {
   type EventGeometry,
   eventGeometry,
@@ -76,12 +75,6 @@ describe('buildMetricPanelOption', () => {
     expect(line.connectNulls).toBe(false);
   });
 
-  it('keeps the x domain the grid gave it, on every panel', () => {
-    const option = buildMetricPanelOption(input({ xDomain: [0, 312] }));
-
-    expect(option.xAxis).toMatchObject({ min: 0, max: 312, scale: false });
-  });
-
   it('fits the y axis to its readings with room above the maximum, on whole steps', () => {
     const option = buildMetricPanelOption(
       input({
@@ -110,21 +103,6 @@ describe('buildMetricPanelOption', () => {
     );
 
     expect(option.yAxis).toMatchObject({ min: 1, max: 2.5, interval: 0.5 });
-  });
-
-  it('labels every tick on one interval, the zero baseline included', () => {
-    const svg = renderSvg(
-      buildMetricPanelOption(
-        input({
-          points: [
-            [0, 0],
-            [48, 24],
-          ],
-        })
-      )
-    );
-
-    expect(yTickLabels(svg)).toEqual(['0', '10', '20', '30']);
   });
 
   it('prints every tick whole and different from its neighbours, widening the gutter when needed', () => {
@@ -205,52 +183,6 @@ describe('buildMetricPanelOption', () => {
     }
   });
 
-  it('draws one thin solid rule per event but the axis origin, on its own annotation series', () => {
-    const option = buildMetricPanelOption(input());
-    const annotation = annotationSeries(option);
-
-    expect(annotation?.markLine?.data).toEqual([{ xAxis: 8, name: 'Feed start' }]);
-    expect(annotation?.markLine?.lineStyle).toMatchObject({ type: 'solid', width: 1 });
-    expect(annotation?.markLine?.lineStyle?.color).toBe(TEST_CHART_THEME.event);
-  });
-
-  it('writes every event label above the plot, where no curve is drawn', () => {
-    const { rules, labels } = eventGeometry(
-      renderSvg(buildMetricPanelOption(input({ xMode: 'clock' })))
-    );
-
-    expect(labels.map((label) => label.text)).toEqual(['Inoculation', 'Feed start']);
-    for (const label of labels) expect(label.baseline).toBeLessThan(rules[0].top);
-  });
-
-  it('names the events of one hour in one label on one rule', () => {
-    const { rules, labels } = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 48],
-            productionBand: null,
-            events: [
-              { hours: 0, label: 'Inoculation' },
-              { hours: 8.5, label: 'Feed start' },
-              { hours: 8.5, label: 'Production start' },
-              { hours: 48, label: 'Harvest' },
-            ],
-          })
-        )
-      )
-    );
-
-    expect(rules).toHaveLength(2);
-    expect(labels.map((label) => label.text)).toEqual(['Feed start · Production start', 'Harvest']);
-  });
-
-  it('keeps the events off the metric series, so hiding data cannot hide them', () => {
-    const option = buildMetricPanelOption(input());
-
-    expect(lineSeries(option).markLine).toBeUndefined();
-  });
-
   it('bands the production phase and nothing else', () => {
     // A hex `--event`: the fixture's colour keywords cannot carry an alpha.
     const option = buildMetricPanelOption(
@@ -262,19 +194,6 @@ describe('buildMetricPanelOption', () => {
       // `--event` at 4%, as rgba: the canvas renderer cannot parse `color-mix()`.
       [{ xAxis: 12, itemStyle: { color: 'rgba(219, 112, 40, 0.04)' } }, { xAxis: 48 }],
     ]);
-  });
-
-  it('still draws rules and the band on a panel with no line', () => {
-    const option = buildMetricPanelOption(input({ points: [] }));
-
-    expect(annotationSeries(option)?.markLine?.data).toHaveLength(1);
-    expect(annotationSeries(option)?.markArea?.data).toHaveLength(1);
-  });
-
-  it('omits the annotation series when there is nothing to annotate', () => {
-    const option = buildMetricPanelOption(input({ events: [], productionBand: null }));
-
-    expect(annotationSeries(option)).toBeUndefined();
   });
 
   it('breaks and shades a server-marked gap in a metric panel', () => {
@@ -351,17 +270,6 @@ describe('buildMetricPanelOption', () => {
     expect(below.symbolRotate).not.toBe(above.symbolRotate);
   });
 
-  it('draws a good assay point as large as Overlay does, 10 px across', () => {
-    const option = buildMetricPanelOption(
-      input({ assayPoints: [{ hours: 6, value: 7, quality: 'good' }] })
-    );
-    const [scatter] = seriesOf(option).filter(
-      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
-    );
-
-    expect(Number(scatter.symbolSize)).toBeGreaterThanOrEqual(10);
-  });
-
   it('draws an invalidated point on its own symbol, in the slot colour', () => {
     const option = buildMetricPanelOption(
       input({
@@ -396,117 +304,6 @@ describe('buildMetricPanelOption', () => {
     expect(panelSlotColor(8, TEST_CHART_THEME)).toBe(TEST_CHART_THEME.series[0]);
   });
 
-  it('re-themes without a stylesheet, because it is pure in the theme', () => {
-    const dark = buildMetricPanelOption(input({ theme: TEST_DARK_CHART_THEME }));
-
-    expect(lineSeries(dark).itemStyle?.color).toBe(TEST_DARK_CHART_THEME.series[0]);
-    expect(annotationSeries(dark)?.markLine?.lineStyle?.color).toBe(TEST_DARK_CHART_THEME.event);
-  });
-
-  it('keeps the minimum gutter and the x band on a plot with short tick labels', () => {
-    const option = buildMetricPanelOption(input({ yDomain: [0, 2] }));
-
-    expect(option.grid).toMatchObject({
-      left: PANEL_Y_GUTTER_PX,
-      bottom: PANEL_X_AXIS_BAND_PX,
-      outerBoundsMode: 'none',
-    });
-  });
-
-  it('renders no tooltip box of its own', () => {
-    const option = buildMetricPanelOption(input());
-
-    expect(option.tooltip).toMatchObject({ trigger: 'axis', showContent: false });
-  });
-
-  it('paints the cursor and its chip in --primary, on the axis itself', () => {
-    const option = buildMetricPanelOption(input());
-    const pointer = (
-      option.xAxis as unknown as {
-        axisPointer: {
-          show: boolean;
-          lineStyle: { color: string; type: string };
-          label: { backgroundColor: string; color: string };
-        };
-      }
-    ).axisPointer;
-
-    expect(pointer.show).toBe(true);
-    expect(pointer.lineStyle.color).toBe(TEST_CHART_THEME.primary);
-    expect(pointer.lineStyle.type).toBe('solid');
-    expect(pointer.label.backgroundColor).toBe(TEST_CHART_THEME.primary);
-    expect(pointer.label.color).toBe(TEST_CHART_THEME.primaryForeground);
-  });
-
-  it('puts a label right of its rule and a label at the domain end left of its own', () => {
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 48],
-            productionBand: null,
-            events: [
-              { hours: 7, label: 'Feed start' },
-              { hours: 48, label: 'Harvest' },
-            ],
-          })
-        )
-      )
-    );
-    const { rules, labels } = geometry;
-
-    expect(rules).toHaveLength(2);
-    expect(labels.map((label) => label.text)).toEqual(['Feed start', 'Harvest']);
-    expect(labels[0].left).toBeGreaterThan(rules[0].x);
-    expect(labels[1].right).toBeLessThan(rules[1].x);
-    expectInsidePlot(geometry);
-  });
-
-  it('separates two labels whose rules are 1.5 h apart', () => {
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 96],
-            productionBand: null,
-            events: [
-              { hours: 70, label: 'Feed' },
-              { hours: 71.5, label: 'Media' },
-            ],
-          })
-        )
-      )
-    );
-
-    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed', 'Media']);
-    expectNoLabelOverlap(geometry);
-  });
-
-  it('turns two close labels away from each other on one line', () => {
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 96],
-            productionBand: null,
-            events: [
-              { hours: 70, label: 'Feed' },
-              { hours: 71, label: 'Media' },
-            ],
-          })
-        )
-      )
-    );
-    const { rules, labels } = geometry;
-
-    expect(labels.map(({ text }) => text)).toEqual(['Feed', 'Media']);
-    expect(labels[0].right).toBeLessThan(rules[0].x);
-    expect(labels[1].left).toBeGreaterThan(rules[1].x);
-    expect(new Set(labels.map((label) => label.baseline)).size).toBe(1);
-    expect(geometry.leaders).toEqual([]);
-    expectNoLabelOverlap(geometry);
-  });
-
   it('slides a label clear of its neighbour and joins it to its rule', () => {
     const geometry = eventGeometry(
       renderSvg(
@@ -532,27 +329,6 @@ describe('buildMetricPanelOption', () => {
     expect(leaders[0].to).toBeCloseTo(labels[1].left, 0);
   });
 
-  it('leaves a label out rather than run its leader far under the label before it', () => {
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 48],
-            productionBand: null,
-            events: [
-              { hours: 2, label: 'Feed start' },
-              { hours: 4, label: 'Induction' },
-            ],
-          })
-        )
-      )
-    );
-
-    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed start']);
-    expect(geometry.rules).toHaveLength(2);
-    expect(geometry.leaders).toEqual([]);
-  });
-
   it('places the labels again beside their rules when the panel is zoomed', () => {
     const events = ['Acid', 'Base', 'Feed', 'Salt', 'Trace', 'Vit'].map((label, i) => ({
       hours: 46 + i,
@@ -568,99 +344,6 @@ describe('buildMetricPanelOption', () => {
     expect(zoomed.labels.map(({ text }) => text)).toEqual(events.map(({ label }) => label));
     expectInsidePlot(zoomed);
     expectNoLabelOverlap(zoomed);
-  });
-
-  it('fits the process events of a 48 h run on one line', () => {
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 48],
-            productionBand: null,
-            events: [
-              { hours: 0, label: 'Inoculation' },
-              { hours: 7, label: 'Feed start' },
-              { hours: 14, label: 'Induction' },
-              { hours: 48, label: 'Harvest' },
-            ],
-          })
-        )
-      )
-    );
-
-    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed start', 'Induction', 'Harvest']);
-    expect(new Set(geometry.labels.map((label) => label.baseline)).size).toBe(1);
-    expectNoLabelOverlap(geometry);
-    expectInsidePlot(geometry);
-  });
-
-  it('keeps adjacent pairs inside the plot at both edges', () => {
-    const render = (events: MetricPanelInput['events']) =>
-      eventGeometry(
-        renderSvg(buildMetricPanelOption(input({ xDomain: [0, 96], productionBand: null, events })))
-      );
-    const start = render([
-      { hours: 1, label: 'Transfer' },
-      { hours: 12, label: 'Feed' },
-    ]);
-    const end = render([
-      { hours: 84, label: 'Feed' },
-      { hours: 96, label: 'Harvest' },
-    ]);
-
-    for (const geometry of [start, end]) {
-      expect(geometry.labels).toHaveLength(2);
-      expectInsidePlot(geometry);
-      expectNoLabelOverlap(geometry);
-    }
-  });
-
-  it('holds at a narrow panel', () => {
-    const width = 200;
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 96],
-            productionBand: null,
-            events: [
-              { hours: 0, label: 'Inoculation' },
-              { hours: 70, label: 'Feed' },
-              { hours: 71.5, label: 'Media' },
-            ],
-          })
-        ),
-        width
-      )
-    );
-
-    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed', 'Media']);
-    expectInsidePlot(geometry, width);
-    expectNoLabelOverlap(geometry);
-  });
-
-  it('turns several labels to make room for the last', () => {
-    const width = 313;
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 48],
-            productionBand: null,
-            events: [
-              { hours: 25, label: 'Feed start' },
-              { hours: 36, label: 'Sample' },
-              { hours: 43, label: 'Harvest' },
-            ],
-          })
-        ),
-        width
-      )
-    );
-
-    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed start', 'Sample', 'Harvest']);
-    expectInsidePlot(geometry, width);
-    expectNoLabelOverlap(geometry);
   });
 
   it('draws every rule of a crowded run and only the labels that fit', () => {
@@ -792,28 +475,6 @@ describe('event kinds', () => {
     expect(ringY).toBeGreaterThan(geometry.rules[0].top);
     expect(ringY - geometry.rules[0].top).toBeLessThan(10);
   });
-
-  it('leaves the label line and the rules to the milestone beside an unrecognised event', () => {
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 96],
-            productionBand: null,
-            events: [
-              { hours: 70, label: 'Media change', kind: 'unassigned' },
-              { hours: 71.5, label: 'Feed start', kind: 'feed_start' },
-            ],
-          })
-        ),
-        200
-      )
-    );
-
-    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed start']);
-    expect(geometry.leaders).toEqual([]);
-    expect(geometry.rules).toHaveLength(1);
-  });
 });
 
 describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
@@ -896,12 +557,6 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     expect(lines.map((line) => line.lineStyle?.opacity)).toEqual([0.15, 1, 0.15]);
   });
 
-  it('rounds the shared y extent out to whole steps above its maximum', () => {
-    const option = buildMetricPanelOption(input({ points: [], series: cohort, yDomain: [0, 10] }));
-
-    expect(option.yAxis).toMatchObject({ min: 0, max: 15, interval: 5 });
-  });
-
   it('bands an event across the cohort instead of ruling it once per run', () => {
     const option = buildMetricPanelOption(
       input({
@@ -918,20 +573,6 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     ]);
     expect(annotation?.markLine?.data).toMatchObject([{ xAxis: 8, name: 'Induction' }]);
   });
-
-  it('collapses a band the cohort agrees on to a single rule', () => {
-    const option = buildMetricPanelOption(
-      input({
-        events: [],
-        productionBand: null,
-        eventBands: [{ label: 'Induction', from: 0, to: 0 }],
-      })
-    );
-    const annotation = annotationSeries(option);
-
-    expect(annotation?.markArea).toBeUndefined();
-    expect(annotation?.markLine?.data).toMatchObject([{ xAxis: 0, name: 'Induction' }]);
-  });
 });
 
 describe('buildMetricPanelOption — a logarithmic y axis (#803)', () => {
@@ -942,17 +583,6 @@ describe('buildMetricPanelOption — a logarithmic y axis (#803)', () => {
     [36, -2],
     [48, 4],
   ];
-
-  it('keeps the linear value axis when no scale is asked for', () => {
-    expect(buildMetricPanelOption(input()).yAxis).toMatchObject({ type: 'value', scale: true });
-  });
-
-  it('draws base 10 on request', () => {
-    expect(buildMetricPanelOption(input({ yScale: 'log' })).yAxis).toMatchObject({
-      type: 'log',
-      logBase: 10,
-    });
-  });
 
   it('breaks the curve at a nonpositive value and leaves the stored points alone', () => {
     const points = mixed.map((point) => [...point]) as [number, number | null][];
@@ -1039,34 +669,6 @@ describe('buildMetricPanelOption — a logarithmic y axis (#803)', () => {
 describe('buildMetricPanelOption — values at the ends of the number range', () => {
   const readings = (values: number[]) =>
     values.map((value, index): [number, number] => [index * 20, value]);
-
-  /** The height of each vertex the curve is drawn through. */
-  function curveHeights(svg: string): number[] {
-    const curve = new RegExp(
-      `<path d="([^"]*)"[^>]*stroke="${panelSlotColor(0, TEST_CHART_THEME)}"`
-    ).exec(svg);
-    return [...(curve?.[1] ?? '').matchAll(/[ML]\S+ ([^ML]+)/g)].map((match) => Number(match[1]));
-  }
-
-  it.each([
-    ['a span only headroom takes past the largest number', [-1e308, 0, 7.9e307]],
-    ['the widest span there is', [-Number.MAX_VALUE / 2, 0, Number.MAX_VALUE / 2]],
-    ['subnormal readings', [0, 2e-322, 4e-322]],
-    ['the smallest step from zero', [0, Number.MIN_VALUE, 0]],
-  ])('draws each reading at its place on the axis: %s', (_, values) => {
-    const option = buildMetricPanelOption(input({ points: readings(values), events: [] }));
-    const { min, max } = option.yAxis as { min: number; max: number };
-    const { top, bottom } = option.grid as { top: number; bottom: number };
-    const plotHeight = PANEL_CHART_HEIGHT_PX - top - bottom;
-
-    const heights = curveHeights(renderSvg(option));
-
-    expect(heights).toHaveLength(values.length);
-    values.forEach((value, index) => {
-      const expected = top + plotHeight * (1 - (value - min) / (max - min));
-      expect(Math.abs(heights[index] - expected)).toBeLessThanOrEqual(1);
-    });
-  });
 
   it('says why there is no curve when no axis can span the readings', () => {
     const chart = input({

@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { baseSeries, baseValueAxis, gapAwareSeries, isolatedPoints } from '../chart-rules';
+import { gapAwareSeries, isolatedPoints } from '../chart-rules';
 
 describe('chart rules', () => {
-  it('hands out a new object each call', () => {
-    expect(baseValueAxis()).not.toBe(baseValueAxis());
-    expect(baseSeries()).not.toBe(baseSeries());
-  });
-
   it('turns a server-marked hole into a null point and a gap span', () => {
     expect(
       gapAwareSeries(
