@@ -14,6 +14,7 @@ import {
   chooseUnit,
   fillRequiredFields,
   openAnalytes,
+  pinReaderZone,
   RESULT_CORRECTIONS,
   RESULTS,
   RUN_ID,
@@ -43,6 +44,8 @@ const newSample = {
   time_source: 'manual',
   source_type: 'manual',
 };
+
+pinReaderZone();
 
 let api: ApiFetchStub;
 beforeEach(() => {
@@ -263,7 +266,7 @@ describe('the collection time of an existing sample', () => {
   });
 
   it.each([
-    ['its timestamp', '2026-03-08T12:00:00Z', /^8 Mar 2026, /],
+    ['its timestamp', '2026-03-08T12:00:00Z', /^8 Mar 2026, 08:00/],
     ['a dash', null, /^--$/],
   ])('without hours is %s, and does not block the assay', async (_, sample_ts_utc, shown) => {
     await renderForm({

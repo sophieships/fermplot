@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ComponentProps } from 'react';
-import { vi } from 'vitest';
+import { afterAll, beforeAll, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
 import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
@@ -43,6 +43,21 @@ export const unitsResponse = [
     base_unit_id: null,
   }),
 ];
+
+/**
+ * Sets the reader's time zone for the calling file. formatTimestamp keeps each formatter in the
+ * zone it was built in, so this has to run before the file's first render.
+ */
+export function pinReaderZone(): void {
+  const hostZone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = 'America/New_York';
+  });
+  afterAll(() => {
+    if (hostZone === undefined) delete process.env.TZ;
+    else process.env.TZ = hostZone;
+  });
+}
 
 export async function renderForm(
   props: Partial<ComponentProps<typeof AssayEntryForm>> = {},
