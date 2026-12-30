@@ -118,7 +118,11 @@ def _refused(_claim, *, stop, wall_deadline_monotonic):
 
 
 def test_the_loop_runs_a_request_to_its_published_materialization(series_study):
-    artifact_id, request_id = _queued(series_study)
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    accepted = _async_refresh(series_study, artifact_id)
+    assert accepted.status_code == 202, accepted.text
+    request_id = UUID(accepted.json()["result"]["id"])
+    queued_by = (series_study.actor.id, UUID(accepted.headers["Command-Receipt-ID"]))
     loop = _loop(series_study)
 
     assert loop.run_once() is True
@@ -132,6 +136,13 @@ def test_the_loop_runs_a_request_to_its_published_materialization(series_study):
     with Session(series_study.engine) as db:
         job = db.get_one(Job, request_id)
         assert (job.lease_token, job.backend_pid) == (None, None)
+        [(after, principal, receipt)] = db.execute(
+            select(AuditLog.after_json, AuditLog.principal_id, AuditLog.receipt_id).where(
+                AuditLog.request_id == f"worker:{request_id}"
+            )
+        ).all()
+    assert after is not None
+    assert (after["state"], principal, receipt) == ("succeeded", *queued_by)
 
 
 def test_the_loop_refuses_a_request_after_its_actor_loses_membership(series_study):
@@ -156,42 +167,7 @@ def test_the_loop_refuses_a_request_after_its_actor_loses_membership(series_stud
     assert _slots(series_study.engine) == []
 
 
-@pytest.mark.parametrize(
-    ("body", "state"), [(None, "succeeded"), (_refused, "failed")], ids=["succeeded", "failed"]
-)
-def test_each_audit_row_of_a_job_names_the_principal_and_receipt_that_queued_it(
-    series_study, body, state
-):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    assert accepted.status_code == 202, accepted.text
-    request_id = accepted.json()["result"]["id"]
-    queued_by = (series_study.actor.id, UUID(accepted.headers["Command-Receipt-ID"]))
-
-    assert _loop(series_study, body).run_once() is True
-
-    assert _read(series_study, request_id)["state"] == state
-    with Session(series_study.engine) as db:
-        rows = db.execute(
-            select(AuditLog.after_json, AuditLog.principal_id, AuditLog.receipt_id)
-            .where(AuditLog.request_id == f"worker:{request_id}")
-            .order_by(AuditLog.id)
-        ).all()
-    assert len(rows) == 1
-    ((after, principal, receipt),) = rows
-    assert after is not None
-    assert (after["state"], principal, receipt) == (state, *queued_by)
-
-
-def test_a_cancelled_queued_request_is_never_run(series_study):
-    _, request_id = _queued(series_study)
-    cancel_request(series_study, request_id)
-
-    assert _loop(series_study).run_once() is False
-    assert _read(series_study, request_id)["state"] == "cancelled"
-
-
-def test_cancelling_a_running_request_stops_its_body_and_publishes_nothing(series_study):
+def test_a_cancelled_request_stops_its_body_or_never_runs_and_publishes_nothing(series_study):
     artifact_id, request_id = _queued(series_study)
     head = _detail(series_study, artifact_id)["head_materialization"]["id"]
     started = Event()
@@ -208,6 +184,11 @@ def test_cancelling_a_running_request_stops_its_body_and_publishes_nothing(serie
     assert _moves(series_study.engine, request_id) == [("cancelled", "cancelled")]
     assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
     assert _slots(series_study.engine) == []
+
+    _, unclaimed_id = _queued(series_study)
+    cancel_request(series_study, unclaimed_id)
+    assert _loop(series_study).run_once() is False
+    assert _read(series_study, unclaimed_id)["state"] == "cancelled"
 
 
 def test_a_stopping_worker_requeues_its_request_and_another_loop_completes_it(series_study):

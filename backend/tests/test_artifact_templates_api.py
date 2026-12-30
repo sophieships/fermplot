@@ -1,5 +1,6 @@
 """Starter templates: typed slots, complete bindings, all-or-nothing instantiate."""
 
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.auth import require_auth
 from app.main import app
 from app.models.domain import Artifact, Board
-from app.services import scientific_queries, starter_templates
+from app.services import boards, scientific_queries, starter_templates
 from tests.artifact_fixtures import (
     _board,
     _comparison_bindings,
@@ -105,7 +106,7 @@ def test_a_template_preview_writes_nothing_and_reports_every_item(artifact_study
     assert body["total_retained_points"] == comparison["payload"]["retained_point_count"]
 
 
-def test_incomplete_or_undeclared_bindings_refuse_the_whole_template(artifact_study):
+def test_bindings_a_template_cannot_use_leave_no_partial_board_or_artifact(artifact_study):
     before = _counts(artifact_study.engine)
     incomplete = _instantiate(
         artifact_study,
@@ -131,11 +132,7 @@ def test_incomplete_or_undeclared_bindings_refuse_the_whole_template(artifact_st
     )
     assert too_few.status_code == 422, too_few.text
     assert too_few.json()["detail"]["code"] == "template_slot_too_small"
-    assert _counts(artifact_study.engine) == before
 
-
-def test_a_foreign_binding_leaves_no_partial_board_or_artifact(artifact_study):
-    before = _counts(artifact_study.engine)
     foreign_run = _instantiate(
         artifact_study,
         COMPARISON,
@@ -146,7 +143,6 @@ def test_a_foreign_binding_leaves_no_partial_board_or_artifact(artifact_study):
     )
     assert foreign_run.status_code == 404, foreign_run.text
     assert foreign_run.json()["detail"] == {"code": "not_found"}
-    assert _counts(artifact_study.engine) == before
 
     foreign_response = _instantiate(
         artifact_study, REVIEW, {**_review_bindings(artifact_study), "response_id": str(uuid4())}
@@ -156,7 +152,9 @@ def test_a_foreign_binding_leaves_no_partial_board_or_artifact(artifact_study):
     assert _counts(artifact_study.engine) == before
 
 
-def test_review_table_and_indicator_read_the_cohort_once_per_snapshot(artifact_study, monkeypatch):
+def test_instantiate_reads_the_cohort_once_and_publishes_one_board_per_key(
+    artifact_study, monkeypatch
+):
     reads = []
     prepare = scientific_queries.prepare_cohort
 
@@ -170,23 +168,20 @@ def test_review_table_and_indicator_read_the_cohort_once_per_snapshot(artifact_s
     preview = _preview(artifact_study, REVIEW, bindings)
     assert preview.status_code == 200, preview.text
     assert reads == [artifact_study.experiment_id]
-    created = _instantiate(artifact_study, REVIEW, bindings)
-    assert created.status_code == 201, created.text
-    assert reads == [artifact_study.experiment_id, artifact_study.experiment_id]
 
-
-def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
     key = f"template-{uuid4()}"
-    bindings = _review_bindings(artifact_study)
     created = _instantiate(artifact_study, REVIEW, bindings, idempotency_key=key)
     assert created.status_code == 201, created.text
+    assert reads == [artifact_study.experiment_id, artifact_study.experiment_id]
     board_id = created.json()["result"]["id"]
     assert created.headers["Location"] == f"/api/boards/{board_id}"
 
+    prepared = _counted_preparation(monkeypatch)
     replay = _instantiate(artifact_study, REVIEW, bindings, idempotency_key=key)
+    assert prepared == []
     assert replay.status_code == 201, replay.text
     assert replay.headers["Command-Replayed"] == "true"
-    assert replay.json()["result"]["id"] == board_id
+    assert replay.json() == created.json()
     with Session(artifact_study.engine) as db:
         assert db.query(Board).count() == 1
         assert db.query(Artifact).count() == 3
@@ -227,8 +222,23 @@ def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
     }
     assert saved["blocks"][0]["content"][0]["value"] == bindings["narrative"]
 
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
+    refused = _instantiate(artifact_study, COMPARISON, _comparison_bindings(artifact_study))
+    assert prepared == []
+    assert refused.status_code == 404, refused.text
+    assert refused.json()["detail"]["capability"] == "artifacts"
 
-def test_detaching_a_generated_item_keeps_its_template_provenance(series_study):
+
+def test_a_template_board_is_published_whole_and_keeps_provenance_when_detached(
+    series_study, monkeypatch
+):
+    before = _counts(series_study.engine)
+    with monkeypatch.context() as patched:
+        patched.setattr(boards, "log_event", Mock(side_effect=RuntimeError("audit write failed")))
+        with pytest.raises(RuntimeError, match="audit write failed"):
+            _instantiate(series_study, COMPARISON, _comparison_bindings(series_study))
+    assert _counts(series_study.engine) == before
+
     created = _instantiate(series_study, COMPARISON, _comparison_bindings(series_study))
     assert created.status_code == 201, created.text
     board_id = created.json()["result"]["id"]
@@ -269,41 +279,6 @@ def test_detaching_a_generated_item_keeps_its_template_provenance(series_study):
     assert after["id"] == comparison["id"]
     assert after["template"] == comparison["template"]
     assert after["caption"] == "Detached comparison"
-
-
-def test_a_failure_inside_the_command_publishes_no_part_of_the_board(series_study, monkeypatch):
-    from app.services import boards as board_service
-
-    before = _counts(series_study.engine)
-
-    def refuse(*args, **kwargs):
-        raise RuntimeError("audit write failed")
-
-    monkeypatch.setattr(board_service, "log_event", refuse)
-    with pytest.raises(RuntimeError):
-        _instantiate(series_study, COMPARISON, _comparison_bindings(series_study))
-    monkeypatch.undo()
-    assert _counts(series_study.engine) == before
-
-
-def test_a_replay_and_a_closed_capability_prepare_nothing(artifact_study, monkeypatch):
-    key = f"template-{uuid4()}"
-    bindings = _review_bindings(artifact_study)
-    created = _instantiate(artifact_study, REVIEW, bindings, idempotency_key=key)
-    assert created.status_code == 201, created.text
-
-    prepared = _counted_preparation(monkeypatch)
-    replay = _instantiate(artifact_study, REVIEW, bindings, idempotency_key=key)
-    assert prepared == []
-    assert replay.status_code == 201, replay.text
-    assert replay.headers["Command-Replayed"] == "true"
-    assert replay.json() == created.json()
-
-    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
-    refused = _instantiate(artifact_study, COMPARISON, _comparison_bindings(artifact_study))
-    assert prepared == []
-    assert refused.status_code == 404, refused.text
-    assert refused.json()["detail"]["capability"] == "artifacts"
 
 
 def test_a_delegated_agent_drafts_a_template_board_and_edits_it(series_study, monkeypatch):

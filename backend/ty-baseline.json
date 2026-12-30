@@ -1197,24 +1197,6 @@
     ],
     "tests/test_artifact_materialization.py": [
       {
-        "rule": "invalid-assignment",
-        "startColumn": 4,
-        "endColumn": 44,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 4,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 33,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
         "rule": "unsupported-operator",
         "startColumn": 11,
         "endColumn": 35,
@@ -1230,24 +1212,6 @@
     "tests/test_artifacts_api.py": [
       {
         "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 34,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
         "startColumn": 15,
         "endColumn": 42,
         "lineCount": 1
@@ -1256,18 +1220,6 @@
         "rule": "missing-attribute",
         "startColumn": 15,
         "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 34,
         "lineCount": 1
       }
     ],

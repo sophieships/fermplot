@@ -44,7 +44,7 @@ def _windows(evidence):
 @pytest.mark.parametrize(
     "series_study", [((1.0, 3.0, 5.0), (2.0, 6.0, 10.0), (3.0, 9.0, 15.0))], indirect=True
 )
-def test_saved_table_counts_shared_choices_and_marks_only_overridden_values(series_study, tmp_path):
+def test_saved_table_and_kpi_mark_only_the_values_with_an_overridden_choice(series_study, tmp_path):
     study = author_response(series_study, tmp_path)
     first, second, default = study.run_ids
     compute_responses(study, tmp_path, [default])
@@ -73,12 +73,6 @@ def test_saved_table_counts_shared_choices_and_marks_only_overridden_values(seri
         "default": 1,
         "person": 2,
     }
-
-
-def test_saved_kpi_reports_choices_of_its_contributors(series_study, tmp_path):
-    study = author_response(series_study, tmp_path)
-    _set_window(study, 1)
-    compute_responses(study, tmp_path, study.run_ids)
 
     saved = _head(study, _created_artifact(study, _kpi_spec(study, sample_role="control")))
     [contributor] = saved["payload"]["contributors"]

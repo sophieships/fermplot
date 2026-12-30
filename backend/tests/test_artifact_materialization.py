@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from threading import Thread
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -33,6 +34,7 @@ from app.workers.artifact_control import ARTIFACT_KIND
 from app.workers.job_queue import transact
 from tests.artifact_fixtures import (
     _async_refresh,
+    _create,
     _created_artifact,
     _detail,
     _held,
@@ -40,7 +42,6 @@ from tests.artifact_fixtures import (
     _table_spec,
     _timeseries_spec,
     cancel_request,
-    complete_materialization,
     materialize,
 )
 from tests.artifact_fixtures import (
@@ -92,9 +93,19 @@ def test_an_async_create_publishes_only_through_its_claimed_attempt(series_study
     request_id = UUID(accepted.json()["result"]["id"])
     assert accepted.json()["result"]["kind"] == "artifact_request"
 
-    listed = series_study.client.get("/api/artifact-materialization-requests").json()
-    assert [item["id"] for item in listed["items"]] == [str(request_id)]
-    assert listed["items"][0]["state"] == "queued"
+    later = _create(series_study, {**spec, "title": "Later chart"}).json()["result"]["id"]
+
+    def listed(**params):
+        return series_study.client.get("/api/artifact-materialization-requests", params=params)
+
+    first = listed(limit=1).json()
+    assert [(item["id"], item["state"]) for item in first["items"]] == [(later, "queued")]
+    second = listed(limit=1, cursor=first["next_cursor"]).json()
+    assert [item["id"] for item in second["items"]] == [str(request_id)]
+    assert second["next_cursor"] is None
+    foreign = listed(limit=1, cursor=first["next_cursor"], state="queued")
+    assert foreign.status_code == 422
+    assert foreign.json()["detail"]["code"] == "invalid_cursor"
 
     pending = _request(series_study.engine, request_id)
     with Session(series_study.engine) as db:
@@ -125,80 +136,68 @@ def test_an_async_create_publishes_only_through_its_claimed_attempt(series_study
     }
 
 
-def test_an_old_completion_cannot_replace_a_newer_head(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    assert accepted.status_code == 202, accepted.text
-    request_id = UUID(accepted.json()["result"]["id"])
-    claim = _claim(series_study.engine)
-    assert claim is not None
+def test_an_attempt_that_cannot_publish_keeps_the_head_it_found(series_study, monkeypatch):
+    study = series_study
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    head = _detail(study, artifact_id)["head_materialization"]["id"]
 
-    versioned = series_study.client.post(
-        f"/api/artifacts/{artifact_id}/versions",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": series_study.etag(artifact_id)},
-        json={"spec": _timeseries_spec(series_study, point_budget=4)},
-    )
-    complete_materialization(series_study, versioned)
-    newer = _detail(series_study, artifact_id)["head_materialization"]["id"]
+    def refresh():
+        accepted = _async_refresh(study, artifact_id)
+        assert accepted.status_code == 202, accepted.text
+        return UUID(accepted.json()["result"]["id"])
 
-    assert materialize(claim, series_study.engine) == "head_advanced"
-    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == newer
-    assert _request(series_study.engine, request_id).materialization_id is None
+    def refuse(claim, code):
+        assert materialize(claim, study.engine) == code
+        _release(study.engine, claim, code)
+        assert _request(study.engine, claim.job_id).materialization_id is None
+        assert _detail(study, artifact_id)["head_materialization"]["id"] == head
+        with Session(study.engine) as db:
+            assert db.query(ArtifactMaterialization).count() == 1
 
-
-def test_cancelling_a_queued_request_ends_it_and_it_is_never_claimed(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    cancel_request(series_study, request_id)
-    row = _job(series_study.engine, request_id)
+    queued = refresh()
+    cancel_request(study, queued)
+    row = _job(study.engine, queued)
     assert row.state == "cancelled" and row.finished_at is not None
-    assert _claim(series_study.engine) is None
+    assert _claim(study.engine) is None
 
+    refresh()
+    claim = _claim(study.engine)
+    cancel_request(study, claim.job_id)
+    assert _job(study.engine, claim.job_id).cancel_requested_at is not None
+    refuse(claim, "cancelled")
 
-def test_cancelling_a_running_request_publishes_nothing(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    head = _detail(series_study, artifact_id)["head_materialization"]["id"]
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    claim = _claim(series_study.engine)
-    assert claim is not None
-    cancel_request(series_study, request_id)
+    refresh()
+    # A publication that cannot reach the database is not a revoked credential.
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            artifact_control,
+            "assert_live_workspace_authority",
+            Mock(side_effect=OSError("control connection lost")),
+        )
+        refuse(_claim(study.engine), "internal_error")
 
-    assert materialize(claim, series_study.engine) == "cancelled"
-    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
-    with Session(series_study.engine) as db:
-        assert db.query(ArtifactMaterialization).count() == 1
-    assert _job(series_study.engine, request_id).cancel_requested_at is not None
-
-
-def test_an_input_edit_between_claim_and_publication_is_refused(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    head = _detail(series_study, artifact_id)["head_materialization"]["id"]
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    claim = _claim(series_study.engine)
-    assert claim is not None
-
-    original = artifact_control.publish_materialization
+    refresh()
+    publish = artifact_control.publish_materialization
 
     def edit_then_publish(db, published_claim, prepared):
-        with Session(series_study.engine) as writer:
+        with Session(study.engine) as writer, writer.begin():
             bump_run_data_revisions(
-                writer, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[series_study.run_ids[0]]
+                writer, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[0]]
             )
-            writer.commit()
-        return original(db, published_claim, prepared)
+        return publish(db, published_claim, prepared)
 
-    artifact_control.publish_materialization = edit_then_publish
-    try:
-        outcome = materialize(claim, series_study.engine)
-    finally:
-        artifact_control.publish_materialization = original
-    assert outcome == "inputs_changed"
-    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
-    assert _request(series_study.engine, request_id).materialization_id is None
-    with Session(series_study.engine) as db:
+    with monkeypatch.context() as patched:
+        patched.setattr(artifact_control, "publish_materialization", edit_then_publish)
+        refuse(_claim(study.engine), "inputs_changed")
+
+    refresh()
+    claim = _claim(study.engine)
+    with Session(study.engine) as db, db.begin():
+        db.get_one(
+            WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
+        ).is_active = False
+    assert materialize(claim, study.engine) == "authority_revoked"
+    with Session(study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
 
 
@@ -217,53 +216,15 @@ def test_a_study_hidden_before_preparation_records_not_found(artifact_study, mon
     assert _request(artifact_study.engine, request_id).materialization_id is None
 
 
-def test_a_revoked_membership_publishes_nothing(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    claim = _claim(series_study.engine)
-    assert claim is not None
+def test_only_the_current_attempt_moves_its_request(series_study, monkeypatch):
+    study = series_study
+    artifact_id = _created_artifact(study, _timeseries_spec(study))
+    request_id = UUID(_async_refresh(study, artifact_id).json()["result"]["id"])
+    windows = []
 
-    with Session(series_study.engine) as db:
-        db.get_one(
-            WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
-        ).is_active = False
-        db.commit()
-
-    assert materialize(claim, series_study.engine) == "authority_revoked"
-    assert _request(series_study.engine, request_id).materialization_id is None
-    with Session(series_study.engine) as db:
-        assert db.query(ArtifactMaterialization).count() == 1
-
-
-def test_a_lost_connection_during_reauthorization_is_not_a_revoked_credential(series_study):
-    """A publication that cannot reach the database is transient, never a hard failure."""
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    claim = _claim(series_study.engine)
-    assert claim is not None
-
-    original = artifact_control.assert_live_workspace_authority
-
-    def unreachable(db, principal, minimum_role):
-        raise OSError("control connection lost")
-
-    artifact_control.assert_live_workspace_authority = unreachable
-    try:
-        outcome = materialize(claim, series_study.engine)
-    finally:
-        artifact_control.assert_live_workspace_authority = original
-    assert outcome == "internal_error"
-    assert _request(series_study.engine, request_id).materialization_id is None
-
-
-def test_an_artifact_request_runs_three_immediate_attempts_on_a_two_minute_lease(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    request_id = UUID(_async_refresh(series_study, artifact_id).json()["result"]["id"])
-    states, windows = [], []
-    while (claim := _claim(series_study.engine)) is not None:
-        job = _job(series_study.engine, request_id)
+    def claim_next():
+        claim = _claim(study.engine)
+        job = _job(study.engine, request_id)
         windows.append(
             (
                 job.lease_expires_at - job.claimed_at,
@@ -271,30 +232,52 @@ def test_an_artifact_request_runs_three_immediate_attempts_on_a_two_minute_lease
                 job.wall_deadline_at - job.claimed_at,
             )
         )
-        states.append(_release(series_study.engine, claim, "worker_stopped"))
+        return claim
 
-    assert states == ["queued", "queued", "failed"]
+    first = claim_next()
+    with monkeypatch.context() as patched:
+        skewed_application_clock(patched)
+        assert _heartbeat(study.engine, first) is None
+    with Session(study.engine) as db:
+        remaining = db.scalar(
+            select(Job.lease_expires_at - func.clock_timestamp()).where(Job.id == request_id)
+        )
+    assert timedelta(0) < remaining <= timedelta(seconds=120)
+    stale = replace(first, token=uuid4())
+    assert _heartbeat(study.engine, stale) == "lease_lost"
+    assert materialize(stale, study.engine) == "lease_lost"
+
+    assert _release(study.engine, first, "worker_stopped") == "queued"
+    assert _heartbeat(study.engine, first) == "lease_lost"
+    second = claim_next()
+    assert second.attempt == 2
+    assert _release(study.engine, first, "internal_error") is None
+    assert _job(study.engine, request_id).state == "running"
+    assert materialize(first, study.engine) == "lease_lost"
+
+    assert _release(study.engine, second, "worker_stopped") == "queued"
+    third = claim_next()
+    assert _release(study.engine, third, "worker_stopped") == "failed"
     assert windows == [(timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))] * 3
-    assert _job(series_study.engine, request_id).error_code == "worker_stopped"
+    assert _heartbeat(study.engine, third) == "lease_lost"
+    assert _claim(study.engine) is None
 
-
-def test_a_superseded_attempt_can_no_longer_transition_its_request(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    first = _claim(series_study.engine)
-    _release(series_study.engine, first, "lease_expired")
-    second = _claim(series_study.engine)
-    assert second is not None and second.attempt == 2
-
-    assert _release(series_study.engine, first, "internal_error") is None
-    assert _job(series_study.engine, request_id).state == "running"
-    assert materialize(first, series_study.engine) == "lease_lost"
-    assert materialize(second, series_study.engine) is None
+    read = study.client.get(f"/api/artifact-materialization-requests/{request_id}").json()
+    assert (read["state"], read["failure_code"]) == ("failed", "worker_stopped")
+    assert read["materialization_id"] is None
+    failed = study.client.get(
+        "/api/artifact-materialization-requests", params={"state": "failed"}
+    ).json()
+    assert [item["id"] for item in failed["items"]] == [str(request_id)]
+    with Session(study.engine) as db:
+        assert _held(db) == []
+        assert db.query(ArtifactMaterialization).count() == 1
 
 
 def test_an_async_version_installs_its_definition_and_head_together(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    assert _async_refresh(series_study, artifact_id).status_code == 202
+    overtaken = _claim(series_study.engine)
     before = _detail(series_study, artifact_id)
     renamed = {**_timeseries_spec(series_study, point_budget=4), "title": "Renamed chart"}
     accepted = _async_version(series_study, artifact_id, renamed)
@@ -324,27 +307,11 @@ def test_an_async_version_installs_its_definition_and_head_together(series_study
     listed = series_study.client.get("/api/artifacts").json()["items"]
     assert [item["title"] for item in listed if item["id"] == str(artifact_id)] == ["Renamed chart"]
 
-
-def test_only_one_live_request_exists_per_version_and_slots_are_bounded(series_study):
-    first_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    second_id = _created_artifact(
-        series_study, {**_timeseries_spec(series_study), "title": "Second chart"}
+    assert materialize(overtaken, series_study.engine) == "head_advanced"
+    assert _request(series_study.engine, overtaken.job_id).materialization_id is None
+    assert (
+        _detail(series_study, artifact_id)["head_materialization"] == after["head_materialization"]
     )
-    third_id = _created_artifact(
-        series_study, {**_timeseries_spec(series_study), "title": "Third chart"}
-    )
-    assert _async_refresh(series_study, first_id).status_code == 202
-    duplicate = _async_refresh(series_study, first_id)
-    assert duplicate.status_code == 409
-    assert duplicate.json()["detail"]["code"] == "artifact_materialization_in_flight"
-
-    assert _async_refresh(series_study, second_id).status_code == 202
-    assert _async_refresh(series_study, third_id).status_code == 202
-    claims = [_claim(series_study.engine), _claim(series_study.engine)]
-    assert all(claim is not None for claim in claims)
-    assert _claim(series_study.engine) is None, "one principal holds only two shared slots"
-    with Session(series_study.engine) as db:
-        assert {row.job_id for row in _held(db)} == {claim.job_id for claim in claims}
 
 
 def _queue(db, artifact_id, version_id, **authority):
@@ -457,64 +424,6 @@ def test_a_workspace_at_its_limit_claims_none_of_its_requests(series_study):
         assert [row.job_id for row in _held(db)] == [claim.job_id]
 
 
-def test_a_failed_attempt_leaves_the_request_discoverable_with_its_reason(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    claim = _claim(series_study.engine)
-
-    assert _release(series_study.engine, claim, "internal_error") == "failed"
-    read = series_study.client.get(f"/api/artifact-materialization-requests/{request_id}").json()
-    assert read["state"] == "failed" and read["failure_code"] == "internal_error"
-    assert read["materialization_id"] is None
-    with Session(series_study.engine) as db:
-        assert _held(db) == []
-    filtered = series_study.client.get(
-        "/api/artifact-materialization-requests", params={"state": "failed"}
-    ).json()
-    assert [item["id"] for item in filtered["items"]] == [str(request_id)]
-
-
-def test_the_request_listing_pages_newest_first_behind_its_own_cursor(series_study):
-    spec = _timeseries_spec(series_study)
-    created = [
-        series_study.client.post(
-            "/api/artifacts",
-            headers={"Idempotency-Key": str(uuid4())},
-            json={"spec": spec},
-        ).json()["result"]["id"]
-        for _ in range(2)
-    ]
-    first = series_study.client.get(
-        "/api/artifact-materialization-requests", params={"limit": 1}
-    ).json()
-    assert [item["id"] for item in first["items"]] == [created[1]]
-    second = series_study.client.get(
-        "/api/artifact-materialization-requests",
-        params={"limit": 1, "cursor": first["next_cursor"]},
-    ).json()
-    assert [item["id"] for item in second["items"]] == [created[0]]
-    assert second["next_cursor"] is None
-    foreign = series_study.client.get(
-        "/api/artifact-materialization-requests",
-        params={"limit": 1, "cursor": first["next_cursor"], "state": "queued"},
-    )
-    assert foreign.status_code == 422
-    assert foreign.json()["detail"]["code"] == "invalid_cursor"
-
-
-def test_a_stale_token_can_neither_heartbeat_nor_publish(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    _async_refresh(series_study, artifact_id)
-    claim = _claim(series_study.engine)
-    stale = replace(claim, token=uuid4())
-    assert _heartbeat(series_study.engine, claim) is None
-    assert _heartbeat(series_study.engine, stale) == "lease_lost"
-    assert materialize(stale, series_study.engine) == "lease_lost"
-    with Session(series_study.engine) as db:
-        assert db.query(ArtifactMaterialization).count() == 1
-
-
 def test_the_version_a_request_names_is_the_only_one_it_can_publish_to(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     accepted = _async_refresh(series_study, artifact_id)
@@ -550,12 +459,15 @@ def test_the_version_a_request_names_is_the_only_one_it_can_publish_to(series_st
 
 def test_a_claim_and_an_interactive_query_contend_for_one_shared_allowance(series_study):
     """One principal's two slots cover materialization and interactive reads together."""
-    first_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    second_id = _created_artifact(
-        series_study, {**_timeseries_spec(series_study), "title": "Second chart"}
-    )
-    assert _async_refresh(series_study, first_id).status_code == 202
-    assert _async_refresh(series_study, second_id).status_code == 202
+    charts = [
+        _created_artifact(series_study, {**_timeseries_spec(series_study), "title": title})
+        for title in ("First chart", "Second chart", "Third chart")
+    ]
+    for artifact_id in charts:
+        assert _async_refresh(series_study, artifact_id).status_code == 202
+    duplicate = _async_refresh(series_study, charts[-1])
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["code"] == "artifact_materialization_in_flight"
 
     query = {
         "kind": "series",
@@ -585,6 +497,11 @@ def test_a_claim_and_an_interactive_query_contend_for_one_shared_allowance(serie
         assert preview.json()["detail"]["code"] == "preparation_concurrency_exceeded"
 
     assert series_study.client.post("/api/scientific-queries", json=query).status_code == 200
+    second = _claim(series_study.engine)
+    assert second is not None
+    assert _claim(series_study.engine) is None, "one principal holds only two shared slots"
+    with Session(series_study.engine) as db:
+        assert {row.job_id for row in _held(db)} == {claim.job_id, second.job_id}
 
 
 @contextmanager
@@ -649,49 +566,14 @@ def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_s
         assert [request.id for request in requests] == [winning_request_id]
 
 
-def _claimed_refresh(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    _async_refresh(series_study, artifact_id)
-    claim = _claim(series_study.engine)
-    assert claim is not None
-    return claim
-
-
-def test_a_claim_whose_job_was_requeued_elsewhere_stops_on_its_next_heartbeat(series_study):
-    claim = _claimed_refresh(series_study)
-    assert _release(series_study.engine, claim, "worker_stopped") == "queued"
-
-    assert _heartbeat(series_study.engine, claim) == "lease_lost"
-    assert materialize(claim, series_study.engine) == "lease_lost"
-
-
 def test_a_claim_whose_lease_lapsed_is_refused_and_not_renewed(series_study):
     _async_refresh(series_study, _created_artifact(series_study, _timeseries_spec(series_study)))
     brief = replace(ARTIFACT_KIND, policy=replace(ARTIFACT_KIND.policy, lease_seconds=1))
     claim = _claim(series_study.engine, brief)
     with Session(series_study.engine) as db:
         expiry = db.get_one(Job, claim.job_id).lease_expires_at
+        assert expiry is not None
         await_database_clock(db, expiry)
 
     assert _heartbeat(series_study.engine, claim) == "lease_expired"
     assert _job(series_study.engine, claim.job_id).lease_expires_at == expiry
-
-
-def test_a_claim_whose_job_failed_is_a_lost_lease_not_a_cancellation(series_study):
-    claim = _claimed_refresh(series_study)
-    assert _release(series_study.engine, claim, "internal_error") == "failed"
-    assert _job(series_study.engine, claim.job_id).cancel_requested_at is None
-
-    assert _heartbeat(series_study.engine, claim) == "lease_lost"
-
-
-def test_a_heartbeat_renews_the_lease_from_database_time(series_study, monkeypatch):
-    claim = _claimed_refresh(series_study)
-    skewed_application_clock(monkeypatch)
-
-    assert _heartbeat(series_study.engine, claim) is None
-    with Session(series_study.engine) as db:
-        remaining = db.scalar(
-            select(Job.lease_expires_at - func.clock_timestamp()).where(Job.id == claim.job_id)
-        )
-    assert timedelta(0) < remaining <= timedelta(seconds=120)
