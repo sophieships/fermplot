@@ -400,6 +400,54 @@ describe('the cohort summary, panels and presets', () => {
     );
   });
 
+  it.each([
+    {
+      units: ['g/L', 'mg/L'],
+      search: '&units=warn',
+      suffix: '',
+      cells: ['0.5 g/L', '500 mg/L'],
+    },
+    {
+      units: ['mg/L', 'g/L'],
+      search: '&units=warn',
+      suffix: '',
+      cells: ['500 mg/L', '0.5 g/L'],
+    },
+    { units: ['g/L', 'g/L'], search: '&units=warn', suffix: ' (g/L)', cells: ['0.5', '0.5'] },
+    { units: ['g/L', 'mg/L'], search: '', suffix: ' (g/L)', cells: ['0.5', 'mg/L'] },
+  ])('summarises runs in $units with "$search"', async ({ units, search, suffix, cells }) => {
+    const entries = [RUN_A, RUN_B].map((id, index) => {
+      const unit = units[index];
+      const value = unit === 'g/L' ? 0.5 : 500;
+      return series(id, {
+        unit,
+        descriptor: fixtureDescriptor(id, { unit_symbol: unit }),
+        summary: { last: value, min: value, max: value, mean: value, last_tie_count: 1 },
+      });
+    });
+    api.on('post', COMPARE, comparison(entries));
+    const aggregations = ['last', 'min', 'max', 'mean'];
+    const cols = aggregations.map((name) => `product_concentration:${name}`).join(',');
+    await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&cols=${cols}${search}`);
+    const table = await screen.findByTestId('cohort-summary-table');
+
+    for (const label of ['Final', 'Min', 'Max', 'Mean']) {
+      const header = await within(table).findByRole('columnheader', {
+        name: new RegExp(`^${label} `),
+      });
+      expect(header.textContent).toBe(`${label} Product Concentration${suffix}`);
+    }
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(
+      rows.map((row) =>
+        within(row)
+          .getAllByRole('cell')
+          .slice(-4)
+          .map((cell) => cell.textContent)
+      )
+    ).toEqual(cells.map((cell) => aggregations.map(() => cell)));
+  });
+
   it('offers Custom only once the plotted metrics match no preset, already selected', async () => {
     const base = comparison([series(RUN_A), series(RUN_B)]);
     api.on('post', COMPARE, {

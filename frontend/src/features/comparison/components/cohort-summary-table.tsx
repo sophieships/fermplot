@@ -28,11 +28,12 @@ import {
   type CompareColumn,
   columnHeaderText,
   columnKey,
+  type SummaryValue,
+  summaryColumnFormat,
 } from '@/features/comparison/lib/compare-summary';
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import { formatColumnValue, formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
-import { columnDecimals } from '@/lib/metric-columns';
 import { formatDuration } from '@/lib/run-utils';
 import { formatUnitSymbol } from '@/lib/units';
 import { AddColumnPopover } from './add-column-popover';
@@ -53,8 +54,7 @@ const features = tableFeatures({
   sortedRowModel: createSortedRowModel(),
 });
 
-interface SummaryCell {
-  value: number | null;
+interface SummaryCell extends SummaryValue {
   note: string | null;
   atTime?: AtTimeResult;
 }
@@ -178,7 +178,7 @@ export function CohortSummaryTable({
             let note: string | null = 'not plotted';
             if (atTime) note = emptyCellNote(atTime);
             else if (canRead) note = loading ? 'Loading…' : 'Unavailable';
-            cells[columnKey(column)] = { value, note, atTime };
+            cells[columnKey(column)] = { value, unit: atTime?.unit, note, atTime };
             continue;
           }
           if (!plottedMetrics.some((metric) => metric.code === column.metricCode)) {
@@ -205,6 +205,7 @@ export function CohortSummaryTable({
             const ties = series.summary?.last_tie_count ?? 0;
             cells[columnKey(column)] = {
               value: series.summary?.[column.aggregation] ?? null,
+              unit: series.unit,
               note: column.aggregation === 'last' && ties > 1 ? `${ties} tied` : null,
             };
           }
@@ -299,27 +300,15 @@ export function CohortSummaryTable({
           const key = columnKey(column);
           const panel = panelByCode.get(column.metricCode);
           const option = metricOptions.find((entry) => entry.code === column.metricCode);
-          const cellUnits = new Set(
-            data.flatMap((row) => {
-              const result = row.cells[key]?.atTime;
-              return result?.value == null ? [] : [result.unit ?? null];
-            })
-          );
-          const header = columnHeaderText(
+          const panelUnits = panels
+            .filter((entry) => entry.metricCode === column.metricCode)
+            .map((entry) => entry.unit);
+          const { name, unit, mixed, digits } = summaryColumnFormat(
             panel?.name ?? option?.name ?? column.metricCode,
-            cellUnits.size === 0
-              ? (panel?.unit ?? option?.unit ?? null)
-              : cellUnits.size === 1
-                ? (cellUnits.values().next().value ?? null)
-                : null,
-            column,
-            anchorEvent
+            data.map((row) => row.cells[key]),
+            panelUnits.length > 0 ? panelUnits : [option?.unit ?? null]
           );
-          const { decimals, places } = columnDecimals(
-            data
-              .map((row) => row.cells[key]?.value)
-              .filter((value): value is number => typeof value === 'number')
-          );
+          const header = columnHeaderText(name, unit, column, anchorEvent);
           return helper.accessor((row) => row.cells[key]?.value ?? null, {
             id: key,
             meta: {
@@ -331,16 +320,18 @@ export function CohortSummaryTable({
             header,
             cell: ({ row }) => {
               const cell = row.original.cells[key];
-              const result = cell?.atTime;
+              const result = cell.atTime;
+              const symbol = formatUnitSymbol(cell.unit);
+              const { decimals = 0, places = 0 } = digits.get(symbol) ?? {};
               return (
                 <>
-                  {cell?.value != null ? (
+                  {cell.value !== null ? (
                     <>
                       <ColumnValue text={formatColumnValue(cell.value, decimals)} places={places} />
-                      {cellUnits.size > 1 && result?.unit && ` ${formatUnitSymbol(result.unit)}`}
+                      {mixed && symbol && ` ${symbol}`}
                     </>
                   ) : (
-                    <span className="text-muted-foreground">{cell?.note ?? '—'}</span>
+                    <span className="text-muted-foreground">{cell.note ?? '—'}</span>
                   )}
                   {result?.distance_hours != null && (
                     <span className="flex justify-end gap-2 text-xs text-muted-foreground">
@@ -356,7 +347,7 @@ export function CohortSummaryTable({
           });
         }),
       ]),
-    [data, columns, panelByCode, metricOptions, anchorEvent, onColumnsChange, slotColor]
+    [data, columns, panels, panelByCode, metricOptions, anchorEvent, onColumnsChange, slotColor]
   );
 
   const columnVisibility = useMemo(

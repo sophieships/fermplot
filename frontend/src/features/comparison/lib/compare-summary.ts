@@ -1,6 +1,7 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { columnDecimals } from '@/lib/metric-columns';
 import type { SeriesDescriptor } from '@/lib/series-identity';
-import { formatUnitSymbol } from '@/lib/units';
+import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import { comparisonPlotSeries } from './compare-assay-series';
 
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
@@ -37,6 +38,38 @@ export function columnHeaderText(
   }
   const label = AGGREGATION_LABEL[column.aggregation];
   return `${label[0].toUpperCase()}${label.slice(1)} ${metricName}${suffix}`;
+}
+
+export interface SummaryValue {
+  value: number | null;
+  unit?: string | null;
+}
+
+/**
+ * How a column labels its values. `unit` is null when the values do not share one, and each
+ * value then carries its own. `digits` holds the shared decimals of each unit's values, so a
+ * 5000 mg/L run does not round 0.1234 g/L.
+ */
+export function summaryColumnFormat(
+  metricName: string,
+  values: readonly SummaryValue[],
+  panelUnits: readonly (string | null)[]
+) {
+  const byUnit = new Map<string | null, number[]>();
+  for (const { value, unit } of values) {
+    if (value === null) continue;
+    const symbol = formatUnitSymbol(unit);
+    byUnit.set(symbol, [...(byUnit.get(symbol) ?? []), value]);
+  }
+  const panelSymbols = panelUnits.map(formatUnitSymbol);
+  const units = [...new Set(byUnit.size > 0 ? byUnit.keys() : panelSymbols)];
+  return {
+    // A stored display name can end in one run's unit.
+    name: [...units, ...panelSymbols].reduce(metricNameWithoutUnit, metricName),
+    unit: units.length === 1 ? units[0] : null,
+    mixed: units.length > 1,
+    digits: new Map([...byUnit].map(([unit, numbers]) => [unit, columnDecimals(numbers)])),
+  };
 }
 
 export function columnKey(column: CompareColumn): string {
