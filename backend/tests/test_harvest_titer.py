@@ -231,6 +231,7 @@ def test_harvest_uses_draw_time_within_four_hours_and_never_on_a_continuous_run(
     [
         ("cell_content", 0.12, {0: 25.0}, None, 3.0),
         ("cell_content", 0.12, {1: 25.0}, None, None),
+        ("mass_fraction", 8.0, {0: 1.04}, None, 83.2),
         ("mass_fraction", 8.0, None, 1.04, 83.2),
     ],
 )
