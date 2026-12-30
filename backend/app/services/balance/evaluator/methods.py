@@ -52,7 +52,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "volumetric_productivity:v1": BalanceMethodDefinition(
-        3,
+        4,
         evaluate_amount,
         opening_role="concentration",
         species_keyed=True,

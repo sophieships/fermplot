@@ -300,10 +300,21 @@ class Vessel:
         return denominator, numerator
 
     def integrated_volume(self, start: float, end: float, end_volume: float) -> float:
-        """Integrate the recorded working volume through the supplied closing reading."""
+        """Integrate working volume on the vessel clock through the supplied closing reading."""
         check_span(self.series, Channel.VOLUME, None, start, end, self.gap)
-        clock = knots(start, end, self.series.times_hours)
-        readings = [self.volume_at(time) for time in clock[:-1]]
+        last_reading = knots(start, end, self.series.times_hours)[-2]
+        recorded, closing_density = self._volume_terms(end)
+        undrawn = end_volume * closing_density - recorded
+        clock = knots(start, end, self.clock)
+        readings = []
+        for time in clock[:-1]:
+            numerator, denominator = self._volume_terms(time)
+            if time > last_reading:
+                # Interpolation after the last reading already includes part of the closing draw.
+                numerator += undrawn * (time - last_reading) / (end - last_reading)
+            if numerator <= 0:
+                raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
+            readings.append(numerator / denominator)
         return trapezoid(Series(clock, [*readings, end_volume]))[-1]
 
     def sampled_litres(self, start: float, end: float) -> float | None:
