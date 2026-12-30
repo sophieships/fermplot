@@ -11,6 +11,9 @@ from html import escape
 from pathlib import Path
 
 
+NODE_ID = "./properties/property[@name='ci_node_id']"
+
+
 def _identity(case: ET.Element, frontend: bool) -> tuple[str, str]:
     name = case.attrib["name"]
     classname = case.get("classname", "")
@@ -20,7 +23,7 @@ def _identity(case: ET.Element, frontend: bool) -> tuple[str, str]:
             file = classname
         return f"{file or classname}::{name}", file
 
-    node_id = case.find("./properties/property[@name='ci_node_id']")
+    node_id = case.find(NODE_ID)
     if node_id is not None:
         return node_id.attrib["value"], file
     if file and not classname:
@@ -63,12 +66,16 @@ def _repro(job: str, node_id: str, file: str) -> str:
     return f"{command} {shlex.quote(node_id if file else 'tests')}"
 
 
-def _status(cases: list[ET.Element]) -> str:
-    if _problems(cases):
+def _status(initial: list[ET.Element], rerun: list[ET.Element]) -> str:
+    if _problems(rerun):
         return "failed"
-    if any(case.find("skipped") is None for case in cases):
-        return "flaky"
-    return "not rerun"
+    if all(case.find("skipped") is not None for case in rerun):
+        return "not rerun"
+    # tests.ci_rerun names every test that ran to its end. xdist itself reports the test of a
+    # worker that died, without that name.
+    if any(_problems([case]) and case.find(NODE_ID) is None for case in initial):
+        return "crashed"
+    return "flaky"
 
 
 def _report(job: str, initial: Path, rerun: Path | None) -> list[dict[str, str]]:
@@ -88,7 +95,7 @@ def _report(job: str, initial: Path, rerun: Path | None) -> list[dict[str, str]]
                 "node_id": node_id,
                 "failure": "\n".join(failure.splitlines()[:20]),
                 "message": next(iter((message or failure).splitlines()), ""),
-                "status": _status(retries.get(key, [])),
+                "status": _status(cases, retries.get(key, [])),
                 "repro": _repro(job, node_id, file),
             }
         )
@@ -127,7 +134,7 @@ def main() -> None:
     report.add_argument("--rerun", type=Path)
     report.add_argument(
         "--require-flaky", action="store_true",
-        help="fail unless there is a failure and the rerun passed every one",
+        help="fail unless there is a failure, none is a crash and the rerun passed every one",
     )
     merge = commands.add_parser("merge")
     merge.add_argument("output", type=Path)

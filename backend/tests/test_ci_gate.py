@@ -232,6 +232,7 @@ def test_only_a_ready_pull_request_lets_the_rerun_decide_the_job(ci_jobs, job, t
 
 FAILED = (
     '<testsuite><testcase file="tests/test_a.py" classname="tests.test_a" name="test_b">'
+    '<properties><property name="ci_node_id" value="tests/test_a.py::test_b"/></properties>'
     "{}</testcase></testsuite>"
 )
 

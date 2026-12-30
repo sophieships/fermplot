@@ -11,6 +11,11 @@ pytestmark = pytest.mark.tooling
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ci_failure_summary.py"
 
 
+NAMED = (
+    '<properties><property name="ci_node_id" value="tests/test_runs.py::test_query"/></properties>'
+)
+
+
 def _run(*args, env=None):
     subprocess.run([sys.executable, str(SCRIPT), *args], env=env, check=True)
 
@@ -60,7 +65,8 @@ def test_classifies_pass_failure_skip_and_absence_in_rerun(tmp_path):
     def case(name, result):
         return (
             f'<testcase file="tests/test_jobs.py" classname="tests.test_jobs" name="{name}">'
-            f"{result}</testcase>"
+            f'<properties><property name="ci_node_id" value="tests/test_jobs.py::{name}"/>'
+            f"</properties>{result}</testcase>"
         )
 
     failures = _report(
@@ -141,7 +147,7 @@ def test_only_failures_that_all_pass_their_rerun_count_as_intermittent(
 ):
     case = '<testcase file="tests/test_runs.py" classname="tests.test_runs" name="test_query">'
     first, second = tmp_path / "first.xml", tmp_path / "second.xml"
-    first.write_text(f"<testsuite>{case}{initial}</testcase></testsuite>")
+    first.write_text(f"<testsuite>{case}{NAMED}{initial}</testcase></testsuite>")
     body = "" if rerun is None else f"{case}{rerun}</testcase>"
     second.write_text(f"<testsuite>{body}</testsuite>")
 
@@ -152,6 +158,46 @@ def test_only_failures_that_all_pass_their_rerun_count_as_intermittent(
     )
 
     assert (result.returncode == 0) == passes
+
+
+@pytest.mark.parametrize(
+    ("first_failure", "status"),
+    [("raise AssertionError", "flaky"), ("os._exit(9)", "crashed")],
+    ids=["ordinary-failure", "worker-death"],
+)
+def test_a_worker_death_never_counts_as_intermittent(tmp_path, first_failure, status):
+    flag = tmp_path / "failed-once"
+    (tmp_path / "test_once.py").write_text(
+        "import os\nfrom pathlib import Path\n"
+        "def test_once():\n"
+        f"    flag = Path({str(flag)!r})\n"
+        "    if not flag.exists():\n"
+        f"        flag.touch()\n        {first_failure}\n"
+    )
+
+    def run(junit, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "tests.ci_rerun"]
+            + ["--noconftest", "--rootdir", str(tmp_path), "-o", "junit_family=xunit1"]
+            + [f"--junitxml={junit}", *args, str(tmp_path)],
+            cwd=SCRIPT.parents[1] / "backend",
+            check=False,
+        ).returncode
+
+    first, second = tmp_path / "first.xml", tmp_path / "second.xml"
+    report = tmp_path / "report.json"
+    assert run(first, "-n1") == 1
+    _run("report", "backend", str(first), str(report))
+    assert run(second, "-n0", f"--ci-rerun-from={report}") == 0
+
+    verdict = subprocess.run(
+        [sys.executable, str(SCRIPT), "report", "backend", str(first), str(report)]
+        + ["--rerun", str(second), "--require-flaky"],
+        check=False,
+    )
+
+    assert [failure["status"] for failure in json.loads(report.read_text())] == [status]
+    assert (verdict.returncode == 0) == (status == "flaky")
 
 
 def test_merges_job_reports_and_writes_one_markdown_table(tmp_path):
