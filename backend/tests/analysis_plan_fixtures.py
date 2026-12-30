@@ -262,24 +262,15 @@ def study(scalar_fixture, api_client, request):
 
 def _build_study(fixture, client, variant, objective):
     factorial = variant in ("factorial", "screening", "mixed", "unexecuted-cell")
-    saturated = variant in ("lenth", "lenth-log", "lenth-lost")
+    saturated = variant == "lenth-log"
     quadratic = variant in ("quadratic", "quadratic-saturated")
     reference_name = {
         "box-behnken": "F",
-        "central-composite": "E",
-        "central-composite-repeated-axial": "E",
         "blocked-composite": "E2",
         "c12": "C12",
     }.get(variant)
     reference_design = _fixture(reference_name)["inputs"] if reference_name else None
     categorical = {"Feed": {"2": "low:light", "10": "high:light"}} if variant == "mixed" else {}
-    comparison_levels = {
-        "blocked-categorical": 12,
-        "wide-categorical": 40,
-        "numeric-nine": 9,
-        "numeric-near-budget": 57,
-        "blocked-budget": 60,
-    }.get(variant)
     names = (
         [item["name"] for item in reference_design["factors"]]
         if reference_design
@@ -293,10 +284,6 @@ def _build_study(fixture, client, variant, objective):
         settings = [row["levels"] for row in reference_design["units"]]
         if variant == "blocked-composite":
             blocks = [row["block"] for row in reference_design["units"]]
-        if variant in ("central-composite", "central-composite-repeated-axial"):
-            absent = 4
-            if variant == "central-composite-repeated-axial":
-                settings.append(settings[absent])
         midpoint = ["1.95", "0.35"] if len(names) == 2 else ["1.95", "0.35", "3.75"]
         centers = {i for i, row in enumerate(settings) if row == midpoint}
     elif saturated:
@@ -304,7 +291,6 @@ def _build_study(fixture, client, variant, objective):
             ["2" if (index & column).bit_count() % 2 else "1" for column in range(1, 8)]
             for index in range(8)
         ]
-        absent = 0 if variant == "lenth-lost" else None
         centers = set()
     elif variant == "replicate-review":
         settings = [["A"], ["A"], ["A"], ["B"], ["B"]]
@@ -318,29 +304,6 @@ def _build_study(fixture, client, variant, objective):
     elif variant == "grid":
         settings = list(product(("1", "2", "3"), repeat=2))
         centers = {4}
-    elif comparison_levels is not None:
-        categories = variant in ("blocked-categorical", "wide-categorical", "blocked-budget")
-        levels = [
-            f"Level {index:02}" if categories else str(index**2)
-            for index in range(comparison_levels)
-        ]
-        replicates = {"blocked-categorical": 4, "numeric-near-budget": 1, "blocked-budget": 1}.get(
-            variant, 2
-        )
-        settings = [[level] for level in levels for _ in range(replicates)]
-        if categories:
-            categorical = {"Dose": {level: level for level in levels}}
-        if variant == "blocked-budget":
-            settings.extend([[levels[1]], [levels[0]]])
-            blocks = [f"B{i % 2 + 1}" for i in range(len(settings))]
-        elif variant == "blocked-categorical":
-            blocks = [
-                "B1" if position < 1 + 2 * (level % 2) else "B2"
-                for level in range(comparison_levels)
-                for position in range(replicates)
-            ]
-            absent = 4
-        centers = set()
     elif variant == "replicated-quadratic":
         settings = [[level] for level in ("-1", "0", "1") for _ in range(2)]
         centers = {2, 3}

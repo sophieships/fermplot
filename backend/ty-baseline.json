@@ -1653,14 +1653,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_audit_snapshots.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 43,
-        "endColumn": 49,
-        "lineCount": 1
-      }
-    ],
     "tests/test_auth_credential_failures.py": [
       {
         "rule": "missing-attribute",
@@ -4372,24 +4364,6 @@
       }
     ],
     "tests/test_queued_remap.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 22,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 33,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 22,
-        "endColumn": 39,
-        "lineCount": 1
-      },
       {
         "rule": "missing-attribute",
         "startColumn": 15,
@@ -9456,90 +9430,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 47,
         "endColumn": 63,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 55,
-        "endColumn": 74,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 42,
-        "endColumn": 74,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 21,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 43,
-        "endColumn": 75,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 19,
-        "endColumn": 37,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 61,
-        "endColumn": 80,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 50,
-        "endColumn": 66,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 42,
-        "endColumn": 74,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 19,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 37,
-        "endColumn": 60,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 25,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 54,
-        "endColumn": 67,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 46,
-        "endColumn": 59,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 58,
-        "endColumn": 74,
         "lineCount": 1
       },
       {

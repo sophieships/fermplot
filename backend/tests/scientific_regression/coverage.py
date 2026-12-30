@@ -54,6 +54,7 @@ def check_case(case, actual):
                 assert isclose(float.fromhex(value["hexadecimal"]), target, abs_tol=5e-7), (
                     f"independent sentinel {case.key}/{response.key}: expected {target}"
                 )
+        check_balance_evidence(case, actual["responses"])
         return
     for response in case.responses:
         executed = executed_categories(actual["responses"][response.key])
@@ -168,6 +169,32 @@ def check_case(case, actual):
                 "right_count": 0,
                 "smallest_right_limit": None,
             }
+
+
+def check_balance_evidence(case, responses):
+    if case.key == "balance-productivity-final-draw":
+        # Without the 1.5 L draw V = 2, 40/21 and 2 L at 1, 2 and 4 h, so its integral is 41/7 L·h.
+        # Formation is 12 g/L * 2 L - 4 g/L * 2 L = 16 g, and 16 / (41/7) = 112/41 g/(L·h).
+        result = responses["productivity"]["result"]
+        assert result["volume_source"] == "weight_over_density"
+        assert result["accounting"]["run.volume"]["included"] == 2
+        assert result["accounting"]["run.density"]["included"] == 5
+        assert result["opening_amount"]["source"] == "measured"
+        assert result["opening_amount"]["time_hours"]["hexadecimal"] == float(1).hex()
+        assert result["actual_start_hours"]["hexadecimal"] == float(1).hex()
+        assert result["actual_end_hours"]["hexadecimal"] == float(4).hex()
+        assert result["productivity"]["sample_share"]["hexadecimal"] == float(0).hex()
+    if case.key == "balance-integrals-off-ivcd-clock":
+        # X = 1, 2 and 3e9 cells/L and V = 1, 1.05 and 1.1 L, one day apart:
+        # IVCD = 1.5e9 + 2.5e9 cells·day/L and IVCC = 1.55e9 + 2.7e9 cells·day.
+        result = responses["integrals"]["result"]
+        integrals = result["viable_cell_integrals"]
+        for key, target in (("ivcc_cell_days", 4.25e9), ("ivcd_cell_days_per_l", 4.0e9)):
+            assert isclose(float.fromhex(integrals[key]["hexadecimal"]), target, rel_tol=1e-12), key
+        assert integrals.get("reported") is None
+        assert integrals["reported_reason"] == "native_time_frame_incompatible"
+        assert result["unread_inputs"] == ["run.reported_ivcd"]
+        assert not any(result["accounting"]["run.reported_ivcd"].values())
 
 
 def check_aligned(case, actual):

@@ -173,7 +173,7 @@ class _SpecVersionRead[Spec: ResponseSpec, Method: MethodName, Metric: UUID | No
     id: UUID
     version: int
     spec: Spec
-    choices: list[ChoiceRecord] | None = Field(default=None, exclude_if=lambda v: v is None)
+    choices: list[ChoiceRecord]
     spec_digest: str
     method: Method
     metric_id: Metric

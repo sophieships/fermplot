@@ -165,8 +165,8 @@ def test_numeric_forecast_warns_when_the_current_plan_codes_a_factor_as_categori
     assert revised["digest"] != preview["digest"]
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_viewer_can_compare_a_repair_only_with_preparation_capacity(study, scalar_fixture):
-    study.refresh(study.run_ids)
     request = _planner_request(
         study.client, study.experiment_id, response_id=study.effects()["response_id"], capacity=10
     )

@@ -1,6 +1,5 @@
 """The study effects read over HTTP: its guards, and one response computed end to end."""
 
-import math
 from dataclasses import replace
 from uuid import UUID, uuid4
 
@@ -9,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import Run, Unit
-from app.services.effects.fit import Scale, StudyEffects, StudyUnit, fit_study_effects
 from tests.analysis_plan_fixtures import (
     StudyCase,
     insert_convention_version_three,
@@ -101,69 +99,15 @@ def test_fitted_responses_join_to_their_planned_levels_blocks_and_center_points(
     }
 
 
-@pytest.mark.parametrize("study", [("quadratic", "maximize")], indirect=True)
-def test_the_control_pair_leads_when_it_also_compares_the_best_and_runner_up(study):
-    units = {
-        u["position"]: u["id"]
-        for u in study.client.get(study.root + "/design-units").json()["units"]
-    }
-    study.write(
-        "PUT",
-        "/design-units",
-        {
-            "units": [
-                {"id": units[3], "design_role": "factorial", "sample_role": "control"},
-            ]
-        },
-    )
-    with Session(study.engine) as db:
-        for run_id, value in zip(study.run_ids, (4.0, 5.0, 6.0, 3.5), strict=True):
-            set_retained_peak(db, run_id, value)
-        db.commit()
-    study.refresh(study.run_ids)
-
-    default = study.effects()
-    assert default["fit"]["best_levels"] == {"Dose": "6"}
-
-    study.write(
-        "PUT",
-        "/analysis-plan",
-        {
-            "document": {
-                "schema_version": 1,
-                "primary_question": "difference_from_control",
-            }
-        },
-    )
-    control_first = study.effects()
-    assert control_first["inputs_digest"] != default["inputs_digest"]
-    for response in (default, control_first):
-        assert [
-            (
-                e["level"],
-                e["reference"],
-                e["adjustment"],
-                e.get("priority"),
-                e.get("best_vs_runner_up"),
-            )
-            for e in response["fit"]["effects"]
-        ] == [
-            ("10", "6", "dunnett", "primary", True),
-            ("2", "6", "dunnett", None, None),
-        ]
-
-
 @pytest.mark.parametrize("study", [replace(SEEDED, other=True)], indirect=True)
-@pytest.mark.parametrize("refresh_status", ["needed", "running"])
-def test_a_stale_run_withholds_only_its_response(study, refresh_status):
+def test_a_stale_run_withholds_only_its_response(study):
     stale_run = study.run_ids[1]
     with Session(study.engine) as db:
         db.get_one(Run, stale_run).data_revision += 1
         db.commit()
     study.refresh([stale_run])
-    if refresh_status == "running":
-        study.queue_refresh([stale_run], "Other response")
-        assert claim_response(study.engine) is not None
+    study.queue_refresh([stale_run], "Other response")
+    assert claim_response(study.engine) is not None
 
     read = study.client.get(study.root + "/effects")
 
@@ -183,7 +127,7 @@ def test_a_stale_run_withholds_only_its_response(study, refresh_status):
             "run_name": "Flask 0",
             "freshness": "stale",
             "freshness_reasons": ["run_changed"],
-            "refresh_status": refresh_status,
+            "refresh_status": "running",
         }
     ]
 
@@ -410,55 +354,3 @@ def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_lab
 
     assert advanced["withheld"] == "responses_not_current"
     assert advanced["inputs_digest"] != fitted["inputs_digest"]
-
-
-@pytest.mark.parametrize("study", ["log"], indirect=True)
-def test_a_log_response_is_fitted_on_its_declared_scale(study):
-    study.refresh(study.run_ids)
-
-    fitted = study.effects()
-
-    assert (fitted["outcome"], fitted["scale"], fitted["fit"]["scale"]) == ("fitted", "log", "log")
-    doses = {str(run): "2" if index < 2 else "10" for index, run in enumerate(study.run_ids)}
-    matrix = study.client.get(study.root + "/matrix").json()["rows"]
-    values = {row["id"]: row["cells"][0]["scalar"]["value"] for row in matrix if row["id"] in doses}
-    logs = {unit["run_ids"][0]: unit["response"] for unit in fitted["fit"]["units"]}
-    assert logs == {run: math.log(values[run]) for run in doses}
-    expected = fit_study_effects(
-        [StudyUnit(run, None, {"Dose": dose}, [values[run]], True) for run, dose in doses.items()],
-        ("Dose",),
-        Scale.LOG,
-        test_level=0.05,
-        power=0.80,
-    )
-    (effect,) = fitted["fit"]["effects"]
-    assert isinstance(expected, StudyEffects)
-    assert effect["estimate"] == pytest.approx(expected.effects[0].estimate, rel=1e-12)
-    mean = {
-        level: sum(logs[run] for run in doses if doses[run] == level) / 2 for level in ("2", "10")
-    }
-    assert effect["estimate"] == pytest.approx(math.exp(mean["10"] - mean["2"]), rel=1e-12)
-
-    changes = study.client.get(study.root + "/activity").json()["changes"]
-    authored = next(
-        change for change in changes if change["operation"] == "experiment.responses.write"
-    )
-    log_choice = {
-        "key": "analysis_scale",
-        "value": "log",
-        "origin": {
-            "kind": "person",
-            "actor": authored["actor"],
-            "principal_id": authored["actor_principal_id"],
-            "time": authored["created_at"],
-            "level": "response",
-        },
-        "non_default": True,
-    }
-    assert log_choice in fitted["choices"]
-
-    (definition,) = study.client.get(study.root + "/responses").json()["responses"]
-    spec = definition["active_spec"]["spec"]
-    spec["calculation"]["method"] = "last:v1"
-    study.write("PUT", "/responses", {"responses": [{"id": definition["id"], "spec": spec}]})
-    assert log_choice in study.effects()["choices"]

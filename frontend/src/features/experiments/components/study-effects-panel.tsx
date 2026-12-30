@@ -43,7 +43,7 @@ function CompletedEffects({ experimentId }: { experimentId: string }) {
   }
   if (snapshots.isPending || (latest && snapshot.isPending)) return <LoadingEffects />;
   const detail = snapshot.data;
-  if (!latest || detail?.response_manifest.schema_version !== 3) {
+  if (!latest || !detail) {
     return <p className="text-muted-foreground text-sm">No Effects capture for this completion.</p>;
   }
   const { response_manifest: manifest, effects_captures: captures } = detail;

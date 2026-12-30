@@ -27,7 +27,6 @@ export const COMPARISON_WARNING_LABELS: Record<RunComparisonWarningCode, string>
   missing_anchor: 'Event anchor not found',
   missing_phase: 'Phase not found',
   unsafe_conversion: 'Unit conversion refused',
-  legacy_metric_identity: 'Legacy metric identity',
   series_downsampled: 'Series downsampled',
   missing_absolute_timestamps: 'No absolute timestamps',
   metadata_incomplete: 'Incomplete measurement metadata',

@@ -422,14 +422,6 @@ it('flags unresolved planned control values alongside known values', async () =>
   ).toBeVisible();
 });
 
-it('distinguishes unrecorded controls on older revisions from a design without controls', async () => {
-  await renderControlChange(null, initial.control);
-
-  expect(await screen.findByText('No control')).toBeVisible();
-  expect(screen.getByText('Control: Not recorded → No control')).toBeVisible();
-  expect(screen.getByText('Control: Not recorded')).toBeVisible();
-});
-
 it('keeps history readable for a non-editable experiment without offering Revise', async () => {
   setupRequests();
   const closed = experimentFixture({ status: 'completed', editable: false });

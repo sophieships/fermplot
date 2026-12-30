@@ -46,14 +46,11 @@ class EffectsCohort:
     """The runs of a captured study and which of them were archived."""
 
     runs: frozenset[UUID]
-    archived: frozenset[UUID] | None
+    archived: frozenset[UUID]
 
     @classmethod
-    def captured(cls, runs: Collection[str], archived: Collection[str] | None) -> Self:
-        return cls(
-            frozenset(map(UUID, runs)),
-            None if archived is None else frozenset(map(UUID, archived)),
-        )
+    def captured(cls, runs: Collection[str], archived: Collection[str]) -> Self:
+        return cls(frozenset(map(UUID, runs)), frozenset(map(UUID, archived)))
 
 
 @dataclass(frozen=True)
@@ -111,7 +108,7 @@ def frozen_edge(
             else None
         ),
         cohort=(
-            EffectsCohort.captured(selection["resolved_run_ids"], selection.get("archived_run_ids"))
+            EffectsCohort.captured(selection["resolved_run_ids"], selection["archived_run_ids"])
             if capture
             else None
         ),

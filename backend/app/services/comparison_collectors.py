@@ -11,6 +11,10 @@ from app.services.channel_series import ChannelSeriesRead
 from app.services.comparison_at_time import ComparisonAtTimes
 from app.services.comparison_treatments import ComparisonTreatments
 
+# Part of every comparison fingerprint: raise it when unchanged inputs can give a different
+# comparison result, so links saved under the earlier calculation ask for a refresh.
+COMPARISON_CALCULATION_VERSION = 1
+
 
 @dataclass(frozen=True)
 class ComparisonCollectors:

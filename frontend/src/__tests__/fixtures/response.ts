@@ -20,6 +20,7 @@ const definition: ResponseDefinition = {
     id: ids.specVersion,
     version: 1,
     spec,
+    choices: [],
     spec_digest: 'a'.repeat(64),
     method: 'max:v1',
     metric_id: ids.metric,
@@ -75,6 +76,7 @@ export function yieldResponseDefinition(
     active_spec: {
       id: ids.specVersion,
       version: 2,
+      choices: [],
       spec_digest: 'a'.repeat(64),
       created_at: '2026-09-05T00:00:00Z',
       method: 'yield:v1',

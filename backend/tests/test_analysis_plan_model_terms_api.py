@@ -5,7 +5,6 @@ from uuid import uuid4
 import pytest
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from tests.analysis_plan_fixtures import refresh_effects_reference
 from tests.analysis_plan_fixtures import study as study
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _design_edit, _design_seed, _duplicate_command
@@ -18,9 +17,8 @@ from tests.test_effects_captures_api import _assert_payload, _capture_path
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
 def test_model_terms_keep_the_design_and_capture_each_prior_fit(study):
-    refresh_effects_reference(study, "F")
     client, experiment = study.client, study.experiment_id
     before = study.effects()
     conditions = client.get(study.root + "/conditions").json()["assignments"]
@@ -237,7 +235,7 @@ def test_database_seals_ordered_interactions_within_the_experiment(planning):
     assert _read(client, experiment)["current"]["document"] == document
 
 
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize("study", [("factorial", "descriptive", "seeded")], indirect=True)
 def test_retirement_requires_a_new_selection_and_keeps_the_earlier_plan(study):
     client, experiment = study.client, study.experiment_id
     dose, feed = client.get(study.root + "/factors").json()["factors"]
@@ -246,7 +244,6 @@ def test_retirement_requires_a_new_selection_and_keeps_the_earlier_plan(study):
     study.write("PUT", "/factors", {"factors": [{"id": dose["id"], "retire": True}]})
     assert study.effects()["refusal"]["reason"] == "model_factor_unavailable"
     assert _revise(client, experiment, selected, reason="Keep dose").status_code == 404
-    study.refresh(study.run_ids)
     assert _revise(client, experiment, EMPTY).status_code == 200
     assert study.effects()["fit"]["factors"] == [feed["name"]]
     assert _read(client, experiment)["revisions"][1]["document"] == selected

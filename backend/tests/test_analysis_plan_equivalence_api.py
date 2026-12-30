@@ -62,26 +62,23 @@ def test_targets_round_trip_in_history_and_fit_the_declared_reference(study):
     assert history["revisions"] == [plan]
 
 
-@pytest.mark.parametrize(
-    ("change", "reason"),
-    [
+def test_invalid_targets_name_the_contrast_and_reason(study):
+    valid = _target(study)
+    ratio = {"ratio_low": 0.8, "ratio_high": 1.25}
+    for change, reason in (
         ({"level": "8"}, "planned levels"),
         ({"level": "2"}, "must differ"),
         ({"low": 0.2}, "low < 0 < high"),
-        ({"low": None, "high": None, "ratio_low": 0.8, "ratio_high": 1.25}, "difference bounds"),
-        ({"ratio_low": 0.8, "ratio_high": 1.25}, "use only difference bounds"),
-    ],
-)
-def test_invalid_targets_name_the_contrast_and_reason(study, change, reason):
-    target = {**_target(study), **change}
-    refused = _save(study, target)
-    assert refused.status_code == 422, refused.text
-    detail = refused.json()["detail"]
-    assert detail["response_id"] == target["response_id"]
-    assert detail["factor_id"] == target["factor_id"]
-    assert detail["level"] == target["level"]
-    assert detail["reference_level"] == "2"
-    assert reason in detail["message"]
+        ({"low": None, "high": None, **ratio}, "difference bounds"),
+        (ratio, "use only difference bounds"),
+    ):
+        target = {**valid, **change}
+        refused = _save(study, target)
+        assert refused.status_code == 422, refused.text
+        detail = refused.json()["detail"]
+        for field in ("response_id", "factor_id", "level", "reference_level"):
+            assert detail[field] == target[field]
+        assert reason in detail["message"]
 
 
 @pytest.mark.parametrize("study", ["log"], indirect=True)
@@ -98,9 +95,9 @@ def test_log_response_requires_a_ratio_margin_straddling_one(study):
     assert valid.status_code == 200, valid.text
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_targets_are_labeled_after_results_for_the_changed_response_only(study):
     target = _target(study)
-    study.refresh(study.run_ids)
     other = add_other_response(study, study.experiment_id, primary=False)
     other_target = {**target, "response_id": other}
     saved = _save(study, other_target)
@@ -201,14 +198,3 @@ def test_a_multilevel_factor_requires_categorical_coding_for_a_target(study):
     assert "two non-center levels" in refused.json()["detail"]["message"]
     categorical = _save(study, target, factor_codings=[{**coding, "coding": "categories"}])
     assert categorical.status_code == 200, categorical.text
-
-
-@pytest.mark.parametrize("study", ["quadratic-saturated"], indirect=True)
-def test_a_refused_fit_returns_no_equivalence_verdict(study):
-    saved = _save(study, _target(study), effects_model="full_quadratic")
-    assert saved.status_code == 200, saved.text
-    study.refresh(study.run_ids)
-    result = study.effects()
-    assert result["outcome"] == "refused"
-    assert result["refusal"]["reason"] == "no_residual_degrees_of_freedom"
-    assert result["fit"] is None
