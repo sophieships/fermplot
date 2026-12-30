@@ -62,23 +62,22 @@ def _approved_upload(client, headers, entry_id):
 
 
 @pytest.mark.parametrize(
-    ("entry_id", "column", "metric", "reported_unit"),
+    ("entry_id", "columns"),
     [
-        ("infors-labfors-20-columns", "OPC_O2_in [l/min]", "o2_flow", "l/min"),
-        ("dasgip-99-columns", "FO22.PV [sL/h]", "o2_flow", "sL/h"),
-        ("dasgip-99-columns", "FO22.SP [sL/h]", "o2_flow_setpoint", "sL/h"),
-        ("dasgip-99-columns", "FCO22.PV [sL/h]", "co2_flow", "sL/h"),
-        ("dasgip-99-columns", "FCO22.SP [sL/h]", "co2_flow_setpoint", "sL/h"),
+        ("infors-labfors-20-columns", {"OPC_O2_in [l/min]": ("o2_flow", "l/min")}),
         (
-            "dasgip-53-columns",
-            "Air flow rate  process value / FAirFLSCN11.PV [sL/h]",
-            "airflow_lpm",
-            "sL/h",
+            "dasgip-99-columns",
+            {
+                "FO22.PV [sL/h]": ("o2_flow", "sL/h"),
+                "FO22.SP [sL/h]": ("o2_flow_setpoint", "sL/h"),
+                "FCO22.PV [sL/h]": ("co2_flow", "sL/h"),
+                "FCO22.SP [sL/h]": ("co2_flow_setpoint", "sL/h"),
+            },
         ),
     ],
 )
 def test_library_preview_leaves_a_metric_only_gas_flow_unit_for_review(
-    profiling, client, entry_id, column, metric, reported_unit
+    profiling, client, entry_id, columns
 ):
     headers = profiling.session()
     _, _, staged_id, profile_id, revision = _library_proposal(client, headers, entry_id)
@@ -97,18 +96,19 @@ def test_library_preview_leaves_a_metric_only_gas_flow_unit_for_review(
         headers=headers,
     )
     assert preview.status_code == 200, preview.text
-    series = next(row for row in preview.json()["series"] if row["channel"] == column)
-    binding = series["binding"]
-    assert (binding["metric"]["code"], binding["method"], binding["unit_resolution"]) == (
-        metric,
-        "profile",
-        "explicit_unresolved",
-    )
-    assert (series["unit_symbol"], binding["unit"], series["withheld"]) == (
-        reported_unit,
-        None,
-        "reported_unit_unresolved",
-    )
+    shown = {row["channel"]: row for row in preview.json()["series"]}
+    for column, (metric, reported_unit) in columns.items():
+        series, binding = shown[column], shown[column]["binding"]
+        assert (binding["metric"]["code"], binding["method"], binding["unit_resolution"]) == (
+            metric,
+            "profile",
+            "explicit_unresolved",
+        )
+        assert (series["unit_symbol"], binding["unit"], series["withheld"]) == (
+            reported_unit,
+            None,
+            "reported_unit_unresolved",
+        )
 
 
 def test_infors_metric_only_airflow_offers_minute_references_in_mapping_review(

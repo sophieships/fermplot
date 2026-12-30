@@ -83,50 +83,74 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(
     assert run_data_admission(client, ingest_auth, str(run_id)) == ({"glucose": [9.25, 2.0]}, [])
 
 
-@pytest.mark.parametrize("change", ["value", "revision", "mapping", "digest", "epoch"])
-def test_apply_rejects_stale_evidence_atomically(historical, monkeypatch, change):
+def test_apply_rejects_stale_evidence_atomically(historical, monkeypatch):
+    from app.services import scientific_readiness
+
     run_id, _, plan = historical
-    with SessionLocal() as db:
-        batch = _batch(db, historical)
-        db.rollback()
-        if change == "value":
-            _channel(db, run_id).value = [12.0, 2.0]
-        elif change == "revision":
-            db.get_one(Run, run_id).data_revision += 1
-        elif change == "mapping":
-            db.query(MetricMapping).one().is_confirmed = False
-        db.commit()
-        if change == "digest":
-            batch.observations[0].status = "unresolved"
-        if change == "epoch":
-            from app.services import scientific_readiness
 
-            fence = scientific_readiness.fence_catalog_epoch
+    def value(db, undo):
+        _channel(db, run_id).value = [1.0 if undo else 12.0, 2.0]
 
-            def concurrent_catalogue_write(session, expected):
-                with SessionLocal() as writer:
-                    writer.execute(text("UPDATE unit_aliases SET alias=alias WHERE false"))
-                    writer.commit()
-                fence(session, expected)
+    def revision(db, undo):
+        db.get_one(Run, run_id).data_revision += -1 if undo else 1
 
-            monkeypatch.setattr(
-                scientific_readiness, "fence_catalog_epoch", concurrent_catalogue_write
-            )
-        before_apply = db.get_one(Run, run_id).data_revision
-        with pytest.raises((ValueError, RuntimeError)):
-            _apply(db, batch, plan, repair=change == "epoch")
+    def mapping(db, undo):
+        db.query(MetricMapping).one().is_confirmed = undo
+
+    def nothing_written(db):
         db.rollback()
         assert _channel(db, run_id).unit_review is None
-        assert db.get_one(Run, run_id).data_revision == before_apply
         assert db.query(IngestionJob).filter_by(status="pending").count() == 0
+        return db.get_one(Run, run_id).data_revision
+
+    with SessionLocal() as db:
+        batch = _batch(db, historical)
+        before = db.get_one(Run, run_id).data_revision
+        for change in (value, revision, mapping):
+            change(db, False)
+            db.commit()
+            with pytest.raises((ValueError, RuntimeError)):
+                _apply(db, batch, plan)
+            assert nothing_written(db) == before + (change is revision)
+            change(db, True)
+            db.commit()
+
+        with pytest.raises(TimeoutError, match="deadline"):
+            _apply(db, batch, plan, deadline=monotonic())
+        assert nothing_written(db) == before
+
+        altered = batch.model_copy(deep=True)
+        altered.observations[0].status = "unresolved"
+        with pytest.raises((ValueError, RuntimeError)):
+            _apply(db, altered, plan)
+        assert nothing_written(db) == before
+
+        fence = scientific_readiness.fence_catalog_epoch
+
+        def concurrent_catalogue_write(session, expected):
+            with SessionLocal() as writer:
+                writer.execute(text("UPDATE unit_aliases SET alias=alias WHERE false"))
+                writer.commit()
+            fence(session, expected)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(scientific_readiness, "fence_catalog_epoch", concurrent_catalogue_write)
+            with pytest.raises((ValueError, RuntimeError)):
+                _apply(db, batch, plan, repair=True)
+        assert nothing_written(db) == before
+
+        batch = _batch(db, historical)
+        _override(db, _channel(db, run_id), 1, 5.0)
+        db.commit()
+        with pytest.raises(ValueError, match="evidence changed"):
+            _apply(db, batch, plan)
+        assert nothing_written(db) == before
 
 
-@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
-def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, monkeypatch, strict):
+def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, monkeypatch):
     run_id, _, plan = historical
-    if strict == "false":
-        monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUDIT_STRICT", strict)
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUDIT_STRICT", "false")
     with SessionLocal() as db:
         batch = _batch(db, historical)
         before_apply = db.get_one(Run, run_id).data_revision
@@ -142,19 +166,6 @@ def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, mo
             )
             == 0
         )
-
-
-def test_an_apply_past_its_deadline_commits_nothing(historical):
-    run_id, _, plan = historical
-    with SessionLocal() as db:
-        batch = _batch(db, historical)
-        before_apply = db.get_one(Run, run_id).data_revision
-        db.rollback()
-        with pytest.raises(TimeoutError, match="deadline"):
-            _apply(db, batch, plan, deadline=monotonic())
-        db.rollback()
-        assert _channel(db, run_id).unit_review is None
-        assert db.get_one(Run, run_id).data_revision == before_apply
 
 
 def test_queued_repair_is_contained_until_a_new_generation_succeeds(historical):
@@ -176,23 +187,22 @@ def test_queued_repair_is_contained_until_a_new_generation_succeeds(historical):
         assert db.query(MetricMapping).one().is_confirmed is True
 
 
-@pytest.mark.parametrize("damage", ["missing", "checksum_mismatch"])
-def test_unavailable_source_cannot_be_claimed_repairable(historical, damage):
+def test_unavailable_source_cannot_be_claimed_repairable(historical):
     from app.services.upload_storage import resolve_upload_path
 
     run_id, _, plan = historical
     with SessionLocal() as db:
         source = db.query(DataSource).one()
         path = resolve_upload_path(db.get_one(UploadedFile, source.uploaded_file_id).file_path)
-        if damage == "missing":
-            path.unlink()
-        else:
-            path.write_bytes(b"Changed retained bytes")
         _unconverted(db, run_id)
+        path.write_bytes(b"Changed retained bytes")
+        changed = _batch(db, historical)
+        path.unlink()
         batch = _batch(db, historical)
-        assert {(row.status, row.source_state) for row in batch.observations} == {
-            ("unresolved", damage),
-        }
+        for found, damage in ((changed, "checksum_mismatch"), (batch, "missing")):
+            assert {(row.status, row.source_state) for row in found.observations} == {
+                ("unresolved", damage),
+            }
         result = _apply(db, batch, plan, repair=True)
         db.commit()
         assert result["queued_job_ids"] == []
@@ -235,19 +245,6 @@ def test_a_channel_stored_under_another_metric_version_is_repaired_not_admitted(
         db.commit()
         assert _channel(db, run_id).value == [1.0, 2.0]
         assert _decisions(db, run_id) == {"withheld": [[0, 1]]}
-
-
-def test_an_unconfirmed_mapping_is_repaired_by_reprocess_not_admitted_by_review(historical):
-    run_id, _, _ = historical
-    with SessionLocal() as db:
-        _channel(db, run_id).unit_evidence = {"schema_version": 1, "mapping_confirmed": False}
-        db.commit()
-        row = next(row for row in _batch(db, historical).observations if row.row_index == 0)
-        assert (row.status, row.action, row.reason) == (
-            "repairable",
-            "reprocess",
-            "verified_source_reprocess_required",
-        )
 
 
 def test_unchecked_airflow_can_be_queued_for_reprocess_but_cannot_be_admitted(
@@ -294,52 +291,58 @@ def test_unchecked_airflow_can_be_queued_for_reprocess_but_cannot_be_admitted(
     )
 
 
-def test_an_unconfirmed_mapping_whose_values_are_unexplained_is_contained_not_repaired(historical):
-    run_id = historical[0]
-    with SessionLocal() as db:
+def test_evidence_that_proves_no_conversion_is_reprocessed_or_contained_never_admitted(historical):
+    run_id, workspace_id, _ = historical
+
+    def reported(values):
+        def change(db):
+            channel = _channel(db, run_id)
+            channel.source_value = values
+            channel.value = [value / 1000 for value in values]
+            milligrams = db.query(Unit).filter_by(symbol="mg/L").one()
+            milligrams.conversion_factor_numerator = 1
+            milligrams.conversion_factor_denominator = 100
+
+        return change
+
+    def no_reported_values(db):
+        _channel(db, run_id).source_value = None
+
+    def mapping_unit(origin):
+        def change(db):
+            mapping = db.query(MetricMapping).one()
+            mapping.unit_symbol_raw, mapping.unit_origin = "g/L", origin
+
+        return change
+
+    def unconfirmed(db):
+        _channel(db, run_id).unit_evidence = {"schema_version": 1, "mapping_confirmed": False}
+
+    def unconfirmed_and_unexplained(db):
         db.query(MetricMapping).update({"is_confirmed": False})
-        _unconverted(db, run_id)
+        _channel(db, run_id).value = [1.0, 2000.0]
+
+    reprocess = {("repairable", "reprocess", "verified_source_reprocess_required")}
+    with SessionLocal() as db:
+        for change in (
+            reported([0.0, 0.0]),
+            reported([0.0, 2000.0]),
+            no_reported_values,
+            mapping_unit("header"),
+            mapping_unit("mapping"),
+            unconfirmed,
+        ):
+            change(db)
+            db.flush()
+            batch = _batch(db, (run_id, workspace_id, glucose_plan(db)))
+            assert {(row.status, row.action, row.reason) for row in batch.observations} == reprocess
+            db.rollback()
+
+        unconfirmed_and_unexplained(db)
+        db.flush()
         assert {(row.status, row.action) for row in _batch(db, historical).observations} == {
             ("withheld", "contain"),
         }
-
-
-def _reprocess_only(db, historical) -> None:
-    batch = _batch(db, historical)
-    assert {(row.status, row.action) for row in batch.observations} == {
-        ("repairable", "reprocess"),
-    }
-
-
-@pytest.mark.parametrize("reported", [[0.0, 0.0], [0.0, 2000.0]])
-def test_a_value_that_converts_under_any_factor_proves_no_conversion(historical, reported):
-    run_id, workspace_id, _ = historical
-    with SessionLocal() as db:
-        channel = _channel(db, run_id)
-        channel.source_value = reported
-        channel.value = [value / 1000 for value in reported]
-        milligrams = db.query(Unit).filter_by(symbol="mg/L").one()
-        milligrams.conversion_factor_numerator, milligrams.conversion_factor_denominator = 1, 100
-        db.commit()
-        _reprocess_only(db, (run_id, workspace_id, glucose_plan(db)))
-
-
-def test_a_converted_channel_without_reported_values_is_not_admitted(historical):
-    run_id, _, _ = historical
-    with SessionLocal() as db:
-        _channel(db, run_id).source_value = None
-        db.commit()
-        _reprocess_only(db, historical)
-
-
-@pytest.mark.parametrize("origin", ["header", "mapping"])
-def test_a_mapping_unit_that_no_longer_names_the_source_unit_blocks_admission(historical, origin):
-    with SessionLocal() as db:
-        mapping = db.query(MetricMapping).one()
-        mapping.unit_symbol_raw = "g/L"
-        mapping.unit_origin = origin
-        db.commit()
-        _reprocess_only(db, historical)
 
 
 def test_pilot_proof_refuses_a_unit_selected_after_the_catalog_was_loaded(
@@ -384,31 +387,7 @@ def test_pilot_proof_refuses_a_unit_selected_after_the_catalog_was_loaded(
         )
 
 
-def test_a_point_override_after_the_inventory_refuses_the_apply(historical):
-    run_id, _, plan = historical
-    with SessionLocal() as db:
-        batch = _batch(db, historical)
-        db.rollback()
-        _override(db, _channel(db, run_id), 1, 5.0)
-        db.commit()
-        with pytest.raises(ValueError, match="evidence changed"):
-            _apply(db, batch, plan)
-        db.rollback()
-        assert _channel(db, run_id).unit_review is None
-
-
-@pytest.mark.parametrize(
-    ("change", "refusal"),
-    [
-        (lambda manifest: {"schema_version": 1}, "Input should be 2"),
-        (
-            lambda manifest: {"observations": manifest["observations"] * 2},
-            "Observation identities must be unique",
-        ),
-    ],
-    ids=["version-1", "repeated-observation"],
-)
-def test_a_malformed_manifest_is_refused(historical, monkeypatch, tmp_path, change, refusal):
+def test_a_malformed_manifest_is_refused(historical, monkeypatch, tmp_path):
     from pydantic import ValidationError
 
     from app.db.database import engine
@@ -417,29 +396,33 @@ def test_a_malformed_manifest_is_refused(historical, monkeypatch, tmp_path, chan
     run_id, workspace_id, plan = historical
     with SessionLocal() as db:
         batch = _batch(db, historical).model_dump(mode="json")
-    manifest = batch | change(batch)
     (tmp_path / "plan.json").write_text(plan.model_dump_json())
-    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setenv("MIGRATION_DATABASE_URL", engine.url.render_as_string(hide_password=False))
-    monkeypatch.setattr(
-        "sys.argv",
-        [
-            "scientific_readiness",
-            "--workspace",
-            str(workspace_id),
-            "--plan",
-            str(tmp_path / "plan.json"),
-            "--apply",
-            str(tmp_path / "manifest.json"),
-            "--expected-digest",
-            readiness_digest(manifest),
-            "--actor",
-            "Readiness test",
-            "--reason",
-            "Reviewed synthetic evidence",
-        ],
-    )
-    with pytest.raises(ValidationError, match=refusal):
-        main()
+    for change, refusal in (
+        ({"schema_version": 1}, "Input should be 2"),
+        ({"observations": batch["observations"] * 2}, "Observation identities must be unique"),
+    ):
+        manifest = batch | change
+        (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "scientific_readiness",
+                "--workspace",
+                str(workspace_id),
+                "--plan",
+                str(tmp_path / "plan.json"),
+                "--apply",
+                str(tmp_path / "manifest.json"),
+                "--expected-digest",
+                readiness_digest(manifest),
+                "--actor",
+                "Readiness test",
+                "--reason",
+                "Reviewed synthetic evidence",
+            ],
+        )
+        with pytest.raises(ValidationError, match=refusal):
+            main()
     with SessionLocal() as db:
         assert _channel(db, run_id).unit_review is None

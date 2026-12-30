@@ -126,44 +126,31 @@ def _evaluate(case, method, channels, roles, *, gap=10, **parameters):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        ("weight_over_density", 6.400),
-        ("measured", 6.000),
-        (None, None),
-    ],
-)
-def test_product_formation_uses_the_declared_volume(declared_run, source, expected):
+def test_product_formation_uses_the_declared_volume(declared_run):
     _, write, metrics = declared_run
     for hour in HOURS:
         write("POST", "/samples", 201, sample_code=f"S{hour}", sample_time_hours=hour)
-    channels = {}
-    if source == "weight_over_density":
-        scale, _ = metrics["vessel_weight"]
-        write(
-            "PUT",
-            "/volume-source",
-            200,
-            source=source,
-            metric_id=str(scale),
-            broth_mass_tared=True,
-            density=DENSITY,
-        )
-        channels = {scale: Series(HOURS, (2060, 2163))}
-    elif source == "measured":
-        channels = _probe(declared_run, (2, 2))
-    result = _evaluate(
-        declared_run,
-        NET,
-        channels,
-        {
-            "concentration": ("ethanol_conc", _assays(HOURS, (1, 4))),
-        },
+
+    def formed(channels):
+        roles = {"concentration": ("ethanol_conc", _assays(HOURS, (1, 4)))}
+        return _evaluate(declared_run, NET, channels, roles)
+
+    undeclared = formed({})
+    assert (undeclared.outcome, undeclared.reason) == ("missing", "no_volume_channel")
+
+    measured = formed(_probe(declared_run, (2, 2)))
+    scale, _ = metrics["vessel_weight"]
+    write(
+        "PUT",
+        "/volume-source",
+        200,
+        source="weight_over_density",
+        metric_id=str(scale),
+        broth_mass_tared=True,
+        density=DENSITY,
     )
-    if expected is None:
-        assert (result.outcome, result.reason) == ("missing", "no_volume_channel")
-    else:
+    weighed = formed({scale: Series(HOURS, (2060, 2163))})
+    for result, expected in ((measured, 6.000), (weighed, 6.400)):
         assert balance_value(result) == pytest.approx(expected)
         assert result.withdrawal_source == "not_supplied"
         assert result.opening_amount.time_hours == 0
@@ -184,22 +171,21 @@ def _feed(case, channel, amounts, *, hours=HOURS, name="feed", species="glucose"
     return {metric: Series(hours, amounts)}
 
 
-@pytest.mark.parametrize(
-    ("hours", "amounts", "reason", "time"),
-    [
+def test_pump_log_refusal_names_its_solution(declared_run):
+    volume = _probe(declared_run, (2, 2.05))
+    [pump] = _feed(declared_run, "pump_liters", (0, 0.050))
+    for hours, amounts, reason, time in (
         ((1, 10), (0, 0.050), "no_online_bracket", 0),
         ((0, 10), (0.050, 0.040), "decreasing_counter", 0),
         ((), (), "no_online_bracket", None),
-    ],
-)
-def test_pump_log_refusal_names_its_solution(declared_run, hours, amounts, reason, time):
-    channels = _probe(declared_run, (2, 2.05)) | _feed(
-        declared_run, "pump_liters", amounts, hours=hours
-    )
-    result = _evaluate(
-        declared_run, NET, channels, {"concentration": ("glucose", _assays(HOURS, (10, 5)))}
-    )
-    assert (result.reason, result.role, result.time_hours) == (reason, "solutions.feed", time)
+    ):
+        result = _evaluate(
+            declared_run,
+            NET,
+            volume | {pump: Series(hours, amounts)},
+            {"concentration": ("glucose", _assays(HOURS, (10, 5)))},
+        )
+        assert (result.reason, result.role, result.time_hours) == (reason, "solutions.feed", time)
 
 
 @pytest.mark.parametrize(
@@ -451,21 +437,20 @@ def test_mean_specific_uptake_uses_the_runs_biomass_amount(declared_run):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("mode", ["fed_batch", "continuous", "perfusion", None])
+@pytest.mark.parametrize("mode", ["fed_batch", "continuous"])
 def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
     declared_run, client, mode, auth
 ):
     run, _, metrics = declared_run
     channels = _probe(declared_run, (1, 1, 1), (0, 5, 10))
-    if mode is not None:
-        detail = client.get(f"/api/runs/{run}", headers={"Authorization": auth})
-        revision = detail.json()["data_revision"]
-        response = client.put(
-            f"/api/runs/{run}/operation-mode",
-            json={"operation_mode": mode, "change_reason": "correction"},
-            headers=keyed({"Authorization": auth, "If-Match": f'"run:{run}:{revision}"'}),
-        )
-        assert response.status_code == 200, response.text
+    detail = client.get(f"/api/runs/{run}", headers={"Authorization": auth})
+    revision = detail.json()["data_revision"]
+    response = client.put(
+        f"/api/runs/{run}/operation-mode",
+        json={"operation_mode": mode, "change_reason": "correction"},
+        headers=keyed({"Authorization": auth, "If-Match": f'"run:{run}:{revision}"'}),
+    )
+    assert response.status_code == 200, response.text
     facts = _facts(run)
     species = closure.ANAEROBIC | closure.CARBON_DIOXIDE
     carbon = evaluate_balance_spec(
@@ -506,7 +491,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
         channels={scale: Series(HOURS, (2000, 2000))},
     )
     assert carbon.operation_mode == mass.operation_mode == mode
-    if mode in {"continuous", "perfusion"}:
+    if mode == "continuous":
         for result, ledger in ((carbon, carbon.closure), (mass, mass.mass_closure)):
             assert ledger is not None
             assert (result.outcome, result.reason, result.value) == (

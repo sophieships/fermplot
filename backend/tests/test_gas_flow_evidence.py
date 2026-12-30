@@ -118,7 +118,7 @@ def test_unchecked_setpoint_stays_withheld_when_empty_reprocessing_preserves_it(
     )
 
 
-def test_fresh_airflow_records_a_header_check_and_reads_in_molar_flow(
+def test_airflow_is_read_only_with_a_current_header_check(
     gas_flow_ingest_env, client, fresh_airflow
 ):
     with SessionLocal() as db:
@@ -131,6 +131,45 @@ def test_fresh_airflow_records_a_header_check_and_reads_in_molar_flow(
         {"airflow_lpm": pytest.approx([2.676902004377556], rel=1e-9, abs=0)},
         [],
     )
+
+    def withheld():
+        return run_data_admission(client, gas_flow_ingest_env, fresh_airflow) == (
+            {},
+            [("airflow_lpm", "gas_flow_unchecked", 1)],
+        )
+
+    for version, role in ((1, "inlet_gas_flow"), (2, "inlet_gas_flow_setpoint")):
+        with SessionLocal() as db:
+            channel = _airflow_channel(db, fresh_airflow)
+            channel.unit_evidence = {
+                **channel.unit_evidence,
+                "gas_flow_check": {"version": version, "role": role, "unit_origin": "header"},
+            }
+            db.commit()
+        assert withheld()
+
+    with SessionLocal() as db:
+        channel = _airflow_channel(db, fresh_airflow)
+        evidence = dict(channel.unit_evidence)
+        del evidence["gas_flow_check"]
+        channel.unit_evidence = {**evidence, "catalogue_fingerprint": "0" * 64}
+        metric_id = str(channel.measurement_type_id)
+        channel.unit_review = {
+            "schema_version": 2,
+            "groups": [
+                {
+                    "metric_id": metric_id,
+                    "metric_version": channel.measurement_type_version,
+                    "unit_id": str(channel.unit_id),
+                    "decision": "safe",
+                    "catalogue_fingerprint": unit_evidence_fingerprints(db)[metric_id],
+                    "manifest_digests": ["1" * 64],
+                    "rows": [[0, 0]],
+                }
+            ],
+        }
+        db.commit()
+    assert withheld()
 
 
 @pytest.mark.parametrize("check_version", [None, 0], ids=["missing", "stale"])
@@ -170,55 +209,6 @@ def test_normalization_keeps_the_binding_check_evidence(
                 "unit_origin": "header",
             }
     assert run_data_admission(client, gas_flow_ingest_env, run_id) == (
-        {},
-        [("airflow_lpm", "gas_flow_unchecked", 1)],
-    )
-
-
-@pytest.mark.parametrize(
-    ("version", "role"), [(1, "inlet_gas_flow"), (2, "inlet_gas_flow_setpoint")]
-)
-def test_scientific_read_withholds_airflow_with_a_stale_check(
-    gas_flow_ingest_env, client, fresh_airflow, version, role
-):
-    with SessionLocal() as db:
-        channel = _airflow_channel(db, fresh_airflow)
-        channel.unit_evidence = {
-            **channel.unit_evidence,
-            "gas_flow_check": {"version": version, "role": role, "unit_origin": "header"},
-        }
-        db.commit()
-    assert run_data_admission(client, gas_flow_ingest_env, fresh_airflow) == (
-        {},
-        [("airflow_lpm", "gas_flow_unchecked", 1)],
-    )
-
-
-def test_safe_unit_review_cannot_admit_unchecked_airflow(
-    gas_flow_ingest_env, client, fresh_airflow
-):
-    with SessionLocal() as db:
-        channel = _airflow_channel(db, fresh_airflow)
-        evidence = dict(channel.unit_evidence)
-        evidence.pop("gas_flow_check", None)
-        channel.unit_evidence = {**evidence, "catalogue_fingerprint": "0" * 64}
-        metric_id = str(channel.measurement_type_id)
-        channel.unit_review = {
-            "schema_version": 2,
-            "groups": [
-                {
-                    "metric_id": metric_id,
-                    "metric_version": channel.measurement_type_version,
-                    "unit_id": str(channel.unit_id),
-                    "decision": "safe",
-                    "catalogue_fingerprint": unit_evidence_fingerprints(db)[metric_id],
-                    "manifest_digests": ["1" * 64],
-                    "rows": [[0, 0]],
-                }
-            ],
-        }
-        db.commit()
-    assert run_data_admission(client, gas_flow_ingest_env, fresh_airflow) == (
         {},
         [("airflow_lpm", "gas_flow_unchecked", 1)],
     )
