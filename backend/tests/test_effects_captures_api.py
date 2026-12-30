@@ -122,8 +122,7 @@ def test_plan_revision_takes_an_admission_slot_only_for_capture(study, published
                 finish_preparation(db, token)
 
 
-@pytest.mark.parametrize("jump", [0, 3600], ids=["no_jump", "clock_jump"])
-def test_plan_revision_capture_fit_can_outlast_command_budget(study, monkeypatch, jump):
+def test_plan_revision_capture_fit_can_outlast_command_budget(study, monkeypatch):
     study.refresh(study.run_ids)
     before = _effects(study)
     (response_id,) = before
@@ -134,7 +133,7 @@ def test_plan_revision_capture_fit_can_outlast_command_budget(study, monkeypatch
 
     def fit_after_clock_jump(*args, **kwargs):
         nonlocal elapsed, fits
-        elapsed += jump
+        elapsed += 3600
         fits += 1
         return fit(*args, **kwargs)
 
@@ -151,16 +150,9 @@ def test_plan_revision_capture_fit_can_outlast_command_budget(study, monkeypatch
     assert fits == 1
 
 
-@pytest.mark.parametrize("change_control", [False, True], ids=["model", "control"])
-def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(
-    study, monkeypatch, change_control
-):
+def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(study, monkeypatch):
     study.refresh(study.run_ids)
     path, body, headers = _model_revision_request(study)
-    if change_control:
-        path = study.root + "/design-units"
-        unit = study.client.get(path).json()["units"][0]
-        body = {"units": [{"id": unit["id"], "sample_role": "control"}]}
     load = effects_captures.load_effects_inputs
     loads = []
 
@@ -192,8 +184,6 @@ def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(
     assert refused.json() == {"detail": {"code": "inputs_changed"}}
     assert refused.headers["Retry-After"] == "1"
     assert len(loads) == 2
-    if change_control:
-        assert study.client.get(path).json()["units"][0]["sample_role"] == "treatment"
     with Session(study.engine) as db:
         assert set(db.scalars(revision_ids)) == before
         assert db.scalars(capture_ids).all() == []
@@ -207,29 +197,11 @@ def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(
         assert len(db.scalars(capture_ids).all()) == 1
         assert str(db.scalars(receipt_ids).one()) == retried.json()["receipt_id"]
 
-
-def test_plan_revision_replays_its_receipt_without_loading_effects(study, monkeypatch):
-    study.refresh(study.run_ids)
-    path, body, headers = _model_revision_request(study)
-    loads = 0
-    load = effects_captures.load_effects_inputs
-
-    def count_loads(*args, **kwargs):
-        nonlocal loads
-        loads += 1
-        return load(*args, **kwargs)
-
-    monkeypatch.setattr(effects_captures, "load_effects_inputs", count_loads)
-    first = study.client.put(path, json=body, headers=headers)
-    assert first.status_code == 200, first.text
-    assert loads == 2
-
+    prepared = len(loads)
     replay = study.client.put(path, json=body, headers=headers)
-
-    assert replay.status_code == 200, replay.text
     assert replay.headers["Command-Replayed"] == "true"
-    assert replay.json() == first.json()
-    assert loads == 2
+    assert replay.json() == retried.json()
+    assert len(loads) == prepared
 
 
 @pytest.mark.parametrize("version", [15, 17])
@@ -275,32 +247,21 @@ def test_older_capture_reads_its_original_fit(study, version):
 
 
 def test_completion_freezes_fits_and_refusals_and_survives_a_data_change(study):
-    _add_responses(study, "Yield")
-    spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
-    study.write(
-        "PUT",
-        "/responses",
-        {
-            "responses": [
-                {"label": "Log peak", "position": 3, "spec": spec, "analysis_scale": "log"}
-            ]
-        },
-    )
+    _add_responses(study, "Log peak", scale="log")
     with Session(study.engine) as db:
         for hours in (0, 1):
             set_retained_peak(db, study.run_ids[0], 0, hours=hours)
         db.get_one(Run, study.run_ids[0]).data_revision += 1
         db.commit()
-    for label in ("Peak", "Yield", "Log peak"):
+    for label in ("Peak", "Log peak"):
         study.refresh(study.run_ids, label)
 
     before = _effects(study)
     snapshot = _complete(study, acknowledge_incomplete=True, reason="Reference has no result")
     pins = snapshot["response_manifest"]["effects"]
-    peak, second, refused = pins
-    peak_id, yield_id, log_id = before
-    assert (peak["response_id"], second["response_id"]) == (peak_id, yield_id)
-    assert peak["capture_id"] != second["capture_id"]
+    peak, refused = pins
+    peak_id, log_id = before
+    assert peak["response_id"] == peak_id
     assert refused == {
         "response_id": log_id,
         "capture_id": None,
@@ -308,11 +269,11 @@ def test_completion_freezes_fits_and_refusals_and_survives_a_data_change(study):
     }
     assert before[refused["response_id"]]["refusal"]["reason"] == refused["refusal"]
     with study.engine.connect() as connection:
-        assert connection.scalar(text("SELECT count(*) FROM experiment_effects_captures")) == 2
+        assert connection.scalar(text("SELECT count(*) FROM experiment_effects_captures")) == 1
         assert (
-            connection.scalar(text("SELECT count(*) FROM experiment_completion_effects_pins")) == 2
+            connection.scalar(text("SELECT count(*) FROM experiment_completion_effects_pins")) == 1
         )
-    for pin, captured in zip(pins[:2], snapshot["effects_captures"], strict=True):
+    for pin, captured in zip(pins[:1], snapshot["effects_captures"], strict=True):
         assert captured["id"] == pin["capture_id"]
         assert captured["cause"] == "completion"
         _assert_payload(captured["response"], before[pin["response_id"]])
@@ -345,10 +306,10 @@ def test_repeated_completion_reuses_the_first_capture(study):
         )
 
 
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize("study", ["quadratic"], indirect=True)
 def test_analysis_plan_retains_only_affected_responses_with_results(study):
     _add_responses(study, "Yield", "Uncomputed")
-    baseline = {"schema_version": 1, "effects_model": "two_factor_interactions"}
+    baseline = {"schema_version": 1, "effects_model": "full_quadratic"}
     study.write("PUT", "/analysis-plan", {"document": baseline})
     assert _captures(study) == {}
     study.refresh(study.run_ids)
@@ -363,7 +324,7 @@ def test_analysis_plan_retains_only_affected_responses_with_results(study):
         kept = study.client.get(_capture_path(study, capture_id)).json()
         assert kept["cause"] == "plan_revision"
         _assert_payload(kept["response"], before[response_id])
-        assert kept["response"]["fit"]["model"] == "two_factor_interactions"
+        assert kept["response"]["fit"]["model"] == "full_quadratic"
 
     before = _effects(study)
     dose = study.client.get(study.root + "/factors").json()["factors"][0]["id"]

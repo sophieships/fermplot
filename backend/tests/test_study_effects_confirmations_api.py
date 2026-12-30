@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Run, Unit
+from app.models.domain import MeasurementType, Run
 from tests.analysis_plan_fixtures import (
     add_other_response,
     effects_artifact_spec,
@@ -142,67 +142,6 @@ def test_confirmation_mean_uses_only_current_runs_and_judges_inclusive_limits(
     assert group["reason"] == "no_current_values"
 
 
-@pytest.mark.parametrize("study", [("blocked-composite", "descriptive", "E2")], indirect=True)
-def test_grouped_confirmations_use_the_declared_fitted_block_and_one_new_unit(
-    study, scalar_fixture
-):
-    _confirm(
-        study,
-        scalar_fixture.root,
-        [(("1.95", "0.35"), 5.25), (("1.95", "0.35"), 5.35)],
-        block="late",
-        replicate_group="Same preparation",
-    )
-
-    [group] = study.effects()["fit"]["confirmations"]
-    assert group["block"] == "late"
-    assert group["m"] == 2
-    assert group["units"] == 1
-    assert group["grouped_units"] is True
-    assert group["mean"] == pytest.approx(5.30)
-    assert group["prediction"]["estimate"] == pytest.approx(5.488452, abs=1e-6)
-    assert group["prediction"]["support"]["leverage"] == pytest.approx(0.2380952381)
-    assert group["inside"] is False
-
-
-@pytest.mark.reference
-@pytest.mark.parametrize("study", [("blocked-composite", "descriptive", "E2")], indirect=True)
-@pytest.mark.parametrize("block", ["future", None])
-def test_unfitted_confirmation_block_keeps_observed_limits(study, scalar_fixture, block):
-    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
-    saved = _revise(
-        study.client,
-        study.experiment_id,
-        {**EMPTY, "response_limits": [{"response_id": peak, "upper": 5.3}]},
-    )
-    assert saved.status_code == 200, saved.text
-    _confirm(study, scalar_fixture.root, [(("1.95", "0.35"), 5.3)], block=block)
-
-    [group] = study.effects()["fit"]["confirmations"]
-    assert group["block"] == block
-    assert group["m"] == group["units"] == 1
-    assert group["mean"] == group["runs"][0]["value"] == 5.3
-    assert group["runs"][0]["limits"][0]["verdict"] == "pass"
-    assert group["prediction"] is group["inside"] is None
-    assert group["reason"] == "execution_block_not_fitted"
-
-
-@pytest.mark.reference
-def test_unlabeled_confirmation_cannot_use_the_sole_named_fit_block(study, scalar_fixture):
-    units = study.client.get(study.root + "/design-units").json()["units"]
-    study.write(
-        "PUT",
-        "/design-units",
-        {"units": [{"id": unit["id"], "block_label": "early"} for unit in units]},
-    )
-    study.refresh(study.run_ids)
-    _confirm(study, scalar_fixture.root, [(("2",), 4)])
-    [group] = study.effects()["fit"]["confirmations"]
-    assert group["mean"] == 4
-    assert group["prediction"] is group["inside"] is None
-    assert group["reason"] == "execution_block_not_fitted"
-
-
 @pytest.mark.reference
 @pytest.mark.usefixtures("enable_effects_artifacts")
 @pytest.mark.parametrize("study", [("blocked-composite", "descriptive", "E2")], indirect=True)
@@ -285,35 +224,6 @@ def test_confirmations_compare_each_block_and_keep_stale_and_missing_evidence(
 
 
 @pytest.mark.usefixtures("enable_effects_artifacts")
-@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
-def test_only_a_compared_runs_result_changes_the_digest_and_saved_effects(study, scalar_fixture):
-    compared, incomplete = _confirm(
-        study,
-        scalar_fixture.root,
-        [(("3.1", "1.5", "6.05"), 6.5), (("3.1", "1.5", None), 6.5)],
-    )
-    saved = study.effects()
-    [group] = saved["fit"]["confirmations"]
-    assert [run["run_id"] for run in group["runs"]] == [str(compared)]
-    artifact = _created_artifact(study, effects_artifact_spec(study))
-
-    def recalculate(run_id):
-        with Session(study.engine) as db, db.begin():
-            set_retained_peak(db, run_id, 6.4)
-            db.get_one(Run, run_id).data_revision += 1
-        study.refresh([run_id])
-        return study.effects()["inputs_digest"], _head(study, artifact)["freshness"]
-
-    digest, freshness = recalculate(incomplete)
-    assert digest == saved["inputs_digest"]
-    assert freshness["data_state"] == "fresh"
-
-    digest, freshness = recalculate(compared)
-    assert digest != saved["inputs_digest"]
-    assert "result_changed" in freshness["reasons"]
-
-
-@pytest.mark.usefixtures("enable_effects_artifacts")
 @pytest.mark.parametrize("study", [("box-behnken", "maximize", "F")], indirect=True)
 def test_a_confirmation_result_never_supplies_a_candidate_limits_unit(study, scalar_fixture):
     spec = effects_artifact_spec(study)
@@ -348,116 +258,3 @@ def test_a_confirmation_result_never_supplies_a_candidate_limits_unit(study, sca
     assert unit == changed["output_unit"]["symbol"]
     assert changed["inputs_digest"] != saved["inputs_digest"]
     assert _head(study, artifact)["freshness"]["reasons"] == ["result_changed"]
-
-
-@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
-def test_confirmation_with_a_different_factor_unit_has_no_prediction(study, scalar_fixture):
-    factor = study.client.get(study.root + "/factors").json()["factors"][0]
-    with Session(study.engine) as db:
-        grams_per_liter = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
-    assert grams_per_liter is not None
-    study.write(
-        "PUT",
-        "/factors",
-        {
-            "factors": [
-                {"id": factor["id"], "unit_id": str(grams_per_liter), "dimensionless": False}
-            ]
-        },
-    )
-    _confirm(
-        study,
-        scalar_fixture.root,
-        [(("3.1", "1.5", "6.05"), value) for value in (6.50, 6.62, 6.41)],
-    )
-
-    response = study.effects()
-    assert response["outcome"] == "fitted"
-    [group] = response["fit"]["confirmations"]
-    assert group["natural"]["A"] == "3.1"
-    assert "A" not in group["coded"]
-    assert group["m"] == 3
-    assert group["mean"] == pytest.approx(6.51)
-    assert (group["prediction"], group["inside"], group["reason"]) == (
-        None,
-        None,
-        "factor_units_differ",
-    )
-
-
-@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
-def test_unspecified_confirmation_runs_have_no_independent_unit_count(study, scalar_fixture):
-    _confirm(
-        study,
-        scalar_fixture.root,
-        [(("3.1", "1.5", "6.05"), value) for value in (6.28, 6.37, 6.46)],
-        replicate_kind="unspecified",
-    )
-
-    [group] = study.effects()["fit"]["confirmations"]
-    assert group["m"] == 3
-    assert group["units"] is None
-    assert group["prediction"]["estimate"] == pytest.approx(6.537932, abs=1e-6)
-    assert group["prediction"]["interval"] is None
-    assert group["inside"] is None
-    assert group["reason"] == "undeclared_replicates"
-
-
-@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
-@pytest.mark.parametrize("conflict", ["settings", "blocks", "whole plots", "fit"])
-def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, conflict):
-    preparation = "Same preparation"
-    if conflict == "fit":
-        unit = study.client.get(study.root + "/design-units").json()["units"][0]
-        study.write(
-            "PUT",
-            "/design-units",
-            {
-                "units": [
-                    {"id": unit["id"], "replicate_kind": "grouped", "replicate_group": preparation}
-                ]
-            },
-        )
-    _confirm(
-        study,
-        scalar_fixture.root,
-        [(("2",), 4), (("10" if conflict == "settings" else "2",), 3)],
-        replicate_group=preparation,
-    )
-    if conflict in ("blocks", "whole plots"):
-        field = "block_label" if conflict == "blocks" else "whole_plot_label"
-        shared = study.effects()
-        assert [group["reason"] for group in shared["fit"]["confirmations"]] == [None]
-        units = study.client.get(study.root + "/design-units").json()["units"]
-        study.write("PUT", "/design-units", {"units": [{"id": units[-1]["id"], field: "late"}]})
-        assert study.effects()["inputs_digest"] != shared["inputs_digest"]
-
-    groups = study.effects()["fit"]["confirmations"]
-    assert len(groups) == (1 if conflict in ("whole plots", "fit") else 2)
-    for group in groups:
-        if group["block"] == "late":
-            assert group["prediction"] is None
-        else:
-            assert group["prediction"]["interval"] is None
-        assert group["units"] is None
-        assert group["inside"] is None
-        assert group["reason"] == "replicate_group_inconsistent"
-
-
-@pytest.mark.parametrize("study", ["log"], indirect=True)
-def test_log_confirmation_keeps_the_point_estimate_when_an_endpoint_overflows(
-    study, scalar_fixture
-):
-    with Session(study.engine) as db:
-        for run_id, value in zip(study.run_ids, (1.5, 6, 1.5, 6), strict=True):
-            set_retained_peak(db, run_id, value)
-        db.commit()
-    study.refresh(study.run_ids)
-    _confirm(study, scalar_fixture.root, [(("1000000",), 4)])
-
-    [group] = study.effects()["fit"]["confirmations"]
-    assert group["prediction"]["estimate"] == pytest.approx(3)
-    assert group["prediction"]["support"]["status"] == "outside_range"
-    assert group["prediction"]["interval"] is None
-    assert group["inside"] is None
-    assert group["reason"] == "prediction_out_of_bounds"

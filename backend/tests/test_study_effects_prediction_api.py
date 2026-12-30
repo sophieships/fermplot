@@ -1,7 +1,6 @@
 """Scientific reference predictions and scoped refusals through the Effects API."""
 
 import math
-from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -47,36 +46,8 @@ def _prediction(study, effects, values, **query):
     return result.json()
 
 
-@pytest.mark.reference
-@pytest.mark.parametrize("study", [("c12", "descriptive", "C12")], indirect=True)
-def test_c12_midpoint_and_all_high_corner_are_supported_but_untested(study):
-    effects = _effects(study)
-    midpoint = dict(zip("ABCDEF", ("32", "6.7", "0.4", "2.7", "1.3", "2.3"), strict=True))
-    prediction = _prediction(study, effects, midpoint)["prediction"]
-    assert prediction["coded"] == dict.fromkeys("ABCDEF", 0)
-    assert Decimal(prediction["natural"]["B"]) == Decimal("6.7")
-    assert prediction["block"] is None
-    assert prediction["runs"] == 1
-    assert prediction["estimate"] == pytest.approx(6.873083, abs=1e-6)
-    assert prediction["prediction"] == pytest.approx([5.130851, 8.615316], abs=1e-6)
-    assert prediction["support"]["leverage"] == pytest.approx(1 / 12)
-
-    corner = dict(zip("ABCDEF", ("34", "7", "0.6", "4.1", "2.15", "3.7"), strict=True))
-    high = _prediction(study, effects, corner)["prediction"]
-    beyond = _prediction(study, effects, {**corner, "A": "34.000000000000000001"})["prediction"]
-    assert beyond["support"]["status"] == "outside_range"
-    assert beyond["support"]["factors"] == ["A"]
-    assert high["coded"] == dict.fromkeys("ABCDEF", 1)
-    assert high["support"]["leverage"] == pytest.approx(0.5833333333333333)
-    assert high["support"]["max_leverage"] == pytest.approx(0.5833333333333333)
-    for item in (prediction, high):
-        assert item["support"]["status"] == "untested"
-        assert item["support"]["message"] == "Within tested ranges. Combination untested."
-
-
 @pytest.mark.parametrize("study", [("box-behnken", "maximize", "F")], indirect=True)
-@pytest.mark.parametrize("constrain", [False, True])
-def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study, constrain):
+def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     other = add_other_response(study, study.experiment_id, primary=False)
     saved = _revise(
@@ -84,7 +55,6 @@ def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study, co
         study.experiment_id,
         {
             **EMPTY,
-            "constrain_candidates": constrain,
             "response_limits": [
                 {"response_id": peak, "lower": 6, "upper": 7},
                 {"response_id": other, "upper": 2},

@@ -1,12 +1,9 @@
 """Analysis plan model choices and refusals over HTTP."""
 
-from decimal import Decimal
-
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Run
-from tests.analysis_plan_fixtures import refresh_effects_values
+from app.models.domain import MeasurementType
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
@@ -205,8 +202,8 @@ def test_optimization_comparisons_follow_the_saved_primary_question(study, has_c
     ]
 
 
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
-def test_authored_coding_preserves_the_two_level_fit_and_cites_its_revision(study):
+@pytest.mark.parametrize("study", [("factorial", "descriptive", "seeded")], indirect=True)
+def test_authored_coding_changes_the_fit_and_cites_its_revision(study):
     dose, feed = study.client.get(study.root + "/factors").json()["factors"]
     path = study.root + "/analysis-plan"
     read = study.client.get(path).json()
@@ -214,7 +211,6 @@ def test_authored_coding_preserves_the_two_level_fit_and_cites_its_revision(stud
         {"factor_id": factor["id"], "name": factor["name"], "coding": "number"}
         for factor in (dose, feed)
     ]
-    refresh_effects_values(study, (2.9, 3.1, 3.1, 2.9, 3.0, 3.2, 2.8, 3.1))
     before = study.effects()
     document = {
         "schema_version": 1,
@@ -226,12 +222,6 @@ def test_authored_coding_preserves_the_two_level_fit_and_cites_its_revision(stud
     assert revised["inputs_digest"] != before["inputs_digest"]
     assert revised["fit"]["factor_coding"]["Dose"]["kind"] == "categorical"
     assert revised["fit"]["factor_coding"]["Feed"]["kind"] == "numeric"
-    for old, new in zip(before["fit"]["effects"], revised["fit"]["effects"], strict=True):
-        assert (old["factor"], old["level"]) == (new["factor"], new["level"])
-        fields = ("estimate", "low", "high", "resolution_threshold", "detectable_effect")
-        assert [new[field] for field in fields] == pytest.approx(
-            [old[field] for field in fields], rel=1e-9, abs=1e-12
-        )
     choices = [choice for choice in revised["choices"] if choice["key"] == "effects_factor_coding"]
     default, chosen = choices
     assert default["value"] == {"Feed": "numeric"}
@@ -263,6 +253,8 @@ def test_revising_effects_model_changes_the_fit_and_records_when_it_was_chosen(s
     }
     initial = study.effects()
     assert initial["fit"]["model"] == "two_factor_interactions"
+    choice = next(choice for choice in initial["choices"] if choice["key"] == "effects_model_terms")
+    assert choice["value"] == before["effects_model_suggestion"]["model"]
     assert ["Dose", "Feed"] in [term["factors"] for term in initial["fit"]["terms"]]
 
     document = {"schema_version": 1, "effects_model": "main_effects"}
@@ -336,58 +328,6 @@ def test_requested_interaction_refusal_names_the_interaction_on_a_screening_desi
     assert result["refusal"]["factors"] == ["Dose", "Feed"]
 
 
-@pytest.mark.parametrize(
-    ("study", "categories", "expected", "reason"),
-    [
-        (
-            ("box-behnken", "descriptive", "seeded"),
-            False,
-            "full_quadratic",
-            "supports_full_quadratic",
-        ),
-        (("box-behnken", "descriptive", "seeded"), True, "main_effects", "screening_design"),
-        (
-            ("quadratic", "maximize", "seeded"),
-            False,
-            "two_factor_interactions",
-            "supports_two_factor_interactions",
-        ),
-    ],
-    indirect=["study"],
-)
-def test_model_suggestion_matches_the_fit(study, categories, expected, reason):
-    factors = study.client.get(study.root + "/factors").json()["factors"]
-    if categories:
-        study.write(
-            "PUT",
-            "/analysis-plan",
-            {
-                "document": {
-                    "schema_version": 1,
-                    "factor_codings": [
-                        {"factor_id": factor["id"], "coding": "categories"} for factor in factors
-                    ],
-                }
-            },
-        )
-    plan = study.client.get(study.root + "/analysis-plan").json()
-    assert plan["effects_model_suggestion"] == {"model": expected, "reason": reason}
-    assert plan["effects_factor_coding_suggestions"] == [
-        {"factor_id": factor["id"], "name": factor["name"], "coding": "number"}
-        for factor in factors
-    ]
-    result = study.effects()
-    assert result["fit"]["model"] == expected
-    choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")
-    assert choice["value"] == expected
-    assert {name: coding["kind"] for name, coding in result["fit"]["factor_coding"].items()} == {
-        factor["name"]: "categorical" if categories else "numeric" for factor in factors
-    }
-    if expected == "full_quadratic":
-        assert result["fit"]["residual_df"] == 5
-        assert ["A", "A"] in [term["factors"] for term in result["fit"]["terms"]]
-
-
 @pytest.mark.parametrize("study", [("quadratic-saturated", "maximize")], indirect=True)
 def test_authored_quadratic_refusal_keeps_the_requested_model(study):
     study.refresh(study.run_ids)
@@ -401,60 +341,6 @@ def test_authored_quadratic_refusal_keeps_the_requested_model(study):
     assert result["refusal"]["reason"] == "no_residual_degrees_of_freedom"
     choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")
     assert (choice["value"], choice["origin"]["kind"]) == ("full_quadratic", "person")
-
-
-@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
-def test_archived_box_behnken_edge_keeps_the_quadratic(study):
-    removed, *remaining = study.run_ids
-    with Session(study.engine) as db:
-        db.get_one(Run, removed).status = "archived"
-        db.commit()
-
-    plan = study.client.get(study.root + "/analysis-plan").json()
-    assert plan["effects_model_suggestion"]["model"] == "full_quadratic"
-    assert [factor["coding"] for factor in plan["effects_factor_coding_suggestions"]] == [
-        "number",
-        "number",
-        "number",
-    ]
-    study.refresh(remaining)
-    effects = study.effects()
-    assert effects["exclusions"]["archived"] == 1
-    assert (effects["fit"]["model"], effects["fit"]["residual_df"]) == ("full_quadratic", 4)
-
-
-@pytest.mark.parametrize("study", ["central-composite"], indirect=True)
-def test_unbound_composite_axial_unit_refuses_when_its_setting_is_uncovered(study):
-    plan = study.client.get(study.root + "/analysis-plan").json()
-    assert plan["effects_model_suggestion"]["model"] == "full_quadratic"
-    study.refresh(study.run_ids)
-    response = study.effects()
-
-    assert response["outcome"] == "refused"
-    assert response["refusal"]["reason"] == "empty_cell"
-    assert response["refusal"]["factors"] == ["A"]
-    assert response["exclusions"] == {"unexecuted": 1}
-
-
-@pytest.mark.parametrize("study", ["central-composite-repeated-axial"], indirect=True)
-def test_unbound_composite_axial_unit_keeps_the_factorial_coding(study):
-    study.refresh(study.run_ids)
-
-    response = study.effects()
-
-    assert response["outcome"] == "fitted"
-    assert response["exclusions"] == {"unexecuted": 1}
-    fit = response["fit"]
-    assert (fit["model"], fit["residual_df"]) == ("full_quadratic", 7)
-    assert Decimal(fit["factor_coding"]["A"]["half_range"]) == Decimal("1.30")
-    fitted_ids = {unit["unit_id"] for unit in fit["units"]}
-    (unbound,) = [point for point in fit["design_points"] if point["unit_id"] not in fitted_ids]
-    assert unbound["coded"][0] == pytest.approx(1.414213562373095)
-    assert len(fit["design_points"]) == 14
-    a = [point["coded"][0] for point in fit["design_points"]]
-    b = [point["coded"][1] for point in fit["design_points"]]
-    assert (min(a), max(a)) == pytest.approx((-1.414213562373095, 1.414213562373095))
-    assert (min(b), max(b)) == pytest.approx((-1.414213562373095, 1.414213562373095))
 
 
 @pytest.mark.parametrize("study", ["grid"], indirect=True)

@@ -254,6 +254,35 @@ def test_prediction_failure_keeps_the_censoring_reason(live):
     assert group.reason == "censored_result"
 
 
+@pytest.mark.parametrize("block", ["future", None])
+def test_a_confirmation_outside_the_fitted_blocks_keeps_only_its_observed_verdict(live, block):
+    run = live.run(5.0, block_label=block)
+    (group,) = live.read(run).fit.confirmations
+    assert _observed(group) == {run.id: (5.0, "pass")}
+    assert (group.block, group.m, group.units, group.mean) == (block, 1, 1, 5.0)
+    assert group.prediction is group.inside is None
+    assert group.reason == "execution_block_not_fitted"
+
+
+def test_a_confirmation_in_another_factor_unit_has_no_prediction(live):
+    run = live.run(4.0)
+    (condition,) = run.unit.conditions
+    other = condition.model_copy(update={"dimensionless": False, "unit_id": uuid4()})
+    unit = run.unit.model_copy(update={"conditions": [other]})
+    (group,) = live.read(run.model_copy(update={"unit": unit})).fit.confirmations
+    assert (group.natural, group.coded) == ({"Dose": Decimal(1)}, {})
+    assert group.mean == 4
+    assert group.prediction is group.inside is None
+    assert group.reason == "factor_units_differ"
+
+
+def test_a_log_forecast_keeps_its_estimate_when_an_endpoint_overflows(live):
+    (group,) = live.read(live.run(4.0, dose="1000"), scale=Scale.LOG).fit.confirmations
+    assert group.prediction is not None and math.isfinite(group.prediction.estimate)
+    assert group.prediction.interval is group.inside is None
+    assert group.reason == "prediction_out_of_bounds"
+
+
 def test_a_stale_censored_result_is_left_out_like_any_stale_result(live):
     stale = live.run(5.0, **ABOVE_12, freshness="stale")
     exact = live.run(4.0, method="max:v1")

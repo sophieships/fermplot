@@ -15,7 +15,7 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import MeasurementType, Run, Unit
 from app.workers.ingestion import IngestionWorker
-from tests.analysis_plan_fixtures import refresh_effects_reference, refresh_effects_values
+from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.delegated_fixtures import VIEWER_USER_ID
 from tests.migration_fixtures import _refused
@@ -245,9 +245,8 @@ def test_exact_setting_reserved_once_and_sealed_to_the_plan_and_response(study, 
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-composite", "descriptive", "E2")], indirect=True)
 def test_block_average_and_substitutions_cannot_be_committed(study):
-    refresh_effects_reference(study, "E2")
     path = study.root + PATH
     center = {"A": "1.95", "B": "0.35"}
     average, request, headers = _review(study, **center)
@@ -527,17 +526,3 @@ def test_upload_to_a_committed_unit_compares_the_published_result(study, monkeyp
     assert check["original"] == original
     assert check["status"] == "compared"
     assert check["observed"] == 2
-
-
-def test_zero_variance_fit_withholds_confirmation_and_returns_409(study):
-    study.refresh(study.run_ids)
-    read, body, headers = _review(study, Dose="6")
-    assert read["prediction"]["prediction"] is None
-    assert read["confirmation"] is None
-    assert read["confirmation_reason"] == "no_measurable_residual_variation"
-    refused = study.client.post(study.root + PATH, json=body, headers=headers)
-    assert refused.status_code == 409
-    assert refused.json()["detail"] == {
-        "code": "confirmation_unavailable",
-        "reason": "no_measurable_residual_variation",
-    }

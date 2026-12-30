@@ -166,3 +166,24 @@ def test_single_setting_failing_its_own_limit_excludes_the_whole_grid():
     assert result["pointwise_status"] == result["robust_status"] == "infeasible"
     assert result["pointwise"] is result["robust"] is None
     assert result["evaluated_points"] == 1 and result["checked_boxes"] == 0
+
+
+def test_box_behnken_grid_finds_the_best_center_and_the_best_robust_setting():
+    fit = _fit(_fixture("F")["inputs"], model="full_quadratic", numeric=True, authored=True)
+    assert fit.predictor is not None
+    axes = {
+        "B": EquipmentAxis(low="-1.45", high="2.15", step="1.8", half_width="0.1"),
+        "C": EquipmentAxis(low="1.35", high="6.15", step="2.4", half_width="0.1"),
+        "A": EquipmentAxis(low="0.65", high="3.25", step="1.3", half_width="0.1"),
+    }
+    result = search_equipment_grid(fit.predictor, [], axes, objective=MIN)
+    assert (result["total_points"], result["feasible_points"]) == (27, 19)
+    assert result["pointwise_status"] == result["robust_status"] == "optimal"
+    assert result["pointwise"] is not None and result["robust"] is not None
+    best = result["pointwise"]
+    assert best["center"]["natural"] == {"A": "0.65", "B": "-1.45", "C": "3.75"}
+    assert best["center"]["estimate"] == pytest.approx(2.940875)
+    witness = best["tolerance"]["counterexample"]
+    assert witness is not None and witness["reason"] == "outside_range"
+    assert witness["natural"] == {"A": "0.55", "B": "-1.45", "C": "3.75"}
+    assert result["robust"]["natural"] == {"A": "1.95", "B": "0.35", "C": "3.75"}

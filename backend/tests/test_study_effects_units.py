@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.response_objective import ResponseObjective
 from app.services.effects.fit import cell_means as study_effects_cell_means
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.model import (
@@ -15,7 +16,7 @@ from app.services.effects.fit.model import (
 from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.result import Scale, StudyEffects
 from app.services.effects.retained import read as study_effects_read
-from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.prepared_design import ActiveFactor, prepare_effects_design
 from app.services.effects.retained.read import study_effects
 from app.services.experiment_refusals import ExperimentRefused
 from tests.prepared_study_fixtures import EFFECTS_PLAN
@@ -595,3 +596,54 @@ def test_a_log_response_with_a_non_positive_value_is_refused(prepared_studies, t
 
     assert (entry.outcome, entry.refusal.reason) == ("refused", "non_positive_response")
     assert (entry.refusal.unit_id, entry.refusal.unit_name) == (str(zero.unit.id), "Flask 0")
+
+
+@pytest.mark.parametrize(
+    ("declarations", "split"),
+    [
+        ({}, True),
+        ({"archived": True}, True),
+        ({"design_role": "validation"}, False),
+        ({"sample_role": "blank"}, False),
+        ({"archived": True, "design_role": "validation"}, False),
+    ],
+    ids=["executed", "archived", "validation", "blank", "archived validation"],
+)
+def test_a_whole_plot_label_counts_only_on_a_unit_of_the_design(
+    prepared_studies, titer, blocked, declarations, split
+):
+    labeled = prepared_studies.run(
+        {titer.id: 10.0}, {DOSE.id: "1"}, whole_plot_label="P1", **declarations
+    )
+    assert not prepare_effects_design(blocked, [DOSE], {}, None, {}).split_plot
+    assert prepare_effects_design([*blocked, labeled], [DOSE], {}, None, {}).split_plot is split
+
+
+@pytest.mark.parametrize(
+    ("objective", "kind", "label", "available"),
+    [
+        ("maximize", "numeric", None, True),
+        ("descriptive", "numeric", None, False),
+        ("maximize", "categorical", None, False),
+        ("maximize", "numeric", "P", False),
+    ],
+    ids=["numeric", "no objective", "categorical", "split plot"],
+)
+def test_equipment_needs_an_objective_and_an_independent_numeric_fit(
+    prepared_studies, titer, objective, kind, label, available
+):
+    titer = titer.model_copy(update={"objective": ResponseObjective(objective)})
+    factor = ActiveFactor(uuid4(), "Dose", 1, kind)
+    runs = [
+        prepared_studies.run(
+            {titer.id: value},
+            {factor.id: dose},
+            whole_plot_label=label and f"{label}{index}",
+        )
+        for index, (dose, value) in enumerate((("1", 4.0), ("1", 6.0), ("2", 7.0), ("2", 9.0)))
+    ]
+    study = prepared_studies.study([titer], runs)
+    read, _, _ = study_effects(
+        study, (factor,), {titer.id: prepared_studies.scale(Scale.RAW)}, EFFECTS_PLAN
+    )
+    assert (titer.id in read.equipment) is available

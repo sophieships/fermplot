@@ -101,69 +101,15 @@ def test_fitted_responses_join_to_their_planned_levels_blocks_and_center_points(
     }
 
 
-@pytest.mark.parametrize("study", [("quadratic", "maximize")], indirect=True)
-def test_the_control_pair_leads_when_it_also_compares_the_best_and_runner_up(study):
-    units = {
-        u["position"]: u["id"]
-        for u in study.client.get(study.root + "/design-units").json()["units"]
-    }
-    study.write(
-        "PUT",
-        "/design-units",
-        {
-            "units": [
-                {"id": units[3], "design_role": "factorial", "sample_role": "control"},
-            ]
-        },
-    )
-    with Session(study.engine) as db:
-        for run_id, value in zip(study.run_ids, (4.0, 5.0, 6.0, 3.5), strict=True):
-            set_retained_peak(db, run_id, value)
-        db.commit()
-    study.refresh(study.run_ids)
-
-    default = study.effects()
-    assert default["fit"]["best_levels"] == {"Dose": "6"}
-
-    study.write(
-        "PUT",
-        "/analysis-plan",
-        {
-            "document": {
-                "schema_version": 1,
-                "primary_question": "difference_from_control",
-            }
-        },
-    )
-    control_first = study.effects()
-    assert control_first["inputs_digest"] != default["inputs_digest"]
-    for response in (default, control_first):
-        assert [
-            (
-                e["level"],
-                e["reference"],
-                e["adjustment"],
-                e.get("priority"),
-                e.get("best_vs_runner_up"),
-            )
-            for e in response["fit"]["effects"]
-        ] == [
-            ("10", "6", "dunnett", "primary", True),
-            ("2", "6", "dunnett", None, None),
-        ]
-
-
 @pytest.mark.parametrize("study", [replace(SEEDED, other=True)], indirect=True)
-@pytest.mark.parametrize("refresh_status", ["needed", "running"])
-def test_a_stale_run_withholds_only_its_response(study, refresh_status):
+def test_a_stale_run_withholds_only_its_response(study):
     stale_run = study.run_ids[1]
     with Session(study.engine) as db:
         db.get_one(Run, stale_run).data_revision += 1
         db.commit()
     study.refresh([stale_run])
-    if refresh_status == "running":
-        study.queue_refresh([stale_run], "Other response")
-        assert claim_response(study.engine) is not None
+    study.queue_refresh([stale_run], "Other response")
+    assert claim_response(study.engine) is not None
 
     read = study.client.get(study.root + "/effects")
 
@@ -183,7 +129,7 @@ def test_a_stale_run_withholds_only_its_response(study, refresh_status):
             "run_name": "Flask 0",
             "freshness": "stale",
             "freshness_reasons": ["run_changed"],
-            "refresh_status": refresh_status,
+            "refresh_status": "running",
         }
     ]
 

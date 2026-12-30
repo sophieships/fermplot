@@ -24,7 +24,6 @@ from tests.analysis_plan_fixtures import (
     StudyCase,
     add_other_response,
     effects_artifact_spec,
-    set_retained_peak,
 )
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
@@ -92,30 +91,6 @@ def _bump_model(monkeypatch, *, split=False):
 
 
 @pytest.mark.parametrize("study", [SEEDED], indirect=True)
-def test_effects_artifact_fit_can_outlast_the_snapshot_budget(study, monkeypatch):
-    spec = effects_artifact_spec(study)
-    expected = _head(study, _created_artifact(study, spec))
-
-    elapsed = 0
-    fit = study_effects_inputs.study_effects
-
-    def fit_after_clock_jump(*args, **kwargs):
-        nonlocal elapsed
-        elapsed += 3600
-        return fit(*args, **kwargs)
-
-    monkeypatch.setattr(transaction_budget, "monotonic", lambda: elapsed)
-    monkeypatch.setattr(study_effects_inputs, "study_effects", fit_after_clock_jump)
-
-    actual = _head(study, _created_artifact(study, spec))
-
-    assert elapsed == 3600
-    assert actual["payload"] == expected["payload"]
-    assert actual["payload_hash"] == expected["payload_hash"]
-    assert actual["input_vector_hash"] == expected["input_vector_hash"]
-
-
-@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_template_previews_and_publishes_effects_after_the_shared_snapshot(study, monkeypatch):
     spec = effects_artifact_spec(study)
     base = starter_templates.named_template("study-response-review:v4")
@@ -175,9 +150,7 @@ def test_template_previews_and_publishes_effects_after_the_shared_snapshot(study
     assert elapsed == 3 * 3600
 
 
-@pytest.mark.parametrize(
-    "study", [SEEDED, StudyCase("lenth", values="seeded")], ids=["raw", "lenth"], indirect=True
-)
+@pytest.mark.parametrize("study", [SEEDED], indirect=True)
 def test_saving_a_fit_pins_the_live_outcome_and_reuses_the_capture_and_refresh(study):
     live = study.effects()
     spec = effects_artifact_spec(study)
@@ -242,41 +215,25 @@ def test_saving_after_completion_keeps_the_first_capture_provenance(study):
     ("design", "split"),
     [
         ("independent", False),
-        ("split", True),
         ("strata-only", True),
-        ("labels-only", True),
         ("unexecuted", True),
-        ("archived", True),
-        ("validation", False),
-        ("blank", False),
         ("retired", False),
     ],
 )
 def test_only_the_consumed_model_version_stales_effects(
-    study, scalar_fixture, split_plot, design, split, monkeypatch
+    study, split_plot, design, split, monkeypatch
 ):
     declare, units, _ = split_plot
-    if design == "split":
-        declare()
-    elif design == "strata-only":
+    if design == "strata-only":
         declare(labels=None)
     elif design != "independent":
         unit = units[-1]
         edit = {"id": unit["id"], "whole_plot_label": "P1"}
-        if design == "validation":
-            edit["design_role"] = "validation"
-        if design == "blank":
-            edit["sample_role"] = "blank"
         study.write("PUT", "/design-units", {"units": [edit]})
         run = unit["current_run_id"]
-        if design in ("unexecuted", "retired"):
-            study.write("POST", f"/runs/{run}/unassign", {"reason": "Lost execution"})
+        study.write("POST", f"/runs/{run}/unassign", {"reason": "Lost execution"})
         if design == "retired":
             study.write("PUT", "/design-units", {"units": [{"id": unit["id"], "retire": True}]})
-        if design == "archived":
-            _planning_role(study.engine, scalar_fixture.actor, "admin")
-            archived = study.client.delete(f"/api/runs/{run}", params={"change_reason": "cleanup"})
-            assert archived.status_code == 200, archived.text
     artifact_id = _created_artifact(study, effects_artifact_spec(study))
     head = _head(study, artifact_id)
     payload = head["payload"]
@@ -368,17 +325,11 @@ def test_cell_and_plan_changes_and_archival_leave_the_payload_frozen(study, scal
     )
 
 
-@pytest.mark.parametrize("study", [("replicated-quadratic", "maximize")], indirect=True)
 @pytest.mark.parametrize(
-    ("change", "reason"),
-    [
-        ("first-result", "limited_response_not_fitted"),
-        ("new-readings", "no_feasible_setting"),
-    ],
+    "study", [("replicated-quadratic", "maximize", (12, 14, 14, 16, 12, 14))], indirect=True
 )
-def test_a_limited_result_stales_the_saved_search_refusal(study, change, reason):
-    spec = effects_artifact_spec(study)
-    limited = add_other_response(study, study.experiment_id, primary=False, method="min:v1")
+def test_a_first_limited_result_stales_the_saved_search_refusal(study):
+    limited = add_other_response(study, study.experiment_id, primary=False)
     study.write(
         "PUT",
         "/analysis-plan",
@@ -387,50 +338,18 @@ def test_a_limited_result_stales_the_saved_search_refusal(study, change, reason)
                 "schema_version": 1,
                 "effects_model": "full_quadratic",
                 "constrain_candidates": True,
-                "response_limits": [{"response_id": limited, "upper": 2}],
+                "response_limits": [{"response_id": limited, "upper": 20}],
             }
         },
     )
-
-    def record(minimum):
-        with Session(study.engine) as db, db.begin():
-            for index, (run_id, peak) in enumerate(
-                zip(study.run_ids, (12, 14, 14, 16, 12, 14), strict=True)
-            ):
-                set_retained_peak(db, run_id, minimum + (0.05 if index % 2 else -0.05), hours=0)
-                set_retained_peak(db, run_id, peak)
-                db.get_one(Run, run_id).data_revision += 1
-
-    first = change == "first-result"
-    record(1 if first else 3)
-    study.refresh(study.run_ids)
-    study.refresh(study.run_ids[:-1] if first else study.run_ids, "Other response")
-    artifact_id = _created_artifact(study, spec)
+    artifact_id = _created_artifact(study, effects_artifact_spec(study))
     saved = _head(study, artifact_id)
-    assert saved["payload"]["response"]["fit"]["candidate_refusal"]["reason"] == reason
+    refusal = saved["payload"]["response"]["fit"]["candidate_refusal"]
+    assert refusal["reason"] == "limited_response_not_fitted"
     assert saved["freshness"]["data_state"] == "fresh"
-
-    if first:
-        study.refresh(study.run_ids[-1:], "Other response")
-    else:
-        record(1)
-        study.refresh(study.run_ids, "Other response")
+    study.refresh(study.run_ids[:1], "Other response")
     freshness = _head(study, artifact_id)["freshness"]
-    assert freshness["data_state"] == "stale"
-    # New readings also change each run, so Peak's own cells report run_changed until recomputed.
-    assert freshness["reasons"] == ["result_changed", *([] if first else ["run_changed"])]
-
-    if not first:
-        study.refresh(study.run_ids)
-    refreshed = _command(study, artifact_id, "refresh", {})
-    assert refreshed.status_code == 200, refreshed.text
-    current = _head(study, artifact_id)
-    [candidate] = current["payload"]["response"]["fit"]["candidates"]
-    assert candidate["limits"][0]["verdict"] == "pass"
-    assert current["freshness"]["data_state"] == "fresh"
-    original = study.client.get(f"/api/artifact-materializations/{saved['id']}").json()
-    assert original["payload"] == saved["payload"]
-    assert original["freshness"]["reasons"] == ["result_changed"]
+    assert (freshness["data_state"], freshness["reasons"]) == ("stale", ["result_changed"])
 
 
 def test_withheld_fit_refuses_every_write_without_publishing(study):

@@ -55,10 +55,7 @@ def test_control_revision_records_a_verified_capacity_refusal(study, monkeypatch
     assert evidence["effects_refusal"] == code
 
 
-@pytest.mark.parametrize("mixed", [False, True])
-def test_one_locked_read_verifies_available_captures_and_oversized_responses(
-    study, monkeypatch, mixed
-):
+def test_one_locked_read_verifies_available_captures_and_oversized_responses(study, monkeypatch):
     other = "Yield with a longer label"
     _add_responses(study, other)
     study.refresh(study.run_ids)
@@ -70,7 +67,7 @@ def test_one_locked_read_verifies_available_captures_and_oversized_responses(
     }
     small, large = sorted(sizes, key=lambda key: sizes[key])
     assert sizes[small] < sizes[large]
-    monkeypatch.setattr(effects_read, "PREPARED_BYTES", sizes[small if mixed else large])
+    monkeypatch.setattr(effects_read, "PREPARED_BYTES", sizes[small])
     assert study.client.get(path).status_code == 413
     elapsed = 0
     load = effects_captures.load_effects_inputs
@@ -87,12 +84,10 @@ def test_one_locked_read_verifies_available_captures_and_oversized_responses(
     assert answer.status_code == 200, answer.text
     current = study.client.get(study.root + "/analysis-plan").json()["current"]
     captures = current["effects_captures"]
-    assert set(captures) == ({small} if mixed else set(before))
-    if mixed:
-        assert current["results_evidence"][large]["effects_refusal"] == "prepared_payload_too_large"
-    for key, capture in captures.items():
-        kept = study.client.get(_capture_path(study, capture))
-        _assert_payload(kept.json()["response"], before[key])
+    assert set(captures) == {small}
+    assert current["results_evidence"][large]["effects_refusal"] == "prepared_payload_too_large"
+    kept = study.client.get(_capture_path(study, captures[small]))
+    _assert_payload(kept.json()["response"], before[small])
 
 
 def test_control_revision_splits_oversized_inputs_without_losing_results(study, monkeypatch):

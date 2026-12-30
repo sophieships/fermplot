@@ -5,7 +5,6 @@ from uuid import uuid4
 import pytest
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from tests.analysis_plan_fixtures import refresh_effects_reference
 from tests.analysis_plan_fixtures import study as study
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _design_edit, _design_seed, _duplicate_command
@@ -18,9 +17,8 @@ from tests.test_effects_captures_api import _assert_payload, _capture_path
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
 def test_model_terms_keep_the_design_and_capture_each_prior_fit(study):
-    refresh_effects_reference(study, "F")
     client, experiment = study.client, study.experiment_id
     before = study.effects()
     conditions = client.get(study.root + "/conditions").json()["assignments"]

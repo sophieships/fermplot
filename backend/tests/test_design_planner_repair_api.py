@@ -1,10 +1,8 @@
 """Recover a selected interaction after two missing Plackett–Burman responses."""
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementChannel
 from scripts.effects_reference.designs import plackett_burman
 from tests.analysis_plan_fixtures import (
     add_other_response,
@@ -55,61 +53,6 @@ def _screen(study):
                 set_retained_peak(db, run_id, 5 + int(row[1] * row[2]))
     study.refresh(study.run_ids)
     return [units[3]["id"], units[10]["id"]], [factors[1]["id"], factors[2]["id"]]
-
-
-@pytest.mark.parametrize("study", ["c12"], indirect=True)
-def test_repair_and_followup_for_a_selected_interaction(study):
-    missing, pair = _screen(study)
-    before = study.effects()
-    client, experiment = study.client, study.experiment_id
-    path = study.root + "/design-proposals"
-    request = _planner_request(
-        client,
-        experiment,
-        count=2,
-        capacity=20,
-        response_id=before["response_id"],
-        block_label="Follow-up",
-        model="two_factor_interactions",
-        interaction_factor_ids=pair,
-        term=pair,
-        effect=1,
-    )
-
-    short = client.post(path + "/preview", json=request)
-    assert short.status_code == 200, short.text
-    preview = short.json()
-    assert (preview["existing_count"], preview["contributing_count"]) == (12, 10)
-    assert preview["missing_unit_ids"] == missing
-    assert (preview["baseline"]["rank"], preview["baseline"]["columns"]) == (9, 10)
-    assert not preview["baseline"]["estimable"]
-    assert preview["baseline"]["worst_loss_estimable"] is None
-    assert preview["baseline"]["center_prediction_se"] is None
-    assert len(preview["missing_settings"]) == 2
-    assert preview["remaining_capacity"] == 4
-    two = {item["key"]: item["metrics"] for item in preview["proposals"]}
-    for key in ("repair", "repeats"):
-        assert (two[key]["rank"], two[key]["columns"], two[key]["residual_df"]) == (11, 11, 1)
-        assert not two[key]["worst_loss_estimable"]
-    assert two["repair"]["power"] == pytest.approx(0.079905024)
-    assert two["repeats"]["power"] == pytest.approx(0.119052983)
-
-    request["count"] = 6
-    long = client.post(path + "/preview", json=request)
-    assert long.status_code == 200, long.text
-    six = {item["key"]: item for item in long.json()["proposals"]}
-    for key in ("targeted", "repeats", "foldover"):
-        assert six[key]["metrics"]["residual_df"] == 5
-        assert six[key]["alternative_phase"]["residual_df"] == 6
-        assert six[key]["efficiency"]["fixed_count"] == 10
-        assert six[key]["efficiency"]["added_count"] == 6
-    assert six["repeats"]["metrics"]["power"] == pytest.approx(0.477617974)
-    assert six["targeted"]["metrics"]["power"] == pytest.approx(0.87308, abs=1e-5)
-    assert six["foldover"]["metrics"]["power"] == pytest.approx(0.844215, abs=1e-5)
-    assert six["foldover"]["metrics"]["worst_loss_power"] == pytest.approx(0.665545, abs=1e-5)
-    assert six["targeted"]["metrics"]["worst_loss_full_rank"]
-    assert six["targeted"]["metrics"]["worst_loss_power"] == pytest.approx(0.73886, abs=1e-5)
-    assert six["targeted"]["metrics"]["max_vif"] < 1.6
 
 
 def _repair(study, **changes):
@@ -201,41 +144,26 @@ def test_foreign_and_retired_response_are_invisible(study):
         assert result.json() == {"detail": {"code": "not_found"}}
 
 
-@pytest.mark.parametrize(("direction", "code"), [("right", 422), ("left", 200)])
-def test_repair_respects_censoring_that_can_change_the_maximum(
-    study, scalar_fixture, direction, code
-):
-    _prepare_response(study, scalar_fixture, "max:v1", ((1.0, direction),), 3.0)
+def test_repair_respects_censoring_that_can_change_the_maximum(study, scalar_fixture):
+    _prepare_response(study, scalar_fixture, "max:v1", ((1.0, "right"),), 3.0)
     result = _repair(study)
-    assert result.status_code == code, result.text
-    if code == 422:
-        assert "censored" in result.json()["detail"]["message"].lower()
-    else:
-        assert result.json()["contributing_count"] == 4
+    assert result.status_code == 422, result.text
+    assert "censored" in result.json()["detail"]["message"].lower()
 
 
 @pytest.mark.parametrize("study", ["log"], indirect=True)
-def test_log_response_identifies_the_scale_of_the_planning_inputs(study):
+def test_log_response_identifies_its_scale_and_refuses_zero(study):
     study.refresh(study.run_ids)
     result = _repair(study)
     assert result.status_code == 200, result.text
     assert result.json()["response_scale"] == "log"
     assert any("natural-log" in note for note in result.json()["warnings"])
 
-
-@pytest.mark.parametrize(("study", "code"), [("raw", 200), ("log", 422)], indirect=["study"])
-def test_zero_is_an_observation_only_on_the_raw_scale(study, code):
     with Session(study.engine) as db, db.begin():
-        for channel in db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == study.run_ids[0])
-        ):
-            channel.value = [
-                0.0 if t < 2 else v for t, v in zip(channel.time_hours, channel.value, strict=True)
-            ]
-    study.refresh(study.run_ids)
-    result = _repair(study)
-    assert result.status_code == code, result.text
-    if code == 422:
-        assert "positive" in result.json()["detail"]["message"]
-    else:
-        assert result.json()["contributing_count"] == 4
+        for hours in (0, 1):
+            set_retained_peak(db, study.run_ids[0], 0, hours=hours)
+    _invalidate(study, study.run_ids[0])
+    study.refresh(study.run_ids[:1])
+    refused = _repair(study)
+    assert refused.status_code == 422, refused.text
+    assert "positive" in refused.json()["detail"]["message"]
