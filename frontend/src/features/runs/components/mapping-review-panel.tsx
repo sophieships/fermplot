@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/table';
 import { UnitPicker } from '@/components/unit-picker';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
+import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import {
@@ -57,6 +58,24 @@ const RESOLUTION_METHODS = {
 
 function hasKnownResolutionMethod(mapping: MetricMapping): boolean {
   return Object.hasOwn(RESOLUTION_METHODS, mapping.resolution_method);
+}
+
+function reprocessOutcome(
+  status: IngestionAcceptedResponse['status']
+): { message: string } | { failure: string } {
+  switch (status) {
+    case 'pending':
+    case 'running':
+      return { message: 'Reprocessing the source.' };
+    case 'completed':
+      return { message: 'Source reprocessed.' };
+    case 'superseded':
+      return { message: 'A newer reprocess replaced this one.' };
+    case 'failed':
+      return { failure: 'Reprocessing failed.' };
+    case 'dead_letter':
+      return { failure: 'Reprocessing stopped after a failure and will not restart by itself.' };
+  }
 }
 
 function UnitCell({
@@ -202,8 +221,8 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [owedReprocess, setOwedReprocess] = useState<ReadonlySet<string>>(new Set());
-  const [lastReprocessId, setLastReprocessId] = useState<string | null>(null);
+  /** Why each confirmed mapping still needs its source reprocessed, by mapping ID. */
+  const [owedReprocess, setOwedReprocess] = useState<ReadonlyMap<string, string>>(new Map());
   const [reprocessTarget, setReprocessTarget] = useState<{
     mapping: MetricMapping;
     unitId?: string;
@@ -307,19 +326,23 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
 
   async function reprocess(mapping: MetricMapping, changeReason: RequiredChangeReason) {
     setPendingId(mapping.id);
-    setLastReprocessId(mapping.id);
     setMessage(null);
-    const job = await ingestion.reprocess(mapping.data_source_id, changeReason);
+    const owe = (failure: string) =>
+      setOwedReprocess((current) => new Map(current).set(mapping.id, failure));
+    const job = await ingestion.reprocess(mapping, changeReason, owe);
     setPendingId(null);
+    if (job === null) return;
+    const outcome = reprocessOutcome(job.status);
+    if ('failure' in outcome) {
+      owe(outcome.failure);
+      return;
+    }
     setOwedReprocess((current) => {
-      const next = new Set(current);
-      if (job === null) next.add(mapping.id);
-      else next.delete(mapping.id);
+      const next = new Map(current);
+      next.delete(mapping.id);
       return next;
     });
-    if (job !== null) {
-      setMessage(`${mapping.original_column} confirmed. Reprocessing the source.`);
-    }
+    setMessage(`${mapping.original_column} confirmed. ${outcome.message}`);
   }
 
   return (
@@ -386,9 +409,9 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                     <UnitCell mapping={mapping}>
                       {canReview && owedReprocess.has(mapping.id) ? (
                         <div className="space-y-1 pt-1">
-                          {lastReprocessId === mapping.id && ingestion.error && (
+                          {pendingId !== mapping.id && (
                             <p role="alert" className="max-w-56 text-xs text-destructive">
-                              {ingestion.error}
+                              {owedReprocess.get(mapping.id)}
                             </p>
                           )}
                           <Button
