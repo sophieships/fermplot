@@ -411,7 +411,10 @@ describe('CohortPanelGrid y scale (#895)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Titer log' }));
     fireEvent.click(screen.getByRole('button', { name: 'Titer export' }));
 
-    expect(onExportPanel).toHaveBeenCalledWith('titer', 'log');
+    expect(onExportPanel).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'titer' }),
+      expect.objectContaining({ yScale: 'log' })
+    );
   });
 
   it('keeps a panel with a value at or below zero linear and says why', () => {

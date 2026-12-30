@@ -2192,6 +2192,20 @@
       "responses": [
         {"key": "mean", "method": "mean_specific_rate:v1", "unit": "pmol/cell/day", "expected": 4.304659}
       ]
+    },
+    {
+      "key": "balance-productivity-final-draw",
+      "kind": "balance",
+      "responses": [
+        {"key": "productivity", "method": "volumetric_productivity:v1", "unit": "g/(L·h)", "expected": 2.731707}
+      ]
+    },
+    {
+      "key": "balance-integrals-off-ivcd-clock",
+      "kind": "balance",
+      "responses": [
+        {"key": "integrals", "method": "viable_cell_integrals:v1", "unit": "cells·day", "expected": 4.25e9}
+      ]
     }
   ]
 }

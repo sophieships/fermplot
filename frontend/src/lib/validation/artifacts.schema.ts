@@ -246,6 +246,12 @@ export const StoredArtifactSpecSchema = ArtifactSpecSchema.or(
   })
 );
 
+const OutsideCalibratedSpanNoteSchema = z.strictObject({
+  code: z.literal('outside_calibrated_span'),
+  lower_ph: z.string().min(1),
+  upper_ph: z.string().min(1),
+});
+
 const SeriesEvidenceSchema = z
   .object({
     series_id: SeriesIdSchema,
@@ -268,6 +274,9 @@ const SeriesEvidenceSchema = z
     timestamps: z.array(DatetimeSchema.nullable()),
     values: z.array(z.number().finite()),
     qualities: z.array(QualitySchema),
+    reading_notes: z
+      .record(z.string().regex(/^\d+$/), z.array(OutsideCalibratedSpanNoteSchema))
+      .optional(),
     gap_after: z.array(z.boolean()),
     median_interval_hours: z.number().finite().nullable(),
     original_point_count: CountSchema,

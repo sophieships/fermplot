@@ -56,7 +56,7 @@ export function useReceiptCommand<R>({
   async function run<T extends R>(
     signature: string,
     send: (key: string) => Promise<T>,
-    options?: { target: string; onFailure: (error: string) => void }
+    options?: { target: string; onFailure?: (error: string) => void }
   ): Promise<T | null> {
     const keys = options ? replay.forTarget(options.target) : replay;
     const attempt = keys.begin(signature);
@@ -90,7 +90,7 @@ export function useReceiptCommand<R>({
         ? getApiErrorMessage(failure)
         : (refused?.error ??
           'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.');
-      options?.onFailure(error);
+      options?.onFailure?.(error);
       setState({
         ...IDLE,
         busy: true,

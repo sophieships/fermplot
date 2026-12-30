@@ -123,6 +123,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "attempt_lease_expired": TRANSIENT,
         "scientific_catalogue_changed": TRANSIENT,
         "run_origin_changed": TRANSIENT,
+        "run_origin_hours_disagree": NEEDS_OPERATOR_ACTION,
         "no_columns_matched_metric_catalog": NEEDS_OPERATOR_ACTION,
         "unknown_analyte": NEEDS_OPERATOR_ACTION,
         "unknown_unit": NEEDS_OPERATOR_ACTION,

@@ -1,4 +1,4 @@
-"""Run declarations and retained results builders for Workspace Bundle v1 exports."""
+"""Run declarations and retained results builders for Workspace Bundle exports."""
 
 from __future__ import annotations
 

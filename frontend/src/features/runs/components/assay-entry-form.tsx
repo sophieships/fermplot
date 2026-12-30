@@ -22,6 +22,7 @@ import {
   type SampleRead,
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import { runKeys } from '@/lib/run-query-keys';
 import { formatUnitSymbol } from '@/lib/units';
 import type { DataRevision, Quality } from '@/lib/validation/common.schema';
@@ -31,6 +32,50 @@ import { useSampleCommand } from '../hooks/use-sample-command';
 import { AssayCorrectionDialog } from './assay-correction-dialog';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
+
+interface AssayDraft {
+  sampleCode: string;
+  sampleTime: string;
+  sampleVolume: string;
+  analyte: MetricListItem | null;
+  /** null follows the chosen analyte's canonical unit; a string is the scientist's own pick. */
+  chosenUnitSymbol: string | null;
+  value: string;
+  method: string;
+  preparation: string;
+  dilutionFactor: string;
+  note: string;
+  quality: Quality;
+}
+
+const EMPTY_DRAFT: AssayDraft = {
+  sampleCode: '',
+  sampleTime: '',
+  sampleVolume: '',
+  analyte: null,
+  chosenUnitSymbol: null,
+  value: '',
+  method: '',
+  preparation: '',
+  dilutionFactor: '',
+  note: '',
+  quality: 'good',
+};
+
+type KnownSample = Pick<SampleRead, 'id' | 'sample_time_hours' | 'sample_ts_utc'>;
+
+function collectionTime({ sample_time_hours, sample_ts_utc }: KnownSample): string {
+  return sample_time_hours === null ? formatTimestamp(sample_ts_utc) : `${sample_time_hours} h`;
+}
+
+/** Whether both drafts name the sample, analyte and method that a duplicate refusal is about. */
+function sameResult(a: AssayDraft, b: AssayDraft): boolean {
+  return (
+    a.sampleCode.trim() === b.sampleCode.trim() &&
+    a.analyte?.id === b.analyte?.id &&
+    a.method.trim() === b.method.trim()
+  );
+}
 
 interface AssayEntryFormProps {
   runId: string;
@@ -82,26 +127,23 @@ export function AssayEntryForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [duplicate, setDuplicate] = useState<{ resultId: string; sampleCode: string } | null>(null);
+  const [refused, setRefused] = useState<{ resultId: string; draft: AssayDraft } | null>(null);
   // A sample created here stays known after its assay fails, so the retry does not recreate it.
-  const createdSampleIds = useRef(new Map<string, string>());
+  const [createdSamples, setCreatedSamples] = useState<ReadonlyMap<string, KnownSample>>(new Map());
 
-  const [sampleCode, setSampleCode] = useState('');
-  const [sampleTime, setSampleTime] = useState('');
-  const [sampleVolume, setSampleVolume] = useState('');
-  const [analyte, setAnalyte] = useState<MetricListItem | null>(null);
-  // null follows the chosen analyte's canonical unit; a string is the scientist's own pick.
-  const [chosenUnitSymbol, setChosenUnitSymbol] = useState<string | null>(null);
-  const [value, setValue] = useState('');
-  const [method, setMethod] = useState('');
-  const [preparation, setPreparation] = useState('');
-  const [dilutionFactor, setDilutionFactor] = useState('');
-  const [note, setNote] = useState('');
-  const [quality, setQuality] = useState<Quality>('good');
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const edits = useRef(0);
+  const { sampleCode, sampleTime, sampleVolume, analyte, value, method } = draft;
+  const { preparation, dilutionFactor, note, quality } = draft;
+  const trimmedCode = sampleCode.trim();
+  const knownSample =
+    existingSamples.find((sample) => sample.sample_code === trimmedCode) ??
+    createdSamples.get(trimmedCode);
+  const duplicate = refused && sameResult(refused.draft, draft) ? refused : null;
 
   const command = useSampleCommand(runId, {
     onDuplicate: (resultId) => {
-      setDuplicate({ resultId, sampleCode: sampleCode.trim() });
+      setRefused({ resultId, draft });
       onDuplicate?.();
     },
   });
@@ -111,34 +153,24 @@ export function AssayEntryForm({
   const canonicalUnitSymbol = analyte?.default_unit_id
     ? unitSymbols.get(analyte.default_unit_id)
     : undefined;
-  const unitSymbol = chosenUnitSymbol ?? canonicalUnitSymbol ?? '';
+  const unitSymbol = draft.chosenUnitSymbol ?? canonicalUnitSymbol ?? '';
 
-  function chooseAnalyte(metric: MetricListItem) {
-    setDuplicate(null);
-    setAnalyte(metric);
-    setChosenUnitSymbol(null);
+  function edit(change: Partial<AssayDraft>) {
+    edits.current += 1;
+    setDraft((current) => ({ ...current, ...change }));
   }
 
   function resetValueFields() {
-    setValue('');
-    setNote('');
-  }
-
-  function knownSampleId(code: string): string | undefined {
-    return (
-      existingSamples.find((sample) => sample.sample_code === code)?.id ??
-      createdSampleIds.current.get(code)
-    );
+    setDraft((current) => ({ ...current, value: '', note: '' }));
   }
 
   async function resolveSampleId(volumeMl: number | undefined): Promise<string | null> {
-    const trimmedCode = sampleCode.trim();
-    const existing = knownSampleId(trimmedCode);
-    if (existing) return existing;
+    if (knownSample) return knownSample.id;
 
+    const hours = Number(sampleTime);
     const receipt = await command.createSample({
       sample_code: trimmedCode,
-      sample_time_hours: Number(sampleTime),
+      sample_time_hours: hours,
       time_source: 'manual',
       source_type: 'manual',
       ...(volumeMl !== undefined && { volume_ml: volumeMl }),
@@ -148,20 +180,26 @@ export function AssayEntryForm({
       setError('The sample could not be confirmed.');
       return null;
     }
-    createdSampleIds.current.set(trimmedCode, receipt.result.id);
-    setSampleVolume((current) => (current === sampleVolume ? '' : current));
-    return receipt.result.id;
+    const { id } = receipt.result;
+    setCreatedSamples((current) =>
+      new Map(current).set(trimmedCode, { id, sample_time_hours: hours, sample_ts_utc: null })
+    );
+    setDraft((current) =>
+      current.sampleCode === sampleCode && current.sampleVolume === sampleVolume
+        ? { ...current, sampleVolume: '' }
+        : current
+    );
+    return id;
   }
 
   function submit(addRepeat = false) {
     setMessage(null);
-    if (!addRepeat) setDuplicate(null);
-    if (!sampleCode.trim()) {
+    if (!addRepeat) setRefused(null);
+    if (!trimmedCode) {
       setError('Sample code is required.');
       return;
     }
-    const numericTime = Number(sampleTime);
-    if (sampleTime.trim() === '' || !Number.isFinite(numericTime)) {
+    if (!knownSample && (sampleTime.trim() === '' || !Number.isFinite(Number(sampleTime)))) {
       setError('Sample time (hours) must be a number.');
       return;
     }
@@ -172,7 +210,7 @@ export function AssayEntryForm({
         setError('Sample volume must be a positive number.');
         return;
       }
-      if (knownSampleId(sampleCode.trim())) {
+      if (knownSample) {
         setError("Use Correct sample to change an existing sample's withdrawal volume.");
         return;
       }
@@ -211,15 +249,20 @@ export function AssayEntryForm({
     if (numericDilution !== undefined) payload.dilution_factor = numericDilution;
     if (note.trim()) payload.note = note.trim();
 
+    const submittedEdits = edits.current;
     setSubmitting(true);
     setError(null);
     resolveSampleId(volumeMl)
       .then((sampleId) => (sampleId ? command.createAssayResult(sampleId, payload) : null))
       .then((receipt) => {
         if (!receipt) return;
-        setDuplicate(null);
-        resetValueFields();
-        setMessage('Assay result saved.');
+        setRefused(null);
+        if (edits.current === submittedEdits) {
+          resetValueFields();
+          setMessage('Assay result saved.');
+        } else {
+          setMessage(`${analyte.display_name} result for ${trimmedCode} saved.`);
+        }
         return onCreated(receipt.result.data_revision);
       })
       .catch((failure: unknown) => setError(getApiErrorMessage(failure)))
@@ -238,22 +281,25 @@ export function AssayEntryForm({
             <Input
               id="assay-sample-code"
               value={sampleCode}
-              onChange={(event) => {
-                setDuplicate(null);
-                setSampleCode(event.target.value);
-              }}
+              onChange={(event) => edit({ sampleCode: event.target.value })}
               placeholder="e.g. S-001"
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="assay-sample-time">Sample time (h)</Label>
-            <Input
-              id="assay-sample-time"
-              type="number"
-              value={sampleTime}
-              onChange={(event) => setSampleTime(event.target.value)}
-              placeholder="e.g. 24"
-            />
+            <Label htmlFor="assay-sample-time">
+              {knownSample ? 'Existing sample time' : 'Sample time (h)'}
+            </Label>
+            {knownSample ? (
+              <Input id="assay-sample-time" value={collectionTime(knownSample)} readOnly />
+            ) : (
+              <Input
+                id="assay-sample-time"
+                type="number"
+                value={sampleTime}
+                onChange={(event) => edit({ sampleTime: event.target.value })}
+                placeholder="e.g. 24"
+              />
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-sample-volume">Sample volume (mL, optional)</Label>
@@ -261,7 +307,7 @@ export function AssayEntryForm({
               id="assay-sample-volume"
               type="number"
               value={sampleVolume}
-              onChange={(event) => setSampleVolume(event.target.value)}
+              onChange={(event) => edit({ sampleVolume: event.target.value })}
               placeholder="e.g. 5"
             />
           </div>
@@ -272,7 +318,7 @@ export function AssayEntryForm({
               label={analyte?.display_name}
               placeholder="e.g. Glucose"
               selectedIds={analyte ? [analyte.id] : []}
-              onSelect={chooseAnalyte}
+              onSelect={(metric) => edit({ analyte: metric, chosenUnitSymbol: null })}
             />
           </div>
           <div className="space-y-2">
@@ -281,13 +327,16 @@ export function AssayEntryForm({
               id="assay-value"
               type="number"
               value={value}
-              onChange={(event) => setValue(event.target.value)}
+              onChange={(event) => edit({ value: event.target.value })}
               placeholder="e.g. 12.4"
             />
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-unit">Unit</Label>
-            <Select value={unitSymbol} onValueChange={setChosenUnitSymbol}>
+            <Select
+              value={unitSymbol}
+              onValueChange={(chosenUnitSymbol) => edit({ chosenUnitSymbol })}
+            >
               <SelectTrigger id="assay-unit" className="w-full">
                 <SelectValue placeholder="e.g. g/L" />
               </SelectTrigger>
@@ -304,7 +353,7 @@ export function AssayEntryForm({
           </div>
           <div className="space-y-2">
             <Label htmlFor="assay-quality">Quality</Label>
-            <Select value={quality} onValueChange={(next) => setQuality(next as Quality)}>
+            <Select value={quality} onValueChange={(next) => edit({ quality: next as Quality })}>
               <SelectTrigger id="assay-quality" className="w-full">
                 <SelectValue />
               </SelectTrigger>
@@ -323,10 +372,7 @@ export function AssayEntryForm({
               id="assay-method"
               placeholder="e.g. HPLC"
               value={method}
-              onChange={(event) => {
-                setDuplicate(null);
-                setMethod(event.target.value);
-              }}
+              onChange={(event) => edit({ method: event.target.value })}
             />
           </div>
           <div className="space-y-2">
@@ -335,7 +381,7 @@ export function AssayEntryForm({
               id="assay-preparation"
               placeholder="e.g. 1:10 in buffer"
               value={preparation}
-              onChange={(event) => setPreparation(event.target.value)}
+              onChange={(event) => edit({ preparation: event.target.value })}
             />
           </div>
           <div className="space-y-2">
@@ -344,7 +390,7 @@ export function AssayEntryForm({
               id="assay-dilution"
               type="number"
               value={dilutionFactor}
-              onChange={(event) => setDilutionFactor(event.target.value)}
+              onChange={(event) => edit({ dilutionFactor: event.target.value })}
               placeholder="e.g. 10"
             />
           </div>
@@ -353,7 +399,7 @@ export function AssayEntryForm({
             <Input
               id="assay-note"
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => edit({ note: event.target.value })}
               placeholder="e.g. Sample thawed twice before assay"
             />
           </div>
@@ -377,9 +423,9 @@ export function AssayEntryForm({
               <DuplicateAssayCorrection
                 runId={runId}
                 resultId={duplicate.resultId}
-                sampleCode={duplicate.sampleCode}
+                sampleCode={duplicate.draft.sampleCode.trim()}
                 onCorrected={(revision) => {
-                  setDuplicate(null);
+                  setRefused(null);
                   command.reset();
                   resetValueFields();
                   void onCreated(revision);

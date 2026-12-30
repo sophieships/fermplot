@@ -27,13 +27,12 @@ guide disagrees with source code, follow source code and update this file.
   (`scripts/ci_job_inputs.py`); full runs always do.
 - Keep PRs in **draft** while iterating; push and check `gh pr checks` instead of running
   full suites locally, and end your turn when only CI is running. `main`'s state never
-  blocks a PR (failed jobs rerun once). Mark ready once `CI success (draft)` is green; if
-  checks stall on `skipping` after `Detect changed areas`, toggle
-  `gh pr ready --undo && gh pr ready`.
+  blocks a PR (failed jobs rerun once). A draft's green `CI success` is the gate: CI runs
+  once per head, and marking ready starts no run.
 - Auto-merge is off. Leave `queue` off while reviews or owner decisions are open. Once
-  pre-merge `CI success` is green and review is complete, apply `queue`
-  (`gh pr edit <n> --add-label queue`); use `queue-priority` only for CI/train repairs.
-  Remove `queue` before pushing re-review changes.
+  `CI success` is green and review is complete, mark ready, then label (a label on a draft
+  does not board the train): `gh pr ready <n> && gh pr edit <n> --add-label queue`. Use
+  `queue-priority` only for CI/train repairs. Remove `queue` before pushing re-review changes.
 - **Stacked PRs:** target the parent branch. When the parent merges first, retarget with
   `gh pr edit <n> --base main` **before** merging `main` into the child, then re-apply
   `queue`.
@@ -114,7 +113,8 @@ methods docs and JSON manifests in the same PR.
   or `docs/statistical-methods.md` and add `@pytest.mark.reference` tests for new or
   changed calculations. When a regression baseline changes, bump the corresponding version
   constant (`EVALUATOR_VERSION`, `BALANCE_METHODS`, `RESOLVER_VERSION`,
-  `BALANCE_RESOLVER_VERSION`, `INDEPENDENT_MODEL_VERSION`, or `STUDY_MODEL_VERSION`).
+  `BALANCE_RESOLVER_VERSION`, `INDEPENDENT_MODEL_VERSION`, `STUDY_MODEL_VERSION`, or
+  `COMPARISON_CALCULATION_VERSION`).
 
 ## Code conventions
 

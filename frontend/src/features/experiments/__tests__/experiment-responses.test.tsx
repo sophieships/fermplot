@@ -463,3 +463,188 @@ describe('Responses section', () => {
     });
   });
 });
+
+describe('response revision coherence', () => {
+  const finalTiter: ResponseDefinition = {
+    ...definition,
+    id: 'eeeeeeee-1111-4222-8333-444444444445',
+    label: 'Final titer',
+    position: 2,
+    is_primary: false,
+    active_spec: { ...definition.active_spec, id: 'dddddddd-1111-4222-8333-444444444445' },
+  };
+  const minimumSpec = {
+    ...peakSpec,
+    calculation: { method: 'min:v1' as const, parameters: {} },
+  };
+  const minimum: ResponseDefinition = {
+    ...definition,
+    active_spec: {
+      ...definition.active_spec,
+      id: 'dddddddd-1111-4222-8333-444444444446',
+      version: 3,
+      method: 'min:v1',
+      spec: minimumSpec,
+    },
+  };
+  const retired = { ...definition, retired_at: experiment.created_at };
+  const editAll = { name: 'Edit all active' };
+  const save = { name: 'Save changes' };
+  const accept = { name: 'Use reviewed revision for my changes' };
+  const showRetired = { name: 'Include retired responses' };
+
+  function serveRevision(revision: string, rows: ResponseDefinition[]) {
+    api.on('get', '/api/experiments/{experiment_id}', { ...experiment, record_revision: revision });
+    api.on('get', RESPONSES, ({ query }) => {
+      const responses = rows.filter(
+        (row) => query.get('include_retired') === 'true' || !row.retired_at
+      );
+      return versioned({ responses, total: responses.length, limit: 20, offset: 0 }, revision);
+    });
+  }
+
+  async function includeSuspect(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getAllByLabelText('Include suspect observations')[0]);
+    await user.click(screen.getByRole('radio', { name: 'Data curation' }));
+    await user.click(screen.getByRole('button', save));
+  }
+
+  async function startEditing(user: ReturnType<typeof userEvent.setup>) {
+    await waitFor(() => expect(screen.getByRole('button', editAll)).toBeEnabled());
+    await user.click(screen.getByRole('button', editAll));
+  }
+
+  const suspectSpec = (spec: ResponseDefinition['active_spec']['spec']) => ({
+    ...spec,
+    selection: { ...spec.selection, quality: ['good', 'suspect'] },
+  });
+
+  it('refuses edits across two revisions until both reads are refreshed', async () => {
+    const user = userEvent.setup();
+    serveRevision('1', [definition, finalTiter]);
+    await render();
+    serveRevision('2', [minimum, finalTiter]);
+    await user.click(screen.getByRole('checkbox', showRetired));
+
+    expect(await screen.findByText('The experiment changed across these responses.')).toBeVisible();
+    expect(screen.getByRole('row', { name: /Peak titer/ })).toHaveTextContent('Minimum of Titer');
+    expect(screen.getByRole('button', editAll)).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add response' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Edit response Peak titer' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Refresh responses' }));
+    await startEditing(user);
+    await includeSuspect(user);
+    await screen.findByText('Response changes saved.');
+    expect(saves()).toEqual([
+      expect.objectContaining({
+        revision: studyEtag('2'),
+        body: {
+          responses: [{ id: definition.id, spec: suspectSpec(minimumSpec) }],
+          change_reason: 'data_curation',
+        },
+      }),
+    ]);
+  });
+
+  it('saves a bulk edit when both reads share one revision', async () => {
+    const user = userEvent.setup();
+    serveRevision('1', [definition, finalTiter]);
+    await render();
+    await user.click(screen.getByRole('checkbox', showRetired));
+    await startEditing(user);
+    expect(screen.queryByText('The experiment changed across these responses.')).toBeNull();
+    await user.type(screen.getAllByLabelText('Label')[1], ' (72 h)');
+    await includeSuspect(user);
+    await screen.findByText('Response changes saved.');
+    expect(saves()).toEqual([
+      expect.objectContaining({
+        revision: studyEtag('1'),
+        body: {
+          responses: [
+            { id: definition.id, spec: suspectSpec(peakSpec) },
+            { id: finalTiter.id, label: 'Final titer (72 h)' },
+          ],
+          change_reason: 'data_curation',
+        },
+      }),
+    ]);
+  });
+
+  async function reviewConflict(current: ResponseDefinition[], includeRetired = false) {
+    const user = userEvent.setup();
+    serveRevision('1', [definition, finalTiter]);
+    api.on('put', RESPONSES, inTurn(refusal(412, 'Precondition failed'), receipt));
+    await render();
+    if (includeRetired) await user.click(screen.getByRole('checkbox', showRetired));
+    await startEditing(user);
+    await includeSuspect(user);
+    await screen.findByText(/This experiment changed/);
+    serveRevision('2', current);
+    await user.click(screen.getByRole('button', { name: 'Load latest responses' }));
+    await screen.findByRole('heading', { name: 'Latest saved responses' });
+    return user;
+  }
+
+  it.each([
+    {
+      change: 'changed method',
+      current: [minimum, finalTiter],
+      reason: 'The definition of Peak titer changed.',
+    },
+    {
+      change: 'changed objective of a response the draft left alone',
+      current: [
+        definition,
+        { ...finalTiter, objective: 'descriptive' as const, target_value: null },
+      ],
+      reason: 'The definition of Final titer changed.',
+    },
+    {
+      change: 'retired response',
+      current: [retired, finalTiter],
+      reason: 'Peak titer was retired.',
+    },
+    {
+      change: 'retired response that stays listed',
+      current: [retired, finalTiter],
+      includeRetired: true,
+      reason: 'Peak titer was retired.',
+    },
+  ])('refuses to reapply a draft after a $change', async ({ current, includeRetired, reason }) => {
+    const user = await reviewConflict(current, includeRetired);
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByRole('button', accept)).toBeDisabled();
+    await user.click(screen.getByRole('button', accept));
+    await user.click(screen.getByRole('button', save));
+    expect(saves()).toHaveLength(1);
+  });
+
+  it('starts again from the current responses after a refused draft is cancelled', async () => {
+    const user = await reviewConflict([minimum, finalTiter]);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText(/Minimum of Titer/);
+    await startEditing(user);
+    await includeSuspect(user);
+    await screen.findByText('Response changes saved.');
+    expect(saves()[1]).toMatchObject({
+      revision: studyEtag('2'),
+      body: { responses: [{ id: definition.id, spec: suspectSpec(minimumSpec) }] },
+    });
+  });
+
+  it('reapplies a bulk draft when only another response was added', async () => {
+    const added = {
+      ...finalTiter,
+      id: 'eeeeeeee-1111-4222-8333-444444444446',
+      label: 'Late titer',
+    };
+    const user = await reviewConflict([definition, finalTiter, { ...added, position: 3 }]);
+    await user.click(screen.getByRole('button', accept));
+    await user.click(screen.getByRole('button', save));
+    await screen.findByText('Response changes saved.');
+    const [first, retry] = saves();
+    expect(retry.revision).toBe(studyEtag('2'));
+    expect(retry.body).toEqual(first.body);
+  });
+});

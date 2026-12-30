@@ -80,6 +80,7 @@ export function comparison(
     eligibility_exclusions: [],
     series_representation: 'acquisition-v2' as const,
     input_revisions: runIds.map((runId) => ({ run_id: runId, data_revision: '0' })),
+    calculation_version: 1,
     catalog_fingerprint: 'a'.repeat(64),
     fingerprint: 'b'.repeat(64),
     request: comparisonRequestFixture({

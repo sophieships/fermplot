@@ -86,6 +86,7 @@ describe('treatment CSVs', () => {
               },
             ],
             labels: new Map([['a', treatments[0].label]]),
+            runNames: new Map(),
             quantiles: { 4: 3.18244630528 },
           },
         },
@@ -94,12 +95,14 @@ describe('treatment CSVs', () => {
     ).split('\n');
     expect(metadata).toBe('# fermplot_spread,ci');
     expect(header).toBe(
-      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,coordinate_group'
+      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,coordinate_group,treatment_n,series_n,series_exclusions'
     );
     expect(full).toBe(
-      '-1,"\'=Setpoint, A",4,5,1,3.40877684736,6.59122315264,4,6,titer-panel,titer,g/L,anchor_relative'
+      '-1,"\'=Setpoint, A",4,5,1,3.40877684736,6.59122315264,4,6,titer-panel,titer,g/L,anchor_relative,4,4,'
     );
-    expect(singleton).toBe('0,"\'=Setpoint, A",1,9,,,,,,titer-panel,titer,g/L,anchor_relative');
+    expect(singleton).toBe(
+      '0,"\'=Setpoint, A",1,9,,,,,,titer-panel,titer,g/L,anchor_relative,4,4,'
+    );
   });
 
   it('writes at-t cells with requested time and both sample counts', () => {
@@ -132,9 +135,9 @@ describe('treatment CSVs', () => {
     ).split('\n');
     expect(metadata).toBe('# fermplot_spread,range');
     expect(header).toBe(
-      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,aggregation,treatment_n'
+      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,aggregation,treatment_n,series_exclusions,time_exclusions'
     );
-    expect(row).toMatch(/^8,"'=Setpoint, A",2,5,1,-3\.98\d+,13\.98\d+,4,6,,titer,g\/L,at_t,4$/);
+    expect(row).toMatch(/^8,"'=Setpoint, A",2,5,1,-3\.98\d+,13\.98\d+,4,6,,titer,g\/L,at_t,4,,$/);
   });
 });
 
@@ -488,12 +491,14 @@ it('records the displayed revision map and fingerprint in comparison exports and
     input_revisions: [
       { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '9007199254740993' },
     ],
+    calculation_version: 3,
     catalog_fingerprint: 'a'.repeat(64),
     fingerprint: 'b'.repeat(64),
   };
   const csv = cohortBundleCsv([TITER_PANEL], 'inoculation', provenance);
   expect(csv.split('\n')[0]).toContain('fermplot_provenance');
   expect(csv.split('\n')[0]).toContain('9007199254740993');
+  expect(csv.split('\n')[0]).toContain('""calculation_version"":3');
   const longCsv = cohortBundleLongCsv([TITER_PANEL], 'inoculation', provenance);
   expect(longCsv.split('\n')[0]).toBe(csv.split('\n')[0]);
   const url = comparisonShareUrl(
@@ -520,6 +525,7 @@ it('records the displayed revision map and fingerprint in comparison exports and
   });
   expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual({
     series_representation: 'acquisition-v2',
+    calculation_version: 3,
     catalog_fingerprint: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     fingerprint: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
     input_revisions: [

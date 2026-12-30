@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,7 +25,6 @@ from app.models.domain import (
     User,
     WorkspaceMembership,
 )
-from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from tests.password_fixtures import suite_password_hash
 
 SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
@@ -220,35 +218,6 @@ def seed_credential(engine, expires: str) -> tuple[str, dict]:
         )
         db.commit()
     return secret, credential
-
-
-def borrowed_principal(credential: dict, scopes: list[str]) -> Principal:
-    """Return the developer as the edge resolves them under the minted ``credential``."""
-    grant = DelegatedGrant(
-        credential_id=UUID(credential["id"]),
-        fingerprint=credential["fingerprint"],
-        workspace_id=DEVELOPMENT_SANDBOX_ID,
-        role_ceiling=credential["role_ceiling"],
-        resource_mode="workspace",
-        scopes=frozenset(scopes),
-        run_ids=frozenset(),
-        expires_at=datetime.fromisoformat(credential["expires_at"]),
-    )
-    return Principal(
-        id=DEVELOPER_USER_ID,
-        display_name="Developer via agent",
-        principal_type="user",
-        roles=[],
-        credential_type="delegated",
-        credential_expires_at=grant.expires_at,
-        delegated=grant,
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID,
-            slug="development-sandbox",
-            name="Development Sandbox",
-            role="scientist",
-        ),
-    )
 
 
 def _signed_in(email: str) -> TestClient:

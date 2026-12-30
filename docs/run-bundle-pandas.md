@@ -72,7 +72,7 @@ import pandas as pd
 bundle_path = "fed-batch-7-1a2b3c4d.zip"
 bundle = zipfile.ZipFile(bundle_path)
 manifest = json.loads(bundle.read("manifest.json"))
-if manifest["bundle_format_version"] != 4:
+if manifest["bundle_format_version"] not in (4, 5):
     raise ValueError(f"unknown bundle format {manifest['bundle_format_version']}")
 ```
 
@@ -159,7 +159,13 @@ to see whether the run changed.
 metric. `reported_value` and `reported_unit` keep what the lab reported. `censoring` is
 `left` when the true value is below `value`, and `right` when it is above.
 
+`value_json` holds a structured result as a JSON object or array, with sorted keys. It is
+empty for a number, a text result or an absent value. Format 4 bundles do not have this
+column.
+
 ```python
 assays = pd.read_csv(bundle.open("assays.csv"))
+if "value_json" in assays:
+    assays["value_json"] = assays["value_json"].map(json.loads, na_action="ignore")
 bundle.close()
 ```

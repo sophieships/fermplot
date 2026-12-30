@@ -1,4 +1,4 @@
-"""Integration tests for complete Workspace Bundle v1 exports and post-curation replay."""
+"""Integration tests for complete Workspace Bundle exports and post-curation replay."""
 
 from __future__ import annotations
 
@@ -415,7 +415,7 @@ def test_complete_workspace_export_with_outputs_and_zero_cross_workspace_leakage
 
     report = verify_workspace_bundle(archive_path)
     assert report.ok is True, report.errors
-    assert report.run_bundle_format_version == 4
+    assert report.run_bundle_format_version == 5
 
     monkeypatch.setattr("sys.argv", ["fp", "verify-bundle", str(archive_path), "--json"])
     fp_cli_main()

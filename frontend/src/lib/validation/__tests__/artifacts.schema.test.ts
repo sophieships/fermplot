@@ -48,6 +48,26 @@ describe('shared payload fixtures', () => {
     }
   });
 
+  it('keeps calibration advisories by point index and refuses a malformed one', () => {
+    const document = artifactFixture('timeseries-v1') as { series: object[] };
+    const [first, ...rest] = document.series;
+    const withNotes = (reading_notes: unknown) => ({
+      ...document,
+      series: [{ ...first, reading_notes }, ...rest],
+    });
+    const note = { code: 'outside_calibrated_span', lower_ph: '4.01', upper_ph: '7.00' };
+
+    const advised = withNotes({ '0': [note] });
+    expect(SeriesPayloadSchema.parse(advised)).toEqual(advised);
+    for (const malformed of [
+      { first: [note] },
+      { '0': [{ ...note, code: 'unknown_advisory' }] },
+      { '0': [{ code: note.code, lower_ph: note.lower_ph }] },
+    ]) {
+      expect(SeriesPayloadSchema.safeParse(withNotes(malformed)).success).toBe(false);
+    }
+  });
+
   it('refuses a saved phase that starts without an offset', () => {
     const document = artifactFixture('timeseries-v1') as { runs: { run_id: string }[] };
     const runId = document.runs[0].run_id;
