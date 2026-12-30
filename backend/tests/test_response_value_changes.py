@@ -135,7 +135,7 @@ def test_release_records_the_exact_change_and_keeps_the_mark_after_an_equal_reco
     assert original["job_id"] == str(before.job_id) and "value_change" not in original
 
 
-def test_equal_value_in_a_new_release_records_no_change(retained_study, release):
+def test_an_equal_value_or_a_changed_definition_records_no_change(retained_study, release):
     study = retained_study
     publish_next_response(study)
     release()
@@ -145,32 +145,6 @@ def test_equal_value_in_a_new_release_records_no_change(retained_study, release)
     assert not _changes(study)
     assert "value_change" not in cell
 
-
-@pytest.mark.parametrize("other_pins_changed", [False, True], ids=["data", "all-pins"])
-def test_changed_run_records_data_cause(retained_study, release, other_pins_changed):
-    study = retained_study
-    publish_next_response(study)
-    with Session(study.engine) as db:
-        set_retained_peak(db, study.run_id, 5.0, hours=0)
-        db.get_one(Run, study.run_id).data_revision += 1
-        if other_pins_changed:
-            db.get_one(Unit, study.catalogue["unit_id"]).name = "Renamed result unit"
-        db.commit()
-
-    if other_pins_changed:
-        release()
-        _activate_plan(study.engine, study.catalogue, **study.plan, rationale="Updated plan")
-    _recalculate(study)
-    [change] = _changes(study)
-    assert (change.previous_value, change.new_value) == (2.0, 4.0)
-    assert set(change.causes) == (
-        {"release", "catalogue", "plan", "data"} if other_pins_changed else {"data"}
-    )
-
-
-def test_changed_definition_records_no_change(retained_study):
-    study = retained_study
-    publish_next_response(study)
     edited = _put_responses(
         study.client,
         study.experiment_id,
@@ -191,6 +165,31 @@ def test_changed_definition_records_no_change(retained_study):
     _recalculate(study, {**study.selection, "spec_version_ids": [version]})
     assert _cell(study)["scalar"]["value"] == 3.0
     assert not _changes(study)
+
+
+def test_a_change_records_every_cause_that_moved_the_value(retained_study, release):
+    study = retained_study
+    publish_next_response(study)
+
+    def edit_run(peak):
+        with Session(study.engine) as db, db.begin():
+            set_retained_peak(db, study.run_id, peak, hours=0)
+            db.get_one(Run, study.run_id).data_revision += 1
+
+    edit_run(5.0)
+    _recalculate(study)
+    [change] = _changes(study)
+    assert (change.previous_value, change.new_value, change.causes) == (2.0, 4.0, ["data"])
+
+    edit_run(1.0)
+    with Session(study.engine) as db, db.begin():
+        db.get_one(Unit, study.catalogue["unit_id"]).name = "Renamed result unit"
+    release()
+    _activate_plan(study.engine, study.catalogue, **study.plan, rationale="Updated plan")
+    _recalculate(study)
+    [_, change] = _changes(study)
+    assert (change.previous_value, change.new_value) == (4.0, 2.0)
+    assert set(change.causes) == {"release", "catalogue", "plan", "data"}
 
 
 def test_completed_system_recompute_marks_live_cell_and_preserves_frozen_bytes(

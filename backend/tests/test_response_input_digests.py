@@ -3,7 +3,7 @@
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -60,64 +60,77 @@ def _unrelated_unit():
     return Unit(symbol="separate-symbol", name="Separate unit", unit_type="test")
 
 
-@pytest.mark.parametrize("kind", ["metric", "unit", "species"])
-def test_unrelated_catalogue_writes_keep_the_result_current(retained_study, kind):
-    study = retained_study
-    publish_next_response(study)
+def _assert_stales_until_deleted(study, build):
+    """Add one row, expect the result to go stale, then delete it and expect it back."""
     with Session(study.engine) as db, db.begin():
-        if kind == "metric":
-            db.add(MeasurementType(code="separate_metric", name="Separate metric"))
-        elif kind == "unit":
-            db.add(_unrelated_unit())
-        else:
-            db.add(Species(code="separate_species", name="Separate species"))
+        row = build(db)
+        db.add(row)
+        db.flush()
+        identity = type(row), inspect(row).identity
+    _assert_freshness(study, ["catalogue_changed"])
+    with Session(study.engine) as db, db.begin():
+        db.delete(db.get_one(*identity))
     _assert_freshness(study, [])
 
 
-@pytest.mark.parametrize("kind", ["metric", "unit", "alias", "collision", "tree"])
-def test_writes_to_the_consumed_catalogue_stale_the_result(retained_study, kind):
+def test_only_writes_to_the_consumed_catalogue_stale_the_result(retained_study):
     study = retained_study
     publish_next_response(study)
+    unit_id = study.catalogue["unit_id"]
     with Session(study.engine) as db, db.begin():
-        unit = db.get_one(Unit, study.catalogue["unit_id"])
-        if kind == "metric":
-            db.get_one(MeasurementType, study.catalogue["metric_id"]).name = "Renamed metric"
-        elif kind == "unit":
-            unit.name = "Renamed unit"
-        elif kind == "alias":
-            db.add(UnitAlias(unit_id=unit.id, alias="another-spelling"))
-        elif kind == "collision":
-            other = _unrelated_unit()
-            db.add(other)
-            db.flush()
-            db.add(UnitAlias(unit_id=other.id, alias=f" {unit.symbol}"))
-        else:
-            db.add(
-                Unit(
-                    symbol="derived-symbol",
-                    name="New derived unit",
-                    unit_type=unit.unit_type,
-                    base_unit_id=unit.id,
-                    conversion_factor_numerator=2,
-                    conversion_factor_denominator=1,
-                )
-            )
+        other = _unrelated_unit()
+        db.add_all(
+            [
+                other,
+                MeasurementType(code="separate_metric", name="Separate metric"),
+                Species(code="separate_species", name="Separate species"),
+            ]
+        )
+        db.flush()
+        other_id = other.id
+        symbol = db.get_one(Unit, unit_id).symbol
+    _assert_freshness(study, [])
+
+    _assert_stales_until_deleted(
+        study, lambda _: UnitAlias(unit_id=unit_id, alias="another-spelling")
+    )
+    _assert_stales_until_deleted(study, lambda _: UnitAlias(unit_id=other_id, alias=f" {symbol}"))
+    _assert_stales_until_deleted(
+        study,
+        lambda db: Unit(
+            symbol="derived-symbol",
+            name="New derived unit",
+            unit_type=db.get_one(Unit, unit_id).unit_type,
+            base_unit_id=unit_id,
+            conversion_factor_numerator=2,
+            conversion_factor_denominator=1,
+        ),
+    )
+    with Session(study.engine) as db, db.begin():
+        unit = db.get_one(Unit, unit_id)
+        original, unit.name = unit.name, "Renamed unit"
+    _assert_freshness(study, ["catalogue_changed"])
+    with Session(study.engine) as db, db.begin():
+        db.get_one(Unit, unit_id).name = original
+    _assert_freshness(study, [])
+
+    with Session(study.engine) as db, db.begin():
+        db.get_one(MeasurementType, study.catalogue["metric_id"]).name = "Renamed metric"
     _assert_freshness(study, ["catalogue_changed"])
 
 
 @pytest.mark.parametrize("retained_study", [("ammonia_conc", "mM")], indirect=True)
-@pytest.mark.parametrize("kind", ["species", "part"])
-def test_changes_to_the_metrics_species_or_parts_stale_the_result(retained_study, kind):
+def test_changes_to_the_metrics_species_or_parts_stale_the_result(retained_study):
     study = retained_study
     publish_next_response(study)
+    with Session(study.engine) as db:
+        species = db.get_one(MeasurementType, study.catalogue["metric_id"]).species
+    _assert_stales_until_deleted(
+        study,
+        lambda _: SpeciesPart(species_code=species, gives_species="nitrogen", gives_moles=1),
+    )
     with Session(study.engine) as db, db.begin():
-        metric = db.get_one(MeasurementType, study.catalogue["metric_id"])
-        if kind == "species":
-            db.get_one(Species, metric.species).name = "Renamed conversion species"
-        else:
-            db.add(
-                SpeciesPart(species_code=metric.species, gives_species="nitrogen", gives_moles=1)
-            )
+        db.get_one(Species, species).name = "Renamed conversion species"
     _assert_freshness(study, ["catalogue_changed"])
 
 
