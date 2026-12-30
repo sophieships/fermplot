@@ -33,7 +33,7 @@ import type { ComparisonSnapshot } from '../lib/comparison-provenance';
 import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
 import type { TreatmentSpread } from '../lib/treatment-statistics';
 import { useCohortMetrics } from './use-cohort-metrics';
-import { useComparisonData } from './use-comparison-data';
+import { useComparisonData, usePinnedSnapshot } from './use-comparison-data';
 import type { UnitReconciliation } from './use-comparison-params';
 import { useRunConditions } from './use-run-conditions';
 
@@ -99,7 +99,8 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
         : RUN_COMPARISON_LIMIT_MESSAGE
       : null;
   const axisMode = alignmentAxisMode(alignment);
-  const metricCatalog = useCohortMetrics(runIds, limitError === null);
+  const pinnedSnapshotRef = usePinnedSnapshot(input.snapshot);
+  const metricCatalog = useCohortMetrics(runIds, limitError === null, pinnedSnapshotRef);
 
   const metrics = metricCatalog.metrics;
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
@@ -140,6 +141,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
       showInvalidated: input.showInvalidated,
       enabled: limitError === null && plottedCodes.length > 0,
     },
+    pinnedSnapshotRef,
     input.onAlignmentFallback
   );
 

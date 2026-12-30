@@ -26,6 +26,7 @@ import {
   CLOCK_ALIGNMENT_FALLBACK_NOTICE,
   type ComparisonRequestParams,
   useComparisonData,
+  usePinnedSnapshot,
 } from '../hooks/use-comparison-data';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import {
@@ -156,11 +157,16 @@ function compare(
   onFallback: (alignment: CompareAlignment) => void = () => undefined
 ) {
   return renderHook(
-    (changed: Partial<ComparisonRequestParams>) =>
-      useComparisonData(
-        { runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation', ...params, ...changed },
-        onFallback
-      ),
+    (changed: Partial<ComparisonRequestParams>) => {
+      const request: ComparisonRequestParams = {
+        runIds: [RUN_A],
+        metrics: ['ph'],
+        alignment: 'inoculation',
+        ...params,
+        ...changed,
+      };
+      return useComparisonData(request, usePinnedSnapshot(request.snapshot), onFallback);
+    },
     { initialProps: {}, wrapper: TestAuthProvider }
   );
 }
@@ -347,6 +353,7 @@ describe('the clock-time fallback', () => {
           alignment,
           data: useComparisonData(
             { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment },
+            usePinnedSnapshot(undefined),
             setAlignment
           ),
         };

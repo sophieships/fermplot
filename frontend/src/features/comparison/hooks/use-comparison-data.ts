@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
 import type { ComparisonSnapshot } from '@/features/comparison/lib/comparison-provenance';
 import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
@@ -59,8 +67,20 @@ export interface ComparisonData {
   reload: () => void;
 }
 
+export type PinnedSnapshotRef = RefObject<ComparisonSnapshot | undefined>;
+
+/** Held through every outcome of a load; only an explicit reload or a changed link releases it. */
+export function usePinnedSnapshot(snapshot: ComparisonSnapshot | undefined): PinnedSnapshotRef {
+  const pinnedSnapshotRef = useRef(snapshot);
+  useEffect(() => {
+    pinnedSnapshotRef.current = snapshot;
+  }, [snapshot]);
+  return pinnedSnapshotRef;
+}
+
 export function useComparisonData(
   params: ComparisonRequestParams,
+  pinnedSnapshotRef: PinnedSnapshotRef,
   onAlignmentFallback: (alignment: CompareAlignment) => void
 ): ComparisonData {
   const { scopeKey } = useCurrentUser();
@@ -71,8 +91,6 @@ export function useComparisonData(
   const controllerRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
   const observedRef = useRef(new Map<string, DataRevision>());
-  // Held through every outcome of a load; only an explicit reload or a changed link releases it.
-  const pinnedSnapshotRef = useRef(params.snapshot);
   // The request a fallback handed back to the URL: the load of exactly that request keeps the notice.
   const keepNoticeForRef = useRef<string | null>(null);
   const onFallbackRef = useRef(onAlignmentFallback);
@@ -95,9 +113,6 @@ export function useComparisonData(
     (params.runIds.length <= MAX_COMPARISON_RUNS || !!params.showMembers || !!snapshot);
   const membersRequested = useRef(false);
 
-  useEffect(() => {
-    pinnedSnapshotRef.current = snapshot;
-  }, [snapshot]);
   useEffect(() => {
     observedRef.current.clear();
   }, [scopeKey]);
@@ -257,6 +272,7 @@ export function useComparisonData(
     snapshotKey,
     showInvalidated,
     atTimesKey,
+    pinnedSnapshotRef,
   ]);
 
   // A layout effect of this hook runs after the charts' own layout-phase updates below it, so
@@ -323,11 +339,11 @@ export function useComparisonData(
       window.removeEventListener('focus', revalidate);
       window.removeEventListener('online', revalidate);
     };
-  }, [load, scopeKey, runKey]);
+  }, [load, scopeKey, runKey, pinnedSnapshotRef]);
 
   const reload = useCallback(() => {
     pinnedSnapshotRef.current = undefined;
     void load();
-  }, [load]);
+  }, [load, pinnedSnapshotRef]);
   return { comparison, loading, error, fallbackNotice, reload };
 }
