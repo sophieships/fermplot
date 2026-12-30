@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import platform
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
@@ -293,26 +293,36 @@ def stream_balance(
         or facts.opening.inoculation_hours is not None
         or any(solution.declared_additions for solution in facts.solutions)
     )
-    physical = any(frame.kind != "source_relative" for frame in frames.values())
+    alignments = {
+        key: source_alignment(db, run_id, frame.data_source_id)
+        for key, frame in frames.items()
+        if frame.kind == "source_relative"
+    }
+
+    def incompatible(key: str, roles: Collection[str]) -> bool:
+        frame = frames[key]
+        if frame.kind != "source_relative":
+            return frame.kind == "absolute_utc" and run.origin_ts_utc is None
+        if not (key in fact_inputs and run_clock) and all(
+            frames[role] == frame or pending[role][2] == [frame.data_source_id] for role in roles
+        ):
+            return False
+        physical = any(frames[role].kind != "source_relative" for role in roles)
+        return alignments[key] is None or (
+            (physical or run_clock) and run.origin_kind != "declared"
+        )
+
+    required = frames.keys() - {REPORTED_IVCD_INPUT}
+    mismatched = {key for key in required if incompatible(key, required)}
+    # A required input off the reported IVCD's clock withholds the comparison, not the result.
+    if REPORTED_IVCD_INPUT in frames and any(incompatible(key, frames) for key in frames):
+        mismatched.add(REPORTED_IVCD_INPUT)
     observations = {}
     quality = frozenset(spec.selection.quality)
     for key, (view, reader, _, approval, metric) in pending.items():
         acquisition, acq_reason, eligible = acquisitions[key]
         frame = acquisition.native_origin if acquisition else None
-        relative = frame is not None and frame.kind == "source_relative"
-        source_id = frame.data_source_id if relative else None
-        alignment = source_alignment(db, run_id, source_id) if source_id else None
-        incompatible = (
-            relative
-            and (
-                (key in fact_inputs and run_clock)
-                or not all(
-                    other == frame or pending[role][2] == [source_id]
-                    for role, other in frames.items()
-                )
-            )
-            and (alignment is None or ((physical or run_clock) and run.origin_kind != "declared"))
-        ) or (frame is not None and frame.kind == "absolute_utc" and run.origin_ts_utc is None)
+        alignment = alignments.get(key)
         window_acquisition = acquisition
         if acquisition is not None and frame is not None and frame.kind == "manual_entry":
             window_acquisition = acquisition.model_copy(
@@ -331,7 +341,7 @@ def stream_balance(
             acq_reason
             or unit_reason
             or window.reason
-            or (ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE if incompatible else None)
+            or (ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE if key in mismatched else None)
         )
         info = BalanceInputSnapshot(
             plan=RetainedPlanIdentity(
