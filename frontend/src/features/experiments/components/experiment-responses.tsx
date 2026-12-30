@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import { useBalanceMethods } from '@/hooks/use-balance-methods';
@@ -28,6 +29,7 @@ import {
   RESPONSE_CAPACITY,
   RESPONSE_PAGE_SIZE,
   type ResponseDraft,
+  responseContextChanges,
   responseDraft,
 } from '../lib/response-drafts';
 import { supportsResponseEditing } from '../lib/response-editability';
@@ -112,10 +114,11 @@ function ResponsesPanel({
     subject: 'responses',
     write: (body, key, etag, signal) =>
       experimentResponsesAPI.save(experiment.id, body, key, etag, { signal }),
+    // Every active response fits one page, so a drafted response missing from it was retired.
     readLatest: (signal) =>
       experimentResponsesAPI.list(
         experiment.id,
-        { offset, limit: RESPONSE_PAGE_SIZE, include_retired: includeRetired },
+        { offset: 0, limit: RESPONSE_PAGE_SIZE, include_retired: false },
         { signal }
       ),
     onDenied,
@@ -130,18 +133,24 @@ function ResponsesPanel({
   const snapshot = query.data;
   const activeRows = activeQuery.data?.data.responses ?? [];
   const activeCount = activeQuery.data?.data.total;
-  const catalogReady = Boolean(catalog.data && activeQuery.data && !activeQuery.error);
-  const canAdd = activeCount !== undefined && activeCount < RESPONSE_CAPACITY && catalogReady;
+  const refreshing = query.isFetching || activeQuery.isFetching;
+  const coherent = snapshot?.etag === activeQuery.data?.etag;
+  const editReady = Boolean(
+    catalog.data && activeQuery.data && !activeQuery.error && coherent && !refreshing
+  );
+  const canAdd = activeCount !== undefined && activeCount < RESPONSE_CAPACITY && editReady;
   const editableRows = activeRows.filter((row) => supportsResponseEditing(row, balanceMethods));
   const locked = editing || Boolean(command.pending);
   const mutatesExisting =
     drafts !== null &&
     hasExistingResponseMutation(drafts, metricChoices, balanceMethods, closureCatalog);
   const showChangeReason = editingExisting || mutatesExisting;
+  const contextChanges =
+    drafts && command.latest ? responseContextChanges(drafts, command.latest.data.responses) : [];
   function begin(rows: ResponseDraft[], existing: boolean) {
-    if (!snapshot) return;
+    if (!activeQuery.data || !editReady) return;
     command.reset();
-    setDraftEtag(snapshot.etag);
+    setDraftEtag(activeQuery.data.etag);
     setDrafts(rows);
     setEditingExisting(existing);
     setChangeReason(null);
@@ -211,6 +220,10 @@ function ResponsesPanel({
       setEditingExisting(false);
       setDrafts(null);
     }
+    if (command.conflict || command.latest) {
+      void query.refetch();
+      void activeQuery.refetch();
+    }
   }
   if (denied) {
     return (
@@ -274,7 +287,7 @@ function ResponsesPanel({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!editableRows.length || !catalogReady}
+                    disabled={!editableRows.length || !editReady}
                     onClick={() =>
                       begin(
                         editableRows.map((row) => responseDraft(row)),
@@ -312,6 +325,14 @@ function ResponsesPanel({
                 </>
               ))}
           </div>
+          {!readOnlyReason && !locked && !refreshing && activeQuery.data && !coherent && (
+            <div role="status" className="text-sm">
+              The experiment changed across these responses.{' '}
+              <Button variant="outline" size="sm" onClick={reload}>
+                Refresh responses
+              </Button>
+            </div>
+          )}
           {!editing &&
             (snapshot.data.responses.length ? (
               <ResponseTable
@@ -322,7 +343,7 @@ function ResponsesPanel({
                 balanceMethods={balanceMethods}
                 closureCatalog={closureCatalog}
                 onEdit={
-                  readOnlyReason || command.pending || !catalogReady
+                  readOnlyReason || command.pending || !editReady
                     ? undefined
                     : (row) => {
                         if (supportsResponseEditing(row, balanceMethods))
@@ -403,7 +424,23 @@ function ResponsesPanel({
                   }}
                 />
               )}
-              <DesignCommandFeedback command={command} subject="responses">
+              <DesignCommandFeedback
+                command={command}
+                subject="responses"
+                canAccept={!readOnlyReason && contextChanges.length === 0}
+              >
+                {contextChanges.length > 0 && (
+                  <Alert variant="error">
+                    <AlertDescription>
+                      <p>Cancel, then edit these responses again.</p>
+                      <ul className="list-disc space-y-1 pl-5">
+                        {contextChanges.map((change) => (
+                          <li key={change}>{change}</li>
+                        ))}
+                      </ul>
+                    </AlertDescription>
+                  </Alert>
+                )}
                 {command.latest && (
                   <ResponseTable
                     experimentId={experiment.id}
