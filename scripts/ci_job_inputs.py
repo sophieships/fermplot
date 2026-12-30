@@ -80,8 +80,14 @@ SYNTH_INPUTS = (
     "backend/sample-data/",
     "backend/scripts/analysis_scoring/",
     "backend/scripts/synth_data/",
+    "backend/tests/ci_shards.py",
+    "backend/tests/conftest.py",
+    "backend/tests/fixtures/scientific_regression/profile.json",
+    "backend/tests/scientific_regression/profile.py",
+    "backend/tests/synth-durations.json",
     "backend/tests/test_synth_",
 )
+SYNTH_MARK = "mark.synth"
 PROPOSER_INPUTS = {
     "backend/scripts/proposer_score.py",
     "backend/scripts/proposer_cases.py",
@@ -104,13 +110,24 @@ def _synth_imports() -> tuple[str, ...]:
     })
 
 
+def _is_marked_synth(path: str) -> bool:
+    test = REPO_ROOT / path
+    return (
+        path.startswith("backend/tests/") and test.name.startswith("test_")
+        and test.is_file() and SYNTH_MARK in test.read_text()
+    )
+
+
 def selects_synth(paths: list[str]) -> bool:
     """Select the generator tests on their inputs and on the modules they import directly.
 
     Following imports further reaches almost the whole application, so the nightly run in
     contract-conformance.yml covers the rest. An imported package counts with its submodules.
     """
-    if any(path.startswith(SYNTH_INPUTS) or path in PROPOSER_INPUTS for path in paths):
+    if any(
+        path.startswith(SYNTH_INPUTS) or path in PROPOSER_INPUTS or _is_marked_synth(path)
+        for path in paths
+    ):
         return True
     changed = [name for path in paths if (name := module_name(REPO_ROOT / path))]
     return any(f"{name}.".startswith(_synth_imports()) for name in changed)

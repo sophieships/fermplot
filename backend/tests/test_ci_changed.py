@@ -78,6 +78,11 @@ def test_unknown_path_fails_open_to_full_gate():
         ("backend/tests/workbook_fixtures.py", True),
         ("backend/tests/test_synth_numerics.py", True),
         ("backend/sample-data/demo.csv", True),
+        ("backend/tests/conftest.py", True),
+        ("backend/tests/fixtures/scientific_regression/profile.json", True),
+        ("backend/tests/scientific_regression/profile.py", True),
+        ("backend/tests/synth-durations.json", True),
+        ("backend/tests/ci_shards.py", True),
         ("backend/app/core/data_generation.py", True),
         ("backend/uv.lock", True),
         ("backend/app/db/corpus/loader.py", True),
@@ -95,6 +100,20 @@ def test_the_generator_and_what_it_imports_select_the_synthetic_data_tests(path,
     assert lanes.backend
     assert lanes.synth == synth
     assert ("test-synth" in lanes.make_targets().split()) == synth
+
+
+@pytest.mark.parametrize(
+    ("decorator", "synth"), [(f"@pytest.{ci_job_inputs.SYNTH_MARK}\n", True), ("", False)]
+)
+def test_a_test_file_with_the_synth_marker_selects_its_job_under_any_name(
+    tmp_path, monkeypatch, decorator, synth
+):
+    test = tmp_path / "backend/tests/test_generator_noise.py"
+    test.parent.mkdir(parents=True)
+    test.write_text(f"{decorator}def test_a(): pass\n")
+    monkeypatch.setattr(ci_job_inputs, "REPO_ROOT", tmp_path)
+
+    assert ci_job_inputs.selects_synth(["backend/tests/test_generator_noise.py"]) == synth
 
 
 @pytest.mark.parametrize(
