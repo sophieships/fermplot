@@ -1245,6 +1245,7 @@ def test_a_preview_keeps_the_true_outcome_of_an_ambiguous_acquisition(scalar_fix
         assert context.acquisition_reason == reason
         assert (context.acquisition and context.acquisition.id) == selected
         assert context.result.outcome == ("ambiguous" if reason else "value")
+        assert context.result.reason == reason
         assert context.result.value == value
         assert replay(fixture, publish(fixture, prepared, guard)) == context.result
 
