@@ -11,9 +11,6 @@ from html import escape
 from pathlib import Path
 
 
-NODE_ID = "./properties/property[@name='ci_node_id']"
-
-
 def _identity(case: ET.Element, frontend: bool) -> tuple[str, str]:
     name = case.attrib["name"]
     classname = case.get("classname", "")
@@ -23,7 +20,7 @@ def _identity(case: ET.Element, frontend: bool) -> tuple[str, str]:
             file = classname
         return f"{file or classname}::{name}", file
 
-    node_id = case.find(NODE_ID)
+    node_id = case.find("./properties/property[@name='ci_node_id']")
     if node_id is not None:
         return node_id.attrib["value"], file
     if file and not classname:
@@ -66,21 +63,25 @@ def _repro(job: str, node_id: str, file: str) -> str:
     return f"{command} {shlex.quote(node_id if file else 'tests')}"
 
 
-def _status(initial: list[ET.Element], rerun: list[ET.Element]) -> str:
+def _worker_lost(path: Path) -> bool:
+    """Return whether ``tests.ci_rerun`` recorded a lost worker, so the run may be incomplete."""
+    if not path.is_file() or not path.stat().st_size:
+        return False
+    return ET.parse(path).find(".//testsuite/properties/property[@name='ci_worker_lost']") is not None
+
+
+def _status(rerun: list[ET.Element], worker_lost: bool) -> str:
     if _problems(rerun):
         return "failed"
     if all(case.find("skipped") is not None for case in rerun):
         return "not rerun"
-    # tests.ci_rerun names every test that ran to its end. xdist itself reports the test of a
-    # worker that died, without that name.
-    if any(_problems([case]) and case.find(NODE_ID) is None for case in initial):
-        return "crashed"
-    return "flaky"
+    return "worker lost" if worker_lost else "flaky"
 
 
 def _report(job: str, initial: Path, rerun: Path | None) -> list[dict[str, str]]:
     frontend = job.startswith("frontend")
     retries = _cases(rerun, frontend)
+    worker_lost = _worker_lost(initial)
     failures = []
     for key, cases in sorted(_cases(initial, frontend).items()):
         problems = _problems(cases)
@@ -95,7 +96,7 @@ def _report(job: str, initial: Path, rerun: Path | None) -> list[dict[str, str]]
                 "node_id": node_id,
                 "failure": "\n".join(failure.splitlines()[:20]),
                 "message": next(iter((message or failure).splitlines()), ""),
-                "status": _status(cases, retries.get(key, [])),
+                "status": _status(retries.get(key, []), worker_lost),
                 "repro": _repro(job, node_id, file),
             }
         )
@@ -134,7 +135,7 @@ def main() -> None:
     report.add_argument("--rerun", type=Path)
     report.add_argument(
         "--require-flaky", action="store_true",
-        help="fail unless there is a failure, none is a crash and the rerun passed every one",
+        help="fail unless there is a failure, no worker was lost and the rerun passed every one",
     )
     merge = commands.add_parser("merge")
     merge.add_argument("output", type=Path)
