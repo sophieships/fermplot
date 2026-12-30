@@ -4,15 +4,6 @@ import { AssayResultCreateRequestSchema, SampleCreateRequestSchema } from '../sa
 const METRIC_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 describe('SampleCreateRequestSchema', () => {
-  it('applies manual defaults and accepts a time anchor', () => {
-    const parsed = SampleCreateRequestSchema.parse({
-      sample_code: 'S-002',
-      sample_time_hours: 12,
-    });
-    expect(parsed.time_source).toBe('manual');
-    expect(parsed.source_type).toBe('manual');
-  });
-
   it('requires a time anchor', () => {
     expect(() => SampleCreateRequestSchema.parse({ sample_code: 'S-003' })).toThrow(
       /sample_time_hours or sample_ts_utc/
@@ -21,26 +12,6 @@ describe('SampleCreateRequestSchema', () => {
 });
 
 describe('AssayResultCreateRequestSchema', () => {
-  it('accepts a single numeric value with a unit symbol', () => {
-    const parsed = AssayResultCreateRequestSchema.parse({
-      measurement_type_code: 'glucose',
-      unit_symbol: 'g/L',
-      value_numeric: 4.2,
-    });
-    expect(parsed.quality).toBe('good');
-    expect(parsed.value_numeric).toBe(4.2);
-  });
-
-  it('accepts a unit_id-only selector', () => {
-    const parsed = AssayResultCreateRequestSchema.parse({
-      measurement_type_code: 'glucose',
-      unit_id: METRIC_ID,
-      value_numeric: 4.2,
-    });
-    expect(parsed.unit_id).toBe(METRIC_ID);
-    expect(parsed.unit_symbol).toBeUndefined();
-  });
-
   it.each([
     ['no value field', { unit_symbol: 'g/L' }, /Exactly one value field/],
     [

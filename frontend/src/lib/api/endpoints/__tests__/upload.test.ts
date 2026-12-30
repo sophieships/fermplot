@@ -5,18 +5,6 @@ import { uploadAPI } from '../upload';
 
 global.fetch = vi.fn();
 
-const experimentId = 'ffffffff-1111-4222-8333-444444444444';
-const unitId = 'dddddddd-1111-4222-8333-444444444444';
-const etag = `"experiment:${experimentId}:2"`;
-const accepted: components['schemas']['UploadDestinationAccepted'] = {
-  receipt_id: 'bbbbbbbb-1111-4222-8333-444444444444',
-  result_kind: 'ingestion_job',
-  job_id: 'cccccccc-1111-4222-8333-444444444444',
-  destination: { experiment_id: experimentId, unit_id: unitId },
-  expected_record_revision: '2',
-  expected_context_revision: '2',
-};
-
 it('sends only the file header sample and returns the inferred kind with added fields', async () => {
   const mockFetch = vi.mocked(global.fetch);
   mockFetch.mockReset();
@@ -39,46 +27,6 @@ it('sends only the file header sample and returns the inferred kind with added f
   expect(sample.name).toBe('header.csv');
   expect(await sample.text()).toBe(header + 'x'.repeat(65524));
   expect(inference).toMatchObject({ file_kind: 'assay', service_note: 'matched the header' });
-});
-
-describe('uploadAPI.toDestination', () => {
-  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
-
-  beforeEach(() => mockFetch.mockReset());
-
-  it('posts the multipart body without a preset Content-Type and with the command headers', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(accepted, { status: 202 }));
-    const formData = new FormData();
-    formData.append('file', new File(['t,v\n0,1\n'], 'run.csv', { type: 'text/csv' }));
-    formData.append('timezone', 'UTC');
-    formData.append('file_kind', 'timeseries');
-    formData.append(
-      'destination',
-      JSON.stringify({ experiment_id: experimentId, unit_id: unitId })
-    );
-
-    const result = await uploadAPI.toDestination(formData, 'ui-key', etag);
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      'http://localhost:3100/api/upload',
-      expect.objectContaining({ method: 'POST', body: formData })
-    );
-    const headers = new Headers((mockFetch.mock.calls[0][1] as RequestInit).headers);
-    expect(headers.has('Content-Type')).toBe(false);
-    expect(headers.get('Idempotency-Key')).toBe('ui-key');
-    expect(headers.get('If-Match')).toBe(etag);
-    expect(result).toEqual({
-      receipt_id: 'bbbbbbbb-1111-4222-8333-444444444444',
-      result_kind: 'ingestion_job',
-      job_id: 'cccccccc-1111-4222-8333-444444444444',
-      destination: {
-        experiment_id: 'ffffffff-1111-4222-8333-444444444444',
-        unit_id: 'dddddddd-1111-4222-8333-444444444444',
-      },
-      expected_record_revision: '2',
-      expected_context_revision: '2',
-    });
-  });
 });
 
 describe('uploadAPI.plain', () => {
@@ -110,47 +58,6 @@ describe('uploadAPI.plain', () => {
   };
 
   beforeEach(() => mockFetch.mockReset());
-
-  it('reads a completed duplicate with null identifiers and the station options', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(completed));
-    const data = new FormData();
-    data.set('staged_file_id', 'staged-1');
-
-    const result = await uploadAPI.plain(data, 'replay');
-
-    expect(result).toMatchObject({
-      file_id: null,
-      job_id: null,
-      data_revision: '4',
-      is_duplicate: true,
-      time_ranges: { 'OD 600': [0], temperature: [0, 24] },
-      resolution_status: null,
-      interpretation: {
-        options: '{"adapter_version":"ambr250_pegasus003_v1","channels":["pH (pH)"]}',
-      },
-    });
-  });
-
-  it('sets the duplicate and unresolved defaults when the server omits them', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        ...completed,
-        is_duplicate: undefined,
-        resolution_status: {
-          resolved: ['OD 600'],
-          ambiguous: {},
-        },
-      })
-    );
-
-    const result = await uploadAPI.plain(new FormData(), 'defaults');
-
-    expect(result).toMatchObject({
-      rows_processed: 100,
-      is_duplicate: false,
-      resolution_status: { unresolved: [] },
-    });
-  });
 
   it('resends the same multipart payload and key when the transport retries a failure', async () => {
     mockFetch

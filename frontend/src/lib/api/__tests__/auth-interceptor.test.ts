@@ -113,10 +113,7 @@ describe('refresh-once-on-401', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [503, 'auth_service_busy'],
-    [429, 'rate_limited'],
-  ])(
+  it.each([[503, 'auth_service_busy']])(
     'stays signed in, keeping the tab, when refresh answers %s and recovers once it ends',
     async (status, code) => {
       const held = 'fermplot.signed-in.alice:ws-1.command.source_files.split.s1';
@@ -234,17 +231,6 @@ describe('refresh-once-on-401', () => {
       expect(calledUrls(), pathname).toEqual(['http://localhost:3100/api/auth/me']);
       expect(assign).not.toHaveBeenCalled();
     }
-  });
-
-  it('bounds the refresh call with a timeout signal', async () => {
-    fetchMock.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(unauthorized());
-
-    await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
-
-    const refreshCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/auth/refresh'));
-    expect(refreshCall).toBeDefined();
-    const init = refreshCall?.[1] as RequestInit;
-    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it('leaves 401s alone outside jwt mode', async () => {

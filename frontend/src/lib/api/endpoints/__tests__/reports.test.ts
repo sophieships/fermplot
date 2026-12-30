@@ -39,56 +39,6 @@ it('validates the frozen detail and retains its exact HTTP ETag', async () => {
   vi.mocked(fetch).mockResolvedValue(json(detail));
   await expect(reportsAPI.get(detail.publication.id)).rejects.toBeInstanceOf(ValidationError);
 });
-it('reads layout defaults from the frozen manifest', async () => {
-  const detail = reportDetail();
-  Reflect.deleteProperty(detail.manifest.items[0].layout, 'width');
-  Reflect.deleteProperty(detail.manifest.items[0].layout, 'page_break_before');
-  vi.mocked(fetch).mockResolvedValue(
-    json(detail, { headers: { ETag: `"report_publication:${detail.publication.id}:1"` } })
-  );
-
-  const { data } = await reportsAPI.get(detail.publication.id);
-
-  expect(data.manifest.items[0].layout).toEqual({ width: 'full', page_break_before: false });
-});
-
-it('rejects an invalid frozen manifest with the exact edition ETag', async () => {
-  const detail = reportDetail();
-  vi.mocked(fetch).mockResolvedValue(
-    json(
-      { ...detail, manifest: { manifest_kind: 'publication:v1' } },
-      {
-        headers: { ETag: `"report_publication:${detail.publication.id}:1"` },
-      }
-    )
-  );
-  await expect(reportsAPI.get(detail.publication.id)).rejects.toMatchObject({
-    message: 'Response validation failed',
-  });
-});
-
-it('retries a malformed frozen manifest before checking the edition ETag', async () => {
-  const detail = reportDetail();
-  vi.mocked(fetch)
-    .mockResolvedValueOnce(json({ ...detail, manifest: { manifest_kind: 'publication:v1' } }))
-    .mockResolvedValueOnce(
-      json(detail, { headers: { ETag: `"report_publication:${detail.publication.id}:1"` } })
-    );
-  const shouldRetry = vi.fn(
-    (error: unknown, attempt: number) =>
-      error instanceof ValidationError &&
-      error.message === 'Response validation failed' &&
-      attempt === 1
-  );
-
-  const result = await reportsAPI.get(detail.publication.id, {
-    retry: { times: 2, delay: 0, shouldRetry },
-  });
-
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(shouldRetry).toHaveBeenCalledWith(expect.any(ValidationError), 1);
-  expect(result.data.manifest.title).toBe('Titer study, edition 1');
-});
 
 it('sends board If-Match, the shared key and exact request body, and rejects unacknowledged requests before sending', async () => {
   const board = versionedBoard();

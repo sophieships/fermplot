@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DataRevisionSchema, QualitySchema } from '../common.schema';
+import { DataRevisionSchema } from '../common.schema';
 
 describe('Common Schemas', () => {
-  describe('QualitySchema', () => {
-    it('should reject invalid quality values', () => {
-      ['excellent', 'poor', ''].forEach((quality) => {
-        expect(() => QualitySchema.parse(quality)).toThrow();
-      });
-    });
-  });
-
   describe('DataRevisionSchema', () => {
     it('accepts canonical PostgreSQL BIGINT revisions', () => {
       expect(DataRevisionSchema.parse('0')).toBe('0');

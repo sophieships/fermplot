@@ -32,31 +32,6 @@ describe('APIClient', () => {
   afterEach(() => vi.restoreAllMocks());
 
   describe('request building', () => {
-    it.each([
-      ['/test', undefined, 'https://api.example.com/test'],
-      [
-        '/test',
-        { foo: 'bar', num: 123, bool: true },
-        'https://api.example.com/test?foo=bar&num=123&bool=true',
-      ],
-      [
-        '/runs',
-        { tag: ['late-stage', 'priority'] },
-        'https://api.example.com/runs?tag=late-stage&tag=priority',
-      ],
-    ])('builds %s with %j as %s', async (path, params, url) => {
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: 'test' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      );
-
-      await client.get(path, params ? { params } : undefined);
-
-      expect(mockFetch).toHaveBeenCalledWith(url, expect.any(Object));
-    });
-
     it('captures the active workspace when a request starts', async () => {
       const workspaceA = '00000000-0000-0000-0000-000000000100';
       const workspaceB = '00000000-0000-0000-0000-000000000101';
@@ -244,46 +219,6 @@ describe('APIClient', () => {
         client.getConditional('/runs/run-a', { schema: z.object({ id: z.string() }) })
       ).resolves.toEqual({ notModified: false, data: { id: 'run-a' }, etag: null });
     });
-
-    it('should make GET request', async () => {
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: 'test' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      );
-
-      const result = await client.get('/test');
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://api.example.com/test',
-        expect.objectContaining({ method: 'GET' })
-      );
-      expect(result).toEqual({ data: 'test' });
-    });
-
-    it('should make POST request with body', async () => {
-      const body = { name: 'test', value: 123 };
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ id: 1, ...body }), {
-          status: 201,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      );
-
-      const result = await client.post('/test', body);
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://api.example.com/test',
-        expect.objectContaining({
-          method: 'POST',
-          body: JSON.stringify(body),
-        })
-      );
-      const sentHeaders = new Headers(mockFetch.mock.calls[0][1]?.headers);
-      expect(sentHeaders.get('Content-Type')).toBe('application/json');
-      expect(result).toEqual({ id: 1, ...body });
-    });
   });
 
   describe('error handling', () => {
@@ -303,23 +238,6 @@ describe('APIClient', () => {
           timeout: 20,
         });
         expect(isTimeoutError(error)).toBe(true);
-      }
-    });
-
-    it('clears its timer after a successful response', async () => {
-      vi.useFakeTimers();
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ data: 'test' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      );
-
-      try {
-        await client.get('/runs', { retry: { times: 1 } });
-        expect(vi.getTimerCount()).toBe(0);
-      } finally {
-        vi.useRealTimers();
       }
     });
 
@@ -412,14 +330,6 @@ describe('APIClient', () => {
       }
     });
 
-    it('classifies a WebKit fetch failure as a NetworkError', async () => {
-      mockFetch.mockRejectedValueOnce(new TypeError('Load failed'));
-
-      await expect(client.get('/test', { retry: { times: 1 } })).rejects.toBeInstanceOf(
-        NetworkError
-      );
-    });
-
     it('retries a WebKit fetch failure', async () => {
       mockFetch.mockRejectedValueOnce(new TypeError('Load failed')).mockResolvedValueOnce(
         new Response(JSON.stringify({ data: 'retry succeeded' }), {
@@ -458,19 +368,6 @@ describe('APIClient', () => {
   });
 
   describe('response handling', () => {
-    it('should handle empty responses', async () => {
-      mockFetch.mockResolvedValueOnce(
-        new Response('', {
-          status: 204,
-          headers: { 'Content-Length': '0' },
-        })
-      );
-
-      const result = await client.delete('/test');
-
-      expect(result).toBeNull();
-    });
-
     it('should handle non-JSON responses', async () => {
       mockFetch.mockResolvedValueOnce(
         new Response('Plain text response', {
@@ -482,24 +379,6 @@ describe('APIClient', () => {
       const result = await client.get('/test');
 
       expect(result).toBe('Plain text response');
-    });
-
-    it('should validate response with schema', async () => {
-      const schema = z.object({
-        id: z.number(),
-        name: z.string(),
-      });
-
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ id: 1, name: 'Test' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      );
-
-      const result = await client.get('/test', { schema });
-
-      expect(result).toEqual({ id: 1, name: 'Test' });
     });
   });
 

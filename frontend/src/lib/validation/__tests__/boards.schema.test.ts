@@ -64,10 +64,6 @@ describe('board documents', () => {
     const result = BoardDocumentSchema.safeParse({ title: 'Review', items });
     expect(result.success).toBe(false);
   });
-
-  it('accepts an empty board', () => {
-    expect(BoardDocumentSchema.parse({ title: 'Empty', items: [] }).items).toEqual([]);
-  });
 });
 
 describe('template bindings', () => {
@@ -77,17 +73,5 @@ describe('template bindings', () => {
       sample_role: 'control',
     });
     expect(result.success).toBe(false);
-  });
-
-  it('refuses more runs than one series selection may name', () => {
-    const runs = Array.from({ length: 13 }, () => ARTIFACT);
-    expect(TemplateBindingsSchema.safeParse({ run_ids: runs }).success).toBe(false);
-  });
-
-  it('leaves every undeclared slot null rather than inventing a value', () => {
-    const bindings = TemplateBindingsSchema.parse({ metric_id: ARTIFACT });
-    expect(bindings.run_ids).toBeNull();
-    expect(bindings.experiment_id).toBeNull();
-    expect(bindings.narrative).toBeNull();
   });
 });

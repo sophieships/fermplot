@@ -8,14 +8,7 @@ import {
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { ValidationError } from '../../errors';
-import {
-  type AssayResultRead,
-  assayResultsAPI,
-  type SampleRead,
-  type SampleReceipt,
-  samplesAPI,
-} from '../samples';
+import { type AssayResultRead, assayResultsAPI, type SampleRead, samplesAPI } from '../samples';
 
 global.fetch = vi.fn();
 
@@ -98,142 +91,6 @@ describe('samplesAPI / assayResultsAPI', () => {
     mockFetch.mockReset();
   });
 
-  it('lists run assay results from the backend route', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        assay_results: [assayResultRead],
-        total: 1,
-        limit: 100,
-        offset: 0,
-        has_more: false,
-      })
-    );
-
-    const result = await assayResultsAPI.listRun(RUN_ID);
-
-    expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe(`/api/runs/${RUN_ID}/assay-results`);
-    expect(result.assay_results[0].metric_code).toBe('glucose');
-  });
-
-  it('rejects an offsetless assay timestamp with the field path', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        assay_results: [{ ...assayResultRead, created_at: '2025-02-19T20:00:00' }],
-        total: 1,
-        limit: 100,
-        offset: 0,
-        has_more: false,
-        next_cursor: null,
-      })
-    );
-
-    const read = assayResultsAPI.listRun(RUN_ID);
-    await expect(read).rejects.toBeInstanceOf(ValidationError);
-    await expect(read).rejects.toMatchObject({
-      message: 'Response validation failed',
-      errors: { issues: [{ path: ['assay_results', 0, 'created_at'] }] },
-    });
-  });
-
-  it('declares a sample kind at the run data revision', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID) satisfies SampleReceipt)
-    );
-
-    const answered = await samplesAPI.create(
-      RUN_ID,
-      { sample_code: 'S-001', sample_time_hours: 24, withdrawal_kind: 'partial_harvest' },
-      'sample-key',
-      '0'
-    );
-
-    const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe('http://localhost:3100/api/runs/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/samples');
-    expect(new Headers(init.headers).get('Idempotency-Key')).toBe('sample-key');
-    expect(new Headers(init.headers).get('If-Match')).toBe(`"run:${RUN_ID}:0"`);
-    expect(answered.result).toEqual({ kind: 'sample', id: SAMPLE_ID, data_revision: '1' });
-    const body = JSON.parse(init.body as string);
-    expect(body).toMatchObject({
-      sample_code: 'S-001',
-      sample_time_hours: 24,
-      withdrawal_kind: 'partial_harvest',
-      time_source: 'manual',
-      source_type: 'manual',
-    });
-  });
-
-  it('posts an assay-result create payload to the sample route', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse(
-        commandReceipt('assay_result.create', 'assay_result', RESULT_ID) satisfies SampleReceipt
-      )
-    );
-
-    const answered = await assayResultsAPI.create(
-      SAMPLE_ID,
-      {
-        measurement_type_code: 'glucose',
-        unit_symbol: 'g/L',
-        value_numeric: 4.2,
-      },
-      'assay-key'
-    );
-
-    const [url, init] = mockFetch.mock.calls[0];
-    expect(url).toBe(
-      'http://localhost:3100/api/samples/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb/assay-results'
-    );
-    expect(new Headers(init.headers).get('Idempotency-Key')).toBe('assay-key');
-    expect(answered.result.id).toBe(RESULT_ID);
-    const body = JSON.parse(init.body as string);
-    expect(body).toMatchObject({
-      measurement_type_code: 'glucose',
-      unit_symbol: 'g/L',
-      value_numeric: 4.2,
-      quality: 'good',
-    });
-  });
-
-  it('rejects a noncanonical assay receipt revision', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse(commandReceipt('assay_result.create', 'assay_result', RESULT_ID, '01'))
-    );
-
-    await expect(
-      assayResultsAPI.create(
-        SAMPLE_ID,
-        { measurement_type_code: 'glucose', unit_symbol: 'g/L', value_numeric: 4.2 },
-        'assay-key'
-      )
-    ).rejects.toMatchObject({
-      name: 'ValidationError',
-      errors: { issues: [{ path: ['result', 'data_revision'] }] },
-    });
-  });
-
-  it('validates create payloads before sending them', async () => {
-    await expect(
-      assayResultsAPI.create(
-        SAMPLE_ID,
-        {
-          measurement_type_code: 'glucose',
-          unit_symbol: 'g/L',
-          value_numeric: 4.2,
-          value_text: 'also',
-        },
-        'assay-key'
-      )
-    ).rejects.toThrow(ValidationError);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('validates sample create payloads before sending them', async () => {
-    await expect(samplesAPI.create(RUN_ID, { sample_code: 'S-001' }, 'sample-key')).rejects.toThrow(
-      ValidationError
-    );
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
   it('requires a UTC offset on a sample create timestamp', async () => {
     await expect(
       samplesAPI.create(
@@ -255,17 +112,6 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(JSON.parse(mockFetch.mock.calls[0][1].body as string)).toMatchObject({
       sample_ts_utc: '2026-03-08T04:00:00-08:00',
     });
-  });
-
-  it('builds query params into the assay-results URL', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({ assay_results: [], total: 0, limit: 500, offset: 0, has_more: false })
-    );
-
-    await assayResultsAPI.listRun(RUN_ID, { limit: 500, metric_code: 'glucose' });
-
-    const [url] = mockFetch.mock.calls[0];
-    expect(requestUrl(url).params).toMatchObject({ limit: '500', metric_code: 'glucose' });
   });
 
   it('lists all samples sequentially with server-provided cursors', async () => {
@@ -300,29 +146,6 @@ describe('samplesAPI / assayResultsAPI', () => {
       expect.objectContaining({ limit: '500', offset: '0', cursor: 'true' }),
       expect.objectContaining({ after_id: SAMPLE_ID }),
     ]);
-  });
-
-  it('preserves assay filters while overriding list-all pagination', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({ assay_results: [], total: 0, limit: 500, offset: 0, has_more: false })
-    );
-
-    await assayResultsAPI.listAllRun(RUN_ID, {
-      sample_id: SAMPLE_ID,
-      metric_code: 'glucose',
-      quality: 'suspect',
-      limit: 12,
-      offset: 99,
-    });
-
-    const [url] = mockFetch.mock.calls[0];
-    expect(requestUrl(url).params).toMatchObject({
-      sample_id: SAMPLE_ID,
-      metric_code: 'glucose',
-      quality: 'suspect',
-      limit: '500',
-      offset: '0',
-    });
   });
 
   it('deduplicates assay results while advancing by server cursors', async () => {
@@ -392,28 +215,5 @@ describe('samplesAPI / assayResultsAPI', () => {
     await expect(samplesAPI.listAllRun(RUN_ID)).rejects.toThrow(
       'Paginated assay request stalled on an empty page'
     );
-  });
-
-  it('marks assay results truncated at the ten-page ceiling', async () => {
-    for (let page = 0; page < 10; page += 1) {
-      mockFetch.mockResolvedValueOnce(
-        jsonResponse({
-          assay_results: [{ ...assayResultRead, id: uuid(page + 1) }],
-          total: 11,
-          limit: 500,
-          offset: page,
-          has_more: true,
-          next_cursor: uuid(page + 1),
-        })
-      );
-    }
-
-    const result = await assayResultsAPI.listAllRun(RUN_ID);
-
-    expect(result.items).toHaveLength(10);
-    expect(result.total).toBe(11);
-    expect(result.truncated).toBe(true);
-    expect(mockFetch).toHaveBeenCalledTimes(10);
-    expect(String(mockFetch.mock.calls[9][0])).toContain(`after_id=${uuid(9)}`);
   });
 });

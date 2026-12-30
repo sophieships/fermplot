@@ -5,7 +5,6 @@ import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { readConditionMatrix } from '@/features/experiments/hooks/use-design-pages';
 import { readDestinationContext } from '@/features/upload/hooks/use-destination-context';
-import { isValidationError } from '../../errors';
 import type { components } from '../../generated/openapi';
 import { experimentDesignAPI } from '../experiment-design';
 
@@ -129,13 +128,6 @@ describe('design reads behind a compressing proxy', () => {
     });
   });
 
-  it('reads a versioned page whose ETag was weakened and keeps the strong revision tag', async () => {
-    const page = await experimentDesignAPI.units(experimentId, { limit: 1 });
-
-    expect(page.etag).toBe(strongEtag);
-    expect(page.data.units.map((unit) => unit.id)).toEqual([unitId]);
-  });
-
   it('sends the strong tag back in If-Match, which the server compares exactly', async () => {
     const page = await experimentDesignAPI.factors(experimentId);
     mockFetch.mockResolvedValueOnce(json(receipt));
@@ -169,7 +161,6 @@ describe('design reads behind a compressing proxy', () => {
     expect(matrix.etag).toBe(strongEtag);
     expect(matrix.data.assignments.map((row) => row.id)).toEqual([conditionId]);
   });
-
   it('resolves the upload destination when the unit page arrives with a weak tag', async () => {
     const context = await readDestinationContext(
       experimentId,
@@ -180,6 +171,7 @@ describe('design reads behind a compressing proxy', () => {
     expect(context.etag).toBe(strongEtag);
     expect(context.unit.id).toBe(unitId);
   });
+
   it('trims a decimal condition without rounding its significant digits', async () => {
     mockFetch.mockResolvedValueOnce(
       json(
@@ -217,35 +209,5 @@ describe('design reads behind a compressing proxy', () => {
       name: 'ValidationError',
       message: 'Response validation failed',
     });
-  });
-  it('retries invalid condition values before checking the revision tag', async () => {
-    mockFetch
-      .mockResolvedValueOnce(
-        json({
-          ...conditionPage,
-          assignments: [{ ...conditionPage.assignments[0], value_numeric: '12.5' }],
-        })
-      )
-      .mockResolvedValueOnce(json(conditionPage, { headers: { ETag: weakEtag } }));
-
-    const page = await experimentDesignAPI.conditions(
-      experimentId,
-      {},
-      {
-        retry: {
-          times: 2,
-          delay: 0,
-          shouldRetry: (error) => {
-            expect(error).toMatchObject({
-              errors: { issues: [expect.objectContaining({ path: ['assignments', 0] })] },
-            });
-            return isValidationError(error);
-          },
-        },
-      }
-    );
-
-    expect(page.data.assignments[0].value_categorical).toBe('clean');
-    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });

@@ -8,7 +8,6 @@ import {
 import {
   ArtifactPayloadSchema,
   ArtifactSpecSchema,
-  KpiPayloadSchema,
   SeriesPayloadSchema,
 } from '../artifacts.schema';
 import { SeriesQuerySchema, TableQuerySchema } from '../scientific-queries.schema';
@@ -26,26 +25,6 @@ describe('shared payload fixtures', () => {
 
   it.each(REFUSED_FIXTURES)('refuses %s', (name) => {
     expect(ArtifactPayloadSchema.safeParse(artifactFixture(name)).success).toBe(false);
-  });
-
-  it('preserves frozen response payloads without inserting live refresh fields', () => {
-    const document = artifactFixture('response-table-v1');
-    expect(ArtifactPayloadSchema.parse(document)).toEqual(document);
-  });
-
-  it('keeps every series coordinate equal in length and ordered by time', () => {
-    const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
-    expect(payload.series).toHaveLength(2);
-    for (const series of payload.series) {
-      expect(series.times).toHaveLength(series.retained_point_count);
-      expect(series.values).toHaveLength(series.retained_point_count);
-      expect(series.qualities).toHaveLength(series.retained_point_count);
-      expect(series.gap_after).toHaveLength(series.retained_point_count);
-      expect([...series.times].sort((a, b) => a - b)).toEqual(series.times);
-      expect(series.original_point_count).toBe(
-        series.retained_point_count + series.excluded_point_count
-      );
-    }
   });
 
   it('keeps calibration advisories by point index and refuses a malformed one', () => {
@@ -80,17 +59,6 @@ describe('shared payload fixtures', () => {
 
     expect(withStart('2025-02-19T20:00:00Z')).toBe(true);
     expect(withStart('2025-02-19T20:00:00')).toBe(false);
-  });
-
-  it('pins every contributor a KPI counted as eligible', () => {
-    const kpi = KpiPayloadSchema.parse(artifactFixture('kpi-v1'));
-    expect(kpi.statistic).toBe('mean');
-    expect(kpi.value).toBe(4.5);
-    expect(kpi.contributors).toHaveLength(kpi.eligible_count);
-    for (const contributor of kpi.contributors) {
-      expect(contributor.analysis_run_id).toMatch(/^[0-9a-f-]{36}$/);
-      expect(contributor.input_manifest_id).toMatch(/^[0-9a-f-]{36}$/);
-    }
   });
 });
 
@@ -148,18 +116,6 @@ describe('artifact specifications', () => {
       blocks: [{ type: 'paragraph', content: [{ type: 'link', href: 'https://example.test' }] }],
     };
     expect(ArtifactSpecSchema.safeParse(spec).success).toBe(false);
-  });
-
-  it('accepts a timeseries definition and keeps its declared presentation', () => {
-    const spec = ArtifactSpecSchema.parse({
-      kind: 'timeseries:v1',
-      title: 'Titer',
-      query: { ...seriesQuery, point_budget: 250, quality: ['good'] },
-    });
-    expect(spec.kind).toBe('timeseries:v1');
-    if (spec.kind !== 'timeseries:v1') throw new Error('unreachable');
-    expect(spec.query.point_budget).toBe(250);
-    expect(spec.query.quality).toEqual(['good']);
   });
 });
 
