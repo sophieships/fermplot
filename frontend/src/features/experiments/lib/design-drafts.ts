@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import type { Condition, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
+import type {
+  Condition,
+  DesignCatalogUnit,
+  Factor,
+  PlannedUnit,
+} from '@/lib/api/endpoints/experiment-design';
 import {
   type ConditionBatch,
   ConditionBatchSchema,
@@ -9,7 +14,13 @@ import {
   type UnitBatch,
   UnitBatchSchema,
 } from '@/lib/validation/experiment-design.schema';
-import { designFieldLabels, hasKnownFactorKind, nonblank, plannedUnitLabel } from './design-utils';
+import {
+  designFieldLabels,
+  factorUnitLabel,
+  hasKnownFactorKind,
+  nonblank,
+  plannedUnitLabel,
+} from './design-utils';
 
 export type FactorDraft = {
   key: string;
@@ -93,6 +104,33 @@ export function conditionDraft(
     reason: '',
     useCurrentDefinition: false,
   };
+}
+/**
+ * Lists how the definitions and run that condition drafts were entered against have changed.
+ *
+ * Every draft counts, edited or not, because each stays editable under its original unit label
+ * once the latest revision is accepted.
+ */
+export function conditionContextChanges(
+  drafts: readonly ConditionDraft[],
+  runId: PlannedUnit['current_run_id'] | undefined,
+  latest: { factors: readonly Factor[]; unit?: PlannedUnit },
+  units: readonly DesignCatalogUnit[]
+): string[] {
+  const changes = drafts.flatMap(({ factor }) => {
+    const current = latest.factors.find((item) => item.id === factor.id);
+    if (!current) return [`${factor.name} is no longer listed.`];
+    if (current.active_version.id === factor.active_version.id) return [];
+    const before = factorUnitLabel(factor.active_version, units),
+      after = factorUnitLabel(current.active_version, units);
+    return before === after
+      ? [`The definition of ${factor.name} changed.`]
+      : [`The unit of ${factor.name} changed from ${before} to ${after}.`];
+  });
+  if (!latest.unit) changes.push('The planned unit is no longer available.');
+  else if (latest.unit.current_run_id !== runId)
+    changes.push(`The run assigned to ${plannedUnitLabel(latest.unit)} changed.`);
+  return changes;
 }
 function diagnostics(error: z.ZodError, labels: string[]): string[] {
   return error.issues.slice(0, 100).map((issue) => {

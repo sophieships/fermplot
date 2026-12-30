@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { Condition, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { ConditionDraftEditor } from '../components/condition-draft-editor';
@@ -425,4 +426,128 @@ it('keeps a planned value editable when the control preview fails before submiss
   expect(value).toHaveValue('28');
   expect(api.requestsTo('put', CONDITIONS)).toHaveLength(0);
   expect(screen.queryByRole('button', { name: 'Retry saved batch' })).toBeNull();
+});
+
+describe('condition conflict review', () => {
+  const runA = 'bbbbbbbb-1111-4222-8333-444444444444';
+  const runB = 'cccccccc-1111-4222-8333-444444444444';
+  const gramsPerLitre = 'dddddddd-1111-4222-8333-444444444444';
+  const millimolar = 'eeeeeeee-1111-4222-8333-444444444444';
+  const glucose: Factor = {
+    ...factor,
+    name: 'Glucose',
+    active_version: {
+      ...factor.active_version,
+      name: 'Glucose',
+      unit_id: gramsPerLitre,
+      dimensionless: false,
+    },
+  };
+  const redefined = (version: Partial<Factor['active_version']>): Factor => ({
+    ...glucose,
+    active_version: {
+      ...glucose.active_version,
+      id: runB,
+      version: 2,
+      ...version,
+    },
+  });
+  const bound = { ...selectedUnit, current_run_id: runA };
+  const accept = { name: 'Use reviewed revision for my changes' };
+
+  function serveDesign(revision: string, current: Factor[], unit: PlannedUnit) {
+    api.on('get', STUDY, { ...experiment, record_revision: revision });
+    api.on('get', FACTORS, () =>
+      versioned({ ...snapshot.data, factors: current, total: current.length }, revision)
+    );
+    api.on('get', UNITS, () =>
+      versioned({ units: [unit], total: 1, limit: 20, offset: 0 }, revision)
+    );
+    api.on('get', CONDITIONS, () =>
+      versioned({ assignments: [], total: 0, limit: 2, offset: 0 }, revision)
+    );
+  }
+
+  async function reviewConflict(current: Factor[], unit: PlannedUnit) {
+    const concentration = { unit_type: 'concentration', base_unit_id: null };
+    api.on('get', '/api/units', [
+      unitFixture({ ...concentration, id: gramsPerLitre, name: 'gram per litre', symbol: 'g/L' }),
+      unitFixture({ ...concentration, id: millimolar, name: 'millimolar', symbol: 'mM' }),
+    ]);
+    serveDesign('1', [glucose], bound);
+    api.on('put', CONDITIONS, inTurn(refusal(412, 'Precondition failed'), receipt));
+    const user = userEvent.setup();
+    await renderStudy(conditionPanel);
+    await user.selectOptions(await screen.findByLabelText('Planned unit'), bound.id);
+    await user.click(await screen.findByRole('button', { name: 'Edit recorded conditions' }));
+    await user.type(screen.getByLabelText('Recorded value · g/L'), '8.2');
+    await user.type(screen.getByLabelText(/Provenance/), 'Run A lab note');
+    await user.click(screen.getByRole('button', SAVE));
+    await screen.findByText(/This experiment changed/);
+    serveDesign('2', current, unit);
+    await user.click(screen.getByRole('button', { name: 'Load latest design' }));
+    await screen.findByRole('heading', { name: 'Latest saved design' });
+    return user;
+  }
+
+  it.each([
+    {
+      change: 'unit',
+      current: [redefined({ unit_id: millimolar })],
+      unit: bound,
+      reason: 'The unit of Glucose changed from g/L to mM.',
+    },
+    {
+      change: 'definition under the same unit',
+      current: [redefined({ name: 'Glucose feed' })],
+      unit: bound,
+      reason: 'The definition of Glucose changed.',
+    },
+    {
+      change: 'retired factor',
+      current: [],
+      unit: bound,
+      reason: 'Glucose is no longer listed.',
+    },
+    {
+      change: 'run',
+      current: [glucose],
+      unit: { ...bound, current_run_id: runB },
+      reason: 'The run assigned to Selected unit changed.',
+    },
+  ])('refuses to reapply a draft after a changed $change', async ({ current, unit, reason }) => {
+    const user = await reviewConflict(current, unit);
+
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByRole('button', accept)).toBeDisabled();
+    expect(screen.getByRole('button', SAVE)).toBeDisabled();
+    await user.click(screen.getByRole('button', accept));
+    await user.click(screen.getByRole('button', SAVE));
+    expect(api.requestsTo('put', CONDITIONS)).toHaveLength(1);
+  });
+
+  it('starts again from the current unit after a refused draft is cancelled', async () => {
+    const user = await reviewConflict([redefined({ unit_id: millimolar })], bound);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const edit = await screen.findByRole('button', {
+      name: 'Edit recorded conditions',
+    });
+    await waitFor(() => expect(edit).toBeEnabled());
+    await user.click(edit);
+    expect(screen.getByLabelText('Recorded value · mM')).toHaveValue('');
+  });
+
+  it('reapplies a draft when the revision changed elsewhere', async () => {
+    const user = await reviewConflict([{ ...glucose, position: 2 }], {
+      ...bound,
+      note: 'Moved to the second bench',
+    });
+    await user.click(screen.getByRole('button', accept));
+    await user.click(screen.getByRole('button', SAVE));
+    await screen.findByText('Design changes saved.');
+
+    const [first, retry] = api.requestsTo('put', CONDITIONS).map(command);
+    expect(retry.revision).toBe(studyEtag('2'));
+    expect(retry.body).toEqual(first.body);
+  });
 });
