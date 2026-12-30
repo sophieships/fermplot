@@ -278,6 +278,9 @@ def test_a_point_override_changes_the_suggestion(client, auth):
     edited = _suggested(client, auth, run_id)
     _curate(client, auth, "mark-invalid", points=[_point(source, DCW, 3)])
     marked = _suggested(client, auth, run_id)
+    _curate(client, auth, "mark-suspect", points=[_point(source, DCW, 1)])
+    good = _suggested(client, auth, run_id)
+    with_suspect = _suggested(client, auth, run_id, quality="good,suspect")
 
     assert edited["window"] == {
         "start_hours": 1.0,
@@ -292,3 +295,6 @@ def test_a_point_override_changes_the_suggestion(client, auth):
     }
     assert marked["accounting"]["quality_excluded"] == 1
     assert marked["rate"]["value"] == pytest.approx(0.4, rel=1e-9)
+    assert good["window"]["start_hours"] == 2.0
+    assert good["accounting"]["quality_excluded"] == 2
+    assert with_suspect["window"] == marked["window"]

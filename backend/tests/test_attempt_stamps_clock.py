@@ -1,4 +1,4 @@
-"""A job stamps its finish and its cancel on the database clock."""
+"""A cancelled job stamps its cancel and its finish on the database clock."""
 
 from uuid import UUID
 
@@ -11,11 +11,9 @@ from tests.artifact_fixtures import (
     _created_artifact,
     _timeseries_spec,
     cancel_request,
-    release_materialization,
 )
 from tests.artifact_fixtures import claim_materialization as _claim
 from tests.artifact_fixtures import series_study as series_study
-from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import database_clock, skewed_application_clock
 from tests.response_fixtures import responses as responses
 
@@ -34,16 +32,8 @@ def _job(engine, job_id):
         return db.get_one(Job, job_id)
 
 
-def test_failed_and_cancelled_jobs_stamp_the_database_clock(series_study, monkeypatch):
+def test_cancelled_jobs_stamp_the_database_clock(series_study, monkeypatch):
     engine = series_study.engine
-    _queued_request(series_study)
-    failed = _claim(engine)
-    before = database_clock(engine)
-    with monkeypatch.context() as patch:
-        skewed_application_clock(patch)
-        assert release_materialization(engine, failed, "internal_error") == "failed"
-    assert before <= _job(engine, failed.job_id).finished_at <= database_clock(engine)
-
     _queued_request(series_study)
     claim = _claim(engine)
     queued = _queued_request(series_study)

@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import DataSource, MeasurementType, Run, RunEvent, Unit, UnitAlias
@@ -220,6 +220,7 @@ def test_harvest_uses_draw_time_within_four_hours_and_never_on_a_continuous_run(
     assert result.titer_basis == "concentration"
     with Session(scalar_fixture.engine) as db:
         db.get_one(Run, scalar_fixture.run_id).operation_mode = "continuous"
+        db.execute(delete(RunEvent).where(RunEvent.run_id == scalar_fixture.run_id))
         db.commit()
     continuous, _ = prepare(scalar_fixture)
     assert continuous.context.result.reason == "harvest_continuous_run"
@@ -233,6 +234,7 @@ def test_harvest_uses_draw_time_within_four_hours_and_never_on_a_continuous_run(
         ("cell_content", 0.12, {1: 25.0}, None, None),
         ("mass_fraction", 8.0, {0: 1.04}, None, 83.2),
         ("mass_fraction", 8.0, None, 1.04, 83.2),
+        ("mass_fraction", 8.0, None, None, None),
     ],
 )
 def test_titer_converts_with_the_same_sample_or_declared_density(

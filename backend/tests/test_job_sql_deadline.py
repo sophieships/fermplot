@@ -169,8 +169,13 @@ def _queued_materialization(study) -> UUID:
     return artifact_id
 
 
+@pytest.mark.parametrize(
+    ("overdue", "sqlstate"),
+    [(timedelta(seconds=1), "57014"), (timedelta(seconds=TERMINATE_GRACE_SECONDS + 1), "57P01")],
+    ids=["cancelled", "terminated"],
+)
 def test_a_response_read_the_reaper_ends_past_the_sql_deadline_fails_on_its_first_attempt(
-    retained_study, backdate_row, monkeypatch
+    retained_study, backdate_row, monkeypatch, overdue, sqlstate
 ):
     study = retained_study
     sqlstates = []
@@ -181,15 +186,13 @@ def test_a_response_read_the_reaper_ends_past_the_sql_deadline_fails_on_its_firs
     )
     monkeypatch.setattr(retained_execution, "_stream_scalar_snapshot", _blocked_read(sqlstates))
     claim = claim_response(study.engine)
-    overdue_by = partial(
-        _past_sql_deadline, backdate_row, study.engine, claim, timedelta(seconds=1)
-    )
+    overdue_by = partial(_past_sql_deadline, backdate_row, study.engine, claim, overdue)
 
     _reap_while_running(
         response_job_loop(study.engine, study.root), study.engine, claim, overdue_by, monkeypatch
     )
 
-    assert sqlstates == ["57014"]
+    assert sqlstates == [sqlstate]
     assert _outcome(study.engine, claim.job_id) == ("failed", "sql_deadline_exceeded", 1, None)
     assert _settled(study.engine, claim.job_id) == [("failed", "sql_deadline_exceeded")]
 

@@ -8,9 +8,6 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import stuck_states
-from tests.artifact_fixtures import (
-    series_study as series_study,
-)
 from tests.response_fixtures import _queued_jobs, claim_response
 from tests.response_fixtures import responses as responses
 

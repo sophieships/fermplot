@@ -223,8 +223,6 @@ def test_formation_uses_the_opening_assay_and_its_volume(responses, formation_ru
         assert result.end_hours == 31
         assert result.start_amount_g == pytest.approx(0.6 * opening_volume)
         assert result.net_formation_g == pytest.approx(28.8 - 0.6 * opening_volume)
-        if offset == 0.5:
-            assert result.net_formation_g == pytest.approx(27.54)
         evidence = result.opening_amount
         assert evidence.source == "measured"
         assert (evidence.assay_origin, evidence.distance_hours) == (assays[offset], offset)

@@ -367,6 +367,11 @@ def test_cancel_ends_a_queued_job_at_once_and_a_running_one_through_its_heartbea
     assert _call(engine, job_queue.release, claimed, "flaky") == "cancelled"
     assert _stored(engine, running).finished_at is not None
 
+    done = _enqueue(engine, actor)
+    assert _call(engine, job_queue.finish, _claim(engine, kind), "succeeded") == "succeeded"
+    kept = _cancel(engine, actor, done)
+    assert (kept.state, kept.cancel_requested_at) == ("succeeded", None)
+
 
 def test_a_dedupe_key_admits_one_live_job_and_another_once_it_has_finished(queue):
     engine, actor, kind = queue

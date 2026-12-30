@@ -67,7 +67,7 @@ def loaded_gas(gas_corpus, scalar_fixture, api_client, monkeypatch):
     return SimpleNamespace(fixture=fixture, client=client, runs=runs, run=runs["KOM510-OPT03-U03"])
 
 
-def _assert_only_gas_rates_are_reported(loaded_gas):
+def _reported_gas_series(loaded_gas):
     rate_codes = {"our", "cer", "cell_specific_productivity", "yield", "productivity"}
     with Session(loaded_gas.fixture.engine) as db:
         for model in (MeasurementChannel, AssayResult):
@@ -83,21 +83,21 @@ def _assert_only_gas_rates_are_reported(loaded_gas):
                 )
             )
             assert loaded <= {"our", "cer"}
+    served = {}
     for run in loaded_gas.runs.values():
         source = loaded_gas.client.get(f"/api/runs/{run}/gas-source")
         assert source.status_code == 200, source.text
         assert source.json()["gas"]["form"] == "composition"
         response = loaded_gas.client.get(f"/api/runs/{run}/gas-series")
         assert response.status_code == 200, response.text
-        reported = {
-            item["metric"] for item in response.json()["series"] if item["origin"] == "reported"
-        }
+        served[run] = response.json()["series"]
+        reported = {item["metric"] for item in served[run] if item["origin"] == "reported"}
         assert reported == {"our", "cer"}
+    return served
 
 
-def _assert_fp510_gas_series(loaded_gas):
-    response = loaded_gas.client.get(f"/api/runs/{loaded_gas.run}/gas-series")
-    series = {(item["origin"], item["metric"]): item for item in response.json()["series"]}
+def _assert_fp510_gas_series(served):
+    series = {(item["origin"], item["metric"]): item for item in served}
     peak_outlet_time = 119.75
     for metric, expected in [("our", 146.80), ("cer", 82.23), ("rq", 0.56014)]:
         point = next(
@@ -110,8 +110,7 @@ def _assert_fp510_gas_series(loaded_gas):
 
 
 def test_loaded_runs_serve_their_gas_and_close_the_fp510_carbon_balance(loaded_gas):
-    _assert_only_gas_rates_are_reported(loaded_gas)
-    _assert_fp510_gas_series(loaded_gas)
+    _assert_fp510_gas_series(_reported_gas_series(loaded_gas)[loaded_gas.run])
     lab = loaded_gas
     lab.experiment, _, _ = _experiment_with_runs(lab.client, lab.fixture.engine, runs=0)
     codes = {
