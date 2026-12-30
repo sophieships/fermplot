@@ -34,18 +34,20 @@ def parse_shard(value):
 
 
 def files_under(args, patterns, marker):
-    """Return the test files under ``args`` that name ``marker``, and any path that is missing.
+    """Return the test files under ``args`` that name ``marker``, refusing a missing path.
 
-    Pytest then fails on the missing path instead of a shard passing without it.
+    With xdist, pytest reports a missing path as no tests collected, which the gate accepts.
     """
     files = set()
     for path in map(Path, args):
+        if not path.exists():
+            raise pytest.UsageError(f"CI_SHARD splits existing test files, and {path} is missing")
         files.update(
             (file for pattern in patterns for file in path.rglob(pattern))
             if path.is_dir()
             else [path]
         )
-    return {str(file) for file in files if not file.is_file() or marker in file.read_text()}
+    return {str(file) for file in files if marker in file.read_text()}
 
 
 def split(files, recorded, count):

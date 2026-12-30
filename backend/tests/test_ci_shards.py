@@ -57,10 +57,13 @@ def test_every_file_that_names_the_marker_is_in_exactly_one_shard(monkeypatch):
     assert ANCHORED in shards[0]
 
 
-def test_a_missing_test_path_stays_in_the_split():
-    missing = "tests/test_missing.py"
+@pytest.mark.parametrize("index", [1, 2])
+def test_every_shard_refuses_a_missing_test_path(index):
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _pytest("tests/test_assay_csv.py", "tests/test_missing.py", "-n1", CI_SHARD=f"{index}/2")
 
-    assert files_under([missing], ["test_*.py"], "integration") == {missing}
+    assert error.value.returncode == pytest.ExitCode.USAGE_ERROR
+    assert "tests/test_missing.py is missing" in error.value.stderr
 
 
 def test_collection_refuses_a_marked_test_whose_file_does_not_name_the_marker(tmp_path):
