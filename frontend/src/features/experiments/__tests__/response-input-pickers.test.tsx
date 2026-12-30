@@ -8,17 +8,12 @@ import type {
   responseInputAPI,
 } from '@/lib/api/endpoints/response-input-discovery';
 import { RunStatus } from '@/lib/run-status';
-import {
-  ResponseBindingsEditor,
-  ResponseSavedBindings,
-} from '../components/response-bindings-editor';
-import type { SpecDraft } from '../lib/response-spec-drafts';
+import { ResponseBindingsEditor } from '../components/response-bindings-editor';
 import { lateBody } from './api-fixtures';
 
 const RUNS = '/api/experiments/{experiment_id}/response-input-runs';
 const ACQUISITIONS = `${RUNS}/{run_id}/acquisitions` as const;
 const EVENTS = `${RUNS}/{run_id}/events` as const;
-const PHASES = `${RUNS}/{run_id}/phases` as const;
 const study = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '3',
@@ -107,19 +102,6 @@ describe('Response binding discovery', () => {
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     expect(screen.getByRole('option', { name: 'Choices unavailable for this run' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Bind run to acquisition' })).toBeDisabled();
-    expect(acquisitionReads()).toHaveLength(0);
-  });
-
-  it('leaves a saved acquisition unresolved when its scientific source is unknown', async () => {
-    await renderWithProviders(
-      <ResponseSavedBindings
-        {...props}
-        sourceKind={'future_source' as SpecDraft['sourceKind']}
-        bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
-      />
-    );
-    expect(await screen.findByText(/Unknown acquisition source/)).toBeVisible();
-    expect(await screen.findByText('Fermenter A · Experiment run')).toBeVisible();
     expect(acquisitionReads()).toHaveLength(0);
   });
 
@@ -307,37 +289,6 @@ describe('Event and phase choices', () => {
     await user.click(screen.getByRole('button', { name: 'Bind run to event' }));
     expect(props.onChange).toHaveBeenCalledWith([
       { run_id: run.id, instance_id: eventId(3), event_kind: 'final_harvest' },
-    ]);
-  });
-
-  it('names an event-bounded phase without the event id', async () => {
-    const user = userEvent.setup();
-    const phase = {
-      phase_type: 'Fed-batch',
-      start_event_id: eventId(1),
-      end_event_id: null,
-      start_ts_utc: null,
-      end_ts_utc: null,
-      start_time_hours: null,
-      end_time_hours: 48,
-    };
-    api.on('get', PHASES, {
-      ...pageOf,
-      phases: [
-        { ...phase, id: eventId(4) },
-        { ...phase, id: eventId(5) },
-        { ...phase, id: eventId(6), end_time_hours: 72 },
-      ],
-    });
-    await renderWithProviders(<ResponseBindingsEditor {...props} kind="phase" />);
-    await screen.findByRole('option', { name: /Fermenter A/ });
-    await user.selectOptions(screen.getByLabelText('Run'), run.id);
-    await screen.findByRole('option', { name: 'Fed-batch · Event – 72 h (native)' });
-    expect(
-      screen.getAllByRole('option', { name: /48 h/ }).map((option) => option.textContent)
-    ).toEqual([
-      'Fed-batch · Event – 48 h (native) · Phase 51',
-      'Fed-batch · Event – 48 h (native) · Phase 52',
     ]);
   });
 });

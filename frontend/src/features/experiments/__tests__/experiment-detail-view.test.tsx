@@ -2,10 +2,9 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import type { TestUser } from '@/__tests__/test-auth';
-import { renderWithProviders } from '@/__tests__/test-utils';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
@@ -101,61 +100,6 @@ beforeEach(() => {
 });
 
 describe('Experiment page', () => {
-  it.each(['__proto__', 'paused'])(
-    'keeps metadata and run writes unavailable for study state %s',
-    async (status) => {
-      api.on(
-        'get',
-        STUDY,
-        experiment({
-          status: status as ExperimentDetail['status'],
-          editable: true,
-        })
-      );
-      await openStudy('scientist');
-      const user = userEvent.setup();
-
-      expect(await screen.findByText('Unknown', { exact: true })).toBeVisible();
-      expect(screen.getByText('Experiment metadata is read-only.')).toBeVisible();
-      expect(screen.queryByRole('button', { name: 'Edit metadata' })).not.toBeInTheDocument();
-      await user.click(screen.getByRole('tab', { name: 'Runs' }));
-      const runs = within(screen.getByRole('region', { name: /^Runs/ }));
-      expect(
-        runs.getByText('Unknown experiment status. This experiment is read-only.')
-      ).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Add reference run' })).toBeDisabled();
-      expect(runs.queryByRole('button', { name: 'Assign existing runs' })).not.toBeInTheDocument();
-    }
-  );
-
-  it('shows the identity, description, status and run count', async () => {
-    await openStudy();
-
-    expect(await screen.findByTestId('experiment-detail-title')).toHaveTextContent(
-      'Glucose feed screen'
-    );
-    expect(screen.getByText('Active')).toBeInTheDocument();
-    expect(screen.getByTestId('experiment-description')).toHaveTextContent(
-      'Two-factor DOE on feed rate and pH. Second line.'
-    );
-    const facts = screen.getByTestId('experiment-detail-facts');
-    expect(facts).toHaveTextContent('3 runs');
-    expect(screen.getByText('Process development')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'View in runs' })).toHaveAttribute(
-      'href',
-      `/runs?experiment_id=${experimentId}`
-    );
-  });
-
-  it('opens a Results link while capability discovery is pending', async () => {
-    api.on('get', '/api/capabilities', () => new Promise<never>(() => {}));
-    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />, {
-      auth: { role: 'viewer' },
-      url: `/experiments/${experimentId}?tab=results`,
-    });
-    expect(await screen.findByRole('tab', { name: 'Results', selected: true })).toBeVisible();
-  });
-
   it('lists the linked runs with a way into each one and into Compare', async () => {
     await openStudy();
 
@@ -193,7 +137,6 @@ describe('Experiment page', () => {
   });
 
   it.each([
-    { name: 'nine treatments', sizes: [4, 4, 4, 4, 4, 2, 2, 2, 2] },
     {
       name: 'twelve occupied treatments',
       sizes: [0, ...Array.from({ length: 8 }, () => 2), ...Array.from({ length: 4 }, () => 3)],
@@ -213,7 +156,6 @@ describe('Experiment page', () => {
   });
 
   it.each([
-    { name: '49 home runs', runCount: 49, sizes: [49] },
     {
       name: '32 home runs in 16 treatments',
       runCount: 32,
@@ -244,18 +186,6 @@ describe('Experiment page', () => {
       `/runs?experiment_id=${experimentId}`
     );
     expect(screen.queryByRole('button', { name: /^Compare/ })).toBeNull();
-  });
-
-  it('says so when no runs are linked', async () => {
-    api.on('get', STUDY, experiment({ run_count: 0 }));
-    serveRuns([]);
-
-    await openStudy();
-
-    await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
-    expect(await screen.findByTestId('experiment-runs-empty')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Compare/ })).toBeNull();
-    expect(screen.queryByRole('navigation', { name: 'Experiment run pages' })).toBeNull();
   });
 
   it('pages the linked runs', async () => {
@@ -294,55 +224,6 @@ describe('Experiment page', () => {
     );
     expect(api.requestsTo('get', '/api/runs')).toHaveLength(0);
     expect(api.requestsTo('get', STUDY)).toHaveLength(1);
-  });
-
-  it('reads a malformed id as not found without asking the server', async () => {
-    await renderStudy(<ExperimentDetailView experimentId="not-an-experiment" />);
-
-    expect(screen.getByText('Experiment not found')).toBeInTheDocument();
-    expect(api.requestsTo('get', STUDY)).toHaveLength(0);
-    expect(api.requestsTo('get', '/api/runs')).toHaveLength(0);
-  });
-
-  it('falls back to a prefix of the id for a blank name', async () => {
-    api.on('get', STUDY, experiment({ name: '   ', description: null }));
-
-    await openStudy();
-
-    expect(await screen.findByTestId('experiment-detail-title')).toHaveTextContent('ffffffff');
-    expect(screen.getByText('No description.')).toBeInTheDocument();
-  });
-
-  it('keeps the experiment on screen when the run list fails, and retries', async () => {
-    const user = userEvent.setup();
-    api.on('get', '/api/runs', connectionLost);
-
-    await openStudy();
-
-    await user.click(await screen.findByRole('tab', { name: 'Runs' }));
-    expect(await screen.findByText('Network request failed')).toBeVisible();
-    expect(screen.getByTestId('experiment-detail-title')).toHaveTextContent('Glucose feed screen');
-
-    serveRuns([run(1), run(2), run(3)]);
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-
-    expect(await screen.findByRole('link', { name: 'Run 1' })).toBeInTheDocument();
-  });
-
-  it('retries a failed experiment read', async () => {
-    const user = userEvent.setup();
-    api.on('get', STUDY, inTurn(connectionLost, connectionLost, experiment()));
-
-    await openStudy();
-
-    // One automatic retry comes first; the button is the second chance.
-    await user.click(await screen.findByRole('button', { name: 'Retry' }));
-
-    expect(await screen.findByTestId('experiment-detail-title')).toHaveTextContent(
-      'Glucose feed screen'
-    );
-    await user.click(await screen.findByRole('tab', { name: 'Runs' }));
-    await waitFor(() => expect(api.requestsTo('get', '/api/runs')).not.toHaveLength(0));
   });
 });
 

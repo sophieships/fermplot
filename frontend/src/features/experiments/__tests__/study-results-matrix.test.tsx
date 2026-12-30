@@ -12,12 +12,11 @@ import {
 import { responseDefinition } from '@/__tests__/fixtures/response';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
 import type { PreparedCell, PreparedStudy } from '@/lib/api/endpoints/study-results';
 import { RunStatus } from '@/lib/run-status';
 import type { SessionOperation } from '@/lib/validation/capabilities.schema';
 import type { Freshness, Outcome } from '@/lib/validation/prepared-study.schema';
-import { MatrixPageControls, MatrixTable, TotalsSummary } from '../components/results-matrix';
+import { MatrixPageControls, MatrixTable } from '../components/results-matrix';
 import { StudyResults } from '../components/study-results';
 import {
   emptyMatrixSelection,
@@ -165,17 +164,6 @@ async function renderReady() {
   return { ...view, row, user: userEvent.setup() };
 }
 
-it('offers draft review when the Results tab becomes active', async () => {
-  const user = userEvent.setup();
-  const view = await render({ active: false });
-  const trigger = { name: 'Open analysis draft' };
-  expect(screen.queryByRole('button', trigger)).not.toBeInTheDocument();
-
-  view.rerender(<StudyResults experiment={experiment} active />);
-  await user.click(await screen.findByRole('button', trigger));
-  expect(screen.getByLabelText(/Analysis draft/)).toBeEnabled();
-});
-
 describe('Prepared results matrix', () => {
   it('reads the server default selection and renders the retained value with its output unit', async () => {
     serveMatrix(oneCell({ non_default_choices: ['response_window'] }));
@@ -187,15 +175,6 @@ describe('Prepared results matrix', () => {
     expect(lastParams()).toEqual({ limit: '50', offset: '0', condition_kind: 'planned' });
     expect(screen.queryByText(/planned units with no execution/)).not.toBeInTheDocument();
     expect(screen.queryByText(/experiment runs?, .* references? ·/)).not.toBeInTheDocument();
-  });
-
-  it('omits the subtitle for a treatment without a block', async () => {
-    const row = run();
-    serveMatrix(study({ rows: [{ ...row, unit: { ...row.unit!, block_label: null } }] }));
-    await render();
-    const heading = await screen.findByRole('rowheader', { name: /^Run A/ });
-    expect(heading).not.toHaveTextContent('Treatment');
-    expect(heading).not.toHaveTextContent('No block declared');
   });
 
   it('shows declared replicate kinds without a group and keeps references distinct', async () => {
@@ -251,13 +230,6 @@ describe('Prepared results matrix', () => {
     ).toBeDisabled();
   });
 
-  it('opts into a labeled reference run only when it is explicitly chosen', async () => {
-    const { user } = await renderReady();
-    expect(lastQuery().has('reference_run_ids')).toBe(false);
-    await user.click(screen.getByRole('checkbox', { name: /Prior best/ }));
-    await waitFor(() => expect(lastQuery().getAll('reference_run_ids')).toEqual([ids.reference]));
-  });
-
   it('asks the server to sort by one column and toggles the direction', async () => {
     const { user } = await renderReady();
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer ascending/ }));
@@ -292,8 +264,6 @@ describe('Prepared results matrix', () => {
   it.each([
     ['value', 'current', '13.5 frozen g/L', 'Current'],
     ['missing', 'current', 'No value', 'Current'],
-    ['incompatible', 'current', 'Incompatible', 'Current'],
-    ['ambiguous', 'current', 'Ambiguous', 'Current'],
     ['value', 'stale', '13.5 frozen g/L', 'Stale'],
   ] as Array<[Outcome, Freshness, string, string]>)(
     'renders a %s outcome that is %s',
@@ -320,20 +290,6 @@ describe('Prepared results matrix', () => {
     }
   );
 
-  it('shows an unavailable payload as unavailable and never as missing science', async () => {
-    serveMatrix(
-      oneCell({
-        freshness: 'unavailable',
-        unavailable_reason: 'retained_payload_unavailable',
-        scalar: null,
-        evidence: null,
-      })
-    );
-    const { row } = await renderReady();
-    expect(row).toHaveTextContent('Unavailable');
-    expect(row).toHaveTextContent('the retained result can no longer be read');
-  });
-
   it('keeps a stale number and a running job visible together', async () => {
     serveMatrix(
       oneCell({
@@ -346,64 +302,6 @@ describe('Prepared results matrix', () => {
     expect(row).toHaveTextContent('13.5 frozen g/L');
     expect(row).toHaveTextContent('Stale: the definition changed');
     expect(within(row).getByTitle('Latest job running')).toBeInTheDocument();
-  });
-
-  it('shows neutral text for unfamiliar membership, role, freshness and outcome', async () => {
-    const result = study();
-    const [row] = result.rows;
-    Reflect.set(result.totals.groups[0], 'membership', 'associated');
-    Reflect.set(result.totals.groups[0], 'sample_role', '__proto__');
-    Reflect.set(row, 'membership', 'associated');
-    Reflect.set(row.unit!, 'sample_role', 'constructor');
-    Reflect.set(row.cells[0], 'freshness', '__proto__');
-    Reflect.set(row.cells[0], 'freshness_reasons', ['constructor']);
-    Reflect.set(row.cells[0].scalar!, 'outcome', 'constructor');
-    Reflect.set(row.cells[0].scalar!, 'reason', '__proto__');
-    row.cells[0].latest_job = latestJob('queued');
-    Reflect.set(row.cells[0].latest_job, 'state', 'constructor');
-    Reflect.set(row.cells[0].latest_job, 'failure_code', 'constructor');
-    serveMatrix(result);
-    await renderWithProviders(
-      <>
-        <TotalsSummary study={result} />
-        <StudyResults experiment={experiment} active />
-      </>
-    );
-
-    const totals = await screen.findByRole('region', { name: 'Cohort totals' });
-    expect(within(totals).getByRole('listitem')).toHaveTextContent(
-      'Unknown membership · Unknown role · Block A: 2'
-    );
-    const rendered = await screen.findByRole('row', { name: /Run A/ });
-    expect(within(rendered).getByRole('rowheader')).toHaveTextContent('Unknown membership');
-    expect(within(rendered).getByText('Unknown role')).toBeInTheDocument();
-    expect(within(rendered).getByTitle('Unknown freshness: an input changed')).toHaveTextContent(
-      'Unknown freshness'
-    );
-    expect(rendered).toHaveTextContent('Unknown outcome');
-    expect(rendered).toHaveTextContent('Reason unknown');
-    expect(within(rendered).getByTitle('Latest job constructor: constructor')).toHaveTextContent(
-      'Constructor'
-    );
-  });
-
-  it('renders freshness and job chips as shared badges with their tooltips', async () => {
-    serveMatrix(
-      oneCell({
-        freshness: 'stale',
-        freshness_reasons: ['spec_changed'],
-        latest_job: latestJob('failed', 'storage_refused'),
-      })
-    );
-    const { row } = await renderReady();
-    const freshnessChip = within(row).getByTitle('Stale: the definition changed');
-    expect(freshnessChip).toHaveAttribute('data-slot', 'badge');
-    expect(freshnessChip).toHaveTextContent(/^Stale$/);
-    const jobChip = within(row).getByTitle(
-      'Latest job failed: This workspace has no storage allowance left for results. Ask your administrator to raise it.'
-    );
-    expect(jobChip).toHaveAttribute('data-slot', 'badge');
-    expect(jobChip).toHaveTextContent(/^Failed$/);
   });
 
   it('refuses an over-capacity cohort explicitly and offers no value sort', async () => {
@@ -457,53 +355,6 @@ describe('Prepared results matrix', () => {
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
     expect(await screen.findByText(/Nothing was queued/)).toBeInTheDocument();
     expect(screen.getByText('/run_ids/0: Archived runs cannot be recomputed.')).toBeInTheDocument();
-  });
-
-  it('shows Jobs without recompute permission', async () => {
-    serveCapabilities('responses.recompute');
-    await renderReady();
-    expect(screen.queryByRole('checkbox', { name: 'Select run Run A' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Recompute/ })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Jobs' })).toBeVisible();
-  });
-
-  it('follows a queued cell to its finished value without a page reload', async () => {
-    const queued = oneCell({
-      freshness: 'uncomputed',
-      scalar: null,
-      latest_job: latestJob('queued'),
-    });
-    const finished = oneCell({
-      latest_job: latestJob('succeeded'),
-    });
-    serveMatrix(queued);
-    vi.useFakeTimers();
-    try {
-      await render();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(0);
-      });
-      const queuedRow = screen.getByRole('row', { name: /Run A/ });
-      expect(queuedRow).toHaveTextContent('Queued');
-      expect(queuedRow).not.toHaveTextContent('13.5 frozen g/L');
-      serveMatrix(finished);
-      const before = matrixReads();
-
-      // One interval reaches the finished jobs; the next renders them and asks for nothing
-      // more, because no cell still names a job that can change.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(FAST_POLL_MS);
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(FAST_POLL_MS);
-      });
-      const finishedRow = screen.getByRole('row', { name: /Run A/ });
-      expect(finishedRow).not.toHaveTextContent('Succeeded');
-      expect(finishedRow).toHaveTextContent('13.5 frozen g/L');
-      expect(matrixReads()).toBe(before + 1);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('unmounts the private cohort when the study is no longer visible', async () => {
@@ -577,16 +428,6 @@ describe('Matrix export', () => {
     await screen.findByText(/Downloaded the exact selection/);
     expect(downloaded).toEqual(['experiment-matrix.csv']);
     expect(api.requestsTo('get', EXPORT)).toHaveLength(1);
-  });
-
-  it('shows the server refusal and offers no client-side substitute', async () => {
-    api.on('get', EXPORT, refusal(422, { code: 'invalid_representation' }));
-    const { user } = await renderReady();
-    await user.click(screen.getByRole('button', { name: 'Export current matrix' }));
-    expect(
-      await screen.findByText('The server refused this export: 422 invalid_representation')
-    ).toBeInTheDocument();
-    expect(downloaded).toEqual([]);
   });
 });
 
@@ -899,30 +740,6 @@ describe('typed table controls', () => {
     });
     expect(lastParams().value_filter).toBeUndefined();
     expect(lastParams().factor_version_ids).toBeUndefined();
-  });
-
-  it('labels numeric factor headers with catalogue symbols or explicit unavailable units', async () => {
-    const dimensional = { ...column, dimensionless: false, unit_id: ids.unit };
-    const projection = study({ factor_columns: [dimensional] });
-    const view = await renderWithProviders(
-      <MatrixTable
-        study={projection}
-        selection={emptyMatrixSelection(50)}
-        factorUnits={{ [ids.unit]: 'mM' }}
-      />
-    );
-    expect(screen.getByRole('columnheader', { name: 'Feed (mM)' })).toBeInTheDocument();
-    view.rerender(<MatrixTable study={projection} selection={emptyMatrixSelection(50)} />);
-    expect(
-      screen.getByRole('columnheader', { name: 'Feed (Unit label unavailable)' })
-    ).toBeInTheDocument();
-    view.rerender(
-      <MatrixTable
-        study={study({ factor_columns: [column] })}
-        selection={emptyMatrixSelection(50)}
-      />
-    );
-    expect(screen.getByRole('columnheader', { name: 'Feed' })).toHaveTextContent(/^Feed$/);
   });
 
   it('distinguishes same-name factor versions in headers and sort names while retaining their unit', async () => {

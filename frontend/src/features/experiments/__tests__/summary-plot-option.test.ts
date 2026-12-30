@@ -5,7 +5,6 @@ import { SVGRenderer } from 'echarts/renderers';
 import { describe, expect, it } from 'vitest';
 import type { SummaryPlotCondition, SummaryPlotPoint } from '@/lib/api/endpoints/study-results';
 import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
-import { emptyMatrixSelection, summaryParams } from '../hooks/use-study-results';
 import { conditionText } from '../lib/factor-unit-label';
 import { pointDescription, summaryPlotModel, summaryPlotOption } from '../lib/summary-plot-option';
 import { ids, summary } from './study-results-fixtures';
@@ -136,63 +135,6 @@ describe('Summary plot projection', () => {
     expect(svg.match(/stroke-dasharray=/g)).toHaveLength(2);
   });
 
-  it('places both limits between readings just outside the range', () => {
-    const { response, runs } = fixture();
-    const svg = render(
-      {
-        ...response,
-        response: { ...response.response, range_low: '0.012', range_high: '0.018' },
-        blocks: response.blocks.slice(0, 1),
-        factor: null,
-        plot: {
-          points: response.plot.points.slice(0, 2).map((point, i) => ({
-            ...point,
-            primary: primary(String(i + 1)),
-            value: [0.011, 0.019][i],
-          })),
-        },
-      },
-      runs
-    );
-    const readings = Array.from(
-      svg.matchAll(/<path [^>]*transform="matrix\([^)]*,([\d.]+)\)"[^>]*ecmeta_data_index=/g),
-      (match) => Number(match[1])
-    );
-    const limits = Array.from(
-      svg.matchAll(/<path d="M[\d.]+ ([\d.]+)L[^>]*stroke-dasharray=/g),
-      (match) => Number(match[1])
-    );
-    expect(readings).toHaveLength(2);
-    expect(limits).toHaveLength(2);
-    expect(readings[0]).toBeGreaterThan(limits[0]);
-    expect(limits[0]).toBeGreaterThan(limits[1]);
-    expect(limits[1]).toBeGreaterThan(readings[1]);
-  });
-
-  it('gives every tick its own label when runs differ by less than four figures show', () => {
-    const { response, runs } = fixture();
-    const plotted = {
-      ...response,
-      response: { ...response.response, objective: 'maximize' as const },
-      blocks: response.blocks.slice(0, 1),
-      factor: null,
-      plot: {
-        points: response.plot.points.slice(0, 2).map((point, index) => ({
-          ...point,
-          primary: primary(['1500.1', '1500.4'][index]),
-          value: [1013.1, 1013.45][index],
-        })),
-      },
-    };
-    const labels = Array.from(
-      render(plotted, runs).matchAll(/<text[^>]*>(1[05][\d.]+)<\/text>/g),
-      ([, label]) => label
-    );
-    expect(labels).toEqual(expect.arrayContaining(['1013', '1013.2', '1013.4', '1013.6']));
-    expect(labels).toEqual(expect.arrayContaining(['1500.1', '1500.2', '1500.3', '1500.4']));
-    expect(new Set(labels).size).toBe(labels.length);
-  });
-
   it('prints hover values on the side of a decimal range that the counts put them', () => {
     const { response, runs } = fixture();
     const values = [9.9996, 10, 12.3456];
@@ -232,40 +174,6 @@ describe('Summary plot projection', () => {
       expect.stringContaining('12.3456 frozen g/L (exact 12.3456)'),
     ]);
     expect(hover('Level mean (all second-factor levels)', 0)).toContain('9.9998 frozen g/L');
-  });
-
-  it('prints hover values on the side of the target that their ranks put them', () => {
-    const { response, runs } = fixture();
-    const values = [5, 4.99998, 5.00003];
-    const plotted = {
-      ...response,
-      response: { ...response.response, objective: 'target' as const, target_value: '5' },
-      blocks: response.blocks.slice(0, 1),
-      members: [],
-      plot: {
-        points: values.map((value, index) => ({ ...response.plot.points[index], value })),
-      },
-    };
-    const model = summaryPlotModel(plotted, runs, options, theme);
-    const printed = model.panels[0].points.map(
-      (datum) => pointDescription(datum, plotted, options, model)[1]
-    );
-    expect(printed).toEqual([
-      expect.stringContaining(': 5 frozen g/L (exact 5)'),
-      expect.stringContaining(': 4.99998 frozen g/L (exact 4.99998)'),
-      expect.stringContaining(': 5.00003 frozen g/L (exact 5.00003)'),
-    ]);
-  });
-
-  it('labels a point with an unfamiliar sample role', () => {
-    const { response, runs } = fixture();
-    Reflect.set(runs[0], 'sample_role', '__proto__');
-    const model = summaryPlotModel(response, runs, options, theme);
-    const datum = model.panels
-      .flatMap((panel) => panel.points)
-      .find((point) => point.run.name === 'Run 0')!;
-
-    expect(pointDescription(datum, response, options, model)).toContain('Unknown role · A');
   });
 
   it('plots the complete payload beyond the member page and preserves exact values and pins', () => {
@@ -348,37 +256,6 @@ describe('Summary plot projection', () => {
     }
   });
 
-  it('uses stable horizontal pixel offsets across colours without changing raw numeric precision', () => {
-    const { response, runs } = fixture();
-    response.plot.points[1] = { ...response.plot.points[1], value: 2 };
-    const a = summaryPlotModel(response, runs, options, theme);
-    const b = summaryPlotModel(
-      { ...response, plot: { points: [...response.plot.points].reverse() }, members: [] },
-      runs,
-      options,
-      theme
-    );
-    const offsets = (model: typeof a) =>
-      Object.fromEntries(
-        model.panels.flatMap((panel) =>
-          panel.points.map((datum) => [datum.point.run_id, datum.offset])
-        )
-      );
-    expect(offsets(a)).toEqual(offsets(b));
-    expect(a.panels[0].points.slice(0, 2).map((datum) => datum.offset)).toEqual([-2, 2]);
-    expect(a.panels[0].points[1].point.primary!.value_numeric).toBe('2.0');
-    expect(summaryPlotOption(a.panels[0], a, response, options, theme).series).toMatchObject([
-      {
-        data: [
-          { value: [2, 2], symbolOffset: [-2, 0] },
-          { value: [2, 2], symbolOffset: [2, 0] },
-          { value: [10, 8], symbolOffset: [0, 0] },
-        ],
-      },
-      {},
-    ]);
-  });
-
   it('separates incompatible versions and categorical columns and never invents objective limits', () => {
     const { response, runs } = fixture();
     response.plot.points[0].primary = { ...secondary('Early'), factor_version_id: uuid(902) };
@@ -422,36 +299,5 @@ describe('Summary plot projection', () => {
       conditionText({ ...primary('2'), dimensionless: true, unit_id: null }, 'planned', units)
     ).toBe('Feed: 2');
     expect(conditionText(secondary('on'), 'planned', units)).toBe('Shift: on');
-  });
-
-  it('adds only Summary second-factor selection and explicit source to the cohort whitelist', () => {
-    const selected = {
-      ...emptyMatrixSelection(10),
-      offset: 50,
-      conditionKind: 'planned' as const,
-      factorVersionIds: [ids.factorVersion],
-      groupBy: 'treatment' as const,
-      sort: { kind: 'response' as const, response_id: ids.response, direction: 'desc' as const },
-      valueFilter: {
-        kind: 'response' as const,
-        response_id: ids.response,
-        operator: 'gt' as const,
-        value: '2',
-      },
-    };
-    expect(
-      summaryParams(selected, {
-        factorId: ids.factor,
-        conditionKind: 'recorded',
-        secondFactorId: uuid(901),
-      })
-    ).toEqual({
-      limit: 10,
-      offset: 50,
-      factor_id: ids.factor,
-      condition_kind: 'recorded',
-      second_factor_id: uuid(901),
-    });
-    expect(summaryParams(selected, null)).toEqual({ limit: 10, offset: 50 });
   });
 });

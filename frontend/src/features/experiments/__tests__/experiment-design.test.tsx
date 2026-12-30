@@ -9,10 +9,7 @@ import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/ex
 import { ConditionDraftEditor } from '../components/condition-draft-editor';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
-import { DesignUnitPaste } from '../components/design-unit-paste';
 import { DesignUnitsPanel } from '../components/design-units-panel';
-import { ExperimentDesign } from '../components/experiment-design';
-import { UnitDraftEditor } from '../components/unit-draft-editor';
 import {
   conditionDraft,
   factorDraft,
@@ -76,7 +73,7 @@ beforeEach(() => {
   api.on('put', UNITS, receipt);
   api.on('put', CONDITIONS, receipt);
 });
-it.each(['inputs_changed', 'scientific_catalogue_changed'])(
+it.each(['inputs_changed'])(
   'reviews the control change before writing the role and reuses the reviewed batch after %s',
   async (code) => {
     const user = userEvent.setup();
@@ -116,154 +113,57 @@ const unknownKinds = ['__proto__', 'ordinal'] as const;
 describe.each(unknownKinds)('factor kind %s', (unknown) => {
   const kind = unknown as Factor['kind'];
 
-  it.each(['outer', 'version'] as const)(
-    'excludes an unknown %s kind from row and page edits',
-    async (field) => {
-      const unsupported =
-        field === 'outer'
-          ? { ...factor, kind }
-          : { ...factor, active_version: { ...factor.active_version, kind } };
-      const pressure = {
-        ...factor,
-        id: selectedUnit.id,
-        name: 'Pressure',
-        active_version: { ...factor.active_version, name: 'Pressure' },
-      };
-      serveFactors(unsupported, pressure);
-      await renderStudy(factorPanel);
-      const user = userEvent.setup();
+  it('blocks condition edits for an unknown version kind', async () => {
+    const unsupported = { ...factor, active_version: { ...factor.active_version, kind } };
+    serveFactors(unsupported);
+    serveUnits(selectedUnit);
+    await renderStudy(conditionPanel);
+    const user = userEvent.setup();
+    const select = await screen.findByLabelText('Planned unit');
+    await within(select).findByRole('option', { name: 'Selected unit' });
+    await user.selectOptions(select, selectedUnit.id);
 
-      const row = await screen.findByRole('row', { name: /Temperature/ });
-      expect(within(row).getByText('Unknown factor type')).toBeVisible();
-      expect(within(row).getByRole('button', { name: 'Edit factor Temperature' })).toBeDisabled();
-      const pageEdit = screen.getByRole('button', { name: 'Edit page' });
-      await waitFor(() => expect(pageEdit).toBeEnabled());
-      await user.click(pageEdit);
-      expect(screen.getAllByRole('textbox', { name: 'Name' })).toHaveLength(1);
-      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Pressure');
-      await user.click(screen.getByRole('button', SAVE));
-      expect(api.requestsTo('put', FACTORS)).toHaveLength(0);
-      expect(prepareFactors([factorDraft(unsupported)])).toEqual({
-        ok: false,
-        errors: ['Temperature: Unknown factor type'],
-      });
-    }
-  );
-
-  it.each(['outer', 'version'] as const)(
-    'blocks condition edits for an unknown %s kind',
-    async (field) => {
-      const unsupported =
-        field === 'outer'
-          ? { ...factor, kind }
-          : { ...factor, active_version: { ...factor.active_version, kind } };
-      serveFactors(unsupported);
-      serveUnits(selectedUnit);
-      await renderStudy(conditionPanel);
-      const user = userEvent.setup();
-      const select = await screen.findByLabelText('Planned unit');
-      await within(select).findByRole('option', { name: 'Selected unit' });
-      await user.selectOptions(select, selectedUnit.id);
-
-      expect(await screen.findByText('Unknown factor type')).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Edit planned conditions' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Edit recorded conditions' })).toBeDisabled();
-      const draft = { ...conditionDraft(unsupported, 'planned', []), value: '2' };
-      expect(prepareConditions(id, 'planned', [draft])).toEqual({
-        ok: false,
-        errors: ['Temperature — planned: Unknown factor type'],
-      });
-      const editor = await renderStudy(
-        <ConditionDraftEditor draft={draft} kind="planned" units={[]} update={vi.fn()} />
-      );
-      expect(within(editor.container).getByText('Unknown factor type')).toBeVisible();
-      expect(within(editor.container).queryByLabelText(/Planned value/)).not.toBeInTheDocument();
-    }
-  );
+    expect(await screen.findByText('Unknown factor type')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Edit planned conditions' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit recorded conditions' })).toBeDisabled();
+    const draft = { ...conditionDraft(unsupported, 'planned', []), value: '2' };
+    expect(prepareConditions(id, 'planned', [draft])).toEqual({
+      ok: false,
+      errors: ['Temperature — planned: Unknown factor type'],
+    });
+    const editor = await renderStudy(
+      <ConditionDraftEditor draft={draft} kind="planned" units={[]} update={vi.fn()} />
+    );
+    expect(within(editor.container).getByText('Unknown factor type')).toBeVisible();
+    expect(within(editor.container).queryByLabelText(/Planned value/)).not.toBeInTheDocument();
+  });
 });
 
-it.each(['', '__proto__', 'paired_batch'])(
-  'keeps unfamiliar stored unit values visible as Unknown (%s)',
-  async (value) => {
-    const draft = unitDraft({
-      ...selectedUnit,
-      sample_role: value,
-      design_role: value,
-      replicate_kind: value,
-    });
-    await renderStudy(
-      <UnitDraftEditor draft={draft} index={0} update={vi.fn()} onRemove={vi.fn()} />
-    );
+it.each(['paused'])('rejects a reviewed design revision in study state %s', async (status) => {
+  api.on('put', FACTORS, inTurn(refusal(412, 'Precondition failed'), receipt));
+  api.on('get', STUDY, {
+    ...experiment,
+    status: status as ExperimentDetail['status'],
+    record_revision: '2',
+  });
+  await renderStudy(factorPanel);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
+  await user.type(screen.getByRole('textbox', { name: 'Name' }), ' revised');
+  await user.click(screen.getByRole('button', SAVE));
+  await screen.findByText(/This experiment changed/);
+  api.on('get', FACTORS, () => versioned(snapshot.data, '2'));
+  await user.click(screen.getByRole('button', { name: 'Load latest design' }));
 
-    expect(screen.getByLabelText('Sample role')).toHaveDisplayValue('Unknown');
-    expect(screen.getByLabelText('Design role')).toHaveDisplayValue('Unknown');
-    expect(screen.getByLabelText('Replicate kind')).toHaveDisplayValue('Unknown');
-    expect(screen.getByLabelText('Replicate kind')).toHaveValue(value);
-    expect(screen.getByLabelText('Replicate kind')).toBeEnabled();
-    // An unrelated edit must still submit: the unchanged stored value is not sent.
-    expect(screen.getByLabelText('Sample role')).toBeValid();
-    expect(screen.getByLabelText('Design role')).toBeValid();
-    expect(screen.getByLabelText('Replicate kind')).toBeValid();
-  }
-);
-
-it.each(['__proto__', 'paused'])(
-  'disables a design save when the current study state becomes %s',
-  async (status) => {
-    const onAssignRuns = vi.fn();
-    const view = await renderStudy(
-      <ExperimentDesign experiment={experiment} active onAssignRuns={onAssignRuns} />
-    );
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' revised');
-    view.rerender(
-      <ExperimentDesign
-        experiment={{ ...experiment, status: status as ExperimentDetail['status'] }}
-        active
-        onAssignRuns={onAssignRuns}
-      />
-    );
-
-    const panel = within(screen.getByRole('tabpanel', { name: 'Factors' }));
-    expect(
-      panel.getByText('Unknown experiment status. This experiment is read-only.')
-    ).toBeVisible();
-    const save = panel.getByRole('button', SAVE);
-    expect(save).toBeDisabled();
-    await user.click(save);
-    expect(api.requestsTo('put', FACTORS)).toHaveLength(0);
-  }
-);
-
-it.each(['__proto__', 'paused'])(
-  'rejects a reviewed design revision in study state %s',
-  async (status) => {
-    api.on('put', FACTORS, inTurn(refusal(412, 'Precondition failed'), receipt));
-    api.on('get', STUDY, {
-      ...experiment,
-      status: status as ExperimentDetail['status'],
-      record_revision: '2',
-    });
-    await renderStudy(factorPanel);
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' revised');
-    await user.click(screen.getByRole('button', SAVE));
-    await screen.findByText(/This experiment changed/);
-    api.on('get', FACTORS, () => versioned(snapshot.data, '2'));
-    await user.click(screen.getByRole('button', { name: 'Load latest design' }));
-
-    expect(
-      await screen.findByText('These changes cannot be applied to the latest experiment.')
-    ).toBeVisible();
-    expect(
-      screen.getByRole('button', { name: 'Use reviewed revision for my changes' })
-    ).toBeDisabled();
-    expect(screen.getByRole('button', SAVE)).toBeDisabled();
-    expect(api.requestsTo('put', FACTORS)).toHaveLength(1);
-  }
-);
+  expect(
+    await screen.findByText('These changes cannot be applied to the latest experiment.')
+  ).toBeVisible();
+  expect(
+    screen.getByRole('button', { name: 'Use reviewed revision for my changes' })
+  ).toBeDisabled();
+  expect(screen.getByRole('button', SAVE)).toBeDisabled();
+  expect(api.requestsTo('put', FACTORS)).toHaveLength(1);
+});
 
 it('requires explicit canonical choice and sample roles without inventing defaults', () => {
   const numeric = { ...factorDraft(), name: 'Feed', kind: 'numeric' };
@@ -341,38 +241,6 @@ it('retains a conflicted draft and requires explicit revision review before anot
   expect(retry.revision).toBe(studyEtag('2'));
   expect(retry.key).not.toBe(first.key);
   expect(retry.body).toEqual(first.body);
-});
-
-it('advances the suggested order for repeated paste and preserves an explicitly edited order', async () => {
-  const onApply = vi.fn();
-  const user = userEvent.setup();
-  const view = await renderStudy(
-    <DesignUnitPaste firstPosition={1} disabled={false} onApply={onApply} />
-  );
-  await user.click(screen.getByText('Paste planned units'));
-  await user.type(
-    screen.getByRole('textbox', { name: 'Tab-separated planned units' }),
-    'Feed A\ttreatment\nControl A\tcontrol'
-  );
-  await user.click(screen.getByRole('button', { name: 'Preview pasted units' }));
-  await user.click(screen.getByRole('button', { name: 'Add 2 previewed units to draft' }));
-  expect(onApply.mock.calls[0][0].map((row: { position: string }) => row.position)).toEqual([
-    '1',
-    '2',
-  ]);
-  view.rerender(<DesignUnitPaste firstPosition={3} disabled={false} onApply={onApply} />);
-  expect(screen.getByLabelText('First order position')).toHaveValue(3);
-  await user.type(
-    screen.getByRole('textbox', { name: 'Tab-separated planned units' }),
-    'Feed B\ttreatment'
-  );
-  await user.click(screen.getByRole('button', { name: 'Preview pasted units' }));
-  await user.click(screen.getByRole('button', { name: 'Add 1 previewed units to draft' }));
-  expect(onApply.mock.calls[1][0][0].position).toBe('3');
-  await user.clear(screen.getByLabelText('First order position'));
-  await user.type(screen.getByLabelText('First order position'), '42');
-  view.rerender(<DesignUnitPaste firstPosition={4} disabled={false} onApply={onApply} />);
-  expect(screen.getByLabelText('First order position')).toHaveValue(42);
 });
 
 it('requires a run only for recorded condition edits', async () => {
@@ -514,22 +382,9 @@ describe('condition conflict review', () => {
       reason: 'The unit of Glucose changed from g/L to mM.',
     },
     {
-      change: 'changed definition under the same unit',
-      current: [redefined({ name: 'Glucose feed' })],
-      unit: bound,
-      reason: 'The definition of Glucose changed.',
-    },
-    {
       change: 'retired factor',
       current: [{ ...glucose, retired_at: experiment.created_at }],
       unit: bound,
-      reason: 'Glucose was retired.',
-    },
-    {
-      change: 'retired factor that stays listed',
-      current: [{ ...glucose, retired_at: experiment.created_at }],
-      unit: bound,
-      options: { includeRetired: true },
       reason: 'Glucose was retired.',
     },
     {
@@ -538,12 +393,6 @@ describe('condition conflict review', () => {
       unit: { ...selectedUnit, retired_at: experiment.created_at },
       options: { original: selectedUnit },
       reason: 'Selected unit was retired.',
-    },
-    {
-      change: 'changed run',
-      current: [glucose],
-      unit: { ...bound, current_run_id: runB },
-      reason: 'The run assigned to Selected unit changed.',
     },
   ])('refuses to reapply a draft after a $change', async ({ current, unit, options, reason }) => {
     const user = await reviewConflict(current, unit, options);

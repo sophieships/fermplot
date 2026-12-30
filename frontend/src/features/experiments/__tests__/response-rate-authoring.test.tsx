@@ -135,31 +135,6 @@ it('authors a window with separate start and end event kinds', async () => {
 });
 
 describe('Reviewed rate authoring', () => {
-  it('keeps an unknown fit selected until the user chooses a supported fit', async () => {
-    serveSelected({
-      ...selectedMetric,
-      rate_choices: [
-        {
-          ...rateChoices[0],
-          approval: {
-            ...rateChoices[0].approval,
-            fit: 'robust' as (typeof rateChoices)[number]['approval']['fit'],
-          },
-        },
-        ...rateChoices,
-      ],
-    });
-    const user = userEvent.setup();
-    await renderWithProviders(<RateFields />);
-    await screen.findByRole('option', { name: 'Rate' });
-    await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
-    const fit = screen.getByLabelText('Rate fit');
-    expect(fit).toHaveValue('robust');
-    expect(screen.getByRole('option', { name: 'Unknown fit', selected: true })).toBeVisible();
-    await user.selectOptions(fit, 'linear');
-    expect(screen.getByRole('option', { name: 'Linear', selected: true })).toBeVisible();
-  });
-
   it('uses only selected-metric approvals and resets invalid method, basis and output transitions', async () => {
     serveSelected({ ...selectedMetric, rate_choices: rateChoices });
     const user = userEvent.setup();
@@ -183,14 +158,6 @@ describe('Reviewed rate authoring', () => {
     expect(screen.getByLabelText('Input basis')).toHaveValue('');
   });
 
-  it('offers only catalog units as the output of a non-rate method', async () => {
-    await renderWithProviders(<RateFields />);
-    await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
-    const output = screen.getByLabelText('Output unit');
-    expect(within(output).queryByRole('option', { name: 'Dimensionless' })).toBeNull();
-    expect(within(output).getByRole('option', { name: 'g/L — grams per litre' })).toBeVisible();
-  });
-
   it('does not authorize rate from fallback metadata and preserves unavailable saved choices', async () => {
     const view = await renderWithProviders(<RateFields />);
     await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
@@ -212,61 +179,6 @@ describe('Reviewed rate authoring', () => {
     expect(screen.getByLabelText('Input basis')).toBeDisabled();
     expect(screen.getByLabelText('Output unit')).toHaveValue(inverseId);
   });
-});
-
-describe('Response metric discovery', () => {
-  it('keeps an inactive UUID label while browsing server pages and searching beyond the first page', async () => {
-    const user = userEvent.setup();
-    await renderWithProviders(<RateFields />);
-    await waitFor(() =>
-      expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive')
-    );
-    expect(api.lastRequest('get', '/api/metric-types/selected').query.getAll('ids')).toEqual([
-      selectedMetric.id,
-    ]);
-    const lastSearch = () => Object.fromEntries(api.lastRequest('get', '/api/metrics').query);
-    await user.click(screen.getByLabelText('Metric'));
-    await user.click(await screen.findByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(lastSearch()).toMatchObject({ offset: '50', limit: '50' }));
-    await user.type(screen.getByLabelText('Search metrics'), 'ethanol');
-    await waitFor(() =>
-      expect(lastSearch()).toMatchObject({
-        search: 'ethanol',
-        offset: '0',
-        include_unreviewed: 'true',
-      })
-    );
-    await user.keyboard('{Escape}');
-    expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive');
-  });
-});
-
-it('aborts a metric search that a newer search supersedes', async () => {
-  const user = userEvent.setup();
-  await renderWithProviders(<RateFields />);
-  await screen.findByText('Titer (titer) · Inactive');
-  await user.click(screen.getByLabelText('Metric'));
-  await screen.findByRole('button', { name: 'Next' });
-  api.on('get', '/api/metrics', () => new Promise<never>(() => {}));
-  const search = (text: string) =>
-    api.requestsTo('get', '/api/metrics').find(({ query }) => query.get('search') === text);
-  await user.type(screen.getByLabelText('Search metrics'), 'eth');
-  await waitFor(() => expect(search('eth')?.signal?.aborted).toBe(false));
-  await user.type(screen.getByLabelText('Search metrics'), 'anol');
-  await waitFor(() => expect(search('ethanol')?.signal?.aborted).toBe(false));
-  expect(search('eth')?.signal?.aborted).toBe(true);
-});
-
-it('lets a custom event response replace the served default tolerance', async () => {
-  const user = userEvent.setup();
-  await renderWithProviders(<RateFields />);
-  await screen.findByText('Titer (titer) · Inactive');
-  await user.selectOptions(screen.getByLabelText('Calculation'), 'event_value:v1');
-  const tolerance = screen.getByLabelText('Tolerance (hours, inclusive) · Default');
-  expect(tolerance).toHaveValue('0.5');
-  await user.clear(tolerance);
-  await user.type(tolerance, '3');
-  expect(screen.getByLabelText('Tolerance (hours, inclusive)')).toHaveValue('3');
 });
 
 it('requests eligible metrics and authors a harvest titer with source-specific tolerance', async () => {

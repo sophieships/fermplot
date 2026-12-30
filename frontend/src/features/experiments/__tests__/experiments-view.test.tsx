@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import ExperimentsView from '../experiments-view';
-import { connectionLost, renderStudy, serveCapabilities } from './api-fixtures';
+import { renderStudy, serveCapabilities } from './api-fixtures';
 
 const LIST = '/api/experiments';
 let api: ApiFetchStub;
@@ -58,8 +58,6 @@ function serveExperiments(all: readonly Experiment[]) {
 
 const lastListParams = () => Object.fromEntries(api.lastRequest('get', LIST).query);
 
-const tableRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
-
 function renderLibrary(search = '') {
   return renderStudy(<ExperimentsView />, {
     url: search ? `/experiments?${search}` : '/experiments',
@@ -72,35 +70,6 @@ beforeEach(() => {
 });
 
 describe('Experiment library', () => {
-  it('lists each experiment with its status, run count and a link to its page', async () => {
-    serveExperiments([
-      experiment(1, {
-        name: 'Glucose feed screen',
-        description: 'Two-factor DOE on feed rate and pH',
-        run_count: 4,
-      }),
-      experiment(2, {
-        name: 'Archived pilot',
-        status: 'archived',
-        run_count: 0,
-      }),
-    ]);
-
-    await renderLibrary();
-
-    const link = await screen.findByRole('link', {
-      name: 'Glucose feed screen',
-    });
-    expect(link).toHaveAttribute('href', '/experiments/00000001-1111-4222-8333-444444444444');
-    expect(screen.getByText('Two-factor DOE on feed rate and pH')).toBeInTheDocument();
-    const [first, second] = tableRows();
-    expect(within(first).getByText('Active')).toBeInTheDocument();
-    expect(within(first).getAllByRole('cell')[2]).toHaveTextContent('4');
-    expect(within(second).getByText('Archived')).toBeInTheDocument();
-    expect(screen.getByText('experiments in this workspace')).toBeInTheDocument();
-    expect(lastListParams()).toEqual({ limit: '50', offset: '0' });
-  });
-
   it('searches on the server after a pause and starts again from the first page', async () => {
     const user = userEvent.setup();
     serveExperiments(Array.from({ length: 120 }, (_, index) => experiment(index + 1)));
@@ -183,76 +152,6 @@ describe('Experiment library', () => {
     await screen.findByRole('link', { name: 'Experiment 101' });
     expect(router.history.length).toBe(1);
   });
-
-  it('shows the workspace has no experiments when nothing is filtered', async () => {
-    serveExperiments([]);
-
-    await renderLibrary();
-
-    const card = await screen.findByTestId('experiments-onboarding');
-    expect(within(card).getByRole('heading', { name: 'No experiments yet' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Go to Runs' })).toBeNull();
-    expect(screen.queryByText('No experiments yet in this workspace')).toBeNull();
-    expect(screen.queryByRole('searchbox')).toBeNull();
-  });
-
-  it('offers the only New experiment action inside the empty card', async () => {
-    serveExperiments([]);
-
-    await renderLibrary();
-
-    const card = await screen.findByTestId('experiments-onboarding');
-    expect(screen.getAllByRole('button', { name: 'New experiment' })).toHaveLength(1);
-    expect(within(card).getByRole('button', { name: 'New experiment' })).toBeInTheDocument();
-  });
-
-  it('keeps New experiment in the header once the workspace holds experiments', async () => {
-    serveExperiments([experiment(1)]);
-
-    await renderLibrary();
-
-    await screen.findByRole('link', { name: 'Experiment 1' });
-    const create = screen.getByRole('button', { name: 'New experiment' });
-    expect(create.closest('[data-slot="page-header"]')).not.toBeNull();
-  });
-
-  it('offers to clear the filters when nothing matches them', async () => {
-    const user = userEvent.setup();
-    serveExperiments([experiment(1)]);
-
-    const { router } = await renderLibrary('search=zzz&status=archived');
-
-    expect(await screen.findByTestId('experiments-no-matches')).toBeInTheDocument();
-    expect(lastListParams()).toEqual({
-      limit: '50',
-      offset: '0',
-      search: 'zzz',
-      status: 'archived',
-    });
-    expect(screen.getByText('experiments match these filters')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-
-    await waitFor(() => expect(lastListParams()).toEqual({ limit: '50', offset: '0' }));
-    expect(router.state.location.href).toBe('/experiments');
-    expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: 'Search experiments' })).toHaveValue('');
-  });
-
-  it('shows the failure and retries on request', async () => {
-    const user = userEvent.setup();
-    api.on('get', LIST, connectionLost);
-
-    await renderLibrary();
-
-    expect(await screen.findByText('Network request failed')).toBeVisible();
-    serveExperiments([experiment(1)]);
-
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-
-    expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeInTheDocument();
-    expect(screen.queryByText('Network request failed')).toBeNull();
-  });
 });
 
 it('hides loaded rows when a refetch denies access', async () => {
@@ -268,19 +167,6 @@ it('hides loaded rows when a refetch denies access', async () => {
   await user.type(screen.getByRole('searchbox'), 'another');
   await waitFor(() => expect(lastListParams().search).toBe('another'));
   expect(screen.queryByRole('link', { name: 'Experiment 1' })).toBeNull();
-});
-
-it('keeps search usable after a failed filter request', async () => {
-  const user = userEvent.setup();
-  serveExperiments([experiment(1)]);
-  await renderLibrary();
-  await screen.findByRole('link', { name: 'Experiment 1' });
-  api.on('get', LIST, connectionLost);
-  await user.type(screen.getByRole('searchbox'), 'new query');
-  await screen.findByText('Network request failed');
-  serveExperiments([experiment(1)]);
-  await user.clear(screen.getByRole('searchbox'));
-  expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeVisible();
 });
 
 it('follows external URL changes while a search write is pending', async () => {

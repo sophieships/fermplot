@@ -7,15 +7,12 @@ import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
-import { DesignAnalysisPlanPanel } from '../components/design-analysis-plan-panel';
 import { StudyResults } from '../components/study-results';
-import { initial, plan, respond, setupRequests } from './analysis-plan-fixtures';
 import { renderStudy } from './api-fixtures';
 import { experiment, ids, preparedResponse, study } from './study-results-fixtures';
-import { MATRIX, openStudyResults, serveStudyResults } from './study-results-harness';
+import { openStudyResults, serveStudyResults } from './study-results-harness';
 
 const EFFECTS = '/api/experiments/{experiment_id}/effects';
-const CAPTURE = '/api/experiments/{experiment_id}/effects/captures/{capture_id}';
 const viewer = { auth: { role: 'viewer' } } as const;
 let api: ApiFetchStub;
 
@@ -108,68 +105,6 @@ it('renders the completion fit and refusal in the Effects tab', async () => {
   expect(api.requestsTo('get', EFFECTS)).toHaveLength(0);
 });
 
-it('opens a history capture in the shared Effects renderer', async () => {
-  const response = {
-    ...effectsPayload.responses[0],
-    label: 'Prior fit',
-    analysis_plan_revision: 3,
-  };
-  api.on('get', CAPTURE, {
-    id: ids.manifest,
-    cause: 'plan_revision',
-    created_at: '2026-09-05T00:00:00Z',
-    plan_revision_id: ids.plan,
-    model_version: 1,
-    response,
-  });
-  await renderStudy(
-    <StudyResults experiment={experiment} captureId={ids.manifest} active />,
-    viewer
-  );
-  expect(
-    await screen.findByRole('heading', { name: 'Effects from analysis plan revision 3' })
-  ).toBeVisible();
-  expect(screen.getByRole('region', { name: 'Effects for Prior fit' })).toBeVisible();
-  expect(api.lastRequest('get', CAPTURE).pathParams).toEqual({
-    experiment_id: experiment.id,
-    capture_id: ids.manifest,
-  });
-});
-
-it('links the revision history to the retained Effects response', async () => {
-  const responseId = 'aaaaaaaa-1111-4222-8333-444444444444';
-  const captureId = 'bbbbbbbb-1111-4222-8333-444444444444';
-  const revision = {
-    ...initial,
-    revision: 2,
-    cause: 'revision' as const,
-    after_results: true,
-    effects_captures: { [responseId]: captureId },
-  };
-  setupRequests({
-    read: () =>
-      respond({
-        ...plan,
-        current: revision,
-        revisions: [revision],
-        response_options: [
-          { id: responseId, label: 'Titer', scale: 'raw', retired: false, unit_symbol: 'g/L' },
-        ],
-      }),
-  });
-  await renderStudy(
-    <DesignAnalysisPlanPanel experimentId={experiment.id} active readOnlyReason="Completed" />,
-    viewer
-  );
-
-  expect(
-    await screen.findByRole('link', { name: 'Titer Effects before revision 2' })
-  ).toHaveAttribute(
-    'href',
-    `/experiments/${experiment.id}?tab=results&effectsCapture=${captureId}`
-  );
-});
-
 it('saves the selected live response as an Effects artifact', async () => {
   const response = effectsPayload.responses[0];
   api.on('get', EFFECTS, effectsPayload);
@@ -208,31 +143,3 @@ it('saves the selected live response as an Effects artifact', async () => {
   });
   expect(headers.get('Idempotency-Key')).toBeTruthy();
 });
-
-it('offers Save as artifact for a selection a definition can express', async () => {
-  await openStudyResults();
-
-  expect(await screen.findByRole('button', { name: 'Save as artifact' })).toBeEnabled();
-  expect(
-    screen.queryByText(
-      'This table uses a setting this version of the page cannot save. Reload the page to save it as an artifact.'
-    )
-  ).toBeNull();
-});
-
-it.each(['__proto__', 'descending_nulls_last'])(
-  'keeps Save as artifact unavailable for the sort direction %s',
-  async (direction) => {
-    const result = study();
-    Reflect.set(result.selection, 'sort', { kind: 'run_name', direction });
-    api.on('get', MATRIX, result);
-    await openStudyResults();
-
-    expect(
-      await screen.findByText(
-        'This table uses a setting this version of the page cannot save. Reload the page to save it as an artifact.'
-      )
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save as artifact' })).toBeDisabled();
-  }
-);

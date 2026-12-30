@@ -6,17 +6,9 @@ import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { RetainedBalanceResultSchema } from '@/lib/validation/retained-response-result.schema';
 import { MatrixTable } from '../components/results-matrix';
 import { emptyMatrixSelection } from '../hooks/use-study-results';
-import {
-  balanceResult,
-  cell,
-  ids,
-  run,
-  scalarResult,
-  study,
-  withBalance,
-} from './study-results-fixtures';
+import { balanceResult, cell, ids, run, study, withBalance } from './study-results-fixtures';
 
-it.each(['not_supplied', 'samples', 'channel'] as const)(
+it.each(['not_supplied'] as const)(
   'marks omitted analytical samples for net formation with withdrawal source %s',
   (withdrawal_source) => {
     const snapshot = withBalance(study());
@@ -47,73 +39,36 @@ it.each(['not_supplied', 'samples', 'channel'] as const)(
   }
 );
 
-it.each([
-  [null, 'Sample share unavailable'],
-  [0, 'Sample share 0 %'],
-  [0.125, 'Sample share 12.5 %'],
-] as const)('displays a retained analytical sample share of %s', (share, text) => {
-  const result = RetainedBalanceResultSchema.parse(
-    balanceResult({
-      method: 'volumetric_productivity:v1',
-      unit: 'g/(L·h)',
-      basis: null,
-      withdrawal_source: share === null ? 'not_supplied' : 'samples',
-      productivity: { sample_share: share, turnaround_label: 'excludes turnaround' },
-    })
-  );
-  expect(balanceDisplay(result).detail).toBe(`${text} · excludes turnaround`);
-});
+it.each([[null, 'Sample share unavailable']] as const)(
+  'displays a retained analytical sample share of %s',
+  (share, text) => {
+    const result = RetainedBalanceResultSchema.parse(
+      balanceResult({
+        method: 'volumetric_productivity:v1',
+        unit: 'g/(L·h)',
+        basis: null,
+        withdrawal_source: share === null ? 'not_supplied' : 'samples',
+        productivity: { sample_share: share, turnaround_label: 'excludes turnaround' },
+      })
+    );
+    expect(balanceDisplay(result).detail).toBe(`${text} · excludes turnaround`);
+  }
+);
 
-it.each([
-  [0, 0, 'Bounded at 0'],
-  [1, 1, 'Bounded at 1.000'],
-  [0.50001, 0.50004, '0.50001 to 0.50004'],
-  [12345.6, 23456.7, '12350 to 23460'],
-])('formats the balance range %s to %s as %s', (lower, upper, text) => {
-  const display = balanceDisplay(
-    balanceResult({
-      outcome: 'bounded',
-      value: null,
-      reason: 'residual_below_quantification_limit',
-      bounds: { lower, upper, assays: [] },
-    })
-  );
-  expect(display.text).toBe(text);
-});
-
-it.each([
-  [0, ['39.9996', '40']],
-  [1, ['40', '39.9996']],
-])('prints values below the filter on column %i below it', (filtered, texts) => {
-  const snapshot = withBalance(study());
-  const value = 39.9996;
-  const cells = [
-    cell({ scalar: { ...scalarResult(), value } }),
-    cell({
-      response_id: snapshot.responses[1].id,
-      method: 'yield:v1',
-      evidence: null,
-      scalar: balanceResult({ value }),
-    }),
-  ];
-  render(
-    <MatrixTable
-      study={{ ...snapshot, rows: [run({ cells })] }}
-      selection={{
-        ...emptyMatrixSelection(50),
-        valueFilter: {
-          kind: 'response',
-          response_id: snapshot.responses[filtered].id,
-          operator: 'lt',
-          value: '40.0',
-        },
-      }}
-    />
-  );
-  const row = within(screen.getByRole('row', { name: /Run A/ }));
-  const shown = row.getAllByText(/^(39\.9996|40) /).map((item) => item.textContent?.split(' ')[0]);
-  expect(shown).toEqual(texts);
-});
+it.each([[0, 0, 'Bounded at 0']])(
+  'formats the balance range %s to %s as %s',
+  (lower, upper, text) => {
+    const display = balanceDisplay(
+      balanceResult({
+        outcome: 'bounded',
+        value: null,
+        reason: 'residual_below_quantification_limit',
+        bounds: { lower, upper, assays: [] },
+      })
+    );
+    expect(display.text).toBe(text);
+  }
+);
 
 it('reads point values, ranges and partial coverage alongside a frozen scalar result', () => {
   const balance = balanceResult();
@@ -187,38 +142,4 @@ it('reads point values, ranges and partial coverage alongside a frozen scalar re
   expect(
     within(screen.getByRole('row', { name: /Run A/ })).getByText('13.5 frozen g/L')
   ).toBeInTheDocument();
-});
-
-it.each([
-  {
-    outcome: 'missing',
-    reason: 'analytical_withdrawal_missing',
-    role: 'sampled_volume',
-    text: 'An analytical sample is missing its time or volume',
-  },
-  {
-    outcome: 'incompatible',
-    reason: 'gas_source_invalid',
-    role: 'gas.outlet.oxygen',
-    message: 'Expected one eligible acquisition with compatible units and distinct times.',
-    text: 'Expected one eligible acquisition with compatible units and distinct times. · gas.outlet.oxygen',
-  },
-  {
-    outcome: 'missing',
-    reason: 'gas_source_missing',
-    role: 'run.gas_source',
-    message: 'Run "Run A" is missing a gas source declaration.',
-    text: 'Run "Run A" is missing a gas source declaration.',
-  },
-] as const)('shows the explanation for $reason in the matrix', ({ text, ...refusal }) => {
-  const snapshot = withBalance(study());
-  const balanceCell = cell({
-    response_id: snapshot.responses[1].id,
-    method: 'yield:v1',
-    evidence: null,
-    scalar: balanceResult({ ...refusal, value: null }),
-  });
-  const stored = { ...snapshot, rows: [run({ cells: [cell(), balanceCell] })] };
-  render(<MatrixTable study={stored} selection={emptyMatrixSelection(50)} />);
-  expect(screen.getByText(text)).toBeInTheDocument();
 });

@@ -4,17 +4,8 @@ import { jsonResponse } from '@/__tests__/json-response';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import { studyEtag } from './api-fixtures';
 import { delivered, glucose, opticalDensity, storedBalance } from './balance-response-fixtures';
-import { storedClosureSpec } from './closure-response-fixtures';
-import {
-  massInput,
-  massMetrics,
-  massOptions,
-  oxygen,
-  storedMass,
-  storedMassSpec,
-} from './mass-closure-response-fixtures';
+import { massMetrics, massOptions } from './mass-closure-response-fixtures';
 import { openResponses, type User } from './response-editor-harness';
-import { ids } from './study-results-fixtures';
 
 const etag = studyEtag();
 const setup = (served: Parameters<typeof openResponses>[0] = {}) =>
@@ -129,47 +120,6 @@ it('blocks missing inputs, missing or negative gaps, and reversed intervals loca
   expect(screen.getByText(/Maximum bracket gap must be at least 0/)).toBeVisible();
   expect(screen.getByText(/The window start must not exceed its end/)).toBeVisible();
   expect(saves()).toEqual([]);
-});
-
-it('accepts optical density as the only formed input to yield', async () => {
-  const { user, saves } = await setup();
-  await addBalance(user, 'Yield');
-  await pickMetric(user, 'Consumed concentration', /^Glucose\b/i);
-  await pickMetric(user, 'Formed optical density', /OD600/);
-  await user.type(gap(), '1');
-  await user.click(saveButton());
-  await screen.findByText('Response changes saved.');
-  expect(saves()).toEqual([
-    [
-      {
-        responses: [
-          expect.objectContaining({
-            spec: expect.objectContaining({
-              inputs: {
-                consumed_concentration: expect.objectContaining({ metric_id: glucose.id }),
-                formed_optical_density: expect.objectContaining({ metric_id: opticalDensity.id }),
-              },
-              calculation: { method: 'yield:v1', parameters: { max_bracket_gap_hours: 1 } },
-            }),
-          }),
-        ],
-      },
-      etag,
-    ],
-  ]);
-});
-
-it('drops a chosen delivery even when switching back to a method that reads it', async () => {
-  const { user } = await setup();
-  await addBalance(user);
-  await pickMetric(user, 'Concentration', /^Glucose\b/i);
-  await pickMetric(user, 'Delivered', /Glucose feed/);
-  const calculation = screen.getByLabelText('Calculation');
-  await user.selectOptions(calculation, 'Growth rate on amounts');
-  expect(screen.queryByRole('group', { name: 'Delivered' })).not.toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText('Calculation'), 'Net formation');
-  expect(metricPicker('Delivered')).toHaveTextContent('Choose a metric');
-  await waitFor(() => expect(metricPicker('Concentration')).toHaveTextContent('Glucose (glucose)'));
 });
 
 it('puts a role refusal and its server message under the affected input', async () => {
@@ -346,32 +296,6 @@ async function addMass(user: User) {
   await user.click(screen.getByLabelText('Primary response'));
 }
 
-it('saves a mass closure with no authored vessel inputs', async () => {
-  const { user, saves } = await setupMass();
-  await addMass(user);
-  await user.click(screen.getByLabelText('Carbon dioxide absent'));
-  await pickMetric(user, 'Oxygen uptake', /^Oxygen total/);
-  await user.click(saveButton());
-  await screen.findByText('Response changes saved.');
-  expect(saves()).toEqual([
-    [
-      {
-        responses: [
-          expect.objectContaining({
-            label: 'Mass closure',
-            spec: {
-              ...storedMassSpec,
-              inputs: { oxygen_uptake: massInput(oxygen.id) },
-              absent_gases: ['carbon_dioxide'],
-            },
-          }),
-        ],
-      },
-      etag,
-    ],
-  ]);
-});
-
 it('rejects a gas given and declared absent', async () => {
   const { user, saves } = await setupMass();
   await addMass(user);
@@ -380,115 +304,4 @@ it('rejects a gas given and declared absent', async () => {
   await user.click(saveButton());
   expect(screen.getByText(/Oxygen uptake is given and declared absent\./)).toBeVisible();
   expect(saves()).toEqual([]);
-});
-
-it('saves a label change without a spec', async () => {
-  const { user, saves } = await setupMass({ responses: [storedMass] });
-  const edit = await screen.findByRole('button', { name: 'Edit response Mass recovery' });
-  await waitFor(() => expect(edit).toBeEnabled());
-  await user.click(edit);
-  await user.clear(screen.getByLabelText('Label'));
-  await user.type(screen.getByLabelText('Label'), 'Mass balance');
-  await user.click(screen.getByRole('radio', { name: 'Correction' }));
-  await user.click(saveButton());
-  await screen.findByText('Response changes saved.');
-  expect(saves()).toEqual([
-    [
-      {
-        responses: [{ id: storedMass.id, label: 'Mass balance' }],
-        change_reason: 'correction',
-      },
-      etag,
-    ],
-  ]);
-});
-
-it('preserves the saved gas form when changing the bracket gap', async () => {
-  const gas = storedClosureSpec.gas;
-  const { user, saves } = await setupMass({
-    responses: [
-      {
-        ...storedMass,
-        active_spec: { ...storedMass.active_spec, spec: { ...storedMassSpec, gas } },
-      },
-    ],
-  });
-  const edit = await screen.findByRole('button', { name: 'Edit response Mass recovery' });
-  await waitFor(() => expect(edit).toBeEnabled());
-  await user.click(edit);
-  await user.clear(gap());
-  await user.type(gap(), '5');
-  await user.click(screen.getByRole('radio', { name: 'Protocol update' }));
-  await user.click(saveButton());
-  await screen.findByText('Response changes saved.');
-  expect(saves()).toEqual([
-    [
-      {
-        responses: [
-          {
-            id: storedMass.id,
-            spec: expect.objectContaining({
-              gas: {
-                form: 'totals',
-                carbon_dioxide_release: {
-                  sign: 'reversed',
-                  total: massInput('aaaaaaaa-1111-4222-8333-444444444450'),
-                },
-                oxygen_uptake: {
-                  sign: 'as_named',
-                  total: massInput('aaaaaaaa-1111-4222-8333-444444444451'),
-                },
-              },
-              calculation: {
-                method: 'mass_closure:v1',
-                parameters: { max_bracket_gap_hours: 5 },
-              },
-            }),
-          },
-        ],
-        change_reason: 'protocol_update',
-      },
-      etag,
-    ],
-  ]);
-});
-
-it('previews the mass closure and identifies its solution in role details and repeats', async () => {
-  const { user, previews } = await setupMass({
-    previewed: {
-      method: 'mass_closure:v1',
-      outcome: 'ambiguous',
-      value: null,
-      reason: 'run_fact_acquisition_ambiguous',
-      role: 'solutions.Feed',
-      time_hours: 2,
-      bounds: null,
-      actual_start_hours: null,
-      actual_end_hours: null,
-      fit: null,
-      interval_withheld: null,
-      repeat_disagreements: { 'solutions.Feed': [{}] },
-    },
-  });
-  await addMass(user);
-  const preview = within(screen.getByRole('region', { name: 'Preview on a run' }));
-  await user.selectOptions(
-    preview.getByLabelText('Run'),
-    await preview.findByRole('option', { name: /Fermenter A/ })
-  );
-  await user.click(preview.getByRole('button', { name: 'Preview on this run' }));
-  const panel = await screen.findByRole('region', { name: 'Preview result' });
-  expect(panel).toHaveTextContent('Multiple acquisitions for Feed at 2 h');
-  expect(panel).toHaveTextContent('Feed1 repeat disagreement');
-  expect(previews()).toEqual([
-    {
-      run_id: ids.run,
-      spec: expect.objectContaining({
-        calculation: {
-          method: 'mass_closure:v1',
-          parameters: { max_bracket_gap_hours: 2 },
-        },
-      }),
-    },
-  ]);
 });

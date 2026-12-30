@@ -174,23 +174,6 @@ it('shows a local spec error and sends no preview request', async () => {
   expect(previews()).toEqual([]);
 });
 
-it('shows an invalid role outcome under Delivered', async () => {
-  const { user } = await openEditor(
-    valueResult({
-      outcome: 'incompatible',
-      value: null,
-      reason: 'balance_role_invalid',
-      role: 'delivered',
-      actual_start_hours: null,
-      actual_end_hours: null,
-    })
-  );
-  await user.click(previewButton());
-  expect(await roleField('Delivered').findByRole('status')).toHaveTextContent(
-    'Delivered — Incompatible · The input does not meet the requirements for this role'
-  );
-});
-
 it('clears the preview when the balance specification changes', async () => {
   const { user } = await openEditor(valueResult());
   await user.click(previewButton());

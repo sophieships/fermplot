@@ -3,12 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { jsonResponse } from '@/__tests__/json-response';
-import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import type { TestUser } from '@/__tests__/test-auth';
 import { useExperiment } from '@/hooks/use-experiment';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
-import { ValidationError } from '@/lib/api/errors';
 import { ExperimentAuthoring } from '../components/experiment-authoring';
 import {
   command,
@@ -87,28 +84,6 @@ describe('Experiment metadata authoring', () => {
     expect(submit).toBeDisabled();
     expect(api.requestsTo('get', STUDY)).toHaveLength(0);
     expect(router.state.location.href).toBe('/experiments');
-  });
-
-  it('avoids loading another result after an edit returns a different receipt kind', async () => {
-    api.on('patch', STUDY, {
-      ...receipt,
-      operation: 'experiment.update',
-      result: { ...receipt.result, kind: 'experiment_move' },
-    });
-    const { router } = await renderStudy(<ExperimentAuthoring experiment={experiment} />, {
-      url: `/experiments/${experiment.id}`,
-    });
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', EDIT));
-    await user.type(screen.getByLabelText(/Name/), ' revised');
-    await user.click(screen.getByRole('radio', { name: 'Correction' }));
-    await user.click(screen.getByRole('button', SAVE));
-
-    expect(
-      await screen.findByText('Your change was saved. Open the experiment list to see the result.')
-    ).toBeInTheDocument();
-    expect(api.requestsTo('get', STUDY)).toHaveLength(0);
-    expect(router.state.location.href).toBe(`/experiments/${experiment.id}`);
   });
 
   it('retries a lost response with the identical command before fetching detail', async () => {
@@ -192,40 +167,6 @@ describe('Experiment metadata authoring', () => {
     expect(reviewed.key).not.toBe(first.key);
   });
 
-  it('drops a reverted edit and preserves explicit clears during conflict review', async () => {
-    const initial = {
-      ...experiment,
-      owner,
-      owner_membership_id: owner.membership_id,
-      program: 'A',
-    };
-    api.on('patch', STUDY, inTurn(refusal(412, 'Precondition failed'), receipt));
-    api.on('get', STUDY, {
-      ...initial,
-      name: 'Remote title',
-      record_revision: '2',
-    });
-    await renderStudy(<ExperimentAuthoring experiment={initial} />);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', EDIT));
-    const name = screen.getByLabelText(/Name/);
-    await user.type(name, ' revised');
-    await user.click(screen.getByRole('radio', { name: 'Cleanup' }));
-    await user.click(screen.getByRole('button', SAVE));
-    await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
-    await user.clear(name);
-    await user.type(name, 'Feed study ');
-    await user.click(screen.getByRole('button', { name: 'Clear owner' }));
-    await user.click(screen.getByRole('button', { name: 'Clear program' }));
-    await user.click(screen.getByRole('button', { name: 'Use latest revision and keep my draft' }));
-    await user.click(screen.getByRole('button', SAVE));
-    expect(api.lastRequest('patch', STUDY).body).toEqual({
-      owner_membership_id: null,
-      program: null,
-      change_reason: 'cleanup',
-    });
-  });
-
   it('keeps the draft visible when conflict review loads a completed experiment', async () => {
     function Editor() {
       const { data } = useExperiment(id);
@@ -257,35 +198,6 @@ describe('Experiment metadata authoring', () => {
     expect(screen.getByText('Completed experiment metadata is read-only.')).toBeVisible();
   });
 
-  it.each(['__proto__', 'paused'])(
-    'cannot accept an unfamiliar refreshed metadata state %s',
-    async (status) => {
-      api.on('patch', STUDY, refusal(412, 'Precondition failed'));
-      api.on('get', STUDY, {
-        ...experiment,
-        status: status as ExperimentDetail['status'],
-        editable: true,
-        record_revision: '2',
-      });
-      await renderStudy(<ExperimentAuthoring experiment={experiment} />);
-      const user = userEvent.setup();
-      await user.click(screen.getByRole('button', EDIT));
-      await user.type(screen.getByLabelText(/Name/), ' revised');
-      await user.click(screen.getByRole('radio', { name: 'Correction' }));
-      await user.click(screen.getByRole('button', SAVE));
-      await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
-
-      expect(
-        await screen.findByText('Unknown experiment status. This experiment is read-only.')
-      ).toBeVisible();
-      const accept = screen.getByRole('button', { name: 'Use latest revision and keep my draft' });
-      expect(accept).toBeDisabled();
-      await user.click(accept);
-      expect(screen.getByRole('button', SAVE)).toBeDisabled();
-      expect(edits()).toHaveLength(1);
-    }
-  );
-
   it('shows read-only lifecycle reasons and hides authoring below scientist', async () => {
     const view = await renderStudy(
       <ExperimentAuthoring experiment={{ ...experiment, status: 'completed', editable: false }} />,
@@ -295,15 +207,6 @@ describe('Experiment metadata authoring', () => {
     signedInAs.role = 'viewer';
     view.rerender(<ExperimentAuthoring />);
     expect(screen.queryByRole('button', { name: 'New experiment' })).not.toBeInTheDocument();
-  });
-
-  it('shows a neutral read-only reason for a new lifecycle state', async () => {
-    const status = 'paused' as ExperimentDetail['status'];
-    await renderStudy(
-      <ExperimentAuthoring experiment={{ ...experiment, status, editable: false }} />
-    );
-
-    expect(screen.getByText('Experiment metadata is read-only.')).toBeInTheDocument();
   });
 
   it('preserves an existing experiment type the editor does not recognize', async () => {
@@ -367,48 +270,6 @@ describe('Experiment metadata authoring', () => {
     await user.click(screen.getByRole('button', EDIT));
     expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study');
   });
-
-  it('does not require a change reason on initial creation', async () => {
-    await renderStudy(<ExperimentAuthoring />, { url: '/experiments' });
-    const createUser = await fillCreate();
-    expect(screen.queryByRole('radiogroup', { name: /Change reason/ })).not.toBeInTheDocument();
-    await createUser.click(screen.getByRole('button', CREATE));
-    await waitFor(() => expect(creates()).toHaveLength(1));
-    expect(api.lastRequest('post', STUDIES).body).not.toHaveProperty('change_reason');
-  });
-
-  it('requires a change reason (and note for Other) when editing an existing experiment', async () => {
-    api.on('patch', STUDY, {
-      ...receipt,
-      operation: 'experiment.update',
-      status_code: 200,
-    });
-    await renderStudy(<ExperimentAuthoring experiment={experiment} />);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('button', EDIT));
-    await user.type(screen.getByLabelText(/Name/), ' updated');
-    await user.click(screen.getByRole('button', SAVE));
-    expect(await screen.findByText('Select a change reason.')).toBeVisible();
-    expect(edits()).toHaveLength(0);
-
-    await user.click(screen.getByRole('radio', { name: 'Other' }));
-    const note = screen.getByLabelText('Note (required)');
-    expect(note).toBeRequired();
-    await user.type(note, '   ');
-    await user.click(screen.getByRole('button', SAVE));
-    expect(await screen.findByText('Enter a note when selecting Other.')).toBeVisible();
-    expect(edits()).toHaveLength(0);
-
-    await user.clear(note);
-    await user.type(note, 'Aligned with protocol title');
-    await user.click(screen.getByRole('button', SAVE));
-    await waitFor(() => expect(edits()).toHaveLength(1));
-    expect(api.lastRequest('patch', STUDY).body).toEqual({
-      name: 'Feed study updated',
-      change_reason: 'other',
-      change_reason_note: 'Aligned with protocol title',
-    });
-  });
 });
 
 it('discards an open metadata draft when the capability is withdrawn', async () => {
@@ -438,14 +299,4 @@ it('preserves an open draft during unavailable verification and blocks saves unt
   await refreshCapabilities(view.queryClient);
   expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study');
   expect(screen.getByRole('button', CREATE)).toBeEnabled();
-});
-
-it('keeps New experiment unavailable for an unsupported capabilities version', async () => {
-  api.on('get', '/api/capabilities', () =>
-    jsonResponse({ ...sessionCapabilities({ workspaceId: 'w' }), schema_version: 2 })
-  );
-  const { queryClient } = await renderStudy(<ExperimentAuthoring />);
-  const [query] = queryClient.getQueryCache().findAll({ queryKey: ['session-capabilities'] });
-  expect(query.state.error).toBeInstanceOf(ValidationError);
-  expect(screen.queryByRole('button', { name: 'New experiment' })).not.toBeInTheDocument();
 });

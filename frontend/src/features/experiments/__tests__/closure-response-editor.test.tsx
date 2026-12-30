@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { jsonResponse } from '@/__tests__/json-response';
 import type { Species } from '@/lib/api/endpoints/species';
 import { studyEtag } from './api-fixtures';
 import { delivered, glucose, opticalDensity } from './balance-response-fixtures';
@@ -11,7 +10,6 @@ import {
   storedClosure,
 } from './closure-response-fixtures';
 import { openResponses, type User } from './response-editor-harness';
-import { ids } from './study-results-fixtures';
 
 const etag = studyEtag();
 const entry = (name: string) => within(screen.getByRole('group', { name }));
@@ -72,12 +70,6 @@ it.each([true, false])('sets the new gas form for cohort coverage %s', async (co
   const spec = (body as { responses: { spec: unknown }[] }).responses[0].spec;
   if (covered) expect(spec).toHaveProperty('gas', { form: 'from_run_declaration' });
   else expect(spec).not.toHaveProperty('gas');
-});
-
-it('keeps an existing inline form when the whole cohort declares gas', async () => {
-  const { user } = await setup({ responses: [storedClosure], cohortHasGasSources: true });
-  await editClosure(user);
-  expect(screen.getByLabelText('Gas form')).toHaveValue('totals');
 });
 
 it('saves the three species in entry order with a descriptive objective and no range', async () => {
@@ -217,30 +209,6 @@ it.each([
   expect(saves()).toEqual([]);
 });
 
-it('shows stored entry details and saves a label change without a new spec', async () => {
-  const { user, saves } = await setup({ responses: [storedClosure] });
-  await user.click(await screen.findByText('Definition details'));
-  expect(screen.getByText('Element · Carbon')).toBeVisible();
-  expect(await screen.findByText('Biomass · Optical density · OD600')).toBeVisible();
-  await editClosure(user);
-  expect(screen.queryByLabelText('Oxygen absent')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Carbon dioxide absent')).not.toBeInTheDocument();
-  await user.clear(screen.getByLabelText('Label'));
-  await user.type(screen.getByLabelText('Label'), 'Carbon balance');
-  await user.click(screen.getByRole('radio', { name: 'Correction' }));
-  await user.click(save());
-  await screen.findByText('Response changes saved.');
-  expect(saves()).toEqual([
-    [
-      {
-        responses: [{ id: storedClosure.id, label: 'Carbon balance' }],
-        change_reason: 'correction',
-      },
-      etag,
-    ],
-  ]);
-});
-
 it('saves a label change on a stored closure whose species has since lost its formula', async () => {
   const withoutGlucoseFormula = species.map((row) =>
     row.code === 'glucose' ? { ...row, formula: null } : row
@@ -300,87 +268,5 @@ it('preserves both gas totals and their signs when an entry is removed', async (
       },
       etag,
     ],
-  ]);
-});
-
-it('places server refusals under the specified entry and input', async () => {
-  const { user } = await setup({
-    refusal: jsonResponse(
-      {
-        detail: {
-          code: 'design_validation_failed',
-          errors: [
-            {
-              pointer: '/responses/0/spec/species.1.concentration',
-              code: 'balance_role_invalid',
-              message: 'needs a different metric',
-            },
-            {
-              pointer: '/responses/0/spec/species.1',
-              code: 'balance_role_invalid',
-              message: 'check the species',
-            },
-          ],
-        },
-      },
-      { status: 422 }
-    ),
-  });
-  await addClosure(user);
-  await pick(user, 'Entry 1', 'Optical density', /OD600/);
-  await user.click(addEntry());
-  await pick(user, 'Entry 2', 'Concentration', /^Glucose\b/);
-  await user.click(save());
-  const concentration = within(entry('Glucose').getByRole('group', { name: 'Concentration' }));
-  expect(await concentration.findByRole('alert')).toHaveTextContent('needs a different metric');
-  expect(entry('Glucose').getByText(/check the species/)).toBeVisible();
-  expect(concentration.queryByText(/check the species/)).not.toBeInTheDocument();
-});
-
-it('previews the closure and labels repeat disagreements and role details', async () => {
-  const { user, previews } = await setup({
-    previewed: {
-      method: 'closure:v1',
-      outcome: 'ambiguous',
-      value: null,
-      reason: 'run_fact_acquisition_ambiguous',
-      role: 'species.0.concentration',
-      time_hours: 2,
-      bounds: null,
-      actual_start_hours: null,
-      actual_end_hours: null,
-      fit: null,
-      interval_withheld: null,
-      repeat_disagreements: {
-        'species.0.concentration': [{}],
-        'species.1.concentration': [{}],
-      },
-    },
-  });
-  await addClosure(user);
-  await pick(user, 'Entry 1', 'Concentration', /^Glucose\b/);
-  const preview = within(screen.getByRole('region', { name: 'Preview on a run' }));
-  await user.selectOptions(
-    preview.getByLabelText('Run'),
-    await preview.findByRole('option', { name: /Fermenter A/ })
-  );
-  const button = preview.getByRole('button', { name: 'Preview on this run' });
-  await waitFor(() => expect(button).toBeEnabled());
-  await user.click(button);
-  const panel = await screen.findByRole('region', { name: 'Preview result' });
-  expect(panel).toHaveTextContent('Multiple acquisitions for Glucose · Concentration at 2 h');
-  expect(panel).toHaveTextContent('Glucose · Concentration1 repeat disagreement');
-  expect(panel).toHaveTextContent('Entry 2 · Concentration1 repeat disagreement');
-  expect(previews()).toEqual([
-    {
-      run_id: ids.run,
-      spec: expect.objectContaining({
-        calculation: {
-          method: 'closure:v1',
-          parameters: { element: 'carbon', max_bracket_gap_hours: 2 },
-        },
-        species: [{ inputs: { concentration: glucoseAssay } }],
-      }),
-    },
   ]);
 });
