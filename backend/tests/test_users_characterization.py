@@ -268,6 +268,7 @@ def test_grant_re_role_and_reactivation_keep_one_membership(operator_client):
         }
     ]
     [row] = _new_audit_rows(audited)
+    assert (row.target_id, row.workspace_id) == (str(user_id), None)
     assert row.after_json == {
         "event": "membership_assigned",
         "workspace_id": str(workspace),
@@ -321,6 +322,7 @@ def test_revoke_keeps_the_row_inactive_and_answers_again(operator_client):
     assert first.status_code == 200, first.text
     assert first.json()["memberships"][0]["is_active"] is False
     [row] = _new_audit_rows(audited)
+    assert (row.target_id, row.workspace_id) == (str(user_id), None)
     assert row.after_json == {
         "event": "membership_revoked",
         "workspace_id": str(workspace),

@@ -135,6 +135,9 @@ def test_artifact_requests_for_a_missing_row_answer_not_found(artifact_study, ar
         "response_id": missing,
     }
     table = {"kind": "table", "experiment_id": missing}
+    cited_in_heading = _markdown_spec(missing)
+    heading, paragraph = cited_in_heading["blocks"]
+    heading["content"].append(paragraph["content"].pop())
     for key, spec in (
         (PREVIEW, {"kind": "response_table:v1", "title": "Table", "query": table}),
         (PREVIEW, _timeseries_spec(artifact_study, run_ids=[missing])),
@@ -143,7 +146,7 @@ def test_artifact_requests_for_a_missing_row_answer_not_found(artifact_study, ar
         (CREATE, effects),
         (PREVIEW, _markdown_spec(missing)),
         (CREATE, _markdown_spec(missing)),
-        (VERSION, _markdown_spec(missing)),
+        (VERSION, cited_in_heading),
     ):
         answers[key, spec["kind"]] = refusal(
             send(client, headers, key, path=rows, body={"spec": spec})

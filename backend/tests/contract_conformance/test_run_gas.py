@@ -115,6 +115,7 @@ def test_source_correction_and_replay_record_only_changes(client, gas_run):
     assert replay.headers["Command-Replayed"] == "true"
     assert int(same.json()["result"]["data_revision"]) == revision
     assert int(updated.json()["result"]["data_revision"]) == revision + 1
+    assert client.get(f"/api/runs/{run}", headers=headers).json()["has_gas_source"] is True
     with SessionLocal() as db:
         audits = db.scalars(
             select(AuditLog)

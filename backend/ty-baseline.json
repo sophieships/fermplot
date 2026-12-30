@@ -9337,24 +9337,6 @@
         "startColumn": 11,
         "endColumn": 39,
         "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 32,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 41,
-        "lineCount": 1
       }
     ],
     "tests/test_users_memberships.py": [

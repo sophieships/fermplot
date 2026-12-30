@@ -38,6 +38,7 @@ from app.main import app
 from app.mcp.client import ROUTES
 from app.mcp.tools import TOOL_ROUTES
 from app.models.domain import (
+    AuditLog,
     Board,
     CommandReceipt,
     DelegatedCredential,
@@ -337,6 +338,9 @@ def test_only_the_digest_and_fingerprint_of_a_secret_are_kept_or_shown(delegated
 
     with Session(engine) as db:
         credential = db.query(DelegatedCredential).one()
+        issued = db.query(AuditLog).filter_by(target_type="delegated_credential").one()
+        assert (issued.action, issued.target_id) == ("create", str(credential.id))
+        assert (issued.after_json or {}).get("fingerprint") == credential.fingerprint
         stored = db.execute(
             text(
                 "SELECT string_agg(t::text, ' ') FROM ("
