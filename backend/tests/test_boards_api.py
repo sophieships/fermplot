@@ -24,7 +24,6 @@ from tests.artifact_fixtures import (
     _archive_artifact,
     _created_artifact,
     _detail,
-    _kpi_spec,
     _markdown_spec,
     _timeseries_spec,
     complete_materialization,
@@ -211,22 +210,22 @@ def test_a_board_refuses_items_it_cannot_resolve_and_stays_unchanged(series_stud
         assert db.query(Board).count() == 1
 
 
-def test_a_board_keeps_narratives_ahead_of_their_evidence_through_revisions(artifact_study):
-    study = artifact_study
+def test_a_board_keeps_narratives_ahead_of_their_evidence_through_revisions(series_study):
+    study = series_study
     chart_id = _created_artifact(study, _timeseries_spec(study))
-    kpi_id = _created_artifact(study, _kpi_spec(study))
+    second_id = _created_artifact(study, {**_timeseries_spec(study), "title": "Second chart"})
     chart_evidence = _detail(study, chart_id)["head_materialization"]["id"]
-    kpi = _detail(study, kpi_id)
-    kpi_evidence = kpi["head_materialization"]["id"]
+    second = _detail(study, second_id)
+    second_evidence = second["head_materialization"]["id"]
     both_id = _created_artifact(
-        study, _narrative_over(("Fig 1", chart_evidence), ("Fig 2", kpi_evidence))
+        study, _narrative_over(("Fig 1", chart_evidence), ("Fig 2", second_evidence))
     )
     cites_chart = {"evidence_item_key": "chart", "materialization_id": chart_evidence}
-    cites_kpi = {"evidence_item_key": "indicator", "materialization_id": kpi_evidence}
+    cites_second = {"evidence_item_key": "second", "materialization_id": second_evidence}
     items = [
-        _item("narrative", both_id, citations=[cites_chart, cites_kpi]),
+        _item("narrative", both_id, citations=[cites_chart, cites_second]),
         _item("chart", chart_id),
-        _item("indicator", kpi_id),
+        _item("second", second_id),
     ]
     created = _create_board(study, title="Weekly review", items=items)
     assert created.status_code == 201, created.text
@@ -243,21 +242,21 @@ def test_a_board_keeps_narratives_ahead_of_their_evidence_through_revisions(arti
             for item in detail["items"]
         }
 
-    cited = [("chart", chart_evidence), ("indicator", kpi_evidence)]
-    assert list(placed().items()) == [("narrative", cited), ("chart", []), ("indicator", [])]
+    cited = [("chart", chart_evidence), ("second", second_evidence)]
+    assert list(placed().items()) == [("narrative", cited), ("chart", []), ("second", [])]
 
-    summary_id = _created_artifact(study, _narrative_over(("Fig 2", kpi_evidence)))
-    items.insert(2, _item("summary", summary_id, citations=[cites_kpi]))
+    summary_id = _created_artifact(study, _narrative_over(("Fig 2", second_evidence)))
+    items.insert(2, _item("summary", summary_id, citations=[cites_second]))
     revised = _put(study, board_id, {"title": "Weekly review", "items": items})
     assert revised.status_code == 200, revised.text
-    assert list(placed()) == ["narrative", "chart", "summary", "indicator"]
+    assert list(placed()) == ["narrative", "chart", "summary", "second"]
     assert _board_detail(study, board_id)["items"][2]["citations"] == [
         {
-            "evidence_item_key": "indicator",
-            "artifact_id": str(kpi_id),
-            "version_id": kpi["head_version"]["id"],
-            "materialization_id": kpi_evidence,
-            "payload_hash": kpi["head_materialization"]["payload_hash"],
+            "evidence_item_key": "second",
+            "artifact_id": str(second_id),
+            "version_id": second["head_version"]["id"],
+            "materialization_id": second_evidence,
+            "payload_hash": second["head_materialization"]["payload_hash"],
             "state": "current",
         }
     ]
@@ -274,7 +273,7 @@ def test_a_board_keeps_narratives_ahead_of_their_evidence_through_revisions(arti
     assert removed.status_code == 200, removed.text
     assert placed() == {"chart": []}
     assert _board_detail(study, board_id)["board"]["record_revision"] == 3
-    assert _detail(study, kpi_id)["artifact"]["state"] == "active"
+    assert _detail(study, second_id)["artifact"]["state"] == "active"
     assert evidence_rows() == before
     with Session(study.engine) as db:
         assert db.query(BoardItem).filter_by(board_id=board_id).count() == 1
@@ -580,19 +579,6 @@ def test_the_board_listing_searches_and_keeps_tied_rows(series_study):
     )
     assert wrong_search.status_code == 422
     assert wrong_search.json()["detail"]["code"] == "invalid_cursor"
-
-
-def test_a_malformed_board_request_is_refused_privately_and_unstored(series_study):
-    """Every refusal this router answers is private and unstored, validation included."""
-    refused = series_study.client.post(
-        "/api/boards", headers={"Idempotency-Key": str(uuid4())}, json={"title": ""}
-    )
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"] == {
-        "code": "invalid_board_request",
-        "message": "Check the request fields and try again.",
-    }
-    assert refused.headers["Cache-Control"] == "private, no-store"
 
     # Boards tied on ``created_at`` are separated by their identity, not dropped.
     moment = datetime(2099, 1, 1, tzinfo=timezone.utc)

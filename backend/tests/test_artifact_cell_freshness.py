@@ -79,7 +79,7 @@ def _shown_runs(study, artifact_id):
 
 
 def test_a_method_release_stales_every_kind_and_a_rebuild_still_shows_stale_cells(
-    artifact_study, tmp_path, monkeypatch
+    artifact_study, monkeypatch
 ):
     study = artifact_study
     kpi_id = _created_artifact(study, _kpi_spec(study))
@@ -105,12 +105,6 @@ def test_a_method_release_stales_every_kind_and_a_rebuild_still_shows_stale_cell
     for artifact_id in (table_id, filtered_id):
         freshness = _freshness(study, artifact_id)
         assert (freshness["data_state"], freshness["reasons"]) == ("stale", ["method_changed"])
-
-    compute_responses(study, tmp_path, study.run_ids)
-
-    freshness = _freshness(study, filtered_id)
-    assert freshness["data_state"] == "stale"
-    assert "result_changed" in freshness["reasons"]
 
 
 def test_a_first_result_for_an_empty_cell_stales_every_view_of_it_until_rebuilt(

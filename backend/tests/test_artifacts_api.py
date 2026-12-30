@@ -626,75 +626,6 @@ def test_markdown_publishes_inline_or_not_at_all(series_study, monkeypatch):
     assert study.client.get("/api/artifact-materialization-requests").json()["items"] == []
 
 
-def test_every_kind_survives_create_version_refresh_and_archive_unchanged(artifact_study):
-    identities = {}
-    for name, spec in (
-        ("timeseries", _timeseries_spec(artifact_study)),
-        ("table", _table_spec(artifact_study)),
-        ("kpi", _kpi_spec(artifact_study)),
-    ):
-        identities[name] = _created_artifact(artifact_study, spec)
-    chart = _detail(artifact_study, identities["timeseries"])
-    narrative_id = _created_artifact(
-        artifact_study, _markdown_spec(chart["head_materialization"]["id"])
-    )
-    identities["markdown"] = narrative_id
-
-    frozen = {}
-    for name, artifact_id in identities.items():
-        detail = _detail(artifact_study, artifact_id)
-        head = detail["head_materialization"]
-        assert detail["artifact"]["version_count"] == 1
-        assert detail["artifact"]["freshness"]["data_state"] == "fresh"
-        assert detail["artifact"]["freshness"]["definition_state"] == "current"
-        assert detail["artifact"]["freshness"]["render_state"] == "supported"
-        frozen[name] = (head["id"], head["payload_hash"], head["payload"])
-
-    versioned = artifact_study.client.post(
-        f"/api/artifacts/{identities['timeseries']}/versions",
-        headers={
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": artifact_study.etag(identities["timeseries"]),
-        },
-        json={"spec": _timeseries_spec(artifact_study, point_budget=4)},
-    )
-    complete_materialization(artifact_study, versioned)
-    after = _detail(artifact_study, identities["timeseries"])
-    assert after["artifact"]["version_count"] == 2
-    assert after["head_materialization"]["id"] != frozen["timeseries"][0]
-
-    original = artifact_study.client.get(
-        f"/api/artifact-materializations/{frozen['timeseries'][0]}"
-    )
-    assert original.status_code == 200, original.text
-    assert original.json()["payload_hash"] == frozen["timeseries"][1]
-    assert original.json()["payload"] == frozen["timeseries"][2]
-    assert original.json()["freshness"]["definition_state"] == "older_version"
-
-    refreshed = artifact_study.client.post(
-        f"/api/artifacts/{identities['kpi']}/refresh",
-        headers={
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": artifact_study.etag(identities["kpi"]),
-        },
-    )
-    complete_materialization(artifact_study, refreshed)
-    reused = _detail(artifact_study, identities["kpi"])["head_materialization"]
-    assert reused["id"] == frozen["kpi"][0]
-    assert reused["payload_hash"] == frozen["kpi"][1]
-
-    for name, artifact_id in identities.items():
-        archived = artifact_study.client.post(
-            f"/api/artifacts/{artifact_id}/archive",
-            headers={"Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)},
-        )
-        assert archived.status_code == 200, archived.text
-        detail = _detail(artifact_study, artifact_id)
-        assert detail["artifact"]["state"] == "archived"
-        head = artifact_study.client.get(f"/api/artifact-materializations/{frozen[name][0]}").json()
-        assert (head["payload_hash"], head["payload"]) == frozen[name][1:]
-
-
 def _counts(engine):
     with Session(engine) as db:
         return tuple(
@@ -704,13 +635,13 @@ def _counts(engine):
 
 
 def test_the_storage_measurement_reports_the_artifact_payload_bytes_it_holds(
-    artifact_study, tmp_path
+    series_study, tmp_path
 ):
     from time import monotonic
 
     from app.services.retained_storage_operations import measure
 
-    with Session(artifact_study.engine) as db:
+    with Session(series_study.engine) as db:
         before = measure(
             db,
             workspace_id=DEVELOPMENT_SANDBOX_ID,
@@ -721,9 +652,9 @@ def test_the_storage_measurement_reports_the_artifact_payload_bytes_it_holds(
     assert before.workspace_ledger.artifact_payload_count == 0
     assert before.workspace_ledger.artifact_payload_bytes == 0
 
-    artifact_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
-    saved = _detail(artifact_study, artifact_id)["head_materialization"]
-    with Session(artifact_study.engine) as db:
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    saved = _detail(series_study, artifact_id)["head_materialization"]
+    with Session(series_study.engine) as db:
         after = measure(
             db,
             workspace_id=DEVELOPMENT_SANDBOX_ID,

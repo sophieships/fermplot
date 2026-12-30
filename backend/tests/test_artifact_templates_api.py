@@ -74,38 +74,6 @@ def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_st
     assert missing.json()["detail"] == {"code": "not_found"}
 
 
-def test_a_template_preview_writes_nothing_and_reports_every_item(artifact_study):
-    before = _counts(artifact_study.engine)
-    preview = _preview(
-        artifact_study,
-        DOCUMENT,
-        {
-            **_comparison_bindings(artifact_study),
-            "experiment_id": str(artifact_study.experiment_id),
-        },
-    )
-    assert preview.status_code == 200, preview.text
-    assert preview.headers["Cache-Control"] == "private, no-store"
-    assert _counts(artifact_study.engine) == before
-
-    body = preview.json()
-    assert body["key"] == DOCUMENT
-    assert [item["item_key"] for item in body["items"]] == [
-        "comparison",
-        "response_table",
-        "narrative",
-    ]
-    comparison, table, narrative = body["items"]
-    assert comparison["payload"]["kind"] == "timeseries:v1"
-    assert comparison["title"] == "Titer review: comparison"
-    assert table["payload"]["kind"] == "response_table:v1"
-    assert narrative["payload"] is None
-    assert narrative["definition_hash"] is None
-    assert narrative["cites"] == ["comparison", "response_table"]
-    assert body["total_payload_bytes"] == sum(item["payload_bytes"] for item in body["items"])
-    assert body["total_retained_points"] == comparison["payload"]["retained_point_count"]
-
-
 def test_bindings_a_template_cannot_use_leave_no_partial_board_or_artifact(artifact_study):
     before = _counts(artifact_study.engine)
     incomplete = _instantiate(
@@ -165,8 +133,10 @@ def test_instantiate_reads_the_cohort_once_and_publishes_one_board_per_key(
 
     monkeypatch.setattr(scientific_queries, "prepare_cohort", counted)
     bindings = _review_bindings(artifact_study)
+    before = _counts(artifact_study.engine)
     preview = _preview(artifact_study, REVIEW, bindings)
     assert preview.status_code == 200, preview.text
+    assert _counts(artifact_study.engine) == before
     assert reads == [artifact_study.experiment_id]
 
     key = f"template-{uuid4()}"

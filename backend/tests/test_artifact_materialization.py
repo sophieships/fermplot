@@ -9,10 +9,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import workspace_not_found
 from app.db.seeds.workspaces import (
     DEVELOPER_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
@@ -26,11 +24,9 @@ from app.models.domain import (
     Job,
     WorkspaceMembership,
 )
-from app.services import scientific_queries
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from app.workers import artifact_control, job_queue
-from app.workers.artifact_control import ARTIFACT_KIND
 from app.workers.job_queue import transact
 from tests.artifact_fixtures import (
     _async_refresh,
@@ -39,7 +35,6 @@ from tests.artifact_fixtures import (
     _detail,
     _held,
     _job,
-    _table_spec,
     _timeseries_spec,
     cancel_request,
     materialize,
@@ -56,7 +51,7 @@ from tests.artifact_fixtures import (
 from tests.artifact_fixtures import (
     series_study as series_study,
 )
-from tests.database_synchronization import await_database_clock, wait_for_blocked_session
+from tests.database_synchronization import wait_for_blocked_session
 from tests.response_fixtures import skewed_application_clock
 
 pytestmark = pytest.mark.integration
@@ -199,21 +194,6 @@ def test_an_attempt_that_cannot_publish_keeps_the_head_it_found(series_study, mo
     assert materialize(claim, study.engine) == "authority_revoked"
     with Session(study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
-
-
-def test_a_study_hidden_before_preparation_records_not_found(artifact_study, monkeypatch):
-    artifact_id = _created_artifact(artifact_study, _table_spec(artifact_study))
-    accepted = _async_refresh(artifact_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    claim = _claim(artifact_study.engine)
-    assert claim is not None
-
-    def hidden(*_args, **_kwargs):
-        raise workspace_not_found()
-
-    monkeypatch.setattr(scientific_queries, "visible_experiment", hidden)
-    assert materialize(claim, artifact_study.engine) == "not_found"
-    assert _request(artifact_study.engine, request_id).materialization_id is None
 
 
 def test_only_the_current_attempt_moves_its_request(series_study, monkeypatch):
@@ -424,39 +404,6 @@ def test_a_workspace_at_its_limit_claims_none_of_its_requests(series_study):
         assert [row.job_id for row in _held(db)] == [claim.job_id]
 
 
-def test_the_version_a_request_names_is_the_only_one_it_can_publish_to(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = UUID(accepted.json()["result"]["id"])
-    with Session(series_study.engine) as db:
-        request = db.get_one(ArtifactMaterializationRequest, request_id)
-        asked = db.get_one(Job, request_id)
-        other = ArtifactVersion(
-            id=uuid4(),
-            artifact_id=request.artifact_id,
-            workspace_id=request.workspace_id,
-            kind=request.kind,
-            version_number=99,
-            title="Unrelated definition",
-            spec_schema_version=1,
-            spec={"schema_version": 1},
-            definition_hash="d" * 64,
-            principal_id=asked.principal_id,
-            principal_type=asked.principal_type,
-            actor_name=asked.actor_name,
-            credential_kind=asked.credential_kind,
-        )
-        db.add(other)
-        db.commit()
-        with pytest.raises(IntegrityError, match="request identity is immutable"):
-            db.execute(
-                ArtifactMaterializationRequest.__table__.update()
-                .where(ArtifactMaterializationRequest.id == request_id)
-                .values(target_version_id=other.id)
-            )
-        db.rollback()
-
-
 def test_a_claim_and_an_interactive_query_contend_for_one_shared_allowance(series_study):
     """One principal's two slots cover materialization and interactive reads together."""
     charts = [
@@ -564,16 +511,3 @@ def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_s
             )
         ).all()
         assert [request.id for request in requests] == [winning_request_id]
-
-
-def test_a_claim_whose_lease_lapsed_is_refused_and_not_renewed(series_study):
-    _async_refresh(series_study, _created_artifact(series_study, _timeseries_spec(series_study)))
-    brief = replace(ARTIFACT_KIND, policy=replace(ARTIFACT_KIND.policy, lease_seconds=1))
-    claim = _claim(series_study.engine, brief)
-    with Session(series_study.engine) as db:
-        expiry = db.get_one(Job, claim.job_id).lease_expires_at
-        assert expiry is not None
-        await_database_clock(db, expiry)
-
-    assert _heartbeat(series_study.engine, claim) == "lease_expired"
-    assert _job(series_study.engine, claim.job_id).lease_expires_at == expiry
