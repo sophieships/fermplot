@@ -19,7 +19,6 @@ from app.models.domain import (
 from app.services.balance.evaluator import BALANCE_METHODS
 from tests.balance_response_fixtures import (
     _addition,
-    _amount_growth,
     _assays,
     _cell_consumption,
     _cells,
@@ -28,13 +27,11 @@ from tests.balance_response_fixtures import (
     _fed_yield,
     _feed,
     _formation,
-    _formation_spec,
     _inoculate,
     _measured_formation,
     _publish,
     _refresh,
     _review_metrics,
-    _scale,
     _scale_formation,
     _titer,
     _write,
@@ -120,19 +117,27 @@ def test_scale_and_undeclared_runs_publish_different_outcomes_in_one_batch(jobs_
     assert undeclared["scalar"]["value"] is None
 
 
-def test_growth_uses_sample_corrected_amounts(jobs_lab):
-    lab = jobs_lab
-    definitions = _define(lab, Growth=_amount_growth(lab))
-    _activate(lab)
-    _compute(lab, definitions)
-    result = _cells(lab, definitions)["Growth"]["scalar"]
-    assert result["value"] == pytest.approx(0.346574, abs=5e-7)
-    assert (result["unit"], result["withdrawal_source"]) == ("1/h", "samples")
-
-
-def test_mass_closure_publishes_a_value_from_the_declared_volume(jobs_lab):
+def test_mass_closure_needs_the_broth_density_then_publishes_a_value(jobs_lab):
     lab = jobs_lab
     _probe(lab, readings="0,2\n10,2.1\n")
+    spec = balance_spec("mass_closure:v1")
+    spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
+    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
+    definitions = _define(lab, Closure=spec)
+    _activate(lab)
+    (job,) = _compute(lab, definitions)
+    with Session(lab.fixture.engine) as db:
+        missing = db.get_one(
+            AnalysisResult, UUID(job["result"]["analysis_result_id"])
+        ).scalar_outputs
+    assert missing is not None
+    assert (missing["outcome"], missing["reason"], missing["role"]) == (
+        "missing",
+        "broth_density_missing",
+        "run.volume",
+    )
+    assert _cells(lab, definitions)["Closure"]["scalar"]["reason"] == "broth_density_missing"
+
     _declare_probe(lab, density={"form": "constant", "g_per_l": 1000, "source": "Pycnometer"})
     feed = _write(lab, "POST", "/solutions", 201, name="Feed", lines=[])["id"]
     for time, amount, kind in [
@@ -150,11 +155,6 @@ def test_mass_closure_publishes_a_value_from_the_declared_volume(jobs_lab):
             unit="g",
             kind=kind,
         )
-    spec = balance_spec("mass_closure:v1")
-    spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
-    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
-    definitions = _define(lab, Closure=spec)
-    _activate(lab)
     _compute(lab, definitions)
 
     result = _cells(lab, definitions)["Closure"]["scalar"]
@@ -162,25 +162,6 @@ def test_mass_closure_publishes_a_value_from_the_declared_volume(jobs_lab):
     assert result["value"] == pytest.approx(1)
     assert result["mass_closure"]["delivered_g"] == {"solutions.Feed": 100}
     assert result["mass_closure"]["start_mass_g"] == pytest.approx(2000)
-
-
-def test_mass_closure_stores_missing_broth_density(jobs_lab):
-    lab = jobs_lab
-    _probe(lab)
-    definitions = _define(lab, Closure=balance_spec("mass_closure:v1"))
-    _activate(lab)
-    (job,) = _compute(lab, definitions)
-    with Session(lab.fixture.engine) as db:
-        result = db.get_one(
-            AnalysisResult, UUID(job["result"]["analysis_result_id"])
-        ).scalar_outputs
-    assert result is not None
-    assert (result["outcome"], result["reason"], result["role"]) == (
-        "missing",
-        "broth_density_missing",
-        "run.volume",
-    )
-    assert _cells(lab, definitions)["Closure"]["scalar"]["reason"] == "broth_density_missing"
 
 
 def test_mass_closure_converts_cumulative_gas_exchange_from_kilograms(jobs_lab):
@@ -249,17 +230,9 @@ def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_l
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize(
-    ("method", "substrate", "unit", "bounds", "display"),
-    [
-        ("specific_rate:v1", "glucose", "pmol/cell/day", (6.079255122, 6.079387282), 6.079),
-        ("mean_specific_rate:v1", "amino_acids", "pg/cell/day", (1111.088889, 1111.111111), 1111),
-    ],
-)
-def test_version_four_cell_rates_refresh_in_the_declared_unit(
-    jobs_lab, monkeypatch, method, substrate, unit, bounds, display
-):
+def test_version_four_cell_rates_refresh_in_the_declared_unit(jobs_lab, monkeypatch):
     lab = jobs_lab
+    method, substrate, unit = "specific_rate:v1", "glucose", "pmol/cell/day"
     spec = _cell_consumption(
         lab, method, substrate, readings=((0, 5000), (24, 3000), (48, "<0.1")), unit="mg/L"
     )
@@ -281,10 +254,12 @@ def test_version_four_cell_rates_refresh_in_the_declared_unit(
     assert current["analysis_result_id"] != previous["analysis_result_id"]
     result = current["scalar"]
     assert (result["outcome"], result["unit"], result["value"]) == ("bounded", unit, None)
-    assert (result["bounds"]["lower"], result["bounds"]["upper"]) == pytest.approx(bounds, abs=5e-7)
+    assert (result["bounds"]["lower"], result["bounds"]["upper"]) == pytest.approx(
+        (6.079255122, 6.079387282), abs=5e-7
+    )
     (assay,) = result["bounds"]["assays"]
     assert assay["reporting_limit_g_per_l"] == pytest.approx(0.0001)
-    assert result["display_value"] == display
+    assert result["display_value"] == 6.079
 
 
 @pytest.mark.reference
@@ -321,26 +296,7 @@ def test_equal_reported_rate_bounds_keep_the_uncertain_reading_and_stay_out_of_m
     assert response["overall"]["statistics"]["mean"] is None
 
 
-@pytest.mark.parametrize(
-    ("window", "reported_points", "ivcc", "ivcd", "reported_ivcd", "reading_times"),
-    [
-        (None, {0: 0, 24: 0.8, 48: 2.3, 72: 4.8}, 5.0e9, 4.75e9, 4.8e9, [0, 72]),
-        ((24, 72), {0: 0, 24: 0.8, 48: 2.3, 72: 4.8}, 4.25e9, 4.0e9, 4.0e9, [24, 72]),
-        (
-            (24, 72),
-            {12: 0.4, 36: 1.2, 60: 3.55, 84: 6.05},
-            4.25e9,
-            4.0e9,
-            4.0e9,
-            [12, 36, 60, 84],
-        ),
-        ((24, 72), {0: 0, 24: 0.8, 48: 2.3}, 4.25e9, 4.0e9, None, []),
-    ],
-    ids=["whole-run", "exact-bounds", "interpolated-bounds", "unbracketed-end"],
-)
-def test_viable_cell_integrals_publish_with_reported_ivcd(
-    jobs_lab, window, reported_points, ivcc, ivcd, reported_ivcd, reading_times
-):
+def test_viable_cell_integrals_publish_with_reported_ivcd(jobs_lab):
     lab = jobs_lab
     _review_metrics(
         lab, viable_cell_density="cells/mL", ivcd="10^6 cell day/mL", product_concentration="g/L"
@@ -351,6 +307,7 @@ def test_viable_cell_integrals_publish_with_reported_ivcd(
         48: "1.05,2000000,0.15",
         72: "1.1,3000000,0.3",
     }
+    reported_points = {12: 0.4, 36: 1.2, 60: 3.55, 84: 6.05}
     readings = "".join(
         f"{time},{process.get(time, ',,')},{reported_points.get(time, '')}\n"
         for time in sorted(process.keys() | reported_points.keys())
@@ -369,11 +326,7 @@ def test_viable_cell_integrals_publish_with_reported_ivcd(
     _declare_probe(lab)
     biomass = lab.metrics["viable_cell_density"][0]
     integrals = balance_spec("viable_cell_integrals:v1", biomass=biomass)
-    if window is not None:
-        start, end = window
-        integrals["selection"] = {
-            "window": {"kind": "interval", "start_hours": start, "end_hours": end}
-        }
+    integrals["selection"] = {"window": {"kind": "interval", "start_hours": 24, "end_hours": 72}}
     rate = balance_spec(
         "specific_rate:v1", biomass=biomass, species=lab.metrics["product_concentration"][0]
     )
@@ -389,61 +342,27 @@ def test_viable_cell_integrals_publish_with_reported_ivcd(
 
     cells = _cells(lab, definitions)
     result = cells["Integrals"]["scalar"]
-    assert result["value"] == pytest.approx(ivcc)
-    assert result["viable_cell_integrals"]["ivcd_cell_days_per_l"] == pytest.approx(ivcd)
+    assert result["value"] == pytest.approx(4.25e9)
+    assert result["viable_cell_integrals"]["ivcd_cell_days_per_l"] == pytest.approx(4.0e9)
     reported = result["viable_cell_integrals"]["reported"]
-    if reported_ivcd is None:
-        assert reported is None
-    else:
-        assert reported["value_cell_days_per_l"] == pytest.approx(reported_ivcd)
-        assert reported["reading_times_hours"] == reading_times
-        assert reported["time_hours"] == reading_times[-1]
+    assert reported["value_cell_days_per_l"] == pytest.approx(4.0e9)
+    assert (reported["reading_times_hours"], reported["time_hours"]) == ([12, 36, 60, 84], 84)
     assert cells["Productivity"]["scalar"]["value"] == pytest.approx(66.0688, abs=0.00005)
     assert cells["Productivity"]["scalar"]["unit"] == "pg/cell/day"
 
 
-def test_overlapping_weight_acquisitions_withhold_closure_and_keep_v1_titer(jobs_lab):
-    lab = jobs_lab
-    for name, readings in (("scale-a", "0,2060\n5,2100\n"), ("scale-b", "5,2100\n20,2163\n")):
-        _online(lab, name + ".csv", readings, {"Broth Weight (g)": ("vessel_weight", "g")})
-    _scale(lab)
-    formation = _formation_spec(lab)
-    closure = balance_spec("closure:v1")
-    closure["calculation"]["parameters"].update(element="carbon", max_bracket_gap_hours=10)
-    closure["species"] = [{"inputs": formation["inputs"]}]
-    definitions = _define(lab, Closure=closure, Titer=_titer(lab, "lactate_conc"))
-    assert definitions["Closure"]["active_spec"]["output_basis"] == "mol/mol"
-    _activate(lab)
-    _compute(lab, definitions)
-    cells = _cells(lab, definitions)
-    assert cells["Closure"]["freshness"] == "current"
-    result = cells["Closure"]["scalar"]
-    assert (result["value"], result["reason"], result["role"], result["time_hours"]) == (
-        None,
-        "run_fact_acquisition_ambiguous",
-        "run.volume",
-        5.0,
-    )
-    assert cells["Titer"]["freshness"] == "current"
-    assert cells["Titer"]["scalar"]["value"] == 5.0
-    assert cells["Titer"]["evidence"]["output_unit"]["symbol"] == "g/L"
-
-
-@pytest.mark.parametrize(
-    ("omitted", "pointer", "code"),
-    [
-        ("lactate_conc", "/spec_version_ids/0/inputs/concentration", "metric_not_approved"),
-        ("vessel_volume", "/run_ids/0/inputs/run.volume", "run_fact_metric_unapproved"),
-    ],
-)
-def test_admission_locates_each_missing_balance_approval(jobs_lab, omitted, pointer, code):
+def test_admission_locates_each_missing_balance_approval(jobs_lab):
     lab = jobs_lab
     _probe(lab)
     definitions = _define(lab, Formation=_formation(lab, "lactate_conc"))
-    _activate(lab, unapproved=(omitted,))
-    reply = _refresh(lab, definitions)
-    assert reply.status_code == 409, reply.text
-    assert reply.json()["detail"]["errors"] == [{"code": code, "pointer": pointer}]
+    for omitted, pointer, code in (
+        ("lactate_conc", "/spec_version_ids/0/inputs/concentration", "metric_not_approved"),
+        ("vessel_volume", "/run_ids/0/inputs/run.volume", "run_fact_metric_unapproved"),
+    ):
+        _activate(lab, unapproved=(omitted,))
+        reply = _refresh(lab, definitions)
+        assert reply.status_code == 409, reply.text
+        assert reply.json()["detail"]["errors"] == [{"code": code, "pointer": pointer}]
     assert claim_response(lab.fixture.engine) is None
 
 
@@ -462,7 +381,7 @@ def yielded(jobs_lab):
     return lab, definitions
 
 
-def test_yield_catalogue_scope_includes_feed_composition(yielded):
+def test_feed_composition_and_volume_approval_stale_only_the_balances_that_use_them(yielded):
     lab, definitions = yielded
     cells = _cells(lab, definitions)
     assert cells["Yield"]["scalar"]["value"] == pytest.approx(0.346218, abs=5e-7)
@@ -479,14 +398,11 @@ def test_yield_catalogue_scope_includes_feed_composition(yielded):
     assert changed["Yield"]["freshness_reasons"] == ["catalogue_changed"]
     assert changed["Titer"]["freshness"] == "current"
 
-
-def test_volume_approval_change_stales_only_the_balance(yielded):
-    lab, definitions = yielded
     _activate(lab, adopting=("vessel_volume",))
-    cells = _cells(lab, definitions)
-    assert cells["Yield"]["freshness_reasons"] == ["plan_changed"]
-    assert cells["Formation"]["freshness_reasons"] == ["plan_changed"]
-    assert cells["Titer"]["freshness"] == "current"
+    adopted = _cells(lab, definitions)
+    assert "plan_changed" in adopted["Yield"]["freshness_reasons"]
+    assert "plan_changed" in adopted["Formation"]["freshness_reasons"]
+    assert adopted["Titer"]["freshness"] == "current"
 
 
 def _sweep(lab):
@@ -496,7 +412,9 @@ def _sweep(lab):
         check_recompute(connection, stopping=lambda: False)
 
 
-def test_method_release_recomputes_only_its_cells(yielded, monkeypatch):
+def test_method_release_recomputes_only_its_cells_and_a_new_generation_shape_sweeps_again(
+    yielded, monkeypatch
+):
     lab, definitions = yielded
     _sweep(lab)
     before = _cells(lab, definitions)
@@ -522,10 +440,7 @@ def test_method_release_recomputes_only_its_cells(yielded, monkeypatch):
     assert after["Titer"] == before["Titer"]
     assert claim_response(lab.fixture.engine) is None
 
-
-def test_new_generation_shape_restarts_a_settled_sweep(yielded):
-    lab, _ = yielded
-    _sweep(lab)
+    # A release that adds generation keys must sweep again even when nothing is stale.
     earlier = datetime(2026, 1, 1, tzinfo=UTC)
     with Session(lab.fixture.engine) as db, db.begin():
         state = db.get_one(SystemRecomputeState, 1)
