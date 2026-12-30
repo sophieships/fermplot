@@ -26,8 +26,18 @@ pytestmark = pytest.mark.synth
 HOLDOUT_SEED_OFFSET = 9_120_000
 
 
-def test_the_checked_in_preview_passes_analysis_scoring():
-    rows, results = score_corpus(PREVIEW_DIR)
+@pytest.fixture(scope="module")
+def preview_scores():
+    return score_corpus(PREVIEW_DIR)
+
+
+@pytest.fixture(scope="module")
+def seeded_run(tmp_path_factory):
+    return _yeast_run(tmp_path_factory.mktemp("yeast") / "seeded")
+
+
+def test_the_checked_in_preview_passes_analysis_scoring(preview_scores):
+    rows, results = preview_scores
     keys = {"volumetric_productivity", "volumetric_productivity_culture_average"}
     pooled = {row.quantity: row for row in rows if row.model == ALL_MODELS and row.quantity in keys}
     assert pooled.keys() == keys
@@ -37,13 +47,13 @@ def test_the_checked_in_preview_passes_analysis_scoring():
     assert exit_status(rows) == 0, render(rows, results)
 
 
-def test_preview_ethanol_yield_uses_the_clean_shared_assay_balance():
+def test_preview_ethanol_yield_uses_the_clean_shared_assay_balance(preview_scores):
     truth = {
         run.name: run.truth["balance"]["product_yield"]["value_g_per_g"]
         for run in read_corpus(PREVIEW_DIR)
         if run.model_key == "yeast_ethanol"
     }
-    _, results = score_corpus(PREVIEW_DIR)
+    _, results = preview_scores
     yielded = {
         result.run: result.outcome
         for result in results
@@ -79,8 +89,10 @@ def _yeast_run(directory):
     return run
 
 
-def test_product_carbon_closure_is_within_scoring_tolerance_of_one_with_biomass_ash(tmp_path):
-    run = _yeast_run(tmp_path / "seeded")
+def test_product_carbon_closure_is_within_scoring_tolerance_of_one_with_biomass_ash(
+    seeded_run,
+):
+    run = seeded_run
     score = carbon_closure(run)
 
     assert run.truth["balance"]["element_closure"]["biomass"]["ash_fraction"] > 0
@@ -91,9 +103,8 @@ def test_product_carbon_closure_is_within_scoring_tolerance_of_one_with_biomass_
 
 
 def test_catalogue_ash_changes_biomass_carbon_in_the_generator_and_scored_closure(
-    tmp_path, monkeypatch, request
+    seeded_run, tmp_path, monkeypatch, request
 ):
-    seeded_run = _yeast_run(tmp_path / "seeded")
     rows = [
         replace(row, fields={**row.fields, "ash_fraction": 0.2})
         if row.fields["code"] == "biomass"
@@ -162,8 +173,8 @@ def test_a_seeded_campaign_scores_within_the_tolerance_file(tmp_path):
             assert interval == Refused("autocorrelated_residuals"), run
 
 
-def test_published_ethanol_formation_counts_simulated_consumption_and_sampling(tmp_path):
-    run = _yeast_run(tmp_path / "seeded")
+def test_published_ethanol_formation_counts_simulated_consumption_and_sampling(seeded_run):
+    run = seeded_run
     balance = run.truth["balance"]
     truth = balance["specific_rates"]["ethanol"]
     ethanol = balance["species_ledger"]["ethanol"]
