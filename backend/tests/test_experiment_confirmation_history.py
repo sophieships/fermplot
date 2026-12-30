@@ -61,6 +61,21 @@ def test_inside_interval_but_below_original_minimum_after_plan_change(study, sca
     assert stale["inside"] is stale["meets_original_limit"] is None
 
 
+@pytest.mark.reference
+@pytest.mark.parametrize("study", [replace(NOISY, variant="log")], indirect=True)
+def test_a_log_response_meets_its_original_limit_in_reporting_units(study, scalar_fixture):
+    _declare_limit(study, lower=2, upper=3)
+    _, body, headers = _review(study, Dose="6")
+    item = _commit(study, body, headers)
+    run = _draft(study)
+    _bind(study, item["unit_id"], run)
+    # exp(log(3)) is just above 3, so a value that went through the log scale fails here.
+    _publish(study, scalar_fixture.root, run, 3)
+
+    [check] = _history(study)
+    assert (check["observed"], check["meets_original_limit"]) == (3, True)
+
+
 def test_retired_response_closes_the_check_and_preserves_the_prediction(
     study, monkeypatch, tmp_path
 ):
