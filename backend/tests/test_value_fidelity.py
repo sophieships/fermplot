@@ -5,8 +5,8 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-from copy import deepcopy
 from datetime import UTC, datetime
+from fractions import Fraction
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -18,33 +18,13 @@ from tests.value_fidelity_oracle import (
     decode_assay_groups,
     decode_variable,
     observe_file,
+    stable_json,
+    with_stable_identities,
 )
 
 pytestmark = pytest.mark.core
 
 EXPECTED = json.loads((FIXTURE_DIR / "expected.json").read_text(encoding="utf-8"))["files"]
-NO_BREAKS = {
-    ("relative.csv", "glucose"): {
-        "gap_reasons": [None, None, None, None, None],
-        "terminal_gap_reason": None,
-    },
-    ("relative.csv", "temperature"): {
-        "gap_reasons": [None, None, None, None, None],
-        "terminal_gap_reason": None,
-    },
-    ("timestamped.csv", "glucose"): {
-        "gap_reasons": [None, None],
-        "terminal_gap_reason": None,
-    },
-    ("timestamped.csv", "product"): {
-        "gap_reasons": [None, None, None, None],
-        "terminal_gap_reason": None,
-    },
-    ("timestamped.csv", "temperature"): {
-        "gap_reasons": [None, None, None, None],
-        "terminal_gap_reason": None,
-    },
-}
 
 
 def _row_key(filename: str, row: dict[str, object]) -> tuple[str, str, int]:
@@ -57,27 +37,43 @@ def _keyed_rows(
     return {_row_key(filename, row): row for row in rows}
 
 
-def _assert_rows(
-    filename: str,
-    layer: str,
-    actual_rows: list[dict[str, object]],
+def _assert_matches_fixture(filename: str, observed: dict[str, object]) -> None:
+    actual = stable_json(with_stable_identities(observed))
+    assert actual.splitlines() == stable_json(EXPECTED[filename]).splitlines()
+
+
+def _assert_source_values(filename: str, rows: list[dict[str, object]]) -> None:
+    """Derive every stored value from its source cell without the ingestion code."""
+    with (FIXTURE_DIR / filename).open(newline="", encoding="utf-8") as source:
+        source_rows = list(csv.DictReader(source))
+    cells = {
+        (filename, column, index): Fraction(cell)
+        for index, row in enumerate(source_rows)
+        for column, cell in row.items()
+        if cell not in {"", "nan"} and not column.startswith("Time")
+    }
+    assert {
+        key: (row["source_value"], row["value_numeric"])
+        for key, row in _keyed_rows(filename, rows).items()
+    } == {
+        key: (
+            float(cell),
+            float((cell - 32) * Fraction(5, 9)) if key[1] == "Temperature (°F)" else float(cell),
+        )
+        for key, cell in cells.items()
+    }
+
+
+def _assert_unitless_od_is_excluded(
+    observed: dict[str, list[dict[str, object]]],
+    exclusions: list[dict[str, object]],
+    admitted: int,
 ) -> None:
-    actual = _keyed_rows(filename, actual_rows)
-    expected = _keyed_rows(filename, EXPECTED[filename][layer])
-    assert actual.keys() == expected.keys()
-
-    for key in expected:
-        assert {key: actual[key]} == {key: expected[key]}
-
-
-def _assert_unit_exclusion(filename, exclusions):
-    assert len(exclusions) == 1, json.dumps(exclusions, indent=2)
-    excluded = exclusions[0]
-    od_rows = [row for row in EXPECTED[filename]["measurements"] if row["variable"] == "OD 600"]
-    assert excluded["variable_name"] == "od_600"
-    assert excluded["ineligibility_reason"] == "reported_unit_missing"
-    assert excluded["count"] == len(od_rows)
-    assert excluded["acquisition_id"] is not None
+    od_count = sum(row["variable"] == "OD 600" for row in observed["measurements"])
+    assert [
+        (row["variable_name"], row["ineligibility_reason"], row["count"]) for row in exclusions
+    ] == [("od_600", "reported_unit_missing", od_count)]
+    assert admitted + od_count == len(observed["measurements"])
 
 
 def _assert_series_provenance(series, origins):
@@ -103,166 +99,6 @@ def _assert_series_provenance(series, origins):
             for origin in origins
         }
     ) == len(origins)
-
-
-def _assert_run_data(filename: str, actual: dict[str, object]) -> None:
-    expected = EXPECTED[filename]["run_data"]
-    assert actual["series_representation"] == "acquisition-v2"
-    _assert_unit_exclusion(filename, actual["eligibility_exclusions"])
-    assert actual["assay_projection_count"] == 0
-    assert actual["assay_eligibility_exclusions"] == actual["assay_quality_exclusions"] == []
-    assert sum(len(variable["values"]) for variable in actual["variables"]) + sum(
-        excluded["count"] for excluded in actual["eligibility_exclusions"]
-    ) == len(EXPECTED[filename]["measurements"])
-    acquisitions = {
-        row["variable_name"]: row["acquisition_id"]
-        for row in [*actual["variables"], *actual["eligibility_exclusions"]]
-    }
-    source_columns = {
-        "glucose": "Glucose (g/L)",
-        "od_600": "OD 600",
-        "temperature": "Temperature (°F)",
-        "product": "Product (kg)",
-    }
-    for warning in actual["warnings"]:
-        for detail in warning["detail"]:
-            assert detail["acquisition_id"] == acquisitions[detail["metric"]]
-            assert detail["columns"] == [source_columns[detail["metric"]]]
-            del detail["acquisition_id"], detail["columns"]
-    actual = {
-        key: value
-        for key, value in actual.items()
-        if key
-        not in {
-            "series_representation",
-            "eligibility_exclusions",
-            "assay_projection_count",
-            "assay_eligibility_exclusions",
-            "assay_quality_exclusions",
-        }
-    }
-    actual_without_variables = {key: value for key, value in actual.items() if key != "variables"}
-    expected_without_variables = {
-        key: value for key, value in expected.items() if key != "variables"
-    }
-    assert {filename: actual_without_variables} == {filename: expected_without_variables}
-
-    actual_variables = {row["variable_name"]: row for row in actual["variables"]}
-    expected_variables = {
-        row["variable_name"]: row
-        for row in expected["variables"]
-        if row["variable_name"] != "od_600"
-    }
-    assert actual_variables.keys() == expected_variables.keys()
-    assert {
-        (filename, variable_name): {
-            "gap_reasons": variable["gap_reasons"],
-            "terminal_gap_reason": variable["terminal_gap_reason"],
-        }
-        for variable_name, variable in actual_variables.items()
-    } == {key: breaks for key, breaks in NO_BREAKS.items() if key[0] == filename}
-    for variable_name, expected_variable in expected_variables.items():
-        actual_variable = actual_variables[variable_name]
-        _assert_series_provenance(actual_variable, actual_variable["observation_origins"])
-        actual_variable = {
-            key: value
-            for key, value in actual_variable.items()
-            if key
-            not in {
-                "descriptor",
-                "series_id",
-                "acquisition_id",
-                "observation_origins",
-                "gap_reasons",
-                "terminal_gap_reason",
-            }
-        }
-        actual_without_values = {
-            key: value for key, value in actual_variable.items() if key != "values"
-        }
-        expected_without_values = {
-            key: value
-            for key, value in expected_variable.items()
-            if key not in {"values", "series_id"}
-        }
-        series_key = (filename, variable_name)
-        assert {series_key: actual_without_values} == {series_key: expected_without_values}
-        for row_index, expected_value in enumerate(expected_variable["values"]):
-            actual_value = actual_variable["values"][row_index]
-            row_key = (filename, variable_name, row_index)
-            assert {row_key: actual_value} == {row_key: expected_value}
-
-
-def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
-    expected = EXPECTED[filename]["comparison"]
-    exclusions = actual["eligibility_exclusions"]
-    expected = {
-        **expected,
-        "metrics": [
-            metric for metric in expected["metrics"] if metric["variable_name"] != "od_600"
-        ],
-    }
-    assert sum(len(series["times"]) for series in actual["series"]) + sum(
-        excluded["count"] for excluded in actual["eligibility_exclusions"]
-    ) == len(EXPECTED[filename]["measurements"])
-    assert actual["series_representation"] == "acquisition-v2"
-    _assert_unit_exclusion(filename, actual["eligibility_exclusions"])
-    assert [
-        {key: value for key, value in row.items() if key != "descriptor"}
-        for row in actual["missing_series"]
-    ] == [
-        {
-            "run_id": str(FILE_SPECS[filename]["run_id"]),
-            "variable_name": "od_600",
-            "reason": "ineligible_observations",
-        }
-    ]
-    actual = {
-        key: value
-        for key, value in actual.items()
-        if key
-        not in {
-            "series_representation",
-            "eligibility_exclusions",
-        }
-    }
-    actual["request"] = {
-        key: value for key, value in actual["request"].items() if key != "series_representation"
-    }
-    missing_descriptor = actual["missing_series"][0]["descriptor"]
-    assert missing_descriptor["acquisition"]["id"] == exclusions[0]["acquisition_id"]
-    assert missing_descriptor["metric_id"] == exclusions[0]["measurement_type_id"]
-    assert missing_descriptor["unit_id"] is None
-    actual["missing_series"] = []
-    actual_without_series = {key: value for key, value in actual.items() if key != "series"}
-    expected_without_series = {key: value for key, value in expected.items() if key != "series"}
-    assert {filename: actual_without_series} == {filename: expected_without_series}
-
-    actual_series = {row["variable_name"]: row for row in actual["series"]}
-    expected_series = {
-        row["variable_name"]: row for row in expected["series"] if row["variable_name"] != "od_600"
-    }
-    assert actual_series.keys() == expected_series.keys()
-    for variable_name, expected_variable in expected_series.items():
-        actual_variable = actual_series[variable_name]
-        _assert_series_provenance(actual_variable, actual_variable["observation_origins"])
-        actual_variable = {
-            key: value
-            for key, value in actual_variable.items()
-            if key
-            not in {
-                "descriptor",
-                "series_id",
-                "acquisition_id",
-                "observation_origins",
-                "source_display_name",
-            }
-        }
-        expected_variable = {
-            key: value for key, value in expected_variable.items() if key != "series_id"
-        }
-        series_key = (filename, variable_name)
-        assert {series_key: actual_variable} == {series_key: expected_variable}
 
 
 def _assert_comparison_matches_run_data(
@@ -361,7 +197,7 @@ def _assert_timestamp_origin(
 
 @pytest.mark.integration
 @pytest.mark.parametrize("filename", sorted(FILE_SPECS))
-def test_values_round_trip_through_storage_run_data_and_comparison(
+def test_values_round_trip_through_storage_and_run_data(
     filename: str,
     requires_postgres,
     client,
@@ -369,10 +205,34 @@ def test_values_round_trip_through_storage_run_data_and_comparison(
 ) -> None:
     observed = observe_file(client, filename, ingest_auth)
 
-    _assert_rows(filename, "measurements", observed["measurements"])
+    _assert_matches_fixture(filename, observed)
+    _assert_source_values(filename, observed["measurements"])
     _assert_timestamp_origin(filename, observed["measurements"])
-    _assert_run_data(filename, deepcopy(observed["run_data"]))
-    _assert_comparison(filename, deepcopy(observed["comparison"]))
+    variables = observed["run_data"]["variables"]
+    _assert_unitless_od_is_excluded(
+        observed,
+        observed["run_data"]["eligibility_exclusions"],
+        sum(len(variable["values"]) for variable in variables),
+    )
+    for variable in variables:
+        _assert_series_provenance(variable, variable["observation_origins"])
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("filename", sorted(FILE_SPECS))
+def test_comparison_series_match_the_fidelity_oracle_and_run_data(
+    filename: str,
+    requires_postgres,
+    client,
+    ingest_auth,
+) -> None:
+    observed = observe_file(client, filename, ingest_auth)
+
+    _assert_unitless_od_is_excluded(
+        observed,
+        observed["comparison"]["eligibility_exclusions"],
+        sum(len(series["values"]) for series in observed["comparison"]["series"]),
+    )
     _assert_retained_points_match_storage(observed)
     _assert_comparison_matches_run_data(
         filename,

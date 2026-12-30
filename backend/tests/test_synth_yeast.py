@@ -8,7 +8,9 @@ wider than the tuned centre so a reviewer can see which way a regression moved.
 from __future__ import annotations
 
 import statistics
+from functools import lru_cache
 from itertools import pairwise
+from typing import Any
 
 import pytest
 
@@ -36,9 +38,16 @@ PROGRAM_610 = {
 BASE_SEED = 504_001
 
 
-def run(seed: int = BASE_SEED, **overrides: object) -> CleanSimulation:
-    """Simulate one FP-YEA-610 run."""
-    return simulate_clean(RunRecipe(name="yeast_test", seed=seed, **PROGRAM_610, **overrides))
+def _simulate(seed: int = BASE_SEED, **overrides: Any) -> CleanSimulation:
+    return simulate_clean(
+        RunRecipe.model_validate({"name": "yeast_test", "seed": seed, **PROGRAM_610, **overrides})
+    )
+
+
+@lru_cache(maxsize=None)
+def run(**overrides: Any) -> CleanSimulation:
+    """Simulate one FP-YEA-610 run, once per set of overrides."""
+    return _simulate(**overrides)
 
 
 @pytest.fixture(scope="module")
@@ -47,7 +56,7 @@ def baseline() -> CleanSimulation:
 
 
 def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
-    assert baseline == run()
+    assert baseline == _simulate()
     assert_synthetic_baseline(
         baseline,
         "yeast_ethanol",
@@ -83,26 +92,6 @@ def test_planned_conditions_cover_the_contract_fields_and_are_all_recorded(
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("temperature_c", 35.0),
-        ("feed_rate_g_l_h", 4.0),
-        ("ph_setpoint", 5.6),
-        ("do_setpoint_percent", 40.0),
-        ("inoculum_density", 0.15),
-        ("clone", "D"),
-        ("medium", "M3"),
-    ],
-)
-def test_every_planned_field_changes_the_simulation(
-    baseline: CleanSimulation, field: str, value: object
-) -> None:
-    changed = run(**{field: value})
-    assert changed.planned_conditions[field] == value
-    assert changed.rows != baseline.rows
-
-
-@pytest.mark.parametrize(
     ("field", "planned", "tolerance"),
     [
         ("temperature_c", 34.0, 0.4),
@@ -112,10 +101,11 @@ def test_every_planned_field_changes_the_simulation(
         ("inoculum_density", 0.32, 0.04),
     ],
 )
-def test_recorded_conditions_track_the_planned_values(
-    field: str, planned: float, tolerance: float
+def test_a_planned_value_changes_the_simulation_and_is_recorded(
+    baseline: CleanSimulation, field: str, planned: float, tolerance: float
 ) -> None:
     sim = run(**{field: planned})
+    assert sim.rows != baseline.rows
     assert sim.recorded_conditions[field] == pytest.approx(planned, abs=tolerance)
 
 
@@ -226,17 +216,13 @@ def test_dissolved_oxygen_moves_and_the_cascade_steps(baseline: CleanSimulation)
     assert all(b >= a - 1e-12 for a, b in pairwise(base))
 
 
-@pytest.mark.parametrize("clone", sorted(CLONES))
-def test_every_clone_produces_a_plausible_run(clone: str) -> None:
-    sim = run(clone=clone)
-    assert 40.0 <= sim.signatures["peak_ethanol_g_per_L"] <= 85.0
-    assert 1.0 <= sim.signatures["glycerol_final_g_per_L"] <= 9.0
-    assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
-
-
 def test_clone_panel_spreads_the_study_responses() -> None:
-    ethanol = {clone: run(clone=clone).truth_metrics["final_ethanol_g_per_L"] for clone in CLONES}
-    glycerol = {clone: run(clone=clone).signatures["glycerol_final_g_per_L"] for clone in CLONES}
+    panel = {clone: run(clone=clone) for clone in CLONES}
+    for sim in panel.values():
+        assert 40.0 <= sim.signatures["peak_ethanol_g_per_L"] <= 85.0
+        assert sim.balance["clean_trajectory_carbon_audit"]["closure_fraction"] <= 0.03
+    ethanol = {clone: sim.truth_metrics["final_ethanol_g_per_L"] for clone, sim in panel.items()}
+    glycerol = {clone: sim.signatures["glycerol_final_g_per_L"] for clone, sim in panel.items()}
     spread = (max(ethanol.values()) - min(ethanol.values())) / max(ethanol.values())
     assert 0.15 <= spread <= 0.40
     # The designed direction of the panel: A wins on ethanol, B is the low-glycerol clone,

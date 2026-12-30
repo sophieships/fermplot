@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import pytest
 
-from app.services import artifact_kinds
 from tests.artifact_fixtures import _put, _timeseries_spec
 from tests.artifact_fixtures import series_study as series_study
 from tests.planning_fixtures import _planning_role, _transition, _unassign_command
@@ -108,37 +107,14 @@ def test_first_assignments_stale_a_chart_captured_before_conditions(series_study
     assert saved.json()["freshness"]["reasons"] == ["condition_changed"]
 
 
-@pytest.mark.parametrize(
-    ("legacy", "data_state", "reasons"),
-    [(False, "fresh", []), (True, "stale", ["context_changed"])],
-    ids=["condition-pins", "study-context-pin"],
-)
 def test_chart_freshness_after_editing_an_unplotted_run_condition(
-    series_study, monkeypatch, legacy, data_state, reasons
+    series_study,
 ):
     study = series_study
     cells = _condition_cells(study, "pH", ["7", "8"])
     _assign(study, cells)
     spec = _timeseries_spec(study)
     spec["query"]["run_ids"] = [str(study.run_ids[0])]
-    if legacy:
-        original = artifact_kinds.prepare_timeseries
-        home = study.client.get(f"/api/experiments/{study.experiment_id}").json()
-
-        def prepare_legacy(*args):
-            payload, edges, manifest, extra = original(*args)
-            del manifest["selection"]["run_condition_keys"]
-            edges.append(
-                {
-                    "edge_kind": "experiment",
-                    "experiment_id": study.experiment_id,
-                    "context_revision": int(home["context_revision"]),
-                    "catalogue_epoch": manifest["catalogue_epoch"],
-                }
-            )
-            return payload, edges, manifest, extra
-
-        monkeypatch.setattr(artifact_kinds, "prepare_timeseries", prepare_legacy)
     chart, captured = _artifact(study, spec)
     assert captured["freshness"]["data_state"] == "fresh"
 
@@ -147,9 +123,9 @@ def test_chart_freshness_after_editing_an_unplotted_run_condition(
     saved = study.client.get(f"/api/artifact-materializations/{captured['id']}")
     assert saved.status_code == 200, saved.text
     freshness = saved.json()["freshness"]
-    assert freshness["data_state"] == data_state
-    assert freshness["reasons"] == reasons
-    listed = study.client.get("/api/artifacts", params={"freshness": data_state})
+    assert freshness["data_state"] == "fresh"
+    assert freshness["reasons"] == []
+    listed = study.client.get("/api/artifacts", params={"freshness": "fresh"})
     assert listed.status_code == 200, listed.text
     assert [item["id"] for item in listed.json()["items"]] == [chart["id"]]
 

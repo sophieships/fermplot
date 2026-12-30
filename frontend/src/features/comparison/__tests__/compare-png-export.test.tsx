@@ -9,6 +9,7 @@ import {
   rasterizedChart,
 } from '@/__tests__/echarts-core-double';
 import type { ApiFetchStub } from '@/__tests__/fetch-stub';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import {
   comparison,
   RUN_A,
@@ -40,6 +41,24 @@ function layers(chart: ChartDouble) {
   );
 }
 
+/** The axes, and the hours of the event rules, that place a panel's layers. */
+function placement(chart: ChartDouble) {
+  const option = chart.getOption() as Record<
+    'xAxis' | 'yAxis' | 'series',
+    Record<string, unknown>[]
+  >;
+  const axis = ({ type, name, min, max }: Record<string, unknown>) => ({ type, name, min, max });
+  return {
+    x: axis(option.xAxis[0]),
+    y: axis(option.yAxis[0]),
+    rules: option.series.flatMap(({ markLine }) =>
+      ((markLine as { data: { xAxis: number }[] } | undefined)?.data ?? []).map(
+        ({ xAxis }) => xAxis
+      )
+    ),
+  };
+}
+
 const ofType = (chart: ChartDouble, type: string) =>
   layers(chart).filter((layer) => layer.type === type);
 
@@ -49,11 +68,12 @@ async function openView(search?: string) {
   await finishRendering();
 }
 
-async function exportPng() {
+async function exportPng(metric = 'Product Concentration') {
   const downloads = captureDownloads();
-  await userEvent.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
+  await userEvent.click(screen.getByRole('button', { name: `${metric} panel menu` }));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Export PNG' }));
   await waitFor(() => expect(downloads).toHaveLength(1));
+  expect(atob(String(downloads[0].source).split(',')[1])).toContain('"calculation_version":1');
   return rasterizedChart();
 }
 
@@ -126,4 +146,117 @@ it('exports individual runs without treatment layers', async () => {
   expect(ofType(exported, 'line')).toHaveLength(2);
   expect(ofType(exported, 'scatter')).toMatchObject([{ data: [[24, 4]] }]);
   expect(ofType(exported, 'custom')).toHaveLength(0);
+});
+
+/** Product counts from induction, when a feed also starts; glucose counts from its own file's start. */
+function serveMixedOrigins() {
+  const anchored = fixtureDescriptor(RUN_A, { unit_symbol: 'g/L' });
+  const runIds = [RUN_A, RUN_B];
+  const response = comparison(
+    runIds.flatMap((runId) => {
+      const acquisition = { ...anchored.acquisition, run_id: runId };
+      return [
+        series(runId, {
+          times: [-6, 18],
+          frame: 'anchor_relative',
+          anchor_event_type: 'induction',
+          descriptor: {
+            ...anchored,
+            acquisition,
+            view: {
+              ...anchored.view,
+              frame: 'anchor_relative',
+              anchor_event_id: `${runId}-induction`,
+              anchor_event_type: 'induction',
+              anchor_ts_utc: '2026-08-18T06:00:00Z',
+            },
+          },
+        }),
+        series(runId, {
+          series_id: 'glucose',
+          variable_name: 'glucose',
+          variable_display_name: 'Glucose (g/L)',
+          times: [0, 72],
+          descriptor: {
+            ...anchored,
+            acquisition: {
+              ...acquisition,
+              native_origin: {
+                schema_version: 1,
+                kind: 'source_relative',
+                data_source_id: '123e4567-e89b-42d3-a456-426614174002',
+              },
+            },
+            view: { ...anchored.view, run_origin_ts_utc: null, run_origin_kind: null },
+          },
+        }),
+      ];
+    })
+  );
+  const [product] = response.metrics;
+  serveCompare(api, () => ({
+    ...response,
+    metrics: [
+      product,
+      { ...product, variable_name: 'glucose', variable_display_name: 'Glucose (g/L)' },
+    ],
+    events: Object.fromEntries(
+      runIds.map((runId) => [
+        runId,
+        ['induction', 'feed_start'].map((event_type) => ({
+          id: `${runId}-${event_type}`,
+          event_type,
+          event_kind: event_type === 'induction' ? 'induction' : 'feed',
+          event_ts_utc: '2026-08-18T06:00:00Z',
+          time_source: 'manual',
+          created_at: '2026-08-18T00:00:00Z',
+          created_by: null,
+          description: null,
+        })),
+      ])
+    ),
+  }));
+}
+
+it.each([
+  {
+    metric: 'Product Concentration',
+    order: 'glucose,product_concentration',
+    x: { name: 'Hours from induction', min: -6, max: 18 },
+    rules: [0],
+  },
+  {
+    metric: 'Glucose',
+    order: 'product_concentration,glucose',
+    x: { name: 'Elapsed hours', min: 0, max: 72 },
+    rules: [],
+  },
+])('exports $metric on the time axis its panel shows when origins differ', async (shown) => {
+  serveMixedOrigins();
+  await openView(`runs=${RUN_A},${RUN_B}&align=induction&metrics=${shown.order}`);
+
+  const linear = await exportPng(shown.metric);
+  expect(placement(linear)).toMatchObject({ x: shown.x, y: { type: 'value' }, rules: shown.rules });
+  expect(placement(linear)).toEqual(placement(liveChart()));
+  expect(layers(linear)).toEqual(layers(liveChart()));
+
+  await userEvent.click(screen.getByRole('button', { name: `${shown.metric} panel menu` }));
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Log₁₀' }));
+  const log = await exportPng(shown.metric);
+  expect(placement(log)).toMatchObject({ x: shown.x, y: { type: 'log' }, rules: shown.rules });
+  expect(placement(log)).toEqual(placement(liveChart()));
+  expect(layers(log)).toEqual(layers(liveChart()));
+});
+
+it('exports every run at full strength while one is highlighted', async () => {
+  serveCompare(api, () => comparison([series(RUN_A), series(RUN_B)]));
+  await openView();
+  const strokes = (chart: ChartDouble) =>
+    (chart.getOption().series as Record<string, unknown>[]).map(({ lineStyle }) => lineStyle);
+  const plain = strokes(await exportPng());
+
+  await userEvent.click(screen.getByRole('button', { name: 'Highlight run_a in every chart' }));
+  await waitFor(() => expect(strokes(liveChart())).not.toEqual(plain));
+
+  expect(strokes(await exportPng())).toEqual(plain);
 });

@@ -275,23 +275,35 @@ class Vessel:
                 ) / correction.density_g_per_l
         return volume, 1.0
 
-    def volume_at(self, time: float, *, pre_draw_litres: float = 0.0) -> float:
-        """Return positive working volume on the declared basis at this time."""
+    def volume_at(self, time: float, *, closing_draw: tuple[float, float] | None = None) -> float:
+        """Return positive working volume on the declared basis at this time.
+
+        A closing draw, as its time and liters, is excluded from any reading up to that time.
+        """
         numerator, denominator = self._volume_terms(time)
         volume = numerator / denominator
-        if pre_draw_litres:
-            times = self.series.times_hours
-            right = bisect_left(times, time)
-            if times[right] == time:
-                if self.record.sample_order is SampleOrder.AFTER:
-                    volume += pre_draw_litres
-            else:
-                volume += (
-                    pre_draw_litres * (time - times[right - 1]) / (times[right] - times[right - 1])
-                )
+        if closing_draw is not None:
+            volume += self._closing_draw_included(time, denominator, *closing_draw)
         if volume <= 0:
             raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
         return volume
+
+    def _closing_draw_included(
+        self, time: float, density: float, draw_time: float, litres: float
+    ) -> float:
+        """Return the liters of a later draw that interpolation already takes at this time."""
+        times = self.series.times_hours
+        right = bisect_left(times, draw_time)
+        if times[right] == draw_time and self.record.sample_order is not SampleOrder.AFTER:
+            return 0.0
+        if time == times[right]:
+            return litres
+        last_reading = times[right - 1]
+        if time <= last_reading:
+            return 0.0
+        _, draw_density = self._volume_terms(draw_time)
+        included = litres * (time - last_reading) / (times[right] - last_reading)
+        return included * (draw_density / density)
 
     def _inverse_volume_terms(self, time: float) -> tuple[float, float]:
         numerator, denominator = self._volume_terms(time)
@@ -299,25 +311,14 @@ class Vessel:
             raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, time=time)
         return denominator, numerator
 
-    def integrated_volume(self, start: float, end: float, end_volume: float) -> float:
-        """Integrate working volume on the vessel clock through the supplied closing reading."""
+    def integrated_volume(
+        self, start: float, end: float, *, closing_draw: tuple[float, float]
+    ) -> float:
+        """Integrate working volume on the vessel clock without the closing draw."""
         check_span(self.series, Channel.VOLUME, None, start, end, self.gap)
-        times = self.series.times_hours
-        last_reading = times[bisect_left(times, end) - 1]
-        recorded, closing_density = self._volume_terms(end)
-        undrawn = end_volume * closing_density - recorded
         clock = knots(start, end, self.clock)
-        readings = []
-        for time in clock[:-1]:
-            numerator, denominator = self._volume_terms(time)
-            if time > last_reading:
-                # Interpolation after the last reading already includes part of the closing draw,
-                # and that reading can precede the start.
-                numerator += undrawn * (time - last_reading) / (end - last_reading)
-            if numerator <= 0:
-                raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
-            readings.append(numerator / denominator)
-        return trapezoid(Series(clock, [*readings, end_volume]))[-1]
+        volumes = [self.volume_at(time, closing_draw=closing_draw) for time in clock]
+        return trapezoid(Series(clock, volumes))[-1]
 
     def sampled_litres(self, start: float, end: float) -> float | None:
         """Read the analytical sample volume, or None for an incomplete list."""

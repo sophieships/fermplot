@@ -53,21 +53,16 @@ export function ChoiceDetails({
   choices,
   register,
   analysisPlanRevision,
-  choicesNotRecorded = 0,
 }: {
   choices: (ChoiceRecord & { value_count?: number })[];
   register?: AnalysisChoicesRead;
   analysisPlanRevision?: number | null;
-  choicesNotRecorded?: number;
 }) {
   return (
     <details className="rounded-md border px-3 py-2 text-sm">
       <summary className="cursor-pointer font-medium">Choices</summary>
       {analysisPlanRevision != null && (
         <p className="mt-2 font-medium">Analysis plan revision {analysisPlanRevision}</p>
-      )}
-      {choicesNotRecorded > 0 && (
-        <p className="mt-2">Choices not recorded for {countLabel(choicesNotRecorded, 'value')}</p>
       )}
       <dl className="mt-2 divide-y">
         {choices.map(({ key, value, origin, value_count }) => {

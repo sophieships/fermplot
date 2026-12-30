@@ -10,11 +10,13 @@ profiles differ from normal for a physical reason.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Any
 
 import pytest
 
 from scripts.synth_data.models import RunRecipe
-from scripts.synth_data.organisms.ecoli_glucose import DEFAULTS, MEDIA, simulate_clean
+from scripts.synth_data.organisms.ecoli_glucose import DEFAULTS, simulate_clean
+from scripts.synth_data.organisms.parametric import CleanSimulation
 
 pytestmark = pytest.mark.synth
 
@@ -28,11 +30,11 @@ ECP_101 = {
 
 
 @lru_cache(maxsize=None)
-def _simulate(seed: int, overrides: tuple[tuple[str, object], ...]) -> object:
+def _simulate(seed: int, overrides: tuple[tuple[str, object], ...]) -> CleanSimulation:
     return simulate_clean(RunRecipe(seed=seed, **ECP_101, **dict(overrides)), recombinant=True)
 
 
-def run(seed: int = 42, **overrides) -> object:
+def run(seed: int = 42, **overrides: Any) -> CleanSimulation:
     """Simulate one FP-ECP-101 run (memoised: these tests reuse the same handful of runs)."""
     return _simulate(seed, tuple(sorted(overrides.items())))
 
@@ -66,37 +68,29 @@ def test_recorded_conditions_cover_every_planned_key():
     )
 
 
-@pytest.mark.parametrize(
-    ("field", "low", "high"),
-    [
-        ("production_temperature_c", 25.0, 37.0),
-        ("inducer_mm", 0.1, 1.0),
-        ("feed_rate_g_l_h", 3.5, 5.5),
-        ("temperature_c", 33.0, 39.0),
-        ("ph_setpoint", 6.8, 7.2),
-        ("do_setpoint_percent", 20.0, 40.0),
-        ("inoculum_density", 0.09, 0.18),
-    ],
-)
-def test_every_numeric_planned_field_changes_the_simulation(field, low, high):
-    assert run(**{field: low}).rows != run(**{field: high}).rows
+def test_every_planned_field_changes_the_simulation():
+    baseline = run()
+    changed: dict[str, Any] = {
+        "production_temperature_c": 25.0,
+        "inducer_mm": 0.1,
+        "feed_rate_g_l_h": 3.5,
+        "temperature_c": 33.0,
+        "ph_setpoint": 6.8,
+        "do_setpoint_percent": 20.0,
+        "inoculum_density": 0.18,
+        "clone": "A",
+        "medium": "M3",
+    }
+    for field, value in changed.items():
+        assert run(**{field: value}).rows != baseline.rows, field
 
 
-@pytest.mark.parametrize("clone", ["parent", "A", "B", "C", "D", "E", "F", "unlisted-clone"])
-def test_clone_labels_are_accepted_and_matter(clone):
-    sim = run(clone=clone)
+def test_unlisted_clone_and_medium_labels_are_accepted():
+    sim = run(clone="unlisted-clone", medium="unlisted-lot")
 
-    assert sim.recorded_conditions["clone"] == clone
+    assert sim.recorded_conditions["clone"] == "unlisted-clone"
+    assert sim.recorded_conditions["medium"] == "unlisted-lot"
     assert sim.truth_metrics["final_product_g_per_L"] > 0.0
-    if clone != "parent":
-        assert sim.rows != run().rows
-
-
-@pytest.mark.parametrize("medium", [*MEDIA, "unlisted-lot"])
-def test_medium_labels_are_accepted(medium):
-    sim = run(medium=medium)
-
-    assert sim.recorded_conditions["medium"] == medium
     assert sim.truth_metrics["max_dcw_g_per_L"] > 5.0
 
 

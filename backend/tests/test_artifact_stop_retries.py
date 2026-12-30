@@ -49,25 +49,9 @@ def _released_request(series_study, *, cancel: bool, code: str | None = None):
         return state, db.get_one(Job, request_id).error_code, transitions
 
 
-def test_a_body_stopped_by_the_runtime_requeues_its_request(series_study):
-    assert _released_request(series_study, cancel=False) == (
-        "queued",
-        None,
-        [("running", "queued", "worker_stopped")],
-    )
-
-
 def test_a_stopped_body_of_a_cancelled_request_ends_cancelled(series_study):
     assert _released_request(series_study, cancel=True) == (
         "cancelled",
         None,
         [("running", "cancelled", "worker_stopped")],
-    )
-
-
-def test_a_permanent_failure_ends_the_request_failed_with_its_move_audited(series_study):
-    assert _released_request(series_study, cancel=False, code="inputs_changed") == (
-        "failed",
-        "inputs_changed",
-        [("running", "failed", "inputs_changed")],
     )

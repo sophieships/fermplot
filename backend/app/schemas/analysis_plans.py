@@ -199,7 +199,7 @@ class AnalysisPlanRevisionRead(ResponseModel):
     id: UUID
     revision: int
     document: AnalysisPlanV1
-    control: AnalysisPlanControl | None
+    control: AnalysisPlanControl
     document_digest: Digest
     convention_version: int
     cause: Literal["first_use", "revision"]

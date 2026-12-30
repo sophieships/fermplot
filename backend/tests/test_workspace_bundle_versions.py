@@ -14,7 +14,12 @@ import pytest
 from app.portable.fermplot import bundle
 from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from app.portable.fermplot.workspace_bundle_models import ASSAYS_HEADER
-from tests.test_workspace_bundle_verifier import NOW, _csv_bytes, _write_valid_bundle
+from tests.test_workspace_bundle_verifier import (
+    NOW,
+    _csv_bytes,
+    _write_complete_outputs_bundle,
+    _write_valid_bundle,
+)
 
 MANIFEST_SCHEMA = "schemas/manifest.schema.json"
 # The manifest schema and an assay table as the last v1 release wrote them.
@@ -44,6 +49,21 @@ def test_v1_bundle_with_v4_runs_still_verifies(tmp_path):
 
     assert report.errors == []
     assert (report.bundle_format_version, report.run_bundle_format_version) == (1, 4)
+
+
+def test_v1_bundle_with_saved_outputs_still_verifies(tmp_path):
+    def write_v1_members(files: dict[str, bytes], _ids: dict[str, Any]) -> None:
+        name, schema = _v1_manifest_schema()
+        files[name] = json.dumps(schema).encode()
+        for member in files:
+            if member.endswith("/assays.csv"):
+                files[member] = V1_ASSAYS
+
+    bundle_path = _write_complete_outputs_bundle(
+        tmp_path / "v1.zip", mutate_files=write_v1_members, manifest_overrides=V1_VERSIONS
+    )
+
+    assert verify_workspace_bundle(bundle_path).errors == []
 
 
 @pytest.mark.parametrize(

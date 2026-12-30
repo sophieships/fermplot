@@ -75,10 +75,11 @@ def productivity_balance(
         if opening is not None:
             _apply_opening(reader, opening, times[0])
 
-        closing_volume = vessel.volume_at(end, pre_draw_litres=final_draw)
+        closing_draw = (end, final_draw)
+        closing_volume = vessel.volume_at(end, closing_draw=closing_draw)
         culture_average = parameters.variant == "culture_average"
         denominator = (
-            vessel.integrated_volume(start, end, closing_volume)
+            vessel.integrated_volume(start, end, closing_draw=closing_draw)
             if culture_average
             else closing_volume * (end - start + (parameters.turnaround_hours or 0.0))
         )
@@ -97,7 +98,7 @@ def productivity_balance(
             end,
             vessel.sample_share_warnings(start, end),
             opening,
-            harvest_volume=closing_volume,
+            closing_draw=closing_draw,
             include_samples=culture_average,
         )
         return balance, denominator, sample_share

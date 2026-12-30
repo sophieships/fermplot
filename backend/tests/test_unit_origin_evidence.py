@@ -1,16 +1,11 @@
 """pH and absorbance headers resolve, and creation evidence names where each unit came from."""
 
-from datetime import datetime, timezone
-from uuid import uuid4
-
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction, MeasurementType, MetricMapping, Unit, UnitAlias
-from app.services.audit_snapshots import mapping_state, restore_mapping_state
+from app.models.domain import MeasurementType, Unit
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
-    INGEST_WORKSPACE_ID,
     adopt_default_units,
     channel_rows,
     create_run,
@@ -265,32 +260,3 @@ def test_removing_the_default_leaves_reprocessed_unitless_evidence_without_an_or
         evidence["canonical_unit_id"],
         evidence["unit_origin"],
     ) == (None, None, None, None)
-
-
-def test_legacy_mapping_restore_recovers_a_header_origin_from_its_generation(ingest_env, client):
-    with SessionLocal() as db:
-        grams = db.query(Unit).filter_by(symbol="g/L").one()
-        db.add(UnitAlias(alias="gram per liter", unit_id=grams.id))
-        db.commit()
-    column = "Glucose (gram per liter)"
-    run_id = create_run("legacy-header-evidence")
-    detail = ingest(client, ingest_env, "header.csv", f"Time (h),{column}\n0,13.0\n", run_id)
-    assert detail["status"] == "completed", detail
-    original = mapping_for(run_id, column)
-
-    with SessionLocal() as db:
-        mapping = db.get_one(MetricMapping, original.id)
-        before = mapping_state(db, mapping)
-        del before["unit_origin"]
-        remap = CurationAction(
-            id=uuid4(), workspace_id=INGEST_WORKSPACE_ID, created_at=datetime.now(timezone.utc)
-        )
-        db.query(UnitAlias).filter_by(alias="gram per liter").delete()
-        mapping.unit_origin = "mapping"
-        mapping.resolution_method = "manual"
-        db.flush()
-
-        restore_mapping_state(db, mapping, before, remap=remap)
-
-        assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "header")
-        assert db.get_one(Unit, mapping.unit_id).symbol == "g/L"

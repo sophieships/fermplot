@@ -14,6 +14,7 @@ import {
   cohortLine,
   panelUnit,
 } from './compare-cohort';
+import { comparisonRunNames } from './treatment-exclusions';
 import {
   type TreatmentGrid,
   type TreatmentLine,
@@ -47,7 +48,7 @@ export function cohortTreatments(comparison: RunComparisonResponse): CohortTreat
 }
 
 function panelMembers(comparison: RunComparisonResponse, { panel }: TreatmentGrid) {
-  const names = new Map(comparison.runs.map(({ id, name }) => [id, name]));
+  const names = comparisonRunNames(comparison);
   return comparisonPlotSeries(comparison)
     .filter(
       ({ variable_name, descriptor, frame }) =>
@@ -156,6 +157,7 @@ export function treatmentPanels(
   );
   const byTreatment = new Map(treatments.map((treatment) => [treatment.id, treatment]));
   const labels = new Map(treatments.map(({ id, name }) => [id, name]));
+  const runNames = comparisonRunNames(comparison);
   const quantiles = comparison.t_quantiles;
   return metricCodes.flatMap((metricCode) => {
     const metric = comparison.metrics.find(({ variable_name }) => variable_name === metricCode);
@@ -233,7 +235,7 @@ export function treatmentPanels(
           ])
         ),
         offline: false,
-        treatment: { grid, lines: byPanel.get(grid.panel_id)!, labels, quantiles },
+        treatment: { grid, lines: byPanel.get(grid.panel_id)!, labels, runNames, quantiles },
       };
     });
   });

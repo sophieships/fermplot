@@ -33,7 +33,6 @@ function MatrixDownload({
   region,
   formatLabel,
   action,
-  description,
   success,
   filename,
   disabled = false,
@@ -44,7 +43,6 @@ function MatrixDownload({
   region: string;
   formatLabel: string;
   action: string;
-  description?: string;
   success: string;
   filename: (format: ExportFormat) => string;
   disabled?: boolean;
@@ -112,7 +110,6 @@ function MatrixDownload({
       <Button type="button" disabled={disabled || busy} onClick={() => void download()}>
         {busy ? 'Preparing download…' : action}
       </Button>
-      {description && <p className="text-muted-foreground max-w-md text-xs">{description}</p>}
       {error && (
         <p role="alert" className="text-destructive w-full text-sm">
           {error}
@@ -162,12 +159,10 @@ export function ResultsExport({
 export function CompletionMatrixExport({
   experimentId,
   snapshotId,
-  prepared,
   onDenied,
 }: {
   experimentId: string;
   snapshotId: string;
-  prepared: boolean;
   onDenied: () => void;
 }) {
   return (
@@ -176,11 +171,6 @@ export function CompletionMatrixExport({
       region="Export frozen matrix"
       formatLabel="Frozen matrix export format"
       action="Export the matrix frozen at completion"
-      description={
-        prepared
-          ? undefined
-          : 'Responses were unavailable when this experiment was completed, so this export is refused.'
-      }
       success="Downloaded the matrix frozen at completion."
       filename={(format) => `experiment-${experimentId}-completion-${snapshotId}.${format}`}
       onDenied={onDenied}

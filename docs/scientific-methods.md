@@ -44,7 +44,15 @@ and moments in exact rationals before a single final binary64 rounding.
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
   the five-point minimum from [Hall et al. (2014)][hall-2014]. Comparison interpolation and
   summary statistics follow [NIST DLMF 3.3.E14][dlmf-3-3-14] and
-  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]). Treatment lines interpolate between
+  bracketing readings; requested-time cells take the nearest reading (within 1 h for channels,
+  4 h for assays) and never interpolate. Both leave out a series that has no numeric reading
+  at the selected quality or that has a reading the alignment cannot place, and both withhold
+  a run with more than one usable series (`multiple_series`; per panel for lines, per metric
+  for cells). Bad readings count towards that check only when selected, and never supply a
+  cell value. `COMPARISON_CALCULATION_VERSION`
+  (`backend/app/services/comparison_collectors.py`) enters each comparison fingerprint and
+  export, so a link saved under another calculation asks for a refresh.
 
 ## Reactor material balances
 
@@ -77,9 +85,13 @@ consumed, and ratios of concentration differences are not yields.
   event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). Continuous and
   perfusion runs refuse. `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
-  `V(t)` uses. The gap cap still applies to the volume or weight readings alone, and
-  volumes after the last of these before `final_harvest` exclude the final draw, also
-  when that reading precedes the window.
+  `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all
+  four variants, volumes after the last of these before `final_harvest` exclude the final
+  draw, also when that reading precedes the window. This covers `V_final`, `∫ V(t) dt` and
+  the opening volume in `c(t₀) · V(t₀)`. Leaving the draw in the opening volume would raise
+  the result by at most `c(t₀) φ(t₀) · v_draw · r / D`, where `D` is the variant's
+  denominator above. `r` is `ρ(t_harvest) / ρ(t₀)` for a volume derived from weight and
+  density, and 1 for a constant density or a direct or rebuilt volume.
   Leaving out the other readings would change the result by at most the largest relative
   distance of `V(t)` from its chord between volume or weight readings, and by about half
   of that for one intermediate reading (2.44% for a 5% density rise midway).

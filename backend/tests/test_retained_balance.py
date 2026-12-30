@@ -1,6 +1,7 @@
 """Resolve stored balance inputs from the import and entry commands used by labs."""
 
 from decimal import Decimal
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import select, update
@@ -150,41 +151,27 @@ def test_yield_replays_two_assay_sets_and_censored_residual_after_current_rows_c
     )
 
 
-@pytest.mark.parametrize(
-    ("values", "limit", "expected", "reason"),
-    [
-        ((5.0, 5.4), None, 5.2, None),
-        ((5.0, 6.5), 0.10, 5.75, "repeats_disagree"),
-        ((5.0, 6.5), None, 5.75, None),
-    ],
-)
-def test_imported_injections_keep_their_ids_and_applicable_repeat_threshold(
-    lab, values, limit, expected, reason
-):
+def test_imported_injections_keep_their_ids_and_applicable_repeat_threshold(lab):
     _upload(
         lab,
         "repeats.csv",
         _ASSAY
-        + "\n".join(
-            f"S10,10,glucose,{value},g/L,HPLC,I{index}" for index, value in enumerate(values, 1)
-        )
-        + "\n",
+        + "S0,0,glucose,5.0,g/L,HPLC,I1\nS0,0,glucose,5.4,g/L,HPLC,I2\n"
+        + "S10,10,glucose,5.0,g/L,HPLC,I1\nS10,10,glucose,6.5,g/L,HPLC,I2\n",
     )
-    _activate(lab, limit)
     endpoint = lab.client.get(lab.url + "/assay-results")
     assert endpoint.status_code == 200, endpoint.text
     ids = {row["id"] for row in endpoint.json()["assay_results"]}
-    snapshot = _preview(lab, _yield_spec(lab))["consumed_concentration"]
-    assert (snapshot["selected_count"], snapshot["reason"]) == (2, reason)
-    (pooled,) = snapshot["repeat_groups"]
-    assert (pooled["value"], pooled["time_hours"]) == (expected, 10.0)
-    assert {row["assay_result_id"] for row in pooled["readings"]} == ids
-    if values[1] == 6.5:
+    for limit, reason in ((None, None), (0.10, "repeats_disagree")):
+        _activate(lab, limit)
+        snapshot = _preview(lab, _yield_spec(lab))["consumed_concentration"]
+        assert (snapshot["selected_count"], snapshot["reason"]) == (4, reason)
+        pooled = snapshot["repeat_groups"]
+        assert [(group["time_hours"], group["value"]) for group in pooled] == [(0, 5.2), (10, 5.75)]
+        assert {row["assay_result_id"] for group in pooled for row in group["readings"]} == ids
         (disagreement,) = snapshot["repeat_disagreements"]
         assert disagreement["withheld"] == (limit is not None)
         assert [item["value"] for item in disagreement["readings"]] == [5.0, 6.5]
-    else:
-        assert snapshot["repeat_disagreements"] == []
 
 
 def test_typed_samples_at_one_time_each_contribute_a_withdrawal(lab):
@@ -343,7 +330,7 @@ def test_replay_keeps_an_unaligned_clock_withheld(lab):
     assert tuple(inputs["sampled_volume"].observations) == ()
 
 
-def test_balance_preview_refuses_when_interactive_preparation_is_busy(lab):
+def test_balance_preview_refuses_busy_storage_and_changed_catalogue_states(lab, monkeypatch):
     _activate(lab)
     actor = lab.fixture.actor
     with Session(lab.fixture.engine) as db, db.begin():
@@ -367,9 +354,23 @@ def test_balance_preview_refuses_when_interactive_preparation_is_busy(lab):
         finish_preparation(db, slots[0])
     assert _post_preview(lab, _yield_spec(lab)).status_code == 200
 
+    for storage_code, status, preview_code in (
+        ("retained_balance_metric_pins", 409, "preview_context_changed"),
+        ("retained_balance_basis_missing", 409, "preview_catalogue_changed"),
+        ("retained_source_limit", 413, "preview_payload_too_large"),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(
+                preview_endpoint,
+                "preview_balance",
+                Mock(side_effect=RetainedStorageError(storage_code)),
+            )
+            translated = _post_preview(lab, _yield_spec(lab))
+        assert (translated.status_code, translated.json()["detail"]) == (
+            status,
+            {"code": preview_code},
+        )
 
-def test_balance_preview_refuses_an_approved_catalogue_change(lab):
-    _activate(lab)
     metric_id, _ = lab.metrics["glucose"]
     with Session(lab.fixture.engine) as db, db.begin():
         db.get_one(MeasurementType, metric_id).description = "Revised approved metric"
@@ -381,24 +382,3 @@ def test_balance_preview_refuses_an_approved_catalogue_change(lab):
         "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
     }
     assert response.headers["Cache-Control"] == "private, no-store"
-
-
-@pytest.mark.parametrize(
-    ("storage_code", "status", "preview_code"),
-    [
-        ("retained_balance_metric_pins", 409, "preview_context_changed"),
-        ("retained_balance_basis_missing", 409, "preview_catalogue_changed"),
-        ("retained_source_limit", 413, "preview_payload_too_large"),
-    ],
-)
-def test_balance_preview_translates_storage_refusals(
-    lab, monkeypatch, storage_code, status, preview_code
-):
-    def refuse(*_args, **_kwargs):
-        raise RetainedStorageError(storage_code)
-
-    _activate(lab)
-    monkeypatch.setattr(preview_endpoint, "preview_balance", refuse)
-    result = _post_preview(lab, _yield_spec(lab))
-    assert result.status_code == status, result.text
-    assert result.json()["detail"] == {"code": preview_code}

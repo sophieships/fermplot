@@ -234,10 +234,6 @@ const PreparedConditionSchema = z.object({
   reason: z.string().nullable(),
 });
 
-export const PreparedReplicateKindSchema = ReplicateKindSchema.or(
-  z.literal('biological').transform(() => 'independent' as const)
-).or(z.literal('technical').transform(() => 'grouped' as const));
-
 const PreparedUnitSchema = z.object({
   id: UuidSchema,
   label: z.string().nullable(),
@@ -247,7 +243,7 @@ const PreparedUnitSchema = z.object({
   block_label: z.string().nullable(),
   whole_plot_label: z.string().optional(),
   replicate_group: z.string().nullable(),
-  replicate_kind: PreparedReplicateKindSchema,
+  replicate_kind: ReplicateKindSchema,
   placement: z.string().nullable(),
   conditions: z.array(PreparedConditionSchema),
 });

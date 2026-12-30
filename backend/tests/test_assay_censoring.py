@@ -106,34 +106,36 @@ def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, 
         unit_symbol="g/L",
         value_numeric=9,
     )
-    with SessionLocal() as db:
-        for channel in db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
-        ):
-            channel.quality = [CHANNEL_QUALITY_CODES.index("bad")] * channel.point_count
-        db.commit()
-
     body = {
         "series_representation": "acquisition-v2",
         "run_ids": [run_id],
         "at_times": [{"metric_code": "glucose", "requested_hours": 12}],
         "event_anchor_kind": None,
     }
-    plotted = client.post(
-        "/api/runs/compare", json={**body, "metrics": ["glucose"]}, headers=headers
-    )
-    unplotted = client.post(
-        "/api/runs/compare", json={**body, "metrics": ["od_600"]}, headers=headers
-    )
-    catalog = client.post("/api/runs/compare", json=body, headers=headers)
 
-    for response in (plotted, unplotted, catalog):
-        assert response.status_code == 200, response.text
-        [cell] = response.json()["at_time_results"]
-        assert (cell["series_count"], cell["value"]) == (2, None)
-    assert plotted.json()["at_time_results"] == unplotted.json()["at_time_results"]
-    assert unplotted.json()["quality_exclusions"] == []
-    assert any(metric["variable_name"] == "glucose" for metric in catalog.json()["metrics"])
+    def read_cells():
+        responses = [
+            client.post("/api/runs/compare", json={**body, **metrics}, headers=headers)
+            for metrics in ({"metrics": ["glucose"]}, {"metrics": ["od_600"]}, {})
+        ]
+        for response in responses:
+            assert response.status_code == 200, response.text
+        plotted, unplotted, catalog = (response.json() for response in responses)
+        assert plotted["at_time_results"] == unplotted["at_time_results"]
+        assert plotted["at_time_results"] == catalog["at_time_results"]
+        assert unplotted["quality_exclusions"] == []
+        assert any(metric["variable_name"] == "glucose" for metric in catalog["metrics"])
+        [cell] = plotted["at_time_results"]
+        return cell["series_count"], cell["value"], cell["reason"]
+
+    assert read_cells() == (2, None, "multiple_series")
+    with SessionLocal() as db:
+        for channel in db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
+        ):
+            channel.quality = [CHANNEL_QUALITY_CODES.index("bad")] * channel.point_count
+        db.commit()
+    assert read_cells() == (1, 9, None)
 
 
 def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category(

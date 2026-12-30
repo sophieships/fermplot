@@ -12,7 +12,6 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
-    TypeAdapter,
     model_validator,
 )
 
@@ -20,7 +19,7 @@ from app.core.digests import ASCII_SPACED, canonical_bytes
 from app.core.listing import OffsetPage
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.common import Closed, ResponseModel, Revision
-from app.schemas.experiments import _trim
+from app.schemas.experiments import CompletionIncompleteReason, _trim
 from app.schemas.prepared_study import PreparedStudy
 from app.schemas.study_effects import EffectsCaptureRead
 
@@ -87,24 +86,6 @@ class CompletionSnapshotRead(BaseModel):
     created_at: datetime
 
 
-class CompletionUnavailableManifest(Closed, ResponseModel):
-    """The original unavailable response manifest retained by R1 milestones."""
-
-    schema_version: Literal[1] = 1
-    availability: Literal["responses_unavailable"] = "responses_unavailable"
-    responses: list[None] = Field(default_factory=list, max_length=0)
-
-
-CompletionIncompleteReason = Literal[
-    "no_response_definitions",
-    "unexecuted_units",
-    "uncomputed_response",
-    "unavailable_response",
-    "stale_response",
-    "non_value_response",
-]
-
-
 class CompletionEffectsOutcome(Closed):
     """A pinned fit or the reason the read supplied no fit."""
 
@@ -140,27 +121,9 @@ class CompletionPreparedManifest(Closed, ResponseModel):
         return self
 
 
-CompletionResponseManifest = Annotated[
-    CompletionUnavailableManifest | CompletionPreparedManifest,
-    Field(discriminator="schema_version"),
-]
-
-_COMPLETION_MANIFEST = TypeAdapter(CompletionResponseManifest)
-
-
-def read_completion_manifest(document: dict[str, Any]) -> CompletionResponseManifest:
-    """Read a stored completion with the current replicate labels in its matrix."""
-    manifest = _COMPLETION_MANIFEST.validate_json(canonical_bytes(document, ASCII_SPACED))
-    if isinstance(manifest, CompletionUnavailableManifest):
-        return manifest
-    rows = []
-    for row in manifest.matrix.rows:
-        unit = row.unit
-        if unit is not None and unit.replicate_kind != unit.current_replicate_kind:
-            unit = unit.model_copy(update={"replicate_kind": unit.current_replicate_kind})
-            row = row.model_copy(update={"unit": unit})
-        rows.append(row)
-    return manifest.model_copy(update={"matrix": manifest.matrix.model_copy(update={"rows": rows})})
+def read_completion_manifest(document: dict[str, Any]) -> CompletionPreparedManifest:
+    """Read a stored completion."""
+    return CompletionPreparedManifest.model_validate_json(canonical_bytes(document, ASCII_SPACED))
 
 
 class CompletionScalarPinRead(BaseModel):
@@ -188,7 +151,7 @@ class CompletionSnapshotDetail(CompletionSnapshotRead):
     """The exact retained scientific context and explicit response availability manifest."""
 
     context: dict[str, Any]
-    response_manifest: CompletionResponseManifest
+    response_manifest: CompletionPreparedManifest
     scalar_pins: CompletionScalarPinPage
     effects_captures: list[EffectsCaptureRead]
 

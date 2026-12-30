@@ -6,16 +6,21 @@ from sqlalchemy.orm import Session
 from app.models.domain import Run
 from app.services.balance.evaluator import retain_balance_result
 from tests.balance_response_fixtures import (
+    ALIGNED_IVCD,
+    CELLS,
+    IVCD,
+    READINGS,
+    VOLUME,
     _cells,
     _compute,
     _define,
+    _integrals_spec,
     _review_metrics,
-    balance_spec,
+    _withdraw_alignment,
 )
 from tests.balance_response_fixtures import jobs_lab as jobs_lab
 from tests.retained_balance_fixtures import (
     _activate,
-    _declare_probe,
     _online,
     _post_preview,
     _upload,
@@ -23,16 +28,10 @@ from tests.retained_balance_fixtures import (
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.retained_replay import replay_retained_balance
-from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.integration
 
 REPORTED = "run.reported_ivcd"
-VOLUME = {"Volume": ("vessel_volume", "L")}
-CELLS = {"Viable cells": ("viable_cell_density", "cells/mL")}
-READINGS = "0,1,500000\n24,1,1000000\n48,1.05,2000000\n72,1.1,3000000\n"
-IVCD = {"Imported IVCD": ("ivcd", "10^6 cell day/mL")}
-ALIGNED_IVCD = "0,0\n24,0.8\n48,2.3\n72,4.8\n"
 TIMESTAMPED_IVCD = (
     "timestamp,IVCD (10^6 cell day/mL)\n"
     "2026-01-01T00:00:00Z,0\n"
@@ -47,20 +46,6 @@ def _integrals(lab):
     _review_metrics(lab, viable_cell_density="cells/mL", ivcd="10^6 cell day/mL")
     _online(lab, "viable-cells.csv", READINGS, VOLUME | CELLS)
     return _integrals_spec(lab)
-
-
-def _integrals_spec(lab):
-    _declare_probe(lab)
-    spec = balance_spec("viable_cell_integrals:v1", biomass=lab.metrics["viable_cell_density"][0])
-    spec["inputs"]["biomass"]["source_kind"] = "measurements"
-    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 24
-    spec["selection"] = {"window": {"kind": "interval", "start_hours": 24, "end_hours": 72}}
-    return spec
-
-
-def _withdraw_alignment(lab, source):
-    response = lab.client.delete(f"/api/data-sources/{source}/clock-alignment", headers=keyed({}))
-    assert response.status_code == 200, response.text
 
 
 def _agreed_result(lab, spec):

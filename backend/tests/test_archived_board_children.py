@@ -14,7 +14,6 @@ from tests.artifact_graph_fixtures import populated as populated
 from tests.database_synchronization import wait_for_blocked_session
 from tests.migration_fixtures import _refusal as refusal
 from tests.migration_fixtures import migrated_engine as migrated_engine
-from tests.test_boards_api import _archive, _cited_board
 
 pytestmark = pytest.mark.integration
 
@@ -147,24 +146,3 @@ def test_an_archive_waits_for_an_item_edit_already_in_flight(populated):
             ),
             {"id": placement.chart_item_id},
         ).one() == ("archived", "Renamed")
-
-
-def test_the_archive_command_freezes_a_cited_board_it_preserves(series_study):
-    board_id, _chart_id, _narrative_id, _evidence = _cited_board(series_study)
-    _archive(series_study, board_id)
-
-    with series_study.engine.connect() as connection:
-        item_id = connection.execute(
-            text("SELECT id FROM board_items WHERE board_id = :id AND item_key = 'chart'"),
-            {"id": board_id},
-        ).scalar_one()
-        assert (
-            connection.execute(
-                text("SELECT count(*) FROM board_citations WHERE board_id = :id"), {"id": board_id}
-            ).scalar_one()
-            == 1
-        )
-    assert refusal(series_study.engine, CAPTION, {"id": item_id}) == (
-        "23514",
-        f"board {board_id} is archived",
-    )

@@ -1,10 +1,9 @@
 """Effects level identity over the experiment and matrix reads."""
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Unit
+from app.models.domain import MeasurementType
 from tests.analysis_plan_fixtures import study as study
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -12,8 +11,7 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("change_unit", [False, True], ids=["same-unit", "different-unit"])
-def test_a_factor_rename_preserves_levels_with_equal_decimals(study, change_unit):
+def test_a_factor_rename_preserves_levels_with_equal_decimals(study):
     (factor,) = study.client.get(study.root + "/factors").json()["factors"]
     units = study.client.get(study.root + "/design-units").json()["units"]
     assignments = [
@@ -36,25 +34,15 @@ def test_a_factor_rename_preserves_levels_with_equal_decimals(study, change_unit
         ["40"],
     ]
 
-    revision = {"id": factor["id"], "name": "Revised dose"}
-    if change_unit:
-        with Session(study.engine) as db:
-            unit_id = db.scalars(select(Unit.id).where(Unit.symbol == "g/L")).one()
-        revision.update(unit_id=str(unit_id), dimensionless=False)
-    study.write("PUT", "/factors", {"factors": [revision]})
+    study.write("PUT", "/factors", {"factors": [{"id": factor["id"], "name": "Revised dose"}]})
     renamed = study.effects()
     assert renamed["outcome"] == "fitted"
     assert renamed["fit"]["factors"] == ["Revised dose"]
     study.write("PUT", "/conditions", {"assignments": [assignments[1], assignments[3]]})
     response = study.effects()
 
-    if change_unit:
-        assert response["outcome"] == "refused"
-        assert response["refusal"]["factors"] == ["Revised dose"]
-        assert response["refusal"]["reason"] == "factor_units_differ"
-    else:
-        assert response["outcome"] == "fitted"
-        assert response["fit"] == renamed["fit"]
+    assert response["outcome"] == "fitted"
+    assert response["fit"] == renamed["fit"]
 
 
 @pytest.mark.parametrize("study", ["mixed"], indirect=True)

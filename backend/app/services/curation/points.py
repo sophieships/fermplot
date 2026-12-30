@@ -68,11 +68,9 @@ def channel_changed(
     """Return whether a point on this metric and unit is on other ones than ``seen`` names.
 
     ``seen`` is the metric and unit a caller read for the point, or an action's snapshot of
-    it. A snapshot recorded before snapshots held the unit names only the metric.
+    it.
     """
-    if seen.get("measurement_type_id") != str(measurement_type_id):
-        return True
-    return "unit" in seen and seen["unit"] != unit
+    return seen["measurement_type_id"] != str(measurement_type_id) or seen["unit"] != unit
 
 
 def refuse_changed_channel(point: CurationPoint, seen: Mapping[str, object]) -> None:

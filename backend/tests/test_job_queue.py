@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import Request
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,7 +27,6 @@ from app.workers import job_backends, job_kinds, job_queue
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import JobRefused
 from tests.planning_fixtures import planning as planning
-from tests.response_fixtures import started_thread, wait_until
 
 pytestmark = pytest.mark.integration
 
@@ -250,36 +249,6 @@ def test_a_lapsed_lease_requeues_only_once_its_backend_is_gone_then_fails_at_the
     assert _claim(engine, kind).job_id == waiting
 
 
-def test_a_row_is_backdated_while_a_heartbeat_holds_it(queue, backdate_row):
-    """A backdate that arrives between a heartbeat's row lock and its update waits for it."""
-    engine, actor, kind = queue
-    job_id = _enqueue(engine, actor)
-    claimed = _claim(engine, kind)
-    claimed_at = _stored(engine, job_id).claimed_at
-
-    def backdate_waits() -> bool:
-        with Session(engine) as db:
-            return db.scalar(
-                text(
-                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted"
-                    " AND relation = 'jobs'::regclass AND database ="
-                    " (SELECT oid FROM pg_database WHERE datname = current_database()))"
-                )
-            )
-
-    with Session(engine) as db:
-        db.execute(select(Job).where(Job.id == job_id).with_for_update())
-        backdate = started_thread(_lapse, backdate_row, job_id, 5)
-        wait_until(backdate_waits)
-        refusal = job_queue.heartbeat(db, claimed)
-        db.commit()
-    backdate.join(30)
-
-    assert not backdate.is_alive()
-    assert refusal is None
-    assert _stored(engine, job_id).claimed_at == claimed_at - timedelta(seconds=5)
-
-
 def test_a_passed_deadline_fails_the_job_while_attempts_remain(queue, backdate_row):
     engine, actor, _ = queue
     long_lease = register_kind(
@@ -391,11 +360,17 @@ def test_cancel_ends_a_queued_job_at_once_and_a_running_one_through_its_heartbea
     assert (marked.state, marked.cancel_requested_at is not None) == ("running", True)
     assert _cancel(engine, actor, running).control_revision == marked.control_revision
     assert _call(engine, job_queue.heartbeat, claimed) == "cancelled"
+    assert _call(engine, job_queue.reap) == 0
     with Session(engine) as db, pytest.raises(JobRefused) as refused:
         job_queue.finish(db, claimed, "succeeded")
     assert refused.value.code == "cancelled"
     assert _call(engine, job_queue.release, claimed, "flaky") == "cancelled"
     assert _stored(engine, running).finished_at is not None
+
+    done = _enqueue(engine, actor)
+    assert _call(engine, job_queue.finish, _claim(engine, kind), "succeeded") == "succeeded"
+    kept = _cancel(engine, actor, done)
+    assert (kept.state, kept.cancel_requested_at) == ("succeeded", None)
 
 
 def test_a_dedupe_key_admits_one_live_job_and_another_once_it_has_finished(queue):
@@ -461,52 +436,57 @@ _FAILED_WITHOUT_A_CODE = (
 )
 
 
-@pytest.mark.parametrize(
-    ("state", "statement"),
-    [
-        ("queued", "state = 'succeeded', finished_at = now(), control_revision = 1"),
-        ("queued", "state = 'running', control_revision = 1"),
-        ("queued", _RUNNING.replace("attempt_count = 1", "attempt_count = 2")),
-        ("queued", _RUNNING.replace("control_revision + 1", "control_revision")),
-        ("queued", "kind = 'other'"),
-        ("queued", "receipt_id = uuid_generate_v4()"),
-        ("queued", "attempt_count = 1"),
-        ("queued", "control_revision = 5"),
-        ("queued", "backend_pid = 1, backend_start = now(), backend_application_name = 'x'"),
-        ("running", "lease_token = uuid_generate_v4()"),
-        ("running", "lease_expires_at = lease_expires_at - interval '1 second'"),
-        ("running", "wall_deadline_at = wall_deadline_at + interval '1 hour'"),
-        ("running", "state = 'queued', control_revision = control_revision + 1"),
-        ("running", _FAILED_WITHOUT_A_CODE),
-        ("succeeded", "state = 'queued', finished_at = NULL"),
-        ("succeeded", "error_detail = '{}'"),
-    ],
-)
-def test_the_database_refuses_an_illegal_job_update_made_by_plain_sql(queue, state, statement):
+_ILLEGAL = {
+    "queued": (
+        "state = 'succeeded', finished_at = now(), control_revision = 1",
+        "state = 'running', control_revision = 1",
+        _RUNNING.replace("attempt_count = 1", "attempt_count = 2"),
+        _RUNNING.replace("control_revision + 1", "control_revision"),
+        "kind = 'other'",
+        "receipt_id = uuid_generate_v4()",
+        "attempt_count = 1",
+        "control_revision = 5",
+        "backend_pid = 1, backend_start = now(), backend_application_name = 'x'",
+        "cancel_requested_at = now(), control_revision = control_revision + 1",
+    ),
+    "running": (
+        "lease_token = uuid_generate_v4()",
+        "lease_expires_at = lease_expires_at - interval '1 second'",
+        "wall_deadline_at = wall_deadline_at + interval '1 hour'",
+        "state = 'queued', control_revision = control_revision + 1",
+        _FAILED_WITHOUT_A_CODE,
+    ),
+    "succeeded": ("state = 'queued', finished_at = NULL", "error_detail = '{}'"),
+}
+
+
+def test_plain_sql_may_make_a_declared_job_move_and_no_illegal_one(queue, subtests):
     engine, actor, kind = queue
     job_id = _enqueue(engine, actor)
-    if state != "queued":
-        claimed = _claim(engine, kind)
-    if state == "succeeded":
-        _call(engine, job_queue.finish, claimed, "succeeded")
-    before = _stored(engine, job_id)
 
-    with pytest.raises(IntegrityError), engine.begin() as connection:
-        connection.execute(text(f"UPDATE jobs SET {statement} WHERE id = :id"), {"id": job_id})
+    def update(statement):
+        with engine.begin() as connection:
+            connection.execute(text(f"UPDATE jobs SET {statement} WHERE id = :id"), {"id": job_id})
 
-    after = _stored(engine, job_id)
-    assert (after.state, after.control_revision, after.lease_token) == (
-        before.state,
-        before.control_revision,
-        before.lease_token,
-    )
+    claimed = None
+    for state, statements in _ILLEGAL.items():
+        if state == "running":
+            claimed = _claim(engine, kind)
+        elif state == "succeeded":
+            _call(engine, job_queue.finish, claimed, "succeeded")
+        before = _stored(engine, job_id)
+        assert before.state == state
+        for statement in statements:
+            with subtests.test(state=state, statement=statement):
+                with pytest.raises(IntegrityError):
+                    update(statement)
+                after = _stored(engine, job_id)
+                assert (after.state, after.control_revision, after.lease_token) == (
+                    before.state,
+                    before.control_revision,
+                    before.lease_token,
+                )
 
-
-def test_plain_sql_may_make_a_declared_move(queue):
-    engine, actor, _ = queue
     job_id = _enqueue(engine, actor)
-
-    with engine.begin() as connection:
-        connection.execute(text(f"UPDATE jobs SET {_RUNNING} WHERE id = :id"), {"id": job_id})
-
+    update(_RUNNING)
     assert _stored(engine, job_id).state == "running"

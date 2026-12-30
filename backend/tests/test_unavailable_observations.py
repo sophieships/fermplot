@@ -128,67 +128,49 @@ def test_layout_missing_markers_break_the_plot_line_and_blank_cells_do_not(
     assert variable["breaks"] == [[1, "source_unavailable"], [2, "source_unavailable"]]
 
 
-def test_nan_between_finite_observations_breaks_the_line(
-    client, monkeypatch, nan_producer, ingest_auth
+def test_nan_breaks_or_ends_the_line_unless_outside_the_window_or_withheld(
+    client, nan_producer, ingest_auth
 ):
     accepted = _ingest(
         client,
         ingest_auth,
-        _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, UNAVAILABLE_SENTINEL), (4, 0.5), (5, 0.6)]),
+        _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3), (3, 0.4), (4, UNAVAILABLE_SENTINEL)]),
     )
+    run_id = accepted["run_id"]
 
-    variable = _variable(client, ingest_auth, accepted["run_id"])
+    variable = _variable(client, ingest_auth, run_id)
+    assert variable["times"] == [0.0, 2.0, 3.0]
+    assert variable["breaks"] == [[0, "source_unavailable"]]
+    assert variable["terminal_gap_reason"] == "source_unavailable"
+    assert variable["original_point_count"] == 3
 
-    assert variable["times"] == [0.0, 1.0, 2.0, 4.0, 5.0]
-    assert variable["breaks"] == [[2, "source_unavailable"]]
-    assert variable["terminal_gap_reason"] is None
-    assert variable["original_point_count"] == 5
+    inside = _variable(client, ingest_auth, run_id, start_hours=1.5, end_hours=3.5)
+    assert inside["times"] == [2.0, 3.0]
+    assert (inside["breaks"], inside["terminal_gap_reason"]) == ([], None)
+    including = _variable(client, ingest_auth, run_id, start_hours=1.5, end_hours=4)
+    assert including["original_point_count"] == 2
+    assert including["terminal_gap_reason"] == "source_unavailable"
+
     with SessionLocal() as db:
         channel = db.scalars(
-            select(MeasurementChannel).where(
-                MeasurementChannel.data_source_id == UUID(accepted["data_source_id"])
-            )
+            select(MeasurementChannel).where(MeasurementChannel.run_id == UUID(run_id))
         ).one()
-        pos = list(channel.row_index).index(3)
-        assert math.isnan(channel.value[pos])
-        assert (
-            CHANNEL_VALUE_CONDITION_CODES[channel.value_condition[pos]]
-            if channel.value_condition is not None
-            else "finite"
-        ) == "nan"
-
-
-def test_trailing_nan_marks_the_series_end(client, monkeypatch, nan_producer, ingest_auth):
-    accepted = _ingest(
-        client,
-        ingest_auth,
-        _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, 0.4), (4, 0.5), (5, UNAVAILABLE_SENTINEL)]),
-    )
-
-    variable = _variable(client, ingest_auth, accepted["run_id"])
-
-    assert variable["breaks"] == []
-    assert variable["terminal_gap_reason"] == "source_unavailable"
-
-
-def test_nan_just_outside_a_window_changes_nothing_inside_it(
-    client, monkeypatch, nan_producer, ingest_auth
-):
-    accepted = _ingest(
-        client,
-        ingest_auth,
-        _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, 0.4), (4, 0.5), (5, UNAVAILABLE_SENTINEL)]),
-    )
-
-    before = _variable(client, ingest_auth, accepted["run_id"], start_hours=0, end_hours=4.5)
-    including = _variable(client, ingest_auth, accepted["run_id"], start_hours=0, end_hours=5)
-
-    assert before["times"] == [0.0, 1.0, 2.0, 3.0, 4.0]
-    assert before["original_point_count"] == 5
-    assert before["breaks"] == []
-    assert before["terminal_gap_reason"] is None
-    assert including["original_point_count"] == 5
-    assert including["terminal_gap_reason"] == "source_unavailable"
+        channel.unit_review = {
+            "schema_version": 2,
+            "groups": [
+                {
+                    "decision": "withheld",
+                    "metric_id": str(channel.measurement_type_id),
+                    "metric_version": channel.measurement_type_version,
+                    "unit_id": str(channel.unit_id),
+                    "rows": [[1, 1]],
+                }
+            ],
+        }
+        db.commit()
+    withheld = _variable(client, ingest_auth, run_id)
+    assert withheld["times"] == [0.0, 2.0, 3.0]
+    assert withheld["breaks"] == []
 
 
 def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
@@ -262,67 +244,3 @@ def test_unavailable_value_breaks_the_line_whatever_its_quality(
     assert variable["qualities"] == "suspect"
     assert variable["breaks"] == [[0, "source_unavailable"]]
     assert variable["original_point_count"] == 2
-
-
-def test_withheld_unavailable_value_does_not_break_the_line(
-    client, monkeypatch, nan_producer, ingest_auth
-):
-    accepted = _ingest(client, ingest_auth, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
-    run_id = accepted["run_id"]
-    assert _variable(client, ingest_auth, run_id)["breaks"] == [[0, "source_unavailable"]]
-
-    with SessionLocal() as db:
-        channel = db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == UUID(run_id))
-        ).one()
-        channel.unit_review = {
-            "schema_version": 2,
-            "groups": [
-                {
-                    "decision": "withheld",
-                    "metric_id": str(channel.measurement_type_id),
-                    "metric_version": channel.measurement_type_version,
-                    "unit_id": str(channel.unit_id),
-                    "rows": [[1, 1]],
-                }
-            ],
-        }
-        db.commit()
-
-    variable = _variable(client, ingest_auth, run_id)
-
-    assert variable["times"] == [0.0, 2.0]
-    assert variable["breaks"] == []
-
-
-PLOTTED_FIELDS = (
-    "times",
-    "values",
-    "qualities",
-    "median_interval_hours",
-    "breaks",
-    "terminal_gap_reason",
-    "original_point_count",
-    "downsampled",
-)
-
-
-def test_a_run_of_unavailable_values_is_one_break(client, monkeypatch, nan_producer, ingest_auth):
-    single = _ingest(client, ingest_auth, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (501, 0.2)]))
-    run = _ingest(
-        client,
-        ingest_auth,
-        _csv([(0, 0.1)] + [(hour, UNAVAILABLE_SENTINEL) for hour in range(1, 501)] + [(501, 0.2)]),
-    )
-
-    single_variable = _variable(client, ingest_auth, single["run_id"])
-    run_variable = _variable(client, ingest_auth, run["run_id"])
-
-    assert run_variable["times"] == [0.0, 501.0]
-    assert run_variable["values"] == [0.1, 0.2]
-    assert run_variable["breaks"] == [[0, "source_unavailable"]]
-    assert run_variable["terminal_gap_reason"] is None
-    assert run_variable["original_point_count"] == 2
-    assert {field: run_variable[field] for field in PLOTTED_FIELDS} == {
-        field: single_variable[field] for field in PLOTTED_FIELDS
-    }

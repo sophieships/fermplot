@@ -25,7 +25,6 @@ from app.schemas.experiment_export import (
     MatrixCompletionSource,
 )
 from app.schemas.experiment_lifecycle import (
-    CompletionUnavailableManifest,
     read_completion_manifest,
 )
 from app.schemas.prepared_study import PreparedGroupCount, PreparedSelection, PreparedStudy
@@ -384,8 +383,6 @@ def export_response_matrix(
         if snapshot is None:
             raise workspace_not_found()
         frozen = read_completion_manifest(snapshot.response_manifest)
-        if isinstance(frozen, CompletionUnavailableManifest):
-            raise HTTPException(409, detail={"code": "completion_responses_unavailable"})
         matrix = select_frozen_matrix(frozen.matrix, selection)
         completion = MatrixCompletionSource(
             id=snapshot.id,

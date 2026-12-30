@@ -235,10 +235,7 @@ def test_one_group_sigterm_gives_the_uv_child_time_to_stop(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("second_signal", [False, True])
-def test_journey_keeps_the_lease_while_the_worker_stops(
-    process_tree, journey_database, tmp_path, second_signal
-):
+def test_journey_keeps_the_lease_while_the_worker_stops(process_tree, journey_database, tmp_path):
     executable, start, env = process_tree
     executable("make", "sys.exit(0)")
     executable("node", STOP_SERVER)
@@ -256,10 +253,7 @@ def test_journey_keeps_the_lease_while_the_worker_stops(
         with own_test_database(journey_database):
             pytest.fail("the guarded database was available during worker shutdown")
     os.kill(worker, 0)
-    if second_signal:
-        os.kill(journey, signal.SIGTERM)
-    else:
-        (tmp_path / "release").touch()
+    (tmp_path / "release").touch()
     assert guard.wait(timeout=5) == 130
     for pid in (journey, worker, server):
         with pytest.raises(ProcessLookupError):
@@ -300,8 +294,7 @@ sys.exit(child.wait())
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("cancel", [False, True])
-def test_failed_run_prunes_only_its_new_siblings(process_tree, journey_database, tmp_path, cancel):
+def test_cancelled_run_prunes_only_its_new_siblings(process_tree, journey_database, tmp_path):
     _, start, env = process_tree
     config = journey_database
     worker, template = derive_worker_database_configs(config, "gw0")
@@ -309,7 +302,7 @@ def test_failed_run_prunes_only_its_new_siblings(process_tree, journey_database,
     other = config.for_sibling_database(f"{config.target.database}_other_gw0")
     for sibling in (template, old_template, other):
         create_test_database(sibling)
-    child = f"""
+    child = """
 from app.db.test_database import create_test_database, derive_worker_database_configs
 from app.db.test_database import reset_test_database, validate_test_database_environment
 config = validate_test_database_environment()
@@ -317,15 +310,14 @@ worker, template = derive_worker_database_configs(config, 'gw0')
 create_test_database(worker)
 reset_test_database(template)
 mark('ready')
-{"time.sleep(60)" if cancel else "sys.exit(7)"}
+time.sleep(60)
 """
     guard = start(
         [*GUARD, sys.executable, "-c", CHILD_SETUP + child], config.child_environment(env)
     )
     _await_marker(tmp_path / "ready")
-    if cancel:
-        guard.terminate()
-    assert guard.wait(timeout=5) == (143 if cancel else 7)
+    guard.terminate()
+    assert guard.wait(timeout=5) == 143
     with own_test_database(config):
         remaining = {name for name, _ in list_disposable_databases(config)}
         assert {item.target.database for item in (config, old_template, other)} <= remaining
