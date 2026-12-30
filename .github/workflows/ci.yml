@@ -355,6 +355,8 @@ jobs:
       UV_NO_SYNC: "1"
       CI_SHARD: ${{ matrix.shard }}/2
       CI_SHARD_DURATIONS_FILE: unit-durations.json
+      # Four workers on four CPUs: a BLAS thread pool in each makes large fits many times slower.
+      OPENBLAS_NUM_THREADS: "1"
       PYTEST_MARKERS: not tooling and not integration and not performance and not synth
     steps:
       - *checkout
