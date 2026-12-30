@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { Condition, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { ConditionDraftEditor } from '../components/condition-draft-editor';
@@ -425,4 +426,183 @@ it('keeps a planned value editable when the control preview fails before submiss
   expect(value).toHaveValue('28');
   expect(api.requestsTo('put', CONDITIONS)).toHaveLength(0);
   expect(screen.queryByRole('button', { name: 'Retry saved batch' })).toBeNull();
+});
+
+describe('condition conflict review', () => {
+  const runA = 'bbbbbbbb-1111-4222-8333-444444444444';
+  const runB = 'cccccccc-1111-4222-8333-444444444444';
+  const gramsPerLitre = 'dddddddd-1111-4222-8333-444444444444';
+  const millimolar = 'eeeeeeee-1111-4222-8333-444444444444';
+  const glucose: Factor = {
+    ...factor,
+    name: 'Glucose',
+    active_version: {
+      ...factor.active_version,
+      name: 'Glucose',
+      unit_id: gramsPerLitre,
+      dimensionless: false,
+    },
+  };
+  const redefined = (version: Partial<Factor['active_version']>): Factor => ({
+    ...glucose,
+    active_version: {
+      ...glucose.active_version,
+      id: runB,
+      version: 2,
+      ...version,
+    },
+  });
+  const bound = { ...selectedUnit, current_run_id: runA };
+  const accept = { name: 'Use reviewed revision for my changes' };
+
+  function serveDesign(revision: string, current: Factor[], unit: PlannedUnit) {
+    api.on('get', STUDY, { ...experiment, record_revision: revision });
+    const listed = <T extends { retired_at: string | null }>(items: T[], query: URLSearchParams) =>
+      items.filter((item) => query.get('include_retired') === 'true' || !item.retired_at);
+    api.on('get', FACTORS, ({ query }) => {
+      const factors = listed(current, query);
+      const offset = Number(query.get('offset')),
+        limit = Number(query.get('limit'));
+      return versioned(
+        { factors: factors.slice(offset, offset + limit), total: factors.length, limit, offset },
+        revision
+      );
+    });
+    api.on('get', UNITS, ({ query }) => {
+      const units = listed([unit], query);
+      return versioned({ units, total: units.length, limit: 20, offset: 0 }, revision);
+    });
+    api.on('get', CONDITIONS, () =>
+      versioned({ assignments: [], total: 0, limit: 2, offset: 0 }, revision)
+    );
+  }
+
+  async function reviewConflict(
+    current: Factor[],
+    unit: PlannedUnit,
+    { includeRetired = false, original = bound as PlannedUnit } = {}
+  ) {
+    const kind = original.current_run_id ? 'recorded' : 'planned';
+    const concentration = { unit_type: 'concentration', base_unit_id: null };
+    api.on('get', '/api/units', [
+      unitFixture({ ...concentration, id: gramsPerLitre, name: 'gram per litre', symbol: 'g/L' }),
+      unitFixture({ ...concentration, id: millimolar, name: 'millimolar', symbol: 'mM' }),
+    ]);
+    serveDesign('1', [glucose], original);
+    api.on('put', CONDITIONS, inTurn(refusal(412, 'Precondition failed'), receipt));
+    const user = userEvent.setup();
+    await renderStudy(conditionPanel);
+    if (includeRetired)
+      await user.click(screen.getByRole('checkbox', { name: 'Include retired units and factors' }));
+    await user.selectOptions(await screen.findByLabelText('Planned unit'), original.id);
+    await user.click(await screen.findByRole('button', { name: `Edit ${kind} conditions` }));
+    await user.type(screen.getByLabelText(/value · g\/L/), '8.2');
+    if (kind === 'recorded') await user.type(screen.getByLabelText(/Provenance/), 'Run A lab note');
+    await user.click(screen.getByRole('button', SAVE));
+    await screen.findByText(/This experiment changed/);
+    serveDesign('2', current, unit);
+    await user.click(screen.getByRole('button', { name: 'Load latest design' }));
+    await screen.findByRole('heading', { name: 'Latest saved design' });
+    return user;
+  }
+
+  it.each([
+    {
+      change: 'changed unit',
+      current: [redefined({ unit_id: millimolar })],
+      unit: bound,
+      reason: 'The unit of Glucose changed from g/L to mM.',
+    },
+    {
+      change: 'changed definition under the same unit',
+      current: [redefined({ name: 'Glucose feed' })],
+      unit: bound,
+      reason: 'The definition of Glucose changed.',
+    },
+    {
+      change: 'retired factor',
+      current: [{ ...glucose, retired_at: experiment.created_at }],
+      unit: bound,
+      reason: 'Glucose was retired.',
+    },
+    {
+      change: 'retired factor that stays listed',
+      current: [{ ...glucose, retired_at: experiment.created_at }],
+      unit: bound,
+      options: { includeRetired: true },
+      reason: 'Glucose was retired.',
+    },
+    {
+      change: 'retired unassigned unit',
+      current: [glucose],
+      unit: { ...selectedUnit, retired_at: experiment.created_at },
+      options: { original: selectedUnit },
+      reason: 'Selected unit was retired.',
+    },
+    {
+      change: 'changed run',
+      current: [glucose],
+      unit: { ...bound, current_run_id: runB },
+      reason: 'The run assigned to Selected unit changed.',
+    },
+  ])('refuses to reapply a draft after a $change', async ({ current, unit, options, reason }) => {
+    const user = await reviewConflict(current, unit, options);
+
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(screen.getByRole('button', accept)).toBeDisabled();
+    expect(screen.getByRole('button', SAVE)).toBeDisabled();
+    await user.click(screen.getByRole('button', accept));
+    await user.click(screen.getByRole('button', SAVE));
+    expect(api.requestsTo('put', CONDITIONS)).toHaveLength(1);
+  });
+
+  it('starts again from the current unit after a refused draft is cancelled', async () => {
+    const user = await reviewConflict([redefined({ unit_id: millimolar })], bound);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const edit = await screen.findByRole('button', {
+      name: 'Edit recorded conditions',
+    });
+    await waitFor(() => expect(edit).toBeEnabled());
+    await user.click(edit);
+    expect(screen.getByLabelText('Recorded value · mM')).toHaveValue('');
+  });
+
+  it('reapplies a draft when the revision changed elsewhere', async () => {
+    const user = await reviewConflict([{ ...glucose, position: 2 }], {
+      ...bound,
+      note: 'Moved to the second bench',
+    });
+    await user.click(screen.getByRole('button', accept));
+    await user.click(screen.getByRole('button', SAVE));
+    await screen.findByText('Design changes saved.');
+
+    const [first, retry] = api.requestsTo('put', CONDITIONS).map(command);
+    expect(retry.revision).toBe(studyEtag('2'));
+    expect(retry.body).toEqual(first.body);
+  });
+
+  it('reapplies a draft whose factor moved past a page of retired factors', async () => {
+    const retired = Array.from({ length: 20 }, (_, index) => ({
+      ...factor,
+      id: `99999999-1111-4222-8333-${String(index).padStart(12, '0')}`,
+      name: `Retired ${index + 1}`,
+      retired_at: experiment.created_at,
+    }));
+    const user = await reviewConflict([...retired, { ...glucose, position: 21 }], bound, {
+      includeRetired: true,
+    });
+    await user.click(screen.getByRole('button', accept));
+    await user.click(screen.getByRole('button', SAVE));
+    await screen.findByText('Design changes saved.');
+    expect(api.lastRequest('put', CONDITIONS).headers.get('If-Match')).toBe(studyEtag('2'));
+  });
+
+  it('refuses a review whose unit and factors come from different revisions', async () => {
+    const user = await reviewConflict([glucose], bound);
+    api.on('get', UNITS, () => versioned({ units: [bound], total: 1, limit: 20, offset: 0 }, '3'));
+    await user.click(screen.getByRole('button', { name: 'Load latest design' }));
+    expect(
+      await screen.findByText('Could not load the latest design. Your draft is preserved.')
+    ).toBeVisible();
+  });
 });

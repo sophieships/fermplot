@@ -1,10 +1,16 @@
 import { useCallback, useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import type { Condition, DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
+import type {
+  Condition,
+  DesignCatalogUnit,
+  Factor,
+  PlannedUnit,
+} from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
-import { isAccessRefusal } from '@/lib/api/errors';
+import { isAccessRefusal, ValidationError } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
 import { type ConditionBatch, type ConditionKind } from '@/lib/validation/experiment-design.schema';
@@ -18,10 +24,15 @@ import {
   useDesignUnits,
 } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';
-import { type ConditionDraft, conditionDraft, prepareConditions } from '../lib/design-drafts';
 import {
-  DESIGN_PAGE_SIZE,
+  type ConditionDraft,
+  conditionContextChanges,
+  conditionDraft,
+  prepareConditions,
+} from '../lib/design-drafts';
+import {
   designSelectClass,
+  FACTOR_CAPACITY,
   hasKnownFactorKind,
   plannedUnitLabel,
 } from '../lib/design-utils';
@@ -115,6 +126,7 @@ export function DesignConditionsPanel({
     catalog = useDesignCatalog(active);
   const matrix = useConditionMatrix(experimentId, unitId, factors.data, active);
   const [drafts, setDrafts] = useState<ConditionDraft[] | null>(null),
+    [draftRunId, setDraftRunId] = useState<PlannedUnit['current_run_id']>(),
     [kind, setKind] = useState<ConditionKind>('planned'),
     [editing, setEditing] = useState(false);
   const onDenied = useCallback(() => {
@@ -122,17 +134,28 @@ export function DesignConditionsPanel({
     setEditing(false);
     setUnitId(null);
   }, []);
-  const command = useStudyCommand<ConditionMatrix, ConditionBatch>({
+  const command = useStudyCommand<ConditionMatrix & { unit?: PlannedUnit }, ConditionBatch>({
     experimentId,
     write: (body, key, etag, signal) =>
       experimentDesignAPI.save(experimentId, 'conditions', body, key, etag, { signal }),
     readLatest: async (signal) => {
-      const freshFactors = await experimentDesignAPI.factors(
-        experimentId,
-        { offset: factorOffset, limit: DESIGN_PAGE_SIZE, include_retired: includeRetired },
-        { signal }
-      );
-      return readConditionMatrix(experimentId, unitId!, freshFactors, signal);
+      const [freshFactors, freshUnits] = await Promise.all([
+        // Every active factor fits one page, so a drafted factor missing from it was retired.
+        experimentDesignAPI.factors(
+          experimentId,
+          { offset: 0, limit: FACTOR_CAPACITY, include_retired: false },
+          { signal }
+        ),
+        experimentDesignAPI.units(
+          experimentId,
+          { unit_id: unitId!, include_retired: true, limit: 1 },
+          { signal }
+        ),
+      ]);
+      if (freshUnits.etag !== freshFactors.etag)
+        throw new ValidationError('The experiment changed while loading its conditions.', null);
+      const { data, etag } = await readConditionMatrix(experimentId, unitId!, freshFactors, signal);
+      return { data: { ...data, unit: freshUnits.data.units[0] }, etag };
     },
     onDenied,
   });
@@ -160,10 +183,15 @@ export function DesignConditionsPanel({
     (factor) =>
       !hasKnownFactorKind(factor) && drafts?.some((draft) => draft.factor.id === factor.id)
   );
+  const contextChanges =
+    drafts && command.latest
+      ? conditionContextChanges(drafts, draftRunId, command.latest.data, catalog.data ?? [])
+      : [];
   function begin(nextKind: ConditionKind) {
     if (!matrix.data || !editableFactors.length || !coherent) return;
     editor.begin(matrix.data.etag);
     setKind(nextKind);
+    setDraftRunId(unit?.current_run_id);
     setDrafts(
       editableFactors.map((factor) =>
         conditionDraft(factor, nextKind, matrix.data!.data.assignments)
@@ -369,8 +397,22 @@ export function DesignConditionsPanel({
                   </fieldset>
                   <DesignCommandFeedback
                     command={command}
-                    canAccept={!readOnly && !unsupportedReviewedFactor}
+                    canAccept={
+                      !readOnly && !unsupportedReviewedFactor && contextChanges.length === 0
+                    }
                   >
+                    {contextChanges.length > 0 && (
+                      <Alert variant="error">
+                        <AlertDescription>
+                          <p>Cancel, then edit these conditions again.</p>
+                          <ul className="list-disc space-y-1 pl-5">
+                            {contextChanges.map((change) => (
+                              <li key={change}>{change}</li>
+                            ))}
+                          </ul>
+                        </AlertDescription>
+                      </Alert>
+                    )}
                     {command.latest && (
                       <ConditionTable
                         assignments={command.latest.data.assignments}
