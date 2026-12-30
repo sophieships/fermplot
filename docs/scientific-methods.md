@@ -103,7 +103,10 @@ consumed, and ratios of concentration differences are not yields.
   (`bracket_too_wide` or `no_online_bracket`). When the imported input itself is
   unresolved, such as two eligible acquisitions (`acquisition_ambiguous`), none is chosen:
   the input is listed in `unread_inputs` with empty accounting, and the computed IVCC and
-  IVCD stand. An ambiguous required input still refuses the result.
+  IVCD stand. The same applies when the imported IVCD and the required inputs have no
+  common clock (`native_time_frame_incompatible`), such as separate elapsed-time files
+  without a clock alignment. An ambiguous required input, or required inputs without a
+  common clock, still refuse the result.
 - **Repeat assay pooling:** hierarchical equal-weight averaging (injections → aliquots →
   samples at identical time) in exact rationals; relative spread `(max − min) / |mean|`
   above a declared acceptance limit refuses (`repeats_disagree`) per
