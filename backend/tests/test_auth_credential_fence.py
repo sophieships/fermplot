@@ -9,10 +9,10 @@ from uuid import UUID
 import pytest
 from sqlalchemy import text, update
 
-from app.core.clock import utc_now
 from app.core.tokens import INVITE_TTL_ENV, PASSWORD_RESET_TTL_ENV, REFRESH_TTL_ENV
 from app.db.database import SessionLocal
-from app.models.domain import User, UserSession
+from app.models.domain import SessionRevocationReason, User
+from app.services.sessions import revoke_all_sessions_for_user
 from app.services.users import assign_membership, lock_existing_user
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
@@ -62,14 +62,11 @@ REFUSED = {
 }
 
 
-def _deactivate(user_id) -> None:
+def _set_active(user_id, active: bool) -> None:
     with SessionLocal() as db:
-        db.execute(update(User).where(User.id == user_id).values(is_active=False))
-        db.execute(
-            update(UserSession)
-            .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
-            .values(revoked_at=utc_now(), revoked_reason="deactivated")
-        )
+        db.execute(update(User).where(User.id == user_id).values(is_active=active))
+        if not active:
+            revoke_all_sessions_for_user(db, user_id, reason=SessionRevocationReason.DEACTIVATED)
         db.commit()
 
 
@@ -79,39 +76,40 @@ def _assert_busy(response) -> None:
     assert cookie_headers(response) == {}
 
 
-@pytest.mark.parametrize("route", ["login", "refresh", "invite", "password_reset"])
 def test_credential_write_is_refused_when_the_account_is_deactivated_before_commit(
-    credential_client, route
+    credential_client,
 ):
     user_id = account()
-    send = prepared_request(credential_client, route, user_id)
-    before = credential_state()
+    for route in ("login", "refresh", *RECOVERY):
+        _set_active(user_id, True)
+        send = prepared_request(credential_client, route, user_id)
+        before = credential_state()
 
-    with before_first_lock(lambda: _deactivate(user_id)):
-        response = send()
+        with before_first_lock(lambda: _set_active(user_id, False)):
+            response = send()
 
-    assert coded(response) == REFUSED[route]
-    assert set(cookie_headers(response)) <= {"fermplot_access", "fermplot_refresh"}
-    assert no_new_session(response)
-    assert credential_state().current_tokens == before.current_tokens
-    assert all(family.revoked_at is not None for family in families(user_id))
-    assert audit_events(user_id) == []
+        assert coded(response) == REFUSED[route]
+        assert set(cookie_headers(response)) <= {"fermplot_access", "fermplot_refresh"}
+        assert no_new_session(response), route
+        assert credential_state().current_tokens == before.current_tokens, route
+        assert live_families(user_id) == [], route
+        assert audit_events(user_id) == [], route
 
 
-@pytest.mark.parametrize("route", ["login", "demo", "invite", "password_reset"])
 def test_credential_write_answers_busy_and_commits_nothing_while_the_account_is_locked(
-    credential_client, demo_account, monkeypatch, route
+    credential_client, demo_account, monkeypatch
 ):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "200")
-    user_id = demo_account if route == "demo" else account()
-    send = prepared_request(credential_client, route, user_id)
-    before = credential_state()
+    user_id = account()
+    for route in ("login", "demo", *RECOVERY):
+        send = prepared_request(credential_client, route, user_id)
+        before = credential_state()
 
-    with held(lambda db: lock_user_row(db, user_id)):
-        response = send()
+        with held(lambda db: lock_user_row(db, demo_account if route == "demo" else user_id)):  # noqa: B023
+            response = send()
 
-    _assert_busy(response)
-    assert credential_state() == before
+        _assert_busy(response)
+        assert credential_state() == before, route
 
 
 def test_refresh_answers_busy_and_logout_still_signs_out_while_the_family_is_locked(
@@ -133,18 +131,17 @@ def test_refresh_answers_busy_and_logout_still_signs_out_while_the_family_is_loc
     assert [family.id for family in live_families(user_id)] == [family.id]
 
 
-@pytest.mark.parametrize("table", ["user_roles", "workspace_memberships"])
-def test_login_answers_busy_when_a_principal_lookup_times_out(
-    credential_client, monkeypatch, table
-):
+def test_login_answers_busy_when_a_principal_lookup_times_out(credential_client, monkeypatch):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "200")
     user_id = account()
 
-    with held(lambda db: db.execute(text(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))):
-        response = sign_in(credential_client)
+    for table in ("user_roles", "workspace_memberships"):
+        lock = text(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE")
+        with held(lambda db: db.execute(lock)):  # noqa: B023
+            response = sign_in(credential_client)
 
-    _assert_busy(response)
-    assert families(user_id) == []
+        _assert_busy(response)
+        assert families(user_id) == [], table
 
 
 def test_delegated_principal_lookup_timeout_answers_delegated_authority_busy(delegated):

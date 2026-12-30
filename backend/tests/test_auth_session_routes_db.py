@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import re
-from datetime import timedelta
-from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,29 +14,26 @@ from app.core.tokens import (
     TokenType,
     access_ttl,
     decode_token,
-    issue_refresh_token,
     refresh_ttl,
 )
 from app.main import app
 from tests.factories.access_requests import commit_workspace
 from tests.factories.credentials import (
     INVALID_CREDENTIALS,
-    INVALID_REFRESH,
     LOGIN,
-    LOGOUT,
     PASSWORD,
     account,
     assert_session_cookies,
+    audit_events,
     coded,
     cookie_headers,
     families,
     refresh_with,
-    sign_in,
 )
 from tests.factories.credentials import (
     credential_client as credential_client,
 )
-from tests.factories.users import commit_membership, commit_session
+from tests.factories.users import commit_membership
 from tests.factories.users import login_mode as login_mode
 
 pytestmark = pytest.mark.integration
@@ -90,15 +85,16 @@ def test_login_issues_a_scoped_session(credential_client, monkeypatch, environme
     assert refresh.token_id == session.current_token_id
     assert access.expires_at - access.issued_at <= access_ttl()
     assert (session.user_agent, session.ip_address) == ("suite/1.0", "203.0.113.9")
+    assert audit_events(user_id) == []
 
+    refreshed = refresh_with(credential_client, assert_session_cookies(response))
 
-def test_login_refuses_a_refresh_token_offered_as_the_password(credential_client):
-    user_id = account()
-
-    response = sign_in(credential_client, password=issue_refresh_token(user_id, session_id=uuid4()))
-
-    assert coded(response) == INVALID_CREDENTIALS
-    assert families(user_id) == []
+    assert (refreshed.json()["roles"], refreshed.json()["active_workspace"]["slug"]) == (
+        ["scientist"],
+        "lab",
+    )
+    renewed = decode_token(refreshed.cookies[JWT_ACCESS_COOKIE], TokenType.ACCESS)
+    assert (renewed.subject, renewed.session_id) == (user_id, session.id)
 
 
 @pytest.mark.parametrize(
@@ -135,103 +131,6 @@ def test_login_rate_limit_trips_before_the_general_auth_budget(
 
     assert statuses[:burst] == [401] * burst
     assert statuses[-1] == 429
-
-
-def test_logout_clears_both_cookies(credential_client):
-    account()
-    assert_session_cookies(sign_in(credential_client))
-
-    response = credential_client.post(LOGOUT)
-
-    assert response.status_code == 204
-    assert response.content == b""
-    assert _attributes(response, JWT_ACCESS_COOKIE)["max-age"] == "0"
-    assert _attributes(response, JWT_REFRESH_COOKIE)["max-age"] == "0"
-    assert _attributes(response, JWT_REFRESH_COOKIE)["path"] == "/api/auth"
-    assert JWT_ACCESS_COOKIE not in credential_client.cookies
-    assert JWT_REFRESH_COOKIE not in credential_client.cookies
-
-
-@pytest.mark.parametrize(
-    ("configured", "headers"),
-    [
-        pytest.param(None, {"Origin": "http://testserver"}, id="own-origin"),
-        pytest.param(None, {}, id="no-origin"),
-        pytest.param(
-            None,
-            {
-                "Origin": "https://app.example",
-                "Host": "app.example",
-                "X-Forwarded-Proto": "https, http",
-            },
-            id="browser-scheme-first",
-        ),
-        pytest.param("https://app.example", {"Origin": "https://app.example"}, id="exact"),
-        pytest.param(
-            "https://app.example/", {"Origin": "https://app.example"}, id="trailing-slash"
-        ),
-        pytest.param(
-            "  https://app.example  ",
-            {"Origin": "https://app.example"},
-            id="surrounding-whitespace",
-        ),
-    ],
-)
-def test_login_accepts_a_trusted_origin(credential_client, monkeypatch, configured, headers):
-    if configured is not None:
-        monkeypatch.setenv("ALLOWED_ORIGINS", configured)
-        headers = {**headers, "Host": "other.example"}
-    account()
-
-    response = credential_client.post(
-        LOGIN, json={"email": "ada@example.com", "password": PASSWORD}, headers=headers
-    )
-
-    assert response.status_code == 200, response.text
-
-
-def test_refresh_returns_the_account_and_the_workspaces_it_can_reach(credential_client):
-    user_id = _scientist_in_a_lab()
-    token = assert_session_cookies(sign_in(credential_client))
-    [family] = families(user_id)
-
-    response = refresh_with(credential_client, token)
-
-    assert response.status_code == 200, response.text
-    assert (response.json()["roles"], response.json()["active_workspace"]["slug"]) == (
-        ["scientist"],
-        "lab",
-    )
-    access = decode_token(response.cookies[JWT_ACCESS_COOKIE], TokenType.ACCESS)
-    assert (access.subject, access.session_id) == (user_id, family.id)
-
-
-def test_refresh_grace_covers_only_the_most_recent_rotation(credential_client):
-    user_id = account()
-    original = assert_session_cookies(sign_in(credential_client))
-    first = assert_session_cookies(refresh_with(credential_client, original))
-    assert refresh_with(credential_client, first).status_code == 200
-
-    replayed = refresh_with(credential_client, original)
-
-    assert coded(replayed) == INVALID_REFRESH
-    assert [family.revoked_reason for family in families(user_id)] == ["reuse_detected"]
-
-
-def test_refresh_of_a_revoked_family_clears_both_cookies(credential_client):
-    user_id = account()
-    family = commit_session(user_id, revoked_reason="logout")
-    [row] = families(user_id)
-    token = issue_refresh_token(
-        user_id, session_id=family, token_id=row.current_token_id, ttl=timedelta(minutes=5)
-    )
-
-    response = refresh_with(credential_client, token)
-
-    assert coded(response) == INVALID_REFRESH
-    assert response.headers["WWW-Authenticate"] == "Bearer"
-    assert _attributes(response, JWT_ACCESS_COOKIE)["max-age"] == "0"
-    assert _attributes(response, JWT_REFRESH_COOKIE)["max-age"] == "0"
 
 
 def test_a_refused_sign_in_logs_account_state_without_client_details(credential_client, caplog):

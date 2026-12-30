@@ -1575,12 +1575,6 @@
         "startColumn": 11,
         "endColumn": 48,
         "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 47,
-        "endColumn": 74,
-        "lineCount": 1
       }
     ],
     "tests/test_auth_session_concurrency.py": [
@@ -6612,14 +6606,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 60,
         "endColumn": 73,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_session_liveness_db.py": [
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 11,
-        "endColumn": 62,
         "lineCount": 1
       }
     ],
