@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "case": "balance-integrals-off-ivcd-clock",
+  "sources": [
+    {
+      "filename": "reported.csv",
+      "sha256": "d06401b981ffa5345b9215c20a0c84b2fb43a5ee409f00a03982a9ddcf69b767"
+    },
+    {
+      "filename": "viable-cells.csv",
+      "sha256": "c6e283f1b1efffc71ada3d0c476b47f84a5f85829c6c9750da052c7001cd4ad1"
+    }
+  ],
+  "ingestion": {},
+  "catalogue": {},
+  "responses": {
+    "integrals": {
+      "spec": {
+        "schema_version": 2,
+        "inputs": {
+          "biomass": {
+            "metric_id": "metric:viable_cell_density",
+            "source_kind": "measurements",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          }
+        },
+        "selection": {
+          "window": {
+            "kind": "interval",
+            "start_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.8000000000000p+4"
+            },
+            "end_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.2000000000000p+6"
+            }
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "viable_cell_integrals:v1",
+          "parameters": {
+            "max_bracket_gap_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.8000000000000p+4"
+            }
+          }
+        }
+      },
+      "prepared_input_count": 12,
+      "prepared_input_digest": "b40814c09ed8bd9de07dd2bad3380937fa62c52e5296ffbdf95313d30de96f1e",
+      "retained_sources": [
+        "c6e283f1b1efffc71ada3d0c476b47f84a5f85829c6c9750da052c7001cd4ad1",
+        "d06401b981ffa5345b9215c20a0c84b2fb43a5ee409f00a03982a9ddcf69b767"
+      ],
+      "result": {
+        "schema_version": 2,
+        "method": "viable_cell_integrals:v1",
+        "outcome": "value",
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.faa3b50000000p+31"
+        },
+        "actual_start_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+4"
+        },
+        "actual_end_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.2000000000000p+6"
+        },
+        "unit": "cells\u00b7day",
+        "basis": null,
+        "volume_source": "measured",
+        "withdrawal_source": "samples",
+        "accounting": {
+          "biomass": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 1,
+            "non_finite": 0,
+            "included": 3,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "run.volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 4,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "run.reported_ivcd": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 0,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          }
+        },
+        "unread_inputs": [
+          "run.reported_ivcd"
+        ],
+        "viable_cell_integrals": {
+          "ivcc_cell_days": {
+            "kind": "finite",
+            "hexadecimal": "0x1.faa3b50000000p+31"
+          },
+          "ivcd_cell_days_per_l": {
+            "kind": "finite",
+            "hexadecimal": "0x1.dcd6500000000p+31"
+          },
+          "reported_reason": "native_time_frame_incompatible"
+        }
+      }
+    }
+  },
+  "reads": {
+    "representations": [
+      "response-job",
+      "matrix"
+    ]
+  }
+}
