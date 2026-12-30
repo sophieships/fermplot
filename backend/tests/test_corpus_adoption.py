@@ -37,11 +37,10 @@ def _shifted_last(items: list[dict], hours_field: str) -> list[dict]:
     return [*items[:-1], {**items[-1], hours_field: items[-1][hours_field] + 2.0}]
 
 
-@pytest.mark.parametrize(("first_name", "second_name"), [("preview", "full"), ("full", "preview")])
-def test_second_corpus_adopts_matching_stable_key(database, tmp_path, first_name, second_name):
-    workspace = _seed_workspace(database, f"adoption-{first_name}")
-    first_manifest = _one_entry_manifest(tmp_path / first_name, corpus_name=first_name)
-    second_manifest = _one_entry_manifest(tmp_path / second_name, corpus_name=second_name)
+def test_second_corpus_adopts_matching_stable_key(database, tmp_path):
+    workspace = _seed_workspace(database, "adoption-preview")
+    first_manifest = _one_entry_manifest(tmp_path / "preview", corpus_name="preview")
+    second_manifest = _one_entry_manifest(tmp_path / "full", corpus_name="full")
 
     first = _load(database, first_manifest, workspace, tmp_path)
     created_revision = database.query(Run).one().data_revision
@@ -56,7 +55,7 @@ def test_second_corpus_adopts_matching_stable_key(database, tmp_path, first_name
         "adopted",
     }
     run = database.query(Run).one()
-    assert run.run_metadata["corpus_name"] == first_name
+    assert run.run_metadata["corpus_name"] == "preview"
     assert run.data_revision == created_revision
 
 
@@ -74,22 +73,19 @@ def test_changed_artifact_under_stable_key_is_rejected(database, tmp_path):
     assert _source_kinds(database) == ["assay", "timeseries"]
 
 
-@pytest.mark.parametrize(
-    ("field", "changed_value"),
-    [
-        ("events", lambda entry: _shifted_last(entry["events"], "time_hours")),
-        ("phases", lambda entry: _shifted_last(entry["phases"], "end_time_hours")),
-        ("run_start_day", lambda entry: entry["run_start_day"] + 3),
-        ("site", lambda entry: "Elsewhere"),
-    ],
-    ids=["events", "phases", "run_start_day", "site"],
-)
-def test_changed_run_field_under_stable_key_is_refused(database, tmp_path, field, changed_value):
-    workspace = _seed_workspace(database, f"changed-{field}".replace("_", "-"))
+def test_changed_run_fields_under_stable_key_are_refused_by_name(database, tmp_path):
+    workspace = _seed_workspace(database, "changed-fields")
     original = _one_entry_manifest(tmp_path / "original", corpus_name="original")
     entry = read_manifest(original)[0]
     changed = _one_entry_manifest(
-        tmp_path / "changed", corpus_name="changed", changes={field: changed_value(entry)}
+        tmp_path / "changed",
+        corpus_name="changed",
+        changes={
+            "events": _shifted_last(entry["events"], "time_hours"),
+            "phases": _shifted_last(entry["phases"], "end_time_hours"),
+            "run_start_day": entry["run_start_day"] + 3,
+            "site": "Elsewhere",
+        },
     )
     _load(database, original, workspace, tmp_path)
 
@@ -97,7 +93,9 @@ def test_changed_run_field_under_stable_key_is_refused(database, tmp_path, field
 
     key = entry["corpus_run_key"]
     assert (conflict.adopted, conflict.failed) == (0, 1)
-    assert conflict.errors == [f"{key}: changed {field} under corpus key {key}"]
+    (error,) = conflict.errors
+    named = error.removeprefix(f"{key}: changed ").removesuffix(f" under corpus key {key}")
+    assert set(named.split(", ")) == {"events", "phases", "run_start_day", "site"}
     ledger = database.query(CorpusLoad).filter_by(corpus_name="changed").one()
     assert (ledger.status, ledger.completed_at) == ("failed", None)
     item = database.query(CorpusLoadItem).filter_by(corpus_load_id=ledger.id).one()

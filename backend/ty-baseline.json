@@ -3804,12 +3804,6 @@
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 30,
-        "endColumn": 44,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 25,
         "endColumn": 35,
         "lineCount": 1
