@@ -71,6 +71,17 @@ export function CohortTableSheet(props: CohortTableSheetProps) {
 }
 
 type TreatmentRow = ReturnType<typeof treatmentPointRows>[number];
+
+function missingRunsText({ statistics, seriesCount, exclusions }: TreatmentRow): string {
+  const absent = seriesCount - statistics.n;
+  return [
+    exclusions.length > 0 && `${formatCount(exclusions.length)} whole series`,
+    absent > 0 && `${formatCount(absent)} at this time`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 const treatmentHelper = createColumnHelper<typeof panelTableFeatures, TreatmentRow>();
 
 function TreatmentTableSheet({
@@ -86,6 +97,7 @@ function TreatmentTableSheet({
 }) {
   const all = useMemo(() => treatmentPointRows(treatment), [treatment]);
   const rows = useMemo(() => all.slice(0, MAX_TABLE_ROWS), [all]);
+  const hasMissingRuns = useMemo(() => all.some(missingRunsText), [all]);
   const columns = useMemo(() => {
     const text = ({ statistics }: TreatmentRow) =>
       treatmentText(statistics, spread, treatment.quantiles, formatMeasurementValue);
@@ -104,8 +116,17 @@ function TreatmentTableSheet({
         header: 'Spread',
         cell: ({ row }) => text(row.original).note ?? NO_VALUE,
       }),
+      ...(hasMissingRuns
+        ? [
+            treatmentHelper.display({
+              id: 'missing',
+              header: 'Missing runs',
+              cell: ({ row }) => missingRunsText(row.original),
+            }),
+          ]
+        : []),
     ]);
-  }, [panel.coordinateLabel, spread, treatment.quantiles]);
+  }, [panel.coordinateLabel, spread, treatment.quantiles, hasMissingRuns]);
   return (
     <PanelTableSheet
       open

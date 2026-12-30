@@ -37,6 +37,7 @@ import { formatColumnValue, formatElapsedHours } from '@/lib/format-measurement'
 import { formatCount } from '@/lib/format-number';
 import { formatDuration } from '@/lib/run-utils';
 import { formatUnitSymbol } from '@/lib/units';
+import { exclusionReasonLabels } from '../lib/treatment-exclusions';
 import { AddColumnPopover } from './add-column-popover';
 import type { CohortRun } from './cohort-strip';
 
@@ -64,24 +65,10 @@ type ComparisonTimeResult = NonNullable<RunComparisonResponse['at_time_results']
 type AtTimeResult = Extract<ComparisonTimeResult, { run_id: string }>;
 
 function emptyCellNote({ reason, series_count, tie_count }: AtTimeResult): string | null {
-  switch (reason) {
-    case 'missing_anchor':
-      return 'No anchor event';
-    case 'missing_absolute_timestamps':
-      return 'No timestamp';
-    case 'missing_relative_time':
-      return 'No elapsed time';
-    case 'multiple_series':
-      return `${series_count} series · withheld`;
-    case 'no_value':
-      return 'No usable value';
-    case 'out_of_tolerance':
-      return 'Nearest value too far';
-    case 'tie':
-      return `${tie_count} tied`;
-    case null:
-      return null;
-  }
+  if (reason === null) return null;
+  if (reason === 'multiple_series') return `${series_count} series · withheld`;
+  if (reason === 'tie') return `${tie_count} tied`;
+  return exclusionReasonLabels[reason];
 }
 
 interface SummaryRow {

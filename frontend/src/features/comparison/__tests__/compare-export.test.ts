@@ -86,6 +86,7 @@ describe('treatment CSVs', () => {
               },
             ],
             labels: new Map([['a', treatments[0].label]]),
+            runNames: new Map(),
             quantiles: { 4: 3.18244630528 },
           },
         },
@@ -94,12 +95,14 @@ describe('treatment CSVs', () => {
     ).split('\n');
     expect(metadata).toBe('# fermplot_spread,ci');
     expect(header).toBe(
-      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,coordinate_group'
+      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,coordinate_group,treatment_n,series_n,series_exclusions'
     );
     expect(full).toBe(
-      '-1,"\'=Setpoint, A",4,5,1,3.40877684736,6.59122315264,4,6,titer-panel,titer,g/L,anchor_relative'
+      '-1,"\'=Setpoint, A",4,5,1,3.40877684736,6.59122315264,4,6,titer-panel,titer,g/L,anchor_relative,4,4,'
     );
-    expect(singleton).toBe('0,"\'=Setpoint, A",1,9,,,,,,titer-panel,titer,g/L,anchor_relative');
+    expect(singleton).toBe(
+      '0,"\'=Setpoint, A",1,9,,,,,,titer-panel,titer,g/L,anchor_relative,4,4,'
+    );
   });
 
   it('writes at-t cells with requested time and both sample counts', () => {
@@ -132,9 +135,9 @@ describe('treatment CSVs', () => {
     ).split('\n');
     expect(metadata).toBe('# fermplot_spread,range');
     expect(header).toBe(
-      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,aggregation,treatment_n'
+      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,aggregation,treatment_n,series_exclusions,time_exclusions'
     );
-    expect(row).toMatch(/^8,"'=Setpoint, A",2,5,1,-3\.98\d+,13\.98\d+,4,6,,titer,g\/L,at_t,4$/);
+    expect(row).toMatch(/^8,"'=Setpoint, A",2,5,1,-3\.98\d+,13\.98\d+,4,6,,titer,g\/L,at_t,4,,$/);
   });
 });
 
