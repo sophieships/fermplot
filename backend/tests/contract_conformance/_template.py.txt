@@ -54,9 +54,7 @@ def test_lane(operation, series_study, authed_client, ids, tmp_path):
         invalid()
 
 
-# For confirmed findings, pass known=(("<class>", precise_predicate),) to
-# check_case in the broad test; the predicate matches only the pinned request
-# and response condition. Other defect classes and examples still fail.
+# Pin a confirmed finding with its minimized request; the strict xfail fails once it is fixed.
 @pytest.mark.xfail(strict=True, reason="#<issue>")
 def test_pin_finding(series_study, authed_client):
     operation = OPERATIONS[0]

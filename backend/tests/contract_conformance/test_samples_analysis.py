@@ -88,23 +88,6 @@ def _not_found(case, response, identifiers):
     } and any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items())
 
 
-def _sample_time_source_length(case, response):
-    return (
-        operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
-        and isinstance(case.body, dict)
-        and isinstance(case.body.get("time_source"), str)
-        and len(case.body["time_source"]) > 20
-        and response.status_code == 500
-        and response.text == "Internal Server Error"
-    )
-
-
-KNOWN = (
-    ("server-error", _sample_time_source_length),
-    ("undeclared-status", _sample_time_source_length),
-)
-
-
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_samples_analysis(operation, lane_world):
@@ -120,7 +103,7 @@ def test_samples_analysis(operation, lane_world):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, known=KNOWN, not_found=not_found, prepare=prepare)
+        check_case(case, client, not_found=not_found, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
@@ -128,14 +111,12 @@ def test_samples_analysis(operation, lane_world):
         if body := MISSING_BODIES.get(operation_key(operation)):
             case.body = body
             case.media_type = "application/json"
-        check_case(case, client, known=KNOWN, not_found=not_found, prepare=prepare)
+        check_case(case, client, not_found=not_found, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, known=KNOWN, not_found=not_found, prepare=prepare
-        )
+        check_case(case, client, invalid_body=True, not_found=not_found, prepare=prepare)
 
     valid()
     if operation.path_parameters:

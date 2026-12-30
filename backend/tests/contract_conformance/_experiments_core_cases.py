@@ -1,4 +1,4 @@
-"""Precise confirmed-defect exclusions for experiment core contract cases."""
+"""Missing-target conditions and pinned requests for experiment core contract cases."""
 
 import pytest
 from sqlalchemy import String, cast
@@ -154,55 +154,32 @@ def _not_found(case, response, *, identifiers, engine):
     return False
 
 
-def _batch_validation(case, response):
-    return (
-        case.operation.path
-        in {
-            "/api/experiments/move-runs",
-            "/api/experiments/{experiment_id}/runs",
-            "/api/experiments/{experiment_id}/duplicate",
-            "/api/experiments/{experiment_id}/transitions",
-            "/api/experiments/{experiment_id}/runs/{run_id}/unassign",
-        }
-        and response.status_code == 422
-        and isinstance(response.json().get("detail"), dict)
-        and response.json()["detail"].get("code") == "design_validation_failed"
-    )
+PADDED_BOUND_PINS = {
+    "POST /api/experiments": {"name": " " + "a" * 255, "experiment_type": "other"},
+    "PATCH /api/experiments/{experiment_id}": {
+        "name": " " + "a" * 255,
+        "change_reason": "correction",
+    },
+    "POST /api/experiments/{experiment_id}/duplicate": {"name": " " + "a" * 255},
+    "POST /api/experiments/{experiment_id}/transitions": {
+        "action": "complete",
+        "conclusion": " " + "a" * 20000,
+        "acknowledge_incomplete": True,
+        "reason": "No authored responses.",
+    },
+}
+PADDED_FIELDS = {"name", "program", "description", "objective", "conclusion", "reason"}
 
 
-def _summary_validation(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/summary"
-        and response.status_code == 422
-        and response.json()
-        == {
-            "detail": {
-                "code": "invalid_summary_selection",
-                "message": "The selection is invalid for this summary.",
-            }
-        }
-    )
-
-
-def _export_validation(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/export"
-        and response.status_code == 422
-        and response.json()
-        == {
-            "detail": {
-                "code": "invalid_export_selection",
-                "message": "The selection is invalid for this export representation.",
-            }
-        }
-    )
-
-
-KNOWN = (
-    ("body-schema", _batch_validation),
-    ("body-schema", _summary_validation),
-    ("body-schema", _export_validation),
-)
+def exceeds_bound_only_by_padding(case):
+    """Return whether trimming the authored text alone makes the body valid (#125)."""
+    if operation_key(case.operation) not in PADDED_BOUND_PINS or not isinstance(case.body, dict):
+        return False
+    trimmed = {
+        name: value.strip() if name in PADDED_FIELDS and isinstance(value, str) else value
+        for name, value in case.body.items()
+    }
+    return trimmed != case.body and any(body.is_valid(trimmed) for body in case.operation.body)
 
 
 OFFSET_PINS = [
