@@ -1,4 +1,4 @@
-"""Unit tests for Workspace Bundle v1 portable models, schemas, verifier, and CLI."""
+"""Unit tests for Workspace Bundle portable models, schemas, verifier, and CLI."""
 
 from __future__ import annotations
 
@@ -59,8 +59,8 @@ from app.portable.fermplot.workspace_bundle_models import (
     WorkspaceExportScope,
     WorkspaceInfo,
     WorkspaceMeta,
-    bundle_json_schemas,
 )
+from app.portable.fermplot.workspace_bundle_schemas import bundle_json_schemas
 
 APP = Path(__file__).resolve().parents[1] / "app"
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
@@ -143,6 +143,7 @@ def _write_valid_bundle(
     audit_events_count: int | None = None,
     series_bytes: bytes | None = None,
     timeseries_bytes: bytes | None = None,
+    assays_bytes: bytes | None = None,
 ) -> Path:
     ws_id = uuid4()
     exp_id = uuid4()
@@ -205,7 +206,9 @@ def _write_valid_bundle(
         else _csv_bytes(TIMESERIES_HEADER, _default_timeseries_rows())
     )
     files[f"{run_prefix}/samples.csv"] = _csv_bytes(SAMPLES_HEADER, [])
-    files[f"{run_prefix}/assays.csv"] = _csv_bytes(ASSAYS_HEADER, [])
+    files[f"{run_prefix}/assays.csv"] = (
+        assays_bytes if assays_bytes is not None else _csv_bytes(ASSAYS_HEADER, [])
+    )
     files[f"{run_prefix}/events.csv"] = _csv_bytes(EVENTS_HEADER, [])
     files[f"{run_prefix}/phases.csv"] = _csv_bytes(PHASES_HEADER, [])
     files[f"{run_prefix}/declarations.json"] = (
@@ -262,7 +265,7 @@ def _write_valid_bundle(
     return path
 
 
-def test_generated_schemas_and_manifest_enforce_v4_run_bundle():
+def test_generated_schemas_and_manifest_enforce_v5_run_bundle():
     schemas = bundle_json_schemas()
     assert set(schemas) == {
         "schemas/manifest.schema.json",
@@ -276,13 +279,13 @@ def test_generated_schemas_and_manifest_enforce_v4_run_bundle():
         "schemas/board.schema.json",
     }
     manifest_schema = schemas["schemas/manifest.schema.json"]
-    assert manifest_schema["properties"]["run_bundle_format_version"]["const"] == 4
+    assert manifest_schema["properties"]["run_bundle_format_version"]["const"] == 5
     assert manifest_schema["additionalProperties"] is False
 
     base_payload: dict[str, Any] = {
         "bundle_format": "fermplot-workspace-bundle",
-        "bundle_format_version": 1,
-        "run_bundle_format_version": 4,
+        "bundle_format_version": 2,
+        "run_bundle_format_version": 5,
         "generated_at": NOW.isoformat(),
         "catalog_fingerprint": "a" * 64,
         "workspace": {"id": str(uuid4()), "name": "Offline Lab"},
@@ -299,7 +302,7 @@ def test_generated_schemas_and_manifest_enforce_v4_run_bundle():
         "omitted_sources": [],
     }
     parsed = WorkspaceBundleManifest.model_validate(base_payload)
-    assert parsed.run_bundle_format_version == 4
+    assert parsed.run_bundle_format_version == 5
     assert (
         parsed.counts.reports,
         parsed.counts.artifacts,
@@ -320,7 +323,7 @@ def test_valid_bundle_passes_verifier_and_cli(tmp_path, monkeypatch, capsys):
     report = verify_workspace_bundle(bundle_path)
     assert report.ok is True
     assert report.errors == []
-    assert report.run_bundle_format_version == 4
+    assert report.run_bundle_format_version == 5
     assert report.verified_members == report.member_count
     assert report.workspace_name == "Offline Lab"
 
@@ -328,7 +331,7 @@ def test_valid_bundle_passes_verifier_and_cli(tmp_path, monkeypatch, capsys):
     main()
     cli_json = json.loads(capsys.readouterr().out)
     assert cli_json["ok"] is True
-    assert cli_json["run_bundle_format_version"] == 4
+    assert cli_json["run_bundle_format_version"] == 5
     assert cli_json["verified_members"] == report.verified_members
 
     monkeypatch.setattr("sys.argv", ["fp", "verify-bundle", str(bundle_path)])

@@ -1,4 +1,4 @@
-"""Unit tests for Workspace Bundle v1 export primitives and budget guards."""
+"""Unit tests for Workspace Bundle export primitives and budget guards."""
 
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ from app.portable.fermplot.workspace_bundle_models import (
     WorkspaceCatalogSnapshot,
     WorkspaceInfo,
     WorkspaceMeta,
-    bundle_json_schemas,
 )
+from app.portable.fermplot.workspace_bundle_schemas import bundle_json_schemas
 from app.services.run_export import BundleTooLarge, _ChunkedBuffer
 from app.services.run_export_sources import _unique_member
 from app.services.workspace_export import (

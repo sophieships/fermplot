@@ -28,8 +28,10 @@ def _load_manifest(bundle: ZipFile, component: Literal["timeseries", "assays"]) 
     if sum(item.file_size for item in bundle.infolist()) > _MAX_UNCOMPRESSED_BYTES:
         raise ValueError("Run bundle exceeds 64 MiB")
     manifest = json.loads(bundle.read("manifest.json"))
-    if manifest["bundle_format_version"] != 4 or manifest["selection"]["resolution"] != "full":
-        raise ValueError("Select a full-resolution v4 run bundle")
+    if manifest["bundle_format_version"] not in (4, 5) or (
+        manifest["selection"]["resolution"] != "full"
+    ):
+        raise ValueError("Select a full-resolution v4 or v5 run bundle")
     if not manifest["components"][component]["included"]:
         raise ValueError(f"Include {component} when downloading the run bundle")
     return manifest
@@ -51,7 +53,7 @@ def _read_series_table(bundle: ZipFile) -> dict[str, dict[str, str]]:
 
 
 def series(path: str | Path) -> dict[str, dict[str, Any]]:
-    """Read per-series metadata from a v4 run bundle, parsing each descriptor once."""
+    """Read per-series metadata from a run bundle, parsing each descriptor once."""
     with ZipFile(path) as bundle:
         _load_manifest(bundle, "timeseries")
         return {
@@ -100,6 +102,8 @@ def readings(
                     }
             return
 
+        # A structured assay value can pass csv's 128 KiB field limit; the bundle budget bounds it.
+        csv.field_size_limit(max(csv.field_size_limit(), _MAX_UNCOMPRESSED_BYTES))
         with bundle.open("assays.csv") as raw:
             for row in csv.DictReader(TextIOWrapper(raw, encoding="utf-8", newline="")):
                 yield {

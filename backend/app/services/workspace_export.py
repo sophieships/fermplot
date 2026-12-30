@@ -1,4 +1,4 @@
-"""Bounded Workspace Bundle v1 ZIP export service."""
+"""Bounded Workspace Bundle ZIP export service."""
 
 from __future__ import annotations
 
@@ -40,8 +40,8 @@ from app.portable.fermplot.workspace_bundle_models import (
     WorkspaceBundleOmittedSource,
     WorkspaceBundleWorkspaceRef,
     WorkspaceExportScope,
-    bundle_json_schemas,
 )
+from app.portable.fermplot.workspace_bundle_schemas import bundle_json_schemas
 from app.schemas.auth import Principal
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.run_detail import run_detail_read
@@ -240,7 +240,7 @@ def prepare_workspace_bundle(
     include_superseded_snapshots: bool = False,
     include_audit: bool = True,
 ) -> PreparedWorkspaceBundle:
-    """Write a bounded Workspace Bundle v1 ZIP to a temp file inside the read snapshot."""
+    """Write a bounded Workspace Bundle ZIP to a temp file inside the read snapshot."""
     if actor.delegated is not None and include_superseded_snapshots:
         raise Refusal(RefusalKind.FORBIDDEN, "workspace_permission_denied")
     effective_include_audit = include_audit and actor.delegated is None
@@ -284,7 +284,7 @@ def iter_workspace_bundle(
     include_superseded_snapshots: bool = False,
     include_audit: bool = True,
 ) -> Iterator[bytes]:
-    """Stream Workspace Bundle v1 ZIP chunks inside the caller's scientific read snapshot."""
+    """Stream Workspace Bundle ZIP chunks inside the caller's scientific read snapshot."""
     buffer = _ChunkedBuffer(
         max_bytes=WORKSPACE_BUNDLE_MAX_BYTES,
         preparation_seconds=WORKSPACE_BUNDLE_PREPARATION_SECONDS,
