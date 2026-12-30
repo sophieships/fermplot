@@ -119,6 +119,14 @@ flowchart LR
   chunked curated `measurement_channels` rows (~100,000 points per chunk) directly while
   retaining the original uploaded source file. Readings with unresolved or incompatible
   units produce no curated channel rows and are reported in ingestion diagnostics.
+- **Run origin:** `runs.origin_ts_utc` is the instant elapsed hours count from. A person
+  declares it, or a successful ingestion derives it from the earliest timestamp in its
+  file; a derived origin never replaces a declared one. The first derived origin gives
+  hours to samples stored with only a timestamp. It is refused with
+  `run_origin_hours_disagree` when a sample's supplied hours differ from the hours of its
+  timestamp by more than `SUPPLIED_HOURS_TOLERANCE` (0.001 h). The refusal names each
+  sample's kind, id, supplied hours and derived hours, and leaves the run and its samples
+  unchanged until a person corrects the samples or declares the origin.
 - **Why PostgreSQL channel rows:** channel rows stay inside PostgreSQL rather than
   external Parquet files so transactions, backups, and workspace foreign keys cover them.
   Reads select channel chunks by run and time window rather than cross-run time ranges

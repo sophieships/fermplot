@@ -40,6 +40,7 @@ from app.models.domain import (
     RunOriginKind,
     Sample,
 )
+from app.services.run_origin_sample_hours import refuse_disagreeing_sample_hours
 
 logger = logging.getLogger(__name__)
 
@@ -448,6 +449,10 @@ def synchronize_derived_run_origin(
 
     The caller holds the run row lock, because the rebase this may trigger and
     the revision bump that publishes it must be one transaction.
+
+    Raises:
+        RunOriginHoursDisagree: The run had no origin, and a stored sample's supplied
+            hours disagree with the candidate. The run is left without one.
     """
     candidate = _as_utc(candidate_ts_utc)
     if candidate is None:
@@ -457,6 +462,8 @@ def synchronize_derived_run_origin(
     advanced = (
         previous is not None and run.origin_kind == RunOriginKind.DERIVED and candidate < previous
     )
+    if previous is None:
+        refuse_disagreeing_sample_hours(session, run.id, candidate)
     if previous is None or advanced:
         run.origin_ts_utc = candidate
         run.origin_kind = RunOriginKind.DERIVED.value

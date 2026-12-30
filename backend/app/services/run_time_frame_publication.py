@@ -53,6 +53,8 @@ def publish_run_time_frame(
 
     Raises:
         RunOriginChanged: The run's origin moved after the parse read it.
+        RunOriginHoursDisagree: The run's first derived origin disagrees with the hours
+            supplied for a stored sample.
     """
     run = session.execute(
         select(Run)
