@@ -1,25 +1,23 @@
-"""Pytest plugin that splits a run into balanced shards of whole test files.
+"""Pytest plugin that gives each CI shard whole test files before pytest collects.
 
-``CI_SHARD=K/N`` keeps the files the longest-processing-time split assigns to shard K.
-Each file weighs its recorded seconds per test in ``DURATIONS`` times the tests collected
-now; a file with no record weighs the mean. ``CI_SHARD_SPLIT_OUT`` records the full
-collection and assignment fingerprints. ``CI_SHARD_DURATIONS_OUT`` records seconds and
-test counts by file; ``python -m tests.ci_shards merge`` rewrites ``DURATIONS`` from them.
+``CI_SHARD=K/N`` replaces the test paths of the run with the files the longest-processing-time
+split assigns to shard K, heaviest first. The split divides every test file under those paths,
+marked or not, so no file is left out, and it depends only on the file list and ``DURATIONS``,
+the recorded seconds of each file. ``CI_SHARD_DURATIONS_OUT`` records seconds by file;
+``python -m tests.ci_shards merge`` rewrites ``DURATIONS`` from those records.
 """
 
 import json
 import os
 import sys
-from collections import Counter, defaultdict
-from hashlib import sha256
-from math import fsum
+from collections import defaultdict
 from pathlib import Path
-
-import pytest
 
 DURATIONS = Path(__file__).with_name(
     os.getenv("CI_SHARD_DURATIONS_FILE", "integration-durations.json")
 )
+# What a file adds to a shard before its first test.
+IMPORT_SECONDS = 0.1
 
 # `tests.scientific_regression.report verify` needs every case of one invocation in one
 # output directory, so these files share the first shard, which runs the verify.
@@ -36,28 +34,36 @@ def parse_shard(value):
     return int(index), int(count)
 
 
-def assign(tests_per_file, seconds_per_test, count):
-    """Return the shard index, from 1, of every file in ``tests_per_file``."""
-    mean = sum(seconds_per_test.values()) / len(seconds_per_test) if seconds_per_test else 1.0
+def files_under(args, patterns):
+    """Return the files pytest would collect from ``args``, keeping a path that is no directory."""
+    return {
+        str(path)
+        for arg in map(Path, args)
+        for path in (
+            (file for pattern in patterns for file in arg.rglob(pattern)) if arg.is_dir() else [arg]
+        )
+    }
+
+
+def split(files, recorded, marker, count):
+    """Return the files of each shard, heaviest first.
+
+    A file with no record weighs the mean if its text names ``marker``, else only its import.
+    """
+    mean = sum(recorded.values()) / len(recorded)
 
     def weight(path):
-        return seconds_per_test.get(path, mean) * tests_per_file[path]
+        file = Path(path)
+        named = not file.is_file() or marker in file.read_text(encoding="utf-8")
+        return IMPORT_SECONDS + recorded.get(path, mean if named else 0)
 
-    loads = [0.0] * count
-    shards = {}
-    for path in sorted(ANCHORED & tests_per_file.keys()):
-        shards[path] = 1
-        loads[0] += weight(path)
-    rest = sorted(tests_per_file.keys() - ANCHORED, key=lambda path: (-weight(path), path))
-    for path in rest:
-        lightest = min(range(count), key=lambda shard: (loads[shard], shard))
-        shards[path] = lightest + 1
-        loads[lightest] += weight(path)
+    weights = {path: weight(path) for path in files}
+    loads, shards = [0.0] * count, [[] for _ in range(count)]
+    for path in sorted(files, key=lambda path: (path not in ANCHORED, -weights[path], path)):
+        shard = 0 if path in ANCHORED else loads.index(min(loads))
+        shards[shard].append(path)
+        loads[shard] += weights[path]
     return shards
-
-
-def _file(nodeid):
-    return nodeid.split("::", 1)[0]
 
 
 # The short keys keep DURATIONS under the repository's file-size cap.
@@ -66,113 +72,47 @@ def _key(path):
 
 
 def _recorded():
-    if not DURATIONS.is_file():
-        return {}
     return {
         f"tests/{key}.py": seconds for key, seconds in json.loads(DURATIONS.read_text()).items()
     }
-
-
-def _fingerprint(values):
-    return sha256(json.dumps(sorted(values)).encode()).hexdigest()
-
-
-# trylast: the split must weigh only the tests the marker expression kept.
-@pytest.hookimpl(trylast=True)
-def pytest_collection_modifyitems(config, items):
-    """Deselect the tests of files another shard runs."""
-    value = os.getenv("CI_SHARD", "")
-    if not value:
-        return
-    index, count = parse_shard(value)
-    nodeids = [item.nodeid for item in items]
-    shards = assign(Counter(map(_file, nodeids)), _recorded(), count)
-    if target := os.getenv("CI_SHARD_SPLIT_OUT"):
-        record = {
-            "shard_count": count,
-            "test_count": len(nodeids),
-            "collection_sha256": _fingerprint(nodeids),
-            "assignment_sha256": _fingerprint(shards.items()),
-        }
-        payload = json.dumps(record) + "\n"
-        if hasattr(config, "workerinput"):
-            config.workeroutput["ci_shard_split"] = payload
-        else:
-            Path(target).write_text(payload)
-
-    kept, deselected = [], []
-    for item in items:
-        (kept if shards[_file(item.nodeid)] == index else deselected).append(item)
-    if deselected:
-        config.hook.pytest_deselected(items=deselected)
-        items[:] = kept
-
-
-class _SplitRecorder:
-    def __init__(self, target):
-        self.target = target
-        self.records = set()
-
-    @pytest.hookimpl(optionalhook=True)
-    def pytest_testnodedown(self, node, error):
-        if error is None and (record := node.workeroutput.get("ci_shard_split")) is not None:
-            self.records.add(record)
-
-    def pytest_sessionfinish(self):
-        if len(self.records) > 1:
-            pytest.exit(
-                "xdist workers used different CI shard splits",
-                returncode=pytest.ExitCode.TESTS_FAILED,
-            )
-        if self.records:
-            self.target.write_text(self.records.pop())
 
 
 class _Recorder:
     def __init__(self, target):
         self.target = target
         self.seconds = defaultdict(float)
-        self.tests = Counter()
 
     def pytest_runtest_logreport(self, report):
-        path = _file(report.nodeid)
-        self.seconds[path] += report.duration
-        if report.when == "setup":
-            self.tests[path] += 1
+        self.seconds[report.nodeid.split("::", 1)[0]] += report.duration
 
     def pytest_sessionfinish(self):
-        record = {
-            path: {"seconds": round(self.seconds[path], 2), "tests": self.tests[path]}
-            for path in sorted(self.seconds)
-        }
+        record = {path: {"seconds": round(self.seconds[path], 2)} for path in sorted(self.seconds)}
         self.target.write_text(json.dumps(record, indent=1) + "\n")
 
 
 def pytest_configure(config):
-    """Register the requested shard recorders in the controller."""
-    if hasattr(config, "workerinput"):
-        return
-    if target := os.getenv("CI_SHARD_SPLIT_OUT"):
-        config.pluginmanager.register(_SplitRecorder(Path(target)), "ci-shard-split")
-    if target := os.getenv("CI_SHARD_DURATIONS_OUT"):
+    """Narrow the run to its shard, here and in every xdist worker, and register the recorder."""
+    if value := os.getenv("CI_SHARD"):
+        index, count = parse_shard(value)
+        files = files_under(config.args, config.getini("python_files"))
+        marker = config.option.markexpr.partition(" ")[0]
+        config.args[:] = split(files, _recorded(), marker, count)[index - 1]
+    if (target := os.getenv("CI_SHARD_DURATIONS_OUT")) and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_Recorder(Path(target)), "ci-shard-durations")
 
 
 def merge(paths):
-    """Write each file's seconds per test over every shard record in ``paths``.
+    """Write each file's mean seconds over the shard records in ``paths`` that have it.
 
-    Records from several runs average out the runners' differing speeds. ``fsum`` makes the
-    result independent of the order of ``paths``, so equal records always split alike.
+    Records from several runs average out the runners' differing speeds.
     """
-    seconds, tests = defaultdict(list), Counter()
+    seconds = defaultdict(list)
     for path in paths:
         for file, entry in json.loads(Path(path).read_text()).items():
             seconds[file].append(entry["seconds"])
-            tests[file] += entry["tests"]
     lines = [
-        f"{json.dumps(_key(file))}: {fsum(seconds[file]) / tests[file]:.2f}"
-        for file in sorted(tests)
-        if tests[file]
+        f"{json.dumps(_key(file))}: {sum(values) / len(values):.2f}"
+        for file, values in sorted(seconds.items())
     ]
     DURATIONS.write_text("{\n" + ",\n".join(lines) + "\n}\n")
     print(f"{DURATIONS.name}: {len(lines)} files from {len(paths)} shard records")
