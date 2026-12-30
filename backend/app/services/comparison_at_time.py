@@ -82,6 +82,12 @@ class _TimedSeries:
     readings: _Readings | None = None
     # The plot leaves out a series with any sample it cannot place, so its cells do too.
     unplaced: ComparisonTimeReason | None = None
+    # Counts selected bad readings, which the plot draws and a cell never reports.
+    plotted: bool = False
+
+    @property
+    def usable(self) -> bool:
+        return self.plotted and self.unplaced is None
 
     def order_assays(self) -> None:
         if self.unplaced is None and self.assay_readings.hours:
@@ -154,9 +160,15 @@ class ComparisonAtTimes:
             ),
         )
 
+    def _candidates(self, run_id: str, metric_code: str) -> list[_TimedSeries]:
+        """Return the series the plot can use, or every registered series when it can use none."""
+        registered = list(self._series.get((run_id, metric_code), {}).values())
+        return [item for item in registered if item.usable] or registered
+
     def identity(self, result: RunComparisonTimeResult) -> TimeSeriesIdentity:
         """Return the compatibility identity of a cell with a value."""
-        return next(iter(self._series[result.run_id, result.metric_code].values())).identity
+        [series] = self._candidates(result.run_id, result.metric_code)
+        return series.identity
 
     def read_channels(
         self,
@@ -182,6 +194,7 @@ class ComparisonAtTimes:
             if (anchored or absolute) and series.points.missing_instant_count:
                 channel.unplaced = "missing_absolute_timestamps"
                 continue
+            channel.plotted = bool(series.points.plottable.any())
             channel.readings = self._channel_readings(series, anchor)
 
     def _channel_readings(
@@ -247,7 +260,7 @@ class ComparisonAtTimes:
                         row.basis,
                     ),
                 )
-            if row.quality == "bad" or row.quality not in qualities:
+            if row.quality not in qualities:
                 continue
             placement = place_sample(row.sample_time_hours, row.sample_ts_utc, view)
             if placement.missing is not None:
@@ -255,24 +268,33 @@ class ComparisonAtTimes:
             elif placement.view_hours is None:
                 series[key].unplaced = "missing_relative_time"
             else:
-                series[key].assay_readings.append(placement.view_hours, row.canonical_value_numeric)
+                series[key].plotted = True
+                if row.quality != "bad":
+                    series[key].assay_readings.append(
+                        placement.view_hours, row.canonical_value_numeric
+                    )
 
     def results(self, run_ids: list[str]) -> list[RunComparisonTimeResult]:
         """Return one cell per run and request; a cell without a value names the reason."""
-        for series in self._series.values():
+        for key in self._series:
+            series = self._candidates(*key)
             if len(series) == 1:
-                next(iter(series.values())).order_assays()
+                series[0].order_assays()
         cells = []
         for column in self.columns:
             for run_id in run_ids:
-                series = self._series.get((run_id, column.metric_code), {})
+                series = self._candidates(run_id, column.metric_code)
                 result = RunComparisonTimeResult(
                     run_id=run_id, series_count=len(series), **column.model_dump()
                 )
                 if len(series) == 1:
-                    next(iter(series.values())).fill_nearest(result)
+                    series[0].fill_nearest(result)
+                elif any(item.usable for item in series):
+                    result.reason = "multiple_series"
                 else:
-                    result.reason = "multiple_series" if series else "no_value"
+                    result.reason = next(
+                        (item.unplaced for item in series if item.unplaced), "no_value"
+                    )
                 if self._anchored_runs is not None and run_id not in self._anchored_runs:
                     result.reason = "missing_anchor"
                 cells.append(result)

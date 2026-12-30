@@ -320,6 +320,7 @@ def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
         for key, value in comparison_response.json().items()
         if key
         not in {
+            "calculation_version",
             "fingerprint",
             "catalog_fingerprint",
             "events",

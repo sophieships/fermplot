@@ -709,6 +709,7 @@ class RunComparisonResponse(ResponseModel):
 
     series_representation: LiveSeriesRepresentation
     request: RunComparisonRequest
+    calculation_version: int
     fingerprint: str
     catalog_fingerprint: str
     input_revisions: list[RunDataRevision]
