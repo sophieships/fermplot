@@ -1,7 +1,7 @@
 """Pytest plugin that gives each CI shard whole test files before pytest collects.
 
-``CI_SHARD=K/N`` replaces the test paths of the run with the files the longest-processing-time
-split assigns to shard K, heaviest first. A run whose ``-m`` starts with a sharded marker divides
+``CI_SHARD=K/N`` limits the run to the files the longest-processing-time split assigns to shard K
+and orders their tests heaviest file first. A run whose ``-m`` starts with a sharded marker divides
 the test files under those paths that name it; any other run, such as the unit tests' ``not ...``,
 divides them all. The split depends only on those files and their recorded seconds
 (``tests.ci_shard_weights``). Every collection refuses a test whose file does not name its sharded
@@ -21,6 +21,9 @@ SHARDED_MARKERS = ("integration", "synth")
 
 # `tests.scientific_regression.report verify` runs on the first shard and needs this file's cases.
 ANCHORED = "tests/test_scientific_regression.py"
+
+# The position in the split of each absolute path the shard runs.
+RANKS = pytest.StashKey[dict[Path, int]]()
 
 
 def parse_shard(value):
@@ -73,6 +76,11 @@ class _Recorder:
         self.target.write_text(json.dumps(record, indent=1) + "\n")
 
 
+def _absolute(config, path):
+    # Not resolve(): pytest does not follow a symlink in an argument either.
+    return Path(os.path.abspath(config.invocation_params.dir / path))
+
+
 def pytest_configure(config):
     """Narrow the run to its shard, here and in every xdist worker, and register the recorder."""
     if value := os.getenv("CI_SHARD"):
@@ -80,15 +88,34 @@ def pytest_configure(config):
         word = config.option.markexpr.partition(" ")[0]
         marker = word if word in SHARDED_MARKERS else None
         files = files_under(config.args, config.getini("python_files"), marker)
-        config.args[:] = split(files, recorded(), count)[index - 1]
+        shard = split(files, recorded(), count)[index - 1]
+        config.stash[RANKS] = {_absolute(config, path): rank for rank, path in enumerate(shard)}
+        # Pytest lists a file's whole directory again for each file argument, so a directory
+        # argument stays one argument and pytest_ignore_collect drops the other shards' files.
+        config.args[:] = [
+            arg
+            for arg in config.args
+            if Path(arg).is_dir() or _absolute(config, arg) in config.stash[RANKS]
+        ]
     if (target := os.getenv("CI_SHARD_DURATIONS_OUT")) and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_Recorder(Path(target)), "ci-shard-durations")
 
 
-# Outermost: it sees the tests that pytest deselects by marker and the markers other hooks add.
+def pytest_ignore_collect(collection_path, config):
+    """Refuse the test files of the other shards before pytest imports them."""
+    ranks = config.stash.get(RANKS, None)
+    if ranks is not None and collection_path not in ranks and collection_path.is_file():
+        return True
+    return None
+
+
+# Outermost: it sees the tests that pytest deselects by marker and the markers other hooks add,
+# and every other hook sees the tests in the shard's order.
 @pytest.hookimpl(wrapper=True, tryfirst=True)
-def pytest_collection_modifyitems(items):
-    """Refuse a test that carries a sharded marker its file does not name."""
+def pytest_collection_modifyitems(config, items):
+    """Order the shard's tests and refuse one that carries a sharded marker its file does not name."""
+    if (ranks := config.stash.get(RANKS, None)) is not None:
+        items.sort(key=lambda item: ranks[item.path])
     collected = list(items)
     result = yield
     for marker in SHARDED_MARKERS:

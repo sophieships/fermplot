@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from itertools import groupby
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -75,6 +76,51 @@ def test_a_run_that_only_excludes_markers_splits_files_that_name_none(tmp_path):
 
     assert ["::test_first" in listing for listing in listings] == [True, False]
     assert ["::test_second" in listing for listing in listings] == [False, True]
+
+
+def test_a_shard_of_a_directory_collects_its_own_files_heaviest_first(monkeypatch):
+    monkeypatch.chdir(BACKEND)
+    weights = json.loads((BACKEND / "tests/synth-durations.json").read_text())
+    seconds = {f"tests/{key}.py": value for key, value in weights.items()}
+    shard = split(files_under(["tests"], ["test_*.py"], "synth"), seconds, 3)[1]
+
+    listing = _pytest(
+        *("tests", "--collect-only", "-m", "synth and not integration"),
+        CI_SHARD="2/3",
+        CI_SHARD_DURATIONS_FILE="synth-durations.json",
+    )
+
+    collected = [line.split("::")[0] for line in listing.splitlines() if "::" in line]
+    files = [path for path, _ in groupby(collected)]
+    assert files == [path for path in shard if path in files]
+    assert set(shard) & set(seconds) <= set(files)
+
+
+@pytest.mark.parametrize("directory", [True, False], ids=["directory", "files"])
+def test_a_shard_without_a_file_reports_that_it_collected_no_tests(tmp_path, directory):
+    file = tmp_path / "test_only.py"
+    file.write_text("def test_only(): pass\n")
+
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _pytest(
+            *("-p", "tests.ci_shards", "--rootdir", str(tmp_path)),
+            str(tmp_path if directory else file),
+            CI_SHARD="2/2",
+        )
+
+    assert error.value.returncode == pytest.ExitCode.NO_TESTS_COLLECTED
+
+
+def test_a_file_named_twice_runs_once(tmp_path):
+    file = tmp_path / "test_only.py"
+    file.write_text("def test_only(): pass\n")
+
+    output = _pytest(
+        *("-p", "tests.ci_shards", "--rootdir", str(tmp_path), str(tmp_path), str(file)),
+        CI_SHARD="1/1",
+    )
+
+    assert "1 passed" in output
 
 
 @pytest.mark.parametrize("index", [1, 2])
