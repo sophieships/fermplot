@@ -157,7 +157,8 @@ def _end_attempt_connections(engine, application_name: str) -> None:
         results = db.execute(
             text(
                 "SELECT pid, pg_terminate_backend(pid, :timeout_ms) FROM pg_stat_activity"
-                " WHERE application_name = :name AND pid <> pg_backend_pid()"
+                " WHERE application_name = :name AND datname = current_database()"
+                " AND pid <> pg_backend_pid()"
             ),
             {"name": application_name, "timeout_ms": int(_DEADLINE_SECONDS * 1000)},
         ).all()
