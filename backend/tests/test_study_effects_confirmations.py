@@ -39,9 +39,8 @@ def live(prepared_studies):
     plan = replace(EFFECTS_PLAN, response_limits={titer.id: limit})
 
     def run(value, *, method="last:v1", left=(), right=(), dose="1", **declarations):
-        made = prepared_studies.run(
-            {titer.id: value}, {DOSE.id: dose}, design_role="validation", **declarations
-        )
+        declarations = {"design_role": "validation", **declarations}
+        made = prepared_studies.run({titer.id: value}, {DOSE.id: dose}, **declarations)
         (cell,) = made.cells
         evidence = PreparedEvidence.model_construct(
             output_unit=None,
@@ -57,20 +56,47 @@ def live(prepared_studies):
         changed = cell.model_copy(update={"scalar": scalar, "evidence": evidence})
         return made.model_copy(update={"cells": [changed]})
 
-    def read(*runs, scale=Scale.RAW):
-        study = prepared_studies.study([titer], [*fitted, *runs])
+    def respond(*runs, first=fitted[0], scale=Scale.RAW):
+        study = prepared_studies.study([titer], [first, *fitted[1:], *runs])
         result, _, _ = study_effects(
             study, (DOSE,), {titer.id: prepared_studies.scale(scale)}, plan
         )
         (response,) = result.responses
+        return response
+
+    def read(*runs, **options):
+        response = respond(*runs, **options)
         assert response.outcome == "fitted", response.refusal or response.withheld
         return response
 
-    return SimpleNamespace(run=run, read=read)
+    return SimpleNamespace(run=run, respond=respond, read=read)
 
 
 def _observed(group):
     return {run.run_id: (run.value, run.limits[0].verdict) for run in group.runs}
+
+
+def test_a_fitted_run_with_only_a_censored_assay_withholds_the_whole_fit(live):
+    below_1 = live.run(None, method="max:v1", left=(1.0,), design_role="factorial")
+
+    response = live.respond(first=below_1)
+
+    assert (response.outcome, response.withheld) == ("withheld", "censored_response")
+    assert response.exclusions == {"censored_response": 1}
+    assert response.fit is None
+
+
+def test_a_preparation_shared_with_a_fitted_run_is_not_an_independent_check(live):
+    shared = {"replicate_kind": "grouped", "replicate_group": "P"}
+    fitted = live.run(4.0, design_role="factorial", **shared)
+
+    (group,) = live.read(
+        live.run(4.0, **shared), live.run(3.0, **shared), first=fitted
+    ).fit.confirmations
+
+    assert group.reason == "replicate_group_inconsistent"
+    assert group.prediction.interval is None
+    assert group.units is group.mean is group.inside is None
 
 
 @pytest.mark.parametrize(

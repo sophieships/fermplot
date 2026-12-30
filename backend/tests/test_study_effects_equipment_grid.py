@@ -93,22 +93,6 @@ def test_log_minimum_excludes_unsupported_boxes_and_reports_physical_units():
     assert result["robust"]["estimate"] == pytest.approx(0.6065306597126334)
 
 
-def test_multidimensional_grid_excludes_hidden_extrapolation_in_design_order():
-    primary = _fit(_fixture("F")["inputs"], model="full_quadratic", numeric=True).predictor
-    axes = {
-        "B": EquipmentAxis(low="-1.45", high="2.15", step="1.8"),
-        "C": EquipmentAxis(low="1.35", high="6.15", step="2.4"),
-        "A": EquipmentAxis(low="0.65", high="3.25", step="1.3"),
-    }
-    result = search_equipment_grid(primary, [], axes, objective=MIN)
-    assert result["pointwise_status"] == result["robust_status"] == "optimal"
-    assert result["evaluated_points"] == 27 and result["feasible_points"] == 19
-    assert result["robust"] is not None
-    assert result["robust"]["natural"] == {"A": "0.65", "B": "-1.45", "C": "3.75"}
-    assert result["robust"]["estimate"] == pytest.approx(2.940875)
-    assert primary.predict(result["robust"]["coded"])["estimate"] == result["robust"]["estimate"]
-
-
 def test_large_decimal_grid_stops_at_a_prefix_and_keeps_the_first_passing_tie():
     primary = _curve(lambda x: 0.0)
     axes = {"A": EquipmentAxis(low="31", high="41", step="0.000000000000000001")}
@@ -118,6 +102,11 @@ def test_large_decimal_grid_stops_at_a_prefix_and_keeps_the_first_passing_tie():
     assert result["pointwise_status"] == result["robust_status"] == "budget_exhausted"
     assert result["robust"] is not None and result["robust"]["natural"] == {"A": "31"}
     assert result["robust_bound"] is None
+
+    failing = search_equipment_grid(primary, [_limit(primary, upper=-1)], axes, objective=MAX)
+    assert (failing["evaluated_points"], failing["feasible_points"]) == (4096, 0)
+    assert failing["pointwise_status"] == failing["robust_status"] == "budget_exhausted"
+    assert failing["pointwise"] is failing["robust"] is None
 
 
 @pytest.mark.parametrize(

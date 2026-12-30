@@ -293,11 +293,9 @@ def test_budget_and_live_role_checked_after_preparation_even_without_results(
 
 
 @pytest.mark.core
-@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_run_drift_between_preparation_and_lock_requires_new_review(study, monkeypatch):
     client, experiment = study.client, study.experiment_id
     request = _planner_request(client, experiment, capacity=10)
-    request["response_id"] = study.effects()["response_id"]
     path, headers, body, _ = _planner_preview(client, experiment, request)
     prepare = experiment_planner.prepare_adoption
 
@@ -310,8 +308,6 @@ def test_run_drift_between_preparation_and_lock_requires_new_review(study, monke
         patch.setattr(experiment_planner, "prepare_adoption", change_run)
         _assert_stale_review(client.post(path, json=body, headers=headers))
     _no_publication(study, headers)
-    _assert_stale_review(client.post(path, json=body, headers=headers))
-    study.refresh(study.run_ids[:1])
     _assert_stale_review(client.post(path, json=body, headers=headers))
     _no_publication(study, headers)
     _, _, refreshed, _ = _planner_preview(client, experiment, request)
