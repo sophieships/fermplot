@@ -312,8 +312,76 @@ def test_all_bad_channel_acquisition_does_not_exclude_its_run(planning):
     assert line["n"] == [2, 2]
     assert line["mean"] == [15, 17]
     [at_time] = body["at_time_results"]
+    assert (at_time["n"], at_time["mean"], at_time["excluded_runs"]) == (2, 15, [])
+
+
+@pytest.mark.parametrize(
+    ("second_quality", "selected"),
+    [("good", None), ("bad", ["good", "suspect", "bad"])],
+)
+def test_two_usable_channel_acquisitions_withhold_the_line_and_the_cell(
+    planning, second_quality, selected
+):
+    client, engine, _ = planning
+    first, second = _execution_rows(engine, statuses=("completed",) * 2)
+    plan_treatment_cohort(client, [first, second], ["1", "1"])
+    _channel(engine, first, [(0, 10, "good")])
+    _channel(engine, first, [(0, 100, second_quality)], new_acquisition=True)
+    _channel(engine, second, [(0, 20, "good")])
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [first, second],
+            quality=selected,
+            at_times=[{"metric_code": METRIC_CODE, "requested_hours": 0}],
+        )
+    )
+    [line], [at_time] = body["treatment_series"], body["at_time_results"]
+    for result in (line, at_time):
+        assert result["excluded_runs"] == [{"run_id": first, "reason": "multiple_series"}]
+    assert (line["n"], line["mean"]) == ([1], [20])
     assert (at_time["n"], at_time["mean"]) == (1, 20)
-    assert at_time["excluded_runs"] == [{"run_id": first, "reason": "multiple_series"}]
+
+
+def test_cells_read_the_nearest_observation_where_the_line_interpolates(planning):
+    client, engine, _ = planning
+    [run_id] = _execution_rows(engine)
+    plan_treatment_cohort(client, [run_id], ["1"])
+    _channel(engine, run_id, [(0, 10, "good"), (1, 20, "good"), (2, 30, "good")])
+    _channel(engine, run_id, [(0.75, 500, "bad")], new_acquisition=True)
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [run_id],
+            at_times=[{"metric_code": METRIC_CODE, "requested_hours": 0.75}],
+        )
+    )
+    [at_time] = body["at_time_results"]
+    assert (at_time["n"], at_time["mean"]) == (1, 20)
+
+
+def test_cells_without_a_usable_acquisition_name_the_missing_input(planning):
+    client, engine, _ = planning
+    unusable, untimed = _execution_rows(engine, statuses=("completed",) * 2)
+    plan_treatment_cohort(client, [unusable, untimed], ["1", "1"])
+    _channel(engine, unusable, [(1, 10, "bad")], anchor=0)
+    _channel(engine, unusable, [(1, None, "good")], new_acquisition=True, timestamped=True)
+    _channel(engine, untimed, [(1, 10, "bad")], anchor=0)
+    _channel(engine, untimed, [(1, 10, "good")], new_acquisition=True)
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [unusable, untimed],
+            event_anchor_kind=ANCHOR,
+            at_times=[{"metric_code": METRIC_CODE, "requested_hours": 1}],
+        )
+    )
+    [at_time] = body["at_time_results"]
+    assert (at_time["n"], at_time["mean"]) == (0, None)
+    assert at_time["excluded_runs"] == [
+        {"run_id": unusable, "reason": "no_value"},
+        {"run_id": untimed, "reason": "missing_absolute_timestamps"},
+    ]
 
 
 def test_event_alignment_keeps_pre_anchor_times_and_reports_left_out_runs(planning):
@@ -400,13 +468,32 @@ def test_all_bad_assay_acquisition_does_not_exclude_its_run(client, assay_auth):
     [excluded] = sparse["quality_exclusions"]
     plotted = next(series for series in sparse["assay_series"] if series["run_id"] == first)
     assert excluded["descriptor"]["acquisition"]["id"] != plotted["descriptor"]["acquisition"]["id"]
-    body = comparison_body(compare_treatment_cohort(client, [first, second], metrics=["glucose"]))
+    at_times = [{"metric_code": "glucose", "requested_hours": 0}]
+    body = comparison_body(
+        compare_treatment_cohort(client, [first, second], metrics=["glucose"], at_times=at_times)
+    )
     [grid], [line] = body["treatment_grids"], body["treatment_series"]
     assert grid["times"] == [0, 1]
     assert line["run_ids"] == [first, second]
     assert line["excluded_runs"] == []
     assert line["n"] == [2, 2]
     assert line["mean"] == [15, 17]
+    [at_time] = body["at_time_results"]
+    assert (at_time["n"], at_time["mean"], at_time["excluded_runs"]) == (2, 15, [])
+
+    with_bad = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [first, second],
+            metrics=["glucose"],
+            at_times=at_times,
+            quality=["good", "suspect", "bad"],
+        )
+    )
+    [line], [at_time] = with_bad["treatment_series"], with_bad["at_time_results"]
+    for result in (line, at_time):
+        assert result["excluded_runs"] == [{"run_id": first, "reason": "multiple_series"}]
+    assert (at_time["n"], at_time["mean"]) == (1, 20)
 
 
 @pytest.mark.parametrize("include_members", [False, True])
@@ -500,11 +587,60 @@ def test_excluded_assay_series_does_not_hide_its_runs_eligible_series(client, as
             value_numeric=2,
         )
 
-    body = comparison_body(compare_treatment_cohort(client, [run_id], metrics=["glucose"]))
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [run_id],
+            metrics=["glucose"],
+            at_times=[{"metric_code": "glucose", "requested_hours": 2}],
+        )
+    )
     [grid], [line] = body["treatment_grids"], body["treatment_series"]
     assert [item["reason"] for item in body["missing_series"]] == ["missing_relative_time"]
     assert _point(grid, line, 2) == (1, 6, None, None, None)
     assert (line["run_ids"], line["excluded_runs"]) == ([run_id], [])
+    [at_time] = body["at_time_results"]
+    assert (at_time["n"], at_time["mean"], at_time["excluded_runs"]) == (1, 6, [])
+
+
+@pytest.mark.parametrize("bad_selected", [False, True])
+def test_selected_bad_assay_without_a_time_leaves_out_the_line_and_the_cell(
+    client, assay_auth, bad_selected
+):
+    client.headers["Authorization"] = assay_auth
+    run_id = create_run("Untimed bad assay")
+    plan_treatment_cohort(client, [run_id], ["1"])
+    for quality, fields in (
+        ("good", {"sample_time_hours": 2}),
+        ("bad", {"sample_ts_utc": CLOCK}),
+    ):
+        sample_id = manual_sample(client, client.headers, run_id, sample_code=quality, **fields)
+        manual_result(
+            client,
+            client.headers,
+            sample_id,
+            measurement_type_code="glucose",
+            unit_symbol="g/L",
+            value_numeric=6,
+            quality=quality,
+        )
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [run_id],
+            metrics=["glucose"],
+            quality=["good", "bad"] if bad_selected else ["good"],
+            at_times=[{"metric_code": "glucose", "requested_hours": 2}],
+        )
+    )
+    [line], [at_time] = body["treatment_series"], body["at_time_results"]
+    if bad_selected:
+        assert line["excluded_runs"] == [{"run_id": run_id, "reason": "no_readings"}]
+        assert at_time["excluded_runs"] == [{"run_id": run_id, "reason": "missing_relative_time"}]
+        assert at_time["n"] == 0
+    else:
+        assert (line["n"], line["mean"]) == ([1], [6])
+        assert (at_time["n"], at_time["mean"]) == (1, 6)
 
 
 def test_assay_union_over_budget_uses_regular_grid_with_censored_breaks(client, assay_auth):

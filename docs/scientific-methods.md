@@ -44,7 +44,15 @@ and moments in exact rationals before a single final binary64 rounding.
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
   the five-point minimum from [Hall et al. (2014)][hall-2014]. Comparison interpolation and
   summary statistics follow [NIST DLMF 3.3.E14][dlmf-3-3-14] and
-  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]). Treatment lines interpolate between
+  bracketing readings; requested-time cells take the nearest reading (within 1 h for channels,
+  4 h for assays) and never interpolate. Both leave out a series that has no numeric reading
+  at the selected quality or that has a reading the alignment cannot place, and both withhold
+  a run with more than one usable series (`multiple_series`; per panel for lines, per metric
+  for cells). Bad readings count towards that check only when selected, and never supply a
+  cell value. `COMPARISON_CALCULATION_VERSION`
+  (`backend/app/services/comparison_collectors.py`) enters each comparison fingerprint and
+  export, so a link saved under another calculation asks for a refresh.
 
 ## Reactor material balances
 

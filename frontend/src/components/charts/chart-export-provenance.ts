@@ -7,6 +7,7 @@ export interface ScientificProvenance {
   series_representation?: typeof SERIES_REPRESENTATION | typeof LIVE_SERIES_REPRESENTATION;
   series_descriptors?: readonly SeriesDescriptor[];
   input_revisions: readonly { run_id: string; data_revision: DataRevision }[];
+  calculation_version?: number;
   catalog_fingerprint: string;
   fingerprint?: string;
 }

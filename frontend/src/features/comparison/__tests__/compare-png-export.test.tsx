@@ -54,6 +54,7 @@ async function exportPng() {
   await userEvent.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Export PNG' }));
   await waitFor(() => expect(downloads).toHaveLength(1));
+  expect(atob(String(downloads[0].source).split(',')[1])).toContain('"calculation_version":1');
   return rasterizedChart();
 }
 

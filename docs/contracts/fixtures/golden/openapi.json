@@ -38041,6 +38041,10 @@
             "title": "At Time Results",
             "type": "array"
           },
+          "calculation_version": {
+            "title": "Calculation Version",
+            "type": "integer"
+          },
           "catalog_fingerprint": {
             "title": "Catalog Fingerprint",
             "type": "string"
@@ -38198,6 +38202,7 @@
         "required": [
           "series_representation",
           "request",
+          "calculation_version",
           "fingerprint",
           "catalog_fingerprint",
           "input_revisions",

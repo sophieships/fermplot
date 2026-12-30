@@ -488,12 +488,14 @@ it('records the displayed revision map and fingerprint in comparison exports and
     input_revisions: [
       { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '9007199254740993' },
     ],
+    calculation_version: 3,
     catalog_fingerprint: 'a'.repeat(64),
     fingerprint: 'b'.repeat(64),
   };
   const csv = cohortBundleCsv([TITER_PANEL], 'inoculation', provenance);
   expect(csv.split('\n')[0]).toContain('fermplot_provenance');
   expect(csv.split('\n')[0]).toContain('9007199254740993');
+  expect(csv.split('\n')[0]).toContain('""calculation_version"":3');
   const longCsv = cohortBundleLongCsv([TITER_PANEL], 'inoculation', provenance);
   expect(longCsv.split('\n')[0]).toBe(csv.split('\n')[0]);
   const url = comparisonShareUrl(
@@ -520,6 +522,7 @@ it('records the displayed revision map and fingerprint in comparison exports and
   });
   expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual({
     series_representation: 'acquisition-v2',
+    calculation_version: 3,
     catalog_fingerprint: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     fingerprint: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
     input_revisions: [

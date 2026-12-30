@@ -68,6 +68,7 @@ export function useCompareExports({
           const pngProvenance = provenance && {
             series_representation: provenance.series_representation,
             input_revisions: provenance.input_revisions,
+            calculation_version: provenance.calculation_version,
             catalog_fingerprint: provenance.catalog_fingerprint,
             fingerprint: provenance.fingerprint,
             series_descriptors: panel.series.flatMap(({ descriptor }) =>
