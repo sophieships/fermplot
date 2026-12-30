@@ -147,12 +147,12 @@ def test_prepare_refuses_a_volume_source_it_cannot_resolve(lab):
     assert (result.reason, result.role) == ("run_fact_acquisition_none", "run.volume")
 
     _probe(lab)
-    _probe(lab, "second-probe.csv", readings="5,2\n15,1.9\n25,1.8\n")
+    _probe(lab, "second-probe.csv", readings="20,1.8\n30,1.7\n")
     result = _prepare_version(lab, version, plan).result
     assert (result.reason, result.role, result.time_hours) == (
         "run_fact_acquisition_ambiguous",
         "run.volume",
-        5.0,
+        20.0,
     )
 
     lab.client.put(
