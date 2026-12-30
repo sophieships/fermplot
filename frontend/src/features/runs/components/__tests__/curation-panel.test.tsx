@@ -419,4 +419,155 @@ describe('a value edit', () => {
     for (const name of ['1.0 h · 12.5 AU · suspect', '2.0 h · 0.5 AU · unknown quality'])
       expect(screen.getByRole('option', { name })).toBeInTheDocument();
   });
+
+  const TITER_ID = '99999999-9999-9999-9999-999999999993';
+  const TEMPERATURE_ID = '99999999-9999-9999-9999-999999999994';
+  const titer = stored(0, 1, 2.5, {
+    column_name: 'Titer',
+    measurement_type_id: TITER_ID,
+    unit: 'g/L',
+  });
+  const temperature = stored(3, 4, 37, {
+    column_name: 'Temperature',
+    measurement_type_id: TEMPERATURE_ID,
+    unit: '°C',
+  });
+
+  function serveTiterAndTemperature() {
+    api.on('get', '/api/runs/{run_id}/curation-metrics', {
+      metrics: [
+        { id: TITER_ID, label: 'Titer', count: 1 },
+        { id: TEMPERATURE_ID, label: 'Temperature', count: 1 },
+      ],
+    });
+    api.on('get', MEASUREMENTS, ({ query }) => ({
+      run_id: RUN_ID,
+      total: 1,
+      measurements: query.get('measurement_type_id') === TITER_ID ? [titer] : [temperature],
+    }));
+  }
+
+  async function openOnlyPoint(metric: string) {
+    await choose('Metric', metric);
+    const trigger = screen.getByRole('button', { name: 'Edit value' });
+    await waitFor(() => expect(trigger).toBeEnabled());
+    await userEvent.click(trigger);
+    return within(screen.getByRole('dialog', { name: 'Confirm value edit' }));
+  }
+
+  async function draftTiterEdit() {
+    const dialog = await openOnlyPoint('Titer');
+    await choose('Measurement', '1.0 h · 2.5 g/L · good');
+    await userEvent.type(dialog.getByLabelText('Numeric value'), '2.8');
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Titer dilution');
+    await userEvent.click(dialog.getByRole('radio', { name: 'Correction' }));
+    await userEvent.type(dialog.getByLabelText('Note (optional)'), 'Dilution was 1:5');
+    return dialog;
+  }
+
+  function expectBlankDraft(dialog: ReturnType<typeof within>) {
+    expect(dialog.getByLabelText('Numeric value')).toHaveValue(null);
+    expect(dialog.getByRole('combobox', { name: 'Measurement' })).toHaveTextContent(
+      'Select measurement'
+    );
+    expect(dialog.getByLabelText('Reason')).toHaveValue('');
+    expect(dialog.getByLabelText('Note (optional)')).toHaveValue('');
+    for (const radio of dialog.getAllByRole('radio')) expect(radio).not.toBeChecked();
+  }
+
+  it.each([
+    ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+  ])('dismissed with %s leaves nothing behind for another metric', async (_, dismiss) => {
+    serveTiterAndTemperature();
+    await renderCuration();
+    await draftTiterEdit();
+    await dismiss();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    const dialog = await openOnlyPoint('Temperature');
+    expectBlankDraft(dialog);
+
+    await choose('Measurement', '4.0 h · 37 °C · good');
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+    expect(edits()).toHaveLength(0);
+
+    await userEvent.type(dialog.getByLabelText('Numeric value'), '36.5');
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Probe offset');
+    await userEvent.click(dialog.getByRole('radio', { name: 'Correction' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(edits().map(({ body }) => body)).toEqual([
+      {
+        point: { ...pointAt(3), column_name: 'Temperature' },
+        measurement_type_id: TEMPERATURE_ID,
+        unit: '°C',
+        reason: 'Probe offset',
+        value_numeric: 36.5,
+        change_reason: 'correction',
+      },
+    ]);
+  });
+
+  it('starts over when the picked measurement comes back in another unit', async () => {
+    serveTiterAndTemperature();
+    api.on(
+      'post',
+      EDIT_VALUE,
+      refusal(409, {
+        code: 'point_channel_changed',
+        message: 'The unit of this measurement changed.',
+        measurement_type_id: TITER_ID,
+        unit: 'mg/L',
+      })
+    );
+    await renderCuration();
+    const dialog = await draftTiterEdit();
+    api.on('get', MEASUREMENTS, {
+      run_id: RUN_ID,
+      total: 1,
+      measurements: [{ ...titer, unit: 'mg/L' }],
+    });
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+
+    await waitFor(() => expectBlankDraft(dialog));
+  });
+
+  it('tells apart measurements whose times round to the same tenth of an hour', async () => {
+    const minuteLater = 1 + 1 / 60;
+    const secondLater = 3 + 1 / 3600;
+    const measurements = [
+      stored(0, 1, 0.5),
+      stored(1, minuteLater, 0.5),
+      stored(2, 2, 0.5),
+      stored(3, 3, 0.5),
+      stored(4, secondLater, 0.5),
+      stored(5, 4, 0.5),
+      stored(5, 4, 0.5, { column_name: 'OD probe 2' }),
+    ];
+    api.on('get', MEASUREMENTS, { run_id: RUN_ID, total: measurements.length, measurements });
+    await renderCuration();
+    const dialog = await openOnlyPoint('OD 600 (AU)');
+    await userEvent.click(dialog.getByRole('combobox', { name: 'Measurement' }));
+
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      '1.00 h · 0.5 AU · good',
+      '1.02 h · 0.5 AU · good',
+      '2.0 h · 0.5 AU · good',
+      '3.0000 h · 0.5 AU · good',
+      '3.0003 h · 0.5 AU · good',
+      '4.0 h · 0.5 AU · good · Uploaded file · row 5 · OD 600 (AU)',
+      '4.0 h · 0.5 AU · good · Uploaded file · row 5 · OD probe 2',
+    ]);
+
+    await userEvent.click(screen.getByRole('option', { name: '1.02 h · 0.5 AU · good' }));
+    await userEvent.type(dialog.getByLabelText('Numeric value'), '0.6');
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Bubble');
+    await userEvent.click(dialog.getByRole('radio', { name: 'Correction' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+
+    await waitFor(() => expect(edits()).toHaveLength(1));
+    expect(edits()[0].body).toMatchObject({ point: pointAt(1), value_numeric: 0.6 });
+  });
 });

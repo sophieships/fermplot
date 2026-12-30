@@ -1,5 +1,5 @@
 import { IconRotate, IconShieldExclamation } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,14 +30,47 @@ import {
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { observationOriginLabel } from '@/lib/series-identity';
 import { humanizeCode, QUALITY_META } from '@/lib/status';
 import { pointAddressKey } from '@/lib/validation/curation.schema';
 
-function pointLabel(point: StoredPoint): string {
-  return `${formatElapsedHours(point.time_hours)} · ${formatMeasurement(
-    point.curated_value_numeric,
-    point.unit
-  )} · ${Object.hasOwn(QUALITY_META, point.curated_quality) ? point.curated_quality : 'unknown quality'}`;
+/** Elapsed time to the tenth of an hour, or as finely as it takes (to 0.0001 h) to part near times. */
+function distinctTimeLabels(points: readonly StoredPoint[]): string[] {
+  const timesByTenth = new Map<string, Set<number>>();
+  for (const { time_hours } of points) {
+    const tenth = formatElapsedHours(time_hours);
+    timesByTenth.set(tenth, (timesByTenth.get(tenth) ?? new Set()).add(time_hours));
+  }
+  const decimalsByTenth = new Map(
+    [...timesByTenth].map(([tenth, times]) => [
+      tenth,
+      [1, 2, 3].find(
+        (decimals) =>
+          new Set([...times].map((time) => formatElapsedHours(time, decimals))).size === times.size
+      ) ?? 4,
+    ])
+  );
+  return points.map(({ time_hours }) =>
+    formatElapsedHours(time_hours, decimalsByTenth.get(formatElapsedHours(time_hours)))
+  );
+}
+
+function labelPoints(points: readonly StoredPoint[]): { point: StoredPoint; label: string }[] {
+  const times = distinctTimeLabels(points);
+  const uses = new Map<string, number>();
+  for (const time of times) uses.set(time, (uses.get(time) ?? 0) + 1);
+  return points.map((point, index) => {
+    const parts = [
+      times[index],
+      formatMeasurement(point.curated_value_numeric, point.unit),
+      Object.hasOwn(QUALITY_META, point.curated_quality)
+        ? point.curated_quality
+        : 'unknown quality',
+    ];
+    if (uses.get(times[index]) !== 1)
+      parts.push(observationOriginLabel({ kind: 'source_cell', ...point }));
+    return { point, label: parts.join(' · ') };
+  });
 }
 
 export interface ReverseActionDialogProps {
@@ -166,6 +199,10 @@ export function ReverseActionDialog({
   );
 }
 
+function findPoint(points: readonly StoredPoint[], key: string): StoredPoint | null {
+  return points.find((point) => pointAddressKey(point) === key) ?? null;
+}
+
 export interface EditValueDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -194,17 +231,41 @@ export function EditValueDialog({
   onError,
   onFailure,
 }: EditValueDialogProps) {
-  const [editPointKey, setEditPointKey] = useState('');
+  const [picked, setPicked] = useState<StoredPoint | null>(null);
   const [editReason, setEditReason] = useState('');
   const [editValue, setEditValue] = useState('');
   const [changeReason, setChangeReason] = useState<ChangeReason | null>(null);
   const [changeReasonNote, setChangeReasonNote] = useState('');
   const [changeReasonError, setChangeReasonError] = useState<string | null>(null);
+  const options = useMemo(() => labelPoints(selected), [selected]);
+  const editPoint = picked && findPoint(selected, pointAddressKey(picked));
+
+  function resetDraft() {
+    setPicked(null);
+    setEditReason('');
+    setEditValue('');
+    setChangeReason(null);
+    setChangeReasonNote('');
+    setChangeReasonError(null);
+  }
+
+  function changeOpen(next: boolean) {
+    if (!next) resetDraft();
+    onOpenChange(next);
+  }
+
+  // A refetch can remap the picked measurement while the dialog is open, and the typed value
+  // would then be submitted in the new unit.
+  if (
+    picked &&
+    (editPoint?.measurement_type_id !== picked.measurement_type_id ||
+      editPoint.unit !== picked.unit)
+  )
+    resetDraft();
 
   async function submitEditValue() {
     const trimmedValue = editValue.trim();
     const numericValue = Number(trimmedValue);
-    const editPoint = selected.find((point) => pointAddressKey(point) === editPointKey);
     if (!editPoint || !editReason.trim() || !trimmedValue || !Number.isFinite(numericValue)) {
       onError('Measurement, numeric value, and reason are required.');
       return;
@@ -228,16 +289,11 @@ export function EditValueDialog({
       setEditValue('');
       return;
     }
-    onOpenChange(false);
-    setEditPointKey('');
-    setEditReason('');
-    setEditValue('');
-    setChangeReason(null);
-    setChangeReasonNote('');
+    changeOpen(false);
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <span title={blockedReason}>
         <DialogTrigger asChild>
           <Button variant="outline" disabled={triggerDisabled}>
@@ -255,14 +311,17 @@ export function EditValueDialog({
         </DialogHeader>
         <div className="grid gap-3">
           <Label htmlFor="curation-edit-measurement">Measurement</Label>
-          <Select value={editPointKey} onValueChange={setEditPointKey}>
+          <Select
+            value={picked ? pointAddressKey(picked) : ''}
+            onValueChange={(key) => setPicked(findPoint(selected, key))}
+          >
             <SelectTrigger id="curation-edit-measurement" className="w-full">
               <SelectValue placeholder="Select measurement" />
             </SelectTrigger>
             <SelectContent>
-              {selected.map((point) => (
+              {options.map(({ point, label }) => (
                 <SelectItem key={pointAddressKey(point)} value={pointAddressKey(point)}>
-                  {pointLabel(point)}
+                  {label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -298,7 +357,7 @@ export function EditValueDialog({
           />
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => changeOpen(false)}>
             Cancel
           </Button>
           <Button
