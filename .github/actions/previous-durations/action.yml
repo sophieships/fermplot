@@ -33,7 +33,7 @@ runs:
         done
         wait
         find "$TARGET" -name '*.json' -print0 | sort -z |
-          xargs -0 --no-run-if-empty uv run --locked --only-group test python -m tests.ci_shards merge
+          xargs -0 --no-run-if-empty python3 -m tests.ci_shard_weights
 
     - name: Pass the integration weights to the shards
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

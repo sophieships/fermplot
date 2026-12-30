@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from tests import ci_shards
+from tests import ci_shard_weights
 from tests.ci_shards import ANCHORED, files_under, parse_shard, split
 
 pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
@@ -41,20 +41,40 @@ def _pytest(*args, **env):
     ).stdout
 
 
-def test_every_file_that_names_the_marker_is_in_exactly_one_shard(monkeypatch):
+@pytest.mark.parametrize(
+    ("marker", "count"), [("integration", 8), (None, 2)], ids=["integration", "unit"]
+)
+def test_every_file_a_run_selects_is_in_exactly_one_shard(monkeypatch, marker, count):
     monkeypatch.chdir(BACKEND)
     expected = sorted(
         str(path)
         for path in Path("tests").rglob("*.py")
         if (path.name.startswith("test_") or path.name.endswith("_test.py"))
-        and "integration" in path.read_text()
+        and (marker is None or marker in path.read_text())
     )
 
-    files = files_under(["tests"], ["test_*.py", "*_test.py"], "integration")
-    shards = split(files, ci_shards._recorded(), 8)
+    files = files_under(["tests"], ["test_*.py", "*_test.py"], marker)
+    shards = split(files, ci_shard_weights.recorded(), count)
 
     assert sorted(path for shard in shards for path in shard) == expected
     assert ANCHORED in shards[0]
+
+
+def test_a_run_that_only_excludes_markers_splits_files_that_name_none(tmp_path):
+    for name in ("first", "second"):
+        (tmp_path / f"test_{name}.py").write_text(f"def test_{name}(): pass\n")
+
+    listings = [
+        _pytest(
+            *("-p", "tests.ci_shards", "--rootdir", str(tmp_path), "--collect-only"),
+            *("-m", "not integration", str(tmp_path)),
+            CI_SHARD=f"{index}/2",
+        )
+        for index in (1, 2)
+    ]
+
+    assert ["::test_first" in listing for listing in listings] == [True, False]
+    assert ["::test_second" in listing for listing in listings] == [False, True]
 
 
 @pytest.mark.parametrize("index", [1, 2])
@@ -140,7 +160,7 @@ def test_the_split_balances_seconds_and_starts_each_shard_with_its_heaviest_file
 
 
 def test_merging_runs_weighs_each_file_over_the_runs_that_have_it(tmp_path, monkeypatch):
-    monkeypatch.setattr(ci_shards, "DURATIONS", tmp_path / "durations.json")
+    monkeypatch.setattr(ci_shard_weights, "DURATIONS", tmp_path / "durations.json")
     runs = [
         {"tests/test_steady.py": 10.0, "tests/contract_conformance/test_grown.py": 2.0},
         {"tests/test_steady.py": 20.0, "tests/contract_conformance/test_grown.py": 4.0},
@@ -153,9 +173,9 @@ def test_merging_runs_weighs_each_file_over_the_runs_that_have_it(tmp_path, monk
         records[-1].parent.mkdir()
         records[-1].write_text(json.dumps({path: {"seconds": s} for path, s in run.items()}))
 
-    ci_shards.merge(records)
+    ci_shard_weights.merge(records)
 
-    assert ci_shards._recorded() == {
+    assert ci_shard_weights.recorded() == {
         "tests/test_steady.py": 30.0,
         "tests/contract_conformance/test_grown.py": 3.0,
         "tests/test_new.py": 5.0,
@@ -197,7 +217,7 @@ def _train(run_id, *, branch="train/abc", shards=3, lost=(), expired=()):
     return {
         "id": run_id,
         "head_branch": branch,
-        "jobs": [{"name": "Backend (unit, security, docs)"}]
+        "jobs": [{"name": "Backend (types, security, docs)"}]
         + [{"name": f"Backend integration ({shard})"} for shard in range(1, shards + 1)],
         "artifacts": [
             {"name": f"integration-durations-{shard}", "expired": shard in expired}

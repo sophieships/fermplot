@@ -32,7 +32,7 @@ def test_reports_failed_and_errored_cases_with_the_first_twenty_lines(tmp_path):
     traceback = "\n".join(f"line {number}" for number in range(1, 23))
     failures = _report(
         tmp_path,
-        "backend",
+        "backend-unit-1",
         f"""
         <testcase file="tests/test_import.py" classname="tests.test_import.TestImport"
                   name="test_bad_row[header::name]">
@@ -85,7 +85,7 @@ def test_classifies_pass_failure_skip_and_absence_in_rerun(tmp_path):
     ("job", "attributes", "command"),
     [
         (
-            "backend",
+            "backend-unit-1",
             'file="tests/test_parse.py" classname="tests.test_parse" name="test_row"',
             (
                 "cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL "

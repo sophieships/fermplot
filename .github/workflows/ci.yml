@@ -187,11 +187,10 @@ jobs:
           CI_UNIT_WORKERS: "3"
           AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
 
-  # Every shard must weigh the split alike, so one job prepares the weights they share.
+  # Every shard must weigh the split alike, so one job prepares the weights they share. It
+  # waits for nothing, so it ends about when change detection does.
   integration-durations:
     name: Integration durations
-    needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'fast' || needs.detect-changes.outputs.full_backend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -203,9 +202,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Toolchain
-        uses: ./.github/actions/toolchain
 
       - name: Previous integration durations
         uses: ./.github/actions/previous-durations
@@ -277,19 +273,19 @@ jobs:
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
   backend:
-    name: Backend (unit, security, docs)
+    name: Backend (types, security, docs)
     needs: detect-changes
     # Every backend style lane in scripts/ci_changed.py also enables `backend`, so gating on
-    # backend alone covers docstyle as conditional steps below.
-    if: needs.detect-changes.outputs.full_backend == 'true' || needs.detect-changes.outputs.backend_unit == 'true'
+    # backend alone covers docstyle as conditional steps below. The bounded gate runs these
+    # checks itself.
+    if: needs.detect-changes.outputs.full_backend == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
     env:
       UV_NO_SYNC: "1"
-      PYTEST_MARKERS: not tooling and not integration and not performance and not synth
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -328,6 +324,47 @@ jobs:
         working-directory: .
         run: make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
+      - name: Validate production worker compose
+        working-directory: .
+        run: python3 scripts/check-worker-compose.py
+
+      - name: Committed merge-conflict markers
+        working-directory: .
+        run: scripts/check-conflict-markers.sh
+
+      # A wait step always runs, so a failing check cannot hide a vulnerable dependency.
+      - name: Wait for the backend dependency audit
+        wait: audit
+
+  # Whole test files split by tests/ci_shards.py. Change the shard count here, in CI_SHARD, in
+  # check-matrix-jobs and in .repo-gates.toml together.
+  backend-unit:
+    name: Backend unit tests (${{ matrix.shard }})
+    needs: detect-changes
+    if: needs.detect-changes.outputs.full_backend == 'true' || needs.detect-changes.outputs.backend_unit == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      UV_NO_SYNC: "1"
+      CI_SHARD: ${{ matrix.shard }}/2
+      CI_SHARD_DURATIONS_FILE: unit-durations.json
+      PYTEST_MARKERS: not tooling and not integration and not performance and not synth
+    steps:
+      - *checkout
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+
+      - name: Install dependencies (base + test)
+        run: uv sync --locked --no-dev --group test --group lint
+
       - name: Run unit tests
         id: unit-tests
         env:
@@ -342,32 +379,19 @@ jobs:
         if: failure() && steps.unit-tests.outcome == 'failure'
         continue-on-error: true
         env:
+          SHARD: ${{ matrix.shard }}
           RATE_LIMIT_DATA: 2/minute
         run: |
-          python3 ../scripts/ci_failure_summary.py report backend "$RUNNER_TEMP/backend.xml" "$RUNNER_TEMP/backend-selection.json"
+          python3 ../scripts/ci_failure_summary.py report "backend-unit-$SHARD" "$RUNNER_TEMP/backend.xml" "$RUNNER_TEMP/backend-selection.json"
           uv run python -m pytest -n 0 -p tests.ci_rerun -o junit_family=xunit1 \
             --ci-rerun-from="$RUNNER_TEMP/backend-selection.json" --junitxml="$RUNNER_TEMP/backend-rerun.xml" \
             tests -m "$PYTEST_MARKERS"
-
-      - name: Validate production worker compose
-        if: needs.detect-changes.outputs.full_backend == 'true'
-        working-directory: .
-        run: python3 scripts/check-worker-compose.py
-
-      - name: Committed merge-conflict markers
-        if: needs.detect-changes.outputs.full_backend == 'true'
-        working-directory: .
-        run: scripts/check-conflict-markers.sh
-
-      # A wait step always runs, so a failing test cannot hide a vulnerable dependency.
-      - name: Wait for the backend dependency audit
-        wait: audit
 
       - name: Report unit test failures
         if: failure()
         uses: ./.github/actions/ci-failure-report
         with:
-          job: backend
+          job: backend-unit-${{ matrix.shard }}
           junit: ${{ runner.temp }}/backend.xml
           rerun: ${{ runner.temp }}/backend-rerun.xml
 
@@ -774,6 +798,7 @@ jobs:
       - integration-durations
       - pr-gate-integration
       - backend
+      - backend-unit
       - tooling
       - backend-integration
       - frontend
@@ -833,7 +858,8 @@ jobs:
           FRONTEND_TESTS: ${{ needs.detect-changes.outputs.frontend }}:${{ needs.frontend-test.result }}
           BROWSER: ${{ needs.detect-changes.outputs.browser_journey }}:${{ needs.browser-journey.result }}
           TOOLING: ${{ needs.detect-changes.outputs.tooling }}:${{ needs.tooling.result }}
-          UNITS: ${{ needs.detect-changes.outputs.full_backend == 'true' || needs.detect-changes.outputs.backend_unit == 'true' }}:${{ needs.backend.result }}
+          STATIC: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend.result }}
+          UNITS: ${{ needs.detect-changes.outputs.full_backend == 'true' || needs.detect-changes.outputs.backend_unit == 'true' }}:${{ needs.backend-unit.result }}
           DATABASE: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend-integration.result }}
           SYNTH: ${{ needs.detect-changes.outputs.synth }}:${{ needs.synth.result }}
           SCALE: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend-scale.result }}
@@ -841,7 +867,7 @@ jobs:
           GATE_DATABASE: ${{ needs.detect-changes.outputs.mode == 'fast' }}:${{ needs.pr-gate-integration.result }}
           METRICS: ${{ needs.detect-changes.outputs.probe != 'true' }}:${{ needs.metrics-ratchet.result }}
         run: |
-          for job in PROOF FRONTEND FRONTEND_TESTS BROWSER TOOLING UNITS DATABASE SYNTH SCALE GATE GATE_DATABASE METRICS; do
+          for job in PROOF FRONTEND FRONTEND_TESTS BROWSER TOOLING STATIC UNITS DATABASE SYNTH SCALE GATE GATE_DATABASE METRICS; do
             case "${!job}" in
               true:success|false:skipped) ;;
               *) echo "::error::$job selected:result is '${!job}'."; exit 1 ;;
