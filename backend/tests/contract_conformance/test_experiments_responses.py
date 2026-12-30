@@ -57,12 +57,11 @@ LISTS = [
         "list_response_input_runs",
     }
 ]
-VALIDATION_CODES = {
-    **{operation_key(op): "invalid_response_input_selection" for op in DISCOVERY},
-    "PUT /api/experiments/{experiment_id}/responses": "response_validation_failed",
-    "POST /api/experiments/{experiment_id}/responses/preview": "preview_validation_failed",
-    "POST /api/experiments/{experiment_id}/responses/recompute": "response_validation_failed",
-    "POST /api/experiments/{experiment_id}/responses/refresh": "response_validation_failed",
+BODY_VALIDATION_KEYS = {
+    "PUT /api/experiments/{experiment_id}/responses",
+    "POST /api/experiments/{experiment_id}/responses/preview",
+    "POST /api/experiments/{experiment_id}/responses/recompute",
+    "POST /api/experiments/{experiment_id}/responses/refresh",
 }
 
 
@@ -255,11 +254,7 @@ def test_pin_response_discovery_validation(operation, response_world):
 
 @pytest.mark.parametrize(
     "operation",
-    [
-        registered(op)
-        for op in OPERATIONS
-        if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY
-    ],
+    [registered(op) for op in OPERATIONS if operation_key(op) in BODY_VALIDATION_KEYS],
 )
 def test_pin_response_body_validation(operation, response_world):
     study, client = response_world
