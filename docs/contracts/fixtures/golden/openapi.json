@@ -16972,6 +16972,21 @@
             ],
             "title": "Completed At"
           },
+          "completion_warnings": {
+            "items": {
+              "enum": [
+                "no_response_definitions",
+                "unexecuted_units",
+                "uncomputed_response",
+                "unavailable_response",
+                "stale_response",
+                "non_value_response"
+              ],
+              "type": "string"
+            },
+            "title": "Completion Warnings",
+            "type": "array"
+          },
           "context_revision": {
             "pattern": "^(0|[1-9][0-9]*)$",
             "title": "Context Revision",
@@ -67720,6 +67735,16 @@
               "format": "uuid",
               "title": "Experiment Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_completion_warnings",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Completion Warnings",
+              "type": "boolean"
             }
           },
           {
