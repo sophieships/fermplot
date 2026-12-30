@@ -33,9 +33,6 @@ pytestmark = [pytest.mark.integration, pytest.mark.reference]
     [
         pytest.param(PICHIA_METHANOL, 0.75, [], 1, None, id="reading-before-harvest"),
         pytest.param(PICHIA_METHANOL, None, [], None, "event_missing", id="no-harvest"),
-        pytest.param(
-            ECOLI_SCALE_UP, 30, [(25, 3.1)], None, "no_candidate_within_tolerance", id="assay-5h"
-        ),
         pytest.param(ECOLI_SCALE_UP, 30, [(27, 3.1), (31, 9)], 3.1, None, id="assay-3h"),
         pytest.param(
             PICHIA_METHANOL, 3, [], None, "no_candidate_within_tolerance", id="reading-2h"

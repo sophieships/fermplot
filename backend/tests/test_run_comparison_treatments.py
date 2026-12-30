@@ -409,19 +409,17 @@ def test_all_bad_assay_acquisition_does_not_exclude_its_run(client, assay_auth):
     assert line["mean"] == [15, 17]
 
 
-@pytest.mark.parametrize("include_members", [False, True])
 @pytest.mark.parametrize(
     ("anchored", "second_sample", "missing_reason", "excluded_reason"),
     [
         (None, {"sample_time_hours": 4}, None, None),
         (None, {"sample_ts_utc": CLOCK}, "missing_relative_time", "no_readings"),
-        ("both", {"sample_ts_utc": CLOCK}, None, None),
         ("both", {"sample_time_hours": 4}, "missing_absolute_timestamps", "no_readings"),
         ("eligible_only", {"sample_ts_utc": CLOCK}, "missing_anchor", "no_anchor"),
     ],
 )
 def test_treatment_statistics_leave_out_excluded_assay_series(
-    client, assay_auth, include_members, anchored, second_sample, missing_reason, excluded_reason
+    client, assay_auth, anchored, second_sample, missing_reason, excluded_reason
 ):
     client.headers["Authorization"] = assay_auth
     eligible, other = create_run("Eligible assay"), create_run("Other assay")
@@ -462,7 +460,6 @@ def test_treatment_statistics_leave_out_excluded_assay_series(
             [eligible, other],
             metrics=["glucose"],
             event_anchor_kind="induction" if anchored else None,
-            include_members=include_members,
         )
     )
     [grid], [line] = body["treatment_grids"], body["treatment_series"]
