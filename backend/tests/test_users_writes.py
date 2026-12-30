@@ -97,6 +97,8 @@ def test_deactivation_preserves_an_administrator_who_can_sign_in(requires_postgr
             json={"is_active": False, "display_name": "Changed", "password": MEMBER_PASSWORD},
         )
 
+    assert deactivate().status_code == 409
+
     platform_admin("passwordless@example.com", password=None)
     platform_admin("inactive@example.com", password="other-admin-password", is_active=False)
     workspace_admin = commit_user("workspace-admin@example.com", password="other-admin-password")

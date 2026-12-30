@@ -135,10 +135,6 @@ def test_curation(operation, curation_world, ids):
         invalid()
 
 
-def _operation(path):
-    return next(operation for operation in OPERATIONS if operation.path == path)
-
-
 def _not_found(case, response, identifiers, point, metric_codes):
     if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
         return False
