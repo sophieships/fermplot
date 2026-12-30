@@ -186,38 +186,39 @@ def test_timeseries_pins_the_source_unit_tree_when_it_differs_from_the_default(s
     _assert_freshness(study, chart["id"], ["catalogue_changed"])
 
 
-def test_publication_compares_shared_metric_scopes_across_epochs(study):
+@pytest.mark.parametrize("change_shared_scope", [False, True])
+def test_publication_compares_shared_metric_scopes_across_epochs(study, change_shared_scope):
     first, first_head = _artifact(study, _timeseries_spec(study))
-    _edit_other_metric(study)
+    if change_shared_scope:
+        _add_titer_alias(study)
+    else:
+        _edit_other_metric(study)
     second, second_head = _artifact(study, {**_timeseries_spec(study), "title": "Later chart"})
     assert first_head["payload"]["catalogue_epoch"] != second_head["payload"]["catalogue_epoch"]
 
     items = [_pin("first", first, first_head), _pin("second", second, second_head)]
     _place(study, items)
     response = _publish(study, items)
-    assert response.status_code == 201, response.text
-    publication_id = response.json()["result"]["id"]
-    read = study.client.get(f"/api/report-publications/{publication_id}")
-    assert read.status_code == 200, read.text
-    edition = read.json()["manifest"]
-    assert [item["payload"]["catalogue_epoch"] for item in edition["items"]] == [
-        first_head["payload"]["catalogue_epoch"],
-        second_head["payload"]["catalogue_epoch"],
-    ]
-    assert (
-        edition["evidence"]["catalog_fingerprint"] == second_head["payload"]["catalog_fingerprint"]
-    )
-
-    _add_titer_alias(study)
-    third, third_head = _artifact(study, {**_timeseries_spec(study), "title": "Last chart"})
-    items = [_pin("first", first, first_head), _pin("third", third, third_head)]
-    _place(study, items)
-    refused = _publish(study, items)
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"] == {
-        "code": "publication_items_incoherent",
-        "identities": ["catalogue"],
-    }
+    if change_shared_scope:
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == {
+            "code": "publication_items_incoherent",
+            "identities": ["catalogue"],
+        }
+    else:
+        assert response.status_code == 201, response.text
+        publication_id = response.json()["result"]["id"]
+        read = study.client.get(f"/api/report-publications/{publication_id}")
+        assert read.status_code == 200, read.text
+        edition = read.json()["manifest"]
+        assert [item["payload"]["catalogue_epoch"] for item in edition["items"]] == [
+            first_head["payload"]["catalogue_epoch"],
+            second_head["payload"]["catalogue_epoch"],
+        ]
+        assert (
+            edition["evidence"]["catalog_fingerprint"]
+            == second_head["payload"]["catalog_fingerprint"]
+        )
 
 
 def test_publication_compares_scopes_only_over_the_same_unit_trees(study):

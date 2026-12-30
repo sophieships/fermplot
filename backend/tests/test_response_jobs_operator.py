@@ -162,15 +162,40 @@ def test_operator_command_registers_and_activates_only_a_valid_plan(
     rejected = command("--plan", str(plan_path), "--register", "--actor", "Operator test")
     assert rejected.returncode == 1
     assert json.loads(rejected.stdout)["registered"] is False
+    with Session(engine) as db:
+        assert db.query(PilotCatalogueRegistration).count() == 1
 
-    payload = plan.model_dump(mode="json")
+
+def test_operator_command_refuses_a_dimensionless_approval_and_names_its_value(
+    responses, guarded_database, tmp_path
+):
+    _, engine, _, catalogue = responses
+    with Session(engine) as db:
+        payload = _plan(db, catalogue).model_dump(mode="json")
     approval = payload["metrics"][0]
     del approval["absent_unit"]
     approval.update(canonical_unit_id=None, dimensionless=True)
+    plan_path = tmp_path / "plan.json"
     plan_path.write_text(json.dumps(payload))
-    dimensionless = command("--plan", str(plan_path), "--activate", "--actor", "Operator test")
-    assert dimensionless.returncode == 1, dimensionless.stderr
-    report = json.loads(dimensionless.stdout)
+    refused = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "app.db.pilot_catalogue",
+            "--plan",
+            str(plan_path),
+            "--activate",
+            "--actor",
+            "Operator test",
+        ],
+        cwd=BACKEND_ROOT,
+        env=guarded_database.child_environment(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode == 1, refused.stderr
+    report = json.loads(refused.stdout)
     assert (report["registered"], report["activated"]) == (False, False)
     [issue] = [
         issue for issue in report["issues"] if issue["code"] == "dimensionless_approval_removed"
@@ -178,7 +203,7 @@ def test_operator_command_registers_and_activates_only_a_valid_plan(
     assert issue["reference"] == "metrics.0"
     assert f"Approval {catalogue['metric_id']} carries dimensionless=True" in issue["detail"]
     with Session(engine) as db:
-        assert db.query(PilotCatalogueRegistration).count() == 1
+        assert db.query(PilotCatalogueRegistration).count() == 0
 
 
 def test_an_active_registration_stored_under_the_earlier_plan_schema_reads_as_inactive(

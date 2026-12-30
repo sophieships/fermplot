@@ -48,41 +48,58 @@ def _evidence(run_id: str, column: str) -> dict:
     return evidence
 
 
-def test_header_units_and_seeded_aliases_resolve_and_record_the_header_as_origin(
-    ingest_env, client
+@pytest.mark.parametrize(
+    ("header", "unit"),
+    [("pH (pH)", "pH"), ("OD600 (AU)", "AU"), ("OD600 (OD)", "AU")],
+)
+def test_ph_and_absorbance_headers_resolve_and_record_the_header_as_origin(
+    ingest_env, client, header, unit
 ):
-    headers = {
-        "pH (pH)": ("pH", "pH"),
-        "OD600 (AU)": ("AU", "AU"),
-        "OD600 (OD)": ("OD", "AU"),
-        "Temperature (°C)": ("°C", "C"),
-        "Agitation [rpm]": ("rpm", "RPM"),
-        "Dissolved oxygen [%DO]": ("%DO", "%"),
-    }
-    dash = "Glucose (-)"
-    run_id = create_run("header-units")
-    csv = f"Time (h),{','.join(headers)},{dash}\n0,6.8,1,1,37,37,37,13.0\n"
-    ingest(client, ingest_env, "header.csv", csv, run_id)
+    run_id = create_run(f"header-{unit}")
+    ingest(client, ingest_env, "header.csv", f"Time (h),{header}\n0,6.8\n", run_id)
 
-    for header, (reported, unit) in headers.items():
-        mapping = mapping_for(run_id, header)
-        assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "header")
-        assert (mapping.unit_symbol_raw, _symbol(mapping.unit_id)) == (reported, unit)
-        evidence = _evidence(run_id, header)
-        assert _symbol(evidence["source_unit_id"]) == unit
-        assert evidence["unit_origin"] == "header"
+    mapping = mapping_for(run_id, header)
+    assert (mapping.unit_resolution, _symbol(mapping.unit_id)) == ("resolved", unit)
+    evidence = _evidence(run_id, header)
+    assert _symbol(evidence["source_unit_id"]) == unit
+    assert evidence["unit_origin"] == "header"
+
+
+@pytest.mark.parametrize(
+    ("header", "reported", "canonical"),
+    [
+        ("Temperature (°C)", "°C", "C"),
+        ("Agitation [rpm]", "rpm", "RPM"),
+        ("Dissolved oxygen [%DO]", "%DO", "%"),
+    ],
+)
+def test_a_seeded_alias_resolves_a_spelling_the_catalog_does_not_hold(
+    ingest_env, client, header, reported, canonical
+):
+    run_id = create_run("alias-unit-run")
+    ingest(client, ingest_env, "alias.csv", f"Time (h),{header}\n0,37\n", run_id)
+
+    mapping = mapping_for(run_id, header)
+    assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "header")
+    assert mapping.unit_symbol_raw == reported
+    assert _symbol(mapping.unit_id) == canonical
     with SessionLocal() as db:
-        assert db.query(Unit).filter(Unit.symbol.in_(["°C", "rpm", "%DO"])).first() is None
-
-    unstated = mapping_for(run_id, dash)
-    assert (unstated.unit_resolution, unstated.unit_origin) == ("explicit_unresolved", None)
-    assert channel_rows(run_id, dash) == []
+        assert db.query(Unit).filter(Unit.symbol == reported).first() is None
 
 
+def test_a_dash_is_no_unit_and_records_no_origin(ingest_env, client):
+    run_id = create_run("dash-unit")
+    ingest(client, ingest_env, "dash.csv", "Time (h),Glucose (-)\n0,13.0\n", run_id)
+
+    mapping = mapping_for(run_id, "Glucose (-)")
+    assert (mapping.unit_resolution, mapping.unit_origin) == ("explicit_unresolved", None)
+    assert channel_rows(run_id, "Glucose (-)") == []
+
+
+@pytest.mark.parametrize("header", ["pH", f"pH ({' ' * 50})"])
 def test_a_blank_ph_unit_records_the_metric_default_without_claiming_a_reported_unit(
-    ingest_env, client
+    ingest_env, client, header
 ):
-    header = f"pH ({' ' * 50})"
     run_id = create_run("blank-ph")
     ingest(client, ingest_env, "blank.csv", f"Time (h),{header}\n0,6.8\n", run_id)
 
@@ -117,8 +134,13 @@ def _reprocess(client, auth, data_source_id):
         assert job is not None and job.status == "completed", job
 
 
-def test_a_unit_declared_on_the_mapping_records_the_mapping_as_origin(ingest_env, client):
-    column, stated = f"Glucose (mg/L{' ' * 46}x)", "explicit_unresolved"
+@pytest.mark.parametrize(
+    ("column", "stated"),
+    [("Glucose", "absent_default"), (f"Glucose (mg/L{' ' * 46}x)", "explicit_unresolved")],
+)
+def test_a_unit_declared_on_the_mapping_records_the_mapping_as_origin(
+    ingest_env, client, column, stated
+):
     run_id = create_run("declared-unit")
     detail = ingest(client, ingest_env, "declared.csv", f"Time (h),{column}\n0,1000\n", run_id)
     assert mapping_for(run_id, column).unit_resolution == stated
