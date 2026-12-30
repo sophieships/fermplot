@@ -30,6 +30,7 @@ from app.workers.ingestion import INGESTION_KIND, IngestionWorker
 from tests.database_synchronization import wait_for_blocked_session
 from tests.ingestion_job_fixtures import expire_ingestion_lease
 from tests.unit_resolution_support import (
+    channel_rows,
     create_run,
     ingest,
     keyed,
@@ -284,6 +285,39 @@ def test_queued_reversal_preserves_a_later_operator_unit(remap_env, symbol):
         assert audit.after_json is not None
         assert audit.after_json["code"] == "curation_remap_superseded"
         assert audit.after_json["step"] == "validate_reversal"
+
+
+def test_reversing_a_remap_restores_the_unit_the_operator_chose_before_it(remap_env):
+    env = remap_env
+    column = "Glucose (g/L)"
+    chosen = env.client.patch(
+        f"/api/metric-mappings/{mapping_for(env.run_id, column).id}",
+        json={"unit_symbol": "mg/L", "confirm": True},
+        headers=keyed(env.headers),
+    )
+    assert chosen.status_code == 200, chosen.text
+    reprocess = env.client.post(
+        f"/api/ingestions/{env.source_id}/reprocess",
+        json={"change_reason": "recalibration"},
+        headers=keyed(env.headers),
+    )
+    assert reprocess.status_code == 202, reprocess.text
+    _run_worker()
+    assert channel_rows(env.run_id, column)[0].value == [0.013, 0.015]
+    remap = _applied_remap(
+        env, column_name=column, measurement_type_code="glucose", unit_symbol="g/L"
+    )
+    assert channel_rows(env.run_id, column)[0].value == [13.0, 15.0]
+
+    reversal = _reverse_remap(env, remap["curation_action_id"])
+
+    assert reversal["status"] == "completed", reversal
+    mapping = mapping_for(env.run_id, column)
+    with SessionLocal() as db:
+        assert db.get_one(Unit, mapping.unit_id).symbol == "mg/L"
+    assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "mapping")
+    (channel,) = channel_rows(env.run_id, column)
+    assert channel.value == [0.013, 0.015]
 
 
 _NAME_MAPPINGS = text(
