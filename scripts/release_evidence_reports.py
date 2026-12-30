@@ -59,28 +59,40 @@ def sanitize_ref(ref: str) -> str:
     return cleaned
 
 
-def _check_suite_counters(root: ET.Element, path: Path) -> None:
-    for suite in root.iter():
-        if suite.tag not in {"testsuite", "testsuites"}:
-            continue
-        actual_counts = {
+def _check_suites(root: ET.Element, path: Path) -> None:
+    """Reject suite-level failures and contradictory counters once every testcase is green."""
+    suites = [element for element in root.iter() if element.tag in {"testsuite", "testsuites"}]
+    for suite in suites:
+        for tag in ("failure", "error"):
+            if suite.find(tag) is not None:
+                raise ValueError(
+                    f"JUnit report {path} is not green: suite {suite.get('name', '')!r} "
+                    f"records a suite-level <{tag}>"
+                )
+    for suite in suites:
+        expected_counts = {
             "tests": sum(1 for _ in suite.iter("testcase")),
-            "failures": sum(1 for _ in suite.iter("failure")),
-            "errors": sum(1 for _ in suite.iter("error")),
+            "failures": 0,
+            "errors": 0,
             "skipped": sum(1 for _ in suite.iter("skipped")),
         }
-        for counter, actual in actual_counts.items():
+        for counter, expected in expected_counts.items():
             if suite.tag == "testsuites" and counter not in suite.attrib:
                 continue
-            declared = int(suite.get(counter, "0"))
+            label = f"JUnit report {path} suite {suite.get('name', '')!r}"
+            try:
+                declared = int(suite.get(counter, "0"))
+            except ValueError as error:
+                raise ValueError(
+                    f"{label} has a non-integer counter: {counter}={suite.get(counter)!r}"
+                ) from error
             # pytest counts each passing subtest in `tests` but writes one <testcase> for them
             # all, so requiring equality would reject genuine reference reports.
-            consistent = declared >= actual if counter == "tests" else declared == actual
+            consistent = declared >= expected if counter == "tests" else declared == expected
             if not consistent:
                 raise ValueError(
-                    f"JUnit report {path} suite {suite.get('name', '')!r} has contradictory "
-                    f"counters: {counter}={suite.get(counter, 'missing')} but its elements "
-                    f"record {actual}"
+                    f"{label} has contradictory counters: {counter}="
+                    f"{suite.get(counter, 'missing')} but its elements record {expected}"
                 )
 
 
@@ -117,7 +129,7 @@ def parse_junit_report(path: Path, *, suite_name: str, source_member: str) -> JU
             f"JUnit report {path} is not green ({failures} failure(s), {errors} error(s)): "
             f"{', '.join(failed_names[:5])}"
         )
-    _check_suite_counters(root, path)
+    _check_suites(root, path)
     if not cases:
         raise ValueError(f"JUnit report {path} recorded zero tests")
 

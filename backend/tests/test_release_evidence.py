@@ -280,6 +280,7 @@ def test_cli_requires_an_executed_nist_pass(
         ({"skipped": 1}, ' skipped="1"', ' skipped="0"', "suite 'pytest'"),
         ({}, ' tests="2"', ' tests="1"', "suite 'pytest'"),
         ({}, ' tests="2"', "", "suite 'pytest'"),
+        ({}, ' errors="0"', ' errors="none"', "suite 'pytest' has a non-integer counter: errors="),
     ],
     ids=[
         "failure-with-missing-failures",
@@ -290,6 +291,7 @@ def test_cli_requires_an_executed_nist_pass(
         "skip-with-zero-skipped",
         "fewer-tests-than-testcases",
         "passing-with-missing-tests",
+        "non-integer-errors",
     ],
 )
 def test_cli_rejects_failing_or_contradictory_junit(
@@ -308,6 +310,24 @@ def test_cli_rejects_failing_or_contradictory_junit(
 
     assert _run_cli(tmp_path, inputs) == 1
     assert message in capsys.readouterr().err
+    assert not (tmp_path / "dist").exists()
+
+
+@pytest.mark.parametrize("declared", [1, 0])
+@pytest.mark.parametrize(("tag", "counter"), [("error", "errors"), ("failure", "failures")])
+def test_cli_rejects_suite_level_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], tag: str, counter: str, declared: int
+) -> None:
+    inputs = _write_sample_inputs(tmp_path)
+    inputs["integration"].write_text(
+        f'<testsuites><testsuite name="integration" tests="1" {counter}="{declared}">'
+        '<testcase classname="tests.test_ok" name="test_ok" />'
+        f'<{tag} message="suite teardown failed" /></testsuite></testsuites>',
+        encoding="utf-8",
+    )
+
+    assert _run_cli(tmp_path, inputs) == 1
+    assert f"suite 'integration' records a suite-level <{tag}>" in capsys.readouterr().err
     assert not (tmp_path / "dist").exists()
 
 
