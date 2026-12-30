@@ -69,6 +69,7 @@ describe('Compare treatment mean lines', () => {
     expect(
       within(await screen.findByTestId('treatment-strip')).getAllByTestId('cohort-chip')
     ).toHaveLength(9);
+    const chart = await screen.findByTestId('echarts');
     expect(peak).toBeLessThanOrEqual(2);
     const requests = compared(api);
     expect(
@@ -83,7 +84,6 @@ describe('Compare treatment mean lines', () => {
     expect(plotted().bands).toHaveLength(9);
     expect(plotted().members).toHaveLength(0);
     const toggle = screen.getByRole('checkbox', { name: 'Individual runs' });
-    const chart = await screen.findByTestId('echarts');
     await user.click(toggle);
     await waitFor(() => expect(plotted().members).toHaveLength(28));
     expect(chart).toBeInTheDocument();
