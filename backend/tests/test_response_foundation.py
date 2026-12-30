@@ -1333,12 +1333,10 @@ def test_summary_refuses_incomplete_pages_and_keeps_large_finite_statistics_fini
 
 
 def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_selected_state():
-    from pydantic import TypeAdapter, ValidationError
 
     from app.schemas.experiment_lifecycle import (
         CompletionEffectsOutcome,
         CompletionPreparedManifest,
-        CompletionResponseManifest,
     )
     from app.services.completion_responses import (
         completion_incomplete_reasons,
@@ -1360,10 +1358,7 @@ def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_sele
             for response in matrix.responses
         ],
     )
-    assert (
-        TypeAdapter(CompletionResponseManifest).validate_json(manifest.model_dump_json())
-        == manifest
-    )
+    assert CompletionPreparedManifest.model_validate_json(manifest.model_dump_json()) == manifest
     pins = completion_scalar_pins(matrix, uuid4(), matrix.experiment_id, uuid4())
     assert len(pins) == len(rows)
     assert {(pin.run_id, pin.analysis_run_id) for pin in pins} == {
@@ -1423,10 +1418,6 @@ def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_sele
         }
     )
     assert completion_incomplete_reasons(missing) == ["no_response_definitions", "unexecuted_units"]
-    legacy = {"schema_version": 1, "availability": "responses_unavailable", "responses": []}
-    assert TypeAdapter(CompletionResponseManifest).validate_python(legacy).model_dump() == legacy
-    with pytest.raises(ValidationError):
-        TypeAdapter(CompletionResponseManifest).validate_python({**legacy, "unrecognized": True})
 
 
 def test_the_snapshot_records_the_window_the_evaluation_actually_applied():

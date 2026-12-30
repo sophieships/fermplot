@@ -132,6 +132,7 @@ export const storedBalance = responseDefinition({
     id: ids.specVersion,
     version: 1,
     spec: storedBalanceSpec,
+    choices: [],
     spec_digest: 'a'.repeat(64),
     method: 'net_formation:v1',
     inputs: [{ input_key: 'concentration', metric_id: glucose.id }],

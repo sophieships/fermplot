@@ -25,9 +25,7 @@ def _control(has_control: bool, factors: list[ControlFactor]) -> AnalysisPlanCon
     return AnalysisPlanControl(status="identified" if resolved else "ambiguous", factors=factors)
 
 
-def saved_control(row: ExperimentAnalysisPlanRevision) -> AnalysisPlanControl | None:
-    if row.has_control is None:
-        return None
+def saved_control(row: ExperimentAnalysisPlanRevision) -> AnalysisPlanControl:
     return _control(
         row.has_control,
         [

@@ -81,7 +81,7 @@ class ResponseAcquisition(ClosedStrict):
     id: UUID
     run_id: UUID
     source_kind: Literal["timeseries", "assay"]
-    identity_status: Literal["recorded", "legacy_proven"]
+    identity_status: Literal["recorded"]
     native_origin: NativeOrigin
     instrument_label: str | None = Field(max_length=255)
     channel_label: str | None = Field(max_length=255)

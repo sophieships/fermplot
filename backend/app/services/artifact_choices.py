@@ -38,7 +38,7 @@ def read_artifact_choices(
     payload: ArtifactPayload | None,
     edges: Sequence[ArtifactDependency],
 ) -> ArtifactChoiceEvidence | None:
-    """Summarize the pinned manifests for displayed values, including legacy values."""
+    """Summarize the pinned manifests for displayed values."""
     if not isinstance(payload, ResponseTablePayload | KpiPayload):
         return None
     displayed = _displayed_results(payload)
@@ -48,7 +48,6 @@ def read_artifact_choices(
         for edge in edges
         if edge.edge_kind == ArtifactEdgeKind.RESPONSE_RESULT
         and edge.analysis_result_id in displayed_ids
-        and edge.scientific_input_manifest_id is not None
     }
     manifest = ScientificInputManifest
     records_by_manifest = {}
@@ -59,25 +58,18 @@ def read_artifact_choices(
             )
         )
         records_by_manifest = {
-            manifest_id: CHOICE_RECORDS.validate_json(choices)
-            for manifest_id, choices in rows
-            if choices is not None
+            manifest_id: CHOICE_RECORDS.validate_json(choices) for manifest_id, choices in rows
         }
 
     records: list[ChoiceRecord] = []
     indices: dict[bytes, int] = {}
     counts: Counter[int] = Counter()
     values: dict[UUID, ArtifactValueChoices] = {}
-    unrecorded = 0
     for result_id in displayed:
-        choices = records_by_manifest.get(pins.get(result_id))
-        if choices is None:
-            unrecorded += 1
-            continue
         seen = set()
         marker_indices = []
         marker_keys = []
-        for record in choices:
+        for record in records_by_manifest[pins[result_id]]:
             identity = canonical_bytes(
                 record.model_dump(mode="json", exclude={"non_default"}), ARTIFACT_V1
             )
@@ -100,5 +92,4 @@ def read_artifact_choices(
             for index, record in enumerate(records)
         ],
         values=values,
-        choices_not_recorded=unrecorded,
     )

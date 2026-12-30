@@ -83,7 +83,7 @@ class PilotCatalogueRegistration(Base):
     plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     catalogue_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     catalogue_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    approved_catalogue: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    approved_catalogue: Mapped[dict[str, Any]] = mapped_column(JSONB)
     reviewer: Mapped[str] = mapped_column(String(255), nullable=False)
     reviewed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     operator_actor: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -168,7 +168,7 @@ class ExperimentResponseSpecVersion(Base):
         response_id: Stable response identity.
         version: Version number within the response, starting at 1.
         spec: Canonical effective specification JSON.
-        choices: Origins of the effective specification choices, when recorded.
+        choices: Origins of the effective specification choices.
         spec_digest: SHA-256 of the canonical spec JSON.
         method: Method name copied from the spec calculation.
         metric_id: Scalar specification's metric; NULL for balance specs.
@@ -243,7 +243,7 @@ class ExperimentResponseSpecVersion(Base):
     response_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     spec: Mapped[Any] = mapped_column(JSONB, nullable=False)
-    choices: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    choices: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     spec_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     method: Mapped[MethodName] = mapped_column(String(30), nullable=False)
     metric_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -460,10 +460,10 @@ class ResponseJob(Base):
         request_hash: SHA-256 of the canonical run/version/plan/method request.
         method: Method name pinned at admission.
         implementation_digest: Evaluator implementation identity pinned at admission.
-        resolver_implementation_digest: Resolver implementation, NULL on legacy jobs.
-        run_data_revision: Run revision pinned at admission, NULL on legacy jobs.
-        catalogue_epoch: Catalogue generation pinned at admission, NULL on legacy jobs.
-        dependency_digest: Complete numerical dependency identity, NULL on legacy jobs.
+        resolver_implementation_digest: Resolver implementation pinned at admission.
+        run_data_revision: Run revision pinned at admission.
+        catalogue_epoch: Catalogue generation pinned at admission.
+        dependency_digest: Complete numerical dependency identity.
         plan_registration_id: Active pilot plan registration at admission.
         plan_digest: Digest of that plan.
         analysis_run_id: Immutable scientific execution on success.
@@ -493,14 +493,9 @@ class ResponseJob(Base):
             name="chk_response_jobs_digests",
         ),
         CheckConstraint(
-            "(dependency_digest IS NULL "
-            "AND resolver_implementation_digest IS NULL AND run_data_revision IS NULL "
-            "AND catalogue_epoch IS NULL) OR (dependency_digest IS NOT NULL "
-            "AND dependency_digest ~ '^[0-9a-f]{64}$' "
-            "AND resolver_implementation_digest IS NOT NULL "
+            "dependency_digest ~ '^[0-9a-f]{64}$' "
             "AND resolver_implementation_digest ~ '^[0-9a-f]{64}$' "
-            "AND run_data_revision IS NOT NULL AND run_data_revision >= 0 "
-            "AND catalogue_epoch IS NOT NULL AND catalogue_epoch >= 0)",
+            "AND run_data_revision >= 0 AND catalogue_epoch >= 0",
             name="chk_response_jobs_dependencies",
         ),
         ForeignKeyConstraint(
@@ -576,10 +571,10 @@ class ResponseJob(Base):
     response_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     spec_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    resolver_implementation_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    run_data_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    catalogue_epoch: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    dependency_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resolver_implementation_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    run_data_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    catalogue_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    dependency_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     method: Mapped[str] = mapped_column(String(30), nullable=False)
     implementation_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     plan_registration_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)

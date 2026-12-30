@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.db import transaction_budget
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -230,48 +229,6 @@ def test_plan_revision_replays_its_receipt_without_loading_effects(study, monkey
     assert replay.headers["Command-Replayed"] == "true"
     assert replay.json() == first.json()
     assert loads == 2
-
-
-@pytest.mark.parametrize("version", [15, 17])
-def test_older_capture_reads_its_original_fit(study, version):
-    study.refresh(study.run_ids)
-    snapshot = _complete(study, acknowledge_incomplete=True, reason="Reference has no result")
-    [capture] = snapshot["effects_captures"]
-    response = capture["response"]
-    fit = response["fit"]
-    fit["model_version"] = version
-    if version == 15:
-        for field in ("supported_region", "candidates", "blocks_differ"):
-            fit.pop(field, None)
-        response["choices"] = [
-            choice for choice in response["choices"] if choice["key"] != "effects_supported_region"
-        ]
-    payload = json.dumps(response)
-    identity = uuid4()
-    with study.engine.begin() as connection:
-        connection.execute(
-            text("""
-                INSERT INTO experiment_effects_captures
-                    (id, experiment_id, workspace_id, response_id, plan_revision_id, payload,
-                     payload_digest, inputs_digest, model_version, cause)
-                SELECT :identity, experiment_id, workspace_id, response_id, plan_revision_id,
-                       :payload, :digest, inputs_digest, :version, cause
-                FROM experiment_effects_captures WHERE id = :source
-            """),
-            {
-                "identity": identity,
-                "source": capture["id"],
-                "payload": payload,
-                "digest": sha256_hex(payload.encode()),
-                "version": version,
-            },
-        )
-
-    answer = study.client.get(_capture_path(study, identity))
-
-    assert answer.status_code == 200, answer.text
-    assert answer.json()["model_version"] == version
-    _assert_payload(answer.json()["response"], response)
 
 
 def test_completion_freezes_fits_and_refusals_and_survives_a_data_change(study):
