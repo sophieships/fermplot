@@ -87,6 +87,11 @@ describe('BatchView planning', () => {
       'Row 2 of the CSV has a missing or misplaced quote.',
     ],
     [
+      'an unclosed quote after a space',
+      'F1_a.csv, "F1\nF2_b.csv,F2',
+      'Row 1 of the CSV has a missing or misplaced quote.',
+    ],
+    [
       'a repeated file',
       'file name,run\nF1_a.csv,F1\nF2_b.csv,F2\nF1_a.csv,F9\n',
       'Rows 2, 4 of the CSV name the same file: F1_a.csv.',

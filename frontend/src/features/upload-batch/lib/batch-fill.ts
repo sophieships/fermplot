@@ -41,7 +41,8 @@ export function parseCsv(text: string): string[][] | string {
     if (quoted && char === '"' && text[index + 1] === '"') {
       cell += '"';
       index += 1;
-    } else if (char === '"' && (quoted || (cell === '' && !closed))) {
+    } else if (char === '"' && (quoted || (cell.trim() === '' && !closed))) {
+      if (!quoted) cell = '';
       closed = quoted;
       quoted = !quoted;
     } else if (!quoted && (char === ',' || char === '\n' || char === '\r')) {
@@ -53,7 +54,7 @@ export function parseCsv(text: string): string[][] | string {
         record = [];
         if (char === '\r' && text[index + 1] === '\n') index += 1;
       }
-    } else if (closed && char !== ' ') {
+    } else if (closed && char.trim() !== '') {
       return misquoted();
     } else {
       cell += char;

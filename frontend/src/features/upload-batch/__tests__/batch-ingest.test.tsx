@@ -392,7 +392,7 @@ describe('BatchView ingest while destinations fill', () => {
     const names = ['F1 "a", 1.csv', 'F1_b.csv', 'two\nlines.csv'];
     api.on('get', STAGED_FILES, staged(names));
     await openBatch();
-    await fillCsv('file name,run\n"F1 ""a"", 1.csv",F1\nF1_b.csv,F1\n"two\nlines.csv","F2"\n');
+    await fillCsv('file name,run\n"F1 ""a"", 1.csv",F1\nF1_b.csv, "F1"\n"two\nlines.csv","F2"\n');
     await waitFor(() => expect(ingestButton()).toBeEnabled());
     fireEvent.click(ingestButton());
 
@@ -405,6 +405,38 @@ describe('BatchView ingest while destinations fill', () => {
         { source_file_id: items[2].id, timezone: null, new_run_name: 'F2' },
       ])
     );
+  });
+
+  it('starts one of two fills asked for at once and holds ingest until it settles', async () => {
+    const lookup = deferredReply<RunListResponse>();
+    api.on('get', '/api/runs', inTurn<RunListResponse>(lookup.promise, runs));
+    api.on('get', STAGED_FILES, staged(FILES));
+    const revision = { ...approvedRevision(ELAPSED), layout: {} };
+    const { result } = renderHook(() => useBatchPlan(revision, vi.fn()), {
+      wrapper: testQueryWrapper(),
+    });
+    await waitFor(() => expect(result.current.rows).toHaveLength(2));
+    await act(async () => {
+      void result.current.fillFromTemplate((name) => name.slice(0, 2));
+      result.current.place(fileId(0), { kind: 'new', name: 'By hand' });
+      void result.current.fillFromTemplate(() => 'Second fill');
+    });
+    act(() => result.current.place(fileId(1), { kind: 'new', name: 'Also by hand' }));
+    await act(async () => void (await result.current.submit()));
+
+    expect(api.requestsTo('get', '/api/runs')).toHaveLength(1);
+    expect(result.current.held).toBe('Destinations are being filled.');
+    expect(plans(api)).toEqual([]);
+    await act(async () => lookup.resolve(runs));
+    expect(result.current.held).toBeNull();
+    expect(plans(api)).toEqual([]);
+
+    await act(async () => void (await result.current.submit()));
+    expect(plans(api)).toHaveLength(1);
+    expect(plans(api)[0].body.rows).toEqual([
+      { source_file_id: fileId(0), timezone: null, new_run_name: 'By hand' },
+      { source_file_id: fileId(1), timezone: null, new_run_name: 'Also by hand' },
+    ]);
   });
 
   it('refuses a submit made before the pending fill is drawn', async () => {

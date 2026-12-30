@@ -18,9 +18,15 @@ describe('parseCsv', () => {
     expect(parseCsv('5" tube.csv,"",""" "\n')).toEqual([['5" tube.csv', '', '" ']]);
   });
 
+  it('drops the spaces around a quoted field and keeps those inside it', () => {
+    expect(parseCsv('a.csv, "F1" ,\t" x, y"\t\n')[0]).toEqual(['a.csv', 'F1 ', ' x, y\t']);
+  });
+
   it.each([
     ['never closed', 'a.csv,F1\n"b.csv,F2\nc.csv,F3\n'],
     ['closed by the quote that opens a later cell', 'a.csv,F1\n"b.csv,F2\n"c.csv",F3\n'],
+    ['opened after a space and never closed', 'a.csv,F1\nb.csv, "F2\nc.csv,F3\n'],
+    ['followed by a second quoted text', 'a.csv,F1\nb.csv, "" "F2"\nc.csv,F3\n'],
     ['closed only by a doubled quote', 'a.csv,F1\nb.csv,"F2""\nc.csv,F3\n'],
   ])('names the record whose quote is %s', (_, csv) => {
     expect(parseCsv(csv)).toBe('Row 2 of the CSV has a missing or misplaced quote.');
