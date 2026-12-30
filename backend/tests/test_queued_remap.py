@@ -156,6 +156,7 @@ def _reverse_remap(env, action_id) -> dict:
     return _job(env, response)
 
 
+@pytest.mark.acceptance
 def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_once(remap_env):
     env = remap_env
     before = _state(env)
@@ -187,6 +188,7 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
     reversed_state = _state(env)
     assert reverse_job["status"] == "completed"
     assert reversed_state["metric"] == "ph"
+    assert reversed_state["confirmed"] == before["confirmed"]
     assert reversed_state["actions"] == [
         ("remap_metric", "reversed"),
         ("reverse_action", "applied"),

@@ -5,7 +5,7 @@
       "requirement": "curation and mapping reversal",
       "node_ids": [
         "tests/test_curation_service.py::test_edit_value_preserves_before_state_and_reverse_restores",
-        "tests/test_metric_remap_curation.py::test_reverse_remap_metric_restores_previous_mapping_and_reprocesses"
+        "tests/test_queued_remap.py::test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_once"
       ]
     },
     {
