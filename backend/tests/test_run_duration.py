@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.core.digests import sha256_hex
 from app.db.database import SessionLocal
 from app.models.domain import Run
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
@@ -90,6 +91,27 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     restored = client.get(f"/api/runs/{relative_run}", headers=headers)
     assert restored.status_code == 200, restored.text
     assert restored.json()["duration_hours"] == 60.0
+
+
+def test_a_run_detail_cached_before_the_duration_existed_is_sent_again(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
+    run_id = create_run("Cached before the duration")
+    ingest(client, auth, "relative.csv", RELATIVE_CSV, run_id)
+    fingerprint = client.get(f"/api/runs/{run_id}", headers=headers).json()["catalog_fingerprint"]
+    with SessionLocal() as db:
+        run = db.get_one(Run, run_id)
+        identity = f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{fingerprint}"
+    pre_deploy_etag = f'"{sha256_hex(identity.encode())}"'
+
+    detail = client.get(
+        f"/api/runs/{run_id}", headers={**headers, "If-None-Match": pre_deploy_etag}
+    )
+
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["duration_hours"] == 60.0
 
 
 def _duration(client, headers, run_id: str) -> float | None:
