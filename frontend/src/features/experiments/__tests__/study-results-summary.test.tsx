@@ -79,7 +79,9 @@ describe('Descriptive study summary', () => {
     expect(
       within(screen.getByRole('region', { name: 'All blocks' })).getByText('14.83 frozen g/L')
     ).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Block Block A' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Block Block A' })).toHaveTextContent(
+      '13.5 frozen g/L'
+    );
   });
 
   it('reads the same selection without a sort and reports every denominator', async () => {
@@ -327,6 +329,7 @@ describe('Descriptive study summary', () => {
       '14.0625 frozen g/L',
       '12.02 frozen g/L',
     ]);
+    expect(all.getByText('Within range 2 · below 1 · above 0')).toBeVisible();
     const members = within(screen.getByRole('region', { name: /Eligible runs for Peak titer/ }));
     expect(members.getByRole('cell', { name: '9.9996 frozen g/L' })).toBeInTheDocument();
   });

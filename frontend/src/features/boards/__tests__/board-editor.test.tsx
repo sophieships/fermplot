@@ -372,6 +372,9 @@ describe('board commands', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(trigger).toBeEnabled();
     await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(archives()).toEqual([]);
+    await user.click(trigger);
     await user.click(screen.getByRole('button', { name: 'Archive board' }));
     await waitFor(() =>
       expect(archives()).toEqual([

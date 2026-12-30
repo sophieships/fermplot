@@ -421,7 +421,7 @@ it('keeps original predictions separate for the same setting when the current mo
   expect(dialog.getAllByText(/Current model · Two-factor interactions v8/)).toHaveLength(2);
 });
 
-it.each([[26.468657, 27, '26.47', '27', '26.28', '33.29', '27.41', '32.16']] as const)(
+it.each([[26.28, 27, '26.28', '27', '26.2799', '33.2854', '27.4055', '32.1597']] as const)(
   'shows observation %s inside the original interval but below %s',
   async (value, lower, observedText, minimumText, intervalStart, intervalEnd, forecastLower, forecastUpper) => {
     const original: EffectsPrediction = {

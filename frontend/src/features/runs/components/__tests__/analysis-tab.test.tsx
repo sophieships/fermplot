@@ -94,7 +94,7 @@ describe('AnalysisTab', () => {
           ...newest.results[0],
           id: 'result-1',
           analysis_run_id: 'scalar-1',
-          scalar_outputs: { value: 2.4, unit: 'g/L' },
+          scalar_outputs: { outcome: 'missing', reason: 'event_missing', value: null, unit: 'g/L' },
         },
       ],
       older_execution_count: 0,
@@ -112,7 +112,11 @@ describe('AnalysisTab', () => {
     expect(history).toHaveTextContent('quality good');
     expect(within(history).getAllByRole('listitem')).toHaveLength(1);
     await userEvent.click(within(history).getByRole('button', { name: '1 older execution' }));
-    expect(await within(history).findByText(/Last observation · 2\.4 g\/L/)).toBeVisible();
+    expect(
+      await within(history).findByText(
+        /Last observation · Missing · The named event was not recorded for this run/
+      )
+    ).toBeVisible();
   });
 
   it('expands the warnings an analysis run recorded', async () => {

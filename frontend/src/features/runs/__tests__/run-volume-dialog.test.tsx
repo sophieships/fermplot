@@ -201,6 +201,8 @@ describe('RunVolumeDialog', () => {
     const options = await screen.findAllByRole('option');
     await user.click(screen.getByRole('option', { name: 'Vessel volume' }));
     await chooseOption(screen.getByLabelText('Reading'), 'Gassed level', user);
+    await chooseOption(screen.getByLabelText('Density'), 'Density channel', user);
+    await chooseOption(screen.getByLabelText('Density metric'), 'Broth density', user);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(options.map((option) => option.textContent)).toEqual(['Vessel volume']);
@@ -208,6 +210,7 @@ describe('RunVolumeDialog', () => {
       source: 'measured',
       metric_id: 'id-vessel_volume',
       reading: 'gassed_level',
+      density: { form: 'series', metric_id: 'id-broth_density' },
     });
   });
 

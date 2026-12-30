@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type ApiFetchStub,
   deferredReply,
+  inTurn,
   type RecordedRequest,
   refusal,
 } from '@/__tests__/fetch-stub';
@@ -229,6 +230,22 @@ describe('Confirm and reprocess', () => {
       'This unit is not in the unit catalog. Choose another unit.'
     );
     expect(api.requestsTo('post', REPROCESS)).toHaveLength(0);
+  });
+
+  it('retries only the reprocess, keeping the key of a lost response', async () => {
+    api.on('post', REPROCESS, inTurn(refusal(503, 'Service Unavailable'), job));
+    await confirmMilligrams();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The result could not be confirmed.'
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry reprocess' }));
+    await giveReason();
+    expect(await screen.findByRole('status')).toHaveTextContent('Reprocessing the source.');
+
+    expect(api.requestsTo('patch', MAPPING)).toHaveLength(1);
+    const [lost, retried] = api.requestsTo('post', REPROCESS).map(keyOf);
+    expect(retried).toBe(lost);
   });
 
   it('disables the action while the update and the reprocess are in flight', async () => {

@@ -39,21 +39,21 @@ it.each(['not_supplied'] as const)(
   }
 );
 
-it.each([[null, 'Sample share unavailable']] as const)(
-  'displays a retained analytical sample share of %s',
-  (share, text) => {
-    const result = RetainedBalanceResultSchema.parse(
-      balanceResult({
-        method: 'volumetric_productivity:v1',
-        unit: 'g/(L·h)',
-        basis: null,
-        withdrawal_source: share === null ? 'not_supplied' : 'samples',
-        productivity: { sample_share: share, turnaround_label: 'excludes turnaround' },
-      })
-    );
-    expect(balanceDisplay(result).detail).toBe(`${text} · excludes turnaround`);
-  }
-);
+it.each([
+  [null, 'Sample share unavailable'],
+  [0.125, 'Sample share 12.5 %'],
+] as const)('displays a retained analytical sample share of %s', (share, text) => {
+  const result = RetainedBalanceResultSchema.parse(
+    balanceResult({
+      method: 'volumetric_productivity:v1',
+      unit: 'g/(L·h)',
+      basis: null,
+      withdrawal_source: share === null ? 'not_supplied' : 'samples',
+      productivity: { sample_share: share, turnaround_label: 'excludes turnaround' },
+    })
+  );
+  expect(balanceDisplay(result).detail).toBe(`${text} · excludes turnaround`);
+});
 
 it.each([[0, 0, 'Bounded at 0']])(
   'formats the balance range %s to %s as %s',
@@ -69,6 +69,19 @@ it.each([[0, 0, 'Bounded at 0']])(
     expect(display.text).toBe(text);
   }
 );
+
+it('shows the refusal message of the server in place of the generic reason', () => {
+  const display = balanceDisplay(
+    balanceResult({
+      outcome: 'incompatible',
+      value: null,
+      reason: 'gas_source_invalid',
+      role: 'gas.outlet.oxygen',
+      message: 'Expected one eligible acquisition.',
+    })
+  );
+  expect(display.detail).toBe('Expected one eligible acquisition. · gas.outlet.oxygen');
+});
 
 it('reads point values, ranges and partial coverage alongside a frozen scalar result', () => {
   const balance = balanceResult();

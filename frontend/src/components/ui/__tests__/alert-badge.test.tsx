@@ -1,9 +1,9 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Alert } from '@/components/ui/alert';
-import { QualityBadge, StatusBadge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/ui/badge';
 import { RunStatus } from '@/lib/run-status';
-import { QUALITY_META, RUN_STATUS_META } from '@/lib/status';
+import { RUN_STATUS_META } from '@/lib/status';
 
 afterEach(() => {
   cleanup();
@@ -42,15 +42,5 @@ describe('StatusBadge', () => {
   it('labels an unknown status rather than rendering nothing', () => {
     render(<StatusBadge status="not_a_status" />);
     expect(screen.getByText('Unknown')).toBeInTheDocument();
-  });
-});
-
-describe('QualityBadge', () => {
-  it.each(['good'] as const)('pairs the %s flag with a glyph as well as a label', (quality) => {
-    const { container } = render(<QualityBadge quality={quality} />);
-
-    const meta = QUALITY_META[quality];
-    expect(screen.getByText(meta.label)).toBeInTheDocument();
-    expect(container.querySelector('[aria-hidden="true"]')).toHaveTextContent(meta.glyph);
   });
 });

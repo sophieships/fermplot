@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { plannerProbability } from '../components/design-planner-table';
 import { experiment, plan } from './analysis-plan-fixtures';
 import { lateBody } from './api-fixtures';
 import { cells, design, field, homePage, pressure, renderPlanner } from './design-planner-fixtures';
@@ -13,6 +14,14 @@ import {
   submit,
 } from './design-sizing-fixtures';
 import { id, snapshot } from './experiment-design-fixtures';
+
+it.each([
+  [0.79996, 0.8, '79.996%'],
+  [0.99995, 0.8, '> 99.99%'],
+  [0.00005, 0.8, '< 0.01% · Below target'],
+])('prints a power of %s on its side of the target %s', (power, target, text) => {
+  expect(plannerProbability(power, target)).toBe(text);
+});
 
 it('sizes the four-cell endpoint contrast and shows each qualifying allocation in execution order', async () => {
   const { requests, user } = await renderPlanner('sizing', () => response());

@@ -6,6 +6,7 @@ import { apiClient } from '@/lib/api/client';
 import { setAuthMode } from '@/lib/auth-mode';
 import {
   admin,
+  adminId,
   answerMe,
   cleanUpAuthHarness,
   company,
@@ -46,6 +47,17 @@ describe('AuthProvider transitions', () => {
       );
       expect(text('outcome')).toBe('Workspace validation returned an inconsistent principal');
       expect(text('switching')).toBe('idle');
+    });
+
+    it('gives two workspaces where the user has the same role separate storage scopes', async () => {
+      answerMe(admin(), admin({ active_workspace: company }));
+      await renderProvider();
+      await waitFor(() => expect(text('scope')).toBe(`${adminId}:${sandbox.id}`));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Select company' }));
+
+      await waitFor(() => expect(text('scope')).toBe(`${adminId}:${company.id}`));
+      expect(sandbox.role).toBe(company.role);
     });
 
     it('ignores a second selection, a retry and a recovery while one is pending', async () => {

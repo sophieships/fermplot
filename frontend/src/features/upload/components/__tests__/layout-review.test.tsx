@@ -1,7 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
 import { type ApiFetchStub } from '@/__tests__/fetch-stub';
-import { seriesListing } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import {
+  previewAccounting,
+  seriesListing,
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import {
   PREVIEW_DIGEST,
   PROFILE_ID,
@@ -284,6 +287,10 @@ const fed: SourceFileInspection = {
 };
 
 it('leaves out the rows with no time when asked, and has no layout that reads them', async () => {
+  api.on('post', PREVIEW, {
+    ...readings,
+    accounting: { ...previewAccounting(), rows_unread: 1, unread_row_numbers: [4] },
+  });
   serveInspection(api, fed);
   openReview();
   const question = await screen.findByRole('group', { name: 'Rows with no time' });
@@ -297,4 +304,7 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
 
   await waitFor(() => expect(approveButton()).toBeEnabled());
   expect(previewed(api)[0].layout_profile.unread_rows).toEqual(FEED_ROWS);
+  const unread = screen.getByRole('rowheader', { name: 'Unread' });
+  expect(unread.closest('tr')).toHaveTextContent('BC12_Feed');
+  expect(screen.getByText(/1 unread/)).toBeVisible();
 });

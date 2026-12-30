@@ -7,7 +7,7 @@ import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
 import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
-import { type EffectsPlot, interactionPlots } from '../lib/effects-plot-option';
+import { type EffectsPlot, halfNormalPlot, interactionPlots } from '../lib/effects-plot-option';
 import { renderEffects } from './study-results-harness';
 
 vi.mock('@/components/charts/echart', () => ({
@@ -59,8 +59,8 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
       effects: [
         {
           term: 'Feed',
-          effect: 0.001,
-          abs_effect: 0.001,
+          effect: 0.0056398,
+          abs_effect: 0.0056398,
           plotting_position: 0.09,
           beyond_me: false,
           beyond_sme: false,
@@ -103,7 +103,9 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
     'Beyond margin of error',
   ]);
   expect(within(table.getByRole('row', { name: /^Temperature/ })).getByText('Yes')).toBeVisible();
-  expect(within(table.getByRole('row', { name: /^Feed/ })).getByText('No')).toBeVisible();
+  expect(table.getByRole('row', { name: /^Feed 0\.0056398 .*No$/ })).toBeVisible();
+  if (!retained.fit || !('kind' in retained.fit)) throw new Error('Expected a screening fit');
+  expect(hover(halfNormalPlot(retained.fit, 'g/L', theme))).toContain('(g/L): 0.0056398');
 });
 
 it('draws every fitted unit on each factor axis, offsets ties, and marks the center point and log scale', async () => {
@@ -168,7 +170,7 @@ it('shows a fitted dose curve and response surface from the retained prediction 
   surface.fit!.fitted_grid = {
     factors: ['Temperature', 'IPTG'],
     axes: [
-      [30, 34, 37],
+      [30.001, 30.002, 30.003],
       [0.1, 0.5],
     ],
     estimates: [3, 5, 4, null, 6, 3],
@@ -182,6 +184,7 @@ it('shows a fitted dose curve and response surface from the retained prediction 
   await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
   const heatmap = await chart('Fitted response surface', 'Titer (log)');
   expect(heatmap).toHaveTextContent('Temperature (°C)');
+  expect(heatmap).toHaveTextContent('30.001');
   expect(heatmap).toHaveTextContent('IPTG');
 });
 

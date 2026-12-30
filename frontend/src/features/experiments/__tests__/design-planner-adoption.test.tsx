@@ -11,7 +11,6 @@ import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/d
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
-  changeCapabilities,
   design,
   factors,
   field,
@@ -252,19 +251,12 @@ it('keeps one immutable command across busy, uncertain, dismissal and later expe
 });
 
 it.each(['scope', 'role'])('withdraws the open review on a %s change', async (change) => {
-  const { client, writes, rerender } = await open();
+  const { writes, rerender } = await open();
   await review();
   field(/Reason for adoption/, reason);
   if (change === 'scope') session.user = { scopeKey: 'other', role: 'scientist' };
   if (change === 'role') session.user = { scopeKey: 'scientist', role: 'viewer' };
-  if (change === 'capability') await changeCapabilities(client, (op) => op === 'experiments.read');
-  rerender(
-    design({
-      ...experiment,
-      record_revision: change === 'revision' ? '2' : '1',
-      context_revision: change === 'context' ? '2' : '1',
-    })
-  );
+  rerender(design({ ...experiment, record_revision: '1', context_revision: '1' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
   expect(writes).toHaveLength(0);

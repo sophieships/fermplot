@@ -61,6 +61,10 @@ describe('Effects fit checks', () => {
     ).toBeVisible();
     const terms = within(panel.getByRole('region', { name: 'Terms for Titer' }));
     expect(terms.getAllByText('Withheld').length).toBeGreaterThan(0);
+    expect(terms.getByRole('row', { name: /^Block — / })).toBeVisible();
+    expect(panel.getByText('Lack of fit').parentElement).toHaveTextContent(
+      'No lack-of-fit degrees of freedom'
+    );
   });
 
   it('shows pure error, both F tests, and both fit warnings', async () => {
@@ -167,7 +171,7 @@ it('shows square terms and the stationary point with its range for each factor',
         levels: [],
         stationary_point: [
           { factor: 'Temperature', coded: 0.25, natural: '32.5', in_range: true },
-          { factor: 'IPTG', coded: 1.5, natural: '0.6', in_range: false },
+          { factor: 'IPTG', coded: 1.00002, natural: '0.500004', in_range: false },
         ],
       },
     ],
@@ -183,7 +187,7 @@ it('shows square terms and the stationary point with its range for each factor',
   expect(panel.getByText('-2, -1')).toBeVisible();
   expect(panel.getByRole('columnheader', { name: 'Factor range' })).toBeVisible();
   expect(panel.getByRole('row', { name: 'Temperature 0.25 32.5 °C Within' })).toBeVisible();
-  expect(panel.getByRole('row', { name: 'IPTG 1.5 0.6 mM Outside' })).toBeVisible();
+  expect(panel.getByRole('row', { name: 'IPTG 1.00002 0.500004 mM Outside' })).toBeVisible();
 });
 
 it('shows when a censored response withholds the fit', async () => {

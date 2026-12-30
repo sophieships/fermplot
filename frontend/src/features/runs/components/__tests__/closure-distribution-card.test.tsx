@@ -103,6 +103,9 @@ describe('Study response closure cards', () => {
           absent_gases: ['oxygen'],
         }
       ),
+      studyClosure('Aerobic recovery', {
+        closure: { ...electronLedger, totals: { ...electronLedger.totals, oxygen_mol: 9 } },
+      }),
     ]);
 
     const carbon = within(await screen.findByRole('region', { name: /Carbon recovery/ }));
@@ -126,6 +129,9 @@ describe('Study response closure cards', () => {
     expect(electrons.queryByRole('row', { name: /Oxygen uptake/ })).not.toBeInTheDocument();
     expect(electrons.getByRole('row', { name: 'Unaccounted 1.25%' })).toBeVisible();
     expectShareTotal(electrons.getByRole('table', { name: 'Share of input' }));
+
+    const aerobic = within(screen.getByRole('region', { name: /Aerobic recovery/ }));
+    expect(aerobic.getByRole('row', { name: /Oxygen uptake.*37\.5%/ })).toBeVisible();
   });
 
   it('prints a ratio near 1 on its own side of 1', async () => {

@@ -374,6 +374,29 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     expect(bound).toMatchObject({ data: [[1, 6.2]], symbol: 'triangle', yAxisIndex: 1 });
     expect(html).toContain('pH · S-1: &lt; 6.2 pH');
   });
+
+  it('names the sample of the hovered point when two share a time and value', () => {
+    const overlay = assayOverlay([
+      [24, 7, 'good'],
+      [24, 7, 'suspect'],
+    ]);
+    const group = assaySeriesForSnapshot(overlay.results, overlay.samples).series[0];
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    layout.axes[1].variables.push(group.key);
+    const option = buildRunTimeSeriesOption(fourUnitRun, layout, {
+      theme: TEST_CHART_THEME,
+      width: RENDER_WIDTH,
+      overlay,
+    });
+    const hollow = scatterSeries(option).find((entry) => entry.itemStyle?.color === 'transparent')!;
+    const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
+
+    const html = formatter([
+      { axisValue: 24, seriesId: hollow.id, seriesName: 'pH', value: [24, 7], dataIndex: 0 },
+    ]);
+
+    expect(html).toContain('pH · S-1: 7 pH');
+  });
 });
 
 describe('buildRunTimeSeriesOption series names', () => {

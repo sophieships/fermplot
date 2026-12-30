@@ -31,16 +31,6 @@ function answerCapabilities(enabled: SwitchableCapability[] = []) {
   return api;
 }
 
-it('renders the page only while its capability is enabled', async () => {
-  const api = answerCapabilities(['artifacts']);
-  renderGate('artifacts', 'Artifact list');
-  expect(await screen.findByText('Artifact list')).toBeInTheDocument();
-  expect(screen.queryByTestId('capability-unavailable')).toBeNull();
-  expect(api.lastRequest('get', '/api/capabilities').headers.get('X-Workspace-ID')).toBe(
-    workspaceId
-  );
-});
-
 it('replaces the page with the shared notice when the capability is off', async () => {
   answerCapabilities(['artifacts', 'reports']);
   renderGate('agent_access', 'Credential list');
@@ -54,7 +44,8 @@ it.each([['artifacts', 'Artifact list']] as const)(
   'shows neither the %s page nor the notice before the projection has answered',
   async (capability, page) => {
     const answer = deferredReply<SessionCapabilities>();
-    stubApiFetch().on('get', '/api/capabilities', answer.promise);
+    const api = stubApiFetch();
+    api.on('get', '/api/capabilities', answer.promise);
     const { container } = renderGate(capability, page);
     expect(screen.queryByText(page)).toBeNull();
     expect(screen.queryByTestId('capability-unavailable')).toBeNull();
@@ -67,5 +58,9 @@ it.each([['artifacts', 'Artifact list']] as const)(
       })
     );
     expect(await screen.findByText(page)).toBeInTheDocument();
+    expect(screen.queryByTestId('capability-unavailable')).toBeNull();
+    expect(api.lastRequest('get', '/api/capabilities').headers.get('X-Workspace-ID')).toBe(
+      workspaceId
+    );
   }
 );

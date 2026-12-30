@@ -131,6 +131,18 @@ it.each([
   expect(panel.getByRole('row', { name: `New run ${text} g/L ${verdict}` })).toBeVisible();
 });
 
+it('prints a mean outside its prediction interval outside it', async () => {
+  const limit = { lower: 5, upper: null, verdict: 'pass' as const };
+  const panel = await renderFit((fit) => {
+    const group = confirmation(12.2633, [6.407, 12.2567], false, limit);
+    fit.confirmations = [{ ...group, runs: [{ ...group.runs[0], value: 12 }] }];
+  });
+  const section = within(panel.getByRole('region', { name: 'Confirmation runs' }));
+  expect(section.getByText('Outside')).toBeVisible();
+  expect(section.getByText('12.263 g/L')).toBeVisible();
+  expect(section.getByText('6.407 to 12.257 g/L')).toBeVisible();
+});
+
 it('prints a forecast on its side of the limit when censoring leaves no interval', async () => {
   const limit = { lower: null, upper: 40, verdict: 'pass' as const };
   const group = confirmation(38, [1, 2], true, limit);

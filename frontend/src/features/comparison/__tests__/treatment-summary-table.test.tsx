@@ -221,7 +221,10 @@ it('prints at most four figures of a treatment mean and never a decimal it round
   ).toEqual(['0', '.00', undefined, '.00']);
 });
 
-it('prints the mean of equal readings as those readings', () => {
-  const { cells } = renderSummary([['a', { mean: 0.1 + 0.2, sd: 0, min: 0.3, max: 0.3 }]], 'range');
-  expect(cells[0]).toHaveTextContent(/^0\.300\.30 to 0\.30 · range$/);
+it.each([
+  [{ mean: 0.1 + 0.2, sd: 0, min: 0.3, max: 0.3 }, '0.300.30 to 0.30 · range'],
+  [{ mean: 7.12465, sd: 0.00035, min: 7.1244, max: 7.1249 }, '7.12467.1244 to 7.1249 · range'],
+])('prints a treatment mean inside the range of its readings (%j)', (summary, text) => {
+  const { cells } = renderSummary([['a', summary]], 'range');
+  expect(cells[0].textContent).toBe(text);
 });

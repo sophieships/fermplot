@@ -189,20 +189,24 @@ describe('an ambr station ZIP', () => {
     expect(uploadButton()).toBeDisabled();
   });
 
-  it.each([['2024-03-10T04:00', '2024-03-10T04:00:00', 'End must be after Start.']])(
-    'refuses the interval %s to %s',
-    async (start, end, issue) => {
-      await openWith('station.zip');
-      confirmClock();
-      fireEvent.change(screen.getByRole('textbox', { name: 'Start' }), {
-        target: { value: start },
-      });
-      fireEvent.change(screen.getByRole('textbox', { name: 'End' }), { target: { value: end } });
+  it.each([
+    ['2024-03-10T04:00', '2024-03-10T04:00:00', 'End must be after Start.'],
+    [
+      '2024-03-10T04:00',
+      '2024-03-10T05:00Z',
+      'Use YYYY-MM-DDTHH:MM, seconds optional, with no zone.',
+    ],
+  ])('refuses the interval %s to %s', async (start, end, issue) => {
+    await openWith('station.zip');
+    confirmClock();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Start' }), {
+      target: { value: start },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'End' }), { target: { value: end } });
 
-      expect(screen.getByRole('textbox', { name: 'End' })).toHaveAccessibleDescription(issue);
-      expect(uploadButton()).toBeDisabled();
-    }
-  );
+    expect(screen.getByRole('textbox', { name: 'End' })).toHaveAccessibleDescription(issue);
+    expect(uploadButton()).toBeDisabled();
+  });
 
   it('names each refused channel with its reason and keeps the staged choice', async () => {
     api.on(

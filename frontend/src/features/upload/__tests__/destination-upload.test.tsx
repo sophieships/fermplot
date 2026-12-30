@@ -119,6 +119,30 @@ describe('Upload into a planned unit', () => {
     );
   });
 
+  it('says the unit stayed empty when the worker refuses the destination', async () => {
+    api.on(
+      'get',
+      JOB,
+      job('failed', {
+        error_code: 'upload_destination_unavailable',
+        safe_error_message: 'The planned destination or upload authority changed.',
+      })
+    );
+    await renderUpload({ destinationAccess: access });
+    await chooseUnitDestination();
+    await selectFiles('data.csv');
+    vi.useFakeTimers();
+    await press('Upload into planned unit');
+
+    await poll();
+
+    expect(
+      screen.getByText('The planned destination or upload authority changed.')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('destination-not-bound')).toHaveTextContent('was not bound');
+    expect(screen.queryByRole('button', { name: 'Retry ingestion' })).toBeNull();
+  });
+
   it('keeps the file on a 412 and needs an explicit review before a fresh request', async () => {
     api.on(
       'post',

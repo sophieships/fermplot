@@ -73,9 +73,12 @@ describe('species list', () => {
     });
     await openSpeciesTab();
     await screen.findByText('glucose');
+    expect(screen.getByText('180.156')).toBeVisible();
 
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('biomass');
+    expect(screen.getByText('0.0476')).toBeVisible();
+    expect(screen.getByText('25.858')).toBeVisible();
     await userEvent.type(screen.getByRole('textbox', { name: 'Search species' }), 'gluc');
 
     await waitFor(() =>

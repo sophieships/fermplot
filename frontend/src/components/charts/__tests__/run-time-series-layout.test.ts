@@ -10,22 +10,15 @@ import {
 } from '../run-time-series-layout';
 
 describe('axisLayout', () => {
-  it('converts the 1200px four-axis case to known pixel margins', () => {
+  it('places four axes at known pixel margins, y1 left and the rest right', () => {
     const layout = axisLayout(1200, [1, 2, 3, 4]);
 
     expect(layout.gridLeft).toBe(60);
     expect(layout.gridRight).toBeCloseTo(254.4, 5);
-    expect(layout.positions[3].offset).toBeCloseTo(97.2, 5);
-    expect(layout.positions[4].offset).toBeCloseTo(194.4, 5);
-  });
-
-  it('anchors y1 left and y2 at the plot edge', () => {
-    const layout = axisLayout(1200, [1, 2, 3, 4]);
-
     expect(layout.positions[1]).toEqual({ position: 'left', offset: 0 });
     expect(layout.positions[2]).toEqual({ position: 'right', offset: 0 });
-    expect(layout.positions[3].position).toBe('right');
-    expect(layout.positions[4].position).toBe('right');
+    expect(layout.positions[3]).toEqual({ position: 'right', offset: expect.closeTo(97.2, 5) });
+    expect(layout.positions[4]).toEqual({ position: 'right', offset: expect.closeTo(194.4, 5) });
   });
 
   it.each([[358, [1] as AxisId[]]])(
