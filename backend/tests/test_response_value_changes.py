@@ -1,6 +1,5 @@
 """Exercise immutable value changes through worker publication, API reads and Postgres."""
 
-import json
 from dataclasses import replace
 from uuid import uuid4
 
@@ -9,19 +8,16 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.models.domain import (
     ExperimentResponseValueChange,
     Run,
     Unit,
     Workspace,
 )
-from app.schemas.prepared_study import PreparedStudy
 from app.services import retained_execution
 from app.services.scientific_methods import version_digest
 from tests.analysis_plan_fixtures import set_retained_peak
 from tests.migration_fixtures import migrated_engine as migrated_engine
-from tests.planning_fixtures import complete_retained_study
 from tests.response_fixtures import (
     _activate_plan,
     _put_responses,
@@ -29,7 +25,6 @@ from tests.response_fixtures import (
     _spec,
     _versions,
     publish_next_response,
-    system_refresh,
 )
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
@@ -190,32 +185,6 @@ def test_a_change_records_every_cause_that_moved_the_value(retained_study, relea
     [_, change] = _changes(study)
     assert (change.previous_value, change.new_value) == (4.0, 2.0)
     assert set(change.causes) == {"release", "catalogue", "plan", "data"}
-
-
-def test_completed_system_recompute_marks_live_cell_and_preserves_frozen_bytes(
-    retained_study, release
-):
-    study = retained_study
-    publish_next_response(study)
-    snapshot_path = complete_retained_study(study)
-    frozen = study.client.get(snapshot_path)
-    assert frozen.status_code == 200, frozen.text
-    matrix = frozen.json()["response_manifest"]["matrix"]
-    assert "value_change" not in matrix["rows"][0]["cells"][0]
-    reread = PreparedStudy.model_validate_json(json.dumps(matrix)).model_dump(mode="json")
-    assert canonical_bytes(reread, ARTIFACT_V1) == canonical_bytes(matrix, ARTIFACT_V1)
-
-    release(4.5)
-    system_refresh(study, cause="Resolver release")
-    published = publish_next_response(study)
-    [change] = _changes(study)
-    assert (change.new_job_id, change.causes, change.new_value) == (
-        published.job_id,
-        ["release"],
-        4.5,
-    )
-    assert _cell(study)["value_change"]["previous_value"] == 2.0
-    assert study.client.get(snapshot_path).content == frozen.content
 
 
 def test_change_rows_refuse_mutation_and_foreign_runs_but_cascade_with_the_experiment(

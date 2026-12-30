@@ -278,23 +278,22 @@ def test_relevant_catalogue_change_waits_for_plan_activation_then_recomputes(ret
     assert _status(study.client)["status"] == "settled"
 
 
-@pytest.mark.parametrize("component", ["evaluator", "resolver"])
-def test_worker_with_older_code_does_not_sweep_backwards(retained_study, monkeypatch, component):
+def test_worker_with_older_code_does_not_sweep_backwards(retained_study, monkeypatch):
     study = retained_study
     publish_next_response(study)
     _check(study)
     swept = _status(study.client)
     assert swept["status"] == "settled"
-    module, name = (
-        (scientific_methods, "EVALUATOR_VERSION")
-        if component == "evaluator"
-        else (retained_execution, "RESOLVER_VERSION")
-    )
-    monkeypatch.setattr(module, name, getattr(module, name) - 1)
-    _activate_plan(study.engine, study.catalogue, **study.plan, rationale="Changed plan")
-    _check(study)
-    assert _status(study.client) == swept
-    assert claim_response(study.engine) is None
+    for module, name in (
+        (scientific_methods, "EVALUATOR_VERSION"),
+        (retained_execution, "RESOLVER_VERSION"),
+    ):
+        with monkeypatch.context() as older:
+            older.setattr(module, name, getattr(module, name) - 1)
+            _activate_plan(study.engine, study.catalogue, **study.plan, rationale=f"Older {name}")
+            _check(study)
+            assert _status(study.client) == swept, name
+            assert claim_response(study.engine) is None, name
 
 
 def test_system_leaves_work_pending_when_people_hold_most_queue_places(

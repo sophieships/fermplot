@@ -186,9 +186,14 @@ def _request_commits():
         event.remove(request_engine, "commit", count)
 
 
-def test_each_preview_transaction_commits_once(
+def test_a_preview_commits_each_transaction_once_and_writes_no_receipt_or_audit_row(
     previewable, monkeypatch, tmp_path, unanswered_budget
 ):
+    trace = (CommandReceipt, AuditLog)
+    before = [_rows(previewable.engine, model) for model in trace]
+    uncovered = _spec(previewable.catalogue)
+    uncovered["input"]["metric_id"] = str(uuid4())
+    assert _post(previewable, spec=uncovered).status_code == 409
     with _request_commits() as commits:
         assert _post(previewable).status_code == 503
     assert len(commits) == 2
@@ -197,18 +202,4 @@ def test_each_preview_transaction_commits_once(
     with _request_commits() as commits:
         assert _post(previewable).status_code == 200
     assert len(commits) == 2
-
-
-def test_no_preview_outcome_writes_a_receipt_or_audit_row(
-    previewable, monkeypatch, tmp_path, unanswered_budget
-):
-    trace = (CommandReceipt, AuditLog)
-    before = [_rows(previewable.engine, model) for model in trace]
-    uncovered = _spec(previewable.catalogue)
-    uncovered["input"]["metric_id"] = str(uuid4())
-    assert _post(previewable, spec=uncovered).status_code == 409
-    assert _post(previewable).status_code == 503
-    monkeypatch.setattr(service, "_POLICY", FAMILY_POLICIES["preview"])
-    _consume_on_first_poll(monkeypatch, previewable, tmp_path)
-    assert _post(previewable).status_code == 200
     assert [_rows(previewable.engine, model) for model in trace] == before

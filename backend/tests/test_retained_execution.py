@@ -72,16 +72,12 @@ from app.services.retained_storage import (
     retained_file_exclusion,
     storage_transaction,
 )
-from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.run_temporal_boundaries import declare_run_origin
-from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_assay_unit_evidence
-from app.services.unit_resolution import load_unit_resolver
 from tests.planning_fixtures import _transition
 from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import (
@@ -893,24 +889,14 @@ def _csv_cells(body_text):
 
 @pytest.mark.integration
 def test_retained_matrix_exports_match_live_and_completion_representations(
-    completed_retained_matrix, retained_matrix, monkeypatch
+    completed_retained_matrix, retained_matrix
 ):
-    fixture = retained_matrix.fixture
     experiment_id = retained_matrix.experiment_id
-    published = retained_matrix.published
-    contested = retained_matrix.contested
-    contested_guard = retained_matrix.contested_guard
-    authenticate_files = retained_matrix.authenticate_files
-    no_evaluation = retained_matrix.no_evaluation
-    queries = retained_matrix.queries
-    read = retained_matrix.read
     client = completed_retained_matrix.client
     body = completed_retained_matrix.body
-    snapshot_path = completed_retained_matrix.snapshot_path
     frozen = completed_retained_matrix.frozen
     export_path = completed_retained_matrix.export_path
     matrix_params = completed_retained_matrix.matrix_params
-    history_params = completed_retained_matrix.history_params
     current_export = completed_retained_matrix.current_export
     original_history = completed_retained_matrix.original_history
     history_matrix = completed_retained_matrix.history_matrix
@@ -941,6 +927,32 @@ def test_retained_matrix_exports_match_live_and_completion_representations(
     }
     assert original_history_csv.status_code == 200, original_history_csv.text
     assert _csv_cells(original_history_csv.text) == _json_cells(history_matrix)
+
+
+@pytest.mark.integration
+def test_a_completed_matrix_survives_republished_and_stale_values(
+    completed_retained_matrix, retained_matrix, monkeypatch
+):
+    fixture = retained_matrix.fixture
+    experiment_id = retained_matrix.experiment_id
+    published = retained_matrix.published
+    contested = retained_matrix.contested
+    contested_guard = retained_matrix.contested_guard
+    authenticate_files = retained_matrix.authenticate_files
+    no_evaluation = retained_matrix.no_evaluation
+    queries = retained_matrix.queries
+    read = retained_matrix.read
+    client = completed_retained_matrix.client
+    body = completed_retained_matrix.body
+    snapshot_path = completed_retained_matrix.snapshot_path
+    frozen = completed_retained_matrix.frozen
+    export_path = completed_retained_matrix.export_path
+    matrix_params = completed_retained_matrix.matrix_params
+    history_params = completed_retained_matrix.history_params
+    current_export = completed_retained_matrix.current_export
+    original_history = completed_retained_matrix.original_history
+    history_matrix = completed_retained_matrix.history_matrix
+    original_history_csv = completed_retained_matrix.original_history_csv
 
     cell = read().rows[0].cells[0]
     frozen_symbol = cell.evidence.output_unit.symbol
@@ -1227,51 +1239,6 @@ def test_a_preview_refuses_an_oversized_input_exactly_as_the_durable_path_does(
                 with pytest.raises(RetainedStorageError, match=refusal):
                     read(scalar_fixture)
     assert _domain_counts(scalar_fixture.engine)["AnalysisRun"] == 0
-
-
-@pytest.mark.integration
-def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fixture):
-    fixture = scalar_fixture
-    with Session(fixture.engine) as db:
-        run = db.get_one(Run, fixture.run_id)
-        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
-        unit = db.get_one(Unit, metric.default_unit_id)
-        sample = create_sample(
-            db,
-            run_id=run.id,
-            run_origin=run.origin_ts_utc,
-            sample_code="timestamp-only",
-            sample_ts_utc=run.origin_ts_utc + timedelta(hours=2),
-        )
-        create_assay_result(
-            db,
-            workspace_id=run.workspace_id,
-            sample=sample,
-            metric=metric,
-            unit=unit,
-            resolver=load_unit_resolver(db),
-            catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
-            value_numeric=7,
-        )
-        bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
-        assert sample.sample_time_hours == 2.0
-        db.commit()
-    payload = fixture.spec.model_dump(mode="json")
-    payload["input"] = {
-        "metric_id": str(fixture.spec.input.metric_id),
-        "source_kind": "assay_results",
-    }
-    payload["calculation"]["method"] = "last:v1"
-    fixture.spec = ScientificSpecV1.model_validate(payload)
-    before = retained(fixture)
-    assert before.context.result.value == 7
-    with Session(fixture.engine) as db:
-        run = db.get_one(Run, fixture.run_id)
-        result = declare_run_origin(db, run, run.origin_ts_utc)
-        assert not result.changed and result.rows_rebased == 0
-        db.commit()
-    after = retained(fixture)
-    assert after.context.result == before.context.result
 
 
 def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape():

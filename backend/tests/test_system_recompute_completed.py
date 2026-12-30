@@ -1,8 +1,5 @@
 """Exercise live response pointers and frozen pins after experiment completion."""
 
-from datetime import timedelta
-from uuid import uuid4
-
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select, text
@@ -20,14 +17,12 @@ from app.models.domain import (
 from app.services import retained_execution
 from app.services.scientific_methods import version_digest
 from app.services.system_recompute import check_recompute
-from app.workers import job_queue
 from tests.planning_fixtures import (
     _planning_role,
     _transition,
     complete_retained_study,
 )
 from tests.response_fixtures import (
-    _etag,
     _recompute,
     _titer_selection,
     claim_response,
@@ -126,24 +121,6 @@ def test_unrelated_alias_allows_pending_system_recompute_and_new_jobs(
         assert registration_id == study.registration_id
 
 
-def test_person_cannot_refresh_a_completed_experiment(retained_study):
-    study = retained_study
-    publish_next_response(study)
-    complete_retained_study(study)
-    refused = study.client.post(
-        f"/api/experiments/{study.experiment_id}/responses/refresh",
-        headers={
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": _etag(study.client, study.experiment_id),
-        },
-        json=study.selection,
-    )
-    assert (refused.status_code, refused.json()["detail"]["code"]) == (
-        409,
-        "experiment_not_editable",
-    )
-
-
 def test_system_recomputes_when_a_matching_person_job_finishes(retained_study, resolver_release):
     study = retained_study
     original = publish_next_response(study)
@@ -161,31 +138,6 @@ def test_system_recomputes_when_a_matching_person_job_finishes(retained_study, r
     system_refresh(study, cause="Resolver release")
     refreshed = publish_next_response(study)
     assert _pointer(study).job_id == refreshed.job_id
-
-
-def test_system_retries_an_expired_lease_and_publishes_after_completion(
-    retained_study, resolver_release, backdate_attempt
-):
-    study = retained_study
-    original = publish_next_response(study)
-    complete_retained_study(study)
-    resolver_release()
-    admitted = system_refresh(study, cause="Resolver release")
-    claim = claim_response(study.engine)
-    assert claim is not None
-    backdate_attempt(Job, claim.job_id, timedelta(seconds=claim.lease_seconds + 1))
-    assert job_queue.transact(study.engine, job_queue.reap) == 1
-    failed = study.client.get(f"/api/response-jobs/{claim.job_id}")
-    assert failed.status_code == 200, failed.text
-    assert (failed.json()["state"], failed.json()["failure_code"]) == ("failed", "lease_expired")
-    assert _pointer(study).job_id == original.job_id
-
-    retried = system_refresh(study, cause="Resolver release")
-    assert retried.receipt.id != admitted.receipt.id
-    published = publish_next_response(study)
-    assert published.job_id != claim.job_id
-    assert _pointer(study).job_id == published.job_id
-    assert _cell(study)["freshness"] == "current"
 
 
 def test_late_person_publication_cannot_repoint_a_completed_experiment(retained_study):

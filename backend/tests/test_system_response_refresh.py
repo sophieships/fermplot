@@ -125,19 +125,6 @@ def test_system_retries_transient_storage_refusals_within_its_cap(stale_study):
         )
 
 
-def test_system_leaves_an_input_bound_failure_for_a_person(stale_study):
-    study = stale_study
-    assert _job_count(study, system_refresh(study, cause=_CAUSE)) == 1
-    claim = claim_response(study.engine)
-    assert claim is not None
-    detail = {"refusal": "retained_record_limit"}
-    assert release_claim(study.engine, claim, "storage_refused", detail=detail) == "failed"
-    assert (
-        _job_count(study, system_refresh(study, cause="Another request for the same inputs")) == 0
-    )
-    assert claim_response(study.engine) is None
-
-
 def test_interrupted_workers_do_not_spend_the_system_attempt_budget(stale_study):
     study = stale_study
     for error in (

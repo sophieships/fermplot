@@ -5947,18 +5947,6 @@
         "lineCount": 1
       },
       {
-        "rule": "unsupported-operator",
-        "startColumn": 26,
-        "endColumn": 64,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 45,
-        "endColumn": 62,
-        "lineCount": 1
-      },
-      {
         "rule": "invalid-argument-type",
         "startColumn": 16,
         "endColumn": 50,

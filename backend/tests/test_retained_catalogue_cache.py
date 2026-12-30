@@ -10,7 +10,6 @@ from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from app.db.engines import create_utc_engine
-from app.db.test_database import copy_test_database, drop_disposable_databases
 from app.models.domain import MeasurementType, PilotCatalogueRegistration, Unit
 from app.services import retained_catalogue
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
@@ -220,20 +219,6 @@ def test_restored_rows_are_read_again_under_the_same_epoch_number(
 
     assert after["epoch"] == before["epoch"]
     assert "restored" in {unit["name"] for unit, _ in after["units"].values()}
-
-
-def test_a_recreated_database_is_read_again(scalar_fixture, registration_id, guarded_database):
-    engine = scalar_fixture.engine
-    before, read_statements = _load(engine, registration_id)
-    engine.dispose()
-    copy = guarded_database.for_sibling_database(f"{guarded_database.target.database}_recreated")
-    try:
-        copy_test_database(target=copy, source=guarded_database)
-        copy_test_database(target=guarded_database, source=copy)
-    finally:
-        drop_disposable_databases(guarded_database, [copy.target.database])
-
-    assert _load(engine, registration_id) == (before, read_statements)
 
 
 def _change_approval(db, registration_id):

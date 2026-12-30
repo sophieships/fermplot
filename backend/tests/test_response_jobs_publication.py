@@ -86,6 +86,7 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     retained_study, monkeypatch
 ):
     study = retained_study
+    assert release_claim(study.engine, claim_response(study.engine), "busy_contention") == "queued"
     claim = claim_response(study.engine)
     before = database_clock(study.engine)
     with monkeypatch.context() as patch:
@@ -112,12 +113,15 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
             pointer.plan_registration_id == study.registration_id and pointer.run_data_revision == 0
         )
         assert before <= pointer.published_at <= job.finished_at <= after
-        audits = (
-            db.query(AuditLog)
-            .filter(AuditLog.target_id.in_([str(job.id), str(study.run_id)]))
-            .count()
-        )
-        assert audits >= 2
+        audits = db.execute(
+            select(AuditLog.target_type, AuditLog.principal_id, AuditLog.receipt_id)
+            .where(AuditLog.request_id == f"worker:{study.job_id}")
+            .order_by(AuditLog.id)
+        ).all()
+        queued_by = (study.principal_id, study.receipt_id)
+        assert audits == [
+            (target, *queued_by) for target in ("response_job", "run", "response_job")
+        ]
     published = _published(study)
     assert published.job["state"] == "succeeded"
     assert published.job["result"]["analysis_run_id"] == str(execution.id)
@@ -299,26 +303,6 @@ def test_a_published_mean_of_unchecked_airflow_becomes_stale(
     assert entry["science"]["scalar"]["value"] == 2.0
 
 
-def test_every_audit_row_of_a_job_names_the_principal_and_receipt_that_queued_it(
-    retained_study,
-):
-    study = retained_study
-    assert release_claim(study.engine, claim_response(study.engine), "busy_contention") == (
-        "queued"
-    )
-
-    assert _run(study, claim_response(study.engine)) is None
-
-    with Session(study.engine) as db:
-        rows = db.execute(
-            select(AuditLog.target_type, AuditLog.principal_id, AuditLog.receipt_id)
-            .where(AuditLog.request_id == f"worker:{study.job_id}")
-            .order_by(AuditLog.id)
-        ).all()
-    queued_by = (study.principal_id, study.receipt_id)
-    assert rows == [("response_job", *queued_by), ("run", *queued_by), ("response_job", *queued_by)]
-
-
 def test_a_deadline_that_passes_after_the_fence_publishes_nothing(retained_study, monkeypatch):
     study = retained_study
     claim = claim_response(
@@ -449,58 +433,49 @@ def test_a_job_whose_plan_is_switched_away_and_back_publishes_the_current_cell(
         assert pointer.job_id == first.job_id
 
 
-@pytest.mark.parametrize("outcome", ["cancelled_with_preview", "run_moved"])
-def test_unpublished_attempts_leave_analysis_plan_revision_unmarked(
-    retained_study, monkeypatch, outcome
-):
+def test_unpublished_attempts_leave_analysis_plan_revision_unmarked(retained_study, monkeypatch):
     study = retained_study
     client, experiment_id = study.client, study.experiment_id
     job_path = f"/api/response-jobs/{study.job_id}"
-    if outcome == "cancelled_with_preview":
-        job = client.get(job_path)
-        cancelled = client.post(
-            f"{job_path}/cancel",
-            headers={"Idempotency-Key": str(uuid4()), "If-Match": job.headers["ETag"]},
-        )
-        assert cancelled.status_code == 200, cancelled.text
-        assert client.get(job_path).json()["state"] == "cancelled"
 
-        _consume_on_first_poll(monkeypatch, study, study.root)
-        preview = _post(study, spec=_spec(study.catalogue, "sample_mean:v1"))
-        assert preview.status_code == 200, preview.text
-        assert preview_job(study.engine).state == "succeeded"
-    else:
-        created = _create(client)
-        assert created.status_code == 201, created.text
-        moved, _ = _move_request(
+    def edit_leaves_the_plan_unmarked(question):
+        edited = _design_edit(
             client,
-            [
-                {
-                    "run_id": str(study.run_id),
-                    "expected_home_experiment_id": str(experiment_id),
-                    "experiment_id": created.json()["result"]["id"],
-                    "unit": {"sample_role": "treatment"},
-                }
-            ],
+            experiment_id,
+            "analysis-plan",
+            {
+                "document": {"schema_version": 1, "primary_question": question},
+                "change_reason": "protocol_update",
+            },
         )
-        assert moved.status_code == 200, moved.text
-        publish_next_response(study)
-        job = client.get(job_path).json()
-        assert job["state"] == "succeeded"
-        assert job["result"]["analysis_run_id"]
+        assert edited.status_code == 200, edited.text
+        response = client.get(f"/api/experiments/{experiment_id}/analysis-plan")
+        assert response.status_code == 200, response.text
+        row = response.json()["current"]
+        assert (row["after_results"], row["results_evidence"]) == (False, {})
 
-    edited = _design_edit(
+    _consume_on_first_poll(monkeypatch, study, study.root)
+    preview = _post(study, spec=_spec(study.catalogue, "sample_mean:v1"))
+    assert preview.status_code == 200, preview.text
+    assert preview_job(study.engine).state == "succeeded"
+    edit_leaves_the_plan_unmarked("best_condition")
+
+    created = _create(client)
+    assert created.status_code == 201, created.text
+    moved, _ = _move_request(
         client,
-        experiment_id,
-        "analysis-plan",
-        {
-            "document": {"schema_version": 1, "primary_question": "best_condition"},
-            "change_reason": "protocol_update",
-        },
+        [
+            {
+                "run_id": str(study.run_id),
+                "expected_home_experiment_id": str(experiment_id),
+                "experiment_id": created.json()["result"]["id"],
+                "unit": {"sample_role": "treatment"},
+            }
+        ],
     )
-    assert edited.status_code == 200, edited.text
-    response = client.get(f"/api/experiments/{experiment_id}/analysis-plan")
-    assert response.status_code == 200, response.text
-    row = response.json()["current"]
-    assert row["after_results"] is False
-    assert row["results_evidence"] == {}
+    assert moved.status_code == 200, moved.text
+    publish_next_response(study)
+    job = client.get(job_path).json()
+    assert job["state"] == "succeeded"
+    assert job["result"]["analysis_run_id"]
+    edit_leaves_the_plan_unmarked("factor_effects")

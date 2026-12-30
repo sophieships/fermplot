@@ -312,7 +312,10 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(
         },
         json={"run_ids": [str(fixture.run_id)], "spec_version_ids": [fixture.version_id]},
     )
-    assert refused.status_code == 409
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (
+        409,
+        "experiment_not_editable",
+    )
     with Session(fixture.engine) as db:
         assert db.query(ResponseJob).count() == 3
 
