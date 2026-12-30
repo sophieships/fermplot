@@ -96,7 +96,7 @@ def access_world(series_study, authed_client, ids, monkeypatch):
     )
 
 
-def _known_missing(case, response, identifiers):
+def _names_missing_target(case, response, identifiers):
     parameter = next(
         (
             name
@@ -117,23 +117,6 @@ def _known_missing(case, response, identifiers):
             {"detail": {"code": "not_found"}},
         )
     )
-
-
-def _known_token_validation(case, response):
-    return (
-        case.operation.path == "/api/api-tokens"
-        and response.status_code == 422
-        and response.json()
-        == {
-            "detail": {
-                "code": "invalid_credential_request",
-                "message": "Check the request fields and try again.",
-            }
-        }
-    )
-
-
-KNOWN = (("body-schema", _known_token_validation),)
 
 
 @pytest.mark.conformance_sweep
@@ -166,7 +149,7 @@ def test_users_access(operation, access_world):
         )
 
     def not_found(case, response):
-        return token_missing(case, response) or _known_missing(case, response, identifiers)
+        return token_missing(case, response) or _names_missing_target(case, response, identifiers)
 
     def prepare(case, client):
         missing_run_ids.clear()
@@ -194,19 +177,17 @@ def test_users_access(operation, access_world):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, known=KNOWN, not_found=not_found)
+        check_case(case, client, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found
-        )
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     if operation.path_parameters:

@@ -238,12 +238,6 @@
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 24,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 59,
         "endColumn": 67,
         "lineCount": 1

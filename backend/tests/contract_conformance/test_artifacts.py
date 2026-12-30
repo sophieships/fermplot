@@ -17,7 +17,6 @@ from tests.artifact_fixtures import (
     cancel_request,
 )
 from tests.contract_conformance._artifact_conditions import (
-    known_artifact_defect,
     missing_artifact_case,
     missing_artifact_target,
     validation_case,
@@ -63,9 +62,6 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
         request_id=accepted.json()["result"]["id"],
     )
     headers = authorized_headers(study.actor)
-    known = tuple(
-        (cls, known_artifact_defect) for cls in ("undeclared-status", "body-schema", "server-error")
-    )
 
     def not_found(case, response):
         return missing_artifact_target(case, response, study, identifiers)
@@ -92,7 +88,6 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
                 client,
                 invalid_body=invalid_body,
                 prepare=None if absent else prepare,
-                known=known,
                 not_found=not_found,
             )
 
@@ -176,7 +171,7 @@ def test_pin_missing_effects_response(path, artifact_study, authed_client, ids):
 
 @pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/{artifact_id}/versions"])
 def test_pin_cursor(path, artifact_study, authed_client):
-    """A schema-valid empty cursor returns a detail object instead of validation errors."""
+    """A schema-valid empty cursor answers a declared 422."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
     case = schema[path]["get"].Case(
         path_parameters={"artifact_id": str(artifact_id)} if "{" in path else {},
@@ -257,7 +252,7 @@ def test_pin_missing_command(method, path, parameter, body, artifact_study, auth
 
 
 def test_pin_request_cursor(artifact_study, authed_client):
-    """An empty request-list cursor returns the undeclared validation-error shape."""
+    """An empty request-list cursor answers a declared 422."""
     case = schema["/api/artifact-materialization-requests"]["get"].Case(
         query={"cursor": ""}, headers=authorized_headers(artifact_study.actor)
     )

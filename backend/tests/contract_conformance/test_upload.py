@@ -92,21 +92,6 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
 
-    def known_body(case, response):
-        if response.status_code != 422:
-            return False
-        detail = response.json().get("detail")
-        if not isinstance(detail, dict):
-            return False
-        return (
-            operation.path == "/api/upload"
-            and detail.get("code") == "invalid_upload_destination"
-            and isinstance(case.body, dict)
-            and "destination" in case.body
-        )
-
-    known = (("body-schema", known_body),)
-
     def prepare(case, client):
         case.headers = keyed(case.headers or {})
         if case.method == "DELETE" and case.path_parameters["source_file_id"] == staged:
@@ -115,17 +100,17 @@ def test_upload(operation, series_study, upload_environment, ids, request):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, known=known, prepare=prepare)
+        check_case(case, client, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, known=known, prepare=prepare)
+        check_case(case, client, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, known=known, prepare=prepare)
+        check_case(case, client, invalid_body=True, prepare=prepare)
 
     valid()
     if operation.path_parameters:
