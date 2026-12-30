@@ -95,7 +95,11 @@ from app.services.response_dependencies import (
 )
 from app.services.response_input_digests import ResponseInputDigests
 from app.services.response_spec_versions import latest_spec_versions
-from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
+from app.services.scientific_catalog import (
+    locked_catalog_epoch,
+    read_catalog_epoch,
+    run_data_catalog_fingerprint,
+)
 
 # Freshness is computed, not indexed: bound scanned rows per request to avoid full-workspace scans.
 FRESHNESS_SCAN_LIMIT = 500
@@ -166,13 +170,19 @@ def _pinned(edges: Edges, attribute: str, also: Sequence[UUID] = ()) -> list[UUI
 
 
 def read_input_vector(
-    db: Session, workspace_id: UUID, edges: Edges, *, lock: bool = False
+    db: Session,
+    workspace_id: UUID,
+    edges: Edges,
+    *,
+    lock: bool = False,
+    lock_plan: bool = False,
 ) -> InputVector:
     """Read current identities for every pinned input.
 
     With lock=True, lock studies before runs to match condition and membership writers.
     Include the current homes of runs with condition pins, then lock response definitions
-    and versions. Take the catalog epoch lock last.
+    and versions. With lock_plan=True, lock the active plan next, because switching it
+    leaves the catalog epoch unchanged. Take the catalog epoch lock last.
 
     Raises:
         InputsChanged: When ``lock=True`` and the catalog epoch changed during the read.
@@ -275,6 +285,8 @@ def read_input_vector(
             ).all()
         )
     active_effects, captured_effects = effects_revisions(db, workspace_id, edges)
+    if lock_plan:
+        active_plan(db, lock=True)
     epoch = read_catalog_epoch(db)
     digests = CurrentResponseDigests(
         db, epoch, plan.registration.id if plan else None, plan.registration.plan if plan else None
@@ -762,7 +774,13 @@ def prepare(
     return render_artifact(loaded)
 
 
-def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedArtifact]) -> None:
+def fence_prepared(
+    db: Session,
+    workspace_id: UUID,
+    prepared: Sequence[PreparedArtifact],
+    *,
+    lock_plan: bool = False,
+) -> None:
     """Acquire share locks across all prepared inputs and reject drift before publication.
 
     Lock shared inputs for the whole batch in canonical order. Publication accepts archived
@@ -787,7 +805,9 @@ def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedA
         )
         for cell in cells
     ]
-    current = read_input_vector(db, workspace_id, [*frozen, *pinned_cells], lock=True)
+    current = read_input_vector(
+        db, workspace_id, [*frozen, *pinned_cells], lock=True, lock_plan=lock_plan
+    )
     _, reasons = compare_input_vector(frozen, current)
     if set(reasons) - {"citation_removed"} or any(
         cell_reasons(current, cell.response_id, cell.run_id, cell.analysis_result_id)
@@ -797,8 +817,31 @@ def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedA
         raise InputsChanged()
 
 
-def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
-    fence_prepared(db, workspace_id, [prepared])
+def fence_input_vector(
+    db: Session,
+    workspace_id: UUID,
+    prepared: PreparedArtifact,
+    *,
+    expected_capture: CompareCapture | None = None,
+) -> None:
+    """Fence one prepared artifact's inputs and any comparison capture it was pinned to.
+
+    A capture pins the whole catalog and the active plan, while the input edges pin only
+    the plotted metrics.
+
+    Raises:
+        CompareCaptureChanged: Inputs, catalog or active plan changed under a capture pin.
+        InputsChanged: Inputs changed and there is no capture pin.
+    """
+    if expected_capture is None:
+        fence_prepared(db, workspace_id, [prepared])
+        return
+    try:
+        fence_prepared(db, workspace_id, [prepared], lock_plan=True)
+    except InputsChanged as exc:
+        raise CompareCaptureChanged() from exc
+    if run_data_catalog_fingerprint(db) != expected_capture.catalog_fingerprint:
+        raise CompareCaptureChanged()
 
 
 def insert_materialization(
@@ -951,18 +994,10 @@ def create_artifact(
     spec: ArtifactSpec,
     prepared: PreparedArtifact,
     *,
-    pinned_compare: bool = False,
+    expected_capture: CompareCapture | None = None,
 ) -> CommandResult:
-    """Fence inputs and publish a new artifact.
-
-    Translates ``InputsChanged`` to ``CompareCaptureChanged`` when ``pinned_compare`` is true.
-    """
-    try:
-        fence_input_vector(db, context.workspace_id, prepared)
-    except InputsChanged as exc:
-        if not pinned_compare:
-            raise
-        raise CompareCaptureChanged() from exc
+    """Fence inputs and publish a new artifact."""
+    fence_input_vector(db, context.workspace_id, prepared, expected_capture=expected_capture)
     artifact, _ = insert_artifact(db, context, spec, prepared)
     return CommandResult(
         status_code=201,
@@ -998,8 +1033,10 @@ def add_version(
     artifact: Artifact,
     spec: ArtifactSpec,
     prepared: PreparedArtifact,
+    *,
+    expected_capture: CompareCapture | None = None,
 ) -> CommandResult:
-    fence_input_vector(db, context.workspace_id, prepared)
+    fence_input_vector(db, context.workspace_id, prepared, expected_capture=expected_capture)
     version = _new_version(db, context, artifact.id, spec, prepared, artifact.version_count + 1)
     materialization = insert_materialization(db, context, artifact.id, version, prepared)
     db.flush()

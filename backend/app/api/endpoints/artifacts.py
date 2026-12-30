@@ -236,7 +236,7 @@ def post_artifact(
         slot,
         prepare=lambda: service.prepare(actor, spec, expected_capture=capture),
         handler=lambda context, prepared: service.create_artifact(
-            db, context, spec, prepared, pinned_compare=capture is not None
+            db, context, spec, prepared, expected_capture=capture
         ),
         check_visibility=lambda: None,
         capability="artifacts",
@@ -351,6 +351,7 @@ def post_artifact_version(
     slot: PreparationSlot = Depends(admitted_preparation),
 ) -> ArtifactReceiptRead:
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
+    capture = body.spec.compare_capture if isinstance(body.spec, TimeseriesSpec) else None
     spec = _definition_spec(body.spec)
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.kind != spec.kind:
@@ -390,9 +391,14 @@ def post_artifact_version(
         actor,
         command,
         slot,
-        prepare=lambda: service.prepare(actor, spec),
+        prepare=lambda: service.prepare(actor, spec, expected_capture=capture),
         handler=lambda context, prepared: service.add_version(
-            db, context, _commanded(db, context, artifact_id, if_match), spec, prepared
+            db,
+            context,
+            _commanded(db, context, artifact_id, if_match),
+            spec,
+            prepared,
+            expected_capture=capture,
         ),
         check_visibility=check_visibility,
         capability="artifacts",
