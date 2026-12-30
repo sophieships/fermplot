@@ -306,5 +306,13 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
   expect(previewed(api)[0].layout_profile.unread_rows).toEqual(FEED_ROWS);
   const unread = screen.getByRole('rowheader', { name: 'Unread' });
   expect(unread.closest('tr')).toHaveTextContent('BC12_Feed');
+  const cells = within(unread.closest('table') as HTMLTableElement);
+  expect(cells.getAllByRole('rowheader').map((heading) => heading.textContent)).toEqual([
+    'Header',
+    '2',
+    '3',
+    'Unread',
+    '5',
+  ]);
   expect(screen.getByText(/1 unread/)).toBeVisible();
 });

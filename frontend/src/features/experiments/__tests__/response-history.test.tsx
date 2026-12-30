@@ -7,7 +7,7 @@ import { renderWithProviders } from '@/__tests__/test-utils';
 import type { ResponseHistoryEntry } from '@/lib/api/endpoints/experiment-responses';
 import { ResponseHistory } from '../components/response-history';
 import { ReviewRuns } from '../components/review-runs';
-import { historyEntry, ids } from './study-results-fixtures';
+import { balanceResult, historyEntry, ids } from './study-results-fixtures';
 
 const HISTORY = '/api/experiments/{experiment_id}/responses/{response_id}/history';
 const DIFF = '/api/experiments/{experiment_id}/responses/{response_id}/diff';
@@ -222,4 +222,43 @@ describe('Response history release', () => {
     await renderHistory({ ...entry, metadata: { ...entry.metadata, release: 'sha-test' } });
     expect(await screen.findByText('Release sha-test')).toBeInTheDocument();
   });
+});
+
+it('shows the retained growth balance interval', async () => {
+  const entry = historyEntry();
+  await renderHistory({
+    ...entry,
+    rate_interval: { interval_low: 0.17, interval_high: 0.23 },
+    science: {
+      spec: {
+        schema_version: 2,
+        inputs: { concentration: entry.science.spec.input },
+        selection: { ...entry.science.spec.selection, window: { kind: 'all' } },
+        calculation: {
+          method: 'growth_rate_on_amounts:v1',
+          parameters: { max_bracket_gap_hours: 2 },
+        },
+      },
+      scalar: balanceResult({
+        method: 'growth_rate_on_amounts:v1',
+        unit: '1/h',
+        basis: null,
+        value: 0.2,
+        interval_covers: 'scatter_about_fit',
+        interval_withheld: null,
+      }),
+      input_evidence: entry.science.input_evidence,
+      units: [],
+      inputs: {},
+      convention_version: 2,
+      convention_digest: 'a'.repeat(64),
+      selected_count: 0,
+      run_origin_ts_utc: null,
+      run_origin_kind: null,
+    },
+  });
+  await userEvent.click(await screen.findByText('Retained scientific evidence'));
+  expect(screen.getByText('Rate interval')).toBeVisible();
+  expect(screen.getByText('0.17')).toBeVisible();
+  expect(screen.getByText('0.23')).toBeVisible();
 });

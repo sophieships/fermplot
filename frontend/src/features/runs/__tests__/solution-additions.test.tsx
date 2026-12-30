@@ -99,6 +99,9 @@ describe('Stated additions', () => {
     respond(receipt('run.solution.addition.add', 201));
 
     expect(await screen.findByRole('button', { name: 'Remove 50 mL at 14 h' })).toBeVisible();
+    expect(screen.getByRole('table', { name: 'Stated additions' })).toHaveTextContent(
+      '1450mLAdditionScientist'
+    );
     expect(write).toHaveBeenCalledExactlyOnceWith(
       '/api/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/solutions/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/additions',
       expect.objectContaining({ method: 'POST' })

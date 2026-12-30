@@ -222,6 +222,9 @@ describe('Experiment metadata authoring', () => {
     );
     await user.clear(screen.getByLabelText(/Name/));
     await user.type(screen.getByLabelText(/Name/), 'Renamed study');
+    await user.click(screen.getByRole('button', SAVE));
+    expect(await screen.findByText('Select a change reason.')).toBeVisible();
+    expect(edits()).toHaveLength(0);
     await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', SAVE));
 

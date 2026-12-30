@@ -149,6 +149,25 @@ async function openForm(
 describe('Calibrations on the run page', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('reports a failed metric catalogue in the form and reads it again on retry', async () => {
+    const { requests } = serve();
+    const answer = requests.getMockImplementation()!;
+    let failed = false;
+    requests.mockImplementation(async (input, init) => {
+      if (failed || !String(input).includes('/api/metrics')) return answer(input, init);
+      failed = true;
+      return jsonResponse({ detail: 'Metrics are offline.' }, { status: 422 });
+    });
+    const user = userEvent.setup();
+    await render(<RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Declare calibration' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(screen.getByLabelText(/^Metric/)).toBeEnabled());
+  });
+
   it('offers optical density metrics and excludes dry weight', async () => {
     serve();
     const user = await openForm();
