@@ -1,5 +1,7 @@
 """Tests for system settings endpoints."""
 
+import json
+
 import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.exc import DBAPIError
@@ -100,16 +102,55 @@ def test_repeated_identical_update_writes_nothing(admin_client):
     assert row.before_json == {"value": "UTC"}
 
 
-def test_update_to_an_equal_value_of_another_json_type_is_a_change(admin_client):
-    for value in (1, True, 1.0):
-        response = admin_client.put(_TIMEZONE, json={"value": value})
-        assert response.status_code == 200, response.text
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (1, True),
+        (True, 1),
+        (0, False),
+        (1, 1.0),
+        (1.0, 1),
+        (True, 1.0),
+        ({"a": 1}, {"a": True}),
+        ([0, {"b": 1}], [False, {"b": 1.0}]),
+    ],
+    ids=json.dumps,
+)
+def test_update_to_an_equal_value_of_another_json_type_is_stored(admin_client, old, new):
+    assert admin_client.put(_TIMEZONE, json={"value": old}).status_code == 200
 
-    assert [row.after_json for row in _setting_audit_rows()] == [
-        {"value": 1},
-        {"value": True},
-        {"value": 1.0},
-    ]
+    response = admin_client.put(_TIMEZONE, json={"value": new})
+
+    assert response.status_code == 200, response.text
+    first, second = _setting_audit_rows()
+    reads = {
+        "response": response.json()["value"],
+        "fresh read": admin_client.get(_TIMEZONE).json()["value"],
+        "stored": _stored(),
+    }
+    # Compare encoded JSON: in Python 1 == True == 1.0.
+    assert {name: json.dumps(value) for name, value in reads.items()} == dict.fromkeys(
+        reads, json.dumps(new)
+    )
+    assert json.dumps(first.after_json) == json.dumps({"value": old})
+    assert json.dumps(second.before_json) == json.dumps({"value": old})
+    assert json.dumps(second.after_json) == json.dumps({"value": new})
+
+    assert admin_client.put(_TIMEZONE, json={"value": new}).status_code == 200
+    assert len(_setting_audit_rows()) == 2
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", '{"a": [NaN]}', "[Infinity]"])
+def test_update_setting_refuses_a_non_finite_number(admin_client, value):
+    response = admin_client.put(
+        _TIMEZONE,
+        content=f'{{"value": {value}}}',
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert _stored() == "UTC"
+    assert _setting_audit_rows() == []
 
 
 @pytest.mark.parametrize("method", ["get", "put"])
