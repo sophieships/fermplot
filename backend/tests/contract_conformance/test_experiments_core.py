@@ -4,7 +4,7 @@ from functools import partial
 from uuid import uuid4
 
 import pytest
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID, membership_id
@@ -13,11 +13,12 @@ from tests.contract_conformance._experiments_core_cases import (
     BATCH_VALIDATION_PINS,
     COMMAND_STATUS_PINS,
     FINAL_BRANCH_REQUESTS,
-    KNOWN,
     NOT_FOUND_PINS,
     OFFSET_PINS,
+    PADDED_BOUND_PINS,
     STORAGE_NUL_PINS,
     _not_found,
+    exceeds_bound_only_by_padding,
 )
 from tests.contract_conformance._harness import (
     assert_nul_refused,
@@ -108,26 +109,45 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
                 case.body["predecessor_id"] = str(series_study.experiment_id)
         if real_references and isinstance((case.query or {}).get("run_ids"), list):
             case.query["run_ids"] = [str(series_study.run_ids[0])]
-        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=KNOWN, not_found=not_found)
+        check_case(case, client, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(
-            case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found
-        )
+        assume(not exceeds_bound_only_by_padding(case))
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="#125 text bounds are checked after trimming, not on the submitted string",
+)
+@pytest.mark.parametrize("key", PADDED_BOUND_PINS)
+def test_pin_experiments_core_padded_bound(key, series_study, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == key)
+    client = authed_client(series_study)
+    headers = authorized_headers(series_study.actor)
+    current = client.get(f"/api/experiments/{series_study.experiment_id}", headers=headers)
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id)},
+        body=PADDED_BOUND_PINS[key],
+        media_type="application/json",
+        headers={**headers, "Idempotency-Key": str(uuid4()), "If-Match": current.headers["ETag"]},
+    )
+    check_case(case, client, invalid_body=True)
 
 
 @pytest.mark.parametrize("path", OFFSET_PINS)
