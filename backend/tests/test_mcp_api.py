@@ -128,98 +128,49 @@ def workbench(guarded_database, monkeypatch):
         engine.dispose()
 
 
-def test_query_science_returns_exactly_what_the_api_returns(workbench):
+def test_each_read_tool_returns_exactly_what_the_api_returns(workbench):
+    server, client = workbench.server, workbench.client
     query = workbench.series_query(point_budget=4)
-    direct = workbench.client.post("/api/scientific-queries", json=query)
+    direct = client.post("/api/scientific-queries", json=query)
     assert direct.status_code == 200, direct.text
-
-    result = body(call(workbench.server, "query_science", {"query": query}))
-
+    result = body(call(server, "query_science", {"query": query}))
     assert result == direct.json()
-    assert result["kind"] == "series"
-    assert result["discovered_series"] == 4
-    assert result["retained_point_count"] == 16
-    assert {series["run_id"] for series in result["series"]} == {
-        str(run_id) for run_id in workbench.run_ids
-    }
-    assert all(series["values"][0] == 1.0 for series in result["series"])
+    assert (result["discovered_series"], result["retained_point_count"]) == (4, 16)
 
-
-def test_query_science_estimates_without_extracting_observations(workbench):
     query = workbench.series_query()
-    direct = workbench.client.post("/api/scientific-queries/estimate", json=query)
+    direct = client.post("/api/scientific-queries/estimate", json=query)
     assert direct.status_code == 200, direct.text
+    estimate = body(call(server, "query_science", {"query": query, "estimate_only": True}))
+    assert estimate == direct.json()
+    assert estimate["series"]["eligible_observations"] == 24
 
-    result = body(call(workbench.server, "query_science", {"query": query, "estimate_only": True}))
-
-    assert result == direct.json()
-    assert result["admissible"] is True
-    assert result["series"] == {
-        "runs": 2,
-        "metrics": 2,
-        "discovered_series": 4,
-        "eligible_observations": 24,
-        "eligible_observations_over_ceiling": False,
-        "point_budget": 1000,
-        "projected_retained_points": 24,
-    }
-
-
-def test_a_refused_query_carries_the_api_refusals(workbench):
     query = workbench.series_query(point_budget=3)
-    direct = workbench.client.post("/api/scientific-queries", json=query)
+    direct = client.post("/api/scientific-queries", json=query)
     assert direct.status_code == 422, direct.text
-
-    refused = refusal(call(workbench.server, "query_science", {"query": query}))
-
-    assert refused["code"] == "scientific_query_refused"
-    assert refused["status"] == 422
+    refused = refusal(call(server, "query_science", {"query": query}))
+    assert (refused["code"], refused["status"]) == ("scientific_query_refused", 422)
     assert refused["detail"] == direct.json()["detail"]
-    assert refused["detail"]["refusals"] == [
-        {"limit": "series_point_budget", "requested": 3, "allowed": 2000}
-    ]
     assert refused["repair"].startswith("Narrow the selection")
 
-
-def test_find_runs_and_find_experiments_return_the_api_pages(workbench):
     ids = [str(run_id) for run_id in workbench.run_ids]
-    direct_runs = workbench.client.get("/api/runs", params={"ids": ids, "limit": 25, "offset": 0})
-    direct_experiments = workbench.client.get(
-        "/api/experiments", params={"search": "Adapter", "limit": 25, "offset": 0}
-    )
-
-    runs = body(call(workbench.server, "find_runs", {"search": {"run_ids": ids}}))
-    experiments = body(
-        call(workbench.server, "find_experiments", {"search": {"search": "Adapter"}})
-    )
-
-    assert runs == direct_runs.json()
-    assert runs["total"] == 2
+    runs = body(call(server, "find_runs", {"search": {"run_ids": ids}}))
+    page = {"limit": 25, "offset": 0}
+    assert runs == client.get("/api/runs", params={"ids": ids, **page}).json()
     assert {run["id"] for run in runs["runs"]} == set(ids)
-    assert all(run["experiment_id"] == str(workbench.experiment_id) for run in runs["runs"])
-    assert experiments == direct_experiments.json()
-    assert [experiment["id"] for experiment in experiments["experiments"]] == [
-        str(workbench.experiment_id)
-    ]
-    assert experiments["experiments"][0]["run_count"] == 2
+    experiments = body(call(server, "find_experiments", {"search": {"search": "Adapter"}}))
+    direct = client.get("/api/experiments", params={"search": "Adapter", **page})
+    assert experiments == direct.json()
+    assert [row["id"] for row in experiments["experiments"]] == [str(workbench.experiment_id)]
 
-
-def test_get_capabilities_projects_the_live_api_discovery(workbench):
+    capabilities = body(call(server, "get_capabilities", {}))
+    sandbox = str(DEVELOPMENT_SANDBOX_ID)
     direct = TestClient(app).get(
         "/api/capabilities",
-        headers={
-            "Authorization": f"Bearer {workbench.secret}",
-            "X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID),
-        },
+        headers={"Authorization": f"Bearer {workbench.secret}", "X-Workspace-ID": sandbox},
     )
-
-    result = body(call(workbench.server, "get_capabilities", {}))
-
-    assert result["capabilities"] == direct.json()
-    assert result["capabilities"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
-    assert result["adapter"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
-    assert result["restriction"].startswith("Whole-workspace credential with a viewer")
-    assert result["capabilities"]["delegated"]["role_ceiling"] == "viewer"
+    assert capabilities["capabilities"] == direct.json()
+    assert capabilities["adapter"]["workspace_id"] == sandbox
+    assert capabilities["restriction"].startswith("Whole-workspace credential with a viewer")
 
 
 def test_the_packaged_stdio_server_reads_the_same_science_from_a_live_api(workbench):

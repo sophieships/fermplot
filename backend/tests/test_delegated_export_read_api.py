@@ -138,68 +138,39 @@ def test_migration_0186_export_read_scope_round_trip(guarded_database):
         engine.dispose()
 
 
-def test_non_admin_scientist_cannot_mint_export_read_scope(delegated):
+def test_only_a_workspace_admin_mints_export_read_and_only_that_scope_exports(delegated):
     client, engine = delegated
 
-    refused = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-        json={
-            "name": "scientist export attempt",
-            "scopes": ["export:read"],
-            "role_ceiling": "scientist",
-            "resource_mode": "workspace",
-        },
-    )
+    def mint(role_ceiling: str):
+        return client.post(
+            "/api/api-tokens",
+            headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
+            json={
+                "name": "export agent",
+                "scopes": ["export:read"],
+                "role_ceiling": role_ceiling,
+                "resource_mode": "workspace",
+            },
+        )
 
+    refused = mint("scientist")
     assert refused.status_code == 403, refused.text
     assert refused.json()["detail"] == {"code": "workspace_permission_denied"}
     with Session(engine) as db:
         assert db.query(DelegatedCredential).count() == 0
 
+    secret, _ = _mint(client, scopes=["data:read"], role_ceiling="scientist")
+    for path in (f"/api/runs/{FIRST_RUN}/export", "/api/workspace-export"):
+        unscoped = client.get(path, headers=_bearer(secret))
+        assert unscoped.status_code == 403, unscoped.text
+        assert unscoped.json()["detail"] == {"code": "delegated_scope_denied"}
 
-def test_workspace_admin_can_mint_export_read_within_scientist_ceiling_only(delegated):
-    client, _ = delegated
     _sign_in(client, ADMIN)
-
-    minted = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-        json={
-            "name": "admin export agent",
-            "scopes": ["export:read"],
-            "role_ceiling": "scientist",
-            "resource_mode": "workspace",
-        },
-    )
+    minted = mint("scientist")
     assert minted.status_code == 201, minted.text
     assert minted.json()["credential"]["scopes"] == ["export:read"]
     assert minted.json()["credential"]["role_ceiling"] == "scientist"
-
-    widened = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-        json={
-            "name": "admin ceiling attempt",
-            "scopes": ["export:read"],
-            "role_ceiling": "admin",
-            "resource_mode": "workspace",
-        },
-    )
-    assert widened.status_code == 422, widened.text
-
-
-def test_data_read_credential_is_refused_both_export_routes(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client, scopes=["data:read"], role_ceiling="scientist")
-    headers = _bearer(secret)
-
-    run_export = client.get(f"/api/runs/{FIRST_RUN}/export", headers=headers)
-    ws_export = client.get("/api/workspace-export", headers=headers)
-
-    for response in (run_export, ws_export):
-        assert response.status_code == 403, response.text
-        assert response.json()["detail"] == {"code": "delegated_scope_denied"}
+    assert mint("admin").status_code == 422
 
 
 def test_fixed_run_export_read_enforces_allowlist_excludes_audit_and_logs_dual_identity(
