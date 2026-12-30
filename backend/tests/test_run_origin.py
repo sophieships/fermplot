@@ -613,7 +613,7 @@ def test_a_first_derived_origin_refuses_samples_whose_supplied_hours_disagree(
         "2025-01-01T08:00:00+00:00. "
         f"Sample 'early' ({early}): 0.5 h supplied, 1.0 h from its timestamp. "
         f"Sample 'late' ({late}): 5.0 h supplied, 3.0 h from its timestamp. "
-        "Correct the samples or declare the run's origin, then retry."
+        "Correct the samples or declare the run's origin, then try again."
     )
     with SessionLocal() as db:
         detail = db.get_one(IngestionJob, UUID(job_id)).error_detail

@@ -80,5 +80,5 @@ def origin_hours_message(
     return (
         "Stored sample hours disagree with the origin this file gives the run, "
         f"{detail.get('origin_ts_utc')}. {named}{more} "
-        "Correct the samples or declare the run's origin, then retry."
+        "Correct the samples or declare the run's origin, then try again."
     )
