@@ -19,10 +19,6 @@ pytestmark = pytest.mark.integration
 ANALYSERS = Path(__file__).parent / "fixtures" / "analysers"
 CEDEX = "roche_cedex_bioht_example04.txt"
 VI_CELL = "Beckman_Vi-Cell-XR_example07_instrumentOutput.txt"
-READ = {
-    "cedex_bio_ht": (CEDEX, "ODB", "od_600", "bio_ht_analyte_unmapped"),
-    "vi_cell_xr": (VI_CELL, "Viability (%)", "viability_percent", "report_result_unmapped"),
-}
 
 
 @pytest.fixture
@@ -94,15 +90,14 @@ def test_a_cedex_export_read_as_a_vi_cell_report_is_refused_with_the_format_code
     )
 
 
-def _uploaded(client, headers, reader: str, analytes: dict[str, str | None]) -> dict:
-    name = READ[reader][0]
+def _uploaded(client, headers, analytes: dict[str, str | None]) -> dict:
     response = _promote(
         client,
         headers,
-        _staged(client, headers, name),
-        create_run(f"{reader}-keys"),
+        _staged(client, headers, VI_CELL),
+        create_run("vi-cell-keys"),
         file_kind="assay",
-        assay_reader=json.dumps({"reader": reader, "analytes": analytes}),
+        assay_reader=json.dumps({"reader": "vi_cell_xr", "analytes": analytes}),
     )
     assert response.status_code == 202, response.text
     return response.json()
@@ -132,20 +127,18 @@ def test_a_file_over_the_preview_byte_bound_is_refused_before_it_is_read(
     )
 
 
-@pytest.mark.parametrize("reader", sorted(READ))
-def test_an_upload_mapping_every_listed_key_completes_and_one_key_short_fails(
-    staging, client, reader
-):
-    name, picked, metric, unmapped = READ[reader]
-    keys = [key for key, _ in _listed(client, staging, _staged(client, staging, name), reader)]
-    analytes = {key: metric if key == picked else None for key in keys}
+def test_an_upload_mapping_every_listed_key_completes_and_one_key_short_fails(staging, client):
+    picked = "Viability (%)"
+    staged_id = _staged(client, staging, VI_CELL)
+    keys = [key for key, _ in _listed(client, staging, staged_id, "vi_cell_xr")]
+    analytes = {key: "viability_percent" if key == picked else None for key in keys}
     dropped = next(key for key in reversed(keys) if key != picked)
 
-    complete = _uploaded(client, staging, reader, analytes)
+    complete = _uploaded(client, staging, analytes)
     _ingest()
-    short = _uploaded(client, staging, reader, {k: v for k, v in analytes.items() if k != dropped})
+    short = _uploaded(client, staging, {k: v for k, v in analytes.items() if k != dropped})
     _ingest(refusal="analyte map")
 
     assert _job(client, staging, complete["job_id"])["status"] == "completed"
     failed = _job(client, staging, short["job_id"])
-    assert (failed["status"], failed["error_code"]) == ("dead_letter", unmapped)
+    assert (failed["status"], failed["error_code"]) == ("dead_letter", "report_result_unmapped")

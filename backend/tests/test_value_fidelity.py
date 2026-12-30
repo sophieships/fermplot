@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+from copy import deepcopy
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -360,7 +361,7 @@ def _assert_timestamp_origin(
 
 @pytest.mark.integration
 @pytest.mark.parametrize("filename", sorted(FILE_SPECS))
-def test_values_round_trip_through_storage_and_run_data(
+def test_values_round_trip_through_storage_run_data_and_comparison(
     filename: str,
     requires_postgres,
     client,
@@ -370,20 +371,8 @@ def test_values_round_trip_through_storage_and_run_data(
 
     _assert_rows(filename, "measurements", observed["measurements"])
     _assert_timestamp_origin(filename, observed["measurements"])
-    _assert_run_data(filename, observed["run_data"])
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("filename", sorted(FILE_SPECS))
-def test_comparison_series_match_the_fidelity_oracle_and_run_data(
-    filename: str,
-    requires_postgres,
-    client,
-    ingest_auth,
-) -> None:
-    observed = observe_file(client, filename, ingest_auth)
-
-    _assert_comparison(filename, observed["comparison"])
+    _assert_run_data(filename, deepcopy(observed["run_data"]))
+    _assert_comparison(filename, deepcopy(observed["comparison"]))
     _assert_retained_points_match_storage(observed)
     _assert_comparison_matches_run_data(
         filename,

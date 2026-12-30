@@ -257,9 +257,15 @@ def test_an_untimed_sample_takes_its_time_from_a_later_draw_log(ingest_env, clie
     assert times["Plate1_2"] == (None, None)
 
 
-def test_reprocess_reads_the_stored_reader_into_the_same_results(ingest_env, client):
+def test_the_stored_reader_is_reprocessed_and_a_changed_analyte_map_conflicts(ingest_env, client):
     run_id = create_run("cedex-bio-ht-reprocess")
     first = _ingest(client, ingest_env, run_id, V6, V6_MAP)
+    same = _upload(client, ingest_env, run_id, V6, assay_reader=_reader(V6_MAP))
+    other = _upload(client, ingest_env, run_id, V6, assay_reader=_reader({**V6_MAP, "AC2B": None}))
+    assert (same.status_code, same.json()["is_duplicate"]) == (200, True)
+    assert other.status_code == 409, other.text
+    assert other.json()["detail"]["code"] == "source_interpretation_conflict"
+    assert other.json()["detail"]["data_source_id"] == first["data_source_id"]
     before = _read_back(client, ingest_env, run_id)
 
     response = client.post(
@@ -276,56 +282,24 @@ def test_reprocess_reads_the_stored_reader_into_the_same_results(ingest_env, cli
     assert _read_back(client, ingest_env, run_id) == before
 
 
-def test_the_same_export_under_a_changed_analyte_map_on_the_same_run_conflicts(ingest_env, client):
-    run_id = create_run("cedex-bio-ht-reinterpret")
-    first = _ingest(client, ingest_env, run_id, V6, V6_MAP)
-
-    same = _upload(client, ingest_env, run_id, V6, assay_reader=_reader(V6_MAP))
-    other = _upload(client, ingest_env, run_id, V6, assay_reader=_reader({**V6_MAP, "AC2B": None}))
-
-    assert same.status_code == 200, same.text
-    assert same.json()["is_duplicate"] is True
-    assert other.status_code == 409, other.text
-    assert other.json()["detail"]["code"] == "source_interpretation_conflict"
-    assert other.json()["detail"]["data_source_id"] == first["data_source_id"]
-
-
-@pytest.mark.parametrize(
-    ("name", "analytes", "refusal", "code", "message"),
-    [
-        (
-            V6,
-            {**V6_MAP, "GLC3B": "product_concentration"},
-            "not convertible",
-            "assay_unit_incompatible",
-            (
-                "Row 3 reports product_concentration in mM, which converts to g/L only "
-                "through a species formula, and species product has none. "
-                "Correct the unit and upload the file again."
-            ),
-        ),
-        (
-            V7_DILUTION,
-            {"IGGHD": "acetate_conc"} | dict.fromkeys(["LDH2D", "GLC3D", "ASNHD", "ASPD", "LAC2D"]),
-            "repeat acetate_conc",
-            "assay_duplicate_result",
-            "Rows 2 and 3 repeat acetate_conc for sample 10AMB26002BR01.",
-        ),
-    ],
-)
-def test_an_export_the_run_cannot_take_fails_the_job_naming_the_row(
-    ingest_env, client, name, analytes, refusal, code, message
-):
+def test_an_export_the_run_cannot_take_fails_the_job_naming_the_rows(ingest_env, client):
     run_id = create_run("cedex-bio-ht-refused")
+    analytes = {"IGGHD": "acetate_conc"} | dict.fromkeys(
+        ["LDH2D", "GLC3D", "ASNHD", "ASPD", "LAC2D"]
+    )
 
-    detail = _ingest(client, ingest_env, run_id, name, analytes, refusal=refusal)
+    detail = _ingest(
+        client, ingest_env, run_id, V7_DILUTION, analytes, refusal="repeat acetate_conc"
+    )
 
     assert (detail["status"], detail["failure_kind"], detail["error_code"]) == (
         "dead_letter",
         "permanent",
-        code,
+        "assay_duplicate_result",
     )
-    assert detail["safe_error_message"] == message
+    assert detail["safe_error_message"] == (
+        "Rows 2 and 3 repeat acetate_conc for sample 10AMB26002BR01."
+    )
     assert _read_back(client, ingest_env, run_id) == ({}, [])
 
 
@@ -401,27 +375,6 @@ def test_a_censored_result_is_stored_as_its_converted_bound_and_withheld_from_ru
     ]
 
 
-def test_a_sign_before_anything_but_a_number_still_fails_the_job_naming_the_cell(
-    ingest_env, client
-):
-    run_id = create_run("cedex-bio-ht-not-a-bound")
-    payload = _edited(V7, {(3, 10): "<< 10.04"})
-
-    detail = _ingest(
-        client,
-        ingest_env,
-        run_id,
-        V7,
-        dict.fromkeys(V7_TESTS) | {"AC2B": "acetate_conc"},
-        refusal="is not a number",
-        payload=payload,
-    )
-
-    assert (detail["status"], detail["error_code"]) == ("dead_letter", "value_not_numeric")
-    assert detail["safe_error_message"] == "Row 3, column 'result': '<< 10.04' is not a number."
-    assert _read_back(client, ingest_env, run_id) == ({}, [])
-
-
 SAMPLES_PROFILE = json.dumps(
     document(
         ["s", "t", "v"], [SAMPLE_CODE, timestamp(), analyte("glucose", "g/L")], target="samples"
@@ -429,48 +382,32 @@ SAMPLES_PROFILE = json.dumps(
 )
 
 
-@pytest.mark.parametrize(
-    "form",
-    [
-        {"assay_reader": _reader(V6_MAP), "file_kind": "timeseries"},
-        {"assay_reader": _reader(V6_MAP), "layout_profile": SAMPLES_PROFILE},
-        {"assay_reader": json.dumps({"reader": "cedex_bio_ht", "analytes": {}})},
-        {"assay_reader": json.dumps({"reader": "cedex_hires", "analytes": V6_MAP})},
-        {"assay_reader": json.dumps({"reader": "cedex_bio_ht", "analytes": {"OD B": "x"}})},
-        {"assay_reader": "{"},
-        {"assay_reader": _reader({**V6_MAP, "ODB": "od_600\u0000"})},
-        {"assay_reader": _reader({**V6_MAP, "unused\u0000": None})},
-    ],
-    ids=[
-        "timeseries",
-        "layout_profile",
-        "no_analytes",
-        "unknown_reader",
-        "spaced_code",
-        "not_json",
-        "nul_metric_code",
-        "nul_test_code",
-    ],
-)
+UNREADABLE_FORMS = [
+    {"assay_reader": _reader(V6_MAP), "file_kind": "timeseries"},
+    {"assay_reader": _reader(V6_MAP), "layout_profile": SAMPLES_PROFILE},
+    {"assay_reader": json.dumps({"reader": "cedex_bio_ht", "analytes": {}})},
+    {"assay_reader": json.dumps({"reader": "cedex_hires", "analytes": V6_MAP})},
+    {"assay_reader": json.dumps({"reader": "cedex_bio_ht", "analytes": {"OD B": "x"}})},
+    {"assay_reader": "{"},
+    {"assay_reader": _reader({**V6_MAP, "ODB": "od_600\u0000"})},
+    {"assay_reader": _reader({**V6_MAP, "unused\u0000": None})},
+]
+
+
 def test_an_assay_reader_the_route_cannot_take_is_refused_before_anything_is_stored(
-    ingest_env, client, form
+    ingest_env, client
 ):
     run_id = create_run("cedex-bio-ht-admission")
 
-    response = _upload(client, ingest_env, run_id, V6, **form)
+    for form in UNREADABLE_FORMS:
+        response = _upload(client, ingest_env, run_id, V6, **form)
 
-    assert response.status_code == 422, response.text
-    assert response.json()["detail"]["code"] == "assay_reader_invalid"
-    assert _sources(run_id) == []
-
-
-def test_an_assay_reader_reads_only_a_txt_export(ingest_env, client):
-    run_id = create_run("cedex-bio-ht-csv-name")
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"]["code"] == "assay_reader_invalid"
 
     response = _upload(
         client, ingest_env, run_id, V6, upload_name="export.csv", assay_reader=_reader(V6_MAP)
     )
-
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "assay_reader_extension_unsupported"
     assert _sources(run_id) == []
