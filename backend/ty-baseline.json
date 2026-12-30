@@ -6025,24 +6025,6 @@
         "startColumn": 78,
         "endColumn": 94,
         "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 43,
-        "lineCount": 1
       }
     ],
     "tests/test_run_data_cache_address.py": [

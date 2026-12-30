@@ -31,8 +31,6 @@ from tests.platform_route_support import (
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("jwt_session_mode")]
 
-DECISIONS = pytest.mark.parametrize("decision", [APPROVE, DECLINE], ids=["approve", "decline"])
-
 
 def _assert_busy_then_retryable(admin_client, response, decision, request_id, before):
     assert refusal(response) == BUSY
@@ -41,47 +39,44 @@ def _assert_busy_then_retryable(admin_client, response, decision, request_id, be
     assert admin_client.post(decision.format(request_id)).status_code == 200
 
 
-@DECISIONS
-@pytest.mark.parametrize(
-    "held, audit_strict",
-    [
-        ("SELECT 1 FROM access_requests WHERE id = :request_id FOR UPDATE", "true"),
-        ("LOCK TABLE audit_logs IN SHARE MODE", "true"),
-        ("LOCK TABLE audit_logs IN SHARE MODE", "false"),
-    ],
-    ids=["request_row", "audit_append", "audit_append-not_strict"],
-)
 def test_decision_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
-    admin_client, guarded_database, mail, monkeypatch, decision, held, audit_strict
+    admin_client, guarded_database, mail, monkeypatch
 ):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
-    if audit_strict == "false":
-        monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUDIT_STRICT", audit_strict)
-    request_id = commit_access_request()
-    before = decision_state(request_id)
+    row = "SELECT 1 FROM access_requests WHERE id = :request_id FOR UPDATE"
+    audit = "LOCK TABLE audit_logs IN SHARE MODE"
     owner = create_engine(guarded_database.migration_database_url)
     try:
-        with owner.connect() as blocker:
-            blocker.execute(text(held), {"request_id": request_id})
-            response = admin_client.post(decision.format(request_id))
-            blocker.rollback()
+        for index, (decision, held, audit_strict) in enumerate(
+            (decision, *wait)
+            for decision in (APPROVE, DECLINE)
+            for wait in ((row, "true"), (audit, "true"), (audit, "false"))
+        ):
+            monkeypatch.setenv("ENV", "production" if audit_strict == "true" else "development")
+            monkeypatch.setenv("AUDIT_STRICT", audit_strict)
+            request_id = commit_access_request(email=f"applicant-{index}@example.com")
+            before = decision_state(request_id)
+            mail.reset_mock()
+            with owner.connect() as blocker:
+                blocker.execute(text(held), {"request_id": request_id} if held == row else {})
+                response = admin_client.post(decision.format(request_id))
+                blocker.rollback()
+
+            _assert_busy_then_retryable(admin_client, response, decision, request_id, before)
+            assert mail.call_count == (1 if decision == APPROVE else 0)
     finally:
         owner.dispose()
 
-    _assert_busy_then_retryable(admin_client, response, decision, request_id, before)
-    assert mail.call_count == (1 if decision == APPROVE else 0)
 
+def test_decision_budget_expiry_returns_busy_and_rolls_back(admin_client, mail):
+    for decision, email in ((APPROVE, "ada@example.com"), (DECLINE, "grace@example.com")):
+        request_id = commit_access_request(email=email)
+        before = decision_state(request_id)
 
-@DECISIONS
-def test_decision_budget_expiry_returns_busy_and_rolls_back(admin_client, mail, decision):
-    request_id = commit_access_request()
-    before = decision_state(request_id)
+        with budget_spent_at_commit():
+            response = admin_client.post(decision.format(request_id))
 
-    with budget_spent_at_commit():
-        response = admin_client.post(decision.format(request_id))
-
-    _assert_busy_then_retryable(admin_client, response, decision, request_id, before)
+        _assert_busy_then_retryable(admin_client, response, decision, request_id, before)
 
 
 def test_approval_waits_behind_a_held_identity_lock(admin_client, mail):

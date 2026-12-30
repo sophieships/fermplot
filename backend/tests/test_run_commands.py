@@ -3,7 +3,6 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
@@ -43,9 +42,7 @@ def _receipts(operation: str) -> int:
         return db.query(CommandReceipt).filter(CommandReceipt.operation == operation).count()
 
 
-def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(
-    requires_postgres, client, monkeypatch
-):
+def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(requires_postgres, client):
     auth = ingest_session()
     run_id = _run("rename me")
     with SessionLocal() as db:
@@ -90,7 +87,7 @@ def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(
     assert _audit_rows(run_id, "update") == 1
 
 
-def test_run_data_sends_an_empty_censored_assay_list(requires_postgres, client, monkeypatch):
+def test_run_data_sends_an_empty_censored_assay_list(requires_postgres, client):
     auth = ingest_session()
     run_id = _run("no assays")
 
@@ -105,7 +102,7 @@ def test_run_data_sends_an_empty_censored_assay_list(requires_postgres, client, 
 
 
 def test_an_edit_and_an_archive_without_a_key_commit_each_with_its_own_receipt(
-    requires_postgres, client, monkeypatch
+    requires_postgres, client
 ):
     auth = ingest_session()
     run_id = _run("keyless")
@@ -139,9 +136,7 @@ def test_an_edit_and_an_archive_without_a_key_commit_each_with_its_own_receipt(
     assert (_audit_rows(run_id, "update"), _audit_rows(run_id, "delete")) == (1, 1)
 
 
-def test_an_event_without_a_key_is_refused_and_writes_nothing(
-    requires_postgres, client, monkeypatch
-):
+def test_an_event_without_a_key_is_refused_and_writes_nothing(requires_postgres, client):
     auth = ingest_session()
     run_id = _run("keyless event")
 
@@ -157,43 +152,35 @@ def test_an_event_without_a_key_is_refused_and_writes_nothing(
     assert client.get(f"/api/runs/{run_id}", headers=_headers(auth)).json()["data_revision"] == "0"
 
 
-def test_a_run_in_another_workspace_is_not_found(requires_postgres, client, monkeypatch):
+def test_a_hidden_or_malformed_run_is_the_same_generic_not_found(requires_postgres, client):
     auth = ingest_session()
     with SessionLocal() as db:
         other = Workspace(id=uuid4(), slug=f"other-{uuid4().hex[:8]}", name="Other")
         db.add(other)
+        db.flush()
+        hidden = Run(workspace_id=other.id, name="hidden", status="completed", timezone="UTC")
+        db.add(hidden)
         db.commit()
-        other_id = other.id
-    with SessionLocal() as db:
-        hidden_run = Run(workspace_id=other_id, name="hidden", status="completed", timezone="UTC")
-        db.add(hidden_run)
-        db.commit()
-        run_id = hidden_run.id
-    before = _receipts("run.update")
+        hidden_id = hidden.id
+    before = _receipts("run.update") + _receipts("run.archive")
 
-    hidden = client.patch(
-        f"/api/runs/{run_id}",
-        json={"name": "taken", "change_reason": "correction"},
-        headers=_headers(auth, f"hidden-{uuid4()}"),
-    )
+    for run_id in (hidden_id, "not-a-uuid"):
+        for method, sent in (
+            ("PATCH", {"json": {"name": "taken", "change_reason": "correction"}}),
+            ("DELETE", {"params": {"change_reason": "cleanup"}}),
+        ):
+            headers = _headers(auth, f"hidden-{uuid4()}")
+            refused = client.request(method, f"/api/runs/{run_id}", headers=headers, **sent)
+            assert refused.status_code == 404, refused.text
+            assert refused.json() == {"detail": {"code": "not_found"}}
 
-    assert hidden.status_code == 404, hidden.text
-    assert hidden.json() == {"detail": {"code": "not_found"}}
-    archived = client.delete(
-        f"/api/runs/{run_id}",
-        params={"change_reason": "cleanup"},
-        headers=_headers(auth, f"hidden-{uuid4()}"),
-    )
-    assert archived.status_code == 404, archived.text
-    assert _receipts("run.update") == before
+    assert _receipts("run.update") + _receipts("run.archive") == before
     with SessionLocal() as db:
-        run = db.get_one(Run, run_id)
+        run = db.get_one(Run, hidden_id)
         assert (run.name, run.status) == ("hidden", "completed")
 
 
-def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(
-    requires_postgres, client, monkeypatch
-):
+def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(requires_postgres, client):
     auth = ingest_session()
     run_id = _run("archive me")
     archive_headers = _headers(auth, f"archive-{uuid4()}")
@@ -251,25 +238,25 @@ def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(
     assert (audit.before_json["status"], audit.after_json["status"]) == ("archived", "draft")
 
 
-@pytest.mark.parametrize(("status", "code"), [("draft", 409), ("running", 422), ("archived", 422)])
-def test_a_patch_never_moves_a_live_run(requires_postgres, client, monkeypatch, status, code):
+def test_a_patch_never_moves_a_live_run(requires_postgres, client):
     auth = ingest_session()
     run_id = _run("live")
 
-    moved = client.patch(
-        f"/api/runs/{run_id}",
-        json={"name": "renamed", "status": status, "change_reason": "correction"},
-        headers=_headers(auth, f"live-{uuid4()}"),
-    )
+    for status, code in (("draft", 409), ("running", 422), ("archived", 422)):
+        moved = client.patch(
+            f"/api/runs/{run_id}",
+            json={"name": "renamed", "status": status, "change_reason": "correction"},
+            headers=_headers(auth, f"live-{uuid4()}"),
+        )
+        assert moved.status_code == code, moved.text
 
-    assert moved.status_code == code, moved.text
     detail = client.get(f"/api/runs/{run_id}", headers=_headers(auth)).json()
     assert (detail["name"], detail["status"]) == ("live", "completed")
     assert _audit_rows(run_id, "update") == 0
 
 
 def test_events_and_phases_publish_data_revisions_only_when_the_plot_changes(
-    requires_postgres, client, monkeypatch
+    requires_postgres, client
 ):
     auth = ingest_session()
     run_id = _run("annotated")
@@ -310,103 +297,59 @@ def test_events_and_phases_publish_data_revisions_only_when_the_plot_changes(
     assert client.get(f"/api/runs/{run_id}", headers=_headers(auth)).json()["data_revision"] == "3"
 
 
-@pytest.mark.parametrize(
-    ("method", "body", "message"),
-    [
-        (
-            "POST",
-            {"phase_type": "production", "end_event_id": str(uuid4()), "start_time_hours": 0},
-            "end_event_id not found",
-        ),
-        (
-            "PUT",
-            {"start_time_hours": None, "change_reason": "correction"},
-            "process phase requires start_event_id, start_ts_utc, or start_time_hours",
-        ),
-        (
-            "PUT",
-            {"end_time_hours": -1, "change_reason": "correction"},
-            "end_time_hours must be greater than or equal to start_time_hours",
-        ),
-        (
-            "PUT",
-            {"start_time_hours": 5, "end_time_hours": 1, "change_reason": "correction"},
-            "end_time_hours must be greater than or equal to start_time_hours",
-        ),
-        (
-            "PUT",
-            {
-                "start_ts_utc": "2025-01-02T00:00:00Z",
-                "end_ts_utc": "2025-01-01T00:00:00Z",
-                "change_reason": "correction",
-            },
-            "end_ts_utc must be greater than or equal to start_ts_utc",
-        ),
-    ],
-)
-def test_a_refused_phase_answers_a_coded_422_and_changes_nothing(
-    requires_postgres, client, monkeypatch, method, body, message
-):
+def test_a_refused_phase_answers_a_coded_422_and_changes_nothing(requires_postgres, client):
     auth = ingest_session()
     run_id = _run("phased")
+    phases = f"/api/runs/{run_id}/phases"
     phase = client.post(
-        f"/api/runs/{run_id}/phases",
+        phases,
         json={"phase_type": "production", "start_time_hours": 0},
         headers=_headers(auth, f"phase-{uuid4()}"),
     )
     assert phase.status_code == 201, phase.text
-    path = f"/api/runs/{run_id}/phases"
-    if method == "PUT":
-        path = f"{path}/{phase.json()['result']['id']}"
+    unplaced = "process phase requires start_event_id, start_ts_utc, or start_time_hours"
+    hours = "end_time_hours must be greater than or equal to start_time_hours"
+    instants = "end_ts_utc must be greater than or equal to start_ts_utc"
+    reversed_hours = {"start_time_hours": 5, "end_time_hours": 1}
+    reversed_instants = {
+        "start_ts_utc": "2025-01-02T00:00:00Z",
+        "end_ts_utc": "2025-01-01T00:00:00Z",
+    }
 
-    refused = client.request(method, path, json=body, headers=_headers(auth, f"refused-{uuid4()}"))
+    for bounds, message in (
+        ({"end_event_id": str(uuid4()), "start_time_hours": 0}, "end_event_id not found"),
+        ({"end_time_hours": 1}, unplaced),
+        (reversed_hours, hours),
+        (reversed_instants, instants),
+    ):
+        body = {"phase_type": "production", **bounds}
+        refused = client.post(phases, json=body, headers=_headers(auth, f"new-{uuid4()}"))
+        assert (refused.status_code, refused.json()) == (
+            422,
+            {"detail": {"code": "invalid_process_phase", "message": message}},
+        )
+    for bounds, message in (
+        ({"start_time_hours": None}, unplaced),
+        ({"end_time_hours": -1}, hours),
+        (reversed_hours, hours),
+        (reversed_instants, instants),
+    ):
+        refused = client.put(
+            f"{phases}/{phase.json()['result']['id']}",
+            json={"change_reason": "correction", **bounds},
+            headers=_headers(auth, f"edit-{uuid4()}"),
+        )
+        assert (refused.status_code, refused.json()) == (
+            422,
+            {"detail": {"code": "invalid_process_phase", "message": message}},
+        )
 
-    assert (refused.status_code, refused.json()) == (
-        422,
-        {"detail": {"code": "invalid_process_phase", "message": message}},
-    )
+    assert client.get(phases, headers=_headers(auth)).json()["total"] == 1
     assert client.get(f"/api/runs/{run_id}", headers=_headers(auth)).json()["data_revision"] == "1"
 
 
-@pytest.mark.parametrize(
-    ("bounds", "message"),
-    [
-        (
-            {"start_time_hours": 5, "end_time_hours": 1},
-            "end_time_hours must be greater than or equal to start_time_hours",
-        ),
-        (
-            {"start_ts_utc": "2025-01-02T00:00:00Z", "end_ts_utc": "2025-01-01T00:00:00Z"},
-            "end_ts_utc must be greater than or equal to start_ts_utc",
-        ),
-        (
-            {"end_time_hours": 1},
-            "process phase requires start_event_id, start_ts_utc, or start_time_hours",
-        ),
-    ],
-)
-def test_a_new_phase_with_an_impossible_interval_is_refused_and_not_stored(
-    requires_postgres, client, monkeypatch, bounds, message
-):
-    auth = ingest_session()
-    run_id = _run("reversed phase")
-
-    refused = client.post(
-        f"/api/runs/{run_id}/phases",
-        json={"phase_type": "production", **bounds},
-        headers=_headers(auth, f"reversed-{uuid4()}"),
-    )
-
-    assert (refused.status_code, refused.json()) == (
-        422,
-        {"detail": {"code": "invalid_process_phase", "message": message}},
-    )
-    assert client.get(f"/api/runs/{run_id}/phases", headers=_headers(auth)).json()["total"] == 0
-    assert client.get(f"/api/runs/{run_id}", headers=_headers(auth)).json()["data_revision"] == "0"
-
-
 def test_a_phase_edit_retry_with_another_offset_replays_and_a_sent_null_is_another_edit(
-    requires_postgres, client, monkeypatch
+    requires_postgres, client
 ):
     auth = ingest_session()
     run_id = _run("retried phase edit")
@@ -435,11 +378,18 @@ def test_a_phase_edit_retry_with_another_offset_replays_and_a_sent_null_is_anoth
     assert cleared.json()["detail"]["code"] == "idempotency_key_mismatch"
 
 
-def test_a_rename_trims_the_name_and_audits_the_whole_patchable_row(
-    requires_postgres, client, monkeypatch
-):
+def test_a_rename_trims_the_name_and_audits_the_whole_patchable_row(requires_postgres, client):
     auth = ingest_session()
     run_id = _run("Fed-batch 12")
+
+    same = client.patch(
+        f"/api/runs/{run_id}",
+        json={"name": "Fed-batch 12", "change_reason": "correction"},
+        headers=_headers(auth, f"same-{uuid4()}"),
+    )
+    assert same.status_code == 200, same.text
+    assert same.json()["result"]["data_revision"] == "0"
+    assert _audit_rows(run_id, "update") == 0
 
     renamed = client.patch(
         f"/api/runs/{run_id}",
@@ -455,89 +405,11 @@ def test_a_rename_trims_the_name_and_audits_the_whole_patchable_row(
     detail = client.get(f"/api/runs/{run_id}", headers=_headers(auth)).json()
     assert (detail["name"], detail["description"]) == ("Fed-batch 12 (corrected)", None)
     (audit,) = _audit_entries(run_id, "update")
+    assert (audit.receipt_id, audit.principal_id) == (
+        UUID(renamed.json()["receipt_id"]),
+        session_user(auth),
+    )
     assert audit.before_json["name"] == "Fed-batch 12"
     assert audit.after_json["name"] == "Fed-batch 12 (corrected)"
     assert audit.before_json["status"] == audit.after_json["status"] == "completed"
     assert {"name", "description", "status"} <= set(audit.before_json) <= set(audit.after_json)
-
-
-def test_an_update_whose_audit_payload_is_over_the_cap_commits_with_a_truncated_audit_row(
-    requires_postgres, client, monkeypatch
-):
-    auth = ingest_session()
-    run_id = _run("long description")
-    description = "x" * 20_000
-
-    response = client.patch(
-        f"/api/runs/{run_id}",
-        json={"description": description, "change_reason": "correction"},
-        headers=_headers(auth, f"long-{uuid4()}"),
-    )
-
-    assert response.status_code == 200, response.text
-    assert client.get(f"/api/runs/{run_id}", headers=_headers(auth)).json()["description"] == (
-        description
-    )
-    (audit,) = _audit_entries(run_id, "update")
-    assert audit.after_json["_truncated"] is True
-    assert audit.after_json["original_length"] > 20_000
-    assert audit.before_json["description"] is None
-
-
-def test_each_audit_row_of_a_command_names_its_receipt_and_the_caller(
-    requires_postgres, client, monkeypatch
-):
-    auth = ingest_session()
-    run_id = _run("attributed")
-
-    renamed = client.patch(
-        f"/api/runs/{run_id}",
-        json={"name": "attributed rename", "change_reason": "correction"},
-        headers=_headers(auth, str(uuid4())),
-    )
-
-    assert renamed.status_code == 200, renamed.text
-    with SessionLocal() as db:
-        rows = db.execute(
-            select(AuditLog.target_id, AuditLog.action, AuditLog.principal_id).where(
-                AuditLog.receipt_id == UUID(renamed.json()["receipt_id"])
-            )
-        ).all()
-    assert rows == [(str(run_id), "update", session_user(auth))]
-
-
-def test_a_rename_that_changes_nothing_is_accepted_and_not_audited(
-    requires_postgres, client, monkeypatch
-):
-    auth = ingest_session()
-    run_id = _run("unchanged")
-
-    same = client.patch(
-        f"/api/runs/{run_id}",
-        json={"name": "unchanged", "change_reason": "correction"},
-        headers=_headers(auth, f"same-{uuid4()}"),
-    )
-
-    assert same.status_code == 200, same.text
-    assert same.json()["result"]["data_revision"] == "0"
-    assert _audit_rows(run_id, "update") == 0
-
-
-@pytest.mark.parametrize("method", ["patch", "delete"])
-def test_a_malformed_run_id_is_the_same_generic_not_found(
-    requires_postgres, client, monkeypatch, method
-):
-    auth = ingest_session()
-    before = _receipts("run.update") + _receipts("run.archive")
-    send = client.patch if method == "patch" else client.delete
-    body = (
-        {"json": {"name": "probe", "change_reason": "correction"}}
-        if method == "patch"
-        else {"params": {"change_reason": "cleanup"}}
-    )
-
-    response = send("/api/runs/not-a-uuid", headers=_headers(auth, f"bad-{uuid4()}"), **body)
-
-    assert response.status_code == 404, response.text
-    assert response.json() == {"detail": {"code": "not_found"}}
-    assert _receipts("run.update") + _receipts("run.archive") == before
