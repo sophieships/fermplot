@@ -1,9 +1,11 @@
 """Check Effects predictions against the independent reference calculations."""
 
+from itertools import product
+
 import pytest
 
 from app.services.effects.fit.predictions import EffectsPredictor, block_spread, limit_verdict
-from tests.test_study_effects_reference import _fixture
+from tests.test_study_effects_reference import _fit, _fixture
 
 
 def predict_setting(design, fit, fitted_settings, setting, *, block=None, runs=1):
@@ -64,6 +66,75 @@ def test_predictions_match_reference_probes(predictor, name, model, probe, coded
     result = predict_setting(*fit, dict(zip(factors, coded, strict=True)), block=block, runs=runs)
 
     _assert_prediction(result, expected["probes"][probe])
+
+
+def _mixed_peak(x, y, label):
+    intercept, a, b = {"01": (32, 2, -3), "1": (48, -4, 5), "10": (40, 6, 2)}[label]
+    mean = intercept + a * x + b * y + 4 * x * y - 2 * x**2 - 3 * y**2
+    # This perturbation is orthogonal to every model column on the complete crossing.
+    return mean + x * (3 * y**2 - 2) / 2
+
+
+def _fit_mixed(lost=None):
+    points = product((-1, 0, 1), (-1, 0, 1), ("01", "1", "10"))
+    fit = _fit(
+        {
+            "factors": [
+                {"name": "X", "kind": "numeric", "levels": ["2", "6", "10"]},
+                {"name": "Y", "kind": "numeric", "levels": ["20", "22", "24"]},
+                {"name": "Label", "kind": "categorical", "levels": ["01", "1", "10"]},
+            ],
+            "units": [
+                {
+                    "id": f"{x},{y},{label}",
+                    "block": None,
+                    "levels": [str(6 + 4 * x), str(22 + 2 * y), label],
+                    "response": None if (x, y, label) == lost else _mixed_peak(x, y, label),
+                }
+                for x, y, label in points
+            ],
+            "test_level": 0.05,
+            "power": 0.8,
+        },
+        model="full_quadratic",
+        numeric=True,
+        authored=True,
+    )
+    assert fit.predictor is not None
+    return fit
+
+
+@pytest.mark.reference
+def test_mixed_quadratic_matches_r_for_number_like_labels():
+    fit = _fit_mixed()
+    assert fit.residual_df == 15
+    assert fit.residual_sum_of_squares == pytest.approx(9)
+    assert {
+        term.factors: term.sum_of_squares for term in fit.terms if len(term.factors) == 2
+    } == pytest.approx(
+        {("X", "X"): 24, ("Y", "Y"): 54, ("X", "Y"): 192, ("X", "Label"): 304, ("Y", "Label"): 196}
+    )
+    read = {
+        label: fit.predictor.predict({"X": 0.5, "Y": -0.25, "Label": label})
+        for label in ("01", "1", "10")
+    }
+    assert {label: point["estimate"] for label, point in read.items()} == pytest.approx(
+        {"01": 32.5625, "1": 43.5625, "10": 41.3125}
+    )
+    # R predict.lm with Label*(X+Y) + X:Y + I(X^2) + I(Y^2), interval="prediction".
+    assert read["01"]["prediction"] == pytest.approx((30.7134619739174, 34.4115380260826), abs=1e-9)
+
+
+@pytest.mark.reference
+def test_lost_mixed_corner_is_predicted_as_hidden_extrapolation():
+    fit = _fit_mixed(lost=(1, 1, "01"))
+    assert fit.residual_df == 14
+    corner = fit.predictor.predict({"X": "10", "Y": "24", "Label": "01"})
+    # R predict.lm for the same model refitted without this corner.
+    assert corner["estimate"] == pytest.approx(29.3510638297872, abs=1e-9)
+    assert corner["support"]["status"] == "hidden_extrapolation"
+    other = fit.predictor.predict({"X": "10", "Y": "24", "Label": "1"})
+    assert other["support"]["status"] == "tested"
 
 
 def test_equal_block_weights_and_limit_bounds_for_unequal_block_sizes(predictor):
