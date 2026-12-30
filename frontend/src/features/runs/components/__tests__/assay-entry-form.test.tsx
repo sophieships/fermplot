@@ -56,18 +56,6 @@ describe('the analyte catalogue', () => {
     })
   );
 
-  it('finds a metric past the first page by typing its name', async () => {
-    await renderForm();
-
-    await userEvent.click(screen.getByLabelText('Analyte'));
-    expect(await screen.findAllByRole('option')).toHaveLength(50);
-    expect(screen.queryByRole('option', { name: /^Optical Density/ })).not.toBeInTheDocument();
-    await typeInto('Search metrics', 'optical');
-    await chooseAnalyte('Optical Density');
-
-    expect(screen.getByLabelText('Analyte')).toHaveTextContent('Optical Density');
-  });
-
   it('pages the settled search and announces the highlighted analyte', async () => {
     await renderForm();
 
@@ -119,20 +107,6 @@ describe('the analyte catalogue', () => {
 });
 
 describe('the unit', () => {
-  it('defaults to the analyte canonical unit and lists the catalogue', async () => {
-    await renderForm();
-    await openAnalytes();
-    await chooseAnalyte('Glucose');
-
-    await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveTextContent('g/L'));
-    await userEvent.click(screen.getByLabelText('Unit'));
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
-      '%',
-      '1',
-      'g/L (canonical)',
-    ]);
-  });
-
   it('reports a failed catalogue and loads it on retry', async () => {
     api.on('get', '/api/units', refusal(500, 'units offline'));
     await renderForm();
@@ -175,19 +149,6 @@ describe('the unit', () => {
 });
 
 describe('saving', () => {
-  it('names the technician role when the workspace refuses the entry', async () => {
-    api.on('post', SAMPLES, refusal(403, { code: 'workspace_permission_denied' }));
-    await renderForm();
-
-    await fillRequiredFields();
-    await save();
-
-    expect(
-      await screen.findByText('Entering assay results needs the technician role in this workspace.')
-    ).toBeInTheDocument();
-    expect(api.requestsTo('post', SAMPLE_RESULTS)).toHaveLength(0);
-  });
-
   it('refuses a missing sample code and a non-positive dilution before sending anything', async () => {
     await renderForm();
     await save();

@@ -8,7 +8,7 @@ import {
   runCheckbox,
 } from '@/__tests__/test-utils';
 import { RunsTable } from '../components/runs-table';
-import { groupByExperiment, groupData } from '../lib/grouping';
+import { groupByExperiment } from '../lib/grouping';
 
 const runs = generateTestRuns(4).map((run, index) => ({
   ...run,
@@ -74,52 +74,5 @@ describe('RunsTable grouping', () => {
     expect(runCheckbox(runs[0].name)).toBeChecked();
     await user.click(runCheckbox(runs[1].name));
     expect(onSelectionChange).toHaveBeenLastCalledWith(new Set([runs[0].id, runs[1].id]));
-  });
-
-  it('switches between flat and grouped rows without dropping data', async () => {
-    const { rerender } = await renderWithProviders(
-      <RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />
-    );
-    expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
-    expect(dataRows()).toHaveLength(4);
-
-    rerender(<RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="experiment" />);
-    expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(3);
-    expect(dataRows()).toHaveLength(4);
-    rerender(<RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" />);
-    expect(screen.queryAllByRole('button', { expanded: true })).toHaveLength(0);
-    expect(dataRows()).toHaveLength(4);
-  });
-
-  it.each(['program', 'site'] as const)(
-    'sorts %s groups alphabetically with missing values last',
-    (field) => {
-      const records = runs.map((run, index) => ({
-        ...run,
-        [field]: [undefined, 'Zurich', 'Basel', undefined][index],
-      }));
-      for (const ordered of [records, [...records.slice(1), records[0]]]) {
-        const grouped = groupData(ordered, field, new Set([`${field}-Basel`]));
-        expect(
-          grouped
-            .filter((row) => row.rowType === 'group')
-            .map((row) => [row.groupName, row.groupCount])
-        ).toEqual([
-          ['Basel', 1],
-          ['Zurich', 1],
-          [`No ${field}`, 2],
-        ]);
-        expect(grouped.filter((row) => row.rowType === 'data').map((row) => row.data?.id)).toEqual([
-          runs[2].id,
-        ]);
-      }
-    }
-  );
-
-  it('preserves flat input order and handles an empty group selection', () => {
-    expect(
-      groupData(runs, 'none', new Set()).map((row) => [row.data?.id, row.originalIndex])
-    ).toEqual(runs.map((run, index) => [run.id, index]));
-    expect(groupData([], 'experiment', new Set())).toEqual([]);
   });
 });

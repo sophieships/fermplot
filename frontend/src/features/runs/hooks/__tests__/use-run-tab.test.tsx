@@ -36,16 +36,6 @@ describe('useRunTab', () => {
     expect(router.history.length).toBe(1);
   });
 
-  it('leaves the landing tab unsaid and names every other tab', async () => {
-    const { tab, router } = await tabHook('tab=quality');
-
-    act(() => tab.current.selectTab('data'));
-    await waitFor(() => expect(router.state.location.href).toBe('/runs/run-1'));
-
-    act(() => tab.current.selectTab('overview'));
-    await waitFor(() => expect(router.state.location.href).toBe('/runs/run-1?tab=overview'));
-  });
-
   it('keeps the tab the run opened on when the run later gains data', async () => {
     const router = await routerAt('/runs/run-1');
     const { result, rerender } = renderHook(

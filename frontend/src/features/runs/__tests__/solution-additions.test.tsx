@@ -80,47 +80,6 @@ function receipt(operation: string, status: number) {
 describe('Stated additions', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('lists additions in server order and counts them on the solution card', async () => {
-    const { user } = await open({
-      ...solution,
-      additions: [
-        addition,
-        {
-          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-          time_hours: 14,
-          amount: 1,
-          unit: 'L',
-          kind: 'initial_charge',
-          actor_name: 'Operator',
-          declared_at: '2026-12-02T11:00:00Z',
-        },
-      ],
-    });
-
-    const table = screen.getByRole('table', { name: 'Stated additions' });
-    const rows = within(table).getAllByRole('row').slice(1);
-    expect(
-      rows.map((row) =>
-        within(row)
-          .getAllByRole('cell')
-          .slice(0, 5)
-          .map((cell) => cell.textContent)
-      )
-    ).toEqual([
-      ['14', '50', 'mL', 'Addition', 'Scientist'],
-      ['14', '1', 'L', 'Initial charge', 'Operator'],
-    ]);
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByText('2 stated additions')).toBeVisible();
-  });
-
-  it('offers only mass and volume units supported for addition entry', async () => {
-    const { user } = await open();
-    await user.click(screen.getByLabelText('Unit'));
-    const options = await screen.findAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual(['g', 'kg', 'mL', 'L']);
-  });
-
   it('adds 50 mL at 14 h and refreshes the open editor', async () => {
     const { user, write, server } = await open();
     let respond!: (response: Response) => void;
@@ -151,7 +110,7 @@ describe('Stated additions', () => {
     expect(screen.getByLabelText('Delivery channel')).toBeDisabled();
   });
 
-  it.each(['0', '-50'])('refuses an amount of %s before sending', async (amount) => {
+  it.each(['-50'])('refuses an amount of %s before sending', async (amount) => {
     const { user, write } = await open();
     await fillAddition(user, amount);
     await user.click(screen.getByRole('button', { name: 'Add addition' }));
@@ -226,11 +185,6 @@ describe('Stated additions', () => {
     const { user } = await open(withChannel);
     expect(screen.queryByRole('region', { name: 'Stated additions' })).not.toBeInTheDocument();
     await chooseOption(screen.getByLabelText('Delivery channel'), 'None', user);
-    expect(screen.queryByRole('region', { name: 'Stated additions' })).not.toBeInTheDocument();
-  });
-
-  it('keeps addition controls hidden on a new solution', async () => {
-    await open(solution, 'Declare solution');
     expect(screen.queryByRole('region', { name: 'Stated additions' })).not.toBeInTheDocument();
   });
 

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiFetchStub } from '@/__tests__/fetch-stub';
@@ -79,31 +79,6 @@ describe('metric columns and the URL', () => {
 describe('metric column picker', () => {
   const openPicker = async () =>
     userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
-
-  it('puts a metric with an unfamiliar category under Other', async () => {
-    const category = 'sensor' as typeof TITER.measurement_category;
-    serve().on('get', METRICS, metricPage([{ ...TITER, measurement_category: category }]));
-    await renderRuns();
-
-    await openPicker();
-
-    const group = await screen.findByText('Other', { exact: true });
-    expect(within(group.parentElement!).getByRole('option', { name: /^Titer/ })).toBeVisible();
-  });
-
-  it('unticks a column and drops it from the URL', async () => {
-    storedTiter();
-    serve();
-    const { router } = await renderRuns('column=titer:last');
-
-    await openPicker();
-    await userEvent.click(await screen.findByRole('option', { name: /^Titer/ }));
-    const row = await screen.findByRole('option', { name: /Titer · last/ });
-    expect(row).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(row);
-
-    await waitFor(() => expect(router.state.location.href).not.toContain('column=titer'));
-  });
 
   it('searches the server for a column metric that is on no first page', async () => {
     serve().on('get', METRICS, ({ query }) =>

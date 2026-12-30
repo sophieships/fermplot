@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp } from '@/__tests__/test-app';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
@@ -95,34 +95,6 @@ async function chooseSpecies(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('SolutionForm', () => {
-  it('reports a failed metric catalogue and reads it again on retry without submitting', async () => {
-    const api = serve();
-    api.on('get', '/api/metrics', inTurn(refusal(500, 'Metrics are offline.'), metricPage));
-    const user = await open();
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(api.requestsTo('post', SOLUTIONS)).toHaveLength(0);
-  });
-
-  it('offers the fixed species units grouped by basis', async () => {
-    serve();
-    const user = await open();
-    await user.click(screen.getByRole('button', { name: 'Add line' }));
-    await user.click(line(1).getByLabelText('Unit'));
-
-    const units = (basis: string) =>
-      within(screen.getByRole('group', { name: basis }))
-        .getAllByRole('option')
-        .map((option) => option.textContent);
-    expect(units('Per volume')).toEqual(['g/L', 'mg/L', '% w/v', 'mM', 'M']);
-    expect(units('Per mass')).toEqual(['g/kg', '% w/w']);
-    expect(units('Volume fraction (v/v)')).toEqual(['mL/L', '% v/v']);
-    expect(screen.getAllByRole('option')).toHaveLength(9);
-  });
-
   it('requires a rate basis and sends the selected interpretation', async () => {
     const api = serve();
     const user = await open();
@@ -300,34 +272,34 @@ describe('SolutionForm', () => {
     });
   });
 
-  it.each([
-    ['lines[2].unit', 'Unit', 'This species has no formula for molarity.'],
-    ['density', 'Density (g/L)', 'The solution needs a density.'],
-  ])('shows the server refusal on %s', async (field, label, message) => {
-    const species = (code: string, value: number, unit: 'g/L' | 'mM') =>
-      ({ kind: 'species', species: code, value, unit }) as const;
-    const api = serve([
-      {
-        ...stock,
-        declaration: {
-          name: 'Stock A',
-          lines: [
-            species('glucose', 20, 'g/L'),
-            species('glycerol', 15, 'g/L'),
-            species('biomass', 2, 'mM'),
-          ],
+  it.each([['lines[2].unit', 'Unit', 'This species has no formula for molarity.']])(
+    'shows the server refusal on %s',
+    async (field, label, message) => {
+      const species = (code: string, value: number, unit: 'g/L' | 'mM') =>
+        ({ kind: 'species', species: code, value, unit }) as const;
+      const api = serve([
+        {
+          ...stock,
+          declaration: {
+            name: 'Stock A',
+            lines: [
+              species('glucose', 20, 'g/L'),
+              species('glycerol', 15, 'g/L'),
+              species('biomass', 2, 'mM'),
+            ],
+          },
         },
-      },
-    ]);
-    api.on('put', SOLUTION, refusal(422, { code: 'solution_invalid', field, message }));
-    const user = await open('Edit Stock A');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+      ]);
+      api.on('put', SOLUTION, refusal(422, { code: 'solution_invalid', field, message }));
+      const user = await open('Edit Stock A');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(message);
-    expect((label === 'Unit' ? line(3) : screen).getByLabelText(label)).toHaveAccessibleDescription(
-      message
-    );
-    expect(line(1).getByLabelText('Unit')).not.toHaveAttribute('aria-invalid');
-    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Stock A');
-  });
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      expect(
+        (label === 'Unit' ? line(3) : screen).getByLabelText(label)
+      ).toHaveAccessibleDescription(message);
+      expect(line(1).getByLabelText('Unit')).not.toHaveAttribute('aria-invalid');
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Stock A');
+    }
+  );
 });

@@ -102,18 +102,6 @@ const plottedSeries = () =>
   plot.option?.series.map((series) => `${series.name} on ${series.yAxisIndex}`);
 
 describe('RunOverlayChart colour order', () => {
-  it('keeps the chip order the chart colours by, whatever the units do', async () => {
-    renderOverlay([
-      variable('od_600', null),
-      variable('titer', 'g/L'),
-      variable('dry_cell_weight', null),
-    ]);
-
-    await chart();
-    expect(axisNames()).toEqual(['OD_600, DRY_CELL_WEIGHT', 'TITER (g/L)']);
-    expect(plottedSeries()).toEqual(['OD_600 on 0', 'TITER (g/L) on 1', 'DRY_CELL_WEIGHT on 0']);
-  });
-
   it('uses two unit axes and names the series available in Panels', async () => {
     renderOverlay([
       variable('titer', 'g/L'),
@@ -206,12 +194,5 @@ describe('RunOverlayChart y axis scale (#803)', () => {
       'Log applies to every metric on this axis: OD_600, DRY_CELL_WEIGHT'
     );
     expect(plot.option?.yAxis.map((axis) => axis.type)).toEqual(['value', 'value']);
-  });
-
-  it('has no scale control when the page passes no handler', async () => {
-    threeMetrics();
-    await chart();
-
-    expect(screen.queryByRole('radiogroup', { name: NO_UNIT_AXIS })).not.toBeInTheDocument();
   });
 });

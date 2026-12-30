@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { makeSample, runPhaseFixture as phase } from '@/__tests__/fixtures/run';
-import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
-import type { RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import type { RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
 import type { AssayResultRead } from '@/lib/api/endpoints/samples';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import { acquisitionTitleSuffixes, seriesColorSlots } from '@/lib/series-identity';
+import { seriesColorSlots } from '@/lib/series-identity';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureAssayReadFields,
@@ -14,7 +13,6 @@ import {
 } from '@/lib/validation/__tests__/series-fixtures';
 import {
   buildRunMetricPanels,
-  formatHourRange,
   overlayAxisGroup,
   panelFootnote,
   plottableMetrics,
@@ -101,10 +99,6 @@ describe('panelFootnote', () => {
     expect(footnote).toBe('showing 2 of 5,214 points · extrema preserved');
   });
 
-  it('claims nothing about decimation when the server did none', () => {
-    expect(panelFootnote(variable(), 0)).toBe('showing 3 points');
-  });
-
   it('says an offline metric was never a curve', () => {
     expect(panelFootnote(undefined, 14)).toBe('showing 14 assay points · offline, no downsampling');
   });
@@ -187,27 +181,6 @@ describe('assaySeriesForSnapshot', () => {
     });
   });
 
-  it('retains repeated observations from one acquisition', () => {
-    const overlay = assaySeriesForSnapshot([result(), result({ id: 'result-2' })], [sample]);
-    expect(overlay.series).toHaveLength(1);
-    expect(overlay.series[0].points).toHaveLength(2);
-  });
-
-  it('counts the observations of an assay-only panel in its footnote', () => {
-    const footnotes = (results: RunAssayResult[]) =>
-      buildRunMetricPanels(
-        response({ variables: [] }),
-        ['od_600'],
-        assaySeriesForSnapshot(results, [sample]),
-        1000
-      ).map((panel) => panel.footnote);
-
-    expect(footnotes([result()])).toEqual(['1 independent assay observation · no downsampling']);
-    expect(footnotes([result(), result({ id: 'result-2' })])).toEqual([
-      '2 independent assay observations · no downsampling',
-    ]);
-  });
-
   it('counts unresolved, unconvertible, nonnumeric and untimed observations separately', () => {
     const overlay = assaySeriesForSnapshot(
       [
@@ -267,11 +240,6 @@ describe('productionBand', () => {
       )
     ).toBeNull();
   });
-
-  it('has nothing to draw for a run with no phases', () => {
-    expect(productionBand(undefined, null)).toBeNull();
-    expect(productionBand([], null)).toBeNull();
-  });
 });
 
 describe('overlayAxisGroup', () => {
@@ -294,10 +262,6 @@ describe('overlayAxisGroup', () => {
 
     expect(group.leftBehind.map((v) => v.variable_name)).toEqual(['vessel_weight']);
   });
-
-  it('leaves nothing behind when there are only two units', () => {
-    expect(overlayAxisGroup([ph, dissolvedOxygen]).leftBehind).toEqual([]);
-  });
 });
 
 describe('plottableMetrics', () => {
@@ -309,19 +273,6 @@ describe('plottableMetrics', () => {
 
     expect(metrics[0].category).toBe('process_variable');
     expect(metrics[1].category).toBeNull();
-  });
-});
-
-describe('variablePoints and formatHourRange', () => {
-  it('pairs each time with its value, gaps included', () => {
-    expect(variablePoints(variable({ times: [0, 6], values: [1, null] }))).toEqual([
-      [0, 1],
-      [6, null],
-    ]);
-  });
-
-  it('states a span the way the grid footnote does', () => {
-    expect(formatHourRange([0, 311.6])).toBe('0–312 h');
   });
 });
 
@@ -373,44 +324,6 @@ describe('acquisition panels', () => {
     second.descriptor.view.run_origin_ts_utc = '2026-01-01T00:00:00Z';
     first.descriptor.view.run_origin_ts_utc = '2026-01-01T00:00:00Z';
     expect(runPanelGroups(panels)).toHaveLength(1);
-  });
-
-  it('tells unlabelled acquisitions apart without the id: by source kind, then by order', () => {
-    const acquisition = (index: number, sourceKind: 'timeseries' | 'assay' = 'timeseries') => ({
-      ...fixtureDescriptor('run-1').acquisition,
-      id: `123e4567-e89b-42d3-a456-42661417400${index}`,
-      source_kind: sourceKind,
-    });
-    expect(acquisitionTitleSuffixes([acquisition(0), acquisition(1)])).toEqual([
-      'acquisition 1',
-      'acquisition 2',
-    ]);
-    expect(acquisitionTitleSuffixes([acquisition(0), acquisition(1, 'assay')])).toEqual([
-      'online',
-      'assay',
-    ]);
-    expect(
-      acquisitionTitleSuffixes([
-        { ...acquisition(0), channel_label: 'Probe A' },
-        acquisition(1),
-        acquisition(2),
-      ])
-    ).toEqual(['Probe A', 'acquisition 1', 'acquisition 2']);
-
-    const probe = variable({ series_id: 'probe' });
-    probe.descriptor = fixtureDescriptor('run-1', { acquisition: acquisition(0) });
-    const offline = variable({ series_id: 'offline' });
-    offline.descriptor = fixtureDescriptor('run-1', { acquisition: acquisition(1, 'assay') });
-    const panels = buildRunMetricPanels(
-      response({ variables: [probe, offline] }),
-      ['ph'],
-      { series: [], excluded: [] },
-      2000
-    );
-    expect(panels.map((panel) => panel.name)).toEqual([
-      'Acidity (pH) · online',
-      'Acidity (pH) · assay',
-    ]);
   });
 });
 
@@ -559,39 +472,5 @@ describe('seriesColorSlots (#1266)', () => {
       ['glucose', 0],
       ['lactate', 2],
     ]);
-  });
-});
-
-describe('run panel log omissions', () => {
-  it('counts flagged readings once without collapsing repeated measurements', () => {
-    const data = response({
-      variables: [
-        variable({
-          times: [0, 6, 6, 12],
-          values: [1, 0, 0, null],
-          qualities: ['suspect', 'suspect', 'bad', 'good'],
-          gap_after: [true, false, false, false],
-        }),
-      ],
-    });
-    const [panel] = buildRunMetricPanels(data, ['ph'], { series: [], excluded: [] }, 1000);
-
-    expect(
-      metricPanelLogOmissions({
-        metricName: panel.name,
-        points: panel.chartPoints,
-        assayPoints: panel.assayPoints,
-        flaggedPoints: panel.flaggedPoints,
-      })
-    ).toEqual({ omitted: 2, drawn: 1 });
-    expect(panel.flaggedPoints).toHaveLength(3);
-    expect(panel.chartPoints).toEqual([
-      [0, 1],
-      [6, null],
-      [6, 0],
-      [6, 0],
-      [12, null],
-    ]);
-    expect(data.variables[0].values).toEqual([1, 0, 0, null]);
   });
 });

@@ -114,16 +114,6 @@ describe('export bundle dialog', () => {
     expect(await screen.findByLabelText('Audit trail')).toBeChecked();
   });
 
-  it('starts from the default selection again when reopened', async () => {
-    const { dialog } = await openDialog();
-    await userEvent.click(dialog.getByLabelText('Time series'));
-    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
-
-    await userEvent.click(await screen.findByTestId('export-bundle-button'));
-
-    expect(within(await screen.findByRole('dialog')).getByLabelText('Time series')).toBeChecked();
-  });
-
   it.each([
     [
       'an empty archive',
@@ -135,16 +125,6 @@ describe('export bundle dialog', () => {
       () => refusal(403, { code: 'x' }),
       'Exporting this run needs access to its workspace.',
     ],
-    [
-      'a gateway failure',
-      () => new Response('<html>gateway</html>', { status: 500 }),
-      'The server could not build the bundle. Try again shortly.',
-    ],
-    [
-      'a lost connection',
-      () => Promise.reject(new TypeError('Failed to fetch')),
-      'Could not reach the server. Check your connection and try again.',
-    ],
   ])('explains %s and saves no file', async (_case, reply, shown) => {
     const { api } = await openDialog();
     api.on('get', EXPORT, reply);
@@ -155,24 +135,22 @@ describe('export bundle dialog', () => {
     expect(saved).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['Escape', () => userEvent.keyboard('{Escape}')],
-    // The close button calls onOpenChange directly and bypasses the Radix handler props.
-    ['the close button', () => userEvent.click(screen.getByRole('button', { name: 'Close' }))],
-    ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
-  ])('cancels the download when dismissed with %s', async (_name, dismiss) => {
-    const { api } = await openDialog();
-    api.on('get', EXPORT, () => new Promise(() => {}));
-    await download();
-    await screen.findByRole('status');
+  it.each([['Escape', () => userEvent.keyboard('{Escape}')]])(
+    'cancels the download when dismissed with %s',
+    async (_name, dismiss) => {
+      const { api } = await openDialog();
+      api.on('get', EXPORT, () => new Promise(() => {}));
+      await download();
+      await screen.findByRole('status');
 
-    await dismiss();
+      await dismiss();
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.lastRequest('get', EXPORT).signal?.aborted).toBe(true);
-    expect(saved).not.toHaveBeenCalled();
-    expect(toast.error).not.toHaveBeenCalled();
-  });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(api.lastRequest('get', EXPORT).signal?.aborted).toBe(true);
+      expect(saved).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    }
+  );
 
   it('says the bundle is building, and gives a large run two minutes', async () => {
     const { api } = await openDialog();

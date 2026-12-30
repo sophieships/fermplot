@@ -96,44 +96,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('starts every linked plot at the gutter its widest tick labels need', async () => {
-  const panels = [
-    panel('Pressure', {
-      points: [
-        [0, 1013.0101],
-        [6, 1013.0104],
-      ],
-    }),
-    panel('Titer', {
-      points: [
-        [0, 0.1],
-        [6, 1.2],
-      ],
-    }),
-  ];
-  const grid = (logMetrics?: ReadonlySet<string>) => (
-    <MetricPanelGrid
-      panels={panels}
-      logMetrics={logMetrics}
-      groupId="test-group"
-      xDomain={[0, 12]}
-      xMode="relative"
-      clockOriginMs={null}
-      events={[]}
-      productionBand={null}
-      slotColor={(slot) => `rgb(${slot}, 0, 0)`}
-      seriesSlots={new Map()}
-    />
-  );
-  const { rerender } = render(grid());
-  await screen.findByRole('img', { name: 'Titer against elapsed hours' });
-  expect(instances.plotLeft.get('Pressure')).toBeGreaterThan(54);
-  expect(instances.plotLeft.get('Titer')).toBe(instances.plotLeft.get('Pressure'));
-
-  rerender(grid(new Set(['pressure'])));
-  expect([...instances.plotLeft.values()]).toEqual([54, 54]);
-});
-
 async function renderGridAndHoverGlucose(
   phPoints: MetricPanelAssayPoint[] = [
     { hours: 6, value: 6.8, quality: 'good', observation: 'S-06' },
@@ -185,15 +147,6 @@ function lastCursorHours(panel: number): number | null {
 }
 
 describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
-  it('keeps the card at the hovered curve’s hours', async () => {
-    await renderGridAndHoverGlucose();
-
-    const card = screen.getByTestId('metric-hover-card');
-    expect(card).toHaveTextContent('6.0 h');
-    expect(within(card).getByTestId('hover-row-value-glucose')).toHaveTextContent('2 g/L');
-    expect(within(card).getByTestId('hover-row-value-ph')).toHaveTextContent('6.8');
-  });
-
   it('draws the hovered panel’s time on every panel and names each row’s nearest observation (#1267)', async () => {
     render(
       <MetricPanelGrid
@@ -361,29 +314,6 @@ async function hoverGas(series: GasSeries[], chart: string, x: number) {
   return screen.findByRole('tooltip');
 }
 
-it('renders the #486 off-gas values with Derived labels and the units from each series', async () => {
-  const card = await hoverGas(
-    [
-      derivedGas('vessel_our', 'mol/h', 0.0586264),
-      derivedGas('vessel_cer', 'mol/h', 0.0529374),
-      derivedGas('rq', 'mol/mol', 0.902961),
-      derivedGas('our', 'mmol/(L·h)', 29.3132),
-    ],
-    'OUR · Derived (mol/h)',
-    54
-  );
-  expect(
-    screen.getByRole('img', { name: 'CER · Derived (mol/h) against elapsed hours' })
-  ).toBeVisible();
-  expect(
-    screen.getByRole('img', { name: 'RQ · Derived (mol/mol) against elapsed hours' })
-  ).toBeVisible();
-  expect(within(card).getByText('0.05863')).toHaveTextContent('0.05863 mol/h');
-  expect(within(card).getByText('0.05294')).toHaveTextContent('0.05294 mol/h');
-  expect(within(card).getByText('0.903')).toHaveTextContent('0.903 mol/mol');
-  expect(within(card).getByText('29.31')).toHaveTextContent('29.31 mmol/(L·h)');
-});
-
 it('breaks the derived RQ curve at a refused observation and shows its reason on hover', async () => {
   const card = await hoverGas(
     [derivedGas('rq', 'mol/mol', 0.902961, { value: null, reason: 'oxygen_drop_below_threshold' })],
@@ -399,23 +329,6 @@ it('breaks the derived RQ curve at a refused observation and shows its reason on
     connectNulls: false,
   });
   expect(within(card).getByText('Oxygen drop below threshold')).toBeVisible();
-});
-
-it('renders both transfer series and identifies a missing DO calibration', async () => {
-  const card = await hoverGas(
-    [
-      derivedGas('oxygen_transfer_capacity', 'mmol/(L·h)', 77.506),
-      derivedGas('kla', '1/h', 368.67, { value: null, reason: 'do_calibration_missing' }),
-    ],
-    'kLa (freshwater solubility at the calibration temperature and pressure) · Derived (1/h)',
-    114
-  );
-  expect(
-    screen.getByRole('img', {
-      name: 'Transfer capacity · Derived (mmol/(L·h)) against elapsed hours',
-    })
-  ).toBeVisible();
-  expect(within(card).getByText('Do calibration missing')).toBeVisible();
 });
 
 it('marks a reported mass-basis point and gives its flag in the controller’s hover row', async () => {

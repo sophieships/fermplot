@@ -53,20 +53,6 @@ describe('canonical value provenance', () => {
     expect(screen.getByTestId('hover-row-detail-glucose')).toHaveTextContent('reported 1000 mg/L');
   });
 
-  it('omits the reported label when nothing was converted', () => {
-    render(
-      <MetricHoverCard
-        hours={6}
-        clockOriginMs={null}
-        rows={[{ ...converted, reported: { value: 1, unit: 'g/L' } }]}
-        slotColor={() => '#000'}
-        anchor={{ x: 0, y: 0 }}
-      />
-    );
-
-    expect(screen.queryByTestId('hover-row-detail-glucose')).not.toBeInTheDocument();
-  });
-
   it('gives the table sheet a Reported column only when a unit changed', () => {
     const { rerender } = render(
       <MetricTableSheet

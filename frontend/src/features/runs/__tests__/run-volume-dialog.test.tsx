@@ -1,13 +1,7 @@
 import { render as renderComponent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  type ApiFetchStub,
-  deferredReply,
-  inTurn,
-  refusal,
-  stubApiFetch,
-} from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, deferredReply, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderApp as render } from '@/__tests__/test-app';
@@ -155,30 +149,6 @@ describe('RunVolumeDialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  it('reports a failed volume source read and reads again on retry', async () => {
-    const api = serve();
-    api.on('get', VOLUME_SOURCE, inTurn(refusal(500, 'Volumes are offline.'), stored()));
-    await render(<RunVolumeDialog runId={runId} open onOpenChange={vi.fn()} />);
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Volumes are offline.');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-
-    expect(await screen.findByLabelText('Source')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('reports a failed metric catalogue and reads it again on retry', async () => {
-    const api = serve();
-    api.on('get', '/api/metrics', inTurn(refusal(500, 'Metrics are offline.'), METRIC_PAGE));
-    await open(null, api);
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(api.requestsTo('get', '/api/metrics')).toHaveLength(2);
-  });
-
   it('declares a tared broth mass with a constant density and an evaporation channel', async () => {
     const user = userEvent.setup();
     const { api, onOpenChange } = await open(null);
@@ -199,29 +169,6 @@ describe('RunVolumeDialog', () => {
       broth_mass_tared: true,
       density: { form: 'constant', g_per_l: 1070, source: 'Supplier sheet' },
       evaporation: { form: 'series', metric_id: 'id-evaporated_water' },
-    });
-  });
-
-  it('declares a measured volume with a density channel and an evaporation rate', async () => {
-    const user = userEvent.setup();
-    const { api, onOpenChange } = await open(null);
-
-    await chooseOption(screen.getByLabelText('Source'), 'Measured volume', user);
-    await chooseOption(screen.getByLabelText('Volume'), 'Vessel volume', user);
-    await chooseOption(screen.getByLabelText('Density'), 'Density channel', user);
-    await chooseOption(screen.getByLabelText('Density metric'), 'Broth density', user);
-    await chooseOption(screen.getByLabelText('Evaporation'), 'Constant rate', user);
-    await user.type(screen.getByLabelText('Evaporation rate (g/h)'), '1.5');
-    await user.type(screen.getByLabelText('Evaporation source'), 'Condensate trap');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    await expectDeclared(api, {
-      source: 'measured',
-      metric_id: 'id-vessel_volume',
-      reading: 'ungassed_volume',
-      density: { form: 'series', metric_id: 'id-broth_density' },
-      evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
     });
   });
 

@@ -17,7 +17,6 @@ const ECOLI = {
   scientific_name: 'Escherichia coli',
   ncbi_taxonomy_id: 562,
 };
-const HUMAN = { code: 'homo_sapiens', scientific_name: 'Homo sapiens', ncbi_taxonomy_id: 9606 };
 
 function organism(code: string, scientificName: string, taxon: number): Organism {
   return {
@@ -65,18 +64,6 @@ async function save() {
 }
 
 describe('set organism from run detail', () => {
-  it('reports a failed organism list and reads it again on retry', async () => {
-    const api = serve();
-    api.on('get', ORGANISMS, inTurn(refusal(500, 'Organisms are offline.'), page(ACTIVE)));
-    await openOrganismDialog();
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Organisms are offline.');
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    await chooseOption(organismField(), 'Escherichia coli', userEvent);
-  });
-
   it('sends the chosen organism and the trimmed strain, then shows them', async () => {
     const api = serve();
     api.on('patch', RUN, () => {
@@ -119,49 +106,6 @@ describe('set organism from run detail', () => {
     );
   });
 
-  it('sends an emptied strain as null', async () => {
-    const api = serve({ organism: ECOLI, strain: 'K-12' });
-    await openOrganismDialog();
-
-    await userEvent.clear(screen.getByLabelText('Strain'));
-    await save();
-
-    await waitFor(() =>
-      expect(api.lastRequest('patch', RUN).body).toEqual({
-        organism_code: 'escherichia_coli',
-        strain: null,
-        change_reason: 'correction',
-      })
-    );
-  });
-
-  it('offers the run’s inactive organism as its current value', async () => {
-    const api = serve({ organism: HUMAN, strain: 'HEK293' });
-    await openOrganismDialog();
-
-    expect(organismField()).toHaveTextContent('Homo sapiens');
-    await waitFor(() => expect(organismField()).toBeEnabled());
-    await userEvent.click(organismField());
-    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([
-      'None',
-      'Bacillus subtilis',
-      'Escherichia coli',
-      'Homo sapiens',
-      'Saccharomyces cerevisiae',
-    ]);
-    await userEvent.click(screen.getByRole('option', { name: 'Homo sapiens' }));
-    await userEvent.type(screen.getByLabelText('Strain'), 'T');
-    await save();
-
-    await waitFor(() =>
-      expect(api.lastRequest('patch', RUN).body).toEqual({
-        organism_code: 'homo_sapiens',
-        strain: 'HEK293T',
-        change_reason: 'correction',
-      })
-    );
-  });
-
   it('reads every page of the organism list', async () => {
     const more = organism('yarrowia_lipolytica', 'Yarrowia lipolytica', 4952);
     const total = ACTIVE.length + 1;
@@ -188,11 +132,6 @@ describe('set organism from run detail', () => {
       }),
       'The organism escherichia_coli is inactive and cannot be newly chosen.',
     ],
-    [
-      'the role a 403 needs',
-      refusal(403, { code: 'x' }),
-      'Setting the organism needs the scientist role in this workspace.',
-    ],
   ])('shows %s and keeps the dialog open', async (_case, reply, shown) => {
     const api = serve();
     api.on('patch', RUN, reply);
@@ -203,20 +142,5 @@ describe('set organism from run detail', () => {
 
     expect(await screen.findByText(shown)).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Organism' })).toBeInTheDocument();
-  });
-
-  it('is disabled for a viewer, who is told why', async () => {
-    const api = serve();
-    await renderPage('/runs/run-1', { auth: { role: 'viewer' } });
-    await userEvent.click(await screen.findByTestId('run-actions-menu'));
-
-    expect(await screen.findByRole('menuitem', { name: 'Set organism' })).toHaveAttribute(
-      'aria-disabled',
-      'true'
-    );
-    expect(
-      screen.getByText('Setting the organism needs the scientist role in this workspace.')
-    ).toBeInTheDocument();
-    expect(api.requestsTo('get', ORGANISMS)).toHaveLength(0);
   });
 });

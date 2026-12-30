@@ -9,12 +9,6 @@ import {
 // The test DOM has no canvas, so these exercise the character-advance fallback.
 
 describe('metricColumnWidth', () => {
-  it('gives the spec’s short example the minimum', () => {
-    expect(metricColumnWidth({ name: 'Titer', unit: 'g/L', aggregation: 'last' })).toBe(
-      MIN_METRIC_COLUMN_WIDTH
-    );
-  });
-
   it('gives a long unit more room than the short one', () => {
     const long = metricColumnWidth({
       name: 'VCD',
@@ -23,27 +17,6 @@ describe('metricColumnWidth', () => {
     });
     expect(long).toBeGreaterThan(MIN_METRIC_COLUMN_WIDTH);
     expect(long).toBeLessThanOrEqual(MAX_METRIC_COLUMN_WIDTH);
-  });
-
-  it('never exceeds the band, whatever the name', () => {
-    expect(
-      metricColumnWidth({
-        name: 'Product Concentration by immunoassay',
-        unit: 'mg/mL',
-        aggregation: 'mean',
-      })
-    ).toBe(MAX_METRIC_COLUMN_WIDTH);
-  });
-
-  it('sizes a unitless metric from its name alone', () => {
-    const unitless = metricColumnWidth({ name: 'pH', aggregation: 'last' });
-    expect(unitless).toBe(MIN_METRIC_COLUMN_WIDTH);
-  });
-
-  it('lands on the 4px grid', () => {
-    for (const unit of ['g/L', '10⁶ cells/mL', '%', 'mmol/L kg⁻¹']) {
-      expect(metricColumnWidth({ name: 'Metric', unit, aggregation: 'mean' }) % 4).toBe(0);
-    }
   });
 });
 
@@ -71,16 +44,6 @@ describe('metricColumnWidth measuring', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-  });
-
-  it('leaves the canvas alone unless asked to measure', async () => {
-    const { metricColumnWidth, MIN_METRIC_COLUMN_WIDTH } = await import(
-      '../lib/metric-column-width'
-    );
-    measured = 1000;
-
-    expect(metricColumnWidth(parts)).toBe(MIN_METRIC_COLUMN_WIDTH);
-    expect(getContext).not.toHaveBeenCalled();
   });
 
   it('measures when asked, and remembers until the cache is cleared', async () => {

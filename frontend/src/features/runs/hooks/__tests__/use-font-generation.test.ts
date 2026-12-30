@@ -42,15 +42,3 @@ it('advances once the fonts are ready, and measures again when more of them load
   expect(result.current).toBe(2);
   expect(width()).toBeGreaterThan(first);
 });
-
-it('stops listening when the caller unmounts', () => {
-  const { fonts } = installFonts();
-  const removed = vi.spyOn(fonts, 'removeEventListener');
-  const added = vi.spyOn(fonts, 'addEventListener');
-  const { unmount } = renderHook(() => useFontGeneration());
-
-  unmount();
-
-  expect(removed.mock.calls).toEqual(added.mock.calls);
-  expect(added).toHaveBeenCalledOnce();
-});

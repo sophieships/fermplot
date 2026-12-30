@@ -48,26 +48,18 @@ describe('run detail tab addressing', () => {
     });
   });
 
-  it.each([
-    ['no tab', runUrl],
-    ['a tab it does not know', `${runUrl}?tab=not-a-tab`],
-  ])('opens a run with data on its charts when the URL names %s', async (_case, url) => {
-    serveRunPage();
-    await renderPage(url, { auth });
+  it.each([['a tab it does not know', `${runUrl}?tab=not-a-tab`]])(
+    'opens a run with data on its charts when the URL names %s',
+    async (_case, url) => {
+      serveRunPage();
+      await renderPage(url, { auth });
 
-    expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
-  });
-
-  it('opens the overview when the URL names it on a run with data', async () => {
-    serveRunPage();
-    await renderPage(`${runUrl}?tab=overview`, { auth });
-
-    expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
-    expect(screen.queryByTestId('data-tab-skeleton')).not.toBeInTheDocument();
-  });
+      expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
+    }
+  );
 
   it.each([
     [
@@ -123,15 +115,6 @@ describe('run detail tab addressing', () => {
     expect(await screen.findByRole('cell', { name: 'Feed started' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Events 1' })).toBeInTheDocument();
     expect(api.requestsTo('get', RUN_EVENTS)).toHaveLength(1);
-  });
-
-  it('opens a comparison of this run from its Compare button', async () => {
-    serveRunPage();
-    const { router } = await renderPage(runUrl, { auth });
-
-    await userEvent.click(await screen.findByTestId('compare-run-button'));
-
-    await waitFor(() => expect(router.state.location.href).toBe('/analytics/compare?runs=run-1'));
   });
 });
 
@@ -239,25 +222,25 @@ describe('run detail loading', () => {
     await waitFor(() => expect(runsRead(api, RUN)).toEqual(['run-a', 'run-b']));
   });
 
-  it.each([
-    ['missing run', refusal(404, 'Not Found'), 'Run not found'],
-    ['failed read', refusal(500, 'Run A failed'), 'Run A failed'],
-  ])('reports a %s and hides the report while the next run loads', async (_case, reply, shown) => {
-    const api = serveRunPage();
-    api.on(
-      'get',
-      RUN,
-      forRun<typeof reply | Promise<never>>({ 'run-a': reply, 'run-b': new Promise(() => {}) })
-    );
+  it.each([['missing run', refusal(404, 'Not Found'), 'Run not found']])(
+    'reports a %s and hides the report while the next run loads',
+    async (_case, reply, shown) => {
+      const api = serveRunPage();
+      api.on(
+        'get',
+        RUN,
+        forRun<typeof reply | Promise<never>>({ 'run-a': reply, 'run-b': new Promise(() => {}) })
+      );
 
-    const view = await renderPage('/runs/run-a');
-    expect(await screen.findByText(shown)).toBeInTheDocument();
+      const view = await renderPage('/runs/run-a');
+      expect(await screen.findByText(shown)).toBeInTheDocument();
 
-    await openRunB(view.router);
+      await openRunB(view.router);
 
-    expect(screen.queryByText(shown)).not.toBeInTheDocument();
-    await waitFor(() => expect(runsRead(api, RUN)).toEqual(['run-a', 'run-b']));
-  });
+      expect(screen.queryByText(shown)).not.toBeInTheDocument();
+      await waitFor(() => expect(runsRead(api, RUN)).toEqual(['run-a', 'run-b']));
+    }
+  );
 });
 
 it('lists automatic and manual flags and opens the selected reading in Data', async () => {

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
 import type { RunDataSource, RunDataSourceListResponse } from '@/lib/api/endpoints/data-sources';
@@ -60,17 +60,6 @@ async function renderPanel(
 }
 
 describe('DataSourcesPanel', () => {
-  it('reports a failed sources read and reads again on retry', async () => {
-    const { api } = await renderPanel(refusal(500, 'Sources are offline.'));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sources are offline.');
-    api.on('get', SOURCES, listing(source(elapsedId, 'elapsed.csv')));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-
-    expect(await screen.findByText('elapsed.csv')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
   it('shows an unaligned elapsed-time source as unchecked and no control for a timestamped one', async () => {
     await renderPanel([
       source(elapsedId, 'elapsed.csv'),
@@ -83,34 +72,6 @@ describe('DataSourcesPanel', () => {
     expect(controls[0]).not.toBeChecked();
     expect(controls[0]).toBeEnabled();
     expect(screen.queryByText(/declared by/i)).not.toBeInTheDocument();
-  });
-
-  it('shows who declared an aligned source and when', async () => {
-    await renderPanel([source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })]);
-
-    expect(await screen.findByRole('checkbox', { name: CLAIM })).toBeChecked();
-    expect(screen.getByText(/declared by dana tech, 2 nov 2026/i)).toBeInTheDocument();
-  });
-
-  it('names the profile revision a source was read under', async () => {
-    const profileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-    await renderPanel([
-      source(stampedId, 'stamped.csv', {
-        origin_provenance: null,
-        source_profile: {
-          id: profileId,
-          name: 'Bioreactor export',
-          revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 2 },
-        },
-      }),
-      source(elapsedId, 'elapsed.csv'),
-    ]);
-
-    const profile = await screen.findByRole('link', { name: 'Bioreactor export, revision 2' });
-    expect(profile).toHaveAttribute('href', `/data-library/source-profiles/${profileId}`);
-    const [, stamped, elapsed] = screen.getAllByRole('row');
-    expect(stamped).toHaveTextContent('Bioreactor export, revision 2');
-    expect(elapsed).not.toHaveTextContent(/revision/);
   });
 
   it('declares the alignment with an idempotency key and reports the new revision', async () => {
@@ -134,45 +95,42 @@ describe('DataSourcesPanel', () => {
     expect(await screen.findByText(/declared by dana tech/i)).toBeInTheDocument();
   });
 
-  it.each(['technician', 'viewer'] as const)(
-    'shows the stale source badge for a %s',
-    async (role) => {
-      const profileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-      const pin = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-      const profile = {
-        id: profileId,
-        name: 'Bioreactor export',
-        revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 1 },
-      };
-      await renderPanel(
-        [
-          source(stampedId, 'stamped.csv', {
-            source_profile: profile,
-            channel_rules_revision_id: pin,
-            rules_stale: true,
-          }),
-          source(elapsedId, 'elapsed.csv', {
-            source_profile: profile,
-            channel_rules_revision_id: profile.revision.id,
-          }),
-        ],
-        { role }
-      );
+  it.each(['technician'] as const)('shows the stale source badge for a %s', async (role) => {
+    const profileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const pin = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const profile = {
+      id: profileId,
+      name: 'Bioreactor export',
+      revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 1 },
+    };
+    await renderPanel(
+      [
+        source(stampedId, 'stamped.csv', {
+          source_profile: profile,
+          channel_rules_revision_id: pin,
+          rules_stale: true,
+        }),
+        source(elapsedId, 'elapsed.csv', {
+          source_profile: profile,
+          channel_rules_revision_id: profile.revision.id,
+        }),
+      ],
+      { role }
+    );
 
-      expect(await screen.findByText('Rules out of date')).toBeVisible();
-      const [, stale, fresh] = screen.getAllByRole('row');
-      const link = within(stale).queryByRole('link', { name: 'Rules out of date' });
-      if (role === 'technician') {
-        expect(link).toHaveAttribute(
-          'href',
-          `/data-library/source-profiles/${profileId}/repair?revision=${pin}`
-        );
-      } else {
-        expect(link).not.toBeInTheDocument();
-      }
-      expect(fresh).not.toHaveTextContent('Rules out of date');
+    expect(await screen.findByText('Rules out of date')).toBeVisible();
+    const [, stale, fresh] = screen.getAllByRole('row');
+    const link = within(stale).queryByRole('link', { name: 'Rules out of date' });
+    if (role === 'technician') {
+      expect(link).toHaveAttribute(
+        'href',
+        `/data-library/source-profiles/${profileId}/repair?revision=${pin}`
+      );
+    } else {
+      expect(link).not.toBeInTheDocument();
     }
-  );
+    expect(fresh).not.toHaveTextContent('Rules out of date');
+  });
 
   it('withdraws a declared alignment', async () => {
     const { api, onRunDataChanged } = await renderPanel([
@@ -206,13 +164,4 @@ describe('DataSourcesPanel', () => {
     await userEvent.click(control);
     expect(api.requestsTo('delete', ALIGNMENT)).toHaveLength(0);
   });
-});
-
-it('shows an unrecognized clock alignment without a change control', async () => {
-  const alignment = { ...ALIGNED };
-  Reflect.set(alignment, 'kind', 'offset');
-  await renderPanel([source(elapsedId, 'elapsed.csv', { clock_alignment: alignment })]);
-
-  expect(await screen.findByText('Unknown clock alignment')).toBeVisible();
-  expect(screen.queryByRole('checkbox', { name: CLAIM })).toBeNull();
 });

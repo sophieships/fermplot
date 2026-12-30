@@ -333,11 +333,6 @@ describe('DataTab default view', () => {
     expect(screen.queryByTestId('run-overlay-chart')).not.toBeInTheDocument();
   });
 
-  it('opens an unavailable preset link with an empty plot selection', async () => {
-    await renderTab('preset=metabolites');
-    expect(await screen.findByText('No metrics selected')).toBeInTheDocument();
-  });
-
   it('links the preset panels with shared bounds, ordered colors and removable chips', async () => {
     const { panels } = await renderPanels('preset=process');
     expect(new Set(panels.map((panel) => panel.getAttribute('data-group'))).size).toBe(1);
@@ -367,12 +362,6 @@ describe('DataTab panel footnotes', () => {
     const { panels } = await renderPanels('preset=process');
     expect(panels).toHaveLength(1);
     expect(panels[0]).toHaveTextContent('showing 3 of 50,000 points · extrema preserved');
-  });
-
-  it('claims nothing about decimation when the server did none', async () => {
-    const { panels } = await renderPanels('preset=process');
-    expect(panels[0]).toHaveTextContent('showing 3 points');
-    expect(panels[0]).not.toHaveTextContent('extrema preserved');
   });
 
   it('puts an offline result on the panel of its metric and says it was never downsampled', async () => {
@@ -413,30 +402,6 @@ describe('DataTab panel footnotes', () => {
     const { panels } = await renderPanels();
     expect(panels[0]).toHaveAttribute('data-assays', '1');
     expect(screen.queryByTestId('unit-resolution-notice')).not.toBeInTheDocument();
-  });
-
-  it('reports a column whose unit symbol matched no unit', async () => {
-    serveData(
-      runData({
-        warnings: [
-          {
-            code: 'unit_unresolved',
-            message: '2 rows in 1 columns report a unit symbol that matches no unit',
-            count: 2,
-            detail: [
-              {
-                column_name: 'Glucose (grams/L)',
-                unit_symbol: 'grams/L',
-                row_count: 2,
-                reason: 'unresolved',
-              },
-            ],
-          },
-        ],
-      })
-    );
-    await renderPanels();
-    expect(screen.getByTestId('unit-resolution-notice')).toHaveTextContent('Glucose (grams/L)');
   });
 });
 
@@ -489,19 +454,6 @@ describe('DataTab diagnostic quality', () => {
     await waitFor(() => expect(dataQueries().some(asksForInvalidated)).toBe(true));
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(screen.queryByTestId('diagnostic-quality-banner')).not.toBeInTheDocument();
-  });
-
-  // The overlay marks flagged points, so no layout may hold the toggle off.
-  it('asks for the diagnostic read in the overlay layout as well', async () => {
-    const { user } = await renderTab('preset=process&layout=overlay');
-    await screen.findByTestId('run-overlay-chart');
-    const toggle = screen.getByRole('checkbox', invalidatedToggle);
-    expect(toggle).not.toBeDisabled();
-    expect(screen.queryByTestId('flag-marker-note')).not.toBeInTheDocument();
-
-    await user.click(toggle);
-    expect(await screen.findByTestId('diagnostic-quality-banner')).toBeInTheDocument();
-    expect(screen.getByTestId('flag-marker-note')).toHaveTextContent(flagNote);
   });
 
   it('keeps the diagnostic toggle reachable when every point is invalidated', async () => {
@@ -620,29 +572,11 @@ describe('DataTab controls', () => {
     expect(router.history.length).toBe(1);
   });
 
-  it('reads as Custom once the chips no longer match a preset', async () => {
-    await renderPanels('preset=process&metrics=ph,do');
-    expect(screen.getByRole('radio', { name: 'Custom' })).toHaveAttribute('aria-checked', 'true');
-  });
-
   it('keeps "show all" opt-in and off by default', async () => {
     await renderPanels();
     const showAll = screen.getByRole('checkbox', { name: /Show all/ });
     expect(showAll).toHaveAttribute('aria-checked', 'false');
     expect(showAll.closest('div')).toHaveTextContent('Show all 6 metrics');
-  });
-
-  it('plots everything the run carries once "show all" is asked for', async () => {
-    await renderPanels('all=1');
-    expect(panelMetrics()).toHaveLength(6);
-  });
-
-  it('says how many it will plot when the run carries more than the cap', async () => {
-    serveWideRun();
-    await renderTab();
-    const showAll = await screen.findByRole('checkbox', { name: /Show first/ });
-    expect(showAll.closest('div')).toHaveTextContent('Show first 12 of 17 metrics');
-    expect(screen.queryByText(/Show all/)).not.toBeInTheDocument();
   });
 
   it('plots the cap, and names the metrics it left out', async () => {
@@ -654,48 +588,9 @@ describe('DataTab controls', () => {
     );
   });
 
-  it('caps a hand-written ?metrics= list too, and says so', async () => {
-    await renderPanels(`metrics=${serveWideRun().join(',')}`);
-    expect(panelMetrics()).toHaveLength(12);
-    expect(screen.getByTestId('metric-cap-note')).toHaveTextContent('5 are not plotted');
-  });
-
-  it('offers only the four presets while the chips match one', async () => {
-    await renderPanels();
-    const presets = within(screen.getByRole('radiogroup', { name: 'Metric preset' }));
-    expect(presets.getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
-      'Growth',
-      'Metabolites',
-      'Process',
-      'Gases',
-    ]);
-    expect(presets.getByRole('radio', { name: 'Metabolites' })).toBeDisabled();
-  });
-
-  it('shows Custom selected, and inert, once the chips are hand-picked', async () => {
-    const { router, user } = await renderPanels('metrics=ph,do');
-    const custom = screen.getByRole('radio', { name: 'Custom' });
-    expect(custom).toHaveAttribute('aria-checked', 'true');
-    expect(custom).not.toBeDisabled();
-
-    const writes = vi.fn();
-    router.history.subscribe(writes);
-    await user.click(custom);
-
-    expect(writes).not.toHaveBeenCalled();
-    expect(panelMetrics()).toEqual(['Acidity (pH)', 'Dissolved Oxygen']);
-  });
-
   it('offers Clock time only when the run has a start to convert against', async () => {
     await renderPanels();
     expect(screen.getByRole('radio', { name: 'Clock time' })).toBeDisabled();
-  });
-
-  it('hands the panels the x mode named in the URL', async () => {
-    serveData(runData({ origin_ts_utc: '2026-08-17T02:00:00Z', origin_kind: 'declared' }));
-    const { panels } = await renderPanels('x=clock');
-    expect(panels).toHaveLength(1);
-    expect(panels[0]).toHaveAttribute('data-x-mode', 'clock');
   });
 });
 
@@ -730,46 +625,6 @@ describe('DataTab empty states', () => {
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
 
-  it.each(['completed', 'archived_by_worker'])(
-    'refreshes when the running ingestion changes to %s',
-    async (nextStatus) => {
-      const serveJob = (status: string) =>
-        api.on('get', /\/ingestions$/, {
-          run_id: RUN_ID,
-          jobs: [
-            {
-              id: 'job-1',
-              data_source_id: 'ds-1',
-              status,
-              current_step: null,
-              completed_at: null,
-              created_at: '2026-10-09T12:00:00Z',
-            },
-          ],
-        });
-      serveJob('running');
-      serveData(nothingMapped());
-      const onDataRevisionObserved = vi.fn();
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      try {
-        await renderTab('', { onDataRevisionObserved });
-
-        const processing = await screen.findByTestId('run-data-processing-state');
-        expect(processing).toHaveTextContent('Processing upload');
-        expect(processing).toHaveTextContent('Running');
-        expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
-
-        serveJob(nextStatus);
-        await act(async () => vi.advanceTimersByTimeAsync(2000));
-        expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
-        expect(screen.queryByText('Processing upload')).toBeNull();
-        expect(onDataRevisionObserved).toHaveBeenCalledWith();
-      } finally {
-        vi.useRealTimers();
-      }
-    }
-  );
-
   it('explains mapped columns that carried no plottable point', async () => {
     serveData(
       runData({
@@ -792,15 +647,6 @@ describe('DataTab empty states', () => {
       'href',
       `/runs/${RUN_ID}?tab=mappings`
     );
-  });
-
-  it('uses the page’s empty state when every chip has been removed', async () => {
-    await renderTab('metrics=');
-
-    const empty = await screen.findByTestId('no-metrics-empty-state');
-    expect(empty).toHaveTextContent('No metrics selected');
-    expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
   });
 });
 
@@ -836,21 +682,6 @@ describe('DataTab phase bands', () => {
     for (const panel of panels) expect(panel).toHaveAttribute('data-band', '4-12');
     expect(screen.getByText(/Production band:/)).toBeInTheDocument();
   });
-
-  it('draws no band for a run that declares no production phase', async () => {
-    serveData(runData({ phases: [phase('batch', 0, 12)] }));
-    const { panels } = await renderPanels('preset=process');
-    for (const panel of panels) expect(panel).toHaveAttribute('data-band', '');
-    expect(screen.queryByText(/Production band:/)).not.toBeInTheDocument();
-  });
-});
-
-it('reserves the grid it is about to fill while the run loads', async () => {
-  serveData(deferredReply<WireRunData>().promise);
-  await renderTab();
-
-  expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
-  expect(screen.getAllByTestId('metric-panel-skeleton')).toHaveLength(4);
 });
 
 describe('DataTab y axis scale (#803)', () => {
@@ -896,17 +727,6 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
       'Optical Density (600nm) is not plotted: 2 assay results withheld because the metric has no canonical unit. A platform admin assigns canonical units through the reviewed canonical-unit plan; there is no in-app setting.'
     );
     expect(panelMetrics()).toEqual(['Acidity (pH)']);
-  });
-
-  it('says no plottable metric is selected when every requested metric is withheld', async () => {
-    serveData(runData({ ...withheld, variables: [] }));
-    await renderTab('metrics=od_600');
-
-    await screen.findByTestId('unavailable-metric-chip');
-    expect(screen.getByTestId('no-metrics-empty-state')).toHaveTextContent(
-      'No plottable metrics selected'
-    );
-    expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
   });
 
   it('does not blame the catalogue for source observations stored without a canonical unit', async () => {

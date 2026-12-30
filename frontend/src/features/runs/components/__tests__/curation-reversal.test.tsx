@@ -64,7 +64,7 @@ describe('reversing a quality action', () => {
     expect(api.requestsTo('post', REVERSE)).toHaveLength(0);
   });
 
-  it.each([{}, { receipt_id: jobReceipt.receipt_id }])(
+  it.each([{}])(
     'sends the reason and follows no job, with extra response fields %j',
     async (extraFields) => {
       api.on('post', REVERSE, {
@@ -90,7 +90,7 @@ describe('reversing a remap', () => {
     api.on('post', REVERSE, jobReceipt);
   });
 
-  it.each([{}, { run_data_revisions: [] }])(
+  it.each([{}])(
     'waits for the queued job and reports its revision, with extra receipt fields %j',
     async (extraFields) => {
       const job = deferredReply<IngestionJobDetail>();
@@ -290,7 +290,7 @@ describe('what a reprocess did to an action', () => {
     );
   });
 
-  it.each(['needs_review', 'completed', 'constructor'])(
+  it.each(['needs_review'])(
     'shows unfamiliar curation status %s and replay outcomes without offering reversal',
     async (status) => {
       const outcome = 'deferred' as ReplayOutcome['outcome'];

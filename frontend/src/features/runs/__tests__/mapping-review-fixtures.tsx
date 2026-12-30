@@ -35,7 +35,7 @@ export function mappingPage(mappings: MetricMapping[], offset = 0, limit = 100) 
   return { mappings: page, total, limit, offset, has_more: offset + page.length < total };
 }
 
-export function serveMetrics(api: ApiFetchStub, metrics: Metric[]) {
+function serveMetrics(api: ApiFetchStub, metrics: Metric[]) {
   const page = { total: metrics.length, limit: 50, offset: 0 };
   api.on('get', '/api/metrics', { ...page, metrics });
   for (const metric of metrics)

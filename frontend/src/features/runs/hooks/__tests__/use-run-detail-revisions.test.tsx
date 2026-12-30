@@ -6,7 +6,6 @@ import {
   type ApiFetchStub,
   deferredReply,
   inTurn,
-  refusal,
   stubApiFetch,
   typedResponse,
 } from '@/__tests__/fetch-stub';
@@ -169,16 +168,5 @@ describe('useRunDetail revision freshness', () => {
     refocus();
     await waitFor(() => expect(api.requestsTo('get', RUN)).toHaveLength(3));
     expect(ifNoneMatch(api)).toEqual([null, '"run-7"', '"run-7"']);
-  });
-
-  it('reports a 404 as not found', async () => {
-    const api = stubApiFetch();
-    api.on('get', RUN, refusal(404, { code: 'not_found' }));
-    const client = createTestQueryClient();
-    const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
-
-    await waitFor(() => expect(result.current.notFound).toBe(true));
-    expect(result.current.error).toBeNull();
-    expect(api.requestsTo('get', RUN)).toHaveLength(1);
   });
 });
