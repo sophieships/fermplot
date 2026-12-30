@@ -3,10 +3,11 @@
 from datetime import datetime, timezone
 from threading import Thread
 from time import monotonic, sleep
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -96,7 +97,7 @@ def _cited_board(study):
     return UUID(created.json()["result"]["id"]), chart_id, narrative_id, evidence
 
 
-def test_a_board_places_items_in_order_with_their_evidence_and_citations(series_study):
+def test_a_board_shows_items_in_order_with_their_evidence_or_refuses(series_study):
     board_id, chart_id, narrative_id, evidence = _cited_board(series_study)
 
     detail = _board_detail(series_study, board_id)
@@ -130,9 +131,6 @@ def test_a_board_places_items_in_order_with_their_evidence_and_citations(series_
     assert listed.headers["Cache-Control"] == "private, no-store"
     assert [board["id"] for board in listed.json()["items"]] == [str(board_id)]
 
-
-def test_a_current_board_item_without_evidence_is_refused(series_study):
-    board_id, chart_id, _, _ = _cited_board(series_study)
     with Session(series_study.engine) as db:
         chart = db.get_one(Artifact, chart_id)
         chart.head_materialization_id = None
@@ -142,6 +140,181 @@ def test_a_current_board_item_without_evidence_is_refused(series_study):
     response = series_study.client.get(f"/api/boards/{board_id}")
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == {"code": "board_item_evidence_missing"}
+
+
+def _refusal(answer):
+    return answer.status_code, answer.json()["detail"]["code"]
+
+
+def test_a_board_refuses_items_it_cannot_resolve_and_stays_unchanged(series_study, monkeypatch):
+    study = series_study
+    board_id, chart_id, narrative_id, evidence = _cited_board(study)
+
+    def replace(*items):
+        return _refusal(_put(study, board_id, {"title": "Weekly review", "items": list(items)}))
+
+    unknown = {"evidence_item_key": "absent", "materialization_id": evidence}
+    itself = {"evidence_item_key": "chart", "materialization_id": evidence}
+    assert replace(_item("narrative", narrative_id, citations=[unknown])) == (
+        422,
+        "board_citation_evidence_unknown",
+    )
+    assert replace(_item("narrative", narrative_id)) == (422, "board_citation_mismatch")
+    assert replace(_item("chart", chart_id, citations=[itself])) == (
+        422,
+        "board_citations_not_narrative",
+    )
+    narrative_head = _detail(study, narrative_id)["head_materialization"]["id"]
+    foreign_pin = _item(
+        "chart", chart_id, binding="pinned", pinned_materialization_id=narrative_head
+    )
+    assert replace(foreign_pin) == (404, "not_found")
+
+    path = f"/api/boards/{board_id}"
+    document = {"title": "Weekly review", "items": [_item("chart", chart_id)]}
+    key = {"Idempotency-Key": str(uuid4())}
+    missing = study.client.put(path, headers=key, json=document)
+    assert _refusal(missing) == (428, "precondition_required")
+    stale = _put(study, board_id, document, etag=f'"board:{board_id}:99"')
+    assert _refusal(stale) == (412, "precondition_failed")
+    keyless = study.client.post("/api/boards", json={"title": "No key"})
+    assert _refusal(keyless) == (422, "idempotency_key_required")
+    hidden = study.client.get(f"/api/boards/{uuid4()}")
+    assert (hidden.status_code, hidden.json()["detail"]) == (404, {"code": "not_found"})
+    malformed = _create_board(study, title="")
+    assert malformed.status_code == 422, malformed.text
+    assert malformed.json()["detail"] == {
+        "code": "invalid_board_request",
+        "message": "Check the request fields and try again.",
+    }
+    assert malformed.headers["Cache-Control"] == "private, no-store"
+
+    archived_id = _created_artifact(study, _timeseries_spec(study))
+    _archive_artifact(study, archived_id)
+    archived = _item("archived", archived_id)
+    for refused in (
+        _create_board(study, title="New", items=[archived]),
+        _put(study, board_id, {**document, "items": [*document["items"], archived]}),
+    ):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"] == {"code": "artifact_archived", "item_key": "archived"}
+
+    with monkeypatch.context() as disabled:
+        disabled.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
+        gated = _create_board(study, **document)
+        assert gated.status_code == 404
+        assert gated.json()["detail"]["capability"] == "artifacts"
+        assert study.client.get("/api/boards").status_code == 200
+
+    assert _board_detail(study, board_id)["board"]["record_revision"] == 1
+    with Session(study.engine) as db:
+        assert db.query(Board).count() == 1
+
+
+def test_a_board_keeps_narratives_ahead_of_their_evidence_through_revisions(artifact_study):
+    study = artifact_study
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    kpi_id = _created_artifact(study, _kpi_spec(study))
+    chart_evidence = _detail(study, chart_id)["head_materialization"]["id"]
+    kpi = _detail(study, kpi_id)
+    kpi_evidence = kpi["head_materialization"]["id"]
+    both_id = _created_artifact(
+        study, _narrative_over(("Fig 1", chart_evidence), ("Fig 2", kpi_evidence))
+    )
+    cites_chart = {"evidence_item_key": "chart", "materialization_id": chart_evidence}
+    cites_kpi = {"evidence_item_key": "indicator", "materialization_id": kpi_evidence}
+    items = [
+        _item("narrative", both_id, citations=[cites_chart, cites_kpi]),
+        _item("chart", chart_id),
+        _item("indicator", kpi_id),
+    ]
+    created = _create_board(study, title="Weekly review", items=items)
+    assert created.status_code == 201, created.text
+    board_id = UUID(created.json()["result"]["id"])
+
+    def placed():
+        detail = _board_detail(study, board_id)
+        assert detail["board"]["item_count"] == len(detail["items"])
+        return {
+            item["item_key"]: [
+                (citation["evidence_item_key"], citation["materialization_id"])
+                for citation in item["citations"]
+            ]
+            for item in detail["items"]
+        }
+
+    cited = [("chart", chart_evidence), ("indicator", kpi_evidence)]
+    assert list(placed().items()) == [("narrative", cited), ("chart", []), ("indicator", [])]
+
+    summary_id = _created_artifact(study, _narrative_over(("Fig 2", kpi_evidence)))
+    items.insert(2, _item("summary", summary_id, citations=[cites_kpi]))
+    revised = _put(study, board_id, {"title": "Weekly review", "items": items})
+    assert revised.status_code == 200, revised.text
+    assert list(placed()) == ["narrative", "chart", "summary", "indicator"]
+    assert _board_detail(study, board_id)["items"][2]["citations"] == [
+        {
+            "evidence_item_key": "indicator",
+            "artifact_id": str(kpi_id),
+            "version_id": kpi["head_version"]["id"],
+            "materialization_id": kpi_evidence,
+            "payload_hash": kpi["head_materialization"]["payload_hash"],
+            "state": "current",
+        }
+    ]
+
+    def evidence_rows():
+        with Session(study.engine) as db:
+            return (
+                db.query(ArtifactMaterialization).count(),
+                db.query(ArtifactDependency).count(),
+            )
+
+    before = evidence_rows()
+    removed = _put(study, board_id, {"title": "One panel", "items": [_item("chart", chart_id)]})
+    assert removed.status_code == 200, removed.text
+    assert placed() == {"chart": []}
+    assert _board_detail(study, board_id)["board"]["record_revision"] == 3
+    assert _detail(study, kpi_id)["artifact"]["state"] == "active"
+    assert evidence_rows() == before
+    with Session(study.engine) as db:
+        assert db.query(BoardItem).filter_by(board_id=board_id).count() == 1
+
+
+def test_a_board_is_created_once_or_not_at_all_and_archiving_freezes_it(series_study, monkeypatch):
+    from app.services import boards as service
+
+    study = series_study
+    chart_id = _created_artifact(study, _timeseries_spec(study))
+    body = {"title": "Once", "items": [_item("chart", chart_id)]}
+
+    def counts():
+        with Session(study.engine) as db:
+            return tuple(db.query(model).count() for model in (Board, BoardItem, BoardCitation))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(service, "log_event", Mock(side_effect=RuntimeError("audit write failed")))
+        with pytest.raises(RuntimeError, match="audit write failed"):
+            _create_board(study, **body)
+    assert counts() == (0, 0, 0)
+
+    key = {"Idempotency-Key": f"board-{uuid4()}"}
+    first = study.client.post("/api/boards", headers=key, json=body)
+    assert first.status_code == 201, first.text
+    replay = study.client.post("/api/boards", headers=key, json=body)
+    assert replay.status_code == 201, replay.text
+    assert replay.headers["Command-Replayed"] == "true"
+    assert replay.json()["result"]["id"] == first.json()["result"]["id"]
+    assert counts() == (1, 1, 0)
+
+    board_id = first.json()["result"]["id"]
+    before = _etag(study, board_id)
+    _archive(study, board_id)
+    detail = _board_detail(study, board_id)
+    assert detail["board"]["state"] == "archived"
+    assert [item["item_key"] for item in detail["items"]] == ["chart"]
+    for etag in (None, before):
+        refused = _put(study, board_id, {**body, "title": "After"}, etag=etag)
+        assert _refusal(refused) == (409, "board_archived")
 
 
 def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(series_study):
@@ -259,186 +432,6 @@ def test_a_pinned_item_keeps_its_evidence_when_the_artifact_moves(series_study):
     item = _board_detail(series_study, board_id)["items"][0]
     assert item["materialization_id"] == pinned
     assert item["freshness"]["definition_state"] == "older_version"
-
-
-def test_removing_an_item_keeps_its_artifact_and_every_prior_dependency(artifact_study):
-    chart_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
-    kpi_id = _created_artifact(artifact_study, _kpi_spec(artifact_study))
-    created = _create_board(
-        artifact_study,
-        title="Two panels",
-        items=[_item("chart", chart_id), _item("kpi", kpi_id)],
-    )
-    assert created.status_code == 201, created.text
-    board_id = created.json()["result"]["id"]
-    with Session(artifact_study.engine) as db:
-        before = (
-            db.query(ArtifactMaterialization).count(),
-            db.query(ArtifactDependency).count(),
-        )
-
-    removed = _put(
-        artifact_study,
-        board_id,
-        {"title": "One panel", "items": [_item("chart", chart_id)]},
-    )
-    assert removed.status_code == 200, removed.text
-    detail = _board_detail(artifact_study, board_id)
-    assert [item["item_key"] for item in detail["items"]] == ["chart"]
-    assert detail["board"]["item_count"] == 1
-    assert detail["board"]["record_revision"] == 2
-    assert _detail(artifact_study, kpi_id)["artifact"]["state"] == "active"
-    with Session(artifact_study.engine) as db:
-        assert (
-            db.query(ArtifactMaterialization).count(),
-            db.query(ArtifactDependency).count(),
-        ) == before
-        assert db.query(BoardItem).filter_by(board_id=UUID(board_id)).count() == 1
-
-
-def test_a_board_refuses_a_citation_it_cannot_resolve_on_its_own_items(series_study):
-    board_id, chart_id, narrative_id, evidence = _cited_board(series_study)
-    document = {"title": "Weekly review"}
-
-    unknown = _put(
-        series_study,
-        board_id,
-        {
-            **document,
-            "items": [
-                _item(
-                    "narrative",
-                    narrative_id,
-                    citations=[{"evidence_item_key": "absent", "materialization_id": evidence}],
-                )
-            ],
-        },
-    )
-    assert unknown.status_code == 422, unknown.text
-    assert unknown.json()["detail"]["code"] == "board_citation_evidence_unknown"
-
-    dropped = _put(
-        series_study,
-        board_id,
-        {**document, "items": [_item("narrative", narrative_id)]},
-    )
-    assert dropped.status_code == 422, dropped.text
-    assert dropped.json()["detail"]["code"] == "board_citation_mismatch"
-
-    misplaced = _put(
-        series_study,
-        board_id,
-        {
-            **document,
-            "items": [
-                _item(
-                    "chart",
-                    chart_id,
-                    citations=[{"evidence_item_key": "chart", "materialization_id": evidence}],
-                )
-            ],
-        },
-    )
-    assert misplaced.status_code == 422, misplaced.text
-    assert misplaced.json()["detail"]["code"] == "board_citations_not_narrative"
-
-    foreign = _create_board(
-        series_study,
-        title="Foreign pin",
-        items=[
-            _item(
-                "chart",
-                chart_id,
-                binding="pinned",
-                pinned_materialization_id=str(
-                    _detail(series_study, narrative_id)["head_materialization"]["id"]
-                ),
-            )
-        ],
-    )
-    assert foreign.status_code == 404, foreign.text
-    assert foreign.json()["detail"] == {"code": "not_found"}
-    assert _board_detail(series_study, board_id)["board"]["record_revision"] == 1
-
-
-def test_board_commands_require_the_current_revision_and_one_key(series_study):
-    board_id, chart_id, _narrative_id, _evidence = _cited_board(series_study)
-    document = {"title": "Weekly review", "items": [_item("chart", chart_id)]}
-
-    missing = series_study.client.put(
-        f"/api/boards/{board_id}",
-        headers={"Idempotency-Key": str(uuid4())},
-        json=document,
-    )
-    assert missing.status_code == 428
-    assert missing.json()["detail"]["code"] == "precondition_required"
-
-    stale = _put(series_study, board_id, document, etag=f'"board:{board_id}:99"')
-    assert stale.status_code == 412
-    assert stale.json()["detail"]["code"] == "precondition_failed"
-
-    keyless = series_study.client.post("/api/boards", json={"title": "No key"})
-    assert keyless.status_code == 422
-    assert keyless.json()["detail"]["code"] == "idempotency_key_required"
-
-    unknown = uuid4()
-    hidden = series_study.client.get(f"/api/boards/{unknown}")
-    assert hidden.status_code == 404
-    assert hidden.json()["detail"] == {"code": "not_found"}
-    assert str(unknown) not in hidden.text
-
-
-def test_one_repeated_key_creates_one_board_and_archiving_freezes_it(series_study):
-    chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    key = f"board-{uuid4()}"
-    body = {"title": "Once", "items": [_item("chart", chart_id)]}
-    first = series_study.client.post("/api/boards", headers={"Idempotency-Key": key}, json=body)
-    assert first.status_code == 201, first.text
-    replay = series_study.client.post("/api/boards", headers={"Idempotency-Key": key}, json=body)
-    assert replay.status_code == 201, replay.text
-    assert replay.headers["Command-Replayed"] == "true"
-    assert replay.json()["result"]["id"] == first.json()["result"]["id"]
-    with Session(series_study.engine) as db:
-        assert db.query(Board).count() == 1
-        assert db.query(BoardItem).count() == 1
-
-    board_id = first.json()["result"]["id"]
-    before = _etag(series_study, board_id)
-    _archive(series_study, board_id)
-    detail = _board_detail(series_study, board_id)
-    assert detail["board"]["state"] == "archived"
-    assert [item["item_key"] for item in detail["items"]] == ["chart"]
-    for etag in (None, before):
-        refused = _put(series_study, board_id, {**body, "title": "After"}, etag=etag)
-        assert refused.status_code == 409, refused.text
-        assert refused.json()["detail"]["code"] == "board_archived"
-
-
-def test_board_commands_are_unavailable_while_the_capability_is_disabled(series_study, monkeypatch):
-    chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
-    refused = _create_board(series_study, title="Gated", items=[_item("chart", chart_id)])
-    assert refused.status_code == 404
-    assert refused.json()["detail"]["capability"] == "artifacts"
-    assert series_study.client.get("/api/boards").status_code == 200
-
-
-def test_a_strict_audit_failure_rolls_the_whole_board_back(series_study, monkeypatch):
-    from app.services import boards as service
-
-    chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
-
-    def refuse(*args, **kwargs):
-        raise RuntimeError("audit write failed")
-
-    monkeypatch.setattr(service, "log_event", refuse)
-    with pytest.raises(RuntimeError):
-        _create_board(series_study, title="Rolled back", items=[_item("chart", chart_id)])
-    monkeypatch.undo()
-    with Session(series_study.engine) as db:
-        assert db.query(Board).count() == 0
-        assert db.query(BoardItem).count() == 0
-        assert db.scalar(select(BoardCitation.id)) is None
 
 
 def _await_blocked_writer(engine):
@@ -567,40 +560,7 @@ _INSERT_BARE_BOARD = text(
 )
 
 
-def test_a_board_listing_cursor_keeps_the_rows_that_share_its_timestamp(series_study):
-    """Boards tied on ``created_at`` are separated by their identity, not dropped."""
-    moment = datetime(2099, 1, 1, tzinfo=timezone.utc)
-    identities = sorted(uuid4() for _ in range(3))
-    with Session(series_study.engine) as db:
-        for index, identity in enumerate(identities):
-            db.execute(
-                _INSERT_BARE_BOARD,
-                {
-                    "id": identity,
-                    "workspace_id": DEVELOPMENT_SANDBOX_ID,
-                    "title": f"Tied board {index}",
-                    "created_at": moment,
-                    "principal_id": DEVELOPER_USER_ID,
-                },
-            )
-        db.commit()
-
-    seen, cursor = [], None
-    for _ in range(3):
-        params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
-        page = series_study.client.get("/api/boards", params=params)
-        assert page.status_code == 200, page.text
-        body = page.json()
-        seen.extend(item["id"] for item in body["items"])
-        cursor = body["next_cursor"]
-        if cursor is None:
-            break
-    assert [str(identity) for identity in reversed(identities)] == [
-        item for item in seen if UUID(item) in set(identities)
-    ]
-
-
-def test_board_search_matches_literal_titles_and_scopes_the_cursor(series_study):
+def test_the_board_listing_searches_and_keeps_tied_rows(series_study):
     for title in ("FP-510 Methanol %_| review", "FP-510 Methanol AB| review", "Methanol %_| notes"):
         created = _create_board(series_study, title=title, items=[])
         assert created.status_code == 201, created.text
@@ -634,6 +594,37 @@ def test_a_malformed_board_request_is_refused_privately_and_unstored(series_stud
     }
     assert refused.headers["Cache-Control"] == "private, no-store"
 
+    # Boards tied on ``created_at`` are separated by their identity, not dropped.
+    moment = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    identities = sorted(uuid4() for _ in range(3))
+    with Session(series_study.engine) as db:
+        for index, identity in enumerate(identities):
+            db.execute(
+                _INSERT_BARE_BOARD,
+                {
+                    "id": identity,
+                    "workspace_id": DEVELOPMENT_SANDBOX_ID,
+                    "title": f"Tied board {index}",
+                    "created_at": moment,
+                    "principal_id": DEVELOPER_USER_ID,
+                },
+            )
+        db.commit()
+
+    seen, cursor = [], None
+    for _ in range(3):
+        params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
+        page = series_study.client.get("/api/boards", params=params)
+        assert page.status_code == 200, page.text
+        body = page.json()
+        seen.extend(item["id"] for item in body["items"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+    assert [str(identity) for identity in reversed(identities)] == [
+        item for item in seen if UUID(item) in set(identities)
+    ]
+
 
 def _narrative_over(*evidence):
     """A narrative citing several materializations, each under its own label."""
@@ -657,126 +648,3 @@ def _narrative_over(*evidence):
             }
         ],
     }
-
-
-def test_a_narrative_placed_first_cites_evidence_placed_after_it(artifact_study):
-    chart_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
-    indicator_id = _created_artifact(artifact_study, _kpi_spec(artifact_study))
-    chart_evidence = _detail(artifact_study, chart_id)["head_materialization"]["id"]
-    indicator_evidence = _detail(artifact_study, indicator_id)["head_materialization"]["id"]
-    narrative_id = _created_artifact(
-        artifact_study, _narrative_over(("Fig 1", chart_evidence), ("Fig 2", indicator_evidence))
-    )
-
-    created = _create_board(
-        artifact_study,
-        title="Weekly review",
-        items=[
-            _item(
-                "narrative",
-                narrative_id,
-                citations=[
-                    {"evidence_item_key": "chart", "materialization_id": chart_evidence},
-                    {
-                        "evidence_item_key": "indicator",
-                        "materialization_id": indicator_evidence,
-                    },
-                ],
-            ),
-            _item("chart", chart_id),
-            _item("indicator", indicator_id),
-        ],
-    )
-
-    assert created.status_code == 201, created.text
-    detail = _board_detail(artifact_study, UUID(created.json()["result"]["id"]))
-    assert [item["item_key"] for item in detail["items"]] == ["narrative", "chart", "indicator"]
-    assert [
-        (citation["evidence_item_key"], citation["materialization_id"])
-        for citation in detail["items"][0]["citations"]
-    ] == [("chart", chart_evidence), ("indicator", indicator_evidence)]
-
-
-def test_one_revision_adds_a_narrative_ahead_of_the_evidence_it_cites(artifact_study):
-    board_id, chart_id, narrative_id, evidence = _cited_board(artifact_study)
-    indicator_id = _created_artifact(artifact_study, _kpi_spec(artifact_study))
-    indicator_evidence = _detail(artifact_study, indicator_id)["head_materialization"]["id"]
-    second_narrative = _created_artifact(
-        artifact_study, _narrative_over(("Fig 2", indicator_evidence))
-    )
-
-    revised = _put(
-        artifact_study,
-        board_id,
-        {
-            "title": "Weekly review",
-            "items": [
-                _item("chart", chart_id),
-                _item(
-                    "narrative",
-                    narrative_id,
-                    citations=[{"evidence_item_key": "chart", "materialization_id": evidence}],
-                ),
-                _item(
-                    "summary",
-                    second_narrative,
-                    citations=[
-                        {
-                            "evidence_item_key": "indicator",
-                            "materialization_id": indicator_evidence,
-                        }
-                    ],
-                ),
-                _item("indicator", indicator_id),
-            ],
-        },
-    )
-
-    assert revised.status_code == 200, revised.text
-    detail = _board_detail(artifact_study, board_id)
-    assert [item["item_key"] for item in detail["items"]] == [
-        "chart",
-        "narrative",
-        "summary",
-        "indicator",
-    ]
-    assert detail["items"][2]["citations"] == [
-        {
-            "evidence_item_key": "indicator",
-            "artifact_id": str(indicator_id),
-            "version_id": _detail(artifact_study, indicator_id)["head_version"]["id"],
-            "materialization_id": indicator_evidence,
-            "payload_hash": _detail(artifact_study, indicator_id)["head_materialization"][
-                "payload_hash"
-            ],
-            "state": "current",
-        }
-    ]
-
-
-def test_a_board_refuses_to_place_an_archived_artifact_and_names_the_item(series_study):
-    chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    kept_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    created = _create_board(series_study, title="Review", items=[_item("kept", kept_id)])
-    assert created.status_code == 201, created.text
-    board_id = created.json()["result"]["id"]
-    _archive_artifact(series_study, chart_id)
-    etag = _etag(series_study, board_id)
-
-    refused_create = _create_board(series_study, title="New", items=[_item("chart", chart_id)])
-    refused_put = _put(
-        series_study,
-        board_id,
-        {
-            "title": "Review",
-            "items": [_item("kept", kept_id), _item("chart", chart_id)],
-        },
-    )
-
-    for refused in (refused_create, refused_put):
-        assert refused.status_code == 409, refused.text
-        assert refused.json()["detail"] == {"code": "artifact_archived", "item_key": "chart"}
-    assert _etag(series_study, board_id) == etag
-    assert [item["item_key"] for item in _board_detail(series_study, board_id)["items"]] == ["kept"]
-    with Session(series_study.engine) as db:
-        assert db.query(Board).count() == 1
