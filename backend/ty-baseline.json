@@ -1489,12 +1489,6 @@
         "lineCount": 1
       },
       {
-        "rule": "unsupported-operator",
-        "startColumn": 12,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-union-attribute",
         "startColumn": 36,
         "endColumn": 45,

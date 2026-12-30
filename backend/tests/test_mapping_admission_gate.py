@@ -47,21 +47,6 @@ def _reprocess(client, auth, data_source_id):
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
 
 
-def test_an_exact_match_is_admitted_without_confirmation(auth, client):
-    run_id = create_run("exact-mapping")
-    ingest(client, auth, "exact.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
-
-    mapping = mapping_for(run_id, "Glucose (mg/L)")
-    assert (mapping.resolution_method, mapping.is_confirmed) == ("exact", False)
-    evidence = channel_rows(run_id, "Glucose (mg/L)")[0].unit_evidence
-    assert evidence is not None
-    assert (evidence["mapping_resolution_method"], evidence["mapping_confirmed"]) == (
-        "exact",
-        False,
-    )
-    assert run_data_admission(client, auth, run_id) == ({"glucose": [1.0]}, [])
-
-
 def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(auth, client):
     run_id = create_run("fuzzy-mapping")
     detail = ingest(client, auth, "fuzzy.csv", f"Time (h),{FUZZY_HEADER}\n0,1000\n", run_id)

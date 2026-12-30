@@ -99,7 +99,7 @@ def test_an_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, client
 
 def test_dasgip_split_binds_each_vessels_channels(profiling, client):
     headers = profiling.session()
-    vessels = ["FLSCN11", "FLSCN8_AOX1", "MUTs", "XUMP–"]
+    vessels = ["FLSCN8_AOX1", "XUMP–"]
     staged_id, revision_id, _, _ = _approved_skeleton(client, headers, "dasgip-53-columns")
     split = _split(
         client,

@@ -132,9 +132,8 @@ def test_assay_csv_with_a_value_too_large_for_the_canonical_unit_writes_nothing(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("change", ["text", "catalogue", "identity", "legacy"])
-def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client, change):
-    run_id = create_run(f"assay-evidence-{change}")
+def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client):
+    run_id = create_run("assay-evidence")
     headers = {"Authorization": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
@@ -142,34 +141,39 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
         headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
-    payload = {"measurement_type_code": "glucose", "unit_symbol": "mg/L"}
-    payload.update(
-        {"value_text": "Below detection"} if change == "text" else {"value_numeric": 1000}
-    )
-    response = client.post(
-        f"/api/samples/{sample.json()['result']['id']}/assay-results",
-        json=payload,
-        headers=keyed(headers),
-    )
-    assert response.status_code == 201, response.text
-    with SessionLocal() as db:
-        result = db.query(AssayResult).filter(AssayResult.run_id == run_id).one()
-        fingerprint = unit_evidence_fingerprints(db)
-        if change == "catalogue":
-            fingerprint = {}
-        elif change == "identity":
-            result.measurement_type_version += 1
-        elif change == "legacy":
-            result.result_metadata = {}
-        db.flush()
-        reason = db.scalar(
-            select(assay_ineligibility_reason(AssayResult, unit_fingerprints=fingerprint)).where(
-                AssayResult.id == result.id
-            )
+    for value in ({"value_text": "Below detection", "method": "YSI"}, {"value_numeric": 1000}):
+        response = client.post(
+            f"/api/samples/{sample.json()['result']['id']}/assay-results",
+            json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", **value},
+            headers=keyed(headers),
         )
-        assert reason == (None if change == "text" else "unit_evidence_unreviewed")
-        if change == "text":
-            assert result.canonical_value_numeric is None
+        assert response.status_code == 201, response.text
+
+    with SessionLocal() as db:
+        written, numeric = db.query(AssayResult).order_by(AssayResult.value_text.nulls_last()).all()
+        assert (written.value_text, numeric.value_numeric) == ("Below detection", 1000)
+        assert written.canonical_value_numeric is None
+        current = unit_evidence_fingerprints(db)
+
+        def reason(result, fingerprints=current):
+            db.flush()
+            return db.scalar(
+                select(
+                    assay_ineligibility_reason(AssayResult, unit_fingerprints=fingerprints)
+                ).where(AssayResult.id == result.id)
+            )
+
+        assert (reason(written), reason(numeric)) == (None, None)
+        assert reason(numeric, {}) == "unit_evidence_unreviewed"
+        for field, value in (
+            ("measurement_type_version", 99),
+            ("result_metadata", {}),
+        ):
+            kept = getattr(numeric, field)
+            setattr(numeric, field, value)
+            assert reason(numeric) == "unit_evidence_unreviewed", field
+            setattr(numeric, field, kept)
+            assert reason(numeric) is None
 
 
 @pytest.mark.parametrize("key", ["scientific_unit_evidence", "scientific_unit_review"])
