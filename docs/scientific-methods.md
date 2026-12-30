@@ -75,7 +75,14 @@ consumed, and ratios of concentration differences are not yields.
   `V_final`: `final_pre_harvest` (`/ (V_final · Δt)`), `culture_average` (adding back
   samples and partial harvests, `/ ∫ V(t) dt`), `production_phase` (from a chosen start
   event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). Continuous and
-  perfusion runs refuse.
+  perfusion runs refuse. `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
+  every volume or weight reading, plus the density, off-gas and evaporation readings that
+  `V(t)` uses. The gap cap still applies to the volume or weight readings alone, and
+  volumes after the last of these before `final_harvest` exclude the final draw, also
+  when that reading precedes the window.
+  Leaving out the other readings would change the result by at most the largest relative
+  distance of `V(t)` from its chord between volume or weight readings, and by about half
+  of that for one intermediate reading (2.44% for a 5% density rise midway).
 - **Specific growth rate on amounts (`growth_rate_on_amounts:v1`):** OLS slope over time
   of `y(t) = ln n(t) + Σ [−ln(1 − v_k / V_before,k)] + ∫ dVs / V`, canceling dilution and
   sampling (`dn/dt = μ n − (n / V) dVs/dt`). Reports a 95% slope interval covering fit

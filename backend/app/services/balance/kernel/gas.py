@@ -30,6 +30,7 @@ from app.services.balance.kernel.gas_record import (
     OutletFlowMethod,
     Sign,
 )
+from app.services.balance.kernel.rate_integrals import cumulative_from_rate
 from app.services.balance.kernel.reading import (
     check_call,
     check_gap,
@@ -40,7 +41,7 @@ from app.services.balance.kernel.reading import (
 )
 from app.services.balance.kernel.record import Series
 from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
-from app.services.balance.kernel.vessel import cumulative_from_rate, online_value
+from app.services.balance.kernel.vessel import online_value
 
 _OXYGEN = read_formula("O2", FormulaKind.MOLECULAR)
 _CARBON_DIOXIDE = read_formula("CO2", FormulaKind.MOLECULAR)
