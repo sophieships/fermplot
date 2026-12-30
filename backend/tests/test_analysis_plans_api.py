@@ -425,15 +425,16 @@ def test_database_retains_revisions_and_checks_workspaces(planning):
         """
         INSERT INTO experiment_analysis_plan_revisions (
             workspace_id, experiment_id, revision, document, document_digest, convention_version_id,
-            cause, first_use_operation, after_results, results_evidence, correction
+            has_control, cause, first_use_operation, after_results, results_evidence, correction,
+            change_id
         )
         SELECT workspace_id, :foreign, 1, document, document_digest, convention_version_id,
-            'first_use', 'backfill', false, '{}'::jsonb, false
+            has_control, 'first_use', 'experiment.start', false, '{}'::jsonb, false, change_id
         FROM experiment_analysis_plan_revisions WHERE id = :id
         """,
         {"id": row["id"], "foreign": _foreign_experiment(engine)},
     )
-    assert outcome[0] == "23503"
+    assert outcome == ("23503", "fk_analysis_plan_experiment")
 
 
 @pytest.mark.parametrize("first_use", [False, True])
@@ -447,10 +448,10 @@ def test_database_refuses_an_authored_analysis_plan_without_a_change(planning, f
         """
         INSERT INTO experiment_analysis_plan_revisions (
             workspace_id, experiment_id, revision, document, document_digest, convention_version_id,
-            cause, first_use_operation, after_results, results_evidence, correction
+            has_control, cause, first_use_operation, after_results, results_evidence, correction
         )
         SELECT workspace_id, :experiment_id, :revision, document, document_digest,
-            convention_version_id, :cause, :operation, false, '{}'::jsonb, false
+            convention_version_id, has_control, :cause, :operation, false, '{}'::jsonb, false
         FROM experiment_analysis_plan_revisions WHERE id = :id
         """,
         {
@@ -461,4 +462,4 @@ def test_database_refuses_an_authored_analysis_plan_without_a_change(planning, f
             "operation": "experiment.start" if first_use else None,
         },
     )
-    assert outcome == ("23514", "chk_analysis_plan_change")
+    assert outcome[0] == "23502"

@@ -9,7 +9,7 @@ from app.models.analysis_plans import ExperimentAnalysisPlanRevision
 from app.models.domain import ExperimentChange
 from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
-from tests.migration_fixtures import _refused, insert_backfilled_plan
+from tests.migration_fixtures import _refused
 from tests.planning_fixtures import (
     _binding_command,
     _design_edit,
@@ -248,18 +248,6 @@ def test_new_control_slots_in_run_commands_revise_the_destination(planning, move
     assert first["control"]["status"] == "none"
     assert latest["control"]["status"] == "ambiguous"
     assert _values(latest["control"]) == {"pH": None}
-
-
-def test_legacy_history_stays_unknown_until_a_real_change(planning):
-    client, engine, _ = planning
-    legacy = _new_experiment(client)
-    insert_backfilled_plan(engine, legacy)
-    assert _design_edit(client, legacy, "factors", FACTORS).status_code == 200
-    assert _read(client, legacy)["total"] == 1
-    assert _revise(client, legacy, DIFFERENCE).status_code == 200
-    latest, prior = _read(client, legacy)["revisions"]
-    assert prior["control"] is None
-    assert latest["control"] == {"status": "none", "factors": []}
 
 
 def test_control_preview_includes_controls_beyond_the_first_design_page(planning):

@@ -175,7 +175,7 @@ class RemapHandler:
         except Exception as exc:
             if job is None:
                 self._db.rollback()
-            restore_mapping_state(self._db, mapping, before_mapping)
+            restore_mapping_state(mapping, before_mapping)
             logger.exception("remap_metric reprocess failed for mapping %s", mapping.id)
             failure = _reprocess_failure(exc)
             failed_job = self._record_failed_reprocess_job(
@@ -290,7 +290,7 @@ class RemapHandler:
         original_reversed_by_action_id = action.reversed_by_action_id
         try:
             with savepoint(self._db):
-                restore_mapping_state(self._db, mapping, before_mapping, remap=action)
+                restore_mapping_state(mapping, before_mapping)
                 action.status = "reversed"
                 self._db.flush()
                 job = self._reprocess(mapping, ctx=ctx, job=job)
@@ -326,7 +326,7 @@ class RemapHandler:
         except Exception as exc:
             if job is None:
                 self._db.rollback()
-            restore_mapping_state(self._db, mapping, current_mapping)
+            restore_mapping_state(mapping, current_mapping)
             action.status = original_status
             action.reversed_by_action_id = original_reversed_by_action_id
             logger.exception("reverse remap_metric reprocess failed for mapping %s", mapping.id)

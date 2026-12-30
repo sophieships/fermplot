@@ -30,7 +30,6 @@ from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletio
 from app.models.effects_captures import ExperimentCompletionEffectsPin, ExperimentEffectsCapture
 from app.schemas.auth import Principal
 from app.schemas.experiment_lifecycle import (
-    CompletionPreparedManifest,
     CompletionScalarPinPage,
     CompletionScalarPinRead,
     CompletionSnapshotDetail,
@@ -250,31 +249,27 @@ def get_completion_snapshot(
         .all()
     )
     manifest = read_completion_manifest(row.response_manifest)
-    captures = {}
-    if isinstance(manifest, CompletionPreparedManifest):
-        pin = ExperimentCompletionEffectsPin
-        capture = ExperimentEffectsCapture
-        captures = {
-            item.id: effects_capture_read(item)
-            for item in db.scalars(
-                select(capture)
-                .join(pin)
-                .where(
-                    pin.workspace_id == workspace_id,
-                    pin.experiment_id == experiment_id,
-                    pin.snapshot_id == snapshot_id,
-                )
+    pin = ExperimentCompletionEffectsPin
+    capture = ExperimentEffectsCapture
+    captures = {
+        item.id: effects_capture_read(item)
+        for item in db.scalars(
+            select(capture)
+            .join(pin)
+            .where(
+                pin.workspace_id == workspace_id,
+                pin.experiment_id == experiment_id,
+                pin.snapshot_id == snapshot_id,
             )
-        }
+        )
+    }
     return CompletionSnapshotDetail(
         **_snapshot_read(row).model_dump(),
         context=row.context_snapshot,
         response_manifest=manifest,
         effects_captures=[
             captures[item.capture_id] for item in manifest.effects if item.capture_id is not None
-        ]
-        if isinstance(manifest, CompletionPreparedManifest)
-        else [],
+        ],
         scalar_pins=CompletionScalarPinPage(
             pins=[CompletionScalarPinRead.model_validate(pin) for pin in pin_rows],
             total=pin_total,

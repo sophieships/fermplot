@@ -15,7 +15,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.core.csv_processor import CSVProcessor
 from app.core.digests import ASCII_SPACED, Sha256Stream, canonical_bytes, sha256_hex
 from app.core.gas_references import MOLAR_FLOW_ROOT
 from app.core.quantity_kinds import GAS_FLOW_KINDS
@@ -137,7 +136,6 @@ def adopt_canonical_units(
         if db.scalar(select(IngestionJob.id).where(IngestionJob.live_status == "running").limit(1)):
             raise ValueError("Drain running ingestion attempts before canonical-unit adoption")
     resolver = load_unit_resolver(db)
-    header_parser = CSVProcessor()
     metrics = {
         metric.code: metric
         for metric in db.scalars(
@@ -205,7 +203,6 @@ def adopt_canonical_units(
     ):
         changed_assays = 0
         before_hash, after_hash, reported_hash = (Sha256Stream() for _ in range(3))
-        recovered_units = Counter()
         for result, _ in rows:
             metric, target = targets[result.measurement_type_id]
             counts["assays_inspected"] += 1
@@ -238,22 +235,6 @@ def adopt_canonical_units(
                     canonical_symbol=target.symbol,
                     rejected_symbol=rejected.symbol,
                 )
-            recovered = False
-            metadata = result.result_metadata or {}
-            header = metadata.get("column_name")
-            if (
-                unit is None
-                and numeric
-                and result.data_source_id is not None
-                and result.method == "synthetic_csv"
-                and metadata.get("synthetic") is True
-                and isinstance(header, str)
-            ):
-                unit = resolver.resolve_stated(header_parser.extract_unit(header)).unit
-                recovered = unit is not None
-                if recovered:
-                    recovered_units[unit.symbol] += 1
-                    counts["reported_units_recovered"] += 1
             if numeric and unit is None:
                 raise ValueError(
                     f"{metric.code} has a numeric historical assay without a convertible reported "
@@ -280,7 +261,7 @@ def adopt_canonical_units(
                 canonical_bytes([str(result.id), str(canonical_id), value], ASCII_SPACED)
             )
             counts["canonical_numeric" if value is not None else "without_canonical_numeric"] += 1
-            if recovered or (result.canonical_unit_id, result.canonical_value_numeric) != (
+            if (result.canonical_unit_id, result.canonical_value_numeric) != (
                 canonical_id,
                 value,
             ):
@@ -288,11 +269,9 @@ def adopt_canonical_units(
                 if apply:
                     result.canonical_unit_id = canonical_id
                     result.canonical_value_numeric = value
-                    if recovered:
-                        result.unit_id = unit.id
                     if basis is not None and fingerprints is not None:
                         result.result_metadata = {
-                            **metadata,
+                            **(result.result_metadata or {}),
                             EVIDENCE_KEY: assay_unit_evidence(
                                 result,
                                 metric,
@@ -326,7 +305,6 @@ def adopt_canonical_units(
                     "data_revision": str(revision.data_revision),
                     "canonical_sha256": after_hash.hexdigest(),
                     "reported_values_sha256": reported_hash.hexdigest(),
-                    "reported_units_recovered_from_headers": dict(recovered_units),
                 },
             )
     if apply:

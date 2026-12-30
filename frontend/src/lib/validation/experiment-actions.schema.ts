@@ -112,11 +112,6 @@ const ExperimentContextSchema = z
     ),
   })
   .passthrough();
-const UnavailableResponseManifestSchema = z.object({
-  schema_version: z.literal(1),
-  availability: z.literal('responses_unavailable'),
-  responses: z.array(z.never()).length(0),
-});
 const IncompleteReasons = [
   'no_response_definitions',
   'unexecuted_units',
@@ -126,7 +121,7 @@ const IncompleteReasons = [
   'non_value_response',
 ] as const;
 const CompletionIncompleteReasonSchema = z.enum(IncompleteReasons);
-const PreparedResponseManifestSchema = z.object({
+const CompletionResponseManifestSchema = z.object({
   schema_version: z.literal(3),
   availability: z.literal('prepared'),
   acknowledge_incomplete: z.boolean(),
@@ -139,10 +134,6 @@ const PreparedResponseManifestSchema = z.object({
     ])
   ),
 });
-const CompletionResponseManifestSchema = z.discriminatedUnion('schema_version', [
-  UnavailableResponseManifestSchema,
-  PreparedResponseManifestSchema,
-]);
 export const COMPLETION_PIN_PAGE_SIZE = 50;
 export const CompletionDocumentsSchema = z.looseObject({
   context: ExperimentContextSchema,

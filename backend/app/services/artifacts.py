@@ -51,7 +51,7 @@ from app.schemas.artifacts import (
     ArtifactSpec,
     ArtifactVersionPage,
     ArtifactVersionRead,
-    read_stored_artifact_spec,
+    read_artifact_spec,
 )
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import CompareCapture
@@ -408,10 +408,9 @@ def compare_input_vector(
                 reasons.add("method_changed")
             cohort = effects_cohort(edge, current.effects_cohorts)
             archived = cohort.runs & current.archived_runs
-            # Without the original pin a restore is indistinguishable from no change.
-            if cohort.archived is not None and archived - cohort.archived:
+            if archived - cohort.archived:
                 reasons.add("run_archived")
-            if cohort.archived is None or cohort.archived - archived:
+            if cohort.archived - archived:
                 reasons.add("context_changed")
             if edge.response_id in current.retired_responses:
                 reasons.add("source_removed")
@@ -567,7 +566,7 @@ def _version_read(version: ArtifactVersion) -> ArtifactVersionRead:
         version_number=version.version_number,
         title=version.title,
         definition_hash=version.definition_hash,
-        spec=read_stored_artifact_spec(version.spec),
+        spec=read_artifact_spec(version.spec),
         author=artifact_attribution(version),
         created_at=version.created_at,
     )

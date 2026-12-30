@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
-import { run, study, summary } from '@/features/experiments/__tests__/study-results-fixtures';
+import { study, summary } from '@/features/experiments/__tests__/study-results-fixtures';
 import { TimeoutError } from '../../errors';
 import { studyResultsAPI } from '../study-results';
 
@@ -83,19 +83,6 @@ describe('prepared study reads', () => {
       format: 'json',
       representation: 'matrix',
     });
-  });
-
-  it('normalizes historical replicate names in the matrix', async () => {
-    const biological = run();
-    const technical = run();
-    if (!biological.unit || !technical.unit) throw new Error('The rows need planned units.');
-    biological.unit.replicate_kind = 'biological';
-    technical.unit.replicate_kind = 'technical';
-    mockFetch.mockResolvedValue(json(study({ rows: [biological, technical] })));
-
-    const matrix = await studyResultsAPI.matrix(id, { limit: 50, offset: 0 });
-
-    expect(matrix.rows.map((row) => row.unit?.replicate_kind)).toEqual(['independent', 'grouped']);
   });
 
   it('sends the factor and its condition source together on the summary', async () => {

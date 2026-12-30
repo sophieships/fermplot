@@ -38,7 +38,7 @@ from app.models.domain import (
     Job,
     TargetType,
 )
-from app.schemas.artifacts import read_stored_artifact_spec
+from app.schemas.artifacts import read_artifact_spec
 from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
 from app.services.artifact_kinds import prepare_artifact, render_artifact
@@ -230,7 +230,7 @@ def _materialize(
     try:
         with Session(control) as db:
             actor = reauthorize(db, db.get_one(Job, claim.job_id))
-            spec = read_stored_artifact_spec(_request(db, claim).intent["spec"])
+            spec = read_artifact_spec(_request(db, claim).intent["spec"])
         fence.check_active()
         try:
             with scientific_read_session(science) as snapshot:

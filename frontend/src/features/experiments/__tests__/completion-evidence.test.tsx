@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
 import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type {
@@ -72,11 +72,6 @@ function snapshot(
   };
 }
 
-const unavailable = snapshot(
-  { schema_version: 1, availability: 'responses_unavailable', responses: [] },
-  { pins: [], total: 0, limit: 50, offset: 0 }
-);
-
 function prepared(pins: CompletionScalarPin[] = [pin()], total = pins.length) {
   return snapshot(
     {
@@ -128,18 +123,6 @@ beforeEach(() => {
 });
 
 describe('Frozen completion evidence', () => {
-  it('states that responses were unavailable instead of showing an empty matrix', async () => {
-    serve(unavailable);
-    await open();
-    expect(
-      await screen.findByText(/This milestone froze no response matrix and no scalar evidence/)
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('region', { name: 'Response results frozen at completion' })
-    ).toBeNull();
-    expect(screen.queryByRole('table', { name: /pinned at completion/ })).toBeNull();
-  });
-
   it('renders the acknowledged reasons and the frozen matrix without live controls', async () => {
     await open();
     expect(
@@ -192,21 +175,6 @@ describe('Frozen completion evidence', () => {
       completion_snapshot_id: snapshotId,
       format: 'json',
     });
-  });
-
-  it('reads a version 1 export refusal verbatim as an expected outcome', async () => {
-    serve(unavailable);
-    api.on('get', EXPORT, refusal(409, { code: 'completion_responses_unavailable' }));
-    const user = await open();
-    expect(await screen.findByText(/so this export is refused/)).toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', { name: 'Export the matrix frozen at completion' })
-    );
-    expect(
-      await screen.findByText(
-        'The server refused this export: 409 completion_responses_unavailable'
-      )
-    ).toBeInTheDocument();
   });
 });
 

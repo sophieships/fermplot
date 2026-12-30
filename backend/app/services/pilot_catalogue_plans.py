@@ -190,10 +190,8 @@ def changed_plan_rows(
     *,
     catalogue: ResponseCatalogue | None = None,
 ) -> list[dict[str, str]] | None:
-    """Return changed row keys, an empty list for a legacy registration, or None if current."""
+    """Return changed row keys, or None if current."""
     approved = registration.approved_catalogue
-    if approved is None:
-        return []
     if registration.catalogue_epoch == epoch:
         return None
     current = (catalogue or ResponseCatalogue.load(db)).plan_dependencies(
@@ -218,10 +216,7 @@ def require_current_plan_catalogue(
     """Refuse scientific work when its approved catalogue rows no longer match."""
     changed_rows = changed_plan_rows(db, registration, epoch)
     if changed_rows is not None:
-        detail: dict[str, Any] = (
-            {"changed_rows": changed_rows} if changed_rows else {"reason": "registration_required"}
-        )
-        raise Refusal(RefusalKind.CONFLICT, "pilot_plan_stale", **detail)
+        raise Refusal(RefusalKind.CONFLICT, "pilot_plan_stale", changed_rows=changed_rows)
 
 
 def plan_admission_refusal(plan: dict[str, Any], *, spec: ScientificSpecV1) -> str | None:
