@@ -36,7 +36,7 @@ import { useComparisonParams } from './hooks/use-comparison-params';
 import { useRunColorSlots } from './hooks/use-run-color-slots';
 import { useRunHighlight } from './hooks/use-run-highlight';
 import { useRunLibrary } from './hooks/use-run-library';
-import { eventAlignmentId } from './lib/compare-alignment';
+import { anchorEventName, eventAlignmentId } from './lib/compare-alignment';
 import { comparisonSeriesCounts, defaultSummaryColumns } from './lib/compare-summary';
 import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
 import { withRunNames } from './lib/comparison-warnings';
@@ -556,6 +556,7 @@ export default function CompareView() {
             metricOptions={metrics}
             plottedMetrics={plottedMetrics}
             atTimeResults={comparison?.at_time_results}
+            anchorEvent={anchorEventName(comparison)}
             loading={loading}
             columns={summaryColumns}
             onColumnsChange={params.setColumns}

@@ -23,12 +23,17 @@ export interface CompareColumn {
 export function columnHeaderText(
   metricName: string,
   unit: string | null,
-  column: CompareColumn
+  column: CompareColumn,
+  anchorEvent: string | null = null
 ): string {
   const symbol = formatUnitSymbol(unit);
   const suffix = symbol ? ` (${symbol})` : '';
   if (column.aggregation === 'at_t') {
-    return `${metricName} at ${column.atHours ?? 0} h${suffix}`;
+    const hours = column.atHours ?? 0;
+    const time = anchorEvent
+      ? `${Math.abs(hours)} h ${hours < 0 ? 'before' : 'after'} ${anchorEvent}`
+      : `at ${hours} h`;
+    return `${metricName} ${time}${suffix}`;
   }
   const label = AGGREGATION_LABEL[column.aggregation];
   return `${label[0].toUpperCase()}${label.slice(1)} ${metricName}${suffix}`;

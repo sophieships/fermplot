@@ -120,6 +120,45 @@ describe('the cohort summary, panels and presets', () => {
     });
   });
 
+  it.each([
+    { occurrence: 'first', label: 'Induction or production start', event: 'induction' },
+    {
+      occurrence: 'second',
+      label: 'Second induction or production start',
+      event: 'second induction',
+    },
+  ] as const)('names $event as the clock of at-time columns', async ({ event, ...anchor }) => {
+    const user = userEvent.setup();
+    serveCompare(api, (request) => ({
+      ...comparison([series(RUN_A)]),
+      event_alignment:
+        request.event_anchor_kind === 'induction'
+          ? { rule: 'event_kind_occurrence', event_kind: 'induction', anchors: [], ...anchor }
+          : null,
+    }));
+    const cols = 'cols=product_concentration:at_t:48';
+    const aligned = await renderView(<CompareView />, `runs=${RUN_A}&align=induction&${cols}`);
+
+    expect(
+      await screen.findByRole('columnheader', { name: new RegExp(` 48 h after ${event} `) })
+    ).toBeVisible();
+    async function openPicker() {
+      const summary = await screen.findByRole('region', { name: 'Cohort summary' });
+      await user.click(within(summary).getByRole('button', { name: 'Add column' }));
+      const picker = within(screen.getByRole('dialog'));
+      await user.click(picker.getByRole('button', { name: /Product Concentration/i }));
+      return picker;
+    }
+    const picker = await openPicker();
+    expect(picker.getByRole('spinbutton', { name: `Hours after ${event}` })).toBeVisible();
+    expect(picker.getByText(`after ${event}`)).toBeVisible();
+    aligned.unmount();
+
+    await renderView(<CompareView />, `runs=${RUN_A}&align=elapsed&${cols}`);
+    expect(await screen.findByRole('columnheader', { name: / at 48 h / })).toBeVisible();
+    expect((await openPicker()).getByRole('spinbutton', { name: 'Elapsed hours' })).toBeVisible();
+  });
+
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
     const user = userEvent.setup();
     api.on(

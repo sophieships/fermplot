@@ -53,6 +53,18 @@ export function compareAlignmentOption(
   return { id, label, axis: 'relative', eventAnchor };
 }
 
+/** The event an aligned comparison counts its hours from, in lower case; null when hours are elapsed time. */
+export function anchorEventName(
+  comparison: RunComparisonResponse | null | undefined
+): string | null {
+  if (!comparison || comparison.alignment.mode === 'absolute') return null;
+  const { event_kind: kind, occurrence, label } = comparison.event_alignment ?? {};
+  if (!kind) return null;
+  const name = (humanizeCode(kind) || kind).toLowerCase();
+  // The server puts the occurrence in the label only when a run repeats the event.
+  return label?.toLowerCase().startsWith(`${occurrence} `) ? `${occurrence} ${name}` : name;
+}
+
 export function eventAlignmentId(eventType: string): CompareAlignment {
   return eventType === 'inoculation' || eventType === 'induction'
     ? eventType

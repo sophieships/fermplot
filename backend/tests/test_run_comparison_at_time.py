@@ -72,7 +72,39 @@ def test_at_time_uses_full_resolution_and_inclusive_reading_tolerance(
     assert boundary["distance_hours"] == 1.0
     assert (outside["value"], outside["observation_hours"]) == (None, 2.0)
     assert outside["distance_hours"] > 1.0
+    assert [cell["reason"] for cell in (boundary, outside, tied)] == [
+        None,
+        "out_of_tolerance",
+        "tie",
+    ]
     assert (tied["value"], tied["tie_count"], tied["distance_hours"]) == (None, 2, 1.0)
+
+
+@pytest.mark.integration
+def test_at_time_names_why_an_aligned_run_has_no_reading(guarded_database, compare_env):
+    cohort = seed_comparison_cohort(guarded_database.database_url, timedelta(0))
+    with TestClient(app) as client:
+        response = compare_cohort(
+            client,
+            [cohort.anchored, cohort.no_anchor, cohort.partial],
+            at_times=[
+                {"metric_code": code, "requested_hours": 1.0} for code in (METRIC_CODE, "od_600")
+            ],
+        )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [
+        (cell["metric_code"], cell["run_id"], cell["value"], cell["reason"])
+        for cell in body["at_time_results"]
+    ] == [
+        (METRIC_CODE, cohort.anchored, None, "tie"),
+        (METRIC_CODE, cohort.no_anchor, None, "missing_anchor"),
+        (METRIC_CODE, cohort.partial, None, "missing_absolute_timestamps"),
+        ("od_600", cohort.anchored, None, "no_value"),
+        ("od_600", cohort.no_anchor, None, "missing_anchor"),
+        ("od_600", cohort.partial, None, "no_value"),
+    ]
 
 
 @pytest.mark.integration
