@@ -62,7 +62,7 @@ def test_an_offset_page_keeps_the_bounds_its_subclass_states():
         _Rows(rows=[], total=0, limit=11, offset=0, has_more=False)
 
 
-# The route declares no upper bound; adding one removes it from this set.
+# This route pages an array in memory, so its offset never reaches PostgreSQL.
 UNBOUNDED_OFFSETS = {"/api/runs/{run_id}/flagged-points"}
 
 
