@@ -82,6 +82,9 @@ class ViableCellIntegrals(ClosedStrict):
         FiniteFloat, NotAChoice("Reports the computed density integral.")
     ]
     reported: ReportedIVCD | None = None
+    reported_reason: Annotated[
+        BalanceResultReason, NotAChoice("Explains why an imported IVCD was not compared.")
+    ] = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class RetainedCensoredAssay(ClosedStrict):

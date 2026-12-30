@@ -18,6 +18,7 @@ import type { SourceFileSplitBody } from '@/lib/validation/source-file-splits.sc
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { serveStudy, unit } from '../../__tests__/destination-fixtures';
 import { READ_SPLIT, replayKey, SERIES, SPLIT, stubUploadApi } from '../../__tests__/upload-api';
+import { splitRequest } from '../../lib/layout-split';
 import { LayoutReviewSplit } from '../layout-review-split';
 import { SplitOutcome } from '../layout-review-split-outcome';
 
@@ -195,6 +196,70 @@ it('reads series into a run and a planned unit, and leaves the empty row out', a
     ],
     experiment_etags: { [STUDY]: `"experiment:${STUDY}:3"` },
   });
+});
+
+const VESSELS = { R1: /^Vessel A/, R2: /^Vessel B/ };
+
+async function chooseUnit(label: keyof typeof VESSELS) {
+  const change = screen.queryByRole('button', { name: `Change destination of ${label}` });
+  if (change) fireEvent.click(change);
+  else fireEvent.change(destination(label), { target: { value: 'unit' } });
+  const dialog = within(await screen.findByRole('dialog', { name: `Planned unit for ${label}` }));
+  fireEvent.click(await dialog.findByRole('radio', { name: /^Feed screen/ }));
+  fireEvent.click(await dialog.findByRole('radio', { name: VESSELS[label] }));
+  const use = dialog.getByRole('button', { name: 'Use this unit' });
+  await waitFor(() => expect(use).toBeEnabled());
+  fireEvent.click(use);
+}
+
+it.each([
+  ['first', 'R1', 'R2'],
+  ['last', 'R2', 'R1'],
+] as const)(
+  'holds the split while the %s row has an older revision of the same study',
+  async (_, older, newer) => {
+    const units = [unit(RUN, { label: 'Vessel A' }), unit(UNIT, { label: 'Vessel B' })];
+    serveStudy(api, study, units);
+    openSplit(['R1', 'R2']);
+    await screen.findByRole('combobox', { name: 'Destination of R1' });
+    await chooseUnit(older);
+    serveStudy(api, { ...study, record_revision: '4' }, units);
+    await chooseUnit(newer);
+
+    const changed = 'This study changed between choices. Choose its units again.';
+    expect(destination('R1')).toHaveAccessibleDescription(changed);
+    expect(destination('R2')).toHaveAccessibleDescription(changed);
+    const submit = screen.getByRole('button', { name: 'Split into 2 runs' });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAccessibleDescription('Fix the marked rows.');
+
+    await chooseUnit(older);
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.requestsTo('post', SPLIT)).toHaveLength(1));
+    expect(api.lastRequest('post', SPLIT).body).toMatchObject({
+      rows: [{ destination: { unit_id: RUN } }, { destination: { unit_id: UNIT } }],
+      experiment_etags: { [STUDY]: `"experiment:${STUDY}:4"` },
+    });
+  }
+);
+
+it('builds a split of several studies at their own revisions, and of one study at one', () => {
+  const placed = (experimentId: string, unitId: string, etag: string) => ({
+    label: unitId,
+    rowCount: 1,
+    place: { kind: 'unit' as const, unit: { experimentId, unitId, label: unitId, etag } },
+  });
+  const rows = [placed(STUDY, 'a', '"3"'), placed(STUDY, 'b', '"3"'), placed(RUN, 'c', '"9"')];
+  expect(splitRequest(rows, PROFILE, null).experiment_etags).toEqual({
+    [STUDY]: '"3"',
+    [RUN]: '"9"',
+  });
+
+  const mixed = [...rows, placed(STUDY, 'd', '"4"')];
+  for (const order of [mixed, mixed.toReversed()]) {
+    expect(() => splitRequest(order, PROFILE, null)).toThrow('This study changed');
+  }
 });
 
 it.each(['__proto__', 'paused'])(

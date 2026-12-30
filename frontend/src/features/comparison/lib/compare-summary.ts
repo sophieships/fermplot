@@ -1,6 +1,7 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { columnDecimals } from '@/lib/metric-columns';
 import type { SeriesDescriptor } from '@/lib/series-identity';
-import { formatUnitSymbol } from '@/lib/units';
+import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import { comparisonPlotSeries } from './compare-assay-series';
 
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
@@ -23,15 +24,65 @@ export interface CompareColumn {
 export function columnHeaderText(
   metricName: string,
   unit: string | null,
-  column: CompareColumn
+  column: CompareColumn,
+  anchorEvent: string | null = null
 ): string {
   const symbol = formatUnitSymbol(unit);
   const suffix = symbol ? ` (${symbol})` : '';
   if (column.aggregation === 'at_t') {
-    return `${metricName} at ${column.atHours ?? 0} h${suffix}`;
+    const hours = column.atHours ?? 0;
+    const time = anchorEvent
+      ? `${Math.abs(hours)} h ${hours < 0 ? 'before' : 'after'} ${anchorEvent}`
+      : `at ${hours} h`;
+    return `${metricName} ${time}${suffix}`;
   }
   const label = AGGREGATION_LABEL[column.aggregation];
   return `${label[0].toUpperCase()}${label.slice(1)} ${metricName}${suffix}`;
+}
+
+export interface SummaryValue {
+  value: number | null;
+  unit?: string | null;
+}
+
+type UnitSymbols = ReadonlySet<string | null>;
+
+export function plottedUnits(
+  panels: readonly { metricCode: string; unit: string | null }[]
+): ReadonlyMap<string, UnitSymbols> {
+  const units = new Map<string, Set<string | null>>();
+  for (const { metricCode, unit } of panels) {
+    units.set(metricCode, (units.get(metricCode) ?? new Set()).add(formatUnitSymbol(unit)));
+  }
+  return units;
+}
+
+/**
+ * How a column labels its values. When `mixed`, the header has no unit and each value carries
+ * its own; a plotted unit counts even when its runs have no value here. `digits` holds the
+ * shared decimals of each unit's values, so a 5000 mg/L run does not round 0.1234 g/L.
+ */
+export function summaryColumnFormat(
+  metric: { name: string; unit: string | null },
+  panelName: string | undefined,
+  values: readonly SummaryValue[],
+  plotted: UnitSymbols = new Set()
+) {
+  const byUnit = new Map<string | null, number[]>();
+  for (const { value, unit } of values) {
+    if (value === null) continue;
+    const symbol = formatUnitSymbol(unit);
+    byUnit.set(symbol, [...(byUnit.get(symbol) ?? []), value]);
+  }
+  const digits = new Map([...byUnit].map(([unit, numbers]) => [unit, columnDecimals(numbers)]));
+  const units = [...new Set([...plotted, ...byUnit.keys()])];
+  if (units.length > 1) {
+    // A stored metric name can end in one run's unit, and a panel's name in its source.
+    const name = units.reduce(metricNameWithoutUnit, metric.name);
+    return { name, unit: null, mixed: true, digits };
+  }
+  const [unit = metric.unit] = units;
+  return { name: panelName ?? metric.name, unit, mixed: false, digits };
 }
 
 export function columnKey(column: CompareColumn): string {

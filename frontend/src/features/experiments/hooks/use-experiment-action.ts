@@ -56,12 +56,14 @@ type Pending<TBody> = {
 export function useExperimentAction<TBody extends object>({
   allowed,
   resultKind = 'experiment',
+  reviewsCompletion = false,
   write,
   onDenied,
   onRefused,
 }: {
   allowed: boolean;
   resultKind?: 'experiment' | 'experiment_move';
+  reviewsCompletion?: boolean;
   write: (
     body: TBody,
     key: string,
@@ -113,11 +115,20 @@ export function useExperimentAction<TBody extends object>({
     request.current = controller;
     try {
       const rows = await Promise.all(
-        [...new Set(ids)].sort().map((id) => experimentsAPI.get(id, { signal: controller.signal }))
+        [...new Set(ids)]
+          .sort()
+          .map((id) =>
+            experimentsAPI.get(
+              id,
+              { signal: controller.signal },
+              { include_completion_warnings: reviewsCompletion || undefined }
+            )
+          )
       );
       if (active(controller)) setLatest(rows);
     } catch (failure) {
       if (!active(controller)) return;
+      if (reviewsCompletion) setLatest(null);
       if (isAccessRefusal(failure)) denied(ids);
       // eslint-disable-next-line no-restricted-syntax -- a conflict reload inside a command; the message says the draft is kept.
       else setError('Could not load the latest experiments. Your draft is preserved.');

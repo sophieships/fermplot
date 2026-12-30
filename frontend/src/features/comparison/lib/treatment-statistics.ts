@@ -5,6 +5,7 @@ import {
   formatMeasurementValue,
   orderComparisons,
 } from '@/lib/format-measurement';
+import { treatmentExclusions } from './treatment-exclusions';
 
 const spreads = { sd: 'SD', ci: '95% CI', range: 'Range' } as const;
 export type TreatmentSpread = keyof typeof spreads;
@@ -30,6 +31,7 @@ export interface TreatmentPanelData {
   grid: TreatmentGrid;
   lines: readonly TreatmentLine[];
   labels: ReadonlyMap<string, string>;
+  runNames: ReadonlyMap<string, string>;
   quantiles: TreatmentQuantiles;
 }
 
@@ -103,11 +105,18 @@ export function treatmentText(
   return { mean: format(center), note: `${format(low)} to ${format(high)} · ${label}`, bounds };
 }
 
-export function treatmentPointRows({ grid, lines, labels }: TreatmentPanelData) {
+/** `seriesCount` runs have a series here; one that `n` leaves out has no value at that time. */
+export function treatmentPointRows({ grid, lines, labels, runNames }: TreatmentPanelData) {
+  const treatments = lines.map((line) => ({
+    line,
+    treatment: labels.get(line.treatment_id)!,
+    seriesCount: line.run_ids.length,
+    exclusions: treatmentExclusions(line.excluded_runs, runNames),
+  }));
   return grid.times.flatMap((time, index) =>
-    lines.map((line) => ({
+    treatments.map(({ line, ...entry }) => ({
+      ...entry,
       time,
-      treatment: labels.get(line.treatment_id)!,
       statistics: treatmentPoint(line, index),
     }))
   );

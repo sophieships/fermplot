@@ -13,7 +13,6 @@ import {
 } from '@/components/charts/metric-panel-boundary';
 import {
   type MetricPanelEventBand,
-  type MetricPanelInput,
   metricPanelLogOmissions,
   panelEventMarkers,
   panelGutterPx,
@@ -21,6 +20,7 @@ import {
   type YAxisScale,
 } from '@/components/charts/metric-panel-option';
 import { eventLabelsAt } from '@/components/charts/run-event-markers';
+import type { CompareExports } from '@/features/comparison/hooks/use-compare-exports';
 import type { UnitReconciliation } from '@/features/comparison/hooks/use-comparison-params';
 import {
   type CohortPanel,
@@ -36,7 +36,7 @@ import { countLabel, pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import type { ComparisonGroup } from '@/lib/validation/runs.schema';
-import { treatmentChartSeries } from '../lib/treatment-chart';
+import { treatmentPanelLayers } from '../lib/treatment-chart';
 
 // Container query, not viewport. The stop is under the design's 920px content width
 // because the container is measured before the grid's own gutter comes out of it.
@@ -61,8 +61,7 @@ interface CohortPanelGridProps {
   slotColor: (slot: number) => string;
   /** Every other run is faded behind this one, in every panel. */
   highlightRunId: string | null;
-  /** The panel's y scale too, so the PNG shows the axis on screen. */
-  onExportPanel: (code: string, yScale: YAxisScale) => void;
+  onExportPanel: CompareExports['exportPanel'];
   onExportCsv?: (code: string) => void;
   onViewAsTable: (code: string) => void;
 }
@@ -137,16 +136,7 @@ export function CohortPanelGrid({
     () => linearCharts.map((chart) => ({ ...chart, yScale: 'log' as YAxisScale })),
     [linearCharts]
   );
-  const extraSeries = useMemo(
-    () =>
-      panels.map((panel) =>
-        panel.treatment
-          ? ({ theme, series }: MetricPanelInput) =>
-              treatmentChartSeries(panel, theme, (_, index) => series?.[index].dimmed)
-          : undefined
-      ),
-    [panels]
-  );
+  const extraSeries = useMemo(() => panels.map(treatmentPanelLayers), [panels]);
   // A log axis cannot draw a value at or below zero, so such a panel stays linear.
   const logUnavailableReasons = useMemo(
     () =>
@@ -283,7 +273,7 @@ export function CohortPanelGrid({
                       hovered?.coordinateKey === panel.coordinateKey ? cursorHours : null
                     }
                     onCursorChange={setCursorHours}
-                    onExportPng={() => onExportPanel(panel.code, scales[index])}
+                    onExportPng={() => onExportPanel(panel, charts[index])}
                     onExportCsv={onExportCsv ? () => onExportCsv(panel.code) : undefined}
                     exportCsvLabel={`Export CSV, ${countLabel(panel.treatment?.lines.length ?? runCount, member)}`}
                     onViewAsTable={() => onViewAsTable(panel.code)}

@@ -114,7 +114,8 @@ methods docs and JSON manifests in the same PR.
   or `docs/statistical-methods.md` and add `@pytest.mark.reference` tests for new or
   changed calculations. When a regression baseline changes, bump the corresponding version
   constant (`EVALUATOR_VERSION`, `BALANCE_METHODS`, `RESOLVER_VERSION`,
-  `BALANCE_RESOLVER_VERSION`, `INDEPENDENT_MODEL_VERSION`, or `STUDY_MODEL_VERSION`).
+  `BALANCE_RESOLVER_VERSION`, `INDEPENDENT_MODEL_VERSION`, `STUDY_MODEL_VERSION`, or
+  `COMPARISON_CALCULATION_VERSION`).
 
 ## Code conventions
 

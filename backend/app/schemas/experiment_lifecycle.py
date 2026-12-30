@@ -19,7 +19,7 @@ from app.core.digests import ASCII_SPACED, canonical_bytes
 from app.core.listing import OffsetPage
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.common import Closed, ResponseModel, Revision
-from app.schemas.experiments import _trim
+from app.schemas.experiments import CompletionIncompleteReason, _trim
 from app.schemas.prepared_study import PreparedStudy
 from app.schemas.study_effects import EffectsCaptureRead
 
@@ -84,16 +84,6 @@ class CompletionSnapshotRead(BaseModel):
     reason: str | None
     digest: str
     created_at: datetime
-
-
-CompletionIncompleteReason = Literal[
-    "no_response_definitions",
-    "unexecuted_units",
-    "uncomputed_response",
-    "unavailable_response",
-    "stale_response",
-    "non_value_response",
-]
 
 
 class CompletionEffectsOutcome(Closed):

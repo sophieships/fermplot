@@ -98,6 +98,35 @@ describe('batch rows', () => {
     });
   });
 
+  const later = { ...UNIT, unitId: RUN.id, etag: '"experiment:5:4"' };
+
+  it.each([
+    ['older first', [UNIT, later]],
+    ['newer first', [later, UNIT]],
+  ])('refuses two revisions of one study, %s', (_, units) => {
+    const rows = units.map((unit, index) => row(index, { kind: 'unit', unit }));
+    const problems = rowProblems(rows);
+
+    const changed = 'This study changed between choices. Choose its units again.';
+    expect([...problems.values()]).toEqual([changed, changed]);
+    expect(holdReason(rows, problems)).toBe('Fix the marked rows.');
+    expect(() => batchRequest(REVISION, rows, null)).toThrow(changed);
+  });
+
+  it('sends two units of one study at one revision beside a unit of another study', () => {
+    const other = { ...UNIT, experimentId: OTHER.id, unitId: OTHER.id, etag: '"experiment:4:9"' };
+    const rows = [UNIT, { ...later, etag: UNIT.etag }, other].map((unit, index) =>
+      row(index, { kind: 'unit', unit })
+    );
+    const skipped = row(3, { kind: 'unit', unit: later }, 'ingested');
+
+    expect(holdReason([...rows, skipped], rowProblems([...rows, skipped]))).toBeNull();
+    expect(batchRequest(REVISION, [...rows, skipped], null).experiment_etags).toEqual({
+      [UNIT.experimentId]: UNIT.etag,
+      [other.experimentId]: other.etag,
+    });
+  });
+
   it('asks for a zone only when the layout has a clock-time column', () => {
     const layout = (time: LayoutFields): LayoutFields => ({
       columns: [{ role: 'time', time }, { role: 'value' }],

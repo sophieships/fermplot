@@ -19,6 +19,10 @@ Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`)
 - **Plain CSV (`file_kind=timeseries` or `assay`):** `.csv` files with CSV/text MIME type.
   `POST /api/upload/file-kind` inspects up to 64 KiB to preselect `timeseries`, `assay`,
   or `null`.
+  An assay cell may hold line breaks inside quotes. The file is refused, with the starting
+  row, when a quote never closes or when a record that spans lines has text after a closing
+  quote. A stray quote that a later row closes at the end of a cell is valid CSV and reads
+  as multiline text.
 - **Layout and source profiles:** attach a grammar-1 `layout_profile` (≤ 512 KiB) or an
   approved `source_profile_revision_id` for `.csv`/`.tsv`/`.txt` (`delimited`) or `.xlsx`
   (`workbook`; `.xls`/`.xlsm`/`.xlsb` are refused). Profiles with ambiguous repeated

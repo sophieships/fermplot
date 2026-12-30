@@ -1,4 +1,4 @@
-"""Experiment document builder for Workspace Bundle v1 exports."""
+"""Experiment document builder for Workspace Bundle exports."""
 
 from __future__ import annotations
 

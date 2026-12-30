@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "case": "balance-productivity-final-draw",
+  "sources": [
+    {
+      "filename": "density.csv",
+      "sha256": "96881bb822e3acf087e8e8fc6a0cf3b35a11a023ee19c7600cb64b2a4ee58d28"
+    },
+    {
+      "filename": "product.csv",
+      "sha256": "74b275f01cbcd8aabe996ed950f9357058fbd51f8ec1b6fc06fe9a15c38f9a55"
+    },
+    {
+      "filename": "sampling.csv",
+      "sha256": "026c39a50df05e9f15cd0dd1176a34e3860206ef80919e7b174c0f97f891c020"
+    },
+    {
+      "filename": "scale.csv",
+      "sha256": "d263417cc8c68ebefdd022ced4bf87b61a757b023e0d75ecc37e033efd2c1e87"
+    }
+  ],
+  "ingestion": {},
+  "catalogue": {},
+  "responses": {
+    "productivity": {
+      "spec": {
+        "schema_version": 2,
+        "inputs": {
+          "concentration": {
+            "metric_id": "metric:lactate_conc",
+            "source_kind": "assay_results",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          },
+          "sampled_volume": {
+            "metric_id": "metric:sampled_volume",
+            "source_kind": "measurements",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          }
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "volumetric_productivity:v1",
+          "parameters": {
+            "max_bracket_gap_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.4000000000000p+2"
+            },
+            "variant": "culture_average"
+          }
+        }
+      },
+      "prepared_input_count": 11,
+      "prepared_input_digest": "1a626c5642064e7b034d07a7ef2c8dd6b0039d52bcac5deb61c3f3ad00421bdb",
+      "retained_sources": [
+        "026c39a50df05e9f15cd0dd1176a34e3860206ef80919e7b174c0f97f891c020",
+        "74b275f01cbcd8aabe996ed950f9357058fbd51f8ec1b6fc06fe9a15c38f9a55",
+        "96881bb822e3acf087e8e8fc6a0cf3b35a11a023ee19c7600cb64b2a4ee58d28",
+        "d263417cc8c68ebefdd022ced4bf87b61a757b023e0d75ecc37e033efd2c1e87"
+      ],
+      "result": {
+        "schema_version": 2,
+        "method": "volumetric_productivity:v1",
+        "outcome": "value",
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.5da895da895dbp+1"
+        },
+        "actual_start_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p+0"
+        },
+        "actual_end_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p+2"
+        },
+        "unit": "g/(L\u00b7h)",
+        "basis": null,
+        "volume_source": "weight_over_density",
+        "withdrawal_source": "channel",
+        "accounting": {
+          "run.volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "run.density": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 5,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "concentration": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "sampled_volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          }
+        },
+        "opening_amount": {
+          "source": "measured",
+          "time_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p+0"
+          },
+          "rule_id": "opening_assay_window",
+          "rule_version": 1,
+          "assay_origin": "assay:sample:balance-productivity-final-draw:S1:metric:lactate_conc:None",
+          "distance_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          }
+        },
+        "interval_withheld": "not_propagated_through_balance",
+        "productivity": {
+          "sample_share": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "turnaround_label": "excludes turnaround"
+        }
+      }
+    }
+  },
+  "reads": {
+    "representations": [
+      "response-job",
+      "matrix"
+    ]
+  }
+}

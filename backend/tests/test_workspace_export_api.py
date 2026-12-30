@@ -53,6 +53,8 @@ from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
     ingest_session,
+    manual_result,
+    manual_sample,
 )
 from tests.unit_resolution_support import (
     ingest_auth as ingest_auth,
@@ -196,21 +198,21 @@ def test_workspace_admin_export_is_isolated_verified_and_audited(
 
     report = verify_workspace_bundle(archive_path)
     assert report.ok is True, report.errors
-    assert report.bundle_format_version == 1
-    assert report.run_bundle_format_version == 4
+    assert report.bundle_format_version == 2
+    assert report.run_bundle_format_version == 5
     assert report.workspace_id == str(INGEST_WORKSPACE_ID)
 
     monkeypatch.setattr("sys.argv", ["fp", "verify-bundle", str(archive_path), "--json"])
     fp_cli_main()
     cli_report = json.loads(capsys.readouterr().out)
     assert cli_report["ok"] is True
-    assert cli_report["run_bundle_format_version"] == 4
+    assert cli_report["run_bundle_format_version"] == 5
 
     with zipfile.ZipFile(archive_path, "r") as archive:
         names = set(archive.namelist())
         manifest = json.loads(archive.read(MANIFEST_MEMBER))
-        assert manifest["bundle_format_version"] == 1
-        assert manifest["run_bundle_format_version"] == 4
+        assert manifest["bundle_format_version"] == 2
+        assert manifest["run_bundle_format_version"] == 5
         assert manifest["counts"]["experiments"] >= 1
         assert manifest["counts"]["runs"] >= 1
         assert manifest["counts"]["vessels"] >= 1
@@ -253,7 +255,41 @@ def test_workspace_admin_export_is_isolated_verified_and_audited(
         assert len(export_audits) == 1
         assert export_audits[0].after_json is not None
         assert export_audits[0].after_json["bundle_format"] == "fermplot-workspace-bundle"
-        assert export_audits[0].after_json["run_bundle_format_version"] == 4
+        assert export_audits[0].after_json["run_bundle_format_version"] == 5
+
+
+def test_manual_structured_assays_reach_both_downloads(client, ingest_auth):
+    headers = {"Authorization": ingest_auth}
+    run_id = create_run("Structured assay run")
+    sample_id = manual_sample(client, headers, run_id)
+    glucose = {"measurement_type_code": "glucose", "unit_symbol": "g/L"}
+    profile = {"peaks": [{"rt_min": 2.5, "area": 11}], "operator_note": None}
+    for method, value in (
+        ("object", {"value_json": profile}),
+        ("list", {"value_json": [0.1, 0.2]}),
+        ("text", {"value_text": "trace"}),
+        ("numeric", {"value_numeric": 3.5}),
+    ):
+        manual_result(client, headers, sample_id, method=method, **glucose, **value)
+
+    downloads = {
+        "assays.csv": client.get(f"/api/runs/{run_id}/export", headers=headers),
+        f"runs/{run_id}/assays.csv": client.get(
+            "/api/workspace-export",
+            headers={**headers, "X-Workspace-ID": str(INGEST_WORKSPACE_ID)},
+        ),
+    }
+
+    for member, response in downloads.items():
+        assert response.status_code == 200, response.text
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            text = archive.read(member).decode()
+        rows = {row["method"]: row for row in csv.DictReader(io.StringIO(text, newline=""))}
+        assert json.loads(rows["object"]["value_json"]) == profile
+        assert json.loads(rows["list"]["value_json"]) == [0.1, 0.2]
+        assert (rows["object"]["reported_value"], rows["list"]["reported_value"]) == ("", "")
+        assert (rows["text"]["reported_value"], rows["text"]["value_json"]) == ("trace", "")
+        assert (rows["numeric"]["reported_value"], rows["numeric"]["value_json"]) == ("3.5", "")
 
 
 @pytest.mark.parametrize(
@@ -462,7 +498,7 @@ def test_offline_recomputation_from_exported_workspace_bundle(
     # Everything below runs strictly offline against the ZIP bytes with zero DB access.
     report = verify_workspace_bundle(archive_path)
     assert report.ok is True, report.errors
-    assert report.run_bundle_format_version == 4
+    assert report.run_bundle_format_version == 5
 
     monkeypatch.setattr("sys.argv", ["fp", "verify-bundle", str(archive_path), "--json"])
     fp_cli_main()

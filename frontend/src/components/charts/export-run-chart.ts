@@ -11,7 +11,11 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
 import { downloadFile } from '@/lib/download';
 import { pngWithProvenance, type ScientificProvenance } from './chart-export-provenance';
-import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
+import {
+  buildMetricPanelOption,
+  type MetricPanelExtraSeries,
+  type MetricPanelInput,
+} from './metric-panel-option';
 
 // Must stay a superset of what `metric-panel.tsx` installs, or the export drops a
 // component with only a console note. `echarts.init`, not the React wrapper: nothing to
@@ -47,6 +51,7 @@ export interface ExportMetricPanelInput {
   // that omits it draws suspect and invalidated points as ordinary data, which the quality
   // display defaults in `docs/contracts/run-data.md` forbid.
   chart: Omit<MetricPanelInput, 'theme'>;
+  extraSeries?: MetricPanelExtraSeries;
   provenance?: ScientificProvenance;
   runName: string;
 }
@@ -54,6 +59,7 @@ export interface ExportMetricPanelInput {
 /** Download one panel as a 900x420 light-themed PNG, rendered offscreen at full range. */
 export function exportMetricPanelChart({
   chart,
+  extraSeries,
   runName,
   provenance,
 }: ExportMetricPanelInput): void {
@@ -67,7 +73,7 @@ export function exportMetricPanelChart({
 
   try {
     instance.setOption({
-      ...buildMetricPanelOption({ ...chart, theme }),
+      ...buildMetricPanelOption({ ...chart, theme }, extraSeries),
       animation: false,
       backgroundColor: theme.card,
       dataZoom: [],

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { uploadRefusal } from '@/features/upload/hooks/use-plain-upload';
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
 import { useDurableCommand } from '@/hooks/use-durable-command';
@@ -95,6 +95,8 @@ export function useBatchPlan(
   const [zones, setZones] = useState<ById<string | null>>({});
   const [refused, setRefused] = useState<ById<string>>({});
   const [filling, setFilling] = useState(false);
+  /** The rows placed by hand since the pending fill began, or null while none is pending. */
+  const placedByHand = useRef<Set<string> | null>(null);
   const [fillError, setFillError] = useState<string | null>(null);
   const command = useDurableCommand<SourceFileBatchBody, SourceFileBatchReceipt>({
     operation: 'source_files.batch',
@@ -113,6 +115,7 @@ export function useBatchPlan(
   const problems = rowProblems(rows);
 
   const place = useCallback((id: string, next: SplitPlace) => {
+    placedByHand.current?.add(id);
     setPlaces((current) => ({ ...current, [id]: next }));
     setRefused((current) => without(current, id));
   }, []);
@@ -122,19 +125,24 @@ export function useBatchPlan(
   }, []);
 
   async function fill(resolve: () => Promise<ById<SplitPlace> | string>) {
+    if (placedByHand.current) return;
+    const byHand = new Set<string>();
+    placedByHand.current = byHand;
     setFilling(true);
     setFillError(null);
     try {
       const filled = await resolve();
       if (typeof filled === 'string') setFillError(filled);
       else {
-        setPlaces((current) => ({ ...current, ...filled }));
+        const kept = Object.entries(filled).filter(([id]) => !byHand.has(id));
+        setPlaces((current) => ({ ...current, ...Object.fromEntries(kept) }));
         setRefused({});
       }
     } catch (failure) {
       logError(failure, { operation: 'fillSourceFileBatch' });
       setFillError(getApiErrorMessage(failure));
     } finally {
+      placedByHand.current = null;
       setFilling(false);
     }
   }
@@ -153,6 +161,11 @@ export function useBatchPlan(
     fill(async () => {
       const parsed = fillRows(await file.text());
       if (typeof parsed === 'string') return parsed;
+      const names = open.map(({ file: staged }) => staged.original_name);
+      const shared = parsed.find((row) => names.indexOf(row.file) !== names.lastIndexOf(row.file));
+      if (shared) {
+        return `Several staged files are named ${shared.file}. Remove it from the CSV and choose their destinations in the table.`;
+      }
       const named = await csvPlaces(parsed);
       return Object.fromEntries(
         open.flatMap(({ file: staged }) => {
@@ -162,13 +175,15 @@ export function useBatchPlan(
       );
     });
 
-  const submit = () => {
+  const submit = async () => {
+    if (placedByHand.current) return;
     const body = batchRequest(revision.id, rows, zone);
     setRefused({});
-    return command.run(body);
+    await command.run(body);
   };
 
   const held =
+    (filling ? 'Destinations are being filled.' : null) ??
     holdReason(rows, problems) ??
     (Object.keys(refused).length > 0 ? 'Fix the marked rows.' : null) ??
     (zone === '' ? 'Choose a timezone.' : null);

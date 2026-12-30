@@ -33,6 +33,7 @@ import {
   clockSpanFallbackNotice,
   shouldFallbackToRelativeAlignment,
 } from '../lib/comparison-chart-options';
+import { parseComparisonSnapshot } from '../lib/comparison-provenance';
 
 const RUN_A = 'aaaaaaaa-1111-4222-8333-444444444444';
 const RUN_B = 'bbbbbbbb-1111-4222-8333-444444444444';
@@ -682,19 +683,28 @@ describe('input revisions', () => {
     });
   });
 
-  it('checks the current response fingerprint when opening a v1 link', async () => {
-    api.on(
-      'post',
-      COMPARE,
-      response({ series_representation: 'acquisition-v2', fingerprint: 'c'.repeat(64) })
-    );
-    const { result } = compare({ snapshot });
+  it.each([
+    ['without a calculation version', snapshot],
+    [
+      'from an earlier calculation version',
+      { ...snapshot, series_representation: 'acquisition-v2' as const, calculation_version: 1 },
+    ],
+  ])('asks for a refresh when unchanged inputs open a link %s', async (_, saved) => {
+    const pinned = parseComparisonSnapshot(JSON.stringify(saved));
+    expect(pinned).toEqual(saved);
+    api.on('post', COMPARE, response({ calculation_version: 2, fingerprint: 'c'.repeat(64) }));
+    const { result } = compare({ snapshot: pinned });
 
     await waitFor(() =>
       expect(result.current.error).toBe(
         'This shared comparison no longer matches its saved parameters. Refresh to load the current comparison.'
       )
     );
+    expect(result.current.comparison).toBeNull();
     expect(compared()).toHaveLength(1);
+
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.comparison?.calculation_version).toBe(2));
+    expect(result.current.error).toBeNull();
   });
 });

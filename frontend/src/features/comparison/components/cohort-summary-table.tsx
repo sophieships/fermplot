@@ -28,13 +28,16 @@ import {
   type CompareColumn,
   columnHeaderText,
   columnKey,
+  plottedUnits,
+  type SummaryValue,
+  summaryColumnFormat,
 } from '@/features/comparison/lib/compare-summary';
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import { formatColumnValue, formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
-import { columnDecimals } from '@/lib/metric-columns';
 import { formatDuration } from '@/lib/run-utils';
 import { formatUnitSymbol } from '@/lib/units';
+import { exclusionReasonLabels } from '../lib/treatment-exclusions';
 import { AddColumnPopover } from './add-column-popover';
 import type { CohortRun } from './cohort-strip';
 
@@ -53,14 +56,20 @@ const features = tableFeatures({
   sortedRowModel: createSortedRowModel(),
 });
 
-interface SummaryCell {
-  value: number | null;
+interface SummaryCell extends SummaryValue {
   note: string | null;
   atTime?: AtTimeResult;
 }
 
 type ComparisonTimeResult = NonNullable<RunComparisonResponse['at_time_results']>[number];
 type AtTimeResult = Extract<ComparisonTimeResult, { run_id: string }>;
+
+function emptyCellNote({ reason, series_count, tie_count }: AtTimeResult): string | null {
+  if (reason === null) return null;
+  if (reason === 'multiple_series') return `${series_count} series · withheld`;
+  if (reason === 'tie') return `${tie_count} tied`;
+  return exclusionReasonLabels[reason];
+}
 
 interface SummaryRow {
   run: CohortRun;
@@ -101,6 +110,7 @@ interface CohortSummaryTableProps {
   metricOptions: readonly { code: string; name: string; unit: string | null }[];
   plottedMetrics: CohortSummaryTableProps['metricOptions'];
   atTimeResults?: readonly ComparisonTimeResult[];
+  anchorEvent?: string | null;
   loading?: boolean;
   columns: readonly CompareColumn[];
   onColumnsChange: (columns: readonly CompareColumn[]) => void;
@@ -116,6 +126,7 @@ export function CohortSummaryTable({
   metricOptions,
   plottedMetrics,
   atTimeResults,
+  anchorEvent = null,
   loading,
   columns,
   onColumnsChange,
@@ -129,6 +140,7 @@ export function CohortSummaryTable({
   const [overflowsEnd, measureOverflow] = useOverflowsEnd(scrollerRef);
 
   const panelByCode = useMemo(() => new Map(panels.map((panel) => [panel.code, panel])), [panels]);
+  const unitsByMetric = useMemo(() => plottedUnits(panels), [panels]);
   const atTimeByCell = useMemo(
     () =>
       new Map(
@@ -152,12 +164,16 @@ export function CohortSummaryTable({
             const cellKey = JSON.stringify([run.id, column.metricCode, column.atHours ?? 0]);
             const atTime = canRead ? atTimeByCell.get(cellKey) : undefined;
             const value = atTime?.value ?? null;
-            let note = canRead ? 'Unavailable' : 'not plotted';
-            if (canRead && atTime) {
-              if (atTime.series_count > 1) note = `${atTime.series_count} series · withheld`;
-              else if ((atTime.tie_count ?? 0) > 1) note = `${atTime.tie_count} tied`;
-            } else if (canRead && loading) note = 'Loading…';
-            cells[columnKey(column)] = { value, note, atTime };
+            const symbol = formatUnitSymbol(atTime?.unit);
+            // Strict units leave a run off every panel, and its value out of the table.
+            if (value !== null && unitsByMetric.get(column.metricCode)?.has(symbol) === false) {
+              cells[columnKey(column)] = { value: null, note: symbol ?? 'no unit' };
+              continue;
+            }
+            let note: string | null = 'not plotted';
+            if (atTime) note = emptyCellNote(atTime);
+            else if (canRead) note = loading ? 'Loading…' : 'Unavailable';
+            cells[columnKey(column)] = { value, unit: atTime?.unit, note, atTime };
             continue;
           }
           if (!plottedMetrics.some((metric) => metric.code === column.metricCode)) {
@@ -184,6 +200,7 @@ export function CohortSummaryTable({
             const ties = series.summary?.last_tie_count ?? 0;
             cells[columnKey(column)] = {
               value: series.summary?.[column.aggregation] ?? null,
+              unit: series.unit,
               note: column.aggregation === 'last' && ties > 1 ? `${ties} tied` : null,
             };
           }
@@ -210,6 +227,7 @@ export function CohortSummaryTable({
       columns,
       plottedMetrics,
       atTimeByCell,
+      unitsByMetric,
       loading,
       panelByCode,
       panels,
@@ -278,26 +296,13 @@ export function CohortSummaryTable({
           const key = columnKey(column);
           const panel = panelByCode.get(column.metricCode);
           const option = metricOptions.find((entry) => entry.code === column.metricCode);
-          const cellUnits = new Set(
-            data.flatMap((row) => {
-              const result = row.cells[key]?.atTime;
-              return result?.value == null ? [] : [result.unit ?? null];
-            })
+          const { name, unit, mixed, digits } = summaryColumnFormat(
+            option ?? { name: column.metricCode, unit: null },
+            panel?.name,
+            data.map((row) => row.cells[key]),
+            unitsByMetric.get(column.metricCode)
           );
-          const header = columnHeaderText(
-            panel?.name ?? option?.name ?? column.metricCode,
-            cellUnits.size === 0
-              ? (panel?.unit ?? option?.unit ?? null)
-              : cellUnits.size === 1
-                ? (cellUnits.values().next().value ?? null)
-                : null,
-            column
-          );
-          const { decimals, places } = columnDecimals(
-            data
-              .map((row) => row.cells[key]?.value)
-              .filter((value): value is number => typeof value === 'number')
-          );
+          const header = columnHeaderText(name, unit, column, anchorEvent);
           return helper.accessor((row) => row.cells[key]?.value ?? null, {
             id: key,
             meta: {
@@ -309,16 +314,18 @@ export function CohortSummaryTable({
             header,
             cell: ({ row }) => {
               const cell = row.original.cells[key];
-              const result = cell?.atTime;
+              const result = cell.atTime;
+              const symbol = formatUnitSymbol(cell.unit);
+              const { decimals = 0, places = 0 } = digits.get(symbol) ?? {};
               return (
                 <>
-                  {cell?.value != null ? (
+                  {cell.value !== null ? (
                     <>
                       <ColumnValue text={formatColumnValue(cell.value, decimals)} places={places} />
-                      {cellUnits.size > 1 && result?.unit && ` ${formatUnitSymbol(result.unit)}`}
+                      {mixed && symbol && ` ${symbol}`}
                     </>
                   ) : (
-                    <span className="text-muted-foreground">{cell?.note ?? '—'}</span>
+                    <span className="text-muted-foreground">{cell.note ?? '—'}</span>
                   )}
                   {result?.distance_hours != null && (
                     <span className="flex justify-end gap-2 text-xs text-muted-foreground">
@@ -334,7 +341,16 @@ export function CohortSummaryTable({
           });
         }),
       ]),
-    [data, columns, panelByCode, metricOptions, onColumnsChange, slotColor]
+    [
+      data,
+      columns,
+      unitsByMetric,
+      panelByCode,
+      metricOptions,
+      anchorEvent,
+      onColumnsChange,
+      slotColor,
+    ]
   );
 
   const columnVisibility = useMemo(
@@ -374,6 +390,7 @@ export function CohortSummaryTable({
         <AddColumnPopover
           metrics={plottedMetrics}
           columns={columns}
+          anchorEvent={anchorEvent}
           onAdd={(column) => onColumnsChange([...columns, column])}
         />
       </header>
