@@ -135,6 +135,9 @@ def test_every_reader_keeps_the_scalar_and_shows_the_balance_as_uncomputed(mixed
     head = _detail(study, _created_artifact(study, _table_spec(study)))["head_materialization"]
     assert _for_response(head["input_manifest"]["dependencies"], balance["id"]) == []
 
+    # A run without a declared volume must not block the batch it is queued in.
+    study.queue_refresh(study.run_ids[:1], "Net formation")
+
 
 def test_completion_and_capture_keep_the_scalar_and_record_the_balance_refusal(mixed):
     study, scalar, add_balance = mixed

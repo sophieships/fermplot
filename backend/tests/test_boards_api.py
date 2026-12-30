@@ -431,6 +431,9 @@ def test_a_pinned_item_keeps_its_evidence_when_the_artifact_moves(series_study):
     item = _board_detail(series_study, board_id)["items"][0]
     assert item["materialization_id"] == pinned
     assert item["freshness"]["definition_state"] == "older_version"
+    saved = series_study.client.get(f"/api/artifact-materializations/{pinned}")
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["freshness"]["definition_state"] == "older_version"
 
 
 def _await_blocked_writer(engine):

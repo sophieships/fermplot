@@ -631,8 +631,13 @@ def test_publication_requires_a_visible_active_board(study, items):
         headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
     )
     assert archived.status_code == 200, archived.text
-    etag = study.client.get(f"/api/boards/{BOARD}").headers["ETag"]
-    refused = _publish(study, items, if_match=etag)
+    kept = study.client.get(f"/api/boards/{BOARD}")
+    assert [
+        citation["materialization_id"]
+        for item in kept.json()["items"]
+        for citation in item["citations"]
+    ] == [items[0]["materialization_id"]]
+    refused = _publish(study, items, if_match=kept.headers["ETag"])
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {"code": "board_archived"}
     assert _counts(study.engine) == (0, 0, 0)

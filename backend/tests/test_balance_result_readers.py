@@ -298,6 +298,9 @@ def test_balance_result_is_read_in_the_summary_exports_saved_artifacts_and_histo
     assert entry["publication"]["freshness_reasons"] == []
     assert entry["science"]["scalar"]["basis"] == "g/g"
     assert entry["science"]["scalar"]["value"] == 0.5
+    choices = {choice["key"]: choice for choice in entry["science"]["choices"]}
+    method = choices["response_method"]
+    assert (method["value"], method["origin"]["kind"]) == ("yield:v1", "person")
     query = {"kind": "table", "experiment_id": str(lab.experiment), "run_ids": [str(lab.run)]}
     with scientific_read_session(lab.fixture.engine) as db:
         table = prepare_artifact(

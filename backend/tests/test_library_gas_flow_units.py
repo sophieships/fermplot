@@ -80,6 +80,7 @@ def test_infors_metric_only_airflow_offers_minute_references_in_mapping_review(
         False,
         None,
     )
+    assert source["mappings"]["OPC_O2_in [l/min]"] == ("profile", "o2_flow", None, False, None)
     response = client.get(
         f"/api/data-sources/{source['source_id']}/metric-mappings", headers=headers
     )
@@ -110,6 +111,7 @@ def test_dasgip_measured_flow_keeps_the_operator_reference_across_two_reprocesse
     headers = library_catalog.session()
     source = _approved_upload(client, headers, "dasgip-99-columns")
     assert source["mappings"]["DO2.PV [%DO]"] == ("profile", "do", "%", False, None)
+    assert source["mappings"]["FO22.PV [sL/h]"] == ("profile", "o2_flow", None, False, None)
     run_id, source_id = source["run_id"], source["source_id"]
     measured, setpoint = "FAir2.PV [sL/h]", "FAir2.SP [sL/h]"
     assert source["mappings"][measured] == ("profile", "airflow_lpm", None, False, None)

@@ -49,8 +49,11 @@ pytestmark = pytest.mark.integration
 
 def test_prepare_retains_volume_and_sample_order_after_the_declaration_changes(lab):
     source, profile_id, layout, rules = _probe(lab)
+    # Net formation on a measured volume does not read the density, so it needs no approval.
+    density = {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])}
+    _declare_probe(lab, density=density)
     spec = _formation_spec(lab)
-    plan = _activate(lab)
+    plan = _activate(lab, unapproved=("broth_density",))
     version = _author_version(lab, spec)
     earlier = _prepare_version(lab, version, plan)
     _retain_graph(lab, earlier)
