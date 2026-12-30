@@ -103,17 +103,28 @@ def test_the_generator_and_what_it_imports_select_the_synthetic_data_tests(path,
 
 
 @pytest.mark.parametrize(
-    ("decorator", "synth"), [(f"@pytest.{ci_job_inputs.SYNTH_MARK}\n", True), ("", False)]
+    ("name", "content", "selected"),
+    [
+        ("test_noise.py", b"@pytest.mark.synth\ndef test_a(): pass\n", True),
+        ("noise_test.py", b"@pytest.mark.synth\ndef test_a(): pass\n", True),
+        ("test_noise.py", b"from pytest import mark as marks\n@marks.synth\n", True),
+        ("test_noise.py", b"def test_synthetic(): 'reads synth_data and synthetic runs'\n", False),
+        ("noise_fixtures.py", b"# synth\n", False),
+        ("fixtures/test_offline.xlsx", b"PK\x03\x04\xff synth", False),
+        ("test_deleted.py", None, False),
+    ],
+    ids=["prefix", "suffix", "alias", "other-words", "helper", "binary", "deleted"],
 )
-def test_a_test_file_with_the_synth_marker_selects_its_job_under_any_name(
-    tmp_path, monkeypatch, decorator, synth
+def test_a_test_file_that_names_the_synth_marker_selects_its_job(
+    tmp_path, monkeypatch, name, content, selected
 ):
-    test = tmp_path / "backend/tests/test_generator_noise.py"
-    test.parent.mkdir(parents=True)
-    test.write_text(f"{decorator}def test_a(): pass\n")
+    test = tmp_path / "backend/tests" / name
+    if content is not None:
+        test.parent.mkdir(parents=True)
+        test.write_bytes(content)
     monkeypatch.setattr(ci_job_inputs, "REPO_ROOT", tmp_path)
 
-    assert ci_job_inputs.selects_synth(["backend/tests/test_generator_noise.py"]) == synth
+    assert ci_job_inputs.selects_synth([f"backend/tests/{name}"]) == selected
 
 
 @pytest.mark.parametrize(

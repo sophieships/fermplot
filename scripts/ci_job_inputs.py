@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from functools import cache
 from pathlib import Path, PurePosixPath
 
@@ -87,7 +88,6 @@ SYNTH_INPUTS = (
     "backend/tests/synth-durations.json",
     "backend/tests/test_synth_",
 )
-SYNTH_MARK = "mark.synth"
 PROPOSER_INPUTS = {
     "backend/scripts/proposer_score.py",
     "backend/scripts/proposer_cases.py",
@@ -110,11 +110,14 @@ def _synth_imports() -> tuple[str, ...]:
     })
 
 
-def _is_marked_synth(path: str) -> bool:
+def _names_synth_marker(path: str) -> bool:
+    """Return whether an existing file that pytest collects names the marker, under any alias."""
     test = REPO_ROOT / path
     return (
-        path.startswith("backend/tests/") and test.name.startswith("test_")
-        and test.is_file() and SYNTH_MARK in test.read_text()
+        path.startswith("backend/tests/")
+        and (test.match("test_*.py") or test.match("*_test.py"))
+        and test.is_file()
+        and re.search(r"\bsynth\b", test.read_text()) is not None
     )
 
 
@@ -125,7 +128,7 @@ def selects_synth(paths: list[str]) -> bool:
     contract-conformance.yml covers the rest. An imported package counts with its submodules.
     """
     if any(
-        path.startswith(SYNTH_INPUTS) or path in PROPOSER_INPUTS or _is_marked_synth(path)
+        path.startswith(SYNTH_INPUTS) or path in PROPOSER_INPUTS or _names_synth_marker(path)
         for path in paths
     ):
         return True
