@@ -37,7 +37,7 @@ jobs:
             const { owner, repo } = context.repo;
             const PASSING = ['success', 'skipped', 'neutral'];
             // `CI success` fails whenever a job it needs did not succeed, so it never marks a failure of its own.
-            // A draft's run names it `CI success (draft)`.
+            // A dispatched branch's run names it `CI success (branch run)`.
             const isAggregator = (job) => job.name.startsWith('CI success');
             const LABEL = 'main-red';
             const attemptUrl = `${run.html_url}/attempts/${run.run_attempt}`;
@@ -172,7 +172,7 @@ jobs:
             }
 
             const onMain = run.event === 'push' && run.head_branch === 'main';
-            // A superseded draft run is common, and its jobs' annotations cost an API call each.
+            // A superseded run is common, and its jobs' annotations cost an API call each.
             if ((await currentHead()) !== run.head_sha) {
               core.notice(`Not rerun: ${run.head_sha} is no longer the head of ${run.head_branch}.`);
               return;
