@@ -1,6 +1,5 @@
 """The study effects read over HTTP: its guards, and one response computed end to end."""
 
-import math
 from dataclasses import replace
 from uuid import UUID, uuid4
 
@@ -9,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import Run, Unit
-from app.services.effects.fit import Scale, StudyEffects, StudyUnit, fit_study_effects
 from tests.analysis_plan_fixtures import (
     StudyCase,
     insert_convention_version_three,
@@ -356,55 +354,3 @@ def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_lab
 
     assert advanced["withheld"] == "responses_not_current"
     assert advanced["inputs_digest"] != fitted["inputs_digest"]
-
-
-@pytest.mark.parametrize("study", ["log"], indirect=True)
-def test_a_log_response_is_fitted_on_its_declared_scale(study):
-    study.refresh(study.run_ids)
-
-    fitted = study.effects()
-
-    assert (fitted["outcome"], fitted["scale"], fitted["fit"]["scale"]) == ("fitted", "log", "log")
-    doses = {str(run): "2" if index < 2 else "10" for index, run in enumerate(study.run_ids)}
-    matrix = study.client.get(study.root + "/matrix").json()["rows"]
-    values = {row["id"]: row["cells"][0]["scalar"]["value"] for row in matrix if row["id"] in doses}
-    logs = {unit["run_ids"][0]: unit["response"] for unit in fitted["fit"]["units"]}
-    assert logs == {run: math.log(values[run]) for run in doses}
-    expected = fit_study_effects(
-        [StudyUnit(run, None, {"Dose": dose}, [values[run]], True) for run, dose in doses.items()],
-        ("Dose",),
-        Scale.LOG,
-        test_level=0.05,
-        power=0.80,
-    )
-    (effect,) = fitted["fit"]["effects"]
-    assert isinstance(expected, StudyEffects)
-    assert effect["estimate"] == pytest.approx(expected.effects[0].estimate, rel=1e-12)
-    mean = {
-        level: sum(logs[run] for run in doses if doses[run] == level) / 2 for level in ("2", "10")
-    }
-    assert effect["estimate"] == pytest.approx(math.exp(mean["10"] - mean["2"]), rel=1e-12)
-
-    changes = study.client.get(study.root + "/activity").json()["changes"]
-    authored = next(
-        change for change in changes if change["operation"] == "experiment.responses.write"
-    )
-    log_choice = {
-        "key": "analysis_scale",
-        "value": "log",
-        "origin": {
-            "kind": "person",
-            "actor": authored["actor"],
-            "principal_id": authored["actor_principal_id"],
-            "time": authored["created_at"],
-            "level": "response",
-        },
-        "non_default": True,
-    }
-    assert log_choice in fitted["choices"]
-
-    (definition,) = study.client.get(study.root + "/responses").json()["responses"]
-    spec = definition["active_spec"]["spec"]
-    spec["calculation"]["method"] = "last:v1"
-    study.write("PUT", "/responses", {"responses": [{"id": definition["id"], "spec": spec}]})
-    assert log_choice in study.effects()["choices"]

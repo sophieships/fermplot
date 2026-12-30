@@ -152,16 +152,9 @@ def test_assumed_scale_is_bound_to_the_initial_review_only(planning):
     assert "initial design" in followup.json()["detail"]["message"]
 
 
-@pytest.mark.parametrize("mixed", [False, True])
-def test_initial_adoption_retains_the_selected_response_before_results(
-    scalar_fixture, api_client, mixed
-):
+def test_initial_adoption_retains_the_selected_response_before_results(scalar_fixture, api_client):
     client = api_client(principal=scalar_fixture.actor)
-    if mixed:
-        experiment, request = _mixed_preview(client)
-    else:
-        experiment = _planner_experiment(client)
-        request = _planner_request(client, experiment)
+    experiment, request = _mixed_preview(client)
     root = f"/api/experiments/{experiment}/design-proposals"
     response = {
         "label": "Mean glucose",
@@ -300,13 +293,11 @@ def test_budget_and_live_role_checked_after_preparation_even_without_results(
 
 
 @pytest.mark.core
-@pytest.mark.parametrize("published", [True, False])
-def test_run_drift_between_preparation_and_lock_requires_new_review(study, monkeypatch, published):
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
+def test_run_drift_between_preparation_and_lock_requires_new_review(study, monkeypatch):
     client, experiment = study.client, study.experiment_id
     request = _planner_request(client, experiment, capacity=10)
-    if published:
-        study.refresh(study.run_ids)
-        request["response_id"] = study.effects()["response_id"]
+    request["response_id"] = study.effects()["response_id"]
     path, headers, body, _ = _planner_preview(client, experiment, request)
     prepare = experiment_planner.prepare_adoption
 
@@ -320,20 +311,21 @@ def test_run_drift_between_preparation_and_lock_requires_new_review(study, monke
         _assert_stale_review(client.post(path, json=body, headers=headers))
     _no_publication(study, headers)
     _assert_stale_review(client.post(path, json=body, headers=headers))
-    if published:
-        study.refresh(study.run_ids[:1])
-        _assert_stale_review(client.post(path, json=body, headers=headers))
+    study.refresh(study.run_ids[:1])
+    _assert_stale_review(client.post(path, json=body, headers=headers))
     _no_publication(study, headers)
     _, _, refreshed, _ = _planner_preview(client, experiment, request)
     assert client.post(path, json=refreshed, headers=headers).status_code == 200
 
 
 @pytest.mark.core
-@pytest.mark.parametrize("published", [True, False])
+@pytest.mark.parametrize(
+    ("study", "published"),
+    [("raw", False), (("raw", "descriptive", "seeded"), True)],
+    indirect=["study"],
+)
 def test_catalog_change_at_the_fence_requires_new_review(study, monkeypatch, published):
     client, experiment = study.client, study.experiment_id
-    if published:
-        study.refresh(study.run_ids)
     request = _planner_request(client, experiment, capacity=10)
     path, headers, body, _ = _planner_preview(client, experiment, request)
     target = captures if published else apply

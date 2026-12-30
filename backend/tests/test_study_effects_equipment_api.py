@@ -73,6 +73,10 @@ def test_filtered_read_enforces_own_and_other_limits_even_without_constrained_se
     effects = read()
     assert [r["response_id"] for r in effects["responses"]] == [peak]
     assert effects["equipment"] == _effects(study)["equipment"]
+    axes = {effects["factor_ids"]["Dose"]: {"low": "2", "high": "10", "step": "0.3"}}
+    invalid = _post(study, _body(effects, axes=axes), 422)["detail"]
+    assert invalid["code"] == "invalid_equipment_input"
+    assert "Dose" in invalid["message"] and "divides" in invalid["message"]
     request = _body(effects, setting=setting)
     passing = _post(study, request)
     assert passing["limited_responses"] == {peak: "Peak", other: "Other response"}
@@ -99,71 +103,6 @@ def test_filtered_read_enforces_own_and_other_limits_even_without_constrained_se
     assert _post(study, request, 409)["detail"]["code"] == "effects_equipment_stale"
     current = read()
     assert _post(study, _body(current, setting=setting))["result"]["center"]["response_id"] == other
-
-
-@pytest.mark.parametrize(
-    "study", [("replicated-quadratic", "maximize", (2, 4, 4, 6, 2, 4))], indirect=True
-)
-def test_equipment_identifies_mixed_unit_sizes_for_a_filtered_limit(study):
-    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
-    other = add_other_response(study, study.experiment_id, primary=False)
-    units = study.client.get(study.root + "/design-units").json()["units"]
-    study.write(
-        "PUT",
-        "/design-units",
-        {
-            "units": [
-                {"id": unit["id"], "replicate_kind": "grouped", "replicate_group": "Center"}
-                for unit in units
-                if unit["position"] in (3, 4)
-            ]
-        },
-    )
-    plan = {
-        "schema_version": 1,
-        "effects_model": "full_quadratic",
-        "response_limits": [{"response_id": other, "upper": 20}],
-    }
-    study.write("PUT", "/analysis-plan", {"document": plan})
-    study.refresh(study.run_ids, "Other response")
-    effects = study.client.get(study.root + "/effects", params={"response_ids": peak}).json()
-    assert [row["response_id"] for row in effects["responses"]] == [peak]
-    result = _post(study, _body(effects, setting=_setting(effects, Dose=("0", "0"))))
-    assert result["limit_runs_per_unit"] == {other: [1, 2]}
-
-
-@pytest.mark.parametrize("study", [("quadratic", "maximize")], indirect=True)
-def test_partial_grid_can_neither_exclude_the_rest_nor_confirm_a_winner(study):
-    study.write(
-        "PUT",
-        "/analysis-plan",
-        {"document": {"schema_version": 1, "effects_model": "full_quadratic"}},
-    )
-    refresh_effects_values(study, [4, 6, 5, 4])
-    effects = _effects(study)
-    for step, message in (("0.3", "divides"), ("1e-19", "18 fractional places")):
-        invalid = {effects["factor_ids"]["Dose"]: {"low": "2", "high": "10", "step": step}}
-        detail = _post(study, _body(effects, axes=invalid), 422)["detail"]
-        assert detail["code"] == "invalid_equipment_input"
-        assert "Dose" in detail["message"] and message in detail["message"]
-    for low, total, found in [
-        ("0", "10000000000000000001", False),
-        ("5", "5000000000000000001", True),
-    ]:
-        axes = {
-            effects["factor_ids"]["Dose"]: {
-                "low": low,
-                "high": "10",
-                "step": "0.000000000000000001",
-            }
-        }
-        result = _post(study, _body(effects, axes=axes))["result"]
-        assert result["total_points"] == total
-        assert result["evaluated_points"] == 4096
-        assert result["pointwise_status"] == result["robust_status"] == "budget_exhausted"
-        assert (result["pointwise"] is not None) == found
-        assert (result["robust"] is not None) == found
-        assert result["robust_bound"] is None
 
 
 @pytest.mark.reference

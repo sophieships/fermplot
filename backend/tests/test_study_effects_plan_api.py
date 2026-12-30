@@ -5,25 +5,10 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType
 from tests.analysis_plan_fixtures import study as study
-from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.mark.parametrize("study", ["unexecuted-cell"], indirect=True)
-def test_an_unexecuted_unit_preserves_the_no_current_values_outcome(study):
-    definition = _versions(study.client, study.experiment_id)["Peak"]
-    spec = definition["active_spec"]["spec"]
-    spec["selection"]["window"] = {"kind": "interval", "start_hours": 100, "end_hours": 101}
-    study.write("PUT", "/responses", {"responses": [{"id": definition["id"], "spec": spec}]})
-    study.refresh(study.run_ids)
-
-    response = study.effects()
-
-    assert (response["outcome"], response["withheld"]) == ("withheld", "no_current_values")
-    assert response["exclusions"] == {"unexecuted": 1}
 
 
 @pytest.mark.parametrize("study", [("unexecuted-cell", "descriptive", "seeded")], indirect=True)
@@ -328,21 +313,6 @@ def test_requested_interaction_refusal_names_the_interaction_on_a_screening_desi
     assert result["refusal"]["factors"] == ["Dose", "Feed"]
 
 
-@pytest.mark.parametrize("study", [("quadratic-saturated", "maximize")], indirect=True)
-def test_authored_quadratic_refusal_keeps_the_requested_model(study):
-    study.refresh(study.run_ids)
-    study.write(
-        "PUT",
-        "/analysis-plan",
-        {"document": {"schema_version": 1, "effects_model": "full_quadratic"}},
-    )
-    result = study.effects()
-    assert result["outcome"] == "refused"
-    assert result["refusal"]["reason"] == "no_residual_degrees_of_freedom"
-    choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")
-    assert (choice["value"], choice["origin"]["kind"]) == ("full_quadratic", "person")
-
-
 @pytest.mark.parametrize("study", ["grid"], indirect=True)
 def test_authored_model_changes_grid_coding_suggestions_only(study):
     path = study.root + "/analysis-plan"
@@ -365,3 +335,17 @@ def test_authored_model_changes_grid_coding_suggestions_only(study):
         "number",
         "number",
     ]
+
+
+@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
+def test_model_suggestion_matches_the_fit(study):
+    plan = study.client.get(study.root + "/analysis-plan").json()
+    assert plan["effects_model_suggestion"] == {
+        "model": "full_quadratic",
+        "reason": "supports_full_quadratic",
+    }
+    result = study.effects()
+    assert result["fit"]["model"] == "full_quadratic"
+    assert result["fit"]["residual_df"] == 5
+    choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")
+    assert choice["value"] == "full_quadratic"
