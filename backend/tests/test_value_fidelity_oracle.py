@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 
 import psycopg
 import pytest
@@ -38,6 +40,47 @@ def test_regeneration_refuses_without_a_migration_database_url(monkeypatch, no_c
     monkeypatch.delenv("TEST_MIGRATION_DATABASE_URL", raising=False)
 
     with pytest.raises(TestDatabaseSafetyError, match="TEST_MIGRATION_DATABASE_URL is required"):
+        value_fidelity_oracle.main()
+
+    assert os.environ["DATABASE_URL"] == "postgresql+psycopg://ambient@localhost/unchanged"
+
+
+def test_direct_regeneration_binds_no_engine_before_it_owns_the_disposable_database(tmp_path):
+    """Nothing listens on port 1, so taking ownership fails before any database is touched."""
+    entrypoint = value_fidelity_oracle.FIXTURE_DIR / "generate_expected.py"
+    script = f"""
+import os, runpy, sys
+import psycopg
+try:
+    runpy.run_path({str(entrypoint)!r}, run_name="__main__")
+except psycopg.OperationalError:
+    print("app.db.database" in sys.modules, os.environ["DATABASE_URL"])
+"""
+    disposable = "postgresql+psycopg://fermplot:fermplot@127.0.0.1:1/fermplot_test_vf"
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        env={
+            **os.environ,
+            "DATABASE_URL": "postgresql+psycopg://fermplot:fermplot@127.0.0.1:1/fermplot",
+            "TEST_DATABASE_URL": disposable,
+            "TEST_MIGRATION_DATABASE_URL": disposable,
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.stdout.split() == ["False", disposable], completed.stderr
+
+
+def test_regeneration_refuses_a_process_that_already_bound_an_engine(monkeypatch, no_connection):
+    import app.db.database  # noqa: F401
+
+    monkeypatch.setenv("TEST_DATABASE_URL", DISPOSABLE_URL)
+    monkeypatch.setenv("TEST_MIGRATION_DATABASE_URL", DISPOSABLE_URL)
+
+    with pytest.raises(TestDatabaseSafetyError, match="already bound"):
         value_fidelity_oracle.main()
 
     assert os.environ["DATABASE_URL"] == "postgresql+psycopg://ambient@localhost/unchanged"
