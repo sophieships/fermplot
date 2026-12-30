@@ -6,7 +6,7 @@ name: Cancel superseded CI runs
 # pull request's checkout; this job checks out nothing.
 on:
   pull_request:
-    types: [ opened, synchronize, reopened, ready_for_review, converted_to_draft ]
+    types: [ opened, synchronize, reopened ]
 
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
       actions: write
       pull-requests: read
     steps:
-      # Runs for this head are left alone: a cancelled ready run fails `CI success` for the
+      # Runs for this head are left alone: a cancelled run fails `CI success` for the
       # head it shares with this run. Run IDs increase across workflows, so a run with a
       # higher ID can be for a head pushed after the live check.
       - name: Cancel this pull request's CI runs for older heads
@@ -36,9 +36,8 @@ jobs:
               repo,
               pull_number: context.payload.pull_request.number,
             });
-            // A draft push queued past ready_for_review: the ready_for_review run gates the head.
-            if (pull.data.head.sha !== head.sha || pull.data.draft !== context.payload.pull_request.draft) {
-              core.notice('This event is not for the live head and draft state; nothing to cancel.');
+            if (pull.data.head.sha !== head.sha) {
+              core.notice('This event is not for the live head; nothing to cancel.');
               return;
             }
             for (const status of ['queued', 'pending', 'in_progress']) {
