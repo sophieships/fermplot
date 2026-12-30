@@ -66,15 +66,27 @@ def test_every_shard_refuses_a_missing_test_path(index):
     assert "tests/test_missing.py is missing" in error.value.stderr
 
 
-def test_collection_refuses_a_marked_test_whose_file_does_not_name_the_marker(tmp_path):
+@pytest.mark.parametrize(
+    ("decorator", "conftest"),
+    [
+        ("from shared_marks import database\n@database\n", ""),
+        (
+            "",
+            "def pytest_collection_modifyitems(items): items[0].add_marker('integration')\n",
+        ),
+    ],
+    ids=["imported", "added-by-a-hook"],
+)
+def test_collection_refuses_a_marked_test_whose_file_does_not_name_the_marker(
+    tmp_path, decorator, conftest
+):
     (tmp_path / "shared_marks.py").write_text("import pytest\ndatabase = pytest.mark.integration\n")
-    (tmp_path / "test_hidden.py").write_text(
-        "from shared_marks import database\n@database\ndef test_query(): pass\n"
-    )
+    (tmp_path / "conftest.py").write_text(conftest)
+    (tmp_path / "test_hidden.py").write_text(f"{decorator}def test_query(): pass\n")
 
     with pytest.raises(subprocess.CalledProcessError) as error:
         _pytest(
-            *("--noconftest", "-p", "tests.ci_shards", "--rootdir", str(tmp_path)),
+            *("-p", "tests.ci_shards", "--rootdir", str(tmp_path)),
             *("-m", "not integration", str(tmp_path)),
         )
 

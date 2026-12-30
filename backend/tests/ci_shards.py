@@ -97,14 +97,17 @@ def pytest_configure(config):
         config.pluginmanager.register(_Recorder(Path(target)), "ci-shard-durations")
 
 
-# tryfirst: before pytest deselects by marker, so the unit run checks the marked tests too.
-@pytest.hookimpl(tryfirst=True)
+# Outermost: it sees the tests that pytest deselects by marker and the markers other hooks add.
+@pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_collection_modifyitems(items):
     """Refuse a test that carries a sharded marker its file does not name."""
+    collected = list(items)
+    result = yield
     for marker in SHARDED_MARKERS:
-        for path in {item.path for item in items if item.get_closest_marker(marker)}:
+        for path in {item.path for item in collected if item.get_closest_marker(marker)}:
             if marker not in path.read_text():
                 raise pytest.UsageError(f"{path}: name the {marker} marker, or no CI shard runs it")
+    return result
 
 
 def merge(paths):
