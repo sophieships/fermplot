@@ -1,4 +1,4 @@
-"""Tests for the portable v4 run bundle reader."""
+"""Tests for the portable run bundle reader."""
 
 import json
 import re
@@ -84,15 +84,26 @@ def test_readings_joins_series_metadata_without_per_row_json_loads(
 
 @pytest.mark.core
 @pytest.mark.integration
-def test_readings_reads_assays_from_v4_bundle(tmp_path, export_run):
+def test_readings_reads_assays_from_v4_and_v5_bundles(tmp_path, export_run):
     sample = export_run.sample(sample_time_hours=12.0, sample_ts_utc=NOW, volume_ml=10)
     export_run.assay(sample, value_numeric=4.2, method="HPLC", aliquot="A")
     export_run.assay(sample, value_numeric=0.1, method="HPLC", aliquot="B", censoring="left")
-    chunks, _ = export_run.bundle({"assays"})
-    path = _write_archive(tmp_path, chunks)
+    chunks, archive = export_run.bundle({"assays"})
+    v5_path = _write_archive(tmp_path, chunks)
+    v4_manifest = {**json.loads(archive.read("manifest.json")), "bundle_format_version": 4}
+    v4_assays = re.sub(r",[^,]*(?=\r\n)", "", archive.read("assays.csv").decode())
+    v4_path = _rewrite_zip(
+        v5_path,
+        tmp_path / "v4.zip",
+        {"manifest.json": json.dumps(v4_manifest), "assays.csv": v4_assays},
+    )
 
-    rows = sorted(bundle.readings(path, "assays"), key=lambda row: row["censoring"])
+    rows, v4_rows = (
+        sorted(bundle.readings(path, "assays"), key=lambda row: row["censoring"])
+        for path in (v5_path, v4_path)
+    )
 
+    assert v4_rows == rows
     assert [(row["metric_code"], row["value"], row["censoring"]) for row in rows] == [
         ("glucose", "4.2", ""),
         ("glucose", "", "left"),
@@ -102,33 +113,44 @@ def test_readings_reads_assays_from_v4_bundle(tmp_path, export_run):
 
 
 @pytest.mark.integration
+def test_readings_pass_an_assay_value_over_the_default_csv_field_limit(tmp_path, export_run):
+    trace = [index / 7 for index in range(10_000)]
+    export_run.assay(export_run.sample(), resolved=False, value_json=trace)
+    chunks, _ = export_run.bundle({"assays"})
+
+    (row,) = bundle.readings(_write_archive(tmp_path, chunks), "assays")
+
+    assert (row["metric_code"], row["value"]) == ("glucose", "")
+
+
+@pytest.mark.integration
 def test_reader_rejects_v3_and_corrupt_series_tables(tmp_path, export_run):
     export_run.channel([0.0])
     chunks, archive = export_run.bundle({"timeseries"})
-    v4_path = _write_archive(tmp_path, chunks, "v4.zip")
+    v5_path = _write_archive(tmp_path, chunks, "v5.zip")
 
     manifest = json.loads(archive.read("manifest.json"))
     v3_manifest = {**manifest, "bundle_format_version": 3}
-    v3_path = _rewrite_zip(v4_path, tmp_path / "v3.zip", {"manifest.json": json.dumps(v3_manifest)})
-    with pytest.raises(ValueError, match="v4 run bundle"):
+    v3_path = _rewrite_zip(v5_path, tmp_path / "v3.zip", {"manifest.json": json.dumps(v3_manifest)})
+    with pytest.raises(ValueError, match="v4 or v5 run bundle"):
         list(bundle.readings(v3_path, "timeseries"))
-    with pytest.raises(ValueError, match="v4 run bundle"):
+    with pytest.raises(ValueError, match="v4 or v5 run bundle"):
         bundle.series(v3_path)
 
-    missing_series = _rewrite_zip(v4_path, tmp_path / "missing.zip", {"series.csv": None})
+    missing_series = _rewrite_zip(v5_path, tmp_path / "missing.zip", {"series.csv": None})
     with pytest.raises(ValueError, match="missing series.csv"):
         list(bundle.readings(missing_series, "timeseries"))
 
     series_text = archive.read("series.csv").decode()
     header, row = series_text.splitlines()
     dup_series = _rewrite_zip(
-        v4_path, tmp_path / "dup.zip", {"series.csv": f"{header}\r\n{row}\r\n{row}\r\n"}
+        v5_path, tmp_path / "dup.zip", {"series.csv": f"{header}\r\n{row}\r\n{row}\r\n"}
     )
     with pytest.raises(ValueError, match="Duplicate series_key"):
         list(bundle.readings(dup_series, "timeseries"))
 
     bad_ts = _rewrite_zip(
-        v4_path,
+        v5_path,
         tmp_path / "bad_key.zip",
         {
             "timeseries.csv": (
@@ -163,7 +185,7 @@ def test_reader_rejects_missing_component_and_oversized_bundle(tmp_path, export_
 
 
 @pytest.mark.integration
-def test_pandas_guide_reads_v4_bundle_and_empty_bundle(tmp_path, export_run, monkeypatch):
+def test_pandas_guide_reads_bundle_and_empty_bundle(tmp_path, export_run, monkeypatch):
     guide = Path(__file__).resolve().parents[2] / "docs" / "run-bundle-pandas.md"
     blocks = re.findall(r"```python\n(.*?)```", guide.read_text(), flags=re.DOTALL)
     script = tmp_path / "guide.py"

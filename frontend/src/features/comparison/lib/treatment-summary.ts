@@ -1,6 +1,7 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { frameAxisName } from '@/lib/series-identity';
+import { anchorEventName } from './compare-alignment';
 import type { CohortPanel } from './compare-cohort';
 import { type CompareColumn, columnHeaderText, columnKey } from './compare-summary';
 import type { TreatmentStatistics } from './treatment-statistics';
@@ -34,7 +35,7 @@ export function treatmentSummaryColumns(
         {
           column,
           id: key,
-          heading: columnHeaderText(label, null, column),
+          heading: columnHeaderText(label, null, column, anchorEventName(comparison)),
           cells: new Map(
             results.map((entry) => [entry.treatment_id, { statistics: entry, unit: entry.unit }])
           ),

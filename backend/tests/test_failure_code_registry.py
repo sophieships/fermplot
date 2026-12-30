@@ -62,6 +62,7 @@ _CODE_SOURCES = (
     "services/curation_errors.py",
     "services/empty_ingestion.py",
     "services/ingestion_pipeline.py",
+    "services/run_origin_sample_hours.py",
     "services/run_time_frame_publication.py",
     "services/unit_resolution.py",
     "workers/ingestion.py",
@@ -270,3 +271,24 @@ def test_every_failure_code_has_a_safe_user_facing_cause():
         "these codes fall back to the generic cause; add a sentence to "
         f"app/services/ingestion_failure_messages.py: {generic}"
     )
+
+
+def test_an_origin_refusal_names_ten_samples_and_counts_the_rest():
+    conflicts = [
+        {
+            "kind": "sample",
+            "id": f"id-{number}",
+            "sample_code": f"S{number}",
+            "supplied_hours": 5.0,
+            "derived_hours": 3.0,
+        }
+        for number in range(1, 13)
+    ]
+    message = safe_failure_message(
+        "run_origin_hours_disagree",
+        {"origin_ts_utc": "2025-01-01T08:00:00+00:00", "conflicts": conflicts},
+    )
+
+    assert "Sample 'S10' (id-10): 5.0 h supplied, 3.0 h from its timestamp." in message
+    assert "S11" not in message
+    assert "2 more samples disagree." in message

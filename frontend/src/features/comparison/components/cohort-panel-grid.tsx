@@ -13,7 +13,6 @@ import {
 } from '@/components/charts/metric-panel-boundary';
 import {
   type MetricPanelEventBand,
-  type MetricPanelInput,
   metricPanelLogOmissions,
   panelEventMarkers,
   panelGutterPx,
@@ -36,7 +35,7 @@ import { countLabel, pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import type { ComparisonGroup } from '@/lib/validation/runs.schema';
-import { treatmentChartSeries } from '../lib/treatment-chart';
+import { treatmentPanelLayers } from '../lib/treatment-chart';
 
 // Container query, not viewport. The stop is under the design's 920px content width
 // because the container is measured before the grid's own gutter comes out of it.
@@ -137,16 +136,7 @@ export function CohortPanelGrid({
     () => linearCharts.map((chart) => ({ ...chart, yScale: 'log' as YAxisScale })),
     [linearCharts]
   );
-  const extraSeries = useMemo(
-    () =>
-      panels.map((panel) =>
-        panel.treatment
-          ? ({ theme, series }: MetricPanelInput) =>
-              treatmentChartSeries(panel, theme, (_, index) => series?.[index].dimmed)
-          : undefined
-      ),
-    [panels]
-  );
+  const extraSeries = useMemo(() => panels.map(treatmentPanelLayers), [panels]);
   // A log axis cannot draw a value at or below zero, so such a panel stays linear.
   const logUnavailableReasons = useMemo(
     () =>

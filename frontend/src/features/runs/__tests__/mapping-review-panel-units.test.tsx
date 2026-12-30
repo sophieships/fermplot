@@ -1,49 +1,34 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  type ApiFetchStub,
-  deferredReply,
-  inTurn,
-  type RecordedRequest,
-  refusal,
-} from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { metricMapping as mapping } from '@/__tests__/test-utils';
 import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import {
+  chooseUnit,
+  confirmedGlucose,
   GRAMS_PER_LITRE,
+  giveReason,
   glucose,
+  glucoseMapping,
+  keyOf,
   MAPPING,
   MILLIGRAMS_PER_LITRE,
+  REPROCESS,
   renderMappings,
+  reprocessJob,
   serveMappings,
+  unitPicker,
 } from './mapping-review-fixtures';
 
 const GLUCOSE_UNITS = ['g/L (grams per liter)', 'mg/L (milligrams per liter)'];
-const unitPicker = (column = 'GLC') =>
-  screen.findByRole('combobox', { name: `Unit for ${column}` });
-
 async function offeredUnits(column?: string) {
   await userEvent.click(await unitPicker(column));
   return (await screen.findAllByRole('option')).map((option) => option.textContent);
 }
 
-async function chooseUnit(name: RegExp, column?: string) {
-  await userEvent.click(await unitPicker(column));
-  await userEvent.click(await screen.findByRole('option', { name }));
-}
-
 const confirmAndReprocess = () => screen.queryByRole('button', { name: 'Confirm and reprocess' });
-
-const glucoseMapping: MetricMapping = {
-  ...mapping,
-  original_column: 'GLC',
-  current_metric: { ...mapping.current_metric, code: 'glucose', display_name: 'Glucose' },
-  unit: null,
-  unit_resolution: 'absent',
-  unit_symbol_raw: null,
-};
 
 describe('unit resolution', () => {
   it('shows persisted unit resolution and original symbols without guessing dimensionlessness', async () => {
@@ -160,42 +145,12 @@ describe('unit choice', () => {
 });
 
 describe('Confirm and reprocess', () => {
-  const REPROCESS = '/api/ingestions/{data_source_id}/reprocess';
-  const confirmed: MetricMapping = {
-    ...glucoseMapping,
-    unit: {
-      id: MILLIGRAMS_PER_LITRE,
-      symbol: 'mg/L',
-      name: 'milligrams per liter',
-      unit_type: 'concentration',
-    },
-    unit_resolution: 'resolved',
-    resolution_method: 'manual',
-    is_confirmed: true,
-  };
-  const job: IngestionAcceptedResponse = {
-    id: 'job-1',
-    data_source_id: mapping.data_source_id,
-    run_id: mapping.run_id,
-    status: 'pending',
-    current_step: null,
-    completed_at: null,
-    created_at: '2026-10-28T00:00:00Z',
-  };
-  const keyOf = ({ headers }: RecordedRequest) => headers.get('Idempotency-Key');
-
   let api: ApiFetchStub;
   beforeEach(() => {
     api = serveMappings(glucoseMapping);
-    api.on('patch', MAPPING, confirmed);
-    api.on('post', REPROCESS, job);
+    api.on('patch', MAPPING, confirmedGlucose);
+    api.on('post', REPROCESS, reprocessJob);
   });
-
-  async function giveReason() {
-    const dialog = within(await screen.findByRole('dialog', { name: 'Reprocess source' }));
-    await userEvent.click(dialog.getByRole('radio', { name: 'Recalibration' }));
-    await userEvent.click(dialog.getByRole('button', { name: 'Reprocess' }));
-  }
 
   async function confirmMilligrams() {
     await renderMappings();
@@ -233,7 +188,7 @@ describe('Confirm and reprocess', () => {
   });
 
   it('retries only the reprocess, keeping the key of a lost response', async () => {
-    api.on('post', REPROCESS, inTurn(refusal(503, 'Service Unavailable'), job));
+    api.on('post', REPROCESS, inTurn(refusal(503, 'Service Unavailable'), reprocessJob));
     await confirmMilligrams();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The result could not be confirmed.'
@@ -257,11 +212,11 @@ describe('Confirm and reprocess', () => {
     expect(confirmAndReprocess()).toBeDisabled();
     expect(await unitPicker()).toBeDisabled();
 
-    await act(async () => update.resolve(confirmed));
+    await act(async () => update.resolve(confirmedGlucose));
     await waitFor(() => expect(api.requestsTo('post', REPROCESS)).toHaveLength(1));
     expect(confirmAndReprocess()).toBeDisabled();
 
-    await act(async () => reprocess.resolve(job));
+    await act(async () => reprocess.resolve(reprocessJob));
     await waitFor(() => expect(confirmAndReprocess()).toBeEnabled());
   });
 });

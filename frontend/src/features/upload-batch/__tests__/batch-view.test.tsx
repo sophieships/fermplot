@@ -8,6 +8,7 @@ import {
   CLOCK,
   ELAPSED,
   fileId,
+  fillCsv,
   fillTemplate,
   ingestButton,
   PROFILE,
@@ -71,10 +72,7 @@ describe('BatchView planning', () => {
   it('fills the rows a CSV names, as the template would, and leaves the rest', async () => {
     api.on('get', STAGED_FILES, staged(['F1_a.csv', 'F2_b.csv', 'other.csv']));
     await openBatch();
-    const csv = new File(['file name,run\nF1_a.csv,F1\nF2_b.csv,Fresh run\n'], 'map.csv', {
-      type: 'text/csv',
-    });
-    fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
+    await fillCsv('file name,run\nF1_a.csv,F1\nF2_b.csv,Fresh run\n');
 
     await waitFor(() => expect(destination('F1_a.csv')).toHaveValue('run'));
     expect(destination('F2_b.csv')).toHaveValue('new');
@@ -82,11 +80,49 @@ describe('BatchView planning', () => {
     expect(destination('other.csv')).toHaveValue('none');
   });
 
+  it.each([
+    [
+      'an unclosed quote',
+      'file name,run\n"F1_a.csv,F1\nF2_b.csv,F2\n',
+      'Row 2 of the CSV has a missing or misplaced quote.',
+    ],
+    [
+      'an unclosed quote after a space',
+      'F1_a.csv, "F1\nF2_b.csv,F2',
+      'Row 1 of the CSV has a missing or misplaced quote.',
+    ],
+    [
+      'a repeated file',
+      'file name,run\nF1_a.csv,F1\nF2_b.csv,F2\nF1_a.csv,F9\n',
+      'Rows 2, 4 of the CSV name the same file: F1_a.csv.',
+    ],
+    [
+      'a name two staged files share',
+      'file name,run\nF1_a.csv,F1\ntwin.csv,F1\n',
+      'Several staged files are named twin.csv. Remove it from the CSV and choose their destinations in the table.',
+    ],
+  ])('refuses a CSV with %s and keeps every destination', async (_, text, message) => {
+    api.on('get', STAGED_FILES, staged(['F1_a.csv', 'F2_b.csv', 'twin.csv', 'twin.csv']));
+    await openBatch();
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of F1_a.csv' }), {
+      target: { value: 'new' },
+    });
+    fireEvent.change(runName('F1_a.csv'), { target: { value: 'By hand' } });
+    await fillCsv(text);
+
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(runName('F1_a.csv')).toHaveValue('By hand');
+    expect(destination('F2_b.csv')).toHaveValue('none');
+    for (const twin of screen.getAllByRole('combobox', { name: 'Destination of twin.csv' })) {
+      expect(twin).toHaveValue('none');
+    }
+    expect(api.requestsTo('get', '/api/runs')).toEqual([]);
+  });
+
   it('says why a CSV cannot fill', async () => {
     api.on('get', STAGED_FILES, staged(['F1_a.csv']));
     await openBatch();
-    const csv = new File(['file name,run\nF1_a.csv,\n'], 'map.csv', { type: 'text/csv' });
-    fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
+    await fillCsv('file name,run\nF1_a.csv,\n');
     expect(await screen.findByText('Row 2 of the CSV needs a file name and a run.')).toBeVisible();
   });
 
@@ -190,6 +226,66 @@ describe('BatchView planning', () => {
       ],
       experiment_etags: { [STUDY]: STUDY_TAG },
     });
+  });
+
+  /** Serves a two-vessel study found at `revision`, whose units are read at `unitsAt`. */
+  function serveFeedScreen(revision: number, unitsAt = revision) {
+    const study = experimentFixture({
+      id: STUDY,
+      name: 'Feed screen',
+      record_revision: String(revision),
+    });
+    api.on('get', '/api/experiments', { experiments: [study], total: 1, limit: 200, offset: 0 });
+    api.on('get', UNITS, () =>
+      unitPage(
+        [plannedUnit(UNIT, 'V1'), plannedUnit(fileId(80), 'V2')],
+        `"experiment:${STUDY}:${unitsAt}"`
+      )
+    );
+  }
+
+  it.each([
+    ['first', 'a.csv,V1,Feed screen', 'b.csv,V2,Feed screen'],
+    ['last', 'b.csv,V2,Feed screen', 'a.csv,V1,Feed screen'],
+  ])(
+    'holds ingest while the %s row has an older revision of the same study',
+    async (_, older, newer) => {
+      api.on('get', STAGED_FILES, staged(['a.csv', 'b.csv']));
+      serveFeedScreen(3);
+      await openBatch();
+      await fillCsv(older);
+      await waitFor(() => expect(destination(older.slice(0, 5))).toHaveValue('unit'));
+      serveFeedScreen(4);
+      await fillCsv(newer);
+      await waitFor(() => expect(destination(newer.slice(0, 5))).toHaveValue('unit'));
+
+      const changed = 'This study changed between choices. Choose its units again.';
+      expect(destination('a.csv')).toHaveAccessibleDescription(changed);
+      expect(destination('b.csv')).toHaveAccessibleDescription(changed);
+      expect(ingestButton()).toBeDisabled();
+      expect(ingestButton()).toHaveAccessibleDescription('Fix the marked rows.');
+
+      await fillCsv(older);
+      await waitFor(() => expect(ingestButton()).toBeEnabled());
+      fireEvent.click(ingestButton());
+      await waitFor(() => expect(plans(api)).toHaveLength(1));
+      expect(plans(api)[0].body.experiment_etags).toEqual({
+        [STUDY]: `"experiment:${STUDY}:4"`,
+      });
+    }
+  );
+
+  it('fills nothing from a study that changes before its units are read', async () => {
+    api.on('get', STAGED_FILES, staged(['a.csv']));
+    serveFeedScreen(3, 4);
+    await openBatch();
+    await fillCsv('a.csv,V1,Feed screen');
+
+    expect(
+      await screen.findByText('A study changed while its units were read. Fill again.')
+    ).toBeVisible();
+    expect(destination('a.csv')).toHaveValue('none');
+    expect(ingestButton()).toBeDisabled();
   });
 
   it('asks no timezone for elapsed times and sends none', async () => {

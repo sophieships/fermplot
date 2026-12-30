@@ -144,6 +144,11 @@ export async function fillTemplate(template: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
 }
 
+export async function fillCsv(text: string) {
+  const file = new File([text], 'map.csv', { type: 'text/csv' });
+  fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [file] } });
+}
+
 export const UNITS = '/api/experiments/{experiment_id}/design-units';
 
 export function plannedUnit(id: string, label: string): PlannedUnit {

@@ -1,14 +1,21 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { metricMapping as mapping } from '@/__tests__/test-utils';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import {
+  chooseUnit,
+  confirmedGlucose,
+  giveReason,
+  glucoseMapping,
+  keyOf,
   MAPPING,
   MAPPINGS,
   mappingPage,
+  REPROCESS,
   renderMappings,
+  reprocessJob,
   serveMappings,
 } from './mapping-review-fixtures';
 
@@ -204,5 +211,126 @@ describe('profile-bound mappings', () => {
     expect(await confirmButton()).toBeInTheDocument();
     expect(screen.queryByText('From Plate reader, revision 2')).not.toBeInTheDocument();
     expect(api.lastRequest('patch', MAPPING).body).toEqual({ measurement_type_code: 'od_600' });
+  });
+});
+
+describe('reprocess after a lost reply', () => {
+  const lost = refusal(503, 'Service Unavailable');
+  const lactate = { ...glucoseMapping, id: 'lactate', original_column: 'LAC' };
+  const rowOf = (column: string) =>
+    within(screen.getByRole('row', { name: new RegExp(`^${column} `) }));
+
+  let api: ApiFetchStub;
+  beforeEach(() => {
+    api = serveMappings(glucoseMapping, lactate);
+    api.on('patch', MAPPING, ({ pathParams }) =>
+      pathParams.mapping_id === lactate.id
+        ? { ...confirmedGlucose, id: lactate.id, original_column: 'LAC' }
+        : confirmedGlucose
+    );
+  });
+
+  async function confirmUnit(column: string) {
+    await chooseUnit(/^mg\/L/, column);
+    await userEvent.click(rowOf(column).getByRole('button', { name: 'Confirm and reprocess' }));
+    await giveReason();
+  }
+
+  async function retry(column: string) {
+    await userEvent.click(await rowOf(column).findByRole('button', { name: 'Retry reprocess' }));
+    await giveReason();
+  }
+
+  const sentKeys = () => api.requestsTo('post', REPROCESS).map(keyOf);
+
+  it('gives another mapping of the source its own job and keeps the key of the lost one', async () => {
+    api.on('post', REPROCESS, inTurn(lost, { ...reprocessJob, id: 'job-2' }, reprocessJob));
+    await renderMappings();
+    await confirmUnit('GLC');
+    expect(await rowOf('GLC').findByRole('alert')).toHaveTextContent('could not be confirmed');
+
+    await confirmUnit('LAC');
+    expect(await screen.findByRole('status')).toHaveTextContent('LAC confirmed.');
+    await retry('GLC');
+    expect(await screen.findByRole('status')).toHaveTextContent('GLC confirmed.');
+
+    const [first, other, retried] = sentKeys();
+    expect(other).not.toBe(first);
+    expect(retried).toBe(first);
+  });
+
+  it('keeps the key of each mapping when both replies are lost', async () => {
+    api.on('post', REPROCESS, inTurn(lost, lost, reprocessJob));
+    await renderMappings();
+    await confirmUnit('GLC');
+    await rowOf('GLC').findByRole('alert');
+    await confirmUnit('LAC');
+    await rowOf('LAC').findByRole('alert');
+    expect(rowOf('GLC').getByRole('alert')).toBeInTheDocument();
+
+    await retry('GLC');
+    await screen.findByRole('status');
+    await retry('LAC');
+    await waitFor(() => expect(sentKeys()).toHaveLength(4));
+
+    const [glucoseKey, lactateKey, ...retried] = sentKeys();
+    expect(lactateKey).not.toBe(glucoseKey);
+    expect(retried).toEqual([glucoseKey, lactateKey]);
+  });
+
+  it('starts a new job for each metric change after the lost reply', async () => {
+    api.on('post', REPROCESS, inTurn(lost, reprocessJob));
+    await renderMappings();
+    await confirmUnit('GLC');
+    await rowOf('GLC').findByRole('alert');
+
+    api.on('patch', MAPPING, {
+      ...confirmedGlucose,
+      current_metric: { ...mapping.current_metric, id: 'other-metric' },
+    });
+    await userEvent.click(rowOf('GLC').getByRole('button', { name: 'Metric for GLC' }));
+    await userEvent.click(await screen.findByRole('option', { name: /OD 600/ }));
+    await screen.findByText(/^GLC mapped to/);
+    await retry('GLC');
+    await screen.findByText(/^GLC confirmed\./);
+
+    api.on('patch', MAPPING, confirmedGlucose);
+    await confirmUnit('GLC');
+    await waitFor(() => expect(sentKeys()).toHaveLength(3));
+
+    expect(new Set(sentKeys()).size).toBe(3);
+  });
+
+  it.each([
+    ['completed', 'GLC confirmed. Source reprocessed.'],
+    ['superseded', 'GLC confirmed. A newer reprocess replaced this one.'],
+  ] as const)('reports a replayed %s job as finished', async (status, text) => {
+    api.on('post', REPROCESS, inTurn(lost, { ...reprocessJob, status }));
+    await renderMappings();
+    await confirmUnit('GLC');
+    await retry('GLC');
+
+    expect(await screen.findByRole('status')).toHaveTextContent(text);
+    expect(screen.queryByRole('button', { name: 'Retry reprocess' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['failed', 'Reprocessing failed.'],
+    ['dead_letter', 'Reprocessing stopped after a failure and will not restart by itself.'],
+  ] as const)('reports a replayed %s job and retries it as a new job', async (status, text) => {
+    api.on('post', REPROCESS, inTurn(lost, { ...reprocessJob, status }, reprocessJob));
+    await renderMappings();
+    await confirmUnit('GLC');
+    await retry('GLC');
+
+    expect(await screen.findByText(text)).toHaveRole('alert');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    await retry('GLC');
+    expect(await screen.findByRole('status')).toHaveTextContent('Reprocessing the source.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    const [first, replayed, fresh] = sentKeys();
+    expect(replayed).toBe(first);
+    expect(fresh).not.toBe(first);
   });
 });

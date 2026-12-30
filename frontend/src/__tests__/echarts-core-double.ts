@@ -5,6 +5,10 @@ type Option = Record<string, unknown>;
 type Handler = (event?: unknown) => void;
 type ZoomWindow = { start?: number; end?: number };
 
+// A decodable file: the export writes its provenance into the PNG chunks.
+const BLANK_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+
 function toArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [value];
 }
@@ -26,6 +30,7 @@ function normalize(option: Option): Option {
 /** An ECharts instance as far as `echarts-for-react` and the chart components use one. */
 export class ChartDouble {
   group = '';
+  rasterized = false;
   private option: Option = {};
   private disposed = false;
   private readonly handlers = new Map<string, Set<Handler>>();
@@ -78,6 +83,11 @@ export class ChartDouble {
     this.disposed = true;
   }
 
+  getDataURL() {
+    this.rasterized = true;
+    return BLANK_PNG;
+  }
+
   resize() {}
   showLoading() {}
   hideLoading() {}
@@ -119,6 +129,13 @@ export function liveChart(): ChartDouble {
   const live = charts.created.filter((chart) => !chart.isDisposed()).at(-1);
   if (!live) throw new Error('No live chart');
   return live;
+}
+
+/** The last chart drawn to an image. */
+export function rasterizedChart(): ChartDouble {
+  const chart = charts.created.filter(({ rasterized }) => rasterized).at(-1);
+  if (!chart) throw new Error('No chart was drawn to an image');
+  return chart;
 }
 
 /** Fires `finished` on every live chart, as ECharts does after its first frame, and lets the

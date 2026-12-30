@@ -24,8 +24,6 @@ from tests.contract_conformance._misc_cases import (
     _missing_key,
     _missing_query_resource,
     _principal,
-    _query_validation,
-    _template_slots,
     json_case,
     template_case,
 )
@@ -62,14 +60,6 @@ def preparation_budget(monkeypatch):
         monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
 
 
-KNOWN = (("body-schema", _template_slots), ("body-schema", _query_validation))
-
-
-@pytest.fixture
-def known_other_classes(defect_class):
-    return tuple(rule for rule in KNOWN if rule[0] != defect_class)
-
-
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_settings_templates_misc(operation, series_study, authed_client, ids):
@@ -103,7 +93,7 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
         )
         def exercise(case):
             case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-            check_case(case, client, invalid_body=invalid_body, known=KNOWN, not_found=not_found)
+            check_case(case, client, invalid_body=invalid_body, not_found=not_found)
 
         exercise()
 
@@ -160,13 +150,10 @@ def test_pin_missing_key(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", AUDIT_OPERATIONS)
-@pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
-def test_pin_audit_offset(
-    operation, defect_class, series_study, authed_client, known_other_classes
-):
+def test_pin_audit_offset(operation, series_study, authed_client):
     actor = _principal(series_study, operation)
     case = operation.Case(query={"offset": 9223372036854775808}, headers=authorized_headers(actor))
-    response = check_case(case, authed_client(series_study, actor), known=known_other_classes)
+    response = check_case(case, authed_client(series_study, actor))
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 

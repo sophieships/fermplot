@@ -7,7 +7,6 @@ from app.schemas.run_comparison_treatments import (
     TreatmentTimeExclusion,
     TreatmentTimeResult,
 )
-from app.schemas.runs import RunComparisonTimeResult
 from app.schemas.series import SeriesSummary
 from app.services.comparison_at_time import ComparisonAtTimes
 from app.services.treatment_statistics import treatment_values
@@ -27,18 +26,6 @@ def treatment_summary(
         max=TreatmentStatistics(**treatment_values([summary.max for summary in summaries])),
         mean=TreatmentStatistics(**treatment_values([summary.mean for summary in summaries])),
     )
-
-
-def _exclusion(cell: RunComparisonTimeResult) -> TreatmentTimeExclusion:
-    if cell.series_count > 1:
-        reason = "multiple_series"
-    elif cell.tie_count > 1:
-        reason = "tie"
-    elif cell.distance_hours is not None:
-        reason = "out_of_tolerance"
-    else:
-        reason = "no_value"
-    return TreatmentTimeExclusion(run_id=cell.run_id, reason=reason)
 
 
 def treatment_time_results(
@@ -62,8 +49,8 @@ def treatment_time_results(
             values, excluded = [], []
             unit = None
             for cell in cells:
-                if cell.value is None:
-                    excluded.append(_exclusion(cell))
+                if cell.reason is not None:
+                    excluded.append(TreatmentTimeExclusion(run_id=cell.run_id, reason=cell.reason))
                 elif compatible:
                     values.append(cell.value)
                     unit = cell.unit

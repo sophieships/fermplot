@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
+import { LoadError } from '@/components/load-error';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -33,6 +35,7 @@ import {
 } from '@/lib/validation/experiment-actions.schema';
 import { ArchivedFromStatusSchema } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { useCompletionWarnings } from '../hooks/use-completion-warnings';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { INCOMPLETE_REASON_LABELS } from '../lib/completion-display';
 import { designSelectClass } from '../lib/design-utils';
@@ -47,6 +50,19 @@ const descriptions: Partial<Record<TransitionAction, string>> = {
   reopen: 'Existing conclusions and completion milestones remain unchanged.',
   archive: 'The design, runs and history are retained.',
 };
+function warningChanges(
+  reviewed: readonly CompletionAcknowledgmentReason[],
+  current: readonly CompletionAcknowledgmentReason[]
+): string[] {
+  return [
+    ...current
+      .filter((code) => !reviewed.includes(code))
+      .map((code) => `New warning: ${INCOMPLETE_REASON_LABELS[code]}`),
+    ...reviewed
+      .filter((code) => !current.includes(code))
+      .map((code) => `Resolved warning: ${INCOMPLETE_REASON_LABELS[code]}`),
+  ];
+}
 function TransitionDialog({
   experiment,
   action,
@@ -62,7 +78,8 @@ function TransitionDialog({
   const [reason, setReason] = useState(''),
     [conclusion, setConclusion] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
-  const [incomplete, setIncomplete] = useState<CompletionAcknowledgmentReason[] | null>(null);
+  const [incomplete, setIncomplete] = useState<CompletionAcknowledgmentReason[]>([]);
+  const [changedWarnings, setChangedWarnings] = useState<string[]>([]);
   const [restoreAs, setRestoreAs] = useState('');
   const [changeReason, setChangeReason] = useState<ChangeReason | null>(null);
   const [changeReasonNote, setChangeReasonNote] = useState('');
@@ -77,9 +94,27 @@ function TransitionDialog({
     onDenied: onClose,
     onRefused: (detail) => {
       const parsed = CompletionAcknowledgmentDetailSchema.safeParse(detail);
-      if (parsed.success) setIncomplete(parsed.data.reasons);
+      if (parsed.success) {
+        setIncomplete(parsed.data.reasons);
+        setAcknowledged(false);
+        setChangedWarnings([]);
+      }
     },
   });
+  const latest = command.latest?.find((row) => row.id === experiment.id);
+  const reviewsWarnings = action === 'complete' && command.conflict;
+  const latestWarnings = useCompletionWarnings(latest, reviewsWarnings);
+  const [loadedWarnings, setLoadedWarnings] = useState(latestWarnings.data);
+  if (latestWarnings.data && latestWarnings.data !== loadedWarnings) {
+    setLoadedWarnings(latestWarnings.data);
+    const changes = warningChanges(incomplete, latestWarnings.data);
+    if (changes.length > 0) {
+      setIncomplete(latestWarnings.data);
+      setAcknowledged(false);
+      setChangedWarnings(changes);
+    }
+  }
+  const hasWarnings = incomplete.length > 0;
   function dismiss() {
     if (command.pending) setOpen(false);
     else {
@@ -89,7 +124,7 @@ function TransitionDialog({
   }
   async function save() {
     if (!allowed) return;
-    if (action === 'complete' && incomplete && !acknowledged) {
+    if (action === 'complete' && hasWarnings && !acknowledged) {
       command.localError('Acknowledge the incomplete response evidence listed above.');
       return;
     }
@@ -134,10 +169,9 @@ function TransitionDialog({
     if (await command.submit(parsed.data, { [experiment.id]: experiment.record_revision }))
       onClose();
   }
-  const latest = command.latest?.find((row) => row.id === experiment.id);
   const editable = latest ?? experiment;
   const archivedFrom = ArchivedFromStatusSchema.safeParse(editable.archived_from_status).data;
-  const needsReason = action === 'complete' ? incomplete !== null : action !== 'start';
+  const needsReason = action === 'complete' ? hasWarnings : action !== 'start';
   return (
     <>
       {!open && (
@@ -184,7 +218,7 @@ function TransitionDialog({
                       onChange={(event) => setConclusion(event.target.value)}
                     />
                   </div>
-                  {incomplete && (
+                  {hasWarnings && (
                     <div className="space-y-2 rounded-md border p-3">
                       <p className="text-sm font-medium">
                         This experiment&apos;s evidence is incomplete:
@@ -199,7 +233,10 @@ function TransitionDialog({
                           type="checkbox"
                           className="mt-1 accent-primary"
                           checked={acknowledged}
-                          onChange={(event) => setAcknowledged(event.target.checked)}
+                          onChange={(event) => {
+                            setAcknowledged(event.target.checked);
+                            setChangedWarnings([]);
+                          }}
                         />
                         <span>
                           I acknowledge that this completion freezes the incomplete evidence listed
@@ -275,8 +312,35 @@ function TransitionDialog({
             <ExperimentActionFeedback
               command={command}
               parentIds={[experiment.id]}
-              canAccept={allowed && Boolean(latest && transitionAvailable(latest, action))}
-            />
+              canAccept={
+                allowed &&
+                Boolean(latest && transitionAvailable(latest, action)) &&
+                (!reviewsWarnings || (latestWarnings.isSuccess && (!hasWarnings || acknowledged)))
+              }
+            >
+              {latestWarnings.isError && (
+                <LoadError
+                  error={latestWarnings.error}
+                  onRetry={() => void latestWarnings.refetch()}
+                />
+              )}
+              {changedWarnings.length > 0 && (
+                <Alert variant="error">
+                  <AlertDescription>
+                    <p>
+                      {hasWarnings
+                        ? 'The completion warnings changed. Acknowledge the current list above.'
+                        : 'The completion warnings were resolved.'}
+                    </p>
+                    <ul className="list-disc space-y-1 pl-5">
+                      {changedWarnings.map((change) => (
+                        <li key={change}>{change}</li>
+                      ))}
+                    </ul>
+                  </AlertDescription>
+                </Alert>
+              )}
+            </ExperimentActionFeedback>
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={dismiss}>
                 {command.pending ? 'Close and recover later' : 'Cancel'}

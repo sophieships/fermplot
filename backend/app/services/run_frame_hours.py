@@ -1,9 +1,12 @@
 """The elapsed hours a timestamped process-phase bound or sample stores on its run's origin."""
 
 from datetime import UTC, datetime
+from math import isfinite
+from typing import Literal, NamedTuple
 
 from app.core.elapsed import elapsed_hours, project_instant
 from app.kernel.refusals import Refusal, RefusalKind
+from app.schemas.series import SeriesView
 
 # Supplied hours are typed or exported to a few decimals, so they are held to 3.6 s
 # rather than to the 1e-9 h a rebase moves a point by.
@@ -51,6 +54,35 @@ def sample_instant(
         except OverflowError:
             return None
     return instant
+
+
+class SamplePlacement(NamedTuple):
+    """Where a sample falls in a comparison view, or why it has no place there."""
+
+    source_hours: float | None
+    run_hours: float | None
+    instant: datetime | None
+    view_hours: float | None
+    missing: Literal["missing_absolute_timestamps", "missing_relative_time"] | None
+
+
+def place_sample(
+    hours: float | None, instant: datetime | None, view: SeriesView
+) -> SamplePlacement:
+    """Place a sample in a view, reading hours without an instant as hours from the run origin."""
+    source_hours = hours if hours is not None and isfinite(hours) else None
+    placed = sample_instant(source_hours, instant, view.run_origin_ts_utc)
+    run_hours = sample_run_hours(source_hours, instant, view.run_origin_ts_utc)
+    view_hours = run_hours
+    if view.anchor_ts_utc is not None:
+        view_hours = None if placed is None else elapsed_hours(placed, view.anchor_ts_utc)
+    missing = None
+    if view.frame == "run_relative":
+        if run_hours is None:
+            missing = "missing_relative_time"
+    elif placed is None:
+        missing = "missing_absolute_timestamps"
+    return SamplePlacement(source_hours, run_hours, placed, view_hours, missing)
 
 
 def hours_on_origin(

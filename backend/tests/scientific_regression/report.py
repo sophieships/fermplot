@@ -318,7 +318,11 @@ def verify_candidate():
     names = {path.stem for path in directory.glob("*.json") if path.name != "invocation.json"}
     assert names == set(actual_cases), "candidate case inventory differs"
     for case, actual in actual_cases.items():
-        assert json.loads((directory / f"{case}.json").read_text()) == actual, case
+        path = directory / f"{case}.json"
+        changes = differences(json.loads(path.read_text()), actual)
+        assert not changes, (
+            f"{case}: candidate differs at {', '.join(field for field, _, _ in changes[:8])}; candidate: {path}"
+        )
     print(
         f"Verified complete candidate baseline in {directory}; committed expectations remain unchanged"
     )
