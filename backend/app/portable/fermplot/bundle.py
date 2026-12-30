@@ -70,7 +70,11 @@ def series(path: str | Path) -> dict[str, dict[str, Any]]:
 def readings(
     path: str | Path, component: Literal["timeseries", "assays"] = "timeseries"
 ) -> Iterator[dict[str, str]]:
-    """Stream allowlisted CSV columns. Each download retains its own run identity and revision."""
+    """Stream allowlisted CSV columns. Each download retains its own run identity and revision.
+
+    A structured assay result has an empty ``value`` here. Its JSON is in the ``value_json``
+    column of the v5 bundle's ``assays.csv``.
+    """
     with ZipFile(path) as bundle:
         manifest = _load_manifest(bundle, component)
         header = {
