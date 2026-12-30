@@ -5,6 +5,7 @@ import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fe
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseDefinition } from '@/__tests__/fixtures/response';
 import { testQueryWrapper } from '@/__tests__/query-client';
+import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
 import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
@@ -36,6 +37,7 @@ import {
 const STUDY = '/api/experiments/{experiment_id}';
 const TRANSITIONS = '/api/experiments/{experiment_id}/transitions';
 const REFERENCES = '/api/experiments/{experiment_id}/reference-runs';
+const REMOVE = '/api/experiments/{experiment_id}/reference-runs/{run_id}/remove';
 const RESPONSES = '/api/experiments/{experiment_id}/responses';
 const MATRIX = '/api/experiments/{experiment_id}/matrix';
 const admin = { auth: { role: 'admin' } } as const;
@@ -88,6 +90,25 @@ const receipt: ExperimentReceipt = {
   result: { kind: 'experiment', id, record_revision: '2', context_revision: '1' },
 };
 
+const interval: ReferenceRun = {
+  id,
+  run_id: runId,
+  run_name: run.name,
+  run_status: RunStatus.COMPLETED,
+  label: 'Reference',
+  position: 1,
+  added_at: experiment.created_at,
+  added_change_id: id,
+  removed_at: null,
+  removed_change_id: null,
+  historical: false,
+};
+const replacement: ReferenceRun = {
+  ...interval,
+  id: otherId,
+  added_change_id: otherId,
+  label: 'Replacement',
+};
 const noReferences = { references: [], total: 0, limit: 20, offset: 0 };
 let api: ApiFetchStub;
 const transitions = () => api.requestsTo('post', TRANSITIONS).map(command);
@@ -554,6 +575,148 @@ it('adds separately labeled references with an explicit display order', async ()
   });
 });
 
+/** Like the server, removal closes whichever interval of the run is active at the matched revision. */
+function serveReferences() {
+  const server = { revision: '1', active: [interval] };
+  api.on('get', STUDY, () => ({ ...experiment, record_revision: server.revision }));
+  api.on('get', REFERENCES, () =>
+    versioned(
+      { references: server.active, total: server.active.length, limit: 20, offset: 0 },
+      server.revision
+    )
+  );
+  api.on('post', REMOVE, ({ headers, pathParams }) => {
+    if (headers.get('If-Match') !== studyEtag(server.revision)) return refusal(412, 'Changed');
+    server.active = server.active.filter((item) => item.run_id !== pathParams.run_id);
+    server.revision = String(Number(server.revision) + 1);
+    return { ...receipt, operation: 'experiment.references.remove' };
+  });
+  return server;
+}
+const removals = () => api.requestsTo('post', REMOVE).map(command);
+async function openRemoval() {
+  const server = serveReferences();
+  const view = await renderStudy(<ExperimentReferences experiment={experiment} active />, admin);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Remove reference Reference' }));
+  return { server, user, view };
+}
+
+it('removes the reviewed reference', async () => {
+  const { server, user } = await openRemoval();
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  expect(await screen.findByText('No active reference runs.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(server.active).toEqual([]);
+  expect(removals()).toEqual([
+    {
+      path: `/api/experiments/${id}/reference-runs/${runId}/remove`,
+      body: {},
+      key: expect.stringMatching(/^ui-/),
+      revision: studyEtag('1'),
+    },
+  ]);
+});
+
+it('replays a reference removal whose response was lost', async () => {
+  const { user } = await openRemoval();
+  api.on(
+    'post',
+    REMOVE,
+    inTurn(connectionLost, { ...receipt, operation: 'experiment.references.remove' })
+  );
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  await user.click(await screen.findByRole('button', { name: 'Retry saved request' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  const [first, retry] = removals();
+  expect(retry).toEqual(first);
+});
+
+it('removes the same reference interval after reviewing a newer revision', async () => {
+  const { server, user } = await openRemoval();
+  server.revision = '2';
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  const accept = await loadLatest(user);
+  await waitFor(() => expect(accept).toBeEnabled());
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(server.active).toEqual([]);
+  const [conflicted, retried] = removals();
+  expect(retried.revision).toBe(studyEtag('2'));
+  expect(retried.key).not.toBe(conflicted.key);
+});
+
+it('keeps a replacement reference that appears during a removal conflict', async () => {
+  const { server, user } = await openRemoval();
+  Object.assign(server, { revision: '3', active: [replacement] });
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  const accept = await loadLatest(user);
+  expect(await screen.findByText(/was removed and added again/)).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Remove reference' })).toBeDisabled();
+  expect(removals()).toHaveLength(1);
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(await screen.findByRole('button', { name: 'Remove reference Replacement' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Remove Replacement · Reference run');
+  expect(server.active).toEqual([replacement]);
+});
+
+it('blocks removal of a reference that was already removed', async () => {
+  const { server, user } = await openRemoval();
+  Object.assign(server, { revision: '2', active: [] });
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  const accept = await loadLatest(user);
+  expect(await screen.findByText('This reference was already removed.')).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(await screen.findByText('No active reference runs.')).toBeInTheDocument();
+  expect(removals()).toHaveLength(1);
+});
+
+it('blocks removal while the references come from another revision', async () => {
+  const { server, user } = await openRemoval();
+  server.revision = '3';
+  api.on('get', STUDY, { ...experiment, record_revision: '2' });
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  const accept = await loadLatest(user);
+  expect(await screen.findByText(/changed while its references were loading/)).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+
+  api.on('get', STUDY, { ...experiment, record_revision: '3' });
+  await loadLatest(user);
+  await waitFor(() => expect(accept).toBeEnabled());
+});
+
+it('keeps a replacement reference when the page refreshes under an open removal', async () => {
+  const { server, user, view } = await openRemoval();
+  Object.assign(server, { revision: '3', active: [replacement] });
+  view.rerender(
+    <ExperimentReferences experiment={{ ...experiment, record_revision: '3' }} active />
+  );
+  await user.click(screen.getByRole('button', { name: 'Remove reference' }));
+  await screen.findByRole('button', { name: 'Load latest experiments' });
+  expect(removals()[0].revision).toBe(studyEtag('1'));
+  expect(server.active).toEqual([replacement]);
+});
+
+it('reads the references again when the experiment revision advances', async () => {
+  const server = serveReferences();
+  const view = await renderStudy(<ExperimentReferences experiment={experiment} active />, admin);
+  await screen.findByRole('button', { name: 'Remove reference Reference' });
+  Object.assign(server, { revision: '3', active: [replacement] });
+  view.rerender(
+    <ExperimentReferences experiment={{ ...experiment, record_revision: '3' }} active />
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Remove reference Replacement' })
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: 'Remove reference Reference' })
+  ).not.toBeInTheDocument();
+});
+
 it('says why Add reference run is unavailable at the reference limit', async () => {
   api.on('get', REFERENCES, () => versioned({ references: [], total: 12, limit: 20, offset: 0 }));
   await renderStudy(<ExperimentReferences experiment={experiment} active />, admin);
@@ -575,24 +738,11 @@ it('requires the complete parent map and explicit reference removal for atomic m
     experimentName: 'Destination',
     acknowledgeReference: false,
   };
-  const reference = {
-    id,
-    run_id: runId,
-    run_name: run.name,
-    run_status: RunStatus.COMPLETED,
-    label: 'Reference',
-    position: 1,
-    added_at: experiment.created_at,
-    added_change_id: id,
-    removed_at: null,
-    removed_change_id: null,
-    historical: false,
-  };
   const review = {
     parents: [experiment, destination],
     runs: [{ ...run, experiment_id: id }],
     units: [draft.unit!],
-    references: { [otherId]: [reference] },
+    references: { [otherId]: [interval] },
   };
   expect(prepareMoves([draft], 'Correct home', review).ok).toBe(false);
   const prepared = prepareMoves([{ ...draft, acknowledgeReference: true }], 'Correct home', review);
