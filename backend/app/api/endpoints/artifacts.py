@@ -236,7 +236,7 @@ def post_artifact(
         slot,
         prepare=lambda: service.prepare(actor, spec, expected_capture=capture),
         handler=lambda context, prepared: service.create_artifact(
-            db, context, spec, prepared, pinned_compare=capture is not None
+            db, context, spec, prepared, expected_capture=capture
         ),
         check_visibility=lambda: None,
         capability="artifacts",
@@ -398,7 +398,7 @@ def post_artifact_version(
             _commanded(db, context, artifact_id, if_match),
             spec,
             prepared,
-            pinned_compare=capture is not None,
+            expected_capture=capture,
         ),
         check_visibility=check_visibility,
         capability="artifacts",

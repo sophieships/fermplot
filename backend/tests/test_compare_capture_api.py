@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import Artifact, RunEvent
+from app.models.domain import Artifact, Run, RunEvent
 from tests.artifact_fixtures import (
     ORIGIN,
     _create,
@@ -192,25 +192,58 @@ def test_a_stale_capture_pin_publishes_no_new_version(series_study):
     assert payload["compare_capture"] == current_spec["compare_capture"]
 
 
-def test_a_capture_pin_outdated_after_preparation_publishes_no_new_version(series_study):
+def _record_second_shift(study):
+    _record_shift(study, study.run_ids[1], 2)
+
+
+def _switch_active_plan(study):
+    _activate_plan(study.engine, study.catalogue)
+
+
+def _change_while_blocked(study, locked, change, command):
+    """Apply ``change`` while ``command`` waits, already prepared, on the ``locked`` row."""
+    model, identity = locked
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with Session(study.engine) as blocker:
+            blocker.get_one(model, identity, with_for_update=True)
+            pending = pool.submit(command)
+            wait_for_blocked_session(blocker)
+            change(study)
+        return pending.result(timeout=30)
+
+
+@pytest.mark.parametrize("change", [_record_second_shift, _switch_active_plan])
+def test_a_capture_pin_outdated_after_preparation_publishes_no_new_version(series_study, change):
     study = series_study
     _record_shift(study, study.run_ids[0], 1)
     spec = _capture_spec(study)
     artifact_id = _created_artifact(study, spec)
     before = _saved_evidence(study, artifact_id)
 
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        with Session(study.engine) as blocker:
-            # The command locks the artifact only after its preparation snapshot has closed.
-            blocker.get_one(Artifact, artifact_id, with_for_update=True)
-            pending = pool.submit(_post_version, study, artifact_id, spec)
-            wait_for_blocked_session(blocker)
-            _record_shift(study, study.run_ids[1], 2)
-        refused = pending.result(timeout=30)
+    refused = _change_while_blocked(
+        study,
+        (Artifact, artifact_id),
+        change,
+        lambda: _post_version(study, artifact_id, spec),
+    )
 
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "compare_capture_inputs_changed"
     assert _saved_evidence(study, artifact_id) == before
+
+
+def test_a_plan_switch_after_preparation_publishes_no_pinned_artifact(series_study):
+    study = series_study
+    _record_shift(study, study.run_ids[0], 1)
+    spec = _capture_spec(study)
+
+    refused = _change_while_blocked(
+        study, (Run, study.run_ids[0]), _switch_active_plan, lambda: _create(study, spec)
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "compare_capture_inputs_changed"
+    assert study.client.get("/api/artifacts").json()["items"] == []
 
 
 def test_compare_capture_freezes_each_anchor_and_refuses_changed_inputs(artifact_study):
