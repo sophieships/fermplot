@@ -18,6 +18,7 @@ from app.services.block_failure_messages import BLOCK_FAILURE_MESSAGES, block_me
 from app.services.gas_flow_check import GasProblem
 from app.services.layout_unit_failure_messages import layout_unit_message
 from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
+from app.services.run_origin_sample_hours import origin_hours_message
 from app.services.workbook_failure_messages import workbook_message
 
 GENERIC_FAILURE_MESSAGE = (
@@ -59,6 +60,9 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         ),
         "run_origin_changed": (
             "The run's time origin changed during ingestion. The attempt can be retried."
+        ),
+        "run_origin_hours_disagree": (
+            "Stored sample hours disagree with the origin this file gives the run."
         ),
         "clock_restart": "The file has a time that is earlier than the time above it.",
         "csv_column_before_time": (
@@ -190,6 +194,8 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             )
         if "rule" in detail:
             return f"Column {column}: unit {_quoted(detail.get('value'))} {detail['rule']}."
+    if code == "run_origin_hours_disagree":
+        return origin_hours_message(detail, _quoted)
     if code == "non_finite_value" and detail.get("canonical_unit") is not None:
         return _unconvertible_message(detail)
     whole = (

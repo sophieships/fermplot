@@ -10,7 +10,7 @@ from app.core.experiment_status import ExperimentStatus
 from app.core.listing import OffsetPage
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead
-from app.schemas.common import ResponseModel, Revision
+from app.schemas.common import ResponseModel, Revision, allow_omitted_response_fields
 
 ExperimentTypeInput = Literal[
     "process_development", "optimization", "characterization", "comparison", "other"
@@ -105,11 +105,26 @@ class ExperimentRead(ResponseModel):
     archived_from_status: Literal["planned", "active", "completed"] | None = None
 
 
+CompletionIncompleteReason = Literal[
+    "no_response_definitions",
+    "unexecuted_units",
+    "uncomputed_response",
+    "unavailable_response",
+    "stale_response",
+    "non_value_response",
+]
+
+
 class ExperimentDetail(ExperimentRead):
     """Experiment with resolved owner and predecessor references."""
 
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("completion_warnings")
+    )
+
     owner: ExperimentOwner | None
     predecessor: ExperimentPredecessor | None
+    completion_warnings: list[CompletionIncompleteReason] | MISSING = MISSING
 
 
 class ExperimentListResponse(OffsetPage):

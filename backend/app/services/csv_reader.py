@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from app.kernel.refusals import CodedError
@@ -23,8 +23,9 @@ class CsvStructureError(CodedError, ValueError):
     """A file whose header or record framing cannot be read at all.
 
     ``code`` is one of ``header_missing``, ``header_invalid``, ``header_empty``,
-    ``header_duplicate`` or ``row_invalid``; the optional positions let a caller
-    re-word the refusal in its own vocabulary.
+    ``header_duplicate``, ``row_invalid``, ``quote_unterminated`` or
+    ``quote_misplaced``; the optional positions let a caller re-word the refusal in its
+    own vocabulary.
     """
 
     def __init__(
@@ -102,6 +103,58 @@ def normalize_headers(raw_columns: Sequence[str]) -> tuple[CsvHeaderField, ...]:
     return tuple(fields)
 
 
+class _FramedRecords:
+    """Records of decoded text, refusing one that a stray quote may have extended.
+
+    Without ``strict``, ``csv.reader`` lets the end of the file, or a quote on a later
+    row, close a stray quote, and the rows between become text of one cell. ``strict``
+    also refuses text after a closing quote, as in ``"5" tube``, so it applies only to a
+    record that spans lines: on one line that text loses no row.
+    """
+
+    def __init__(self, text: str) -> None:
+        self._exhausted = False
+        self._record_lines: list[str] = []
+        self._reader = csv.reader(self._lines(text))
+
+    @property
+    def line_num(self) -> int:
+        """Return the physical line the last record ended on."""
+        return self._reader.line_num
+
+    def _lines(self, text: str) -> Iterator[str]:
+        for line in io.StringIO(text, newline=""):
+            self._record_lines.append(line)
+            yield line
+        self._exhausted = True
+
+    def __iter__(self) -> Iterator[list[str]]:
+        return self
+
+    def __next__(self) -> list[str]:
+        first_line = self._reader.line_num + 1
+        self._record_lines.clear()
+        cells = next(self._reader)
+        # The reader asks for a line past the end inside a record only when a quote is open.
+        if self._exhausted:
+            raise CsvStructureError(
+                "quote_unterminated",
+                f"The record starting on row {first_line} has a quoted cell that never closes",
+                row=first_line,
+            )
+        if len(self._record_lines) > 1:
+            try:
+                next(csv.reader(self._record_lines, strict=True))
+            except csv.Error as exc:
+                raise CsvStructureError(
+                    "quote_misplaced",
+                    f"The record starting on row {first_line} continues onto a later row and "
+                    "has a missing or misplaced quote",
+                    row=first_line,
+                ) from exc
+        return cells
+
+
 def read_csv_document(text: str) -> CsvDocument:
     """Read decoded text into its normalized header and every non-blank record.
 
@@ -110,9 +163,10 @@ def read_csv_document(text: str) -> CsvDocument:
 
     Raises:
         CsvStructureError: The file has no header row, or the framing of the header or
-            of some record is not valid CSV.
+            of some record is not valid CSV, such as a quoted cell that never closes or
+            a record spanning lines with text after a closing quote.
     """
-    reader = csv.reader(io.StringIO(text, newline=""))
+    reader = _FramedRecords(text)
     try:
         raw_columns = next(reader)
     except StopIteration as exc:

@@ -47,28 +47,31 @@ def main() -> int:
         minimum=0,
         blank="parse",
     )
-    engine = create_worker_engine()
-    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    purge_thread = threading.Thread(
-        target=purge_sessions_until_stopped,
-        args=(session_factory, stopping),
-        kwargs={"interval_seconds": purge_seconds},
-        name="session-purge",
-    )
-    purge_thread.start()
     sweep_interval, sweep_age = reservation_sweep.sweep_settings()
-    sweep_thread = threading.Thread(
-        target=reservation_sweep.run_until_stopped,
-        args=(engine, stopping),
-        kwargs={
-            "storage_root": resolve_upload_storage_dir(),
-            "interval_seconds": sweep_interval,
-            "older_than": sweep_age,
-        },
-        name="reservation-sweep",
-    )
-    sweep_thread.start()
+    storage_root = resolve_upload_storage_dir()
+    engine = create_worker_engine()
+    started: list[threading.Thread] = []
     try:
+        session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        purge_thread = threading.Thread(
+            target=purge_sessions_until_stopped,
+            args=(session_factory, stopping),
+            kwargs={"interval_seconds": purge_seconds},
+            name="session-purge",
+        )
+        sweep_thread = threading.Thread(
+            target=reservation_sweep.run_until_stopped,
+            args=(engine, stopping),
+            kwargs={
+                "storage_root": storage_root,
+                "interval_seconds": sweep_interval,
+                "older_than": sweep_age,
+            },
+            name="reservation-sweep",
+        )
+        for thread in (purge_thread, sweep_thread):
+            thread.start()
+            started.append(thread)
         job_threads, job_engines = start_job_threads(stopping, recompute_engine=engine)
         logger.info("Worker started")
         stopping.wait()
@@ -79,8 +82,8 @@ def main() -> int:
         logger.info("Worker stopped")
     finally:
         stopping.set()
-        purge_thread.join()
-        sweep_thread.join()
+        for thread in started:
+            thread.join()
         engine.dispose()
     return 0
 

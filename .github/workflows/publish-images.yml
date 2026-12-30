@@ -30,7 +30,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.check.outputs.tag }}
-      latest: ${{ steps.check.outputs.latest }}
       matrix: ${{ steps.check.outputs.matrix }}
       backend_digest: ${{ steps.check.outputs.backend_digest }}
       frontend_digest: ${{ steps.check.outputs.frontend_digest }}
@@ -66,7 +65,6 @@ jobs:
           [ "$green" != 0 ] || die "$SHA has no green CI run on main and no merge train status. Main coalesces runs, and a train's status is on the last commit it landed; publish a main commit that has one."
 
           tag="sha-${SHA:0:9}"
-          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" || die "cannot read main's head; refusing."
 
           # imagetools reports a missing tag as "<ref>: not found". Any other failure
           # refuses: taking an unreachable registry for a missing tag would push over a release.
@@ -96,7 +94,6 @@ jobs:
 
           {
             echo "tag=$tag"
-            echo "latest=$([ "$head" = "$SHA" ] && echo true || echo false)"
             echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
 
@@ -265,20 +262,24 @@ jobs:
           subject-digest: ${{ steps.manifests.outputs.frontend_digest }}
 
       # :latest moves only after both images exist, and only to main's head: a publish of
-      # an older commit must not move production's default backwards.
+      # an older commit must not move production's default backwards. A re-run of this job
+      # keeps the check job's outputs, so main's head is read here.
       - name: Move latest
         env:
           TAG: ${{ needs.check.outputs.tag }}
-          LATEST: ${{ needs.check.outputs.latest }}
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
         run: |
           set -euo pipefail
-          if [ "$LATEST" != true ]; then
-            echo "Left \`:latest\` in place: the commit is not main's head." >> "$GITHUB_STEP_SUMMARY"
+          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" \
+            || { echo "::error::cannot read main's head; refusing to move :latest."; exit 1; }
+          if [ "$head" != "$SHA" ]; then
+            echo "Left \`:latest\` in place: $SHA is not main's head ($head)." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           for image in backend frontend; do
             docker buildx imagetools create --tag "$IMAGES/$image:latest" "$IMAGES/$image:$TAG" || {
-              echo "::error::$IMAGES/$image:latest did not move, and any image before it in backend, frontend order is already at $TAG; the deploy host would pull a mismatched set. Re-run, or point the moved tags back at the previous release."
+              echo "::error::$IMAGES/$image:latest did not move, and any image before it in backend, frontend order is already at $TAG; the deploy host would pull a mismatched set. Re-run while $SHA is still main's head, publish main's head, or point the moved tags back at the previous release."
               exit 1
             }
           done

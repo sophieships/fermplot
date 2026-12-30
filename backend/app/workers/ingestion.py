@@ -59,7 +59,7 @@ from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JsonValue
 from app.services.command_receipts import CommandContext
 from app.services.curation.actions import load_curation_action
-from app.services.curation.remap_handler import RemapHandler, RemapTarget
+from app.services.curation.remap_handler import REMAP_FAILED_CODE, RemapHandler, RemapTarget
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
@@ -73,6 +73,7 @@ from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionP
 from app.services.initiating_authority import initiating_workspace_is_authorized
 from app.services.jobs import NewJob, enqueue, enqueue_unreceipted
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_origin_sample_hours import RunOriginHoursDisagree
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
 from app.workers import job_queue
 from app.workers.engine import create_worker_engine
@@ -118,7 +119,6 @@ _ATTEMPT_COLUMNS = (
 )
 
 SINGLE_ATTEMPT_KINDS = frozenset({"remap_metric", "reverse_remap"})
-REMAP_FAILED_CODE = "remap_metric_reprocess_failed"
 AUTHORITY_REVOKED_CODE = "authority_revoked"
 
 QueuedBy = CommandContext | Principal
@@ -619,7 +619,11 @@ class IngestionWorker:
             if failed_action is None:
                 self._rollback()
             if single_attempt:
-                if envelope.code not in {AUTHORITY_REVOKED_CODE, RemapSupersededError.code}:
+                if envelope.code not in {
+                    AUTHORITY_REVOKED_CODE,
+                    RemapSupersededError.code,
+                    RunOriginHoursDisagree.code,
+                }:
                     envelope = replace(
                         envelope,
                         code=REMAP_FAILED_CODE,

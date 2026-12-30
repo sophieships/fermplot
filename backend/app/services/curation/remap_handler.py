@@ -52,11 +52,31 @@ from app.services.curation_target_identity import column_target_identity
 from app.services.gas_flow_check import CheckedBinding, GasProblem, check_mapping_binding
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.run_origin_sample_hours import RunOriginHoursDisagree
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 logger = logging.getLogger(__name__)
 
-REPROCESS_FAILED_MESSAGE = safe_failure_message("remap_metric_reprocess_failed", {})
+REMAP_FAILED_CODE = "remap_metric_reprocess_failed"
+
+
+@dataclass(frozen=True)
+class _ReprocessFailure:
+    """The code, client-safe message and context a failed reprocess records."""
+
+    code: str
+    message: str
+    context: Mapping[str, object]
+
+
+def _reprocess_failure(error: Exception) -> _ReprocessFailure:
+    """Keep the refusal a person can act on; any other error records the generic cause."""
+    code, context = (
+        (error.code, error.context)
+        if isinstance(error, RunOriginHoursDisagree)
+        else (REMAP_FAILED_CODE, {})
+    )
+    return _ReprocessFailure(code, safe_failure_message(code, context), context)
 
 
 @dataclass(frozen=True)
@@ -157,15 +177,17 @@ class RemapHandler:
                 self._db.rollback()
             restore_mapping_state(self._db, mapping, before_mapping)
             logger.exception("remap_metric reprocess failed for mapping %s", mapping.id)
+            failure = _reprocess_failure(exc)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
+                failure,
                 ctx=ctx,
                 job=job,
                 current_step="remap_metric",
             )
             error: ErrorSnapshot = {
                 "type": type(exc).__name__,
-                "message": REPROCESS_FAILED_MESSAGE,
+                "message": failure.message,
             }
             failed_before_state: RemapBeforeState = {
                 "mapping": before_mapping,
@@ -201,7 +223,7 @@ class RemapHandler:
                 workspace_id=self._workspace_id,
             )
             raise RemapMetricError(
-                REPROCESS_FAILED_MESSAGE,
+                failure.message,
                 failed_action,
             ) from exc
 
@@ -308,15 +330,17 @@ class RemapHandler:
             action.status = original_status
             action.reversed_by_action_id = original_reversed_by_action_id
             logger.exception("reverse remap_metric reprocess failed for mapping %s", mapping.id)
+            failure = _reprocess_failure(exc)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
+                failure,
                 ctx=ctx,
                 job=job,
                 current_step="reverse_remap",
             )
             error: ErrorSnapshot = {
                 "type": type(exc).__name__,
-                "message": REPROCESS_FAILED_MESSAGE,
+                "message": failure.message,
             }
             failed_before_state: ReverseRemapBeforeState = {"mapping": current_mapping}
             failed_after_state: ReverseRemapFailedAfterState = {
@@ -345,7 +369,7 @@ class RemapHandler:
                 workspace_id=self._workspace_id,
             )
             raise RemapMetricError(
-                REPROCESS_FAILED_MESSAGE,
+                failure.message,
                 failed_reversal,
             ) from exc
 
@@ -437,6 +461,7 @@ class RemapHandler:
     def _record_failed_reprocess_job(
         self,
         mapping: MetricMapping,
+        failure: _ReprocessFailure,
         *,
         ctx: AuditContext,
         job: IngestionJob | None = None,
@@ -452,9 +477,10 @@ class RemapHandler:
             self._db.add(job)
         job.status = "failed"
         job.current_step = current_step
-        job.error_message = REPROCESS_FAILED_MESSAGE
+        job.error_message = failure.message
         job.error_detail = {
-            "code": "remap_metric_reprocess_failed",
+            **failure.context,
+            "code": failure.code,
             "mapping_id": str(mapping.id),
             "data_source_id": str(mapping.data_source_id),
             "column_name": mapping.column_name,

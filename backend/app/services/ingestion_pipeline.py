@@ -108,6 +108,7 @@ from app.services.ingestion_artifacts import (
 from app.services.measurement_channels import ChannelPoint, write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
+from app.services.run_origin_sample_hours import RunOriginHoursDisagree
 from app.services.run_time_frame_publication import RunOriginChanged, publish_ingestion_time_frame
 from app.services.sample_writes import (
     apply_assay_quality_rules,
@@ -2044,8 +2045,8 @@ class IngestionPipeline:
     ) -> None:
         try:
             publish_ingestion_time_frame(self._db, job, data_source, parsed_origin)
-        except RunOriginChanged as exc:
-            self._fail_step(job, "parse", str(exc), code=exc.code)
+        except (RunOriginChanged, RunOriginHoursDisagree) as exc:
+            self._fail_step(job, "parse", str(exc), code=exc.code, context=exc.context)
             raise
 
     def _find_completed_job(self, data_source: DataSource) -> IngestionJob | None:

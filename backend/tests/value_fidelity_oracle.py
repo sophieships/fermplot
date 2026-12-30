@@ -7,6 +7,7 @@ import json
 import math
 import os
 import secrets
+import sys
 import tempfile
 from datetime import UTC, datetime
 from fractions import Fraction
@@ -37,7 +38,7 @@ FILE_SPECS = {
 }
 
 
-def _stable_json(value: Any, level: int = 0) -> str:
+def stable_json(value: Any, level: int = 0) -> str:
     """Render JSON with sorted keys and Python's exact binary64 ``repr``."""
     indent = "  " * level
     child_indent = "  " * (level + 1)
@@ -46,14 +47,14 @@ def _stable_json(value: Any, level: int = 0) -> str:
             return "{}"
         items = [
             f"{child_indent}{json.dumps(key, ensure_ascii=False)}: "
-            f"{_stable_json(value[key], level + 1)}"
+            f"{stable_json(value[key], level + 1)}"
             for key in sorted(value)
         ]
         return "{\n" + ",\n".join(items) + f"\n{indent}}}"
     if isinstance(value, list):
         if not value:
             return "[]"
-        items = [f"{child_indent}{_stable_json(item, level + 1)}" for item in value]
+        items = [f"{child_indent}{stable_json(item, level + 1)}" for item in value]
         return "[\n" + ",\n".join(items) + f"\n{indent}]"
     if isinstance(value, float):
         if not math.isfinite(value):
@@ -170,10 +171,11 @@ def _set_upload_anchor(data_source_id: str) -> None:
 
 def _observed_rows(data_source_id: str) -> dict[str, list[dict[str, Any]]]:
     from app.db.database import SessionLocal
-    from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel
+    from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, Unit
 
     source_id = UUID(data_source_id)
     with SessionLocal() as db:
+        unit_symbols = dict(db.query(Unit.id, Unit.symbol).all())
         channels = (
             db.query(MeasurementChannel)
             .filter(MeasurementChannel.data_source_id == source_id)
@@ -185,14 +187,19 @@ def _observed_rows(data_source_id: str) -> dict[str, list[dict[str, Any]]]:
             n = channel.point_count
             qualities = channel.quality or [0] * n
             stamps = channel.ts_utc or [None] * n
+            source_values = channel.source_value or channel.value
+            flags = channel.flag_detail or {}
             for i in range(n):
                 val = channel.value[i]
                 measurements.append(
                     {
                         "quality": CHANNEL_QUALITY_CODES[qualities[i]],
                         "row_index": channel.row_index[i],
+                        "source_unit": unit_symbols.get(channel.source_unit_id),
+                        "source_value": source_values[i],
                         "time_hours": channel.time_hours[i],
                         "ts_utc": _iso(stamps[i]),
+                        "validation_flags": flags.get(str(channel.row_index[i])),
                         "value_numeric": None if math.isnan(val) else val,
                         "variable": channel.column_name,
                     }
@@ -320,6 +327,7 @@ def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
         for key, value in comparison_response.json().items()
         if key
         not in {
+            "calculation_version",
             "fingerprint",
             "catalog_fingerprint",
             "events",
@@ -343,6 +351,7 @@ def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
         series["observation_origins"] = decode_origins(series["observation_origins"])
     return {
         **rows,
+        "catalog_fingerprint": run_data_response.json()["catalog_fingerprint"],
         "data_source_id": accepted["data_source_id"],
         "comparison": comparison,
         "run_data": run_data,
@@ -350,18 +359,68 @@ def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
     }
 
 
+def _renamed(value: Any, names: dict[str, str]) -> Any:
+    if isinstance(value, dict):
+        return {key: _renamed(item, names) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_renamed(item, names) for item in value]
+    return names.get(value, value) if isinstance(value, str) else value
+
+
+def with_stable_identities(observed: dict[str, Any]) -> dict[str, Any]:
+    """Name each generated identity after the stored object it belongs to.
+
+    A reference to any other object keeps its generated value and so never matches the fixture.
+    """
+    from app.db.database import SessionLocal
+    from app.models.domain import MeasurementChannel, MeasurementType
+
+    names = {
+        observed["data_source_id"]: "data_source",
+        observed["catalog_fingerprint"]: "catalog_fingerprint",
+    }
+    with SessionLocal() as db:
+        for acquisition_id, column, metric_id, code in (
+            db.query(
+                MeasurementChannel.acquisition_id,
+                MeasurementChannel.column_name,
+                MeasurementType.id,
+                MeasurementType.code,
+            )
+            .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+            .filter(MeasurementChannel.data_source_id == UUID(observed["data_source_id"]))
+        ):
+            names[str(acquisition_id)] = f"acquisition:{column}"
+            names[str(metric_id)] = f"metric:{code}"
+    for variable in observed["run_data"]["variables"]:
+        names[variable["series_id"]] = f"series:{variable['variable_name']}"
+    return _renamed(observed, names)
+
+
+def fixture_text(files: dict[str, Any]) -> str:
+    """Serialize the observations of every fixture file as the content of expected.json."""
+    return stable_json({"files": files, "format_version": 1}) + "\n"
+
+
 def main() -> None:
     """Regenerate expected.json through the shared production observation path."""
-    from app.db.test_database import own_test_database, validate_test_database_environment
-    from tests.unit_resolution_support import ingest_session
+    from app.db.routing_guard import without_libpq_routing_environment
+    from app.db.test_database import (
+        TestDatabaseSafetyError,
+        own_test_database,
+        validate_test_database_environment,
+    )
 
     config = validate_test_database_environment()
-    os.environ["DATABASE_URL"] = config.database_url
+    if "app.db.database" in sys.modules:
+        raise TestDatabaseSafetyError("This process has already bound a database engine")
+    os.environ.update(config.child_environment())
     os.environ["AUTH_MODE"] = "jwt"
     os.environ.setdefault("JWT_SECRET", secrets.token_urlsafe(32))
     os.environ.setdefault("RATE_LIMIT_UPLOAD", "100/minute")
 
     with (
+        without_libpq_routing_environment(),
         own_test_database(config),
         tempfile.TemporaryDirectory(prefix="fermplot-value-fidelity-") as upload_dir,
     ):
@@ -373,20 +432,15 @@ def main() -> None:
         from app.db.database import SessionLocal
         from app.db.seeds.runner import seed_metrics
         from app.main import app
+        from tests.unit_resolution_support import ingest_session
 
         with SessionLocal() as db:
             seed_metrics(db)
         limiter.enabled = False
         with TestClient(app) as client:
-            expected = {
-                "files": {
-                    filename: observe_file(client, filename, ingest_session())
-                    for filename in FILE_SPECS
-                },
-                "format_version": 1,
+            files = {
+                filename: with_stable_identities(observe_file(client, filename, ingest_session()))
+                for filename in FILE_SPECS
             }
 
-    (FIXTURE_DIR / "expected.json").write_text(
-        _stable_json(expected) + "\n",
-        encoding="utf-8",
-    )
+    (FIXTURE_DIR / "expected.json").write_text(fixture_text(files), encoding="utf-8")

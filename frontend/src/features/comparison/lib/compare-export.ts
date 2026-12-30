@@ -6,6 +6,7 @@ import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortRunSeries } from './compare-cohort';
 import type { LiveComparisonSnapshot } from './comparison-provenance';
+import type { TreatmentExclusion } from './treatment-exclusions';
 import {
   type TreatmentQuantiles,
   type TreatmentSpread,
@@ -288,6 +289,10 @@ function statisticCells(
   ];
 }
 
+function exclusionsCell(exclusions: readonly TreatmentExclusion[] | undefined): string | null {
+  return exclusions?.length ? JSON.stringify(exclusions) : null;
+}
+
 export function treatmentSeriesCsv(
   panels: readonly CohortPanel[],
   spread: TreatmentSpread,
@@ -295,18 +300,36 @@ export function treatmentSeriesCsv(
 ): string {
   const rows = panels.flatMap(({ treatment }) =>
     treatment
-      ? treatmentPointRows(treatment).map(({ time, treatment: label, statistics }) => [
-          time,
-          label,
-          ...statisticCells(statistics, treatment.quantiles),
-          treatment.grid.panel_id,
-          treatment.grid.panel.metric_code,
-          treatment.grid.panel.unit_symbol,
-          treatment.grid.panel.frame,
-        ])
+      ? treatmentPointRows(treatment).map(
+          ({ time, treatment: label, statistics, seriesCount, exclusions }) => [
+            time,
+            label,
+            ...statisticCells(statistics, treatment.quantiles),
+            treatment.grid.panel_id,
+            treatment.grid.panel.metric_code,
+            treatment.grid.panel.unit_symbol,
+            treatment.grid.panel.frame,
+            seriesCount + exclusions.length,
+            seriesCount,
+            exclusionsCell(exclusions),
+          ]
+        )
       : []
   );
-  return treatmentCsv(['panel_id', 'metric', 'unit', 'coordinate_group'], rows, spread, provenance);
+  return treatmentCsv(
+    [
+      'panel_id',
+      'metric',
+      'unit',
+      'coordinate_group',
+      'treatment_n',
+      'series_n',
+      'series_exclusions',
+    ],
+    rows,
+    spread,
+    provenance
+  );
 }
 
 export function treatmentSummaryCsv(
@@ -319,8 +342,10 @@ export function treatmentSummaryCsv(
   const rows = treatments.flatMap(({ id, label, run_ids }) =>
     columns.map(({ column, panelId, cells }) => {
       const cell = cells.get(id);
+      const atTime = column.aggregation === 'at_t';
+      const exclusions = exclusionsCell(cell?.exclusions);
       return [
-        column.aggregation === 'at_t' ? (column.atHours ?? 0) : null,
+        atTime ? (column.atHours ?? 0) : null,
         label,
         ...statisticCells(cell?.statistics, quantiles),
         panelId ?? null,
@@ -328,11 +353,21 @@ export function treatmentSummaryCsv(
         cell?.unit ?? null,
         column.aggregation,
         run_ids.length,
+        atTime ? null : exclusions,
+        atTime ? exclusions : null,
       ];
     })
   );
   return treatmentCsv(
-    ['panel_id', 'metric', 'unit', 'aggregation', 'treatment_n'],
+    [
+      'panel_id',
+      'metric',
+      'unit',
+      'aggregation',
+      'treatment_n',
+      'series_exclusions',
+      'time_exclusions',
+    ],
     rows,
     spread,
     provenance

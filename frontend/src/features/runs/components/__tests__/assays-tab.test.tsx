@@ -1,16 +1,17 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
 import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
-import type { AssayResultRead } from '@/lib/api/endpoints/samples';
+import type { AssayResultRead, SampleReceipt } from '@/lib/api/endpoints/samples';
 import { AssaysTab } from '../assays-tab';
 import {
   assayPosted,
   assayReceipt,
   chooseAnalyte,
   openAnalytes,
+  pinReaderZone,
   RESULTS,
   RUN_ID,
   renderAssays,
@@ -80,23 +81,14 @@ const analytes = async () => (await resultRows()).map((cells) => cells[2]);
 async function enterResult(code: string, hours: string) {
   await userEvent.click(await screen.findByRole('button', { name: 'Add assay result' }));
   await userEvent.type(screen.getByLabelText('Sample code'), code);
-  await userEvent.type(screen.getByLabelText('Sample time (h)'), hours);
+  await userEvent.type(screen.getByLabelText(/sample time/i), hours);
   await openAnalytes();
   await chooseAnalyte('Glucose');
   await userEvent.type(screen.getByLabelText('Value'), '3.3');
   await save();
 }
 
-// formatTimestamp keeps each formatter in the zone it was built in, so the reader's zone is set
-// before the first render of the file.
-const hostZone = process.env.TZ;
-beforeAll(() => {
-  process.env.TZ = 'America/New_York';
-});
-afterAll(() => {
-  if (hostZone === undefined) delete process.env.TZ;
-  else process.env.TZ = hostZone;
-});
+pinReaderZone();
 
 beforeEach(() => {
   api = serveCommands();
@@ -161,6 +153,24 @@ describe('the results table', () => {
     );
     await renderAssays();
     expect((await resultRows())[0].slice(0, 5)).toEqual(['--', '--', 'Observation', 'clear', '--']);
+  });
+
+  it('shows structured values as JSON and leaves the marker to absent ones', async () => {
+    serveResults(
+      result({ id: 'o', metric_display_name: 'Peaks', value_json: { area: [1.5, null] } }),
+      result({ id: 'l', metric_display_name: 'Trace', value_json: [0.1, 'low'] }),
+      result({ id: 'e', metric_display_name: 'Empty', value_json: [] }),
+      result({ id: 'a', metric_display_name: 'Absent' })
+    );
+    await renderAssays();
+
+    const shown = (await resultRows()).map((cells) => [cells[2], cells[3]]);
+    expect(Object.fromEntries(shown)).toEqual({
+      Peaks: '{"area":[1.5,null]}',
+      Trace: '[0.1,"low"]',
+      Empty: '[]',
+      Absent: '--',
+    });
   });
 
   it('renders each quality flag as a glyph and a label, never the raw enum', async () => {
@@ -380,6 +390,51 @@ describe('manual entry', () => {
     expect(screen.getByLabelText('Sample code')).toHaveValue('S-123');
   });
 
+  it.each([
+    ['save', () => assayReceipt('11')],
+    [
+      'duplicate refusal',
+      () =>
+        refusal(409, {
+          code: 'assay_result_exists',
+          message: 'An assay result already exists for this sample, analyte, and method.',
+          existing_result_id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+        }),
+    ],
+  ])('keeps a newer entry when the refresh after a %s fails and is retried', async (_, reply) => {
+    const response = deferredReply<SampleReceipt>();
+    api.on('post', SAMPLE_RESULTS, () => response.promise);
+    await renderAssays();
+    await enterResult('S-001', '2');
+    await waitFor(() => expect(api.requestsTo('post', SAMPLE_RESULTS)).toHaveLength(1));
+
+    const newer = [
+      ['Sample code', 'S-003', 'S-003'],
+      ['Value', '7.7', 7.7],
+    ] as const;
+    for (const [label, text] of newer) {
+      await userEvent.clear(screen.getByLabelText(label));
+      await userEvent.type(screen.getByLabelText(label), text);
+    }
+    const expectNewerEntry = () => {
+      for (const [label, , shown] of newer) {
+        expect(screen.getByLabelText(label)).toBeVisible();
+        expect(screen.getByLabelText(label)).toHaveValue(shown);
+      }
+    };
+    api.on('get', RESULTS, refusal(500, 'Results are offline.'));
+    response.resolve(reply());
+
+    expect(await screen.findByText('Results are offline.')).toBeVisible();
+    expectNewerEntry();
+
+    serveResults(glucose, lactate);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await analytes()).toEqual(['Lactate', 'Glucose']);
+    expect(screen.queryByText('Results are offline.')).not.toBeInTheDocument();
+    expectNewerEntry();
+  });
+
   it('is open at once when the run has no results', async () => {
     serveResults();
     await renderAssays();
@@ -429,6 +484,15 @@ describe('in a phone-width column', () => {
     );
     expect(within(item).getByText('HPLC')).toBeInTheDocument();
     expect(within(item).getByText('20')).toBeInTheDocument();
+  });
+
+  it('leads a structured result with its JSON', async () => {
+    serveResults({ ...glucose, value_numeric: null, value_json: { area: [1.5, null] } });
+    await renderAssays();
+
+    const [item] = await items();
+    expect(within(item).getByText('{"area":[1.5,null]}')).toBeInTheDocument();
+    expect(within(item).queryByText('--')).not.toBeInTheDocument();
   });
 
   it('leads a censored result with its bound, and reverses from the sort direction button', async () => {

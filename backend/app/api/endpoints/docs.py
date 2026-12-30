@@ -2,16 +2,33 @@
 
 from typing import TypedDict, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError
 
+from app.api.refusals import TEXT, coded_refusal, refusal_responses
 from app.auth import require_auth, require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import engine
+from app.kernel.refusals import Refusal, RefusalKind
 from app.schemas.auth import Principal
 
 router = APIRouter()
+
+_DATABASE_UNAVAILABLE = refusal_responses(
+    503,
+    "The database could not be reached",
+    coded_refusal("database_unavailable", message=TEXT),
+)
+
+
+class _DatabaseUnavailable(Refusal):
+    def __init__(self) -> None:
+        super().__init__(
+            RefusalKind.UNAVAILABLE,
+            "database_unavailable",
+            message="Database temporarily unavailable",
+        )
 
 
 _SchemaColumn = TypedDict(
@@ -54,6 +71,7 @@ _TableSummaries = TypedDict("_TableSummaries", {"tables": list[_TableSummary]})
 @router.get(
     "/schema",
     response_model=None,
+    responses=_DATABASE_UNAVAILABLE,
     summary="Get live database schema information",
     dependencies=[Depends(require_platform_admin)],
 )
@@ -117,12 +135,13 @@ def get_database_schema(
         return schema_info
 
     except OperationalError as exc:
-        raise HTTPException(status_code=503, detail="Database temporarily unavailable") from exc
+        raise _DatabaseUnavailable from exc
 
 
 @router.get(
     "/schema/tables",
     response_model=None,
+    responses=_DATABASE_UNAVAILABLE,
     summary="Get table list with row counts",
     dependencies=[Depends(require_platform_admin)],
 )
@@ -154,4 +173,4 @@ def get_table_summary(
         return {"tables": tables}
 
     except OperationalError as exc:
-        raise HTTPException(status_code=503, detail="Database temporarily unavailable") from exc
+        raise _DatabaseUnavailable from exc

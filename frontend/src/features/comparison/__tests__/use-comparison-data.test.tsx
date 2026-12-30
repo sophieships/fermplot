@@ -26,12 +26,14 @@ import {
   CLOCK_ALIGNMENT_FALLBACK_NOTICE,
   type ComparisonRequestParams,
   useComparisonData,
+  usePinnedSnapshot,
 } from '../hooks/use-comparison-data';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import {
   clockSpanFallbackNotice,
   shouldFallbackToRelativeAlignment,
 } from '../lib/comparison-chart-options';
+import { parseComparisonSnapshot } from '../lib/comparison-provenance';
 
 const RUN_A = 'aaaaaaaa-1111-4222-8333-444444444444';
 const RUN_B = 'bbbbbbbb-1111-4222-8333-444444444444';
@@ -111,6 +113,23 @@ function revisionResponse(revision: string) {
   });
 }
 
+class RevisionChannel {
+  static current: RevisionChannel;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  constructor() {
+    RevisionChannel.current = this;
+  }
+  close() {}
+}
+
+function broadcastRevision(dataRevision: string) {
+  RevisionChannel.current.onmessage?.(
+    new MessageEvent('message', {
+      data: { scopeKey: 'person:workspace', runId: RUN_A, dataRevision },
+    })
+  );
+}
+
 let api: ApiFetchStub;
 const compared = () => api.requestsTo('post', COMPARE).map((request) => request.body);
 
@@ -139,11 +158,16 @@ function compare(
   onFallback: (alignment: CompareAlignment) => void = () => undefined
 ) {
   return renderHook(
-    (changed: Partial<ComparisonRequestParams>) =>
-      useComparisonData(
-        { runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation', ...params, ...changed },
-        onFallback
-      ),
+    (changed: Partial<ComparisonRequestParams>) => {
+      const request: ComparisonRequestParams = {
+        runIds: [RUN_A],
+        metrics: ['ph'],
+        alignment: 'inoculation',
+        ...params,
+        ...changed,
+      };
+      return useComparisonData(request, usePinnedSnapshot(request.snapshot), onFallback);
+    },
     { initialProps: {}, wrapper: TestAuthProvider }
   );
 }
@@ -156,6 +180,7 @@ const advance = (ms: number) =>
   });
 
 beforeEach(() => {
+  vi.stubGlobal('BroadcastChannel', RevisionChannel);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   api = stubApiFetch();
   serveRevisions(() => '0');
@@ -329,6 +354,7 @@ describe('the clock-time fallback', () => {
           alignment,
           data: useComparisonData(
             { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment },
+            usePinnedSnapshot(undefined),
             setAlignment
           ),
         };
@@ -448,15 +474,6 @@ describe('input revisions', () => {
   };
 
   it('reloads on a cross-tab revision and ignores an older in-flight cohort', async () => {
-    class RevisionChannel {
-      static current: RevisionChannel;
-      onmessage: ((event: MessageEvent) => void) | null = null;
-      constructor() {
-        RevisionChannel.current = this;
-      }
-      close() {}
-    }
-    vi.stubGlobal('BroadcastChannel', RevisionChannel);
     let latestRevision = '0';
     serveRevisions(() => latestRevision);
     const older = deferredBody<RunComparisonResponse>();
@@ -467,13 +484,7 @@ describe('input revisions', () => {
 
     for (const [index, revision] of ['1', '2'].entries()) {
       latestRevision = revision;
-      act(() =>
-        RevisionChannel.current.onmessage?.(
-          new MessageEvent('message', {
-            data: { scopeKey: 'person:workspace', runId: RUN_A, dataRevision: revision },
-          })
-        )
-      );
+      act(() => broadcastRevision(revision));
       await waitFor(() => expect(compared()).toHaveLength(index + 2));
       expect(result.current.comparison?.fingerprint).toBe('0'.repeat(64));
     }
@@ -585,19 +596,115 @@ describe('input revisions', () => {
     expect(api.requestsTo('get', '/api/runs/{run_id}')).toHaveLength(1);
   });
 
-  it('checks the current response fingerprint when opening a v1 link', async () => {
-    api.on(
-      'post',
-      COMPARE,
-      response({ series_representation: 'acquisition-v2', fingerprint: 'c'.repeat(64) })
-    );
-    const { result } = compare({ snapshot });
+  describe.each<[string, () => void]>([
+    ['window focus', () => window.dispatchEvent(new Event('focus'))],
+    ['reconnecting', () => window.dispatchEvent(new Event('online'))],
+    ['a cross-tab revision', () => broadcastRevision('1')],
+  ])('on %s', (_, signal) => {
+    const pinnedRequest = {
+      expected_revisions: [{ run_id: RUN_A, expected_data_revision: '0' }],
+      expected_catalog_fingerprint: CATALOG,
+    };
+
+    async function signalAndSettle() {
+      await act(async () => {
+        signal();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    }
+
+    it('keeps the conflict on a pinned link until an explicit refresh', async () => {
+      serveRevisions(() => '1');
+      api.on('post', COMPARE, inTurn<RunComparisonResponse>(conflict, revisionResponse('1')));
+      const { result } = compare({ snapshot });
+      await waitFor(() => expect(result.current.error).toContain('out of date'));
+
+      await signalAndSettle();
+      expect(result.current.error).toContain('out of date');
+      expect(result.current.comparison).toBeNull();
+      expect(compared()).toMatchObject([pinnedRequest]);
+
+      act(() => result.current.reload());
+      await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('1'.repeat(64)));
+      expect(result.current.error).toBeNull();
+      expect(compared().slice(1)).toMatchObject([
+        { expected_revisions: [{ run_id: RUN_A, expected_data_revision: '1' }] },
+      ]);
+    });
+
+    it('lets a pinned load in flight finish on its reviewed capture', async () => {
+      serveRevisions(() => '1');
+      const pinned = deferredReply<RunComparisonResponse>();
+      api.on('post', COMPARE, inTurn(pinned.promise, revisionResponse('1')));
+      const { result } = compare({ snapshot });
+      await waitFor(() => expect(compared()).toHaveLength(1));
+
+      await signalAndSettle();
+      await act(async () => pinned.resolve(response({ fingerprint: snapshot.fingerprint })));
+      await waitFor(() =>
+        expect(result.current.comparison?.fingerprint).toBe(snapshot.fingerprint)
+      );
+      expect(compared()).toMatchObject([pinnedRequest]);
+    });
+
+    it('keeps a loaded pinned comparison, and follows the data again after a refresh', async () => {
+      let revision = '0';
+      serveRevisions(() => revision);
+      api.on('post', COMPARE, () =>
+        revision === '0'
+          ? response({ fingerprint: snapshot.fingerprint })
+          : revisionResponse(revision)
+      );
+      const { result } = compare({ snapshot });
+      await waitFor(() => expect(result.current.comparison).not.toBeNull());
+
+      await signalAndSettle();
+      expect(compared()).toMatchObject([pinnedRequest]);
+
+      act(() => result.current.reload());
+      await waitFor(() => expect(compared()).toHaveLength(2));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      revision = '1';
+      act(signal);
+      await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('1'.repeat(64)));
+    });
+
+    it('rereads an unpinned comparison', async () => {
+      let revision = '0';
+      serveRevisions(() => revision);
+      api.on('post', COMPARE, () => revisionResponse(revision));
+      const { result } = compare();
+      await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('0'.repeat(64)));
+
+      revision = '1';
+      act(signal);
+      await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('1'.repeat(64)));
+    });
+  });
+
+  it.each([
+    ['without a calculation version', snapshot],
+    [
+      'from an earlier calculation version',
+      { ...snapshot, series_representation: 'acquisition-v2' as const, calculation_version: 1 },
+    ],
+  ])('asks for a refresh when unchanged inputs open a link %s', async (_, saved) => {
+    const pinned = parseComparisonSnapshot(JSON.stringify(saved));
+    expect(pinned).toEqual(saved);
+    api.on('post', COMPARE, response({ calculation_version: 2, fingerprint: 'c'.repeat(64) }));
+    const { result } = compare({ snapshot: pinned });
 
     await waitFor(() =>
       expect(result.current.error).toBe(
         'This shared comparison no longer matches its saved parameters. Refresh to load the current comparison.'
       )
     );
+    expect(result.current.comparison).toBeNull();
     expect(compared()).toHaveLength(1);
+
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.comparison?.calculation_version).toBe(2));
+    expect(result.current.error).toBeNull();
   });
 });

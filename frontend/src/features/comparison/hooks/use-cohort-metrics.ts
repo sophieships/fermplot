@@ -4,6 +4,7 @@ import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { metricNameWithoutUnit } from '@/lib/units';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import type { PinnedSnapshotRef } from './use-comparison-data';
 
 // Only the metric list is needed, so the request asks for the smallest series the endpoint
 // sends (`max_points_per_series` floor 10); unfiltered, a cohort change fetched a megabyte.
@@ -28,7 +29,11 @@ function metricOption(metric: RunComparisonResponse['metrics'][number]): Plottab
   };
 }
 
-export function useCohortMetrics(runIds: readonly string[], enabled: boolean): CohortMetrics {
+export function useCohortMetrics(
+  runIds: readonly string[],
+  enabled: boolean,
+  pinnedSnapshotRef: PinnedSnapshotRef
+): CohortMetrics {
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
     queryKey: ['cohort-metrics', scopeKey, runIds],
@@ -51,6 +56,8 @@ export function useCohortMetrics(runIds: readonly string[], enabled: boolean): C
       return responses;
     },
     enabled: enabled && runIds.length > 0,
+    // A list that lost a plotted metric would disable the pinned comparison and clear it.
+    refetchOnReconnect: () => !pinnedSnapshotRef.current,
     select: (responses) => ({
       events: Object.assign({}, ...responses.map((response) => response.events)),
       runs: responses.flatMap((response) => response.runs),
