@@ -6,6 +6,7 @@ import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
+import type { PreparedStudy } from '@/lib/api/endpoints/study-results';
 import { RunStatus } from '@/lib/run-status';
 import { ExperimentLifecycle } from '../components/experiment-lifecycle';
 import { ExperimentReferences } from '../components/experiment-references';
@@ -23,10 +24,12 @@ import {
   studyEtag,
   versioned,
 } from './api-fixtures';
+import { cell, run as preparedRun, scalarResult, study } from './study-results-fixtures';
 
 const STUDY = '/api/experiments/{experiment_id}';
 const TRANSITIONS = '/api/experiments/{experiment_id}/transitions';
 const REFERENCES = '/api/experiments/{experiment_id}/reference-runs';
+const MATRIX = '/api/experiments/{experiment_id}/matrix';
 const admin = { auth: { role: 'admin' } } as const;
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const otherId = 'eeeeeeee-1111-4222-8333-444444444444';
@@ -283,6 +286,152 @@ it('requires deliberate revision review after a conflict and clears scope-privat
   signedInAs.scopeKey = 'person:another-workspace';
   view.rerender(<ExperimentLifecycle experiment={experiment} />);
   expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument();
+});
+
+/** Acknowledges one reviewed warning, meets a 412, then loads revision 2 with `latest` evidence. */
+async function conflictAfterAcknowledging(
+  latest: Partial<PreparedStudy>,
+  secondPage: PreparedStudy['rows'] = []
+) {
+  api.on(
+    'post',
+    TRANSITIONS,
+    inTurn(
+      refusal(409, {
+        code: 'completion_acknowledgment_required',
+        reasons: ['no_response_definitions'],
+      }),
+      refusal(412, 'Changed'),
+      receipt
+    )
+  );
+  api.on('get', STUDY, { ...experiment, record_revision: '2' });
+  api.on('get', REFERENCES, () => versioned(noReferences, '2'));
+  api.on('get', MATRIX, ({ query }) => {
+    const page = study({ record_revision: '2', ...latest });
+    return query.get('offset') === '0' ? page : { ...page, rows: secondPage };
+  });
+  await renderStudy(<ExperimentLifecycle experiment={experiment} />, admin);
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await user.click(await screen.findByRole('checkbox'));
+  await user.type(screen.getByLabelText(/Reason for completing/), 'Exploratory study');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await user.click(await screen.findByRole('button', { name: 'Load latest experiments' }));
+  const accept = await screen.findByRole('button', {
+    name: 'Use reviewed revisions for my changes',
+  });
+  return { user, accept };
+}
+const totals = (unexecuted_units: number) => ({ ...study().totals, unexecuted_units });
+
+it('requires a new acknowledgment when a conflict adds a completion warning', async () => {
+  const { user, accept } = await conflictAfterAcknowledging({
+    responses: [],
+    rows: [],
+    totals: totals(1),
+  });
+  expect(
+    await screen.findByText('New warning: planned units were never executed')
+  ).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+  expect(screen.getByRole('checkbox')).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Complete experiment' })).toBeDisabled();
+  expect(transitions()).toHaveLength(2);
+
+  await user.click(screen.getByRole('checkbox'));
+  const reason = screen.getByLabelText(/Reason for completing/);
+  await user.clear(reason);
+  await user.type(reason, 'The last unit was cancelled');
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(3));
+  expect(transitions()[2]).toMatchObject({
+    body: {
+      action: 'complete',
+      conclusion: 'Recorded conclusions',
+      acknowledge_incomplete: true,
+      reason: 'The last unit was cancelled',
+    },
+    revision: studyEtag('2'),
+  });
+  await waitFor(() => expect(screen.queryByLabelText('Conclusion')).not.toBeInTheDocument());
+});
+
+it('keeps the acknowledgment when a conflict leaves the completion warnings unchanged', async () => {
+  const { user, accept } = await conflictAfterAcknowledging({
+    responses: [],
+    rows: [],
+    totals: totals(0),
+  });
+  await waitFor(() => expect(accept).toBeEnabled());
+  expect(screen.getByRole('checkbox')).toBeChecked();
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(3));
+  const [, conflicted, retried] = transitions();
+  expect(retried.body).toEqual(conflicted.body);
+  expect(retried.body).toMatchObject({
+    acknowledge_incomplete: true,
+    reason: 'Exploratory study',
+  });
+  expect(retried.key).not.toBe(conflicted.key);
+  expect(retried.revision).toBe(studyEtag('2'));
+});
+
+it('lists every response warning found after a conflict', async () => {
+  const { accept } = await conflictAfterAcknowledging({
+    totals: totals(0),
+    rows: [
+      preparedRun({
+        cells: [
+          cell({ freshness: 'stale' }),
+          cell({ freshness: 'uncomputed', scalar: null }),
+          cell({ freshness: 'unavailable', scalar: null }),
+          cell({ scalar: { ...scalarResult(), outcome: 'missing', value: null } }),
+        ],
+      }),
+    ],
+  });
+  await screen.findByText('Resolved warning: this experiment has no response definitions');
+  expect(screen.getAllByText(/^New warning: /).map((item) => item.textContent)).toEqual([
+    'New warning: a response produced no numeric value',
+    'New warning: a response is out of date',
+    'New warning: a response’s stored result can no longer be read',
+    'New warning: a response has not been computed',
+  ]);
+  expect(accept).toBeDisabled();
+});
+
+it('finds a completion warning past the first page of runs', async () => {
+  const { accept } = await conflictAfterAcknowledging(
+    { totals: { ...totals(0), runs: 201 }, rows: [preparedRun()] },
+    [preparedRun({ cells: [cell({ freshness: 'stale' })] })]
+  );
+  expect(await screen.findByText('New warning: a response is out of date')).toBeInTheDocument();
+  expect(accept).toBeDisabled();
+});
+
+it('drops the acknowledgment when a conflict resolves every completion warning', async () => {
+  const { user, accept } = await conflictAfterAcknowledging({ totals: totals(0) });
+  await waitFor(() => expect(accept).toBeEnabled());
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  await user.click(accept);
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await waitFor(() => expect(transitions()).toHaveLength(3));
+  expect(transitions()[2].body).toEqual({
+    action: 'complete',
+    conclusion: 'Recorded conclusions',
+  });
+});
+
+it('blocks acceptance while the warnings come from another revision', async () => {
+  const { accept } = await conflictAfterAcknowledging({ record_revision: '3' });
+  expect(
+    await screen.findByText(/changed while its completion warnings were loading/)
+  ).toBeInTheDocument();
+  expect(accept).toBeDisabled();
 });
 
 it('adds separately labeled references with an explicit display order', async () => {
