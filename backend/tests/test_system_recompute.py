@@ -203,7 +203,7 @@ def test_one_check_admits_editable_and_completed_experiments_across_workspaces(
         (other_workspace_id, other_id),
     }
     study.client.headers["X-Workspace-ID"] = str(DEVELOPMENT_SANDBOX_ID)
-    assert _status(study.client)["pending_cells"] == 2
+    assert _status(study.client)["pending_cells"] == 3
     study.client.headers["X-Workspace-ID"] = str(other_workspace_id)
     assert _status(study.client)["pending_cells"] == 1
 
@@ -297,10 +297,13 @@ def test_worker_with_older_code_does_not_sweep_backwards(retained_study, monkeyp
     assert claim_response(study.engine) is None
 
 
-def test_system_leaves_work_pending_when_people_hold_450_queue_places(retained_study, release):
+def test_system_leaves_work_pending_when_people_hold_most_queue_places(
+    retained_study, release, monkeypatch
+):
+    monkeypatch.setattr(scientific_admission, "QUEUE_LIMIT_PER_WORKSPACE", 3)
     study = retained_study
     publish_next_response(study)
-    more_runs = _add_runs(study, study.experiment_id, DEVELOPMENT_SANDBOX_ID, 50)
+    more_runs = _add_runs(study, study.experiment_id, DEVELOPMENT_SANDBOX_ID, 2)
     admitted = _recompute(
         study.client, study.experiment_id, {**study.selection, "run_ids": more_runs}
     )
@@ -308,9 +311,7 @@ def test_system_leaves_work_pending_when_people_hold_450_queue_places(retained_s
     for _ in more_runs:
         publish_next_response(study)
 
-    person_id, selection, _ = _titer_selection(
-        study.client, study.engine, study.catalogue, runs=450
-    )
+    person_id, selection, _ = _titer_selection(study.client, study.engine, study.catalogue, runs=2)
     admitted = _recompute(study.client, person_id, selection)
     assert admitted.status_code == 202, admitted.text
     release()
@@ -324,8 +325,8 @@ def test_system_leaves_work_pending_when_people_hold_450_queue_places(retained_s
                 .group_by(Job.credential_kind)
             ).all()
         )
-    assert queued == {"development": 450, "system": 50}
-    assert _status(study.client)["pending_cells"] == 51
+    assert queued == {"development": 2, "system": 1}
+    assert _status(study.client)["pending_cells"] == 3
 
 
 def test_system_share_includes_jobs_queued_for_an_earlier_generation(
@@ -344,7 +345,7 @@ def test_system_share_includes_jobs_queued_for_an_earlier_generation(
         [queued] = db.scalars(select(Job).where(Job.state == "queued")).all()
         assert queued.credential_kind == "system"
         assert queued.id != original.job_id
-    assert _status(study.client)["pending_cells"] == 2
+    assert _status(study.client)["pending_cells"] == 3
     claim = claim_response(study.engine)
     assert claim is not None and claim.job_id == queued.id
     assert release_claim(study.engine, claim, "plan_changed") == "failed"

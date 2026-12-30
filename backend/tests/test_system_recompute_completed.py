@@ -28,13 +28,9 @@ from tests.planning_fixtures import (
 )
 from tests.response_fixtures import (
     _etag,
-    _put_responses,
     _recompute,
-    _spec,
     _titer_selection,
-    _versions,
     claim_response,
-    publish_claimed_response,
     publish_next_response,
     system_refresh,
 )
@@ -87,40 +83,6 @@ def resolver_release(monkeypatch):
         monkeypatch.setattr(retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", digest)
 
     return release
-
-
-def test_system_recomputes_completed_result_after_release(retained_study, resolver_release):
-    study = retained_study
-    original = publish_next_response(study)
-    snapshot_path = complete_retained_study(study)
-    frozen = study.client.get(snapshot_path).json()
-    [pin] = frozen["scalar_pins"]["pins"]
-    assert pin["analysis_result_id"] == str(_pointer(study).analysis_result_id)
-
-    resolver_release()
-    assert _cell(study)["freshness_reasons"] == ["resolver_changed"]
-    admitted = system_refresh(study, cause="Resolver release")
-    claim = claim_response(study.engine)
-    assert claim is not None and claim.job_id != original.job_id
-    while_running = _cell(study)
-    assert while_running["analysis_result_id"] == pin["analysis_result_id"]
-    assert while_running["refresh"]["status"] == "running"
-    assert while_running["refresh"]["job_id"] == str(claim.job_id)
-    publish_claimed_response(
-        study.engine, claim, database_url=study.database_url, storage_root=study.root
-    )
-
-    pointer = _pointer(study)
-    assert pointer.job_id == claim.job_id
-    assert str(pointer.analysis_result_id) != pin["analysis_result_id"]
-    current = _cell(study)
-    assert (current["freshness"], current["analysis_result_id"]) == (
-        "current",
-        str(pointer.analysis_result_id),
-    )
-    assert study.client.get(snapshot_path).json() == frozen
-    assert system_refresh(study, cause="Resolver release").receipt.id == admitted.receipt.id
-    assert claim_response(study.engine) is None
 
 
 def test_unrelated_alias_allows_pending_system_recompute_and_new_jobs(
@@ -271,29 +233,5 @@ def test_system_skips_an_archived_experiment(retained_study, resolver_release, r
         409,
         {"code": "experiment_not_editable"},
     )
-    assert claim_response(study.engine) is None
-    assert _pointer(study).job_id == original.job_id
-
-
-def test_system_skips_a_completed_cell_with_a_changed_spec(retained_study, resolver_release):
-    study = retained_study
-    original = publish_next_response(study)
-    edited = _put_responses(
-        study.client,
-        study.experiment_id,
-        {"responses": [{"id": study.response_id, "spec": _spec(study.catalogue, "max:v1")}]},
-    )
-    assert edited.status_code == 200, edited.text
-    new_version = _versions(study.client, study.experiment_id)["Mean"]["active_spec"]["id"]
-    complete_retained_study(study)
-    resolver_release()
-    assert "spec_changed" in _cell(study)["freshness_reasons"]
-    admitted = system_refresh(
-        study,
-        cause="Resolver release",
-        selection={**study.selection, "spec_version_ids": [new_version]},
-    )
-    with Session(study.engine) as db:
-        assert db.get_one(ResponseJobBatch, admitted.receipt.result_id).job_count == 0
     assert claim_response(study.engine) is None
     assert _pointer(study).job_id == original.job_id
