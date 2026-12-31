@@ -19,7 +19,12 @@ SERIES_LABEL_CHARS = 100
 ElapsedUnit = Literal["s", "min", "h", "d"]
 UnreadReason = Literal["text", "comment", "other", "flag", "side"]
 TimestampFormat = Literal[
-    "iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm", "mm/dd/yyyy hh:mm"
+    "iso8601",
+    "dd.mm.yyyy hh:mm:ss",
+    "mm/dd/yyyy hh:mm:ss am/pm",
+    "mm/dd/yyyy hh:mm",
+    "day_first",
+    "month_first",
 ]
 
 

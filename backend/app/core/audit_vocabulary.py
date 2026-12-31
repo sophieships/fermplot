@@ -54,6 +54,7 @@ class TargetType(StrEnum):
     ORGANISM = "organism"
     PILOT_CATALOGUE_PLAN = "pilot_catalogue_plan"
     PROCESS_PHASE = "process_phase"
+    REFERENCE_SET = "reference_set"
     REPORT_PUBLICATION = "report_publication"
     RESPONSE_JOB = "response_job"
     RETAINED_STORAGE = "retained_storage"

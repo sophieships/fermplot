@@ -18,3 +18,8 @@ left_out = [
 kind = "offline"
 columns = ["Glucose (g/L)", "Ethanol (g/L)", "Viability (%)"]
 faults = ["transposed", "several_vessels", "elapsed_hours", "comment", "percent_cells", "missing_time"]
+
+[metrics]
+"Glucose" = "glucose"
+"Ethanol" = "ethanol_conc"
+"Viability" = "viability_percent"

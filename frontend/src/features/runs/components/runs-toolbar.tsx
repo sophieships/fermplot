@@ -61,7 +61,7 @@ export function RunsToolbar({
         />
         <Input
           aria-label="Search runs"
-          placeholder="Search runs and notes"
+          placeholder="Search runs, strains, media, notes"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
           className="h-8 pl-9"
