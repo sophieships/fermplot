@@ -164,3 +164,11 @@ def test_a_binary_quality_choice_does_not_redefine_the_other_probes_opc_codes():
     (binary,) = draft.questions
     result = execute(data, answer(draft, {binary.id: "zero_good"}), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [7, 41]
+
+
+def test_unrelated_numeric_program_status_does_not_mark_the_entire_row():
+    data = b"Time (h),pH,custom_prog_status\n0,7,0.0\n1,5,0.0"
+    draft = propose(data)
+    (role,) = draft.questions
+    result = execute(data, answer(draft, {role.id: "identifier"}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 5]

@@ -25,6 +25,15 @@ def _name(text: str) -> str:
     return name.strip(" ._-/").casefold().removesuffix(".pv")
 
 
+def _status_columns(header: Sequence[str]) -> set[int]:
+    # Program status can also be a number. Only a bare status or a matching
+    # channel name gives numeric codes a measurement to describe.
+    names = {_name(h) for h in header if not _STATUS.search(h)}
+    return {
+        p for p, h in enumerate(header) if _STATUS.search(h) and (not _name(h) or _name(h) in names)
+    }
+
+
 def _pairs(
     header: Sequence[str], values: list[int], columns: list[int]
 ) -> tuple[list[list[int]], list[int]]:
@@ -51,7 +60,7 @@ def _pairs(
 def quality_signal(header: Sequence[str], rows: Iterable[Sequence[str]]) -> bool:
     if any(QUALITY_NAME.search(name) for name in header):
         return True
-    status_fields = {p for p, h in enumerate(header) if _STATUS.search(h)}
+    status_fields = _status_columns(header)
     seen = set()
     for row in rows:
         for p, cell in enumerate(row):
@@ -76,6 +85,7 @@ class QualityReview:
     def __init__(self, sheet: Sheet) -> None:
         self.sheet = sheet
         self.columns = {}
+        status_fields = _status_columns(sheet.header)
         for q, name in enumerate(sheet.header):
             labels = {t.strip().casefold() for _, t in sheet.cells(q) if t.strip()}
             if COMMENT_NAME.search(name) or (
@@ -89,7 +99,7 @@ class QualityReview:
                 and (
                     all(WORD.match(t) for t in labels)
                     or (
-                        _STATUS.search(name)
+                        q in status_fields
                         and any(
                             status(t, None) != "unknown" or t in {"true", "false"} for t in labels
                         )
