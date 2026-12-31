@@ -22152,6 +22152,8 @@
           },
           "display_name": {
             "maxLength": 100,
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Display Name",
             "type": "string"
           },
@@ -23449,6 +23451,7 @@
             "title": "Description"
           },
           "display_name": {
+            "minLength": 1,
             "title": "Display Name",
             "type": "string"
           },
@@ -23892,6 +23895,8 @@
           },
           "display_name": {
             "maxLength": 100,
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Display Name",
             "type": "string"
           },
