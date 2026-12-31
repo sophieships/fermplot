@@ -116,9 +116,8 @@ def get_current_principal(
                 select(OidcIdentity).where(OidcIdentity.user_id == current_principal.id)
             )
         if identity is not None:
-            current_principal.oidc_identity = LinkedIdentity(
-                issuer=identity.issuer, subject=identity.subject
-            )
+            linked = LinkedIdentity(issuer=identity.issuer, subject=identity.subject)
+            return current_principal.model_copy(update={"oidc_identity": linked})
     return current_principal
 
 
