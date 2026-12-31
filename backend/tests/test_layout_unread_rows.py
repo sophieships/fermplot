@@ -65,7 +65,6 @@ XLSX_ROWS = [
 GLUCOSE = "Glucose (g/L)"
 UNREAD_ROWS = {"csv": [4, 7], "xlsx": [5, 8]}
 READ_ROW_INDICES = {"csv": {1, 2, 4, 5}, "xlsx": {2, 3, 5, 6}}
-FEED_CELL = {"csv": {"row": 4}, "xlsx": {"row": 5, "cell": "'Vessel 1'!C5"}}
 TWO_CLOCKS = [
     "Sample,Time (h),Time (min),Glucose (g/L),Ethanol (g/L)",
     "BC12_1,0,0,40.1,0",
@@ -112,12 +111,12 @@ def _rows_add_up(result) -> bool:
 
 
 @pytest.mark.parametrize("kind", ["csv", "xlsx"])
-def test_without_unread_rows_a_feed_row_refuses_at_its_blank_time(kind):
-    code, context = _refused(_file(kind), _layout(kind))
-
-    assert code == "time_missing"
-    assert {key: context[key] for key in FEED_CELL[kind]} == FEED_CELL[kind]
-    assert (context["column"], context["value"]) == ("Time (h)", "")
+def test_without_unread_rows_a_feed_row_is_reported_at_its_blank_time(kind):
+    result = execute(_file(kind), _layout(kind), timezone=None)
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert (group["code"], group["count"]) == ("time_missing", 4)
+    assert sorted({item["row"] for item in group["items"]}) == UNREAD_ROWS[kind]
+    assert {item["text"] for item in group["items"]} == {"400", "0"}
 
 
 @pytest.mark.parametrize("kind", ["csv", "xlsx"])
@@ -146,13 +145,13 @@ def test_a_listed_text_no_row_holds_refuses_naming_the_column_and_the_text(kind)
 
 
 @pytest.mark.parametrize("kind", ["csv", "xlsx"])
-def test_a_blank_time_in_a_row_not_listed_still_refuses(kind):
+def test_a_blank_time_in_a_row_not_listed_is_reported(kind):
     extra = ("BC12,BC12_5,,18,13", ["BC12", "BC12_5", None, 18, 13])
 
-    code, context = _refused(_file(kind, extra), _layout(kind, unread_rows=FEED))
-
-    assert code == "time_missing"
-    assert context["row"] == UNREAD_ROWS[kind][1] + 1
+    result = execute(_file(kind, extra), _layout(kind, unread_rows=FEED), timezone=None)
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert group["code"] == "time_missing"
+    assert [item["text"] for item in group["items"]] == ["18", "13"]
 
 
 @pytest.mark.parametrize(
@@ -166,7 +165,12 @@ def test_a_blank_time_in_a_row_not_listed_still_refuses(kind):
 def test_a_workbook_cell_check_refuses_no_unread_row(cell, code):
     data = _xlsx([*XLSX_ROWS[:2], [None, "BC12_Feed", None, cell, 0], *XLSX_ROWS[3:]])
 
-    refused, context = _refused(data, _layout("xlsx"))
+    if code == "layout_display_scaled":
+        refused, context = _refused(data, _layout("xlsx"))
+    else:
+        read = execute(data, _layout("xlsx"), timezone=None)
+        group = read["metadata"]["accounting"]["omissions"][0]
+        refused, context = group["code"], group["items"][0]
     result = execute(data, _layout("xlsx", unread_rows=FEED), timezone=None)
 
     assert (refused, context["cell"]) == (code, "'Vessel 1'!D5")
@@ -180,10 +184,10 @@ def test_a_text_matches_the_trimmed_cell_exactly_case_included():
     layout = _layout("csv", unread_rows=FEED)
 
     read = execute(padded, layout, timezone=None)
-    code, context = _refused(folded, layout)
+    other = execute(folded, layout, timezone=None)
 
     assert read["metadata"]["accounting"]["unread_row_numbers"] == [4, 7]
-    assert (code, context["row"]) == ("time_missing", 4)
+    assert other["metadata"]["accounting"]["omissions"][0]["items"][0]["row"] == 4
 
 
 def test_an_unread_row_is_not_read_for_its_series_key():
@@ -325,7 +329,8 @@ def test_no_rows_are_offered_unread_unless_one_text_column_labels_only_them(rows
     result = execute(data, _answered(proposal, "unread"), timezone=None)
 
     assert [question.kind for question in proposal.questions] == ["identifier"]
-    assert result.get("error_code") == refusal
+    groups = result["metadata"]["accounting"].get("omissions", [])
+    assert [group["code"] for group in groups] == ([refusal] if refusal else [])
 
 
 def test_the_label_column_is_the_first_with_a_text_in_each_untimed_row_and_no_timed_row():
@@ -419,13 +424,10 @@ def test_an_inspection_asks_to_leave_out_the_feed_rows_it_shows(previewing, clie
 def test_a_preview_marks_the_unread_rows_and_reads_only_the_data_rows(previewing, client):
     staged_id = _staged(client, previewing, "fedbatch.csv", _csv())
 
-    refused = _previewed(client, previewing, staged_id, _layout("csv"), "UTC")
+    partial = _previewed(client, previewing, staged_id, _layout("csv"), "UTC")
     preview = _previewed(client, previewing, staged_id, _layout("csv", unread_rows=FEED), "UTC")
 
-    assert refused["refusal"]["code"] == "time_missing"
-    assert refused["refusal"]["message"] == (
-        "Row 4, column 'Time (h)' has no time for the reading in column 'Glucose (g/L)'."
-    )
+    assert partial["accounting"]["omissions"][0]["count"] == 4
     assert preview["refusal"] is None
     accounting = preview["accounting"]
     assert (accounting["rows_read"], accounting["rows_unread"]) == (4, 2)

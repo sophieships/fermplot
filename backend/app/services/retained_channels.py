@@ -124,10 +124,13 @@ class ChannelInputs:
         )
         self._prepared = [_Prepared(stored) for stored in self._cells.channels]
         self._exclusions = []
+        gaps = {row.channel.acquisition_id for row in self._cells.channels if row.import_gap}
         for stored in self._cells.channels:
             channel = stored.channel
             source = channel.source_unit_id
-            if channel.unit_id != approval.canonical_unit_id or not (
+            if channel.acquisition_id in gaps:
+                exclusion = "import_gap"
+            elif channel.unit_id != approval.canonical_unit_id or not (
                 source in approval.source_unit_ids
                 or (approval.absent_unit == "adopt_canonical" and source is None)
             ):
@@ -156,7 +159,7 @@ class ChannelInputs:
         return {
             self._cells.channels[index].channel.acquisition_id
             for index in np.unique(self._cells.channel[self._admitted()]).tolist()
-        }
+        } | {row.channel.acquisition_id for row in self._cells.channels if row.import_gap}
 
     def eligible_spans(
         self, origin: datetime | None, absolute: Set[UUID]

@@ -182,6 +182,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "time_not_numeric": MALFORMED_INPUT,
         "value_not_numeric": MALFORMED_INPUT,
         "timestamp_ambiguous_local_time": MALFORMED_INPUT,
+        "timestamp_calendar_invalid": MALFORMED_INPUT,
         "timestamp_format_invalid": MALFORMED_INPUT,
         "timestamp_locale_ambiguous": MALFORMED_INPUT,
         "timestamp_nonexistent_local_time": MALFORMED_INPUT,

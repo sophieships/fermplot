@@ -331,6 +331,7 @@ def _read_preview(
     rules: Rules,
     producer: ProfiledTableProducer,
     result: ParseResult,
+    omission_offset: int,
 ) -> SourceFilePreview:
     def refused(code: str, context: Mapping[str, Any]) -> SourceFilePreview:
         return SourceFilePreview(
@@ -398,13 +399,17 @@ def _read_preview(
         ],
         accounting=AccountingRead(
             total_rows=metadata["total_rows"],
+            omissions=metadata["accounting"].get("omissions", []),
+            missing_channels=sorted(
+                set(metadata["accounting"].get("omitted_channels", ())) - gathered.keys()
+            ),
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
             selected_sample=_selected_sample(result["raw_records"], metadata["first_column"]),
             **{
                 key: value
                 for key, value in metadata["accounting"].items()
-                if key != "records_per_channel"
+                if key not in {"records_per_channel", "omissions", "omitted_channels"}
             },
         ),
         refusal=refusal,
@@ -430,8 +435,12 @@ def preview_staged_file(
     profile: LayoutProfile,
     timezone: str | None,
     rules: Rules,
+    *,
+    omission_offset: int = 0,
 ) -> SourceFilePreview:
-    return read_staged_file(db, row, path, profile, timezone, rules).preview
+    return read_staged_file(
+        db, row, path, profile, timezone, rules, omission_offset=omission_offset
+    ).preview
 
 
 def read_staged_file(
@@ -441,6 +450,8 @@ def read_staged_file(
     profile: LayoutProfile,
     timezone: str | None,
     rules: Rules,
+    *,
+    omission_offset: int = 0,
 ) -> Previewed:
     """Parse a staged file in full under ``profile`` and bind channels without writing.
 
@@ -455,7 +466,7 @@ def read_staged_file(
     admit_size(row, profile.container.kind)
     interpretation = profiled_interpretation(profile, timezone)
     result: ParseResult
-    batch = PreviewRecords(profile)
+    batch = PreviewRecords(profile, omission_offset)
     if profile.target == "samples":
         try:
             result = preview_samples(
@@ -477,7 +488,9 @@ def read_staged_file(
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])
-    return describe_profile_read(db, row, profile, timezone, rules, result)
+    return describe_profile_read(
+        db, row, profile, timezone, rules, result, omission_offset=omission_offset
+    )
 
 
 def describe_profile_read(
@@ -487,11 +500,15 @@ def describe_profile_read(
     timezone: str | None,
     rules: Rules,
     result: ParseResult,
+    *,
+    omission_offset: int = 0,
 ) -> Previewed:
     """Bind channels for a completed parse result inside a read-only catalog snapshot."""
     with scientific_read_session(db.get_bind()) as snapshot:
         producer = ProfiledTableProducer(profiled_interpretation(profile, timezone))
-        preview = _read_preview(snapshot, row, profile, timezone, rules, producer, result)
+        preview = _read_preview(
+            snapshot, row, profile, timezone, rules, producer, result, omission_offset
+        )
     signature = result["metadata"]["layout_signature"] if result["success"] else None
     return Previewed(preview, signature)
 

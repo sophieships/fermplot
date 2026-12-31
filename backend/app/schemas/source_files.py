@@ -258,6 +258,7 @@ class SourceFilePreviewRequest(Closed):
     """The layout profile and channel rules to read a staged file under, and its zone."""
 
     layout_profile: dict[str, Any]
+    omission_offset: int = Field(default=0, ge=0, strict=True)
     channels: ChannelRules = Field(default_factory=dict)
     timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
 
@@ -320,6 +321,22 @@ class BlockRowRead(SampleRowRead):
     scope: Literal["selected", "other", "unread", "outside"]
 
 
+class OmittedReading(Closed):
+    row: int
+    cell: str
+    channel: str
+    text: str
+    time_text: str
+
+
+class ImportOmission(Closed):
+    code: str
+    reason: str
+    sheet: str | None
+    count: int
+    items: list[OmittedReading]
+
+
 class AccountingRead(Closed, ResponseModel):
     """Where every row of the file went; a workbook's sheet facts beside them.
 
@@ -335,6 +352,9 @@ class AccountingRead(Closed, ResponseModel):
     selected_sample: list[SourceCellRead]
     header_row: int
     units_row: int | None
+    omissions: list[ImportOmission] = Field(default_factory=list, exclude_if=lambda v: not v)
+    missing_channels: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+    rows_lost: int = Field(default=0, exclude_if=lambda v: not v)
     rows_read: int
     rows_excluded: int
     rows_unread: int
@@ -353,7 +373,7 @@ class AccountingRead(Closed, ResponseModel):
 
 
 class SourceFilePreview(Closed, ResponseModel):
-    """A staged file read in full under a layout profile, with no scientific write.
+    """A staged file read under a layout profile, with no scientific write.
 
     ``preview_digest`` names what the preview shows: the file, the profile, the reader's
     version, the zone and each channel's binding with its catalogue fingerprints.
@@ -395,6 +415,8 @@ class SourceFileSeriesRead(Closed):
 
 class SpecifiedSchemaRequest(Closed):
     """A worksheet choice and explicit, per-header acceptances for this file."""
+
+    omission_offset: int = Field(default=0, ge=0, strict=True)
 
     timezone: str = Field(min_length=1, max_length=TIMEZONE_CHARS)
     sheet: str | None = Field(default=None, min_length=1, max_length=31)

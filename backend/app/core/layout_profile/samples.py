@@ -26,6 +26,7 @@ from app.core.layout_profile.container import Table
 from app.core.layout_profile.executor import MAX_RECORDS, _Execution, read_file
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.record_batch import RecordBatch
+from app.core.layout_profile.records import raw_record
 from app.core.layout_profile.refusal import (
     LAYOUT_SAMPLE_CODE_MISSING,
     LAYOUT_UNIT_CONFLICT,
@@ -190,8 +191,17 @@ class _SampleExecution(_Execution):
                 raise bound_refusal("records", limit, count + 1, row=index + 1)
             if self.preview_limit is not None:
                 self.buffer.append(
-                    self._record(
-                        index, cells, position, self.time_position, when, metric, unit, value
+                    raw_record(
+                        self.profile,
+                        self.table,
+                        index,
+                        cells,
+                        position,
+                        self.time_position,
+                        when,
+                        metric,
+                        unit,
+                        value,
                     )
                 )
                 continue
