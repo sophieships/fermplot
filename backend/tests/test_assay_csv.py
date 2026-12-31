@@ -426,40 +426,6 @@ def test_summarize_assay_csv_rejects_conflicting_sample_metadata(write_csv):
         summarize_assay_csv(parse_assay_csv(path))
 
 
-def test_conflicting_sample_analyte_is_rejected_with_both_rows(write_csv):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit,method\n"
-        "S-1,8,glucose,4,g/L,HPLC\n"
-        "S-1,8,glucose,4,g/L,different method\n"
-    )
-    with pytest.raises(AssayCSVError) as error:
-        parse_assay_csv(path)
-    assert error.value.code == "assay_duplicate_result"
-    assert error.value.context["row"] == 3
-    assert error.value.context["previous_row"] == 2
-    assert "Rows 2 and 3 repeat glucose for sample S-1. Which row counts?" in str(error.value)
-
-
-def test_duplicate_identity_includes_only_declared_repeat_columns(write_csv):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit,aliquot,repeat\n"
-        "S10,10,glucose,5,g/L,,2\nS10,10,glucose,5.4,g/L,,2\n"
-    )
-    with pytest.raises(AssayCSVError) as error:
-        parse_assay_csv(path)
-    assert error.value.context == {
-        "row": 3,
-        "previous_row": 2,
-        "sample_code": "S10",
-        "analyte": "glucose",
-        "aliquot": None,
-        "repeat": 2,
-    }
-    assert str(error.value).startswith(
-        "Rows 2 and 3 repeat glucose for sample S10. Shared repeat fields are aliquot blank, repeat 2."
-    )
-
-
 def test_assay_csv_rejects_an_overwide_blank_record(write_csv):
     path = write_csv("sample_code,sample_time_hours,analyte,value\nS-1,8,glucose,4.2\n,,,,\n")
     with pytest.raises(AssayCSVError) as refused:

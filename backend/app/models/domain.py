@@ -530,6 +530,7 @@ from app.models.runs import (
 from app.models.runs import (
     RunOriginKind as RunOriginKind,
 )
+from app.models.runs import RunTemplate as RunTemplate
 from app.models.runs import (
     SeedLink as SeedLink,
 )
