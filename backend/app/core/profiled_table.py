@@ -12,6 +12,7 @@ from app.core.layout_profile import (
     MAX_RECORDS,
     LayoutProfile,
     LayoutRefusal,
+    RecordBatch,
     bound_refusal,
     canonical_json,
     cell_refusal,
@@ -19,7 +20,6 @@ from app.core.layout_profile import (
     execute,
     trailing_unit,
 )
-from app.core.layout_profile.record_batch import RecordBatch
 from app.core.record_producers import (
     HeaderResolution,
     HeaderResolver,
