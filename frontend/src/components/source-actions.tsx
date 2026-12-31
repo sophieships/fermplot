@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { SourceDestination } from '@/components/source-destination';
+import { SourceLayout } from '@/components/source-layout';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -88,6 +89,7 @@ function Impact({ data }: { data: SourceImpact }) {
 }
 
 const labels = {
+  reread: 'Read again',
   move: 'Move file',
   remove: 'Take out of run',
   restore: 'Put back in run',
@@ -227,6 +229,7 @@ function Review({
               </div>
             )}
             {preview.data.destination && <strong>Leaving this run</strong>}
+            {preview.data.replacement && <strong>Previous reading</strong>}
             {preview.data.displaced?.map((file, index) => (
               <div key={index}>
                 <strong>Taking out {file.filename}</strong>
@@ -241,6 +244,29 @@ function Review({
               </div>
             )}
             <Impact data={preview.data.impact} />
+            {preview.data.linked?.map((file, index) => (
+              <div key={index}>
+                <strong>
+                  {change.action === 'restore'
+                    ? 'Also putting back'
+                    : 'Shared samples, also reading again'}{' '}
+                  — {file.filename}
+                </strong>
+                <Impact data={file} />
+                {preview.data.revised?.[index] && <Impact data={preview.data.revised[index]} />}
+              </div>
+            ))}
+            {preview.data.replacement && (
+              <>
+                <strong>New reading</strong>
+                <Impact data={preview.data.replacement} />
+                <div>
+                  Corrections, notes and clock alignment stay with the previous reading. A different
+                  layout also leaves manual mappings behind. Putting the earlier file back reverses
+                  this change.
+                </div>
+              </>
+            )}
             {preview.data.destination && (
               <>
                 <strong>Added to this run from the original file</strong>
@@ -317,6 +343,7 @@ function VersionPicker({ choose }: { choose: (next: SourceChange) => void }) {
 
 export function SourceActions(props: Props) {
   const { principal } = useCurrentUser();
+  const [reading, setReading] = useState(false);
   const [moving, setMoving] = useState(false);
   const [change, setChange] = useState<SourceChange | null>(null);
   if (!permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist')) return null;
@@ -330,6 +357,20 @@ export function SourceActions(props: Props) {
         <Button size="sm" variant="outline" onClick={() => setMoving(true)}>
           Move file
         </Button>
+      )}
+      {!props.removed && (
+        <Button size="sm" variant="outline" onClick={() => setReading(true)}>
+          Read again
+        </Button>
+      )}
+      {reading && (
+        <SourceLayout
+          choose={(next) => {
+            setReading(false);
+            setChange(next);
+          }}
+          close={() => setReading(false)}
+        />
       )}
       {moving && (
         <SourceDestination

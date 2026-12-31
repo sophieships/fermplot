@@ -9360,7 +9360,8 @@
               "restore",
               "replace",
               "keep_both",
-              "move"
+              "move",
+              "reread"
             ],
             "title": "Action",
             "type": "string"
@@ -9406,6 +9407,18 @@
             ],
             "title": "New Run Name"
           },
+          "profile_revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Revision Id"
+          },
           "review": {
             "title": "Review",
             "type": "string"
@@ -9421,6 +9434,19 @@
               }
             ],
             "title": "Staged File Id"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "required": [
@@ -46221,7 +46247,8 @@
               "restore",
               "replace",
               "keep_both",
-              "move"
+              "move",
+              "reread"
             ],
             "title": "Action",
             "type": "string"
@@ -46251,6 +46278,18 @@
             ],
             "title": "New Run Name"
           },
+          "profile_revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Revision Id"
+          },
           "staged_file_id": {
             "anyOf": [
               {
@@ -46262,6 +46301,19 @@
               }
             ],
             "title": "Staged File Id"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "required": [
@@ -48535,9 +48587,35 @@
           "impact": {
             "$ref": "#/components/schemas/SourceImpact"
           },
+          "linked": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceImpact"
+            },
+            "title": "Linked",
+            "type": "array"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceImpact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "review": {
             "title": "Review",
             "type": "string"
+          },
+          "revised": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceImpact"
+            },
+            "title": "Revised",
+            "type": "array"
           }
         },
         "required": [

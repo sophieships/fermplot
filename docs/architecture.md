@@ -250,3 +250,9 @@ Moving a file locks both runs in ID order, imports the original bytes with the s
 interpretation into the destination and withdraws the original generation. Both run
 revisions change together. The original source keeps its run-specific curation.
 Restoring it reverses the move across both runs.
+
+Reading a source again with a different approved profile or time zone reuses the
+retained upload. Its new interpretation has a separate identity. The old generation
+and its corrections stay recoverable. A failed read rolls the entire change back.
+A time zone change includes other assay files connected through shared samples, so
+the affected files can be read and restored together.

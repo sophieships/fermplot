@@ -10,10 +10,12 @@ from app.models.domain import (
     AssayResult,
     AuditLog,
     CurationAction,
+    DataSource,
     MeasurementChannel,
     MeasurementPointOverride,
     Run,
     Sample,
+    UploadedFile,
 )
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
@@ -30,6 +32,7 @@ from tests.unit_resolution_support import (
     session_user,
     upload,
 )
+from tests.upload_fixtures import _approved_revision, _staged
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 CSV = "Timestamp,pH\n2026-07-01T07:00:00Z,6.8\n2026-07-01T08:00:00Z,6.9\n"
@@ -326,3 +329,90 @@ def test_cannot_move_outside_workspace(client, scientist):
         json={"action": "move", "destination_id": target},
     )
     assert response.status_code == 404
+
+
+def test_reinterpret_naive_timestamps_and_keep_prior_file_on_failure(client, scientist):
+    run_id = create_run("Reinterpret")
+    path = _import(client, scientist, run_id, CSV.replace("Z", ""))
+    metric = _remap(client, scientist, run_id, path)
+    body, impact = _review(client, scientist, path, "reread", timezone="Europe/Berlin")
+    assert impact["origin_before"] != impact["origin_after"]
+    with SessionLocal() as db:
+        original = db.query(MeasurementChannel).one().data_source_id
+    rejected = client.post(path, headers=keyed(scientist), json={**body, "timezone": "Not/AZone"})
+    assert rejected.status_code == 422
+    with SessionLocal() as db:
+        assert db.query(MeasurementChannel).one().data_source_id == original
+    _confirm(client, keyed(scientist), path, body)
+    with SessionLocal() as db:
+        channel = db.query(MeasurementChannel).one()
+        assert channel.measurement_type_id == metric
+        assert channel.data_source_id != original
+        assert channel.ts_utc and channel.ts_utc[0] is not None and channel.ts_utc[0].hour == 5
+
+
+def test_incompatible_approved_layout_leaves_original_generation(client, scientist):
+    run = create_run("Check the file")
+    path = _import(client, scientist, run)
+    admin = {"Authorization": ingest_session()}
+    staged = _staged(client, admin, "layout.csv", b"Time (h),OD 600\n0,0.1\n1,0.2\n")
+    _, revision = _approved_revision(client, admin, staged)
+    with SessionLocal() as db:
+        before = db.get_one(Run, run).data_revision
+    failed = client.post(
+        path + "/preview",
+        headers=scientist,
+        json={"action": "reread", "profile_revision_id": revision},
+    )
+    assert failed.status_code == 422, failed.text
+    with SessionLocal() as db:
+        assert db.get_one(Run, run).data_revision == before
+        assert str(db.query(MeasurementChannel).one().data_source_id) == path.split("/")[3]
+
+
+def test_reread_with_approved_profile_shares_the_original_upload(client, scientist):
+    run = create_run("Profile")
+    csv = "Time (h),OD 600\n0,0.1\n1,0.2\n"
+    path = _import(client, scientist, run, csv)
+    admin = {"Authorization": ingest_session()}
+    staged = _staged(client, admin, "layout.csv", csv.encode())
+    _, revision = _approved_revision(client, admin, staged)
+    body, _ = _review(client, scientist, path, "reread", profile_revision_id=revision)
+    _confirm(client, keyed(scientist), path, body)
+    with SessionLocal() as db:
+        live = db.query(DataSource).filter(DataSource.removed_at.is_(None)).one()
+        assert str(live.source_profile_revision_id) == revision
+        assert db.query(UploadedFile).one().id == live.uploaded_file_id
+        assert db.query(MeasurementChannel).one().data_source_id == live.id
+
+
+def test_reread_all_shared_assay_times_and_swap_back_as_one_group(client, scientist):
+    run = create_run("Shared collection")
+    header = "sample_code,analyte,value,unit,sample_timestamp\n"
+    row = "S1,glucose,1,g/L,2026-07-01T09:00:00\n"
+    path = _import(client, scientist, run, header + row, "assay")
+    _import(client, scientist, run, header + row.replace(",1,", ",2,"), "assay")
+    for action, expected, fields in (
+        ("reread", 7, {"timezone": "Europe/Berlin"}),
+        ("restore", 9, {}),
+    ):
+        review = client.post(
+            path + "/preview", headers=scientist, json={"action": action, **fields}
+        )
+        assert review.status_code == 200, review.text
+        assert [item["results"] for item in review.json()["linked"]] == [1]
+        _confirm(
+            client,
+            keyed(scientist),
+            path,
+            {
+                "action": action,
+                **fields,
+                "review": review.json()["review"],
+                "change_reason": "correction",
+            },
+        )
+        with SessionLocal() as db:
+            sample = db.query(Sample).one()
+            assert sample.sample_ts_utc is not None and sample.sample_ts_utc.hour == expected
+            assert db.query(AssayResult).count() == 2
