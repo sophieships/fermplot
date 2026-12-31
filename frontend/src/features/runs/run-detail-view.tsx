@@ -7,6 +7,7 @@ import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banne
 import { RunDetailSkeleton, RunNotFound } from '@/features/runs/components/run-detail-states';
 import { RunHeader } from '@/features/runs/components/run-header';
 import { RunTabs } from '@/features/runs/components/run-tabs';
+import { SeedTrain } from '@/features/runs/components/seed-train';
 import { useRunDetail } from '@/features/runs/hooks/use-run-detail';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { useRunTab } from '@/features/runs/hooks/use-run-tab';
@@ -72,6 +73,7 @@ export default function RunDetailView() {
         onArchived={() => void navigate({ to: '/runs' })}
       />
       <DatasetCitation citation={run.dataset_citation} />
+      <SeedTrain key={runId} runId={runId} />
 
       {run.status === RunStatus.ARCHIVED && (
         <ArchivedRunBanner run={run} workspaceRole={workspaceRole} />

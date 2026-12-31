@@ -207,6 +207,7 @@ describe('runs filter builder', () => {
     expect(options.map((option) => option.textContent)).toEqual([
       'Status',
       'Experiment',
+      'Seed source',
       'Started',
       'Flagged points',
       'Program',

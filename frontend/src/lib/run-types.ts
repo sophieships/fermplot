@@ -39,6 +39,7 @@ export interface RunsFilterState {
   organism?: string;
   product?: string;
   campaign?: string;
+  seedSource?: string;
   experimentId?: string;
   startedAfter?: string;
   startedBefore?: string;
@@ -57,6 +58,7 @@ export const EMPTY_RUN_FILTERS: RunsFilterState = {
   organism: '',
   product: '',
   campaign: '',
+  seedSource: '',
   experimentId: '',
   startedAfter: '',
   startedBefore: '',

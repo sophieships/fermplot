@@ -49,6 +49,7 @@ export const RunsSearchSchema = z.object({
   organism: SearchValueSchema,
   product: SearchValueSchema,
   campaign: SearchValueSchema,
+  seed_source: SearchValueSchema,
   experiment_id: SearchValueSchema,
   flagged: SearchValueSchema,
   sort: SearchValueSchema,

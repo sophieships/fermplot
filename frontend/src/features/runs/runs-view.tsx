@@ -158,6 +158,7 @@ function RunsViewContent() {
       ...(filters.tag.trim() ? { tag: [filters.tag.trim()] } : {}),
       ...(filters.organism ? { organism: filters.organism } : {}),
       ...(filters.product ? { product: filters.product } : {}),
+      ...(filters.seedSource ? { seed_source: filters.seedSource } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
       ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
       ...(filters.flagged ? { flagged: true } : {}),
@@ -169,6 +170,7 @@ function RunsViewContent() {
     [
       debouncedSearch,
       filters.campaign,
+      filters.seedSource,
       filters.experimentId,
       filters.flagged,
       filters.modelKey,
