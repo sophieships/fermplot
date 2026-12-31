@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.digests import payload_digest
 from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from tests.test_workspace_bundle_verifier import _write_complete_outputs_bundle
 
@@ -39,7 +40,13 @@ def _publish_second_version(docs: dict[str, Any]) -> None:
     version = copy.deepcopy(artifact["versions"][0])
     version.update(id=str(uuid4()), version_number=2)
     evidence = copy.deepcopy(artifact["materializations"][0])
-    evidence.update(id=str(uuid4()), version_id=version["id"], payload_hash="c" * 64)
+    payload = {**evidence["payload"], "model_version": 49}
+    evidence.update(
+        id=str(uuid4()),
+        version_id=version["id"],
+        payload=payload,
+        payload_hash=payload_digest(payload),
+    )
     artifact["versions"].append(version)
     artifact["materializations"].append(evidence)
     artifact.update(
@@ -67,6 +74,8 @@ def _place_effects_twice(docs: dict[str, Any]) -> None:
         docs[name]["item_count"] = len(items)
     docs["board"]["items"][2].update(id=str(uuid4()), position=3)
     docs["report"]["items"][2]["ordinal"] = 2
+    published = docs["report"]["manifest"]["items"]
+    published.append({**published[0], "item_key": "effects-2"})
 
 
 def _cite_second_placement(docs: dict[str, Any]) -> None:
@@ -121,6 +130,7 @@ def _narrative_cites_itself(citation: dict[str, Any], docs: dict[str, Any]) -> N
         cited_artifact_id=narrative["artifact_id"],
         cited_version_id=narrative["version_id"],
         cited_materialization_id=narrative["materialization_id"],
+        cited_payload_hash=narrative["payload_hash"],
     )
 
 
@@ -151,6 +161,9 @@ def _report_item_moves_past_citation(docs: dict[str, Any]) -> None:
         materialization_id=head["id"],
         version_id=head["version_id"],
         payload_hash=head["payload_hash"],
+    )
+    docs["report"]["manifest"]["items"][0].update(
+        materialization_id=head["id"], payload_hash=head["payload_hash"], payload=head["payload"]
     )
 
 
@@ -273,3 +286,117 @@ def test_board_citation_must_name_the_item_that_shows_its_artifact(tmp_path):
     assert len(errors) == 2, errors
     assert "item effects references unknown artifact" in errors[0]
     assert BOARD_CITATION_ERROR in errors[1]
+
+
+EVIDENCE = ("artifact", "materializations", 0)
+PUBLISHED = ("report", "manifest", "items")
+
+
+def _declare_edited_payload(docs: dict[str, Any]) -> None:
+    """Edit an artifact payload and every hash of it, but not the payload the report froze."""
+    evidence = docs["artifact"]["materializations"][0]
+    evidence["payload"]["model_version"] = 47
+    evidence["payload_hash"] = payload_digest(evidence["payload"])
+    docs["report"]["items"][0]["payload_hash"] = evidence["payload_hash"]
+    docs["report"]["manifest"]["items"][0]["payload_hash"] = evidence["payload_hash"]
+    docs["report"]["citations"][0]["cited_payload_hash"] = evidence["payload_hash"]
+    docs["board"]["items"][1]["citations"][0]["cited_payload_hash"] = evidence["payload_hash"]
+
+
+def _pin_other_evidence_under_same_key(docs: dict[str, Any]) -> None:
+    _publish_second_version(docs)
+    head = docs["artifact"]["materializations"][1]
+    items = docs["report"]["items"]
+    items.append(
+        {
+            **items[0],
+            "ordinal": 2,
+            "materialization_id": head["id"],
+            "version_id": head["version_id"],
+            "payload_hash": head["payload_hash"],
+        }
+    )
+    docs["report"]["item_count"] = len(items)
+
+
+def _publish_item_twice(docs: dict[str, Any]) -> None:
+    items = docs["report"]["manifest"]["items"]
+    items.append({**items[0], "payload": {"kind": "effects:v1"}})
+
+
+@pytest.mark.parametrize(
+    ("edit", "error"),
+    [
+        pytest.param(
+            _set(*EVIDENCE, "payload", "model_version", value=47),
+            "does not match payload_hash",
+            id="artifact-payload-edited",
+        ),
+        pytest.param(
+            _set(*EVIDENCE, "payload", "estimates", value=[float("nan")]),
+            "payload has no canonical digest",
+            id="artifact-payload-not-finite",
+        ),
+        pytest.param(
+            _set(*PUBLISHED, 0, "payload", "model_version", value=47),
+            "report manifest item effects payload digest",
+            id="report-payload-edited",
+        ),
+        pytest.param(
+            _declare_edited_payload,
+            "report manifest item effects payload digest",
+            id="report-payload-differs-from-pinned-artifact",
+        ),
+        pytest.param(
+            lambda docs: docs["report"]["manifest"]["items"].pop(),
+            "item notes is missing from the report manifest",
+            id="report-payload-missing",
+        ),
+        pytest.param(
+            _pin_other_evidence_under_same_key,
+            "item effects is pinned more than once",
+            id="report-key-pinned-twice",
+        ),
+        pytest.param(
+            _publish_item_twice,
+            "report manifest item effects has no pinned item",
+            id="report-payload-without-pin",
+        ),
+        pytest.param(
+            _set(*PUBLISHED, value=None),
+            "report manifest items are invalid",
+            id="report-payloads-unreadable",
+        ),
+    ],
+)
+def test_payload_that_is_not_the_recorded_evidence_fails(tmp_path, edit, error):
+    errors = _verify_edited_outputs(tmp_path / "bundle.zip", edit)
+
+    assert len(errors) == 1, errors
+    assert error in errors[0]
+
+
+def test_report_manifest_keeping_the_pins_of_older_evidence_fails(tmp_path):
+    def publish_newer_payload(docs: dict[str, Any]) -> None:
+        published = docs["report"]["manifest"]["items"][0]
+        older = {key: published[key] for key in ("materialization_id", "payload_hash")}
+        _report_item_moves_past_citation(docs)
+        docs["report"]["citations"] = []
+        published.update(older)
+
+    errors = _verify_edited_outputs(
+        tmp_path / "bundle.zip", _publish_second_version, publish_newer_payload
+    )
+
+    assert len(errors) == 2, errors
+    assert "effects materialization_id does not match its pinned item" in errors[0]
+    assert "effects payload_hash does not match its pinned item" in errors[1]
+
+
+def test_payloads_of_an_unknown_report_manifest_version_are_not_judged(tmp_path):
+    errors = _verify_edited_outputs(
+        tmp_path / "bundle.zip",
+        _set("report", "manifest", value={"schema_version": 2, "manifest_kind": "publication:v2"}),
+    )
+
+    assert errors == []
