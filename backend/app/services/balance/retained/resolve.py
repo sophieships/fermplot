@@ -96,7 +96,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
 
-BALANCE_RESOLVER_VERSION = 9
+BALANCE_RESOLVER_VERSION = 10
 
 
 def balance_resolver_digest() -> str:
@@ -369,6 +369,10 @@ def stream_balance(
             clock_alignment=alignment_evidence(alignment) if alignment is not None else None,
             reason=reason,
         )
+        if isinstance(reader, ChannelInputs):
+            reader.apply_clock_gaps(
+                window.start_hours, harvest.event_hours if harvest else window.end_hours
+            )
         records = reader.records(
             RecordContext(acquisition, reason is not None, view, units, run, checkpoint)
         )

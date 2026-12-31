@@ -193,7 +193,7 @@ def test_compare_assays_match_the_data_tab_population(client, assay_auth, subtes
                 if warning["code"] == "non_numeric_skipped"
             ]
             assert series["summary"] == {
-                "last": 4.0,
+                "last": None,
                 "min": 2.0,
                 "max": 4.0,
                 "mean": 3.0,

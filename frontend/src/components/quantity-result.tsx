@@ -77,7 +77,11 @@ function ScalarResult({ value }: { value: Value }) {
       </div>
       <div>
         {value.metric} · {method} · {windowLabel(window)} · {result.accounting.included} readings
+        {result.accounting.missing_value > 0 && ` · ${result.accounting.missing_value} skipped`}
       </div>
+      {!!value.resolver_exclusions.import_gap && (
+        <div>An unreadable time may fall in this window.</div>
+      )}
       {value.doubling_time_hours !== null && (
         <div>
           Doubling time of {value.metric} · {formatMeasurement(value.doubling_time_hours, 'h')}
@@ -160,6 +164,10 @@ function balanceMethod(value: Balance) {
 function BalanceResult({ value }: { value: Balance }) {
   const { result, interval, inputs } = value;
   const display = balanceDisplay(result);
+  const skipped = Object.values(result.accounting).reduce(
+    (sum, item) => sum + item.missing_value,
+    0
+  );
   const usesWithdrawals = result.method !== 'viable_cell_integrals:v1';
   const counters =
     result.method === 'yield:v1'
@@ -190,7 +198,11 @@ function BalanceResult({ value }: { value: Balance }) {
       </div>
       <div>
         {balanceMethod(value)} · Analysis convention v{value.convention_version}
+        {skipped > 0 && ` · ${skipped} skipped`}
       </div>
+      {Object.values(inputs).some((input) => input.resolver_exclusions.import_gap) && (
+        <div>An unreadable time may fall in this window.</div>
+      )}
       {withoutCounters.length > 0 && (
         <div>
           No delivery counter for {withoutCounters.join(', ')}. Only recorded feeds and additions

@@ -11,7 +11,7 @@
 fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel). Upload
 online bioreactor exports, offline lab assays and event logs. Reviewed layouts keep clear readings
 and list what was left out in the preview, run sources and export. A missing value at a known
-time stays on the run clock. Files with no readable majority
+time stays on the run clock. Results show how many readings were skipped. Files with no readable majority
 or an unsafe layout are refused. Retained source files, ingested channels, and
 scientist point overrides stay separate so plots, comparisons, material balances,
 experiments, and exported run bundles remain traceable.

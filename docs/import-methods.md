@@ -9,13 +9,15 @@ Blank rows and rows outside the selection provide no evidence of coverage. A clo
 restart or a change of vessel still requires a corrected layout.
 
 The preview, run sources and every export manifest list omitted readings by reason with their
-original text and coordinates. When a time is known, an unreadable value retains
-its time and original text with no number. For an unreadable clock, increasing
-neighboring times bound its possible interval. A missing timestamp cannot be localized to a calculation
-window. The affected channel is therefore withheld across its full span from response and
-balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
-An omitted peak could otherwise lower a maximum by the entire observed range. No value
-is imputed. Unaffected channels retain their original values.
+original text and coordinates. A reading with a known time but no usable value keeps
+the raw text and time. It counts as missing in its window. This includes instrument
+errors and comments in a value column. A row with only unreadable values still
+counts against the readable majority.
+
+If the clock is unreadable, the preceding and following times on the same clock
+bound the gap when they are known and increasing. A calculation overlapping that
+gap is withheld. With no such bounds, the affected channel is withheld for the
+whole run. The other channels are evaluated separately.
 
 ## Numbers and limits
 
@@ -31,7 +33,9 @@ percentage points in unit `%`. Text such as `29%` already states percentage poin
 Plain cells among percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
-numeric censoring bounds and store non-detects as text at the sample time. Compare warns when any sample of the metric was omitted.
+numeric censoring bounds and record non-detects as text on their sample. Compare
+reports the count of skipped results. A missing final sample leaves the final
+value empty even if an earlier sample has a number.
 
 ## Dates and elapsed time
 

@@ -157,7 +157,17 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
           );
         }
         const text = formatColumnValue(value, decimals);
-        return text === NO_VALUE ? NO_SUMMARY : <ColumnValue text={text} places={places} />;
+        if (text === NO_VALUE) return NO_SUMMARY;
+        return (
+          <>
+            <ColumnValue text={text} places={places} />
+            {metric?.skipped_readings ? (
+              <span className="text-muted-foreground block text-xs">
+                {metric.skipped_readings} skipped
+              </span>
+            ) : null}
+          </>
+        );
       },
     });
   });

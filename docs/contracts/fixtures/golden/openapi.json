@@ -31628,6 +31628,11 @@
             "title": "Budget Exceeded",
             "type": "boolean"
           },
+          "clock_gap": {
+            "default": false,
+            "title": "Clock Gap",
+            "type": "boolean"
+          },
           "event_tolerance_hours": {
             "title": "Event Tolerance Hours",
             "type": "number"
@@ -32924,6 +32929,7 @@
           "event_span_reversed",
           "native_time_frame_incompatible",
           "no_eligible_observations",
+          "assay_not_detected",
           "result_censored",
           "no_candidate_within_tolerance",
           "non_finite_value",
@@ -39124,7 +39130,8 @@
               3,
               4,
               5,
-              6
+              6,
+              7
             ],
             "title": "Evaluator Version",
             "type": "integer"
@@ -44633,6 +44640,12 @@
             "default": 0,
             "minimum": 0.0,
             "title": "Series Count",
+            "type": "integer"
+          },
+          "skipped_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Skipped Readings",
             "type": "integer"
           },
           "tie_count": {

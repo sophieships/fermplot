@@ -178,6 +178,7 @@ class MetricSummary:
     mean: float | None = None
     last: float | None = None
     last_tie_count: int | None = None
+    skipped_readings: int = 0
     sparkline: RunSummarySparkline | None = None
 
 
@@ -243,6 +244,7 @@ def _point_summary(
     trend: bool,
 ) -> MetricSummary:
     excluded = 0
+    skipped = 0
     series: set[ChannelSeriesKey[UUID]] = set()
     parts = []
     for part in chunks:
@@ -250,6 +252,7 @@ def _point_summary(
             excluded += part.channel.point_count
             continue
         item = stored[part.channel.id]
+        skipped += int(np.isnan(item.value).sum())
         mask = ~item.unavailable & ~np.isnan(item.value) & (item.quality != _BAD)
         if part.eligibility.reviewed:
             admitted = point_reasons(item, fingerprints) == None  # noqa: E711 - elementwise
@@ -303,6 +306,7 @@ def _point_summary(
         mean=result.mean,
         last=result.last,
         last_tie_count=result.last_tie_count,
+        skipped_readings=skipped,
         sparkline=sparkline,
     )
 
@@ -424,6 +428,7 @@ def summarize_runs(
                     series_count=summary.series_count,
                     unavailable_reason=summary.unavailable_reason,
                     excluded_observation_count=summary.excluded_observation_count,
+                    skipped_readings=summary.skipped_readings,
                     tie_count=summary.last_tie_count if aggregation == "last" else None,
                 )
             )

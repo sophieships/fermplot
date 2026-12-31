@@ -30,6 +30,7 @@ from app.services.channel_fetch import (
 )
 from app.services.channel_points import ChannelPoints, ChannelSource
 from app.services.channel_windows import in_phase, phase_windows, within
+from app.services.import_windows import ImportWindows
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
 
@@ -255,9 +256,18 @@ def read_channel_series(
     ineligible_order: dict[SeriesEligibilityKey, SeriesEligibilityOrder]
     ineligible_order = {}
 
+    gaps = ImportWindows(db, active_workspace(actor).id)
     for stored in channels:
         channel = stored.channel
-        if require_complete and stored.import_gap:
+        gap = stored.import_gap and gaps.overlaps(
+            channel.run_id, channel.column_name, stored.metric_code, start_hours, end_hours
+        )
+        if gap and windows is not None:
+            gap = any(
+                gaps.overlaps(channel.run_id, channel.column_name, stored.metric_code, start, end)
+                for start, end, _, _ in windows.get(channel.run_id, [])
+            )
+        if require_complete and gap:
             raise Refusal(
                 RefusalKind.INVALID,
                 "import_gap",
@@ -335,7 +345,7 @@ def read_channel_series(
                 ),
             ),
         )
-        series.import_gap |= stored.import_gap
+        series.import_gap |= gap
         series.selected_count += int(selected.sum())
         series.eligible = series.eligible or bool((selected & admitted).any())
         series.non_numeric_count += int((selected & missing).sum())

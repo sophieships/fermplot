@@ -171,7 +171,6 @@ class Omissions:
         self.count += 1
         context = error.context
         key = error.code, str(context["rule"])
-        self.channels.add(channel)
         group = self.groups.setdefault(
             key, dict(code=key[0], reason=key[1], sheet=where.get("sheet"), count=0, items=[])
         )

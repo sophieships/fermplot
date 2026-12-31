@@ -33,6 +33,7 @@ from app.services.balance.kernel import Refusal, RefusalReason, Series
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     UNIT_REASONS,
+    NonDetect,
     Observation,
     Outcome,
     ReasonCode,
@@ -113,8 +114,10 @@ def classify_balance_observations(
         value, time = observation.value, observation.time_hours
         if observation.quality not in quality:
             counts["quality_excluded"] += 1
-        elif observation.censoring is not None and (
-            not allow_left_censored or observation.censoring != "left"
+        elif (
+            isinstance(observation, NonDetect)
+            or observation.censoring is not None
+            and (not allow_left_censored or observation.censoring != "left")
         ):
             if product_limits is not None and time is not None:
                 if time > bounds[1] or (time < bounds[0] and not bracket_start):
@@ -123,7 +126,8 @@ def classify_balance_observations(
                 product_limits.append(observation)
             counts["missing_value"] += 1
         elif value is None or classify_reading(value) == "missing":
-            counts["missing_value"] += 1
+            outside = time is not None and not bounds[0] <= time <= bounds[1]
+            counts["outside_window" if outside else "missing_value"] += 1
         elif time is None:
             counts["untimed"] += 1
         else:
@@ -366,7 +370,9 @@ def admit_inputs(
             observation_bounds,
             online=key not in offline,
             bracket_start=bracket_start,
-            product_limits=product_limits if product else None,
+            product_limits=product_limits
+            if product or (key == censored_role and active[key].source_kind == "assay_results")
+            else None,
             logged=key == logged,
             allow_left_censored=key == censored_role and active[key].source_kind == "assay_results",
         )
@@ -377,10 +383,14 @@ def admit_inputs(
             sign = "<" if limit.censoring == "left" else ">"
             return replace(
                 result,
-                reason=ReasonCode.RESULT_CENSORED,
+                reason=ReasonCode.ASSAY_NOT_DETECTED
+                if isinstance(limit, NonDetect)
+                else ReasonCode.RESULT_CENSORED,
                 role=key,
                 time_hours=limit.time_hours,
-                message=f"Product reading {sign}{limit.value} g/L at {limit.time_hours} h",
+                message=f"No measured value at {limit.time_hours} h. Supply a measured endpoint."
+                if isinstance(limit, NonDetect)
+                else f"Product reading {sign}{limit.value} g/L at {limit.time_hours} h",
                 accounting=accounting,
                 unread_inputs=tuple(k for k in specified if k in unread),
             )

@@ -1,0 +1,81 @@
+"""Place unknown-time import omissions relative to windows on the same run clock."""
+
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import DataSource, IngestionJob
+from app.services.metric_resolver import MetricResolver
+
+
+def clock_gaps(db: Session, accounting: dict[str, Any]) -> dict[str, Any]:
+    """Also index gaps by metric when a column had no readable rows of its own."""
+    channels = accounting.get("omitted_channels", [])
+    if not channels:
+        return {}
+    resolver = MetricResolver(db)
+    intervals = accounting.get("gap_intervals", {})
+    metrics = {}
+    for name in channels:
+        metric = resolver.resolve(name).metric
+        if metric is not None:
+            metrics[name] = metric.code
+    return {
+        "omitted_channels": channels,
+        "omitted_metrics": sorted(set(metrics.values())),
+        "clock_gaps": [
+            {"channel": name, "metric": metrics.get(name), "intervals": intervals.get(name)}
+            for name in channels
+        ],
+    }
+
+
+class ImportWindows:
+    """Consult omission evidence only when the channel carries a clock warning."""
+
+    def __init__(self, db: Session, workspace: UUID) -> None:
+        self.db = db
+        self.workspace = workspace
+        self.cache: dict[UUID, list[dict[str, Any]]] = {}
+
+    def overlaps(
+        self, run: UUID, name: str, metric: str, start: float | None, end: float | None
+    ) -> bool:
+        if start is None and end is None:
+            return True
+        if run not in self.cache:
+            parse = IngestionJob.step_details["parse"]
+            records = self.db.execute(
+                select(parse["clock_gaps"], parse["omitted_channels"], parse["omitted_metrics"])
+                .join_from(IngestionJob, DataSource, DataSource.id == IngestionJob.data_source_id)
+                .where(
+                    DataSource.run_id == run,
+                    DataSource.workspace_id == self.workspace,
+                    IngestionJob.status == "completed",
+                    parse["omitted_channels"].is_not(None),
+                )
+            )
+            self.cache[run] = [
+                gap
+                for gaps, channels, metrics in records
+                for gap in (
+                    gaps
+                    if gaps is not None
+                    else [
+                        *({"channel": c} for c in channels),
+                        *({"metric": m} for m in metrics or ()),
+                    ]
+                )
+            ]
+        for gap in self.cache[run]:
+            if gap.get("channel") != name and gap.get("metric") != metric:
+                continue
+            intervals = gap.get("intervals")
+            if not intervals or any(
+                (end is None or end > left) and (start is None or start < right)
+                for left, right in intervals
+            ):
+                return True
+        return False

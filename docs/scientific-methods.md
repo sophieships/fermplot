@@ -8,9 +8,8 @@ services and their `@pytest.mark.reference` tests.
 
 ## Incomplete time-series imports
 
-Calculations withhold channels with missing readings identified during layout import.
-See [import methods](import-methods.md) for coverage, number formats, date order,
-elapsed time and how omissions affect reported results.
+[Unread values](import-methods.md) act like declared missing markers inside a window
+and have zero effect outside it. Error against complete data is unbounded.
 
 ## Calculation approvals
 
@@ -68,10 +67,10 @@ and moments in exact rationals before a single final binary64 rounding.
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
   refuse). A reported detection limit at the closest eligible time withholds the
   result as `result_censored`. The saved evidence preserves its direction and limit.
-  A missing conversion partner withholds a selected limit. A genuinely absent
-  value can still leave an earlier reading within tolerance. Manual and imported
-  samples use the same run clock.
-- **Growth-window suggestion:** exponential growth-window suggestion
+  The last-value method also checks the final sample. A non-detect at either endpoint
+  withholds its value. An earlier non-detect permits a measured final result.
+  A missing conversion partner withholds a selected limit.
+- **Growth-window suggestion and run comparison:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
   the five-point minimum from [Hall et al. (2014)][hall-2014].

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import workspace_not_found
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
+from app.core.layout_profile import NONDETECTS
 from app.models.domain import Acquisition, CurationAction, DataSource, MetricMapping, UploadedFile
 from app.schemas.retained_inputs import (
     ResolverReason,
@@ -39,6 +40,7 @@ from app.services.retained_snapshot import bounded_json
 from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
 from app.services.scientific_eligibility import RESULT_CENSORED
 from app.services.scientific_methods import (
+    NonDetect,
     Observation,
     ReasonCode,
     ResolvedAcquisition,
@@ -314,7 +316,12 @@ def _observation(record: RetainedObservation) -> Observation:
     if acquisition_id is None:
         raise ValueError("an admitted observation needs its acquisition_id")
     native = record.evaluation_time_hours.decode()
-    return Observation(
+    observation = (
+        NonDetect
+        if record.value_text is not None and record.value_text.strip().casefold() in NONDETECTS
+        else Observation
+    )
+    return observation(
         origin_id=canonical_bytes(origin.model_dump(mode="json"), ASCII_COMPACT_FINITE).decode(),
         acquisition_id=acquisition_id,
         quality=record.quality,
@@ -344,10 +351,10 @@ class ScalarObservationStream:
     def __init__(self, spec: ScientificSpecV1, window: RetainedWindow) -> None:
         self.selected_count = 0
         self.exclusions: Counter[ResolverReason] = Counter()
-        self._event = spec.calculation.method == "event_value:v1"
+        self._endpoint = spec.calculation.method in {"last:v1", "event_value:v1"}
         self._assays = spec.input.source_kind == "assay_results"
         self._quality = spec.selection.quality
-        self._bounds = selection_bounds(spec, resolved_window_instance(window))
+        self.bounds = selection_bounds(spec, resolved_window_instance(window))
         self._left = _DirectionalLimits()
         self._right = _DirectionalLimits()
 
@@ -367,7 +374,7 @@ class ScalarObservationStream:
                 writer.append(record)
             if record.exclusion == RESULT_CENSORED:
                 self._add_censored(record)
-                if self._event:
+                if self._endpoint:
                     yield _observation(record)
                     continue
             if record.exclusion is None:
@@ -379,10 +386,8 @@ class ScalarObservationStream:
         if record.quality not in self._quality:
             return
         time = record.evaluation_time_hours.decode()
-        if self._bounds is not None and (
-            time is None
-            or not math.isfinite(time)
-            or not self._bounds[0] <= time <= self._bounds[1]
+        if self.bounds is not None and (
+            time is None or not math.isfinite(time) or not self.bounds[0] <= time <= self.bounds[1]
         ):
             return
         if record.censoring is None or record.censoring_limit is None:

@@ -80,7 +80,7 @@ PREVIEW_LOCK_MS = 250
 PREVIEW_ROW_LIMIT = 1_000_000
 
 
-RESOLVER_VERSION = 14
+RESOLVER_VERSION = 15
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
@@ -247,6 +247,11 @@ def _stream_scalar_snapshot(
     window = resolve_window(db, run, acquisition, spec.selection.window)
     unresolved = bool(acq_reason or unit_reason or window.kind == "unresolved")
     stream = retained_records.ScalarObservationStream(spec, window)
+    if isinstance(inputs, ChannelInputs):
+        bounds = stream.bounds
+        inputs.apply_clock_gaps(
+            float(bounds[0]) if bounds else None, float(bounds[1]) if bounds else None
+        )
     records = stream.observations(
         inputs.records(RecordContext(acquisition, unresolved, spec, units, run, checkpoint)),
         limit=budget.row_limit,
