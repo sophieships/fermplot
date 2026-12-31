@@ -89,6 +89,14 @@ ignore_field_bases = ["BaseModel", "TypedDict", "Base"]
 cwd = "backend"
 target = 0
 
+# Imports of a backend test module by another test or support file (#659). `test_changed`
+# and `test_sets` are scripts.
+[metrics.metric."backend.test_module_imports"]
+tool = "pattern"
+paths = ["backend/tests"]
+pattern = '^\s*(?:from|import)\s+(?:tests(?:\.\w+)*(?:\.|\s+import\s+))?(?!test_(?:changed|sets)\b)test_\w+'
+target = 0
+
 [metrics.metric."frontend.knip_findings"]
 tool = "knip"
 cwd = "frontend"
