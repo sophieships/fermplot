@@ -2,9 +2,10 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Run, RunEvent
+from app.models.domain import AuditLog, Run, RunEvent
 from tests.planning_fixtures import _execution_rows
 from tests.planning_fixtures import planning as planning
 from tests.scientific_query_fixtures import BASE_TS, _metric_type
@@ -85,6 +86,8 @@ def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
         "record_revision": "1",
         "run_ids": [ref],
         "archived": False,
+        "archived_run_ids": [],
+        "names": {ref: "Execution 1"},
     }
     duplicate = client.post(
         "/api/reference-sets",
@@ -114,7 +117,7 @@ def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
         assert run is not None
         run.status = "archived"
         db.commit()
-    assert client.get("/api/reference-sets").json()[0]["archived"]
+    assert client.get("/api/reference-sets").json()[0]["archived_run_ids"] == [ref]
     assert client.get(path + target).status_code == 409
 
 
@@ -152,3 +155,33 @@ def test_inoculation_aligns_three_references_and_names_the_missing_anchor(planni
     assert band["excluded"] == {refs[-1]: "no_anchor"}
     missing = client.get(path + "?event_anchor_kind=induction").json()
     assert missing["withheld"][0]["reason"] == "no_anchor"
+
+
+def test_scientist_replaces_members_once_and_cannot_overwrite_a_newer_revision(planning):
+    client, engine, actor = planning
+    target, first, *others = _execution_rows(engine, statuses=("completed",) * 50)
+    key = _save(client, [first])
+    path = f"/api/reference-sets/{key}"
+    headers = {"Idempotency-Key": "replace-run-members", "If-Match": f'"reference_set:{key}:1"'}
+    body = {"name": "Weekly runs", "run_ids": others}
+    changed = client.put(path, json=body, headers=headers)
+    assert changed.status_code == 200, changed.text
+    assert client.put(path, json=body, headers=headers).headers["Command-Replayed"] == "true"
+    assert (
+        client.put(
+            path, json=body, headers={**headers, "Idempotency-Key": "outdated-members"}
+        ).status_code
+        == 412
+    )
+    [saved] = client.get("/api/reference-sets").json()
+    assert saved["name"] == "Weekly runs" and len(saved["run_ids"]) == 48
+    result = client.get(f"{path}/runs/{target}").json()
+    assert result["record_revision"] == "2" and len(result["input_revisions"]) == 49
+    with Session(engine) as db:
+        [audit] = db.scalars(
+            select(AuditLog).where(AuditLog.target_id == key, AuditLog.action == "update")
+        )
+        assert audit.actor == actor.display_name
+        assert audit.before_json is not None and audit.after_json is not None
+        assert audit.before_json["run_ids"] == [first]
+        assert audit.after_json["name"] == "Weekly runs"

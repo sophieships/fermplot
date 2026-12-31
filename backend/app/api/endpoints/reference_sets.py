@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation, get_scientific_db
@@ -23,7 +23,7 @@ from app.schemas.reference_sets import (
 )
 from app.schemas.series import EventKindCode, EventOccurrence
 from app.services.command_receipts import CommandRequest
-from app.services.reference_sets import compare_reference, create_set, reference_sets
+from app.services.reference_sets import compare_reference, reference_sets, save_set, visible_set
 
 router = APIRouter(route_class=no_store_route("invalid_reference_request"))
 
@@ -60,8 +60,46 @@ def save_reference_set(
             path={},
             body=body.model_dump(mode="json"),
         ),
-        handler=lambda context: create_set(db, context, body),
+        handler=lambda context: save_set(db, context, body),
         check_visibility=lambda: None,
+        minimum_role="scientist",
+        capability=None,
+    )
+    return versioned_command_response(response, outcome, ReferenceReceipt, ReferenceResult)
+
+
+@router.put(
+    "/reference-sets/{set_id}",
+    dependencies=[Depends(require_workspace_scientist)],
+    responses={
+        412: {"description": "The set has changed"},
+        428: {"description": "Supply the set revision in If-Match"},
+    },
+)
+@limiter.limit(WRITE_LIMIT)
+def update_reference_set(
+    request: Request,
+    response: Response,
+    set_id: UUID,
+    body: ReferenceCreate,
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+    key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
+) -> ReferenceReceipt:
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="reference_set.update",
+            idempotency_key=key,
+            path={"set_id": str(set_id)},
+            body=body.model_dump(mode="json"),
+            precondition=if_match,
+        ),
+        handler=lambda context: save_set(db, context, body, set_id),
+        check_visibility=lambda: visible_set(db, active_workspace(actor).id, set_id),
         minimum_role="scientist",
         capability=None,
     )

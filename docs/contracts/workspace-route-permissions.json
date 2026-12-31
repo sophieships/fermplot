@@ -73,6 +73,7 @@
   "GET /api/catalogue-status": "workspace_viewer",
   "GET /api/reference-sets": "workspace_viewer",
   "POST /api/reference-sets": "workspace_scientist",
+  "PUT /api/reference-sets/{set_id}": "workspace_scientist",
   "GET /api/reference-sets/{set_id}/runs/{run_id}": "workspace_viewer",
   "GET /api/runs": "workspace_viewer",
   "GET /api/runs/facets": "workspace_viewer",

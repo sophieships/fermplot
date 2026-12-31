@@ -13,10 +13,11 @@ tests.
 
 ## Reference runs (golden batch)
 
-A workspace set stores the IDs of 1–11 selected runs. A separate target fills the
-last Compare slot. Each read uses one current snapshot. An archived member blocks the
-comparison until it is restored or the reader chooses another set. No saved treatment
-result or study model changes.
+A workspace set stores the IDs of 1–48 selected references, separate from the target.
+Editing the name or membership advances the revision. The audit log records the actor
+and the old and new selections. Each read uses one current snapshot. An archived
+member blocks comparison until it is removed or restored, or the reader chooses
+another set. No saved treatment result or study model changes.
 
 - Match Compare panels by metric and version, unit, method, basis, channel or assay,
   and elapsed or event-relative frame. Use good and suspect readings. Withhold a run

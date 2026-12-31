@@ -1,10 +1,10 @@
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import active_workspace
+from app.auth import active_workspace, assert_record_revision
 from app.core.feed_rates import FEED_RATES
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.core.run_status import ARCHIVED_RUN_STATUS
@@ -44,8 +44,8 @@ def reference_sets(
             ReferenceSet.id,
             ReferenceSet.name,
             ReferenceSet.record_revision,
-            func.array_agg(Run.id),
-            func.bool_or(Run.status == ARCHIVED_RUN_STATUS),
+            func.jsonb_object_agg(Run.id, Run.name),
+            func.array_agg(Run.id).filter(Run.status == ARCHIVED_RUN_STATUS),
         )
         .select_from(ReferenceSet)
         .join(ReferenceMember)
@@ -58,14 +58,44 @@ def reference_sets(
         query = query.where(ReferenceSet.id == set_id)
     return [
         ReferenceSetRead(
-            id=key, name=name, record_revision=str(revision), run_ids=sorted(ids), archived=archived
+            id=key,
+            name=name,
+            record_revision=str(revision),
+            run_ids=sorted(names),
+            names=names,
+            archived=bool(archived),
+            archived_run_ids=sorted(archived or []),
         )
-        for key, name, revision, ids, archived in db.execute(query)
+        for key, name, revision, names, archived in db.execute(query)
     ]
 
 
-def create_set(db: Session, context: CommandContext, body: ReferenceCreate) -> CommandResult:
+def visible_set(db: Session, workspace: UUID, key: UUID, *, lock: bool = False) -> ReferenceSet:
+    query = select(ReferenceSet).where(
+        ReferenceSet.workspace_id == workspace, ReferenceSet.id == key
+    )
+    row = db.scalar(
+        query.with_for_update().execution_options(populate_existing=True) if lock else query
+    )
+    if row is None:
+        raise Refusal(RefusalKind.NOT_FOUND, "not_found")
+    return row
+
+
+def save_set(
+    db: Session, context: CommandContext, body: ReferenceCreate, key: UUID | None = None
+) -> CommandResult:
     workspace = context.workspace_id
+    before = None
+    if key is None:
+        row = ReferenceSet(id=uuid4(), workspace_id=workspace, name=body.name, record_revision=1)
+    else:
+        row = visible_set(db, workspace, key, lock=True)
+        assert_record_revision(
+            "reference_set", key, row.record_revision, context.request.precondition
+        )
+        [saved] = reference_sets(db, workspace, key)
+        before = saved.model_dump(mode="json", include={"name", "run_ids"})
     runs = db.scalars(
         select(Run.id)
         .where(
@@ -78,34 +108,50 @@ def create_set(db: Session, context: CommandContext, body: ReferenceCreate) -> C
     ).all()
     if len(runs) != len(body.run_ids):
         raise Refusal(RefusalKind.NOT_FOUND, "not_found")
-    key = db.scalar(
-        insert(ReferenceSet)
-        .values(id=uuid4(), workspace_id=workspace, name=body.name)
-        .on_conflict_do_nothing(index_elements=["workspace_id", "name"])
-        .returning(ReferenceSet.id)
-    )
-    if key is None:
-        raise Refusal(
-            RefusalKind.CONFLICT,
-            "reference_name_taken",
-            message="Choose another reference set name.",
+    after = body.model_dump(mode="json")
+    if before != after:
+        if key is None:
+            db.add(row)
+        else:
+            db.execute(
+                delete(ReferenceMember).where(
+                    ReferenceMember.set_id == key, ReferenceMember.workspace_id == workspace
+                )
+            )
+            row.name = body.name
+            row.record_revision += 1
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            if (
+                getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+                != "reference_sets_workspace_id_name_key"
+            ):
+                raise
+            raise Refusal(
+                RefusalKind.CONFLICT,
+                "reference_name_taken",
+                message="Choose another reference set name.",
+            ) from exc
+        db.add_all(
+            ReferenceMember(set_id=row.id, workspace_id=workspace, run_id=rid) for rid in runs
         )
-    db.add_all(ReferenceMember(set_id=key, workspace_id=workspace, run_id=rid) for rid in runs)
-    log_event(
-        db,
-        ctx=context.audit,
-        action=AuditAction.CREATE,
-        target_type=TargetType.REFERENCE_SET,
-        target_id=str(key),
-        after=body.model_dump(mode="json"),
-        workspace_id=workspace,
-        strict=True,
-    )
+        log_event(
+            db,
+            ctx=context.audit,
+            action=AuditAction.CREATE if key is None else AuditAction.UPDATE,
+            target_type=TargetType.REFERENCE_SET,
+            target_id=str(row.id),
+            before=before,
+            after=after,
+            workspace_id=workspace,
+            strict=True,
+        )
     return CommandResult(
-        status_code=201,
+        status_code=201 if key is None else 200,
         result_kind="reference_set",
-        result_id=key,
-        record_revision=1,
+        result_id=row.id,
+        record_revision=row.record_revision,
         context_revision=None,
     )
 

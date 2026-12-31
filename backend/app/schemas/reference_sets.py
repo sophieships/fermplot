@@ -10,7 +10,7 @@ from app.schemas.run_comparison_treatments import TreatmentPanel
 
 class ReferenceCreate(Closed):
     name: str = Field(min_length=1, max_length=120)
-    run_ids: list[UUID] = Field(min_length=1, max_length=11)
+    run_ids: list[UUID] = Field(min_length=1, max_length=48)
 
     @field_validator("name", mode="before")
     @classmethod
@@ -39,7 +39,9 @@ class ReferenceSetRead(ResponseModel):
     id: UUID
     name: str
     run_ids: list[UUID]
+    names: dict[str, str]
     archived: bool
+    archived_run_ids: list[UUID]
     record_revision: Revision
 
 

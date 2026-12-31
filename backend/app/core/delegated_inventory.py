@@ -125,6 +125,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/access-requests/{request_id}/decline",
         "GET /api/reference-sets",
         "POST /api/reference-sets",
+        "PUT /api/reference-sets/{set_id}",
         "GET /api/reference-sets/{set_id}/runs/{run_id}",
         "GET /api/activity",
         "GET /api/catalogue-status",

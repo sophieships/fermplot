@@ -37,6 +37,7 @@ OPENING = {"species": "product", "reason": "Absent at inoculation"}
 SOLUTION = {"name": "Feed", "lines": []}
 REASON = {"change_reason": "correction"}
 BODIES = {
+    "PUT /api/reference-sets/{set_id}": {"name": "Seed train", "run_ids": [str(uuid4())]},
     "PATCH /api/runs/{run_id}": {"description": None, **REASON},
     "PUT /api/runs/{run_id}/operation-mode": {"operation_mode": None, **REASON},
     "POST /api/runs/{run_id}/events": {"event_type": ""},
@@ -257,7 +258,7 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
         return True
-    if case.operation.path == "/api/reference-sets" and case.method == "POST":
+    if case.operation.path.startswith("/api/reference-sets") and case.method in {"POST", "PUT"}:
         return any(key not in set(map(str, study.run_ids)) for key in case.body["run_ids"])
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
