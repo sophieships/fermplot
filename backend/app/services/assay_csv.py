@@ -24,7 +24,7 @@ from app.core.layout_profile import (
     read_result,
     unique_assay_rows,
 )
-from app.core.numeric_cells import CellReading, read_cell
+from app.core.numeric_cells import MISSING_MARKERS, CellReading, read_cell
 from app.core.profiled_samples import ProfiledSamplesReader
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
@@ -280,7 +280,7 @@ def _parse_row(
         raise AssayCSVError(f"Row {row_number}: unit is required")
     value_raw = row["value"].strip()
     censoring = None
-    if value_raw.casefold() in NONDETECTS:
+    if value_raw.casefold() in NONDETECTS or value_raw.casefold() in MISSING_MARKERS:
         value = None
     elif value_raw.startswith(("<", ">", "≤", "≥")):
         try:
@@ -389,10 +389,18 @@ def _rows_from_records(
     """Validate read records into typed rows using their physical line numbers."""
     column_set = set(columns)
     _require_columns(column_set)
-    return [
+    rows = [
         _parse_row(record, column_set, row_number=line_number, interpretation=interpretation)
         for line_number, record in records
+        if record["value"].strip()
     ]
+    if records and not rows:
+        line, first = records[0]
+        raise AssayCSVError(
+            f"Row {line}: value is empty. The file has no assay results.",
+            context={"row": line, "field": "value", "value": first["value"], "reason": "missing"},
+        )
+    return rows
 
 
 def _validate_results(rows: Sequence[ParsedAssayRow], repeat_fields: Collection[str]) -> None:

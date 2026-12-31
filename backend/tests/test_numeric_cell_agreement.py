@@ -49,6 +49,10 @@ def _assay(cell, expected, write_csv):
     path = write_csv(
         f"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,{_quoted(cell)},g/L\n"
     )
+    if expected == MISSING and cell:
+        [row] = parse_assay_csv(path)
+        assert row.value is None and row.value_text == cell
+        return MISSING
     if isinstance(expected, str):
         with pytest.raises(AssayCSVError) as error:
             parse_assay_csv(path)
