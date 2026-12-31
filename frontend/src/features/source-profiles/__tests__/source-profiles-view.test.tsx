@@ -294,7 +294,9 @@ describe('source profile detail', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Retire' }));
     await userEvent.click(screen.getByRole('button', { name: 'Retire profile' }));
 
-    expect(await screen.findByText('This profile is retired.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('This profile is retired. Choose an active profile.')
+    ).toBeInTheDocument();
   });
 
   it('offers a viewer no retire or batch control', async () => {

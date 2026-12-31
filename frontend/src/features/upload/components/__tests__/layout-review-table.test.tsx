@@ -127,7 +127,9 @@ it('marks hidden, unlikely and chart sheets and keeps unreadable ones unchosen',
   expect(chart).toHaveAccessibleDescription('A chart sheet holds no cells.');
   const raw = sheets.getByRole('radio', { name: /^Raw\s+Unreadable$/ });
   expect(raw).toBeDisabled();
-  expect(raw).toHaveAccessibleDescription('Sheet Raw is unreadable.');
+  expect(raw).toHaveAccessibleDescription(
+    'Sheet Raw is unreadable. Save a fresh .xlsx copy without password protection.'
+  );
 });
 
 it('asks for the table before any other question and reads the drafted one', async () => {

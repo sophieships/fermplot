@@ -112,8 +112,12 @@ it('refuses two rows naming the same new run before anything is sent', async () 
     target: { value: 'plate R1' },
   });
 
-  expect(destination('R1')).toHaveAccessibleDescription('Another row names this new run.');
-  expect(destination('R2')).toHaveAccessibleDescription('Another row names this new run.');
+  expect(destination('R1')).toHaveAccessibleDescription(
+    'Another row names this new run. Give each run a different name.'
+  );
+  expect(destination('R2')).toHaveAccessibleDescription(
+    'Another row names this new run. Give each run a different name.'
+  );
   expect(destination('R3')).toHaveAccessibleDescription('');
   const submit = screen.getByRole('button', { name: 'Split into 2 runs' });
   expect(submit).toBeDisabled();
@@ -159,7 +163,9 @@ it('shows the rows the server refuses on those rows until they change', async ()
 
   const refused = 'The marked rows were refused. No run was created.';
   expect(await screen.findByText(refused)).toBeVisible();
-  expect(destination('R2')).toHaveAccessibleDescription('A run already has this name.');
+  expect(destination('R2')).toHaveAccessibleDescription(
+    'A run already has this name. Choose another name.'
+  );
   expect(destination('R1')).toHaveAccessibleDescription('');
   fireEvent.change(screen.getByRole('textbox', { name: 'New run name of R2' }), {
     target: { value: 'plate R2 again' },
@@ -314,9 +320,9 @@ it('shows one file note for a workbook split into several runs', async () => {
 
 it('shows each of 96 series with its run and outcome, failures grouped by reason', async () => {
   const failed = {
-    B03: 'layout_cell_invalid',
-    C07: 'layout_cell_invalid',
-    H12: 'layout_no_records',
+    B03: 'value_not_numeric',
+    C07: 'value_not_numeric',
+    H12: 'no_rows_parsed',
   };
   api.on('get', READ_SPLIT, splitOutcome(PLATE, failed));
   await renderApp(<Outcome />);
@@ -324,8 +330,8 @@ it('shows each of 96 series with its run and outcome, failures grouped by reason
   const failures = within(await screen.findByRole('region', { name: 'Failed series' }));
   const reasons = failures.getAllByRole('listitem');
   expect(reasons.map((reason) => reason.textContent)).toEqual([
-    'Layout cell invalid · 2B03, C07',
-    'Layout no records · 1H12',
+    'A reading is not a number. Check the original reading and enter a number without the unit. · 2B03, C07',
+    'No measurement rows were found. Check the header and the first row of data. · 1H12',
   ]);
   const rows = within(screen.getByRole('table', { name: 'Series outcomes' })).getAllByRole('row');
   expect(rows).toHaveLength(97);

@@ -178,8 +178,8 @@ describe('BatchView ingest', () => {
     const reasons = await screen.findByRole('list', { name: 'Reasons' });
     const lines = within(reasons).getAllByRole('button');
     expect(lines.map((line) => line.textContent)).toEqual([
-      '280FailedValue not numeric',
-      '120FailedThis file no longer matches the revision.',
+      '280FailedA reading is not a number. Check the original reading and enter a number without the unit.',
+      '120FailedThis file no longer matches the revision. Review its layout again.',
     ]);
     fireEvent.click(lines[0]);
     expect(lines[0]).toHaveAttribute('aria-expanded', 'true');

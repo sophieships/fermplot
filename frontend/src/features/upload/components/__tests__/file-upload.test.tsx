@@ -97,7 +97,9 @@ describe('FileUpload durable ingestion progress', () => {
     await openWithFile();
     await press('Upload');
     expect(
-      screen.getByText('Failed to upload data.csv: The server is out of storage for uploads.')
+      screen.getByText(
+        'Failed to upload data.csv: The server is out of storage for uploads. Ask an administrator to free space.'
+      )
     ).toBeInTheDocument();
   });
 
@@ -151,7 +153,11 @@ describe('FileUpload durable ingestion progress', () => {
     await openWithFile(`export${extension}`);
     await press('Review layout');
 
-    expect(screen.getByText(message)).toBeVisible();
+    expect(
+      screen.getByText(
+        'The workbook format is unsupported. Save a copy as .xlsx and select it again.'
+      )
+    ).toBeVisible();
     expect(api.requestsTo('get', INSPECTION)).toEqual([]);
   });
 
@@ -290,7 +296,7 @@ describe('FileUpload durable ingestion progress', () => {
     await submitUpload();
     await advance(1000);
 
-    expect(screen.getByText('Ingestion could not be completed')).toBeInTheDocument();
+    expect(screen.getByText(/^Could not import /)).toBeInTheDocument();
     await press('Retry ingestion');
 
     const retries = api.requestsTo('post', RETRY_JOB);

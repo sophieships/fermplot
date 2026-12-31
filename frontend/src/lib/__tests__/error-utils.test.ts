@@ -45,7 +45,7 @@ describe('getApiErrorMessage', () => {
       '<center><h1>413 Request Entity Too Large</h1></center>\r\n' +
       '<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n';
     expect(getApiErrorMessage(new APIError(413, 'Request Entity Too Large', nginx413))).toBe(
-      'This file exceeds the upload size limit.'
+      'This file exceeds the upload size limit. Export a smaller file.'
     );
   });
 
@@ -69,6 +69,15 @@ describe('getApiErrorMessage', () => {
 
   it('falls back to the error message when no detail is available', () => {
     expect(getApiErrorMessage(new Error('plain error'))).toBe('plain error');
+  });
+
+  it('keeps server diagnostics out of user messages', () => {
+    const error = new APIError(409, 'Conflict', {
+      detail: 'Traceback (most recent call last)\nFile "worker.py"',
+    });
+    expect(getApiErrorMessage(error)).toBe(
+      'The request could not be completed. Check your entries and try again.'
+    );
   });
 
   it('serializes error fields that JSON would otherwise discard', () => {
@@ -117,7 +126,7 @@ describe('getApiErrorMessage', () => {
 
     expect(consoleError.mock.calls[0][0]).toBe(
       'Error occurred: APIError: API Error: 422 Unprocessable Entity — ' +
-        "Comparison compatibility check failed: missing_anchor: No event 'inoculation' on this run."
+        "Comparison compatibility check failed: No event 'inoculation' on this run."
     );
   });
 });

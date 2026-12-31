@@ -238,7 +238,9 @@ it('shows an active-job refusal and continues queuing the other source', async (
   const first = within(screen.getByRole('row', { name: /reader.csv/ }));
   const second = within(screen.getByRole('row', { name: /repeat.csv/ }));
   expect(
-    await first.findByText('This data source already has ingestion work in progress.')
+    await first.findByText(
+      'This data source already has ingestion work in progress. Wait for it to finish.'
+    )
   ).toBeVisible();
   expect(await second.findByText('Queued')).toBeVisible();
   expect(applied()).toEqual([
