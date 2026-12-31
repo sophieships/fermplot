@@ -15,6 +15,7 @@ from pydantic import (
     ValidationError,
 )
 from pydantic_core import CoreSchema, core_schema
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api import refusals
@@ -24,23 +25,31 @@ from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.assay_reader_options import ReaderOptions
 from app.core.cedex_bio_ht import CedexBioHtOptions
+from app.core.clock import utc_now
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile import (
     LAYOUT_CONTAINER_MISMATCH,
     LAYOUT_PROFILE_INVALID,
     LayoutProfile,
     LayoutRefusal,
+    answer,
+    list_series,
     parse_profile,
+    propose,
 )
 from app.core.nucleoview import NucleoViewOptions
 from app.core.source_interpretation import SourceInterpretation
 from app.core.vi_cell_xr import ViCellXrOptions
 from app.db.database import get_db
 from app.kernel.refusals import CodedError, Refusal, RefusalKind
+from app.models.domain import SourcePreviewJob
 from app.schemas.auth import Principal
-from app.schemas.source_files import SpecifiedSchemaUpload
+from app.schemas.source_files import SourceFilePreview, SpecifiedSchemaUpload
+from app.services.channel_rules import revision_rules
+from app.services.source_preview_jobs import preview_request, verified_result
 from app.services.source_profile_tables import revision_layout
 from app.services.source_profiles import workspace_revision
+from app.services.staged_source_files import StagedBytes, visible_staged_file
 
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
@@ -312,6 +321,68 @@ class UploadLayout(NamedTuple):
 
     profile: LayoutProfile | None
     revision_id: UUID | None
+
+
+QUESTIONS = {"clock_review_required", "clock_reset_repeated", "sample_results_conflict"}
+
+
+def check_questions(data: bytes, profile: LayoutProfile | None, timezone: str | None) -> None:
+    """Check only complete delimited samples available from the checksum pass."""
+    if not data or data.startswith(b"PK") or (profile and profile.container.kind != "delimited"):
+        return
+    try:
+        if profile is None:
+            proposal = propose(data)
+            if any(q.kind == "sample_result" for q in proposal.questions):
+                raise LayoutRefusal(
+                    "sample_results_conflict", "Choose which sample result to keep.", {}
+                )
+            profile = answer(proposal, {})
+        list_series(data, profile, uploaded_at=utc_now(), timezone=timezone)
+    except LayoutRefusal as exc:
+        if exc.code in QUESTIONS:
+            raise coded_refusal(exc) from exc
+
+
+def check_review(
+    db: Session,
+    actor: Principal,
+    source: StagedBytes | None,
+    layout: UploadLayout,
+    timezone: str | None,
+) -> bool:
+    if not source or not layout.profile or source.reservation_id is None:
+        return False
+    workspace = active_workspace(actor).id
+    if (
+        db.scalar(
+            select(SourcePreviewJob.id)
+            .where(
+                SourcePreviewJob.source_file_id == source.id,
+                SourcePreviewJob.workspace_id == workspace,
+            )
+            .limit(1)
+        )
+        is None
+    ):
+        return False
+    row = visible_staged_file(db, workspace, source.id)
+    rules = (
+        revision_rules(workspace_revision(db, workspace, layout.revision_id))
+        if layout.revision_id
+        else {}
+    )
+    result = verified_result(db, actor, row, preview_request(layout.profile, timezone, rules))
+    assert result.result is not None
+    refusal = SourceFilePreview.model_validate_json(result.result).refusal
+    if refusal and refusal.code in QUESTIONS:
+        raise Refusal(
+            RefusalKind.INVALID,
+            refusal.code,
+            message=refusal.message,
+            detail_fields=refusal.context,
+        )
+    return True
 
 
 def upload_layout(

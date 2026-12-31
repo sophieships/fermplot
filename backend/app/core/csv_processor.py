@@ -11,6 +11,7 @@ import pandas as pd
 
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
+from app.core.layout_profile import RecordingClock
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
@@ -210,6 +211,7 @@ class CSVProcessor:
         self.interpretation = interpretation or current_interpretation("timeseries", None)
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
+        self.uploaded_at: datetime | None = None
 
     @classmethod
     def for_interpretation(
@@ -422,22 +424,18 @@ class CSVProcessor:
     def _read_timestamps(
         self, texts: Sequence[str], column_name: str
     ) -> list[ParsedTimestamp | None]:
-        """Parse every cell of a timestamp column; a missing cell reads as None.
-
-        Raises:
-            TimestampParseError: If a cell breaks the strict timestamp policy.
-        """
-        return [
-            None
-            if read_cell(text)[0] is CellReading.MISSING
-            else parse_timestamp(
-                text,
-                self.interpretation,
-                row_number=_row(row_index),
-                column_name=column_name,
+        """Check each timestamp against both its syntax and the upload date."""
+        clock = RecordingClock(b"", None, self.uploaded_at)
+        times: list[ParsedTimestamp | None] = []
+        for index, text in enumerate(texts):
+            if read_cell(text)[0] is CellReading.MISSING:
+                times.append(None)
+                continue
+            stamp = parse_timestamp(
+                text, self.interpretation, row_number=_row(index), column_name=column_name
             )
-            for row_index, text in enumerate(texts)
-        ]
+            times.append(clock.place(stamp, _row(index)))
+        return times
 
     def _identify_time_groups(self, texts: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """Map each time column to the non-empty measurement columns on its right.

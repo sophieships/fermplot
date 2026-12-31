@@ -407,9 +407,6 @@ def _read_preview(
         accounting=AccountingRead(
             total_rows=metadata["total_rows"],
             omissions=omission_page(metadata["accounting"].get("omissions", []), omission_offset),
-            missing_channels=sorted(
-                set(metadata["accounting"].get("omitted_channels", ())) - gathered.keys()
-            ),
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
             selected_sample=_selected_sample(
@@ -464,7 +461,12 @@ def read_staged_file(
     if profile.target == "samples":
         try:
             result = preview_samples(
-                path.read_bytes(), profile, timezone, limit=PREVIEW_RECORDS, batch=batch
+                path.read_bytes(),
+                profile,
+                timezone,
+                limit=PREVIEW_RECORDS,
+                batch=batch,
+                uploaded_at=row.created_at,
             )
         except LayoutRefusal as exc:
             result = {
@@ -476,9 +478,9 @@ def read_staged_file(
                 "metadata": {},
             }
     else:
-        result = ProfiledTableProducer(interpretation, max_records=PREVIEW_RECORDS).parse_to_raw(
-            str(path), batch=batch
-        )
+        result = ProfiledTableProducer(
+            interpretation, max_records=PREVIEW_RECORDS, uploaded_at=row.created_at
+        ).parse_to_raw(str(path), batch=batch)
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])

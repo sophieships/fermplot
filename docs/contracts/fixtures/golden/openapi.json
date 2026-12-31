@@ -323,6 +323,16 @@
             "title": "Block Sample",
             "type": "array"
           },
+          "clock_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClockReviewRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "date_epoch": {
             "anyOf": [
               {
@@ -7955,6 +7965,54 @@
           "declared_at"
         ],
         "title": "ClockAlignmentRead",
+        "type": "object"
+      },
+      "ClockReviewRead": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "shift_seconds": {
+            "title": "Shift Seconds",
+            "type": "number"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          }
+        },
+        "required": [
+          "sha256",
+          "column",
+          "row",
+          "recorded_at",
+          "start_at",
+          "shift_seconds"
+        ],
+        "title": "ClockReviewRead",
         "type": "object"
       },
       "ClosureCalculation": {
@@ -25733,6 +25791,17 @@
             "title": "Channel",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "row": {
             "title": "Row",
             "type": "integer"
@@ -31661,6 +31730,7 @@
               "identifier",
               "series",
               "shape",
+              "sample_result",
               "unread_rows"
             ],
             "title": "Kind",
@@ -41063,6 +41133,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ClockAlignmentRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clock_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClockReviewRead"
               },
               {
                 "type": "null"

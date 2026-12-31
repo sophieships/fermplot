@@ -23,6 +23,7 @@ from app.kernel.refusals import NotVisible, Refusal
 from app.models.domain import AuditAction, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.file_kind_inference import FILE_KIND_SAMPLE_BYTES
 from app.services.retained_storage import (
     RetainedStorageError,
     abandon_retained_upload,
@@ -234,16 +235,21 @@ def remove_promoted_staged_copy(
 class _HashingWriter:
     """Write-through file wrapper that updates a hash as bytes stream to disk."""
 
-    def __init__(self, destination: IO[bytes], hasher: Sha256Stream, max_bytes: int) -> None:
+    def __init__(
+        self, destination: IO[bytes], hasher: Sha256Stream, max_bytes: int, sample: bytearray | None
+    ) -> None:
         self._destination = destination
         self._hasher = hasher
         self._max_bytes = max_bytes
         self._written = 0
+        self.sample = sample
 
     def write(self, chunk: bytes) -> int:
         self._written += len(chunk)
         if self._written > self._max_bytes:
             raise HTTPException(413, detail={"code": "upload_too_large"})
+        if self.sample is not None and self._written <= FILE_KIND_SAMPLE_BYTES:
+            self.sample.extend(chunk)
         self._hasher.update(chunk)
         return self._destination.write(chunk)
 
@@ -258,13 +264,15 @@ def upload_checksum(file: UploadFile) -> str:
     return hasher.hexdigest()
 
 
-def stream_upload_to_disk(file: UploadFile, destination: IO[bytes], *, max_bytes: int) -> str:
+def stream_upload_to_disk(
+    file: UploadFile, destination: IO[bytes], *, max_bytes: int, sample: bytearray | None = None
+) -> str:
     """Stream an uploaded file to disk while computing a SHA-256 checksum."""
     hasher = Sha256Stream()
     file.file.seek(0)
     shutil.copyfileobj(
         file.file,
-        _HashingWriter(destination, hasher, max_bytes),
+        _HashingWriter(destination, hasher, max_bytes, sample),
         length=STREAM_CHUNK_SIZE,
     )
     destination.flush()
@@ -321,6 +329,7 @@ class StreamedUpload:
     path: Path
     checksum: str
     created_paths: list[Path]
+    sample: bytes
 
 
 def promote_upload[Payload](
@@ -366,9 +375,14 @@ def promote_upload[Payload](
             ) as buffer:
                 temp_path = Path(buffer.name)
                 created_paths.append(temp_path)
-                checksum = stream_upload_to_disk(file, buffer, max_bytes=max_bytes)
+                sample = bytearray()
+                checksum = stream_upload_to_disk(file, buffer, max_bytes=max_bytes, sample=sample)
+                if buffer.tell() != len(sample):
+                    sample.clear()
             sync_staged_upload(temp_path)
-            payload, stored_path = queue(StreamedUpload(temp_path, checksum, created_paths))
+            payload, stored_path = queue(
+                StreamedUpload(temp_path, checksum, created_paths, bytes(sample))
+            )
             published = stored_path is not None
             if stored_path is not None and (
                 staged_source is None

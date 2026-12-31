@@ -359,3 +359,47 @@ it('shows each of 96 series with its run and outcome, failures grouped by reason
     expect.stringMatching(/^\/runs\//)
   );
 });
+
+it('asks for the other selected vessel and sends its row choice', async () => {
+  api.on('post', SERIES, seriesListing(['A', 'B']));
+  api.on('get', READ_SPLIT, deferredReply<SourceFileSplit>().promise);
+  render(
+    <LayoutReviewSplit
+      stagedId={STAGED_ID}
+      stem="plate"
+      profile={PROFILE}
+      timezone="UTC"
+      onBack={vi.fn()}
+      recovery={{
+        recovering: false,
+        questions: [
+          {
+            id: 'q2',
+            kind: 'sample_result',
+            columns: [1],
+            per_column: false,
+            evidence: [{ row: 5, column: 2, text: 'B' }],
+            options: [5, 6].map((row) => ({
+              id: String(row),
+              label: 'Row ' + row,
+              sets: { 'row_choices.other': row },
+              table: null,
+              explains: null,
+            })),
+          },
+        ],
+      }}
+    />,
+    { wrapper: testQueryWrapper() }
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'New run for each empty row' }));
+  const send = screen.getByRole('button', { name: 'Split into 2 runs' });
+  expect(send).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: 'Row 6' }));
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(api.requestsTo('post', SPLIT)[0]?.body).toMatchObject({
+      layout_profile: { row_choices: { other: 6 } },
+    })
+  );
+});
