@@ -12,6 +12,7 @@ from app.core.layout_profile.refusal import (
     LAYOUT_BLOCK_REPEATED,
     LAYOUT_BLOCK_UNDECLARED,
     LAYOUT_NOT_TABULAR,
+    LAYOUT_SEVERAL_SERIES,
     LayoutRefusal,
     echo,
     repeated_header,
@@ -205,3 +206,21 @@ def read_sections(
     chosen = next(part for part in parts if part.label == block.label)
     series = tuple((part.label, part.header, part.count) for part in parts)
     return SectionRead(chosen.header, chosen.end, series, frozenset())
+
+
+def require_selection(profile: LayoutProfile) -> None:
+    labels = profile.labels()
+    if profile.series is None and len(set(labels.values())) > 1:
+        first, *rest = labels.items()
+        second = next(item for item in rest if item[1] != first[1])
+        raise LayoutRefusal(
+            LAYOUT_SEVERAL_SERIES,
+            f"Value column {second[0]} declares the series {echo(second[1])!r} after "
+            f"{echo(first[1])!r}, and the profile selects none",
+            {
+                "column": echo(profile.read_header()[second[0]]),
+                "column_position": second[0],
+                "value": echo(second[1]),
+                "first_value": echo(first[1]),
+            },
+        )

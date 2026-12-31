@@ -30,6 +30,8 @@ from app.core.layout_profile.refusal import (
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.sections import require_selection
+from app.core.layout_profile.source_quality import SourceMarks
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
@@ -79,6 +81,7 @@ class _Execution:
         self.identifiers: dict[int, tuple[int, str]] = {}
         self.first_key: tuple[int, str] | None = None
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
+        self.marks = SourceMarks(profile.quality)
         self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
 
     def _value_column(self, position: int) -> ValueColumn:
@@ -118,21 +121,7 @@ class _Execution:
         check_time_units(self.profile, self.table, self.times, self.missing)
         if self.profile.series is None:
             require_one_series(self.table.series_rows)
-        labels = self.profile.labels()
-        if self.profile.series is None and len(set(labels.values())) > 1:
-            first, *rest = labels.items()
-            second = next(item for item in rest if item[1] != first[1])
-            raise LayoutRefusal(
-                LAYOUT_SEVERAL_SERIES,
-                f"Value column {second[0]} declares the series {echo(second[1])!r} after "
-                f"{echo(first[1])!r}, and the profile selects none",
-                {
-                    "column": echo(self.find[second[0]]),
-                    "column_position": second[0],
-                    "value": echo(second[1]),
-                    "first_value": echo(first[1]),
-                },
-            )
+        require_selection(self.profile)
         for index, cells in self.table.rows(len(self.find), self.unselected):
             if cells is None:
                 self.counts["blank_rows"] += 1
@@ -228,7 +217,8 @@ class _Execution:
             else:
                 self._advance((position, tag), index, position, text, when, tag=echo(tag))
         for position in self.values:
-            self._read_value(index, cells, position, times, tag)
+            if not self.marks.skip(index, position, cells):
+                self._read_value(index, cells, position, times, tag)
 
     def _tag(self, index: int, cells: Sequence[Cell]) -> str:
         assert self.tag_position is not None
@@ -371,6 +361,8 @@ class _Execution:
             }
         else:
             record["time_hours"] = when
+        if self.marks.suspect:
+            record["raw_metadata"] = {**(record["raw_metadata"] or {}), "questionable": True}
         return record
 
     def _projected(self, record: RawRecord, origin: datetime) -> datetime:
@@ -404,7 +396,10 @@ class _Execution:
             elif relative and declared and origin_ts_utc is not None:
                 record["ts_utc"] = self._projected(record, origin_ts_utc)
                 record["time_source"] = "projected"
-                record["raw_metadata"] = {"time_source": "projected"}
+                record["raw_metadata"] = {
+                    **(record["raw_metadata"] or {}),
+                    "time_source": "projected",
+                }
         header_index = self.table.header_index
         preamble = (
             {"row": row + 1, "column": column, "text": echo(text)}
@@ -438,6 +433,7 @@ class _Execution:
                     "unread_sample": self.unread.shown,
                     "records_per_channel": per_channel,
                     **self.table.accounting(),
+                    **self.marks.accounting(),
                 },
             },
         }

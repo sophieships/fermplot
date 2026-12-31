@@ -221,7 +221,9 @@ def match[Key: Hashable](
     match needs the ``draft`` table and its ``proposal``: the layout adapted to the drafted
     header comes with it.
     """
-    known = [item for item in known if not item.layout.header.unnamed]
+    known = [
+        item for item in known if not item.layout.header.unnamed and item.layout.quality is None
+    ]
     delimited = [item for item in known if isinstance(item.layout.container, DelimitedContainer)]
     workbook = [item for item in known if isinstance(item.layout.container, WorkbookContainer)]
     text = _Text(data) if delimited else None

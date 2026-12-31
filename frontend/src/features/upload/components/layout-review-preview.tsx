@@ -115,6 +115,18 @@ function Selection({ accounting }: { accounting: NonNullable<SourceFilePreview['
     <div className="mb-3 space-y-1 text-sm">
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
       <ExcelTimeNote rows={accounting.excel_time_rows} />
+      {accounting.source_marks?.map(({ column, count, reason, rows }) => (
+        <div key={`${column}-${reason}`} className="text-sm">
+          Column {accounting.first_column + column + 1} · {count}{' '}
+          {reason === 'questionable'
+            ? 'kept and flagged as questionable'
+            : reason === 'bad'
+              ? 'left out for bad quality'
+              : 'left out as missing'}{' '}
+          · rows {rows.join(', ')}
+          {count > rows.length ? '…' : ''}
+        </div>
+      ))}
       {[
         { label: 'Preamble', cells: preamble_sample },
         { label: 'Selected readings', cells: selected_sample },

@@ -15,6 +15,11 @@ acquisitions. Responses select `good` observations (optionally `suspect`, never 
 withhold censored assays from numeric aggregates (`result_censored`), and accumulate sums
 and moments in exact rationals before a single final binary64 rounding.
 
+A reviewed sensor quality column excludes bad readings before normalization and
+marks questionable readings as `suspect`. A missing-value code confirmed during
+layout review excludes only the selected measurement cells. Other channels at
+the same time retain their readings.
+
 | Method | Definition |
 | --- | --- |
 | `min:v1`, `max:v1` | Finite extremum; retains tie count and up to eight origin IDs. |

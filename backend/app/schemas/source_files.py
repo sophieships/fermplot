@@ -301,6 +301,13 @@ class BlockRowRead(SampleRowRead):
     scope: Literal["selected", "other", "unread", "outside"]
 
 
+class SourceMarkRead(Closed):
+    column: int
+    reason: Literal["bad", "questionable", "placeholder"]
+    count: int
+    rows: list[int]
+
+
 class AccountingRead(Closed, ResponseModel):
     """Where every row of the file went; a workbook's sheet facts beside them.
 
@@ -322,6 +329,7 @@ class AccountingRead(Closed, ResponseModel):
     blank_rows: int
     unread_row_numbers: list[int]
     unread_sample: list[SampleRowRead]
+    source_marks: list[SourceMarkRead] = Field(default_factory=list)
     rows_outside_block: int | None = None
     block_sample: list[BlockRowRead] = Field(default_factory=list)
     sheet: str | None = None

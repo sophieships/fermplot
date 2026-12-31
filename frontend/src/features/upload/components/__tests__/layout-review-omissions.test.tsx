@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { DAY_FIRST, semicolon } from './layout-review-fixtures';
+import { PREVIEW } from '../../__tests__/upload-api';
+import { DAY_FIRST, readings, semicolon } from './layout-review-fixtures';
 import { openReview, serveInspection, stubReviewApi } from './layout-review-harness';
 
 it('names the sample and well columns omitted from timeseries readings', async () => {
@@ -24,4 +25,39 @@ it('names the sample and well columns omitted from timeseries readings', async (
   const omissions = within(await screen.findByRole('region', { name: 'Left out of readings' }));
   expect(omissions.getByText(/Column 3 · Sample ID · text or identifier/)).toBeVisible();
   expect(omissions.getByText(/Column 4 · Well · text or identifier/)).toBeVisible();
+});
+
+it('lists quality decisions next to the affected rows', async () => {
+  const api = stubReviewApi();
+  serveInspection(api, {
+    ...semicolon,
+    proposal: {
+      evidence: {},
+      questions: [],
+      fields: {
+        ...semicolon.proposal.fields,
+        'columns.0': DAY_FIRST,
+        'quality.pairs': [[1, 2]],
+        'header.find': ['Time', 'pH', 'Quality'],
+        'columns.2': { role: 'unread', reason: 'other' },
+      },
+    },
+  });
+  api.on('post', PREVIEW, {
+    ...readings,
+    accounting: {
+      ...readings.accounting,
+      first_column: 0,
+      source_marks: [
+        { column: 1, reason: 'bad', count: 1, rows: [3] },
+        { column: 1, reason: 'questionable', count: 2, rows: [5, 8] },
+      ],
+    },
+  });
+  openReview('Historian.csv');
+  expect(await screen.findByText('Column 2 · 1 left out for bad quality · rows 3')).toBeVisible();
+  expect(
+    screen.getByText('Column 2 · 2 kept and flagged as questionable · rows 5, 8')
+  ).toBeVisible();
+  expect(screen.queryByText(/Quality · excluded by layout/)).not.toBeInTheDocument();
 });

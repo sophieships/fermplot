@@ -41,6 +41,8 @@ function OptionHint({
 }
 
 function reviewHeading(question: LayoutQuestion) {
+  if (question.options[0]?.id === 'zero_bad') return 'What does a zero quality code mean?';
+  if (question.options[0]?.id === 'omit') return 'Are these missing readings?';
   if (question.options[0]?.id === 'reject') return 'Read rejected results?';
   if (question.options[0]?.id === 'vessels') return 'Which columns belong to each vessel?';
   const fields = question.options[0]?.sets;

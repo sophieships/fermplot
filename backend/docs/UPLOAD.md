@@ -52,6 +52,12 @@ Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`)
   Check the time scale on a LabVIEW X axis and confirm whether to exclude results
   marked rejected in the validation column. Repeated key-value preambles between
   tables appear as metadata ranges in the table selection.
+  For a sensor quality column, match its name to the channel or place it after
+  the value and any units. Bad readings are omitted. Questionable readings
+  stay in the series as suspect. Check the preview for counts and source rows.
+  When 192 and 0 occur together, 192 means good and 0 means bad. Confirm the
+  meaning of zero if 192 is absent. Review repeated values such as −999 and
+  9999 before deciding whether to leave them out.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

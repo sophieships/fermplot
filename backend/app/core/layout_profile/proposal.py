@@ -28,7 +28,7 @@ QuestionKind = Literal[
     "unread_rows",
 ]
 Answer = str | Mapping[int, str]
-_NESTED = ("container", "header", "number")
+_NESTED = ("container", "header", "number", "quality")
 
 
 @dataclass(frozen=True)

@@ -11,12 +11,14 @@ from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.columns import (
     AnalyteColumn,
     Column,
+    NumberFormat,
     Selection,
     TimeColumn,
     ValueColumn,
 )
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
+from app.core.layout_profile.source_quality import SourceQuality
 
 MAX_COLUMNS = 4_096
 MAX_SHEET_NAME_CHARS = 31
@@ -67,21 +69,6 @@ class Header(GrammarModel):
         if padded:
             raise ValueError(f"header cells {padded} have surrounding whitespace")
         return find
-
-
-class NumberFormat(GrammarModel):
-    decimal: Literal[".", ","]
-    missing: tuple[str, ...] = ()
-
-    @field_validator("missing")
-    @classmethod
-    def _distinct_markers(cls, missing: tuple[str, ...]) -> tuple[str, ...]:
-        if any(not marker or marker != marker.strip() for marker in missing):
-            raise ValueError("a missing marker is blank or has surrounding whitespace")
-        folded = Counter(marker.casefold() for marker in missing)
-        if any(count > 1 for count in folded.values()):
-            raise ValueError("missing markers repeat, ignoring case")
-        return tuple(sorted(missing))
 
 
 class Series(GrammarModel):
@@ -143,6 +130,7 @@ class LayoutProfile(GrammarModel):
     container: Container
     header: Header
     units: Units
+    quality: SourceQuality | None = Field(default=None, exclude_if=lambda value: value is None)
     number: NumberFormat
     columns: tuple[Column, ...]
     shape: Literal["wide", "long"]
@@ -212,6 +200,8 @@ class LayoutProfile(GrammarModel):
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
+        if self.quality:
+            self.quality.validate_positions(len(find))
         if self.header.unnamed and (
             self.header.repeat
             or self.header.across is not None

@@ -14,7 +14,7 @@ def test_historian_preserves_engineering_units_per_tag(unit):
     ).encode()
     draft = propose(data)
     (quality,) = draft.questions
-    layout = answer(draft, {quality.id: "unread"})
+    layout = answer(draft, {quality.id: "zero_good"})
     result = execute(data, layout, timezone="UTC")
     assert [
         (r["column_name"], r["value_numeric"], r["unit_raw"]) for r in result["raw_records"]
