@@ -49,10 +49,11 @@ from app.services.channel_rules import (
     RULES_STALE,
     Rules,
     bind_channel,
+    profile_unit,
     rules_document,
     stale_rules,
 )
-from app.services.column_resolution import ColumnResolution
+from app.services.column_resolution import ColumnResolution, review_collisions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
     empty_ingestion_code,
@@ -115,7 +116,9 @@ def admit_size(row: StagedSourceFile, container: str, *, limit: int = MAX_FILE_S
         raise _past_bound("bytes", limit, row.size_bytes)
 
 
-def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead]:
+def _selected_sample(
+    records: list[RawRecord], left: int, across: int | None
+) -> list[SourceCellRead]:
     sample = []
     for index, readings in islice(groupby(records, key=lambda r: r["row_index"]), 3):
         cells: dict[int, str] = {}
@@ -124,6 +127,8 @@ def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead
             cells[record["column_position"]] = record["value_raw"]
         sample.extend(
             SourceCellRead(row=index + 1, column=left + position, text=echo(text))
+            if across is None
+            else SourceCellRead(row=across + position + 1, column=index, text=echo(text))
             for position, text in sorted(cells.items())
         )
     return sample
@@ -131,7 +136,9 @@ def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead
 
 def _reading(record: RawRecord) -> ReadingRead:
     return ReadingRead(
-        row=record["row_index"] + 1,
+        row=int(
+            (record.get("channel_descriptor") or {}).get("source_row") or record["row_index"] + 1
+        ),
         time_hours=record["time_hours"],
         ts_utc=record["ts_utc"],
         value=record["value_numeric"],
@@ -266,7 +273,7 @@ def _empty_refusal(
         if bound is not None and bound.metric is not None
     )
     code = empty_ingestion_code(rows_parsed, rows_normalized)
-    if code is None:
+    if code is None or any(b and b.candidates for b in bindings.values()):
         return None
     if code == EMPTY_PARSE_CODE:
         _, detail = unparsed_failure(
@@ -303,7 +310,7 @@ def _bind(
     On a unit conflict (except non-molar gas flow), rebinds with ``unit_raw=None`` so
     the preview still displays the rule's declared binding alongside the refusal.
     """
-    metrics = MetricResolver(db)
+    metrics = MetricResolver(db, units)
     bindings: dict[str, ColumnResolution | None] = {}
     conflicts: dict[str, LayoutRefusal] = {}
     for name in sorted(gathered):
@@ -315,7 +322,7 @@ def _bind(
                 metrics,
                 units,
                 name,
-                producer.binding_unit(name, gathered[name].unit_raw),
+                profile_unit(producer, rules, name, gathered[name].unit_raw),
                 source_header=producer.channel_header(name),
             )
         except LayoutRefusal as exc:
@@ -326,6 +333,7 @@ def _bind(
                 and exc.context.get("reason") != GasProblem.CHOSEN_UNIT_NOT_MOLAR_FLOW
                 else None
             )
+    review_collisions(bindings, producer)
     return bindings, conflicts
 
 
@@ -395,7 +403,7 @@ def _read_preview(
             SeriesRead(
                 channel=name,
                 column_position=gathered[name].position,
-                unit_symbol=_stated(producer.binding_unit(name, gathered[name].unit_raw)),
+                unit_symbol=_stated(profile_unit(producer, rules, name, gathered[name].unit_raw)),
                 record_count=gathered[name].count,
                 first=_reading(gathered[name].first),
                 last=_reading(gathered[name].last),
@@ -408,12 +416,11 @@ def _read_preview(
         accounting=AccountingRead(
             total_rows=metadata["total_rows"],
             omissions=omission_page(metadata["accounting"].get("omissions", []), omission_offset),
-            missing_channels=sorted(
-                set(metadata["accounting"].get("omitted_channels", ())) - gathered.keys()
-            ),
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
-            selected_sample=_selected_sample(result["raw_records"], metadata["first_column"]),
+            selected_sample=_selected_sample(
+                result["raw_records"], metadata["first_column"], profile.header.across
+            ),
             **{
                 key: value
                 for key, value in metadata["accounting"].items()
@@ -463,7 +470,12 @@ def read_staged_file(
     if profile.target == "samples":
         try:
             result = preview_samples(
-                path.read_bytes(), profile, timezone, limit=PREVIEW_RECORDS, batch=batch
+                path.read_bytes(),
+                profile,
+                timezone,
+                limit=PREVIEW_RECORDS,
+                batch=batch,
+                uploaded_at=row.created_at,
             )
         except LayoutRefusal as exc:
             result = {
@@ -475,9 +487,9 @@ def read_staged_file(
                 "metadata": {},
             }
     else:
-        result = ProfiledTableProducer(interpretation, max_records=PREVIEW_RECORDS).parse_to_raw(
-            str(path), batch=batch
-        )
+        result = ProfiledTableProducer(
+            interpretation, max_records=PREVIEW_RECORDS, uploaded_at=row.created_at
+        ).parse_to_raw(str(path), batch=batch)
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])

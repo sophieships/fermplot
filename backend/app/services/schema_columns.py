@@ -9,12 +9,12 @@ from sqlalchemy import ARRAY, String, any_, func, literal, select
 from sqlalchemy.orm import Session
 
 from app.core.gas_references import is_setpoint_label
+from app.core.record_producers import TRAILING_HEADER_UNIT
 from app.models.domain import MeasurementType, Species
 from app.schemas.channel_rules import MetricRule
 from app.services.channel_rules import rule_binding_problem
 from app.services.csv_reader import BOM
 from app.services.gas_flow_check import canonical_unit_problem
-from app.services.metric_resolver import TRAILING_HEADER_UNIT
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 

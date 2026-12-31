@@ -20,6 +20,7 @@ const Planner = dynamic(() => import('./design-planner-panel'), {
 
 function DesignTabs({
   experiment,
+  initialConditions,
   active,
   onAssignRuns,
   readOnlyReason,
@@ -27,13 +28,14 @@ function DesignTabs({
   uploadLink,
 }: {
   experiment: Experiment;
+  initialConditions?: boolean;
   active: boolean;
   onAssignRuns?: () => void;
   readOnlyReason: string | null;
   canRead: boolean;
   uploadLink?: (unit: PlannedUnit) => LinkOptions;
 }) {
-  const [tab, setTab] = useState('factors');
+  const [tab, setTab] = useState(initialConditions ? 'conditions' : 'factors');
   const [opened, setOpened] = useState(false);
   const selected = tab === 'planner' && !canRead ? 'factors' : tab;
   return (
@@ -90,10 +92,12 @@ function DesignTabs({
 }
 export function ExperimentDesign({
   experiment,
+  initialConditions,
   active,
   onAssignRuns,
 }: {
   experiment: Experiment;
+  initialConditions?: boolean;
   active: boolean;
   onAssignRuns: () => void;
 }) {
@@ -110,6 +114,7 @@ export function ExperimentDesign({
     <section aria-label="Experiment design" className="min-w-0 space-y-4">
       <h2 className="text-base font-medium">Experiment design</h2>
       <DesignTabs
+        initialConditions={initialConditions}
         canRead={capabilities.can('experiments.read')}
         key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${capabilities.retains('experiments.design.write')}:${capabilities.retains('experiments.bind')}`}
         readOnlyReason={readOnlyReason}

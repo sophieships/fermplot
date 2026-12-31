@@ -19,6 +19,7 @@ from tests.unit_resolution_support import (
     channel_rows,
     create_run,
     ingest,
+    mapping_for,
     prepare_ingest_env,
 )
 
@@ -102,7 +103,11 @@ def test_the_seeded_catalog_cannot_convert_dissolved_oxygen_from_mmhg_to_percent
 
     assert channel_rows(run_id, "DO (mmHg)") == []
     assert detail["step_details"]["curate"]["rows_curated"] == 0
-    assert detail["step_details"]["normalize"]["rows_normalization_failed"] == 1
+    question = mapping_for(run_id, "DO (mmHg)")
+    assert question.measurement_type_id is None
+    assert question.candidates_json == ["do"]
+    assert question.unit_symbol_raw == "mmHg"
+    assert detail["step_details"]["normalize"]["rows_normalization_failed"] == 0
 
 
 def test_a_dry_run_writes_nothing(requires_postgres):

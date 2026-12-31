@@ -39,6 +39,13 @@ def test_a_header_that_fits_one_parser_names_that_kind(
 @pytest.mark.parametrize(
     "content",
     [
+        b"Time (h),DO (%),Quality\n0,43,192\n1,-999,0\n",
+        b"Time (h),DO (%)\n0,44\n1,9999\n2,9999\n",
+        b"Time (h),Vessel,pH\n0,1,7\n1,2,6\n",
+        b"Time (h),Status,pH\n0,F1,7\n1,F2,6\n",
+        b"Time (h),R1 pH,R2 pH\n0,7,6\n",
+        b"Time (h),0,1\npH,7,6\n",
+        b"Time (h),pH\n0,6\nTime (h),pH\n1,7\n",
         "Time (h),Temp (°C)\n0,37\n".encode("cp1252"),
         "Time (h);pH\n0;7,1\n".encode("utf-16"),
         b"batch,pH,OD600\nB1,7.0,0.1\n",
@@ -57,6 +64,14 @@ def test_a_header_that_fits_both_parsers_or_neither_leaves_the_choice_open(
 
     assert response.status_code == 200
     assert response.json() == {"file_kind": None}
+
+
+@pytest.mark.parametrize(
+    "date", ["2000-01-01T00:00:00Z", "01/01/2000 00:00:10", "2099-05-01T00:00:00Z"]
+)
+def test_a_suspect_controller_clock_opens_layout_review(api_client, principal_factory, date):
+    data = f"Timestamp,pH\n2024-02-01T01:00:00Z,7\n{date},7.2\n".encode()
+    assert _infer(api_client, principal_factory, data).json() == {"file_kind": None}
 
 
 def test_only_the_start_of_the_file_is_read(api_client, principal_factory):

@@ -33,7 +33,9 @@ from tests.ingestion_job_fixtures import stored_source as stored_source
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     keyed,
+    mapping_for,
     prepare_catalog,
+    reprocess_ingestion,
 )
 from tests.unit_resolution_support import (
     ingest_auth as ingest_auth,
@@ -191,6 +193,19 @@ def test_duplicate_instant_upload_fails_the_job_and_stages_no_rows(
         )
 
 
+def _confirm_od_probes(client, auth, accepted):
+    for column in ("OD 600", "OD600"):
+        mapping = mapping_for(accepted["run_id"], column)
+        assert mapping.measurement_type_id is None and mapping.candidates_json == ["od_600"]
+        response = client.patch(
+            f"/api/metric-mappings/{mapping.id}",
+            json={"measurement_type_code": "od_600", "confirm": True},
+            headers=keyed({"Authorization": auth}),
+        )
+        assert response.status_code == 200, response.text
+    reprocess_ingestion(client, auth, accepted["data_source_id"])
+
+
 @pytest.mark.integration
 def test_independent_columns_record_one_metric_at_the_same_instant(
     ingest_auth, requires_postgres, client, monkeypatch
@@ -203,8 +218,9 @@ def test_independent_columns_record_one_metric_at_the_same_instant(
     )
 
     with SessionLocal() as db:
-        job = db.get_one(IngestionJob, UUID(accepted["job_id"]))
-        assert job.status == "completed"
+        assert db.get_one(IngestionJob, UUID(accepted["job_id"])).status == "completed"
+    _confirm_od_probes(client, ingest_auth, accepted)
+    with SessionLocal() as db:
         channels = (
             db.query(MeasurementChannel)
             .filter(MeasurementChannel.run_id == UUID(accepted["run_id"]))
@@ -307,6 +323,7 @@ def test_interleaved_probes_keep_separate_origins_without_time_collisions(
         "interleaved.csv",
         "Time (h),OD 600,OD600\n0,1,\n1,,100\n2,3,\n3,,200\n",
     )
+    _confirm_od_probes(client, ingest_auth, accepted)
     with SessionLocal() as db:
         channels = (
             db.query(MeasurementChannel)

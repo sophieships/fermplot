@@ -16,7 +16,7 @@ from app.schemas.bioprocess import (
     ResolutionStatus,
     SourceInterpretationResponse,
 )
-from app.services.column_resolution import resolve_header
+from app.services.column_resolution import colliding_columns, resolve_header
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.source_profile_references import source_profile_references
@@ -76,15 +76,20 @@ def _resolve_resolution_status(pre_result: dict[str, Any], db: Session) -> Resol
     if not columns:
         return status
     metrics = MetricResolver(db)
-    for column_name in columns:
-        resolved_name, resolution, candidates = resolve_header(metrics, column_name)
+    headers = {name: resolve_header(metrics, name) for name in columns}
+    disputed = colliding_columns(
+        {name: code for name, (code, status_, _) in headers.items() if status_ == "resolved"},
+    )
+    for column_name, (resolved_name, resolution, candidates) in headers.items():
+        if column_name in disputed:
+            resolution, candidates = "ambiguous", [resolved_name]
         if resolution == "resolved":
             status.resolved.append(column_name)
         elif resolution == "unresolved":
             status.unresolved.append(column_name)
         elif candidates is not None and len(candidates) > 0:
             status.ambiguous[column_name] = AmbiguousResolution(
-                selected=resolved_name, candidates=candidates
+                selected=resolved_name if resolution == "fuzzy" else "", candidates=candidates
             )
     return status
 

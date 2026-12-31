@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { ClockReviewNote } from '@/components/clock-review-note';
 import { ImportOmissions } from '@/components/import-omissions';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
@@ -159,6 +160,7 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                           </Badge>
                         )}
                     </div>
+                    <ClockReviewNote review={source.clock_review} />
                     <ImportOmissions
                       groups={source.omissions}
                       load={async (start) => {

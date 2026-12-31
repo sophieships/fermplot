@@ -57,6 +57,7 @@ import {
 } from '@/lib/series-identity';
 import { processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { readingInspector } from './reading-inspector';
 
 const RunOverlayChart = dynamic(
   () => import('./run-overlay-chart').then((module) => module.RunOverlayChart),
@@ -482,6 +483,12 @@ export function DataTab({
                   <section key={group.key} aria-label={group.label} className="space-y-2">
                     <MetricPanelGrid
                       panels={group.panels}
+                      inspect={readingInspector(
+                        [group.panels],
+                        (panel) => plot.logMetrics.has(panel.metricCode),
+                        groupDomains.get(group.key) ?? group.domain,
+                        seriesCanUseRunAnnotations(group.descriptor) ? markers : []
+                      )}
                       originLabel={groupIndex > 0 ? group.label : undefined}
                       groupId={`run-panels-${runId}-${group.key}`}
                       xDomain={groupDomains.get(group.key) ?? group.domain}

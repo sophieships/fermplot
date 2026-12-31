@@ -11,8 +11,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, undefer
 
+from app.core.ambr.producer import Ambr250Producer
 from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
+from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
@@ -25,7 +27,7 @@ from app.core.ingestion_status import (
     IngestionActor,
     IngestionJobStatus,
 )
-from app.core.layout_profile import LayoutRefusal, fingerprint_layout
+from app.core.layout_profile import LayoutRefusal, RecordingClock, fingerprint_layout
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.profiled_table import ProfiledTableProducer
@@ -44,6 +46,7 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 from app.core.state_machine import transition
+from app.core.strict_timestamp import ParsedTimestamp
 from app.kernel.refusals import CodedError
 from app.models.domain import (
     AssayResult,
@@ -91,8 +94,21 @@ from app.services.attempt_lease import AttemptProgress
 from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
-from app.services.channel_rules import RULES_STALE, Rules, bind_channel, pinned_rules, stale_rules
-from app.services.column_resolution import recheck_retained_gas_flows
+from app.services.channel_rules import (
+    RULES_STALE,
+    Rules,
+    bind_channel,
+    pinned_rules,
+    previous_answers,
+    profile_unit,
+    stale_rules,
+)
+from app.services.column_resolution import (
+    ColumnResolution,
+    recheck_retained_gas_flows,
+    resolution_status,
+    review_collisions,
+)
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
@@ -541,7 +557,11 @@ class IngestionPipeline:
         code = empty_ingestion_code(rows_parsed, int(normalize.get("rows_normalized") or 0))
         if code == EMPTY_PARSE_CODE:
             return self._unparsed_ingestion_failure(job)
-        if code is None:
+        if (
+            code is None
+            or normalize.get("resolution_status", {}).get("ambiguous")
+            or normalize.get("dismissed_columns")
+        ):
             return None
 
         catalog_size = self._db.query(MeasurementType).count()
@@ -792,7 +812,17 @@ class IngestionPipeline:
         normalization_failed = norm_metadata is not None and not norm_metadata.get(
             "unit_normalized", True
         )
-        quality = "suspect" if normalization_failed else "good"
+        questionable = (raw.raw_metadata or {}).get("questionable")
+        quality = "suspect" if normalization_failed or questionable else "good"
+        flags = None
+        if questionable:
+            flags = [
+                build_validation_flag(
+                    rule="source_quality",
+                    severity="warn",
+                    message="Instrument marked this reading questionable",
+                )
+            ]
 
         return NormalizedPoint(
             job_id=raw.job_id,
@@ -817,6 +847,7 @@ class IngestionPipeline:
             original_value=raw.value_numeric,
             value_condition=raw.value_condition,
             quality=quality,
+            validation_flags=flags,
             norm_metadata=norm_metadata,
         )
 
@@ -907,6 +938,13 @@ class IngestionPipeline:
         profile = interpretation or current_interpretation("timeseries", None)
         if is_current(profile):
             producer = record_producer(profile, run.origin_ts_utc, run.origin_kind)
+            if isinstance(producer, (CSVProcessor, ProfiledTableProducer, Ambr250Producer)):
+                upload = (
+                    self._db.get(UploadedFile, data_source.uploaded_file_id)
+                    if data_source.uploaded_file_id is not None
+                    else None
+                )
+                producer.uploaded_at = upload.created_at if upload is not None else job.created_at
             result = producer.parse_to_raw(file_path, expected_checksum=data_source.checksum)
         else:
             result = unsupported_interpretation_result(profile)
@@ -1001,7 +1039,11 @@ class IngestionPipeline:
                     if omitted
                     else {}
                 ),
-                **{k: accounting[k] for k in ("excel_time_rows", "omissions") if k in accounting},
+                **{
+                    k: accounting[k]
+                    for k in ("excel_time_rows", "omissions", "source_marks", "clock_review")
+                    if k in accounting
+                },
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,
@@ -1048,7 +1090,6 @@ class IngestionPipeline:
             else read_catalog_epoch(self._db)
         )
 
-        resolver = MetricResolver(self._db)
         data_source, run = self._source_and_run(data_source_id)
         rules = self._channel_rules(job, step, data_source)
         producer = record_producer(interpretation, run.origin_ts_utc, run.origin_kind)
@@ -1058,6 +1099,7 @@ class IngestionPipeline:
             else None
         )
         unit_resolver = load_unit_resolver(self._db)
+        resolver = MetricResolver(self._db, unit_resolver)
 
         column_names = sorted({r.column_name for r in raw_rows})
         column_units = {r.column_name: r.unit_raw for r in raw_rows}
@@ -1066,6 +1108,12 @@ class IngestionPipeline:
         gas_flow_stamps: dict[str, GasFlowStamp | None] = {}
         retained_mappings: dict[str, MetricMapping] = {}
 
+        answers = (
+            previous_answers(self._db, data_source, column_names)
+            if isinstance(producer, CSVProcessor)
+            else {}
+        )
+        bindings: dict[str, ColumnResolution | None] = {}
         for col_name in column_names:
             existing = (
                 self._db.query(MetricMapping)
@@ -1084,10 +1132,13 @@ class IngestionPipeline:
                 continue
 
             unit_raw = column_units[col_name]
-            if isinstance(producer, ProfiledTableProducer):
-                unit_raw = producer.binding_unit(col_name, unit_raw)
+            if isinstance(producer, CSVProcessor):
+                unit_raw = resolver.csv_unit(col_name, unit_raw)
+            elif isinstance(producer, ProfiledTableProducer):
+                unit_raw = profile_unit(producer, rules, col_name, unit_raw)
             try:
-                resolved = bind_channel(
+                column_units[col_name] = unit_raw
+                bindings[col_name] = bind_channel(
                     self._db,
                     rules,
                     producer,
@@ -1106,8 +1157,19 @@ class IngestionPipeline:
                 raise CodedIngestionInputError(
                     str(exc), code=exc.code, context=exc.context
                 ) from exc
+        review_collisions(
+            bindings,
+            producer,
+            {m.measurement_type_id for m in retained_mappings.values() if m.measurement_type_id},
+        )
+        for col_name, resolved in bindings.items():
             if resolved is None:
                 continue
+            unit_raw = column_units[col_name]
+            candidates = resolved.candidates
+            prior = answers.get((col_name, unit_raw))
+            if resolved.metric is None and prior is not None:
+                candidates = list(dict.fromkeys([prior, *(candidates or [])]))
             mapping = MetricMapping(
                 id=uuid4(),
                 data_source_id=data_source_id,
@@ -1119,7 +1181,7 @@ class IngestionPipeline:
                 unit_symbol_raw=unit_raw,
                 resolution_method=resolved.method,
                 confidence=resolved.confidence,
-                candidates_json=resolved.candidates,
+                candidates_json=candidates,
                 is_confirmed=False,
                 ignore_reason=resolved.ignore_reason,
             )
@@ -1181,7 +1243,7 @@ class IngestionPipeline:
             if raw.acquisition_id is None or raw.acquisition_source_segment_id is None:
                 raise ValueError("A new normalized generation requires a recorded acquisition")
             mapping = mapping_cache.get(raw.column_name)
-            if mapping is None or mapping.ignore_reason is not None:
+            if mapping is None or mapping.measurement_type_id is None:
                 rows_skipped += 1
                 continue
             measurement_type = measurement_type_map.get(mapping.measurement_type_id)
@@ -1201,7 +1263,10 @@ class IngestionPipeline:
             ):
                 instant_key = (raw.acquisition_id, measurement_type.id, raw.ts_utc)
                 previous = first_row_at_instant.get(instant_key)
-                if previous is not None:
+                if previous is not None and (
+                    not isinstance(producer, ProfiledTableProducer)
+                    or previous.acquisition_source_segment_id != raw.acquisition_source_segment_id
+                ):
                     self._fail_duplicate_metric_instant(job, step, previous, raw, measurement_type)
                 first_row_at_instant[instant_key] = raw
 
@@ -1256,29 +1321,13 @@ class IngestionPipeline:
             for column_name, mapping in mapping_cache.items()
             if mapping.measurement_type_id is None and mapping.ignore_reason is None
         )
-        resolution_status: dict[str, object] = {
-            "resolved": [],
-            "ambiguous": {},
-            "unresolved": unresolved_columns,
-        }
-        for column_name, mapping in mapping_cache.items():
-            if mapping.measurement_type_id is None:
-                continue
-            if mapping.resolution_method == "fuzzy":
-                measurement_type = measurement_type_map.get(mapping.measurement_type_id)
-                resolution_status["ambiguous"][column_name] = {
-                    "selected": (
-                        measurement_type.code if measurement_type is not None else column_name
-                    ),
-                    "candidates": list(mapping.candidates_json or []),
-                }
-            else:
-                resolution_status["resolved"].append(column_name)
+        dismissed = [name for name in unresolved_columns if mapping_cache[name].is_confirmed]
         self._record_step(
             job,
             step,
             t0,
             {
+                **({"dismissed_columns": dismissed} if dismissed else {}),
                 "columns_resolved": len(mapping_cache),
                 "columns_matched": (
                     len(mapping_cache) - len(unresolved_columns) - len(ignored_columns)
@@ -1288,7 +1337,7 @@ class IngestionPipeline:
                 "rows_normalized": norm_count,
                 "rows_skipped": rows_skipped,
                 "rows_normalization_failed": rows_normalization_failed,
-                "resolution_status": resolution_status,
+                "resolution_status": resolution_status(mapping_cache, measurement_type_map),
                 # Schema contract: read back by GET /runs/{id}/data and GET /ingestions/{job_id}.
                 "unresolved_units": {
                     "row_count": sum(unusable_unit_rows.values()),
@@ -1385,13 +1434,15 @@ class IngestionPipeline:
                 rows,
                 key=lambda row: (row.time_hours is None, row.time_hours or 0.0),
             )
-            for row in sorted_rows:
-                row.validation_flags = None
             points = RulePoints.of(
                 [row.time_hours for row in sorted_rows],
                 [row.value_numeric for row in sorted_rows],
             )
-            row_flags: dict[int, list[ValidationFlag]] = {}
+            row_flags = {
+                p: list(row.validation_flags)
+                for p, row in enumerate(sorted_rows)
+                if row.validation_flags is not None
+            }
             for evaluation in engine.evaluate(points, mt, mt.quality_rules):
                 position = evaluation["point"]
                 row = sorted_rows[position]
@@ -1536,7 +1587,7 @@ class IngestionPipeline:
                 )
             )
 
-        write_generation_channels(self._db, job.id, channel_points)
+        write_generation_channels(self._db, job.id, channel_points, instants_validated=True)
         self._record_step(job, step, t0, {"rows_curated": len(channel_points)})
 
     def _step_assay_ingest(
@@ -1563,7 +1614,24 @@ class IngestionPipeline:
                 profile,
                 expected_checksum=expected_checksum,
             )
-        except (AssayCSVError, SourceFileError) as exc:
+            source, _ = self._source_and_run(data_source_id)
+            upload = (
+                self._db.get(UploadedFile, source.uploaded_file_id)
+                if source.uploaded_file_id is not None
+                else None
+            )
+            clock = RecordingClock(
+                b"", None, upload.created_at if upload is not None else job.created_at
+            )
+            for result in parsed.rows:
+                if result.sample_ts_utc is not None:
+                    clock.place(
+                        ParsedTimestamp(
+                            result.sample_ts_utc, result.timestamp_timezone, result.source_offset
+                        ),
+                        result.row_number,
+                    )
+        except (AssayCSVError, SourceFileError, LayoutRefusal) as exc:
             context = _naming_source(exc.code, exc.context, data_source_id)
             self._fail_step(job, step, str(exc), code=exc.code, context=context)
             raise CodedIngestionInputError(
@@ -1596,9 +1664,6 @@ class IngestionPipeline:
 
         origin = frame.origin_ts_utc
         origin_declared = frame.origin_kind == RunOriginKind.DECLARED
-        source = self._db.get(DataSource, data_source_id)
-        if source is None:
-            raise ValueError("Assay ingestion requires its recorded data source")
         segment = ensure_source_segment(
             self._db,
             source,
@@ -1711,6 +1776,7 @@ class IngestionPipeline:
                     catalogue_fingerprint=unit_fingerprints[str(metric.id)],
                     species_fingerprints=unit_fingerprints,
                     value_numeric=row.value,
+                    value_text=row.value_text,
                     censoring=row.censoring,
                     method=row.method,
                     aliquot=row.aliquot,
@@ -1770,6 +1836,7 @@ class IngestionPipeline:
                             {
                                 item["channel"]
                                 for group in parsed.omissions
+                                if group["code"] not in {"duplicate_sample", "sample_choice"}
                                 for item in group["items"]
                             }
                         ),

@@ -100,7 +100,13 @@ export function useLayoutReview(file: File | SavedLayout, timezone: string, exis
   const unknownContainer =
     container !== null && container.kind !== 'workbook' && container.kind !== 'delimited';
   const draft = !unknownContainer && proposal ? draftLayout(proposal, answers) : null;
-  const profile = draft?.profile ?? null;
+  const [clock, setClock] = useState<{ key: string; choice: LayoutFields } | null>(null);
+  const clockKey = JSON.stringify([stagedId, choiceKey, timezone, answers]);
+  const decision = clock?.key === clockKey ? clock : null;
+  const profile =
+    draft?.profile && decision
+      ? { ...draft.profile, clock_review: decision.choice }
+      : (draft?.profile ?? null);
   const zone = timezone || null;
 
   const opened =
@@ -188,6 +194,9 @@ export function useLayoutReview(file: File | SavedLayout, timezone: string, exis
     answer,
     rules,
     preview: rules.preview,
+    decision,
+    reviewClock: (choice: LayoutFields) => setClock({ key: clockKey, choice }),
+    resetClock: () => setClock(null),
     splitting,
     split: (profile: LayoutFields | null) =>
       setSplitting(profile === null ? null : { profile, recovering: false }),

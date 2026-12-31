@@ -111,3 +111,73 @@ def test_seeded_metrics_resolve_title_case_headers_but_not_cumulative_product(re
             assert len(result.candidates) == 1, header
         for header in ("Cumulative Product Mass (kg)", "Cumulative Product [kg]"):
             assert resolver.resolve(header).metric is None, header
+
+
+def test_catalogue_aliases_cannot_change_the_quantity_or_control_role(catalog):
+    resolver = catalog(
+        _metric(
+            "oxygen",
+            "Dissolved oxygen",
+            alternative_names=[
+                "Dissolved CO2",
+                "Off-gas O2",
+                "DO SP",
+                "Probe output",
+                "DO Sensor",
+                "Probe state",
+            ],
+        ),
+        _metric("density", "Live cell density", alternative_names=["Live Cell Count"]),
+        _metric("spread", "Height SD", alternative_names=["Height Mean"]),
+        _metric("cell_count", "Cell count", alternative_names=["Cell density"]),
+        _metric("average", "Diameter mean", alternative_names=["Diameter SD"]),
+        _metric(
+            "lactose",
+            "Lactose",
+            species="lactose",
+            quantity_kind="concentration",
+            alternative_names=["Maltose concentration"],
+        ),
+        _metric(
+            "volume", "Liquid volume", quantity_kind="volume", alternative_names=["Liquid flow"]
+        ),
+    )
+    assert resolver.resolve("DO Sensor (%)").metric.code == "oxygen"
+    for column in [
+        "Dissolved CO2",
+        "Off-gas O2",
+        "DO SP",
+        "Probe output",
+        "Probe state",
+        "Live Cell Count",
+        "Diameter SD",
+        "Height Mean",
+        "Cell density",
+        "Maltose concentration",
+        "Liquid flow",
+    ]:
+        result = resolver.resolve(column)
+        assert result.metric is None and result.candidates, column
+    assert resolver.resolve("DO Sensor", "mV").metric is None
+    assert resolver.resolve("DO Sensor", "%", source_header="Controller output").metric is None
+
+
+def test_partial_pressure_and_saturation_share_a_tag_but_not_a_unit(requires_postgres):
+    with SessionLocal() as db:
+        resolver = MetricResolver(db)
+        bare = resolver.resolve("pO₂")
+        assert bare.metric is None
+        assert {metric.code for metric, _ in bare.candidates} == {"do", "po2"}
+        for header, code in {
+            "pO₂ (mmHg)": "po2",
+            "pO₂ (% a.s.)": "do",
+            "Acetat [g/L]": "acetate_conc",
+            "Glutamin [mM]": "glutamine_conc",
+            "Etanol (g/L)": "ethanol_conc",
+            "Biomasse [g/L]": "dry_cell_weight",
+            "Off gas O2 (%)": "o2_percent",
+            "Feed rate [g/h]": "feed_mass_rate",
+            "Feed pump [mL/h]": "feed_volume_rate",
+        }.items():
+            result = resolver.resolve(header)
+            assert result.metric is not None and result.metric.code == code, header

@@ -372,3 +372,26 @@ describe('reprocess after a lost reply', () => {
     expect(fresh).not.toBe(first);
   });
 });
+
+it('lets a technician decline all suggestions for an unbound channel', async () => {
+  const question: MetricMapping = {
+    ...mapping,
+    current_metric: null,
+    resolution_method: 'unresolved',
+    candidates: [
+      { code: 'glucose', display_name: 'Glucose', measurement_type_id: null, is_reviewed: null },
+    ],
+  };
+  const api = serveMappings(question);
+  api.on('patch', MAPPING, {
+    ...question,
+    candidates: [],
+    is_confirmed: true,
+    resolution_method: 'manual',
+  });
+  await renderMappings();
+  expect(await screen.findByRole('button', { name: 'Glucose' })).toBeEnabled();
+  await userEvent.click(screen.getByRole('button', { name: 'None of these' }));
+  expect(await screen.findByText('Left out')).toBeVisible();
+  expect(api.lastRequest('patch', MAPPING).body).toEqual({ dismiss: true });
+});

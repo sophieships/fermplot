@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ClockReviewNote } from '@/components/clock-review-note';
 import { ExcelTimeNote } from '@/components/excel-time-note';
 import { ImportOmissions, type LoadOmissions } from '@/components/import-omissions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -20,6 +21,7 @@ import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
 import { importMessage } from '@/lib/import-message';
 import { humanizeCode } from '@/lib/status';
+import { metricQuestion } from '../lib/channel-choices';
 
 type Context = SourceFileRefusal['context'];
 type Fact = [string, Context[string] | undefined];
@@ -124,7 +126,15 @@ function Selection({
   return (
     <div className="mb-3 space-y-1 text-sm">
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
+      <ClockReviewNote review={accounting.clock_review} />
       <ExcelTimeNote rows={accounting.excel_time_rows} />
+      {accounting.source_marks?.map(({ column, count, reason, rows }) => (
+        <div key={`${column}-${reason}`} className="text-sm">
+          Column {accounting.first_column + column + 1} · {count} kept and flagged as questionable ·
+          rows {rows.join(', ')}
+          {count > rows.length ? '…' : ''}
+        </div>
+      ))}
       {accounting.missing_channels?.length ? (
         <p className="text-warning">
           No readings kept for {accounting.missing_channels.join(', ')}
@@ -209,17 +219,23 @@ export function LayoutReviewPreview({
             {preview.series.filter(shows).map((series) => (
               <TableRow key={series.channel}>
                 <TableCell className="whitespace-normal">
-                  {series.channel}
+                  {!series.binding?.metric && series.binding?.candidates?.length ? (
+                    metricQuestion(series.channel, series.binding.candidates, series.unit_symbol)
+                  ) : (
+                    <>
+                      {series.channel}
+                      <span className="text-muted-foreground block text-xs">
+                        {series.ignore_reason
+                          ? `Ignored: ${humanizeCode(series.ignore_reason)}`
+                          : (series.binding?.metric?.name ?? 'No metric')}
+                      </span>
+                    </>
+                  )}
                   {/\s[x×]\s*\d+(?:[.,]\d+)?$/i.test(series.channel) && (
                     <span className="block text-warning">
                       Scale in header. Values shown as recorded.
                     </span>
                   )}
-                  <span className="text-muted-foreground block text-xs">
-                    {series.ignore_reason
-                      ? `Ignored: ${humanizeCode(series.ignore_reason)}`
-                      : (series.binding?.metric?.name ?? 'No metric')}
-                  </span>
                   {series.withheld && (
                     <span className="text-warning block text-xs">
                       Withheld: {humanizeCode(series.withheld)}

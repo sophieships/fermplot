@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 
+from app.core.layout_profile import answer, propose
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import SessionLocal
 from app.models.domain import (
@@ -252,7 +253,7 @@ def test_a_wrong_decimal_reaches_the_job_without_losing_other_readings(ingest_en
     ).json()
     (group,) = sources["data_sources"][0]["omissions"]
     assert group["items"][0]["text"] == "37.1"
-    assert [r[2] for r in _records(detail["id"]) if r[1] == TEMP] == [37.0, 37.2]
+    assert [r[2] for r in _records(detail["id"]) if r[1] == TEMP] == [37.0, None, 37.2]
 
 
 def test_a_nul_character_past_the_sniffed_prefix_fails_the_job_once(ingest_env, client):
@@ -419,3 +420,31 @@ def test_an_xlsx_name_over_bytes_that_are_not_a_zip_archive_is_refused(ingest_en
 
     assert response.status_code == 415, response.text
     assert _sources(run_id) == []
+
+
+def test_two_different_samples_at_one_instant_survive_ingestion(ingest_env, client):
+    run_id = create_run("profiled-samples")
+    data = b"Timestamp,Sample ID,pH\n2025-05-01T10:00:00Z,S1,6\n2025-05-01T10:00:00Z,S2,7\n2025-05-01T10:01:00Z,S3,8\n"
+    layout = answer(propose(data), {}).model_dump(mode="json")
+    response = _upload(client, ingest_env, run_id, data, layout)
+    assert response.status_code == 202, response.text
+    job_id = response.json()["job_id"]
+    _run_worker()
+    assert [r[2] for r in _records(job_id)] == [6, 7, 8]
+
+
+def test_instrument_quality_survives_upload_and_ingestion(client, ingest_env):
+    data = b"Time (h),pH,Quality\n0,7,Good\n1,-999,Bad\n2,7.1,Questionable"
+    layout = answer(propose(data), {}).model_dump(mode="json")
+    response = _upload(client, ingest_env, create_run("Instrument quality"), data, layout)
+    assert response.status_code == 202, response.text
+    _run_worker()
+    with SessionLocal() as db:
+        channel = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.ingestion_job_id == UUID(response.json()["job_id"]))
+            .one()
+        )
+        assert channel.value == pytest.approx([7, 7.1])
+        assert channel.flag_detail is not None
+        assert [flag["rule"] for flag in channel.flag_detail["3"]] == ["source_quality"]

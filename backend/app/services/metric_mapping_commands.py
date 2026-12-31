@@ -215,6 +215,22 @@ def update_mapping(
     """
     mapping = _locked_mapping(db, context, mapping_id)
     before = _snapshot(db, mapping)
+    if payload.dismiss:
+        if mapping.measurement_type_id is not None or mapping.ignore_reason is not None:
+            raise Refusal(
+                RefusalKind.INVALID,
+                "mapping_already_bound",
+                message="Refresh the mapping before answering.",
+            )
+        if not mapping.is_confirmed:
+            mapping.resolution_method = "manual"
+            mapping.candidates_json = []
+            mapping.confidence = 0.0
+            mapping.is_confirmed = True
+            _stage_audit(db, context, AuditAction.REVIEW, mapping, before, _snapshot(db, mapping))
+        return CommandResult(200, "metric_mapping", mapping.id, None, None)
+    if mapping.measurement_type_id is None and payload.measurement_type_code is not None:
+        mapping.is_confirmed = False
     identity_changed, unit_declared = _apply_identity(db, mapping, payload)
     if identity_changed and mapping.resolution_method != "manual":
         mapping.resolution_method = "manual"

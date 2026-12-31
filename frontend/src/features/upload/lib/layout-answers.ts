@@ -34,6 +34,7 @@ const QUESTION_HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {
   identifier: 'Constant column',
   series: 'Series',
   shape: 'Table shape',
+  sample_result: 'Which row counts for this sample?',
   unread_rows: 'Rows with no time',
 };
 
@@ -61,7 +62,9 @@ export function asRecord(value: FieldValue | undefined): LayoutFields | null {
 }
 
 function columnRole(fields: LayoutFields, position: number): LayoutFields | null {
-  return asRecord(fields[`columns.${position}`]);
+  return asRecord(
+    Array.isArray(fields.columns) ? fields.columns[position] : fields[`columns.${position}`]
+  );
 }
 
 export function answerSlots(question: LayoutQuestion): (number | null)[] {
@@ -85,6 +88,17 @@ export function slotOptions(question: LayoutQuestion, column: number | null) {
   );
 }
 
+export function applies(question: LayoutQuestion, fields: LayoutFields) {
+  return (
+    question.kind !== 'sample_result' ||
+    question.evidence.every(
+      (cell) =>
+        columnRole(fields, cell.column)?.role !== 'series_key' ||
+        asRecord(fields.series)?.select === cell.text
+    )
+  );
+}
+
 function profileDocument(fields: LayoutFields): LayoutFields {
   const document: LayoutFields = {};
   const nested: Record<string, LayoutFields> = {};
@@ -100,6 +114,14 @@ function profileDocument(fields: LayoutFields): LayoutFields {
     { length: width },
     (_, position) => fields[`columns.${position}`] ?? null
   );
+  if (fields['header.unnamed']) {
+    const clock = columns.findIndex((role) => asRecord(role)?.role === 'time');
+    return {
+      ...document,
+      ...nested,
+      columns: columns.map((role) => role ?? { role: 'value', time_column: clock }),
+    };
+  }
   return { ...document, ...nested, columns };
 }
 
@@ -110,6 +132,8 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unreadable: string | null = null;
   let unknownQuestion = false;
   for (const question of proposal.questions) {
+    if (!applies(question, fields)) continue;
+    if (question.options[0]?.id === 'unplaced' && !fields.series) continue;
     if (questionHeading(question.kind) === undefined) {
       unknownQuestion = true;
       continue;
@@ -129,7 +153,13 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
             ? { [path]: option.sets[path] }
             : {};
       if (Object.keys(sets).length === 0) unreadable ??= option.label;
-      Object.assign(fields, sets);
+      for (const [path, value] of Object.entries(sets)) {
+        const role = asRecord(value);
+        fields[path] =
+          path.startsWith('columns.') && role?.series
+            ? { ...asRecord(fields[path]), ...role }
+            : value;
+      }
     }
   }
   const profile =

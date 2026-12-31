@@ -53,6 +53,7 @@ from tests.retained_replay import _chunk_records
 from tests.scientific_regression.edge_fixtures import (
     ABSENT_ACQUISITION,
     ABSENT_RUN,
+    confirm_probes,
     create_aligned_marks,
     create_manual_edges,
     create_reporting_limit_assays,
@@ -402,6 +403,8 @@ def ingest_source(db, workspace, run, case, artifact, root):
     )
     db.add(source)
     db.flush()
+    if case.kind == "edge":
+        confirm_probes(db, source)
     retained = root / str(source.id) / path.name
     retained.parent.mkdir()
     retained.write_bytes(path.read_bytes())

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
 import type { TestUser } from '@/__tests__/test-auth';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
@@ -34,11 +35,7 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
 }
 
 function run(index: number): RunListItem {
-  return {
-    timezone: null,
-    origin_ts_utc: null,
-    origin_kind: null,
-    run_end_ts_utc: null,
+  return runListItemFixture({
     id: `run-${index}`,
     name: `Run ${index}`,
     status: RunStatus.COMPLETED,
@@ -50,15 +47,7 @@ function run(index: number): RunListItem {
     experiment_name: 'Detail experiment',
     program: 'mAb-1',
     site: 'Basel',
-    scale_l: null,
-    organism: null,
-    product: null,
-    model_key: null,
-    operation_mode: null,
-    campaign: null,
-    seed: null,
-    tags: null,
-  };
+  });
 }
 
 function serveRuns(all: readonly RunListItem[]) {

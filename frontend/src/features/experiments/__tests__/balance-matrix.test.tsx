@@ -16,6 +16,17 @@ import {
   withBalance,
 } from './study-results-fixtures';
 
+it('does not flag missing samples for a viable cell integral', () => {
+  const integral = balanceResult({
+    method: 'viable_cell_integrals:v1',
+    unit: 'cells·day',
+    basis: null,
+    withdrawal_source: 'not_supplied',
+    value: 15,
+  });
+  expect(balanceDisplay(integral)).toMatchObject({ text: '15 cells·day', detail: null });
+});
+
 it.each(['not_supplied', 'samples', 'channel'] as const)(
   'marks omitted analytical samples for net formation with withdrawal source %s',
   (withdrawal_source) => {
@@ -48,7 +59,10 @@ it.each(['not_supplied', 'samples', 'channel'] as const)(
 );
 
 it.each([
-  [null, 'Sample share unavailable'],
+  [
+    null,
+    'Analytical samples excluded because draw records are incomplete · Sample share unavailable',
+  ],
   [0, 'Sample share 0 %'],
   [0.125, 'Sample share 12.5 %'],
 ] as const)('displays a retained analytical sample share of %s', (share, text) => {

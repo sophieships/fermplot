@@ -4,6 +4,7 @@ from app.core.layout_profile.adaptation import Adaptation, kept_rules
 from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, WORKBOOK_EXTENSIONS, admit_name
 from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.cells import CellRejected, read_result, read_value, trailing_unit
+from app.core.layout_profile.clock_review import RecordingClock, outside_window
 from app.core.layout_profile.columns import (
     METRIC_CODE_CHARS,
     UNIT_CHARS,
@@ -12,6 +13,7 @@ from app.core.layout_profile.columns import (
     ElapsedHms,
     ElapsedUnit,
     IdentifierColumn,
+    NumberFormat,
     SeriesKeyColumn,
     TagColumn,
     TimeColumn,
@@ -33,7 +35,6 @@ from app.core.layout_profile.grammar import (
     Encoding,
     Header,
     LayoutProfile,
-    NumberFormat,
     Series,
     Units,
     WorkbookContainer,
@@ -43,11 +44,12 @@ from app.core.layout_profile.grammar import (
     require_splittable,
     select_series,
 )
-from app.core.layout_profile.matching import Known, match
+from app.core.layout_profile.matching import Known, match, unreviewed_quality
 from app.core.layout_profile.named_columns import schema_header
-from app.core.layout_profile.numbers import header_parts
+from app.core.layout_profile.numbers import NONDETECTS, header_parts
 from app.core.layout_profile.proposal import Proposal, QuestionKind, answer
 from app.core.layout_profile.proposer import propose, propose_sheet
+from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.record_batch import RecordBatch
 from app.core.layout_profile.refusal import (
     CHANNEL_RULE_SETPOINT_MISMATCH,
@@ -67,10 +69,13 @@ from app.core.layout_profile.refusal import (
     echo,
     listed_rows,
 )
+from app.core.layout_profile.review_sample import needs_layout_review
+from app.core.layout_profile.sample_groups import row_questions, unique_assay_rows
 from app.core.layout_profile.samples import SAMPLE_CODE_CHARS, preview_samples, read_samples
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.units import elapsed_unit_name
+from app.core.layout_profile.unread_rows import Omissions
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import (
     HeaderRows,
@@ -118,10 +123,13 @@ __all__ = [
     "MAX_SHEET_NAME_CHARS",
     "METRIC_CODE_CHARS",
     "NUL",
+    "NONDETECTS",
     "NumberFormat",
+    "Omissions",
     "Proposal",
     "QuestionKind",
     "ReadBlock",
+    "RecordingClock",
     "RecordBatch",
     "SAMPLE_CODE_CHARS",
     "Series",
@@ -161,11 +169,15 @@ __all__ = [
     "listed_rows",
     "match",
     "nul_refusal",
+    "outside_window",
     "parse_profile",
     "preview_samples",
     "profile_digest",
     "propose",
     "propose_sheet",
+    "needs_layout_review",
+    "unreviewed_quality",
+    "quality_signal",
     "propose_workbook",
     "read_file",
     "read_result",
@@ -179,4 +191,6 @@ __all__ = [
     "split_lines",
     "survey_workbook",
     "trailing_unit",
+    "row_questions",
+    "unique_assay_rows",
 ]

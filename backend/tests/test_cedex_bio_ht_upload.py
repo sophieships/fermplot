@@ -299,6 +299,7 @@ def test_an_export_the_run_cannot_take_fails_the_job_naming_the_rows(ingest_env,
     )
     assert detail["safe_error_message"] == (
         "Rows 2 and 3 repeat acetate_conc for sample 10AMB26002BR01."
+        " Which row counts? Keep that row or label the repeats and upload again."
     )
     assert _read_back(client, ingest_env, run_id) == ({}, [])
 

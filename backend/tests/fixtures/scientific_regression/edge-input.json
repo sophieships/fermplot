@@ -1,4 +1,8 @@
 {
+  "confirmed_probes": [
+    {"column": "Glucose (g/L)", "metric": "glucose", "unit": "g/L"},
+    {"column": "Glucose Concentration (g/L)", "metric": "glucose", "unit": "g/L"}
+  ],
   "sample": {
     "code": "manual-contract-sample",
     "time_hours": 0

@@ -43,6 +43,14 @@ VESSEL = ["Time (h)", "Temp (°C)", "pH"]
 VESSEL_PROFILE = sheet_profile(VESSEL, [HOURS, value(), value()])
 VESSEL_ROWS = [[hour, round(36.5 + hour / 20, 2), round(7.2 - hour / 100, 2)] for hour in range(40)]
 CASES = {
+    "display scale and repeat": (
+        "display.csv",
+        "Time (h),Temp (°C) 2,pH x10\n0,37,6.8\n1,38,7.1\n".encode(),
+        parse_profile(
+            json.dumps(document(["Time (h)", "Temp (°C) 2", "pH x10"], [HOURS, value(), value()]))
+        ),
+        "UTC",
+    ),
     "multi_batch": (
         "long.csv",
         b"Time (h),pH\n" + b"".join(f"{i / 60},7.1\n".encode() for i in range(5000)),
@@ -156,8 +164,27 @@ def test_a_preview_shows_the_series_the_ingestion_of_its_promotion_stores(previe
     accounting = preview["accounting"]
     assert accounting["rows_read"] == max(stored_counts.values())
     assert (accounting["header_row"], accounting["rows_excluded"]) == (1, 0)
+    if case == "display scale and repeat":
+        assert shown_readings == {
+            "temperature": ("C", (0.0, 37), (1.0, 38)),
+            "ph": ("pH", (0.0, 6.8), (1.0, 7.1)),
+        }
     if case == "csv":
         _assert_german_series_as_written(preview["series"])
+
+
+def test_preview_leaves_numbered_probes_for_review_without_a_default_unit(previewing, client):
+    headers = ["Time (h)", "pH 1", "pH 2"]
+    data = one_sheet([headers, [0, 6.8, 7.1], [1, 6.9, 7.2]])
+    layout = sheet_profile(headers, [HOURS, value(), value()])
+    staged = _staged(client, previewing, "probes.xlsx", data)
+    preview = _previewed(client, previewing, staged, layout, "UTC")
+    assert preview["refusal"] is None
+    assert [row["channel"] for row in preview["series"]] == headers[1:]
+    for row in preview["series"]:
+        binding = row["binding"]
+        assert binding["metric"] is None and binding["candidates"] == ["ph"]
+        assert binding["unit"] is None and binding["unit_resolution"] == "absent"
 
 
 def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previewing, client):
@@ -184,8 +211,7 @@ def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previe
     exact = series[cumulative_alias]["binding"]
     assert (exact["method"], exact["metric"]["code"]) == ("exact", "sampled_volume")
     fuzzy = series[fuzzy_glucose]["binding"]
-    assert (fuzzy["method"], fuzzy["metric"]["code"]) == ("fuzzy", "glucose")
-    assert series[fuzzy_glucose]["withheld"] == "mapping_unconfirmed"
+    assert (fuzzy["metric"], fuzzy["candidates"]) == (None, ["glucose"])
 
     inspection = client.get(f"/api/source-files/{staged_id}/inspection", headers=previewing)
     assert inspection.status_code == 200, inspection.text
@@ -210,7 +236,7 @@ def test_partial_preview_is_published_with_the_run_and_export(previewing, client
     _promoted(client, previewing, staged_id, profile, timezone, run_id)
     _ingest()
     counts, _ = _stored(client, previewing, run_id)
-    assert counts == {"temperature": 40, "ph": 39}
+    assert counts == {"temperature": 40, "ph": 40}
     params = {"series_representation": "acquisition-v2"}
     data = client.get(f"/api/runs/{run_id}/data", headers=previewing, params=params).json()
     assert ("import_gap", 1) in [(w["code"], w["count"]) for w in data["warnings"]]

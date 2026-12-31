@@ -66,9 +66,9 @@ def test_resolve_resolution_status_uses_preparsed_columns(guarded_database):
     finally:
         engine.dispose()
     assert status.resolved == ["OD 600"]
-    assert status.unresolved == ["X"]
+    assert status.ambiguous["X"].candidates == ["dry_cell_weight"]
     assert status.ambiguous["Glucosee"].model_dump() == {
-        "selected": "glucose",
+        "selected": "",
         "candidates": ["glucose"],
     }
 
