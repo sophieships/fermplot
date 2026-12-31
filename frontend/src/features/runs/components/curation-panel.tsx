@@ -306,8 +306,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         <CardContent className="space-y-4">
           {/* Radix Select opens on pointerdown regardless of a disabled fieldset, so the Selects
               also take `disabled` themselves. */}
-          <fieldset disabled={!canCurate} className="min-w-0 space-y-4">
-            <div className="grid gap-3 lg:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
+          <fieldset disabled={!canCurate} className="@container min-w-0 space-y-4">
+            <div className="grid gap-3 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
               <div className="space-y-2">
                 <Label htmlFor="curation-action">Action</Label>
                 <Select
@@ -373,7 +373,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                   }
                 />
               </div>
-              <div className="flex items-end gap-2">
+              <div className="flex flex-wrap items-end gap-2">
                 {/* title goes on the wrapper span: `disabled:pointer-events-none` suppresses
                     hover on the button, so a title on the button itself never fires. */}
                 <span title={writeBlockedReason}>
