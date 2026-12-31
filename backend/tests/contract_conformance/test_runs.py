@@ -46,6 +46,12 @@ REASON = {"change_reason": "correction"}
 EVENT_FILE = {"filename": "events.csv", "content": "VGltZSxFdmVudAowLFN0YXJ0Cg=="}
 BODIES = {
     "PUT /api/reference-sets/{set_id}": {"name": "Seed train", "run_ids": [str(uuid4())]},
+    "POST /api/runs/{run_id}/quantities": {"action": "recompute", "current_job_id": str(uuid4())},
+    "POST /api/runs/{run_id}/quantities/preview": {
+        "input": {"source_kind": "measurements", "metric_id": str(uuid4())},
+        "output": {"unit_id": str(uuid4())},
+        "calculation": {"method": "last:v1"},
+    },
     "POST /api/runs/{run_id}/event-import/preview": EVENT_FILE,
     "POST /api/runs/{run_id}/event-import": {
         **EVENT_FILE,
@@ -80,6 +86,7 @@ BODIES = {
 V2 = {"series_representation": "acquisition-v2"}
 QUERIES = {
     "DELETE /api/run-templates/{template_id}": {"digest": "0" * 64},
+    "GET /api/runs/{run_id}/quantities/readings": {"analysis_id": str(uuid4())},
     "GET /api/runs/{run_id}/data": V2,
     "DELETE /api/runs/{run_id}": {"change_reason": "cleanup"},
 }
@@ -284,12 +291,12 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
             key not in {str(run) for run in study.run_ids} for key in case.body["run_ids"]
         )
     query = case.query or {}
-    if response.json() == {"detail": {"code": "metric_not_found"}}:
-        return case.operation.path.endswith("/growth-suggestion") and "metric_id" in query
     if response.json() != {"detail": {"code": "not_found"}}:
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
         return True
+    if case.operation.path.endswith("/quantities/readings"):
+        return "analysis_id" in query
     runs = set(map(str, study.run_ids))
     named_runs = ("/api/reference-sets", "/api/runs/export.xlsx")
     if case.operation.path.startswith(named_runs) and case.method in {"POST", "PUT"}:
@@ -430,11 +437,6 @@ REFUSALS = [
     ("GET /api/runs/{run_id}/data", {**V2, "quality": ""}, (422, "invalid_quality_filter")),
     ("GET /api/runs/{run_id}/data", {**V2, "metrics": ""}, (422, "invalid_metric_filter")),
     ("GET /api/runs/{run_id}/export", {"include": ""}, (422, "invalid_export_components")),
-    (
-        "GET /api/runs/{run_id}/growth-suggestion",
-        {"metric_id": str(uuid4())},
-        (404, "metric_not_found"),
-    ),
 ]
 
 

@@ -25,25 +25,12 @@ from app.core.layout_profile.columns import (
 from app.core.layout_profile.draft_rows import Filled, PackedColumn
 from app.core.layout_profile.numbers import ungroup
 from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
-from app.core.layout_profile.sniff import TIMEISH, Sheet
-from app.core.layout_profile.units import (
-    UNIT_LABELS,
-    header_unit,
-    time_unit,
-    without_measured_unit,
-)
+from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME, TIMEISH
+from app.core.layout_profile.sniff import Sheet
+from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit, without_measured_unit
 
 EVIDENCE_CELLS = 3
 UNREAD_OTHER = {"role": "unread", "reason": "other"}
-# "Day 3" is one time point and "g/L/hour" is a rate, so neither names a clock.
-_TIME_NAME = re.compile(
-    r"(?<![a-z])(?:time|elapsed|duration|age|timepoint|temps|durée|zeit|prozesszeit|laufzeit|"
-    r"versuchszeit|dauer|tid|procestid|forløbet)(?![a-z])|"
-    r"(?<![a-z/^·*])(?<!per )(?:hours?|days?|días?|jours?|tage?|dage?|stunden?)"
-    r"(?![a-z]| *[/^·*]| *-?\d)",
-    re.IGNORECASE,
-)
-_STAMP_NAME = re.compile(r"stamp|date|datum|dato|fecha|clock|uhrzeit", re.IGNORECASE)
 _HMS = re.compile(r"(\d{1,7}):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?", re.ASCII)
 _FORMATS: tuple[TimestampFormat, ...] = ("iso8601", *TIMESTAMP_PATTERNS)
 _DATE = re.compile(r"\d{1,4}[-./]\d{1,2}[-./]\d{2,4}(?:T00:00:00)?")
@@ -312,8 +299,9 @@ def type_time(
     matched = sum(_HMS.fullmatch(t) is not None for _, t in cells)
     if matched == len(cells):
         return _hms(header, cells, shown)
+    title = without_measured_unit(header)
     named = (
-        _TIME_NAME.search(without_measured_unit(header)) is not None
+        TIME_NAME.search(title) is not None
         or (
             header_unit(header) is not None
             and re.match(r"^(?:culture|run|process|fermentation)\b", header, re.I) is not None
@@ -324,7 +312,7 @@ def type_time(
             and header.casefold().endswith(("time", "zeit", "tid"))
         )
     )
-    stamped = _STAMP_NAME.search(header) is not None
+    stamped = STAMP_NAME.search(title) is not None
     numbers = sum(is_number(text, decimal) for _, text in cells)
     if header.casefold() == "tag" and not numbers:
         return None

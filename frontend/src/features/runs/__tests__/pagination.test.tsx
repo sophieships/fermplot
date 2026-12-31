@@ -32,7 +32,7 @@ describe('RunsTable pages', () => {
       />
     );
     expect(dataRows()).toHaveLength(0);
-    expect(screen.getAllByRole('columnheader')).toHaveLength(6);
+    expect(screen.getAllByRole('columnheader')).toHaveLength(9);
     expect(screen.getByText('Nothing here')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Select all runs on this page' })).toBeDisabled();
   });

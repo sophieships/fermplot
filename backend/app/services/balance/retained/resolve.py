@@ -36,7 +36,6 @@ from app.schemas.retained_inputs import (
     ScalarSourceEvidence,
 )
 from app.schemas.run_gas import GAS_SOURCE_MISSING
-from app.schemas.series import CollectionOrigin
 from app.services import retained_records
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plans import current_analysis_plan
@@ -321,18 +320,10 @@ def stream_balance(
     quality = frozenset(spec.selection.quality)
     for key, (view, reader, _, approval, metric) in pending.items():
         acquisition, acq_reason, eligible = acquisitions[key]
-        frame = acquisition.native_origin if acquisition else None
         alignment = alignments.get(key)
-        window_acquisition = acquisition
-        if acquisition is not None and frame is not None and frame.kind == "manual_entry":
-            window_acquisition = acquisition.model_copy(
-                update={
-                    "native_origin": CollectionOrigin(kind="sample_collection", schema_version=1)
-                }
-            )
-        window = resolve_window(db, run, window_acquisition, spec.selection.window)
+        window = resolve_window(db, run, acquisition, spec.selection.window)
         harvest = (
-            resolve_window(db, run, window_acquisition, HARVEST_TITER.window)
+            resolve_window(db, run, acquisition, HARVEST_TITER.window)
             if spec.calculation.method == "volumetric_productivity:v1" and key == "concentration"
             else None
         )

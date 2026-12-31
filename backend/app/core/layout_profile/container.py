@@ -31,6 +31,7 @@ from app.core.layout_profile.refusal import (
     repeated_header,
     unnamed_cell,
 )
+from app.core.layout_profile.sections import SectionRead, read_sections
 from app.core.layout_profile.units import changed_time_header
 from app.core.layout_profile.workbook_cells import Cell, cell_text
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
@@ -69,6 +70,7 @@ class Table:
     series_rows: tuple[tuple[str, int, int], ...] = ()
     blocks: tuple[Block, ...] = ()
     records: UnreadRows | None = None
+    sections: SectionRead | None = None
 
     @property
     def total_rows(self) -> int:
@@ -80,9 +82,12 @@ class Table:
 
         Every cell is text that only the executor checks, so ``unselected`` changes nothing.
         """
-        return data_rows(
+        rows = data_rows(
             self.lines, self.data_start, self.delimiter, width, self.data_end, self.records
         )
+        for index, cells in rows:
+            if self.sections is None or index not in self.sections.repeated:
+                yield index, cells
 
     def flagged(self, index: int, position: int) -> bool:
         """Return False: a delimited cell is text and holds no error value."""
@@ -116,6 +121,10 @@ class Table:
 
     def accounting(self) -> dict[str, object]:
         """Return the read block's own preamble and the rows outside it, else nothing."""
+        if self.sections:
+            return self.sections.accounting(
+                self.total_rows, loose_cells(self.lines[self.header_index], self.delimiter)
+            )
         if self.block_start is None or self.data_end is None:
             return {}
         return {
@@ -433,6 +442,30 @@ def read_table(data: bytes, profile: TableLayout, container: DelimitedContainer)
         refusal = nul_refusal(cells, find)
         if refusal is not None:
             raise refusal
+    if profile.header.repeat or (profile.blocks and profile.blocks.source == "headers"):
+
+        def cells(row: int) -> list[str]:
+            return [text.strip() for text in loose_cells(lines[row], delimiter)]
+
+        headers = [i for i in range(len(lines)) if tuple(cells(i)) == find]
+        selected = read_sections(profile, headers, len(lines), cells)
+        for index in headers:
+            _tokenize_header_strictly(lines, index, delimiter, len(find))
+        start = selected.start + 1
+        units = None
+        if profile.units == "row_below_header":
+            units = next(data_rows(lines, start, delimiter, len(find)))[1]
+            start += 1
+        return Table(
+            lines,
+            delimiter,
+            selected.start,
+            units,
+            start,
+            data_end=selected.end,
+            series_rows=selected.series,
+            sections=selected,
+        )
     if profile.blocks is None:
         header_index, units, start = _structure(lines, profile, delimiter, find, None)
         return Table(

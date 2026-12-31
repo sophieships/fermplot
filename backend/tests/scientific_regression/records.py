@@ -25,7 +25,7 @@ CLASSIFICATION = {
         "metadata": "original_storage_key storage_key provenance_chunk_ordinal",
     },
     RetainedScalarResult: {
-        "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours evaluator_version fit titer_basis titer_partners",
+        "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours censoring reporting_limit evaluator_version fit titer_basis titer_partners",
         "identity": "run_id",
         "metadata": "implementation_digest",
     },
@@ -85,7 +85,13 @@ def check_classification(model, classification=None):
 def science_fields(model, record):
     optional = {
         RetainedManifestContext: {"rate", "censoring_bounds"},
-        RetainedScalarResult: {"fit", "titer_basis", "titer_partners"},
+        RetainedScalarResult: {
+            "fit",
+            "titer_basis",
+            "titer_partners",
+            "censoring",
+            "reporting_limit",
+        },
         RetainedObservation: {
             "titer_partner",
             "input_key",
