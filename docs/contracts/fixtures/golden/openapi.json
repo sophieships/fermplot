@@ -396,6 +396,20 @@
             ],
             "title": "Hidden Rows"
           },
+          "missing_channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Channels",
+            "type": "array"
+          },
+          "omissions": {
+            "items": {
+              "$ref": "#/components/schemas/ImportOmission"
+            },
+            "title": "Omissions",
+            "type": "array"
+          },
           "preamble_rows": {
             "title": "Preamble Rows",
             "type": "integer"
@@ -409,6 +423,11 @@
           },
           "rows_excluded": {
             "title": "Rows Excluded",
+            "type": "integer"
+          },
+          "rows_lost": {
+            "default": 0,
+            "title": "Rows Lost",
             "type": "integer"
           },
           "rows_outside_block": {
@@ -4952,6 +4971,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -5781,6 +5801,12 @@
               }
             ],
             "title": "New Run Name"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "position": {
             "title": "Position",
@@ -20389,6 +20415,50 @@
         "title": "IgnoreRule",
         "type": "object"
       },
+      "ImportOmission": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OmittedReading"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          }
+        },
+        "required": [
+          "code",
+          "reason",
+          "sheet",
+          "count",
+          "items"
+        ],
+        "title": "ImportOmission",
+        "type": "object"
+      },
       "ImportedSeriesRead": {
         "additionalProperties": false,
         "description": "The shared layout and series already read from these bytes.",
@@ -21023,6 +21093,12 @@
           "filename": {
             "title": "Filename",
             "type": "string"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "resolution_status": {
             "$ref": "#/components/schemas/ResolutionStatus"
@@ -25591,6 +25667,40 @@
         "title": "NulCharacterRefusal",
         "type": "object"
       },
+      "OmittedReading": {
+        "additionalProperties": false,
+        "properties": {
+          "cell": {
+            "title": "Cell",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time_text": {
+            "title": "Time Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "cell",
+          "channel",
+          "text",
+          "time_text"
+        ],
+        "title": "OmittedReading",
+        "type": "object"
+      },
       "OpeningAmountEvidence": {
         "description": "The evidence establishing an opening amount for run formation.",
         "properties": {
@@ -28744,6 +28854,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -34516,6 +34627,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -40490,6 +40602,7 @@
               "missing_absolute_timestamps",
               "metadata_incomplete",
               "missing_relative_time",
+              "import_gap",
               "non_numeric_skipped",
               "no_curated_measurements"
             ],
@@ -40914,6 +41027,13 @@
             "title": "Id",
             "type": "string"
           },
+          "omissions": {
+            "items": {
+              "$ref": "#/components/schemas/ImportOmission"
+            },
+            "title": "Omissions",
+            "type": "array"
+          },
           "origin_provenance": {
             "anyOf": [
               {
@@ -41224,7 +41344,8 @@
             "enum": [
               "duplicate_timestamp",
               "unit_unresolved",
-              "unit_mismatch"
+              "unit_mismatch",
+              "import_gap"
             ],
             "title": "Code",
             "type": "string"
@@ -43453,7 +43574,8 @@
                 "enum": [
                   "multiple_series",
                   "no_eligible_series",
-                  "no_numeric_measurements"
+                  "no_numeric_measurements",
+                  "import_gap"
                 ],
                 "type": "string"
               },
@@ -43555,7 +43677,8 @@
                 "enum": [
                   "multiple_series",
                   "no_eligible_series",
-                  "no_numeric_measurements"
+                  "no_numeric_measurements",
+                  "import_gap"
                 ],
                 "type": "string"
               },
@@ -44844,6 +44967,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -49153,7 +49277,7 @@
       },
       "SourceFilePreview": {
         "additionalProperties": false,
-        "description": "A staged file read in full under a layout profile, with no scientific write.\n\n``preview_digest`` names what the preview shows: the file, the profile, the reader's\nversion, the zone and each channel's binding with its catalogue fingerprints.",
+        "description": "A staged file read under a layout profile, with no scientific write.\n\n``preview_digest`` names what the preview shows: the file, the profile, the reader's\nversion, the zone and each channel's binding with its catalogue fingerprints.",
         "properties": {
           "accounting": {
             "anyOf": [
@@ -49268,6 +49392,12 @@
             "additionalProperties": true,
             "title": "Layout Profile",
             "type": "object"
+          },
+          "omission_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omission Offset",
+            "type": "integer"
           },
           "timezone": {
             "anyOf": [
@@ -52331,6 +52461,12 @@
             "title": "Corrections",
             "type": "object"
           },
+          "omission_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omission Offset",
+            "type": "integer"
+          },
           "sheet": {
             "anyOf": [
               {
@@ -52747,6 +52883,12 @@
             "format": "uuid",
             "title": "Job Id",
             "type": "string"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "position": {
             "title": "Position",
@@ -96102,6 +96244,18 @@
               "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "omission_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Omission Offset",
               "type": "integer"
             }
           },

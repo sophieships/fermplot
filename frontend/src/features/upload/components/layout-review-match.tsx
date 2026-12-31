@@ -124,6 +124,7 @@ export function LayoutReviewMatch({
       ) : preview.data ? (
         <LayoutReviewPreview
           preview={preview.data.preview}
+          loadOmissions={preview.data.loadOmissions}
           zone={timezone}
           stale={preview.isFetching}
         />

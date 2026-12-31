@@ -49,6 +49,7 @@ const ResolverReasonSchema = z.enum([
   'unit_evidence_unreviewed',
   'gas_flow_unchecked',
   'source_unit_not_approved',
+  'import_gap',
   'canonical_unit_mismatch',
   'retained_source_unavailable',
   'projection_alias',

@@ -24,6 +24,12 @@ RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
 logger = logging.getLogger(__name__)
 
 
+def omitted_readings(job: IngestionJob | None) -> int:
+    if job is None or job.status != IngestionJobStatus.COMPLETED:
+        return 0
+    return (job.step_details or {}).get("result", {}).get("omitted_readings", 0)
+
+
 def excel_time_rows(job: IngestionJob | None) -> tuple[int, int] | None:
     """Return the close Excel dates from this job's published result."""
     if job is None or job.status != IngestionJobStatus.COMPLETED:

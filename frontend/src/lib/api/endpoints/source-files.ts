@@ -133,7 +133,12 @@ export const sourceFilesAPI = {
 
   preview: (
     id: string,
-    body: { layout_profile: LayoutFields; channels: ChannelRules; timezone: string | null },
+    body: {
+      layout_profile: LayoutFields;
+      channels: ChannelRules;
+      timezone: string | null;
+      omission_offset?: number;
+    },
     config: RequestConfig = {}
   ) =>
     openapiRequest(
