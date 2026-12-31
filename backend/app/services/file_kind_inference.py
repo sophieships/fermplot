@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from app.core.cedex_bio_ht import CedexBioHtReader
 from app.core.clock import utc_now
 from app.core.csv_processor import TIME_HOURS_HEADER, TIMESTAMP_HEADER
-from app.core.layout_profile import LayoutRefusal, outside_window
+from app.core.layout_profile import LayoutRefusal, needs_layout_review, outside_window
 from app.core.nucleoview import NucleoViewReader
 from app.core.source_interpretation import SourceKind
 from app.core.strict_timestamp import TimestampParseError, parse_iso, place_timestamp
@@ -91,7 +91,11 @@ def infer_file_kind(text: str) -> SourceKind | None:
     is_assay = first is not None and _is_assay_header(first)
     if is_timeseries == is_assay:
         return None
-    if is_timeseries and header and _review_clock(text, header):
+    if (
+        is_timeseries
+        and header is not None
+        and (needs_layout_review(header, text) or _review_clock(text, header))
+    ):
         return None
     return "timeseries" if is_timeseries else "assay"
 

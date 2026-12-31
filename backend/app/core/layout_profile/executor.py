@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from app.core.elapsed import elapsed_origin
+from app.core.layout_profile.across import read_across
 from app.core.layout_profile.cells import (
     CellRejected,
     When,
@@ -21,12 +22,10 @@ from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, TableLayout, WorkbookContainer
+from app.core.layout_profile.joint_keys import RowSelection
 from app.core.layout_profile.record_batch import RecordBatch, RecordBuffer
-from app.core.layout_profile.records import place_records, raw_record, source_metadata
+from app.core.layout_profile.records import header_rows, place_records, raw_record, table_metadata
 from app.core.layout_profile.refusal import (
-    LAYOUT_IDENTIFIER_CHANGED,
-    LAYOUT_SERIES_KEY_MISSING,
-    LAYOUT_SEVERAL_SERIES,
     LAYOUT_TAG_MISSING,
     LayoutRefusal,
     bound_refusal,
@@ -35,6 +34,7 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.layout_profile.sample_groups import review_rows
 from app.core.layout_profile.series import require_one_label
+from app.core.layout_profile.source_quality import SourceMarks
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Omissions, Unread
 from app.core.layout_profile.value_formats import EXTRA_REASONS, percent_fields
@@ -78,8 +78,7 @@ class _Execution:
         unread = self.unselected.unread
         self.times = [index for index in profile.positions("time") if index not in unread]
         self.values = [index for index in profile.positions("value") if index not in unread]
-        self.identifier_positions = profile.positions("identifier")
-        self.key_position = next(iter(profile.positions("series_key")), None)
+        self.selection = RowSelection(profile, self.missing, self._refuse)
         self.tag_position = next(iter(profile.positions("tag")), None)
         self.unit_position = next(iter(profile.positions("unit")), None)
         self.units = wide_units(profile, table, self.missing)
@@ -87,9 +86,10 @@ class _Execution:
         self.percents = percent_fields(profile, table, self.missing)
         self.clocks: dict[object, tuple[int, str, float]] = {}
         self.first_at_instant: dict[str, tuple[datetime, int]] = {}
-        self.identifiers: dict[int, tuple[int, str]] = {}
-        self.first_key: tuple[int, str] | None = None
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
+        self.marks = SourceMarks(profile.quality)
+        self.kept_number = False
+        self.excluded_reading = False
         self.omissions = Omissions()
         self.extra = {
             p: c.reason
@@ -133,6 +133,10 @@ class _Execution:
             **extra,
         )
 
+    def unread_row(self, index: int, cells: Sequence[Cell]) -> bool:
+        self.selection.advance(index, cells)
+        return self.unread.holds(index, cells)
+
     def run(self, batch: RecordBatch | None = None) -> None:
         self.buffer.batch = batch
         if batch is not None:
@@ -151,12 +155,22 @@ class _Execution:
         for index, cells in self.table.rows(len(self.find), self.unselected):
             if cells is None:
                 self.counts["blank_rows"] += 1
-            elif self.unread.holds(index, cells) or reviewed.exclude(index, cells):
+            elif self.unread_row(index, cells):
+                clock = self.times[0] if len(self.times) == 1 else None
+                time = cell_text(cells[clock]) if clock is not None and clock < len(cells) else ""
+                for p, label in self.unread.matches:
+                    self._exclude(
+                        index, p, label, "excluded by row label", self.find[p], time, field="label"
+                    )
                 self.counts["rows_unread"] += 1
-            elif self._selected(index, cells):
+            elif (cells := reviewed.remaining(index, cells)) is None:
+                self.counts["rows_unread"] += 1
+            elif self.selection.selected(index, cells):
                 before, lost = self.read_count(), self.omissions.count
-                for day, clock in pairs.items():
-                    cells[day] = join_clock(cell_text(cells[day]), cell_text(cells[clock]))
+                if pairs:
+                    cells = list(cells)
+                    for day, clock in pairs.items():
+                        cells[day] = join_clock(cell_text(cells[day]), cell_text(cells[clock]))
                 self._read_row(index, cells)
                 if self.read_count() > before:
                     self.omissions.kept_rows += 1
@@ -169,61 +183,40 @@ class _Execution:
         self.unread.require_texts()
         self.omissions.require_majority()
 
+        if self.profile.target == "timeseries" and (
+            not self.read_count()
+            and self.omissions.groups
+            or self.excluded_reading
+            and not self.kept_number
+        ):
+            raise LayoutRefusal(
+                "no_rows_parsed",
+                "No readings remain. Check the row labels and quality codes.",
+                {"reason": "no_readings"},
+            )
         self.buffer.finish()
 
-    def series_key(self, index: int, cells: Sequence[Cell]) -> str | None:
-        for position in self.identifier_positions:
-            text = cell_text(cells[position])
-            if is_missing(text, self.missing):
-                continue
-            first = self.identifiers.setdefault(position, (index, text.strip()))
-            if first[1] != text.strip():
-                raise self._refuse(
-                    LAYOUT_IDENTIFIER_CHANGED,
-                    f"differs from {echo(first[1])!r} in row {first[0] + 1}",
-                    index,
-                    position,
-                    text,
-                    "identifier",
-                    first_row=first[0] + 1,
-                    first_value=echo(first[1]),
-                )
-        if self.key_position is None:
-            return None
-        text = cell_text(cells[self.key_position])
-        if is_missing(text, self.missing):
-            raise self._refuse(
-                LAYOUT_SERIES_KEY_MISSING,
-                "is missing, so the row belongs to no series",
-                index,
-                self.key_position,
-                text,
-                "series_key",
-            )
-        return text.strip()
-
-    def _selected(self, index: int, cells: Sequence[Cell]) -> bool:
-        key = self.series_key(index, cells)
-        if key is None:
-            return True
-        assert self.key_position is not None
-        if self.profile.series is not None:
-            return key == self.profile.series.select
-        if self.first_key is None:
-            self.first_key = (index, key)
-        elif self.first_key[1] != key:
-            raise self._refuse(
-                LAYOUT_SEVERAL_SERIES,
-                f"starts a second series after {echo(self.first_key[1])!r} in row "
-                f"{self.first_key[0] + 1}, and the profile selects none",
-                index,
-                self.key_position,
-                cell_text(cells[self.key_position]),
-                "series_key",
-                first_row=self.first_key[0] + 1,
-                first_value=echo(self.first_key[1]),
-            )
-        return True
+    def _exclude(
+        self,
+        index: int,
+        p: int,
+        text: str,
+        reason: str,
+        name: str,
+        time: str,
+        *,
+        field: str = "value",
+    ) -> None:
+        self.omissions.record(
+            ("source_excluded", reason),
+            index + 1,
+            name,
+            text,
+            p,
+            self.table.where(index, p),
+            time,
+            label=field == "label",
+        )
 
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         tag = self._tag(index, cells) if self.long else None
@@ -299,9 +292,12 @@ class _Execution:
         moment_now = moment(when)
         if previous is not None and moment_now < previous[2]:
             previous_index, previous_text, _ = previous
+            where = f"row {previous_index + 1}"
+            if self.profile.header.across is not None:
+                where = self.table.where(previous_index, position)["cell"]
             raise self._refuse(
                 CLOCK_RESTART,
-                f"is earlier than {echo(previous_text)!r} in row {previous_index + 1}",
+                f"is earlier than {echo(previous_text)!r} in {where}",
                 index,
                 position,
                 text,
@@ -328,6 +324,10 @@ class _Execution:
         time_position = self._value_column(position).time_column
         when = times[time_position]
         time_text = cell_text(cells[time_position])
+        if (reason := self.marks.exclusion(index, position, cells)) is not None:
+            self.excluded_reading = True
+            self._exclude(index, position, text, reason, name, time_text)
+            return
         if when is None:
             when = self._refuse(
                 TIME_MISSING,
@@ -392,20 +392,22 @@ class _Execution:
         count = self.buffer.count
         if count >= self.max_records:
             raise bound_refusal("records", self.max_records, count + 1, row=index + 1)
-        self.buffer.append(
-            raw_record(
-                self.profile,
-                self.table,
-                index,
-                cells,
-                position,
-                time_position,
-                when,
-                name,
-                unit,
-                value,
-            )
+        record = raw_record(
+            self.profile,
+            self.table,
+            index,
+            cells,
+            position,
+            time_position,
+            when,
+            name,
+            unit,
+            value,
         )
+        if self.marks.suspect:
+            record["raw_metadata"] = {**(record["raw_metadata"] or {}), "questionable": True}
+        self.kept_number |= value is not None
+        self.buffer.append(record)
 
     def result(self, origin_ts_utc: datetime | None, origin_kind: OriginKind | None) -> ParseResult:
         declared = origin_kind == "declared"
@@ -419,12 +421,12 @@ class _Execution:
         per_channel = place_records(
             self.buffer.records, self.table, self.find, origin, relative and declared
         )
-        header_index = self.table.header_index
         return {
             "success": True,
             "raw_records": self.buffer.records,
             "metadata": {
-                **source_metadata(self.table, self.find),
+                **table_metadata(self.table),
+                "original_columns": list(self.find),
                 "layout_signature": signature(
                     self.profile, self.table.units, self.table.header_groups()
                 ),
@@ -432,13 +434,7 @@ class _Execution:
                 "origin_candidate_ts_utc": min(instants, default=None),
                 "origin_ts_utc": origin,
                 "accounting": {
-                    "preamble_rows": header_index,
-                    "header_row": header_index + 1,
-                    "units_row": (
-                        None
-                        if self.table.units is None
-                        else header_index + self.table.header_rows + 1
-                    ),
+                    **header_rows(self.table),
                     **self.counts,
                     **self.omissions.accounting(),
                     **(self.recording.report if self.recording is not None else {}),
@@ -446,17 +442,16 @@ class _Execution:
                     "unread_sample": self.unread.shown,
                     "records_per_channel": self.buffer.counts or per_channel,
                     **self.table.accounting(),
+                    **self.marks.accounting(),
                 },
             },
         }
 
 
 def read_file(data: bytes, profile: TableLayout) -> Table | SheetTable:
-    """Return the table the profile's container finds in the file.
-
-    Raises:
-        LayoutRefusal: When the container's rules refuse the file.
-    """
+    """Read the selected table with physical cell coordinates."""
+    if profile.header.across is not None:
+        return read_across(data, profile)
     container = profile.container
     if isinstance(container, WorkbookContainer):
         sheet = read_sheet(data, profile, container)

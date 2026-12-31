@@ -3,7 +3,6 @@
 from collections.abc import Sequence
 from datetime import datetime
 from itertools import islice
-from typing import Any
 
 from app.core.elapsed import elapsed_hours, project_instant
 from app.core.layout_profile.cells import When
@@ -20,17 +19,22 @@ from app.core.strict_timestamp import ParsedTimestamp
 FINITE_CONDITION = "finite"
 
 
-def source_metadata(table: Table | SheetTable, names: tuple[str, ...]) -> dict[str, Any]:
+def table_metadata(table: Table | SheetTable) -> dict[str, object]:
     preamble = (
-        {"row": row + 1, "column": column, "text": echo(text)}
-        for row, column, text in table.preamble(20)
-        if text.strip()
+        {"row": r + 1, "column": c, "text": echo(t)} for r, c, t in table.preamble(20) if t.strip()
     )
     return {
         "total_rows": table.total_rows,
         "preamble_sample": list(islice(preamble, 20)),
         "first_column": table.left if isinstance(table, SheetTable) else 0,
-        "original_columns": list(names),
+    }
+
+
+def header_rows(table: Table | SheetTable) -> dict[str, int | None]:
+    return {
+        "preamble_rows": table.header_index,
+        "header_row": table.header_index + 1,
+        "units_row": None if table.units is None else table.header_index + table.header_rows + 1,
     }
 
 

@@ -18,8 +18,9 @@ import {
   sampleSpan,
   timeColumns,
 } from '../lib/layout-answers';
-import { splitLayout } from '../lib/layout-split';
+import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
 import { ControllerClockQuestion } from './controller-clock-question';
+import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutReviewMatch } from './layout-review-match';
@@ -271,7 +272,9 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
     sampleSpan(sample, column, draft.fields);
   const settled = approveReason(review, draft, name);
   const reason = blockedReason ?? settled;
-  const splitProfile = current && settled === null ? splitLayout(current.profile) : null;
+  const sheets = current && settled === null ? splitSheets(current.profile, inspection.data) : null;
+  const splitProfile =
+    sheets ?? (current && settled === null ? splitLayout(current.profile) : null);
   const previewBound = draft.profile && preview.isError ? boundRefusal(preview.error) : null;
   const approveNew = async (shown: NonNullable<typeof current>) => {
     const revisionId = await approval.approve(
@@ -291,6 +294,11 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
       {table}
       <LayoutReviewCells
         sample={sample}
+        across={
+          typeof draft.fields['header.across'] === 'number'
+            ? draft.fields['header.across']
+            : undefined
+        }
         headerRow={inspection.data.header_row}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
         unreadRows={new Set(stale ? [] : current?.preview.accounting?.unread_row_numbers)}
@@ -303,6 +311,7 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
           (question) =>
             question.kind !== 'table' &&
             applies(question, draft.fields) &&
+            (question.options[0]?.id !== 'unplaced' || !!draft.fields.series) &&
             !missingTime(question) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)
         )
@@ -312,10 +321,24 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
             question={question}
             header={header?.cells ?? []}
             answers={review.answers}
-            onAnswer={review.answer}
+            onAnswer={(key, id) => {
+              const target = question.options.find((option) => option.id === id)?.table;
+              if (
+                target &&
+                (id === 'down' ||
+                  (id.startsWith('rows') && target.header_row !== inspection.data?.header_row))
+              )
+                review.choose({ sheet: target.sheet ?? null, headerRow: target.header_row });
+              else review.answer(key, id);
+            }}
             spanOf={spanOf}
           />
         ))}
+      <LayoutOmissions
+        file={file.name}
+        fields={draft.fields}
+        accounting={stale ? undefined : current?.preview.accounting}
+      />
       {review.decision && (
         <Button type="button" variant="outline" disabled={working} onClick={review.resetClock}>
           Change clock answer
@@ -375,8 +398,14 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
             disabled={working}
             onClick={() => review.split(splitProfile)}
           >
-            Split into runs
+            {sheets ? 'Assign matching sheets to runs' : 'Split into runs'}
           </Button>
+          {sheets &&
+            skippedSheets(sheets, inspection.data).map(({ name, reason }) => (
+              <p key={name} className="text-sm text-muted-foreground">
+                Left out · {name} · {reason}
+              </p>
+            ))}
         </div>
       )}
     </section>
