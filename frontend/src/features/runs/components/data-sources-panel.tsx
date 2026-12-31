@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { SourceActions } from '@/components/source-actions';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -40,7 +41,7 @@ function sourceLabel(source: RunDataSource): string {
 }
 
 function alignable(source: RunDataSource): boolean {
-  return source.origin_provenance === 'relative_frame';
+  return !source.removed && source.origin_provenance === 'relative_frame';
 }
 
 function ClockAlignmentControl({
@@ -138,6 +139,16 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                   <TableCell className="font-medium">
                     <div className="flex flex-wrap items-center gap-2">
                       {sourceLabel(source)}
+                      {source.removed && <Badge variant="outline">Removed</Badge>}
+                      {source.filename && (
+                        <SourceActions
+                          runId={runId}
+                          id={source.id}
+                          filename={source.filename}
+                          removed={source.removed}
+                          onChanged={onRunDataChanged}
+                        />
+                      )}
                       {source.rules_stale &&
                         source.source_profile &&
                         source.channel_rules_revision_id && (

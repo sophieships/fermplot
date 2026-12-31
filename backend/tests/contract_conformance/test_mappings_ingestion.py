@@ -154,6 +154,12 @@ def test_ingestion_requests_for_a_missing_row_answer_not_found(ingestion_study, 
     headers = authorized_headers(study.actor)
     reprocess = {"change_reason": "recalibration"}
     bodies = {
+        "POST /api/data-sources/{data_source_id}/change/preview": {"action": "remove"},
+        "POST /api/data-sources/{data_source_id}/change": {
+            "action": "remove",
+            "review": "absent",
+            "change_reason": "cleanup",
+        },
         "PATCH /api/metric-mappings/{mapping_id}": {},
         "POST /api/ingestions/{data_source_id}/reprocess": reprocess,
     }

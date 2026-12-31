@@ -90,6 +90,7 @@ def list_run_data_sources(
         data_sources=[
             RunDataSourceRead(
                 id=source.id,
+                removed=source.removed_at is not None,
                 source_type=source.source_type,
                 source_kind=source.source_kind,
                 source_name=source.source_name,
@@ -148,6 +149,9 @@ def _locked(
     db: Session, context: CommandContext, data_source_id: UUID
 ) -> tuple[Run, DataSource, SourceClockAlignment | None]:
     source = visible_data_source(db, context.workspace_id, data_source_id)
+    db.refresh(source, with_for_update=True)
+    if source.removed_at is not None:
+        raise NotVisible()
     run = db.scalars(
         select(Run)
         .where(Run.workspace_id == context.workspace_id, Run.id == source.run_id)

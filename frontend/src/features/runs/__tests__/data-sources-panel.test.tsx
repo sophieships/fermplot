@@ -216,3 +216,45 @@ it('shows an unrecognized clock alignment without a change control', async () =>
   expect(await screen.findByText('Unknown clock alignment')).toBeVisible();
   expect(screen.queryByRole('checkbox', { name: CLAIM })).toBeNull();
 });
+
+it('reviews a removal and puts the same file back within reach', async () => {
+  const file = source(elapsedId, 'daily.csv');
+  const { api, onRunDataChanged } = await renderPanel([file], { role: 'scientist' });
+  const change = '/api/data-sources/{data_source_id}/change';
+  api.on('post', '/api/data-sources/{data_source_id}/change/preview', {
+    review: 'checked',
+    impact: {
+      run_name: 'Batch 7',
+      revision: '3',
+      readings: 440,
+      samples: 0,
+      results: 0,
+      empty_metrics: ['ph'],
+      mappings: 1,
+      alignments: 0,
+      gas_bindings: [],
+      corrections: 2,
+      exclusions: 1,
+      notes: 0,
+      retained_results: 1,
+      reports: ['Day 2 (edition 1)'],
+      origin_before: null,
+      origin_after: null,
+    },
+  });
+  api.on('post', change, () => {
+    api.on('get', SOURCES, listing({ ...file, removed: true }));
+    return commandReceipt('data_source.change', 'data_source', elapsedId, '4');
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Take out of run' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/440 readings/)).toBeVisible();
+  expect(dialog.getByText(/Metrics left empty — ph/)).toBeVisible();
+  expect(dialog.getByText('Day 2 (edition 1)')).toBeVisible();
+  const confirm = dialog.getByRole('button', { name: 'Take out of run' });
+  expect(confirm).toBeDisabled();
+  await userEvent.click(dialog.getByText('Correction'));
+  await userEvent.click(confirm);
+  expect(await screen.findByRole('button', { name: 'Put back in run' })).toBeVisible();
+  expect(onRunDataChanged).toHaveBeenCalledWith('4');
+});
