@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { z } from 'zod';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
@@ -25,6 +24,7 @@ import {
 import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { humanizeCode } from '@/lib/status';
 import * as storage from '@/lib/storage';
+import { toast } from '@/lib/toast';
 import {
   ArtifactSpecSchema,
   AuthoredKindNameSchema,
