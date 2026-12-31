@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -36,11 +36,12 @@ from app.schemas.run_setups import (
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.run_drafts import apply_draft_identity, create_draft
+from app.services.run_drafts import apply_draft_identity, create_draft, taken_names
 from app.services.run_solutions import start_recipes
 from app.services.solution_recipes import solution_declaration
 
 SETUP_CHANGED = "run_setup_changed"
+RUN_NAME_TAKEN = "run_name_taken"
 NAME_TAKEN = "run_template_name_taken"
 
 
@@ -121,7 +122,17 @@ def _snapshot(db: Session, run: Run) -> SetupSnapshot:
     )
 
 
-def _preview(db: Session, row: Run | RunTemplate) -> SetupPreview:
+def _next_numbers(db: Session, workspace_id: UUID) -> dict[str, int]:
+    numbers: dict[str, int] = {}
+    for name in db.scalars(
+        select(Run.name).where(Run.workspace_id == workspace_id, Run.name.op("~")(" [0-9]+$"))
+    ):
+        prefix, _, suffix = name.rpartition(" ")
+        numbers[prefix] = max(numbers.get(prefix, 1), int(suffix) + 1)
+    return numbers
+
+
+def _preview(db: Session, row: Run | RunTemplate, next_number: int = 1) -> SetupPreview:
     vessel = (
         db.scalar(
             select(Vessel.name).where(
@@ -142,6 +153,7 @@ def _preview(db: Session, row: Run | RunTemplate) -> SetupPreview:
         ),
         name=row.name,
         revision=revision,
+        next_number=str(next_number),
         vessel=vessel,
         setup=setup,
     )
@@ -166,12 +178,14 @@ def visible_source(
 
 
 def preview_run(db: Session, workspace_id: UUID, run_id: UUID) -> SetupPreview:
-    return _preview(db, visible_source(db, workspace_id, "run", run_id))
+    run = visible_source(db, workspace_id, "run", run_id)
+    return _preview(db, run, _next_numbers(db, workspace_id).get(run.name, 1))
 
 
 def templates(db: Session, workspace_id: UUID) -> list[SetupPreview]:
+    numbers = _next_numbers(db, workspace_id)
     return [
-        _preview(db, row)
+        _preview(db, row, numbers.get(row.name, 1))
         for row in db.scalars(
             select(RunTemplate)
             .where(RunTemplate.workspace_id == workspace_id)
@@ -248,9 +262,39 @@ def save_template(db: Session, ctx: CommandContext, body: TemplateSave) -> Comma
     )
 
 
+def delete_template(
+    db: Session, ctx: CommandContext, template_id: UUID, digest: str
+) -> CommandResult:
+    row, _ = _reviewed(db, ctx, SetupSource(kind="run_template", id=template_id, digest=digest))
+    assert isinstance(row, RunTemplate)
+    db.execute(
+        update(Run)
+        .where(Run.workspace_id == ctx.workspace_id, Run.template_id == row.id)
+        .values(template_id=None)
+    )
+    stage_required_audit(
+        db,
+        ctx=ctx.audit,
+        action=AuditAction.DELETE,
+        target_type=TargetType.RUN_TEMPLATE,
+        target_id=str(row.id),
+        workspace_id=ctx.workspace_id,
+        before={"name": row.name, "revision": row.record_revision, "setup": row.setup},
+    )
+    db.delete(row)
+    return CommandResult(200, "run_template", row.id, row.record_revision, None)
+
+
 def start_runs(db: Session, ctx: CommandContext, body: StartRuns) -> CommandResult:
     """Stage the entire batch and return the first draft as the receipt's entry point."""
     source, setup = _reviewed(db, ctx, body.source)
+    conflicts = taken_names(db, ctx.workspace_id, {row.name for row in body.runs})
+    if conflicts:
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            RUN_NAME_TAKEN,
+            message=f"Already in use: {', '.join(sorted(conflicts))}. Choose different run names.",
+        )
     ids = []
     for fields in body.runs:
         metadata = fields.model_dump(mode="json", exclude={"name", "strain"})

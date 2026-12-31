@@ -144,6 +144,7 @@
   "GET /api/runs/{run_id}/setup": "workspace_viewer",
   "GET /api/run-templates": "workspace_viewer",
   "POST /api/run-templates": "workspace_scientist",
+  "DELETE /api/run-templates/{template_id}": "workspace_scientist",
   "POST /api/runs": "workspace_scientist",
   "GET /api/runs/{run_id}/solutions": "workspace_viewer",
   "POST /api/runs/{run_id}/solutions": "workspace_scientist",
