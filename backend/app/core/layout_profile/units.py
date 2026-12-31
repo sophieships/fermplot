@@ -41,6 +41,7 @@ TIME_UNITS: dict[str, ElapsedUnit] = {
 }
 _BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+(?:\(s\)|\.)?)\s*[)\]]")
 _WORD = re.compile(r"[A-Za-z]{2,}")
+_BRACKETS = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
 
 
@@ -78,11 +79,18 @@ def elapsed_unit_name(text: str) -> str | None:
     return UNIT_LABELS[unit].lower() if unit else None
 
 
+def without_measured_unit(header: str) -> str:
+    """Drop bracketed units such as ``(10^6 cell day/mL)``, whose words do not name a clock."""
+    return _BRACKETS.sub(lambda part: part[0] if time_unit(part[0]) else " ", header)
+
+
 def header_unit(header: str) -> ElapsedUnit | None:
     """Return the elapsed unit a header names, bracketed or as a word such as ``hours``."""
     if header.casefold() in {"día", "días"}:
         return "d"
-    words = re.sub(r"\btime[\s_-]+of[\s_-]+day\b", "", header, flags=re.IGNORECASE)
+    words = re.sub(
+        r"\btime[\s_-]+of[\s_-]+day\b", "", without_measured_unit(header), flags=re.IGNORECASE
+    )
     for token in _BRACKETED.findall(header):
         unit = time_unit(token)
         if unit is not None:
