@@ -28,6 +28,8 @@ TimestampFormat = Literal[
     "day_first",
     "month_first",
     "year_first",
+    "unix_s",
+    "unix_ms",
     "excel_1900",
     "excel_1904",
 ]
@@ -60,7 +62,7 @@ class ElapsedHms(GrammarModel):
     """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
 
     kind: Literal["elapsed_hms"]
-    minutes_first: bool = Field(default=False, exclude_if=lambda v: not v)
+    minutes_first: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
     def zero(self) -> str:
         """Return what its times count from: the zero the run's elapsed time shares."""
