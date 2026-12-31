@@ -27,9 +27,15 @@ import { useQueryWriter } from '@/hooks/use-query-writer';
 import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
 import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { pluralize } from '@/lib/count-label';
+import { dynamic } from '@/lib/dynamic';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { IngestionDetailDialog } from './components/ingestion-detail-dialog';
+
+const IngestionDetailDialog = dynamic(
+  () =>
+    import('./components/ingestion-detail-dialog').then((module) => module.IngestionDetailDialog),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
 
 const dataLibraryRoute = getRouteApi('/_dashboard/data-library');
 
