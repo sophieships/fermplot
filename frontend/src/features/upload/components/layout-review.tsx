@@ -50,18 +50,20 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
  */
 export function LayoutReview({
   file,
+  existingId,
   timezone,
   busy,
   blockedReason,
   onUpload,
 }: {
   file: File;
+  existingId?: string;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
   onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
 }) {
-  const review = useLayoutReview(file, timezone);
+  const review = useLayoutReview(file, timezone, existingId);
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
@@ -185,6 +187,7 @@ export function LayoutReview({
     return (
       <LayoutReviewMatch
         matches={opened.offer}
+        action={existingId ? 'Use layout' : 'Upload'}
         busy={working}
         blockedReason={blockedReason}
         stagedId={stagedId}
@@ -299,7 +302,7 @@ export function LayoutReview({
         onClick={() => current && void approveNew(current)}
       />
       <CommandError error={approval.error} />
-      {splitProfile && (
+      {splitProfile && !existingId && (
         <div className="text-center">
           <Button
             type="button"

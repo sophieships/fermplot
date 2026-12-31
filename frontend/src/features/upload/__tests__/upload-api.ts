@@ -2,6 +2,7 @@ import { act } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import { type ApiFetchStub, type RecordedRequest, stubApiFetch } from '@/__tests__/fetch-stub';
 import {
+  inspectionOf,
   previewOf,
   STAGED_ID,
   stagedReceipt,
@@ -127,6 +128,8 @@ export function serveProfileCommands(api: ApiFetchStub, layout: LayoutFields = {
 export function stubUploadApi(): ApiFetchStub {
   const api = stubApiFetch();
   api.on('get', TIMEZONE, { timezone: 'UTC' });
+  api.on('get', '/api/runs', { runs: [], total: 0, offset: 0, limit: 200 });
+  api.on('get', INSPECTION, inspectionReply(inspectionOf()));
   api.on('get', LIMITS, uploadLimits);
   api.on('post', FILE_KIND, { file_kind: 'timeseries' });
   api.on('post', UPLOAD, plainUploadAccepted);

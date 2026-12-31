@@ -274,6 +274,9 @@ export default function FileUpload({
       {drop.length > 0 && !readOnlyReason && (
         <ExperimentDrop
           key={scopeKey}
+          timezone={timezoneStatus === 'loading' ? '' : selectedTimezone}
+          onZone={setSelectedTimezone}
+          onQueued={onUploadQueued}
           items={drop}
           remove={(item) => setBatch({ scopeKey, items: drop.filter((row) => row !== item) })}
         />

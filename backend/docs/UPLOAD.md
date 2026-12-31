@@ -25,7 +25,19 @@ the archive and encrypted entries are refused. An ambr station package stays int
 
 Inspection compares each table with saved workspace layouts and built-in examples.
 A possible match needs review. Analyzer reports use the reader identified from their
-content, with metric choices for the keys in the full file.
+content, with metric choices for the keys in the full file. Approving a layout saves a
+workspace profile. The other files must match that revision exactly before they can use
+it. This browser remembers analyzer choices for your account and workspace when the
+reader, keys and units match.
+
+Check the proposed run for each file. Suggestions come from the file name, folder, sheet
+or vessel names in the preview. Give several files the same new name to create one run.
+Confirm the ready files together. An unreadable or unresolved row stays out of the import.
+A duplicate links to the existing run.
+
+The first staged upload for a new run sends `new_run_name` to `POST /api/upload`.
+Subsequent files use the returned `run_id`. Each upload has its own idempotency key.
+Leave the page open while the browser submits the files.
 
 ## Upload modes
 
