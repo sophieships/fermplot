@@ -58,6 +58,7 @@ def omission_page(groups: list[dict[str, Any]], offset: int) -> list[dict[str, A
                     )
                 shown.append(
                     dict(
+                        **({"note": item["note"]} if "note" in item else {}),
                         row=row,
                         cell=cell,
                         channel=item["channel"],

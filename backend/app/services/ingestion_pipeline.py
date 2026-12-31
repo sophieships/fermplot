@@ -85,6 +85,7 @@ from app.services.assay_samples import (
     AssaySampleRefused,
     create_imported_sample,
     reconcile_assay_sample,
+    reported_sample_fields,
     sample_metadata_snapshot,
 )
 from app.services.attempt_lease import AttemptProgress
@@ -1203,7 +1204,10 @@ class IngestionPipeline:
             ):
                 instant_key = (raw.acquisition_id, measurement_type.id, raw.ts_utc)
                 previous = first_row_at_instant.get(instant_key)
-                if previous is not None:
+                if previous is not None and (
+                    not isinstance(producer, ProfiledTableProducer)
+                    or previous.acquisition_source_segment_id != raw.acquisition_source_segment_id
+                ):
                     self._fail_duplicate_metric_instant(job, step, previous, raw, measurement_type)
                 first_row_at_instant[instant_key] = raw
 
@@ -1539,7 +1543,7 @@ class IngestionPipeline:
                 )
             )
 
-        write_generation_channels(self._db, job.id, channel_points)
+        write_generation_channels(self._db, job.id, channel_points, instants_validated=True)
         self._record_step(job, step, t0, {"rows_curated": len(channel_points)})
 
     def _step_assay_ingest(
@@ -1655,6 +1659,7 @@ class IngestionPipeline:
                     .filter(Sample.run_id == run_id, Sample.sample_code == row.sample_code)
                     .one_or_none()
                 )
+                reported = reported_sample_fields(self._db, sample, sample_metadata)
                 try:
                     if sample is not None:
                         self._reconcile_assay_sample(
@@ -1683,7 +1688,7 @@ class IngestionPipeline:
                     raise AssayRowResolutionError(
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
-                self._stage_sample_import(sample, job, data_source_id)
+                self._stage_sample_import(sample, job, data_source_id, reported)
                 samples_by_code[row.sample_code] = sample
 
             correction = corrected.get((sample.id, metric.id, row.repeat_identity))
@@ -1773,6 +1778,7 @@ class IngestionPipeline:
                             {
                                 item["channel"]
                                 for group in parsed.omissions
+                                if group["code"] not in {"duplicate_sample", "sample_choice"}
                                 for item in group["items"]
                             }
                         ),
@@ -1792,10 +1798,13 @@ class IngestionPipeline:
             },
         )
 
-    def _stage_sample_import(self, sample: Sample, job: IngestionJob, data_source_id: str) -> None:
+    def _stage_sample_import(
+        self, sample: Sample, job: IngestionJob, data_source_id: str, reported: dict[str, Any]
+    ) -> None:
         """Persist the association without transferring ownership of the physical sample."""
         self._db.add(
             SampleImport(
+                reported=reported,
                 sample_id=sample.id,
                 data_source_id=data_source_id,
                 ingestion_job_id=job.id,

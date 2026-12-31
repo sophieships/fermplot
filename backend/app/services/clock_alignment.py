@@ -11,6 +11,7 @@ from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
     DataSource,
+    DataSourceKind,
     DataSourceOriginProvenance,
     Run,
     SourceClockAlignment,
@@ -98,10 +99,13 @@ def list_run_data_sources(
         data_sources=[
             RunDataSourceRead(
                 id=source.id,
+                removed=source.removed_at is not None,
                 source_type=source.source_type,
                 source_kind=source.source_kind,
                 source_name=source.source_name,
-                filename=filename,
+                filename=source.source_name
+                if source.source_kind == DataSourceKind.EVENTS
+                else filename,
                 created_at=source.created_at,
                 origin_provenance=(
                     None
@@ -162,6 +166,9 @@ def _locked(
         .where(Run.workspace_id == context.workspace_id, Run.id == source.run_id)
         .with_for_update()
     ).one()
+    db.refresh(source, with_for_update=True)
+    if source.removed_at is not None:
+        raise NotVisible()
     return run, source, source_alignment(db, run.id, source.id, lock=True)
 
 

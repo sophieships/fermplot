@@ -29,7 +29,7 @@ export function isAssayReader(value: string | null): value is AssayReaderName {
   return value !== null && ASSAY_READERS.includes(value);
 }
 
-export function readChoices(file: File, limits: ReadLimits): ReadAs[] {
+export function readChoices(file: Pick<File, 'name'>, limits: ReadLimits): ReadAs[] {
   const dot = file.name.lastIndexOf('.');
   const extension = dot < 0 ? '' : file.name.slice(dot).toLowerCase();
   if (limits.station_extensions.includes(extension)) return ['ambr250_station'];

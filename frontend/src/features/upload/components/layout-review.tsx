@@ -11,6 +11,7 @@ import type { SavedLayout } from '../hooks/source-review';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import {
+  applies,
   type LayoutDraft,
   previewSpan,
   questionHeading,
@@ -18,6 +19,7 @@ import {
   timeColumns,
 } from '../lib/layout-answers';
 import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
+import type { ReviewFile } from '../lib/upload-destination';
 import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
@@ -60,7 +62,7 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
 }
 
 type ReviewProps = {
-  file: File | SavedLayout;
+  file: ReviewFile | SavedLayout;
   existingId?: string;
   dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
   onSplit?: (id: string) => void;
@@ -292,6 +294,7 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
         .filter(
           (question) =>
             question.kind !== 'table' &&
+            applies(question, draft.fields) &&
             (question.options[0]?.id !== 'unplaced' || !!draft.fields.series) &&
             !missingTime(question) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)

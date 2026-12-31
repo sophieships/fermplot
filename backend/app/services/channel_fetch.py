@@ -253,7 +253,7 @@ def channel_stats(
     return names, groups
 
 
-def _overrides(
+def channel_overrides(
     db: Session, workspace_id: UUID, columns: set[tuple[UUID, str]]
 ) -> dict[tuple[UUID, str], list[_PointOverride]]:
     by_column: dict[tuple[UUID, str], list[_PointOverride]] = {}
@@ -319,7 +319,7 @@ def _projected_instants(times: NDArray[np.float64], origin: datetime) -> NDArray
     )
 
 
-def _stored_channel_metadata_statement(
+def stored_channel_metadata_statement(
     workspace_id: UUID,
     *,
     run_ids: Sequence[str | UUID],
@@ -409,7 +409,7 @@ def stored_channel_statement(
     *tuple[object, ...],
 ]:
     """Build the statement that selects channel rows and their binary point arrays."""
-    return _stored_channel_metadata_statement(
+    return stored_channel_metadata_statement(
         workspace_id,
         run_ids=run_ids,
         metric_codes=metric_codes,
@@ -463,7 +463,7 @@ def fetch_stored_channels(
             for callers that only inspect canonical values.
     """
     rows = db.execute(
-        _stored_channel_metadata_statement(
+        stored_channel_metadata_statement(
             workspace_id,
             run_ids=run_ids,
             metric_codes=metric_codes,
@@ -488,7 +488,7 @@ def fetch_stored_channels(
         include_source_value=include_source_value,
         no_instant=NO_INSTANT,
     )
-    overrides = _overrides(
+    overrides = channel_overrides(
         db, workspace_id, {(row[0].data_source_id, row[0].column_name) for row in rows}
     )
     stored = []

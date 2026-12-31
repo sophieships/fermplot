@@ -62,6 +62,7 @@ export function FileDropZone({
       if (
         rows.length === 1 &&
         'file' in only &&
+        only.file instanceof File &&
         only.path === only.file.name &&
         !isSystemFile(only.path)
       )
