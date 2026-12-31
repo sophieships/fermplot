@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 die() { echo "fermPlot: $*" >&2; exit 1; }
-random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
+random_hex() { od -v -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 check_docker() {
     command -v docker >/dev/null || die "Install Docker Desktop or Docker Engine with the Compose plugin."
@@ -13,7 +13,7 @@ check_docker() {
     version=$(docker compose version --short) || die "Install the Docker Compose plugin."
     version=${version#v}
     [[ $version =~ ^([0-9]+)\.([0-9]+) ]] || die "Cannot read the Docker Compose version."
-        (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 25) )) ||
+    (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 25) )) ||
         die "Upgrade Docker Compose to 2.25 or newer."
     arch=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
     case $arch in
@@ -43,7 +43,7 @@ compose() (
 )
 
 prepare() {
-    local revision=$1 file owner runtime jwt
+    local revision=$1 file
     [[ $revision =~ ^[0-9a-f]{40}$ ]] || die "Missing or invalid image revision."
     mkdir -p "$project/docker/nginx"
     for file in docker-compose.base.yml docker-compose.prod.yml docker/nginx/{entrypoint.sh,nginx.conf.template,maintenance.html}; do
@@ -51,6 +51,21 @@ prepare() {
     done
     chmod 755 "$project/docker/nginx/entrypoint.sh"
     chmod 644 "$project/docker/nginx/"{nginx.conf.template,maintenance.html}
+    if [[ -n $previous ]]; then
+        sed -e "s/^IMAGE_TAG=.*/IMAGE_TAG=sha-${revision:0:9}/" -e "s/^CONTAINER_PREFIX=.*/CONTAINER_PREFIX=$project/" \
+            "$previous/settings" > "$project/settings"
+    else
+        credentials "$revision"
+    fi
+    override
+    echo "$revision" > "$project/revision"
+    compose pull --quiet backend frontend
+    compose run --rm -T --no-deps --user root --entrypoint sh backend \
+        -ec 'mkdir -p /app/storage/uploads; chown appuser:appgroup /app/data /app/storage /app/storage/uploads'
+}
+
+credentials() {
+    local revision=$1 owner runtime jwt
     owner=$(random_hex 32)
     runtime=$(random_hex 32)
     jwt=$(random_hex 48)
@@ -69,6 +84,9 @@ DATABASE_URL=postgresql+psycopg://fermplot_app:$runtime@db:5432/fermplot
 JWT_SECRET=$jwt
 EMAIL_BACKEND=disabled
 EOF
+}
+
+override() {
     cat > "$project/lab.yml" <<'EOF'
 services:
   db:
@@ -92,10 +110,6 @@ services:
     healthcheck:
       start_interval: 3s
 EOF
-    echo "$revision" > "$project/revision"
-    compose pull --quiet backend frontend
-    compose run --rm -T --no-deps --user root --entrypoint sh backend \
-        -ec 'mkdir -p /app/storage/uploads; chown appuser:appgroup /app/data /app/storage /app/storage/uploads'
 }
 
 latest_revision() {
@@ -106,42 +120,161 @@ latest_revision() {
 
 start() {
     compose up -d --no-build --wait --wait-timeout 240
-    local url="http://127.0.0.1:$port"
-    curl --noproxy '*' --max-time 10 -fsS "$url/" -o /dev/null
-    [[ $(curl --noproxy '*' --max-time 10 -sS -o /dev/null -w '%{http_code}' "$url/api/runs") == 401 ]] ||
-        die "The API did not require sign-in."
+    local url="http://127.0.0.1:$port" code
+    curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -fsS "$url/" -o /dev/null
+    code=$(curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -sS -o /dev/null -w '%{http_code}' "$url/api/runs")
+    [[ $code == 401 ]] || die "API health check expected a sign-in challenge (401), received $code."
+    compose exec -T worker true
     echo "Open $(sed -n 's/^PUBLIC_APP_URL=//p' "$project/settings")"
 }
 
+database() { compose exec -T db "$@" -U fermplot -d fermplot; }
+files() { compose run --rm -T --no-deps --entrypoint tar backend -C /app "$@"; }
+
+checksums() (
+    cd "$1"
+    if command -v sha256sum >/dev/null; then
+        sha256sum database.dump files.tar revision
+    else
+        shasum -a 256 database.dump files.tar revision
+    fi
+)
+
+backup() {
+    local staging
+    mkdir -p backups
+    staging=$(mktemp -d backups/.partial.XXXXXXXX)
+    previous=$project
+    compose stop nginx worker backend
+    database pg_dump -Fc > "$staging/database.dump"
+    files -cf - data storage > "$staging/files.tar"
+    cp "$project/revision" "$staging/"
+    checksums "$staging" > "$staging/SHA256"
+    snapshot="backups/$(date -u +%Y%m%dT%H%M%SZ)-$(random_hex 4)"
+    mv "$staging" "$snapshot"
+    echo "Backup: $PWD/$snapshot"
+}
+
+restore() {
+    checksums "$snapshot" | cmp - "$snapshot/SHA256" || die "Backup is incomplete or damaged. Choose a verified copy."
+    compose up -d --wait --wait-timeout 90 db
+    database psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE fermplot_app LOGIN'
+    database pg_restore --exit-on-error < "$snapshot/database.dump"
+    files -xf - < "$snapshot/files.tar"
+}
+
+generation() {
+    local value
+    value=$(compose run --rm -T --no-deps --entrypoint python backend -m app.core.data_generation)
+    [[ $value =~ ^[0-9]+$ ]] || die "The image did not report a data generation."
+    echo "$value"
+}
+
+activate() {
+    echo "$project" > current.new
+    mv current.new current
+    previous=""
+}
+
+remove_containers() {
+    compose rm -sf || return 1
+    docker network rm --force "${project}_"{frontend,worker,fermplot}_network
+}
+
+finish() {
+    local rc=$? recovery
+    trap - EXIT
+    if [[ -n $previous ]]; then
+        echo "Returning to the previous installation and its original data." >&2
+        if [[ $project != "$previous" && -s $project/lab.yml ]]; then
+            remove_containers || echo "Could not remove $project. Check Docker." >&2
+        fi
+        project=$previous
+        set +e
+        (set -e; start)
+        recovery=$?
+        if (( recovery )); then echo "Recovery failed. Check Docker and run bash fermplot install." >&2; fi
+    fi
+    rmdir lock
+    exit "$rc"
+}
+
+if [[ ${1:-} == restore ]]; then
+    [[ -d ${2:-} ]] || die "Use bash fermplot restore BACKUP_DIRECTORY [PORT]."
+    snapshot=$(cd "$2" && pwd -P)
+fi
 cd "$(dirname "$0")"
 mkdir -p .fermplot
 cd .fermplot
 mkdir lock 2>/dev/null || die "Another command is running. If it was interrupted, remove .fermplot/lock."
-trap 'rmdir lock' EXIT
+previous=""
+trap finish EXIT
 check_docker
 project=""
 if [[ -f current ]]; then
     project=$(cat current)
+    [[ $project =~ ^lab-[0-9a-f]{16}$ ]] || die "Invalid installation identifier."
     port=$(sed -n 's/^NGINX_HOST_PORT=//p' "$project/settings")
-elif [[ ${1:-} != install ]]; then
+    [[ ${1:-} != restore ]] || die "Restore in a new directory to keep this installation intact."
+    docker volume inspect "${project}_fermplot_"{pgdata,data,storage} >/dev/null ||
+        die "Missing data volumes. Check your Docker context or restore a backup into a new directory."
+elif [[ ${1:-} != install && ${1:-} != restore ]]; then
     die "Run bash fermplot install first."
 fi
 
 case ${1:-} in
-    install)
+    install|restore)
         if [[ -z $project ]]; then
             port=${2:-8080}
+            if [[ $1 == restore ]]; then port=${3:-8080}; fi
             [[ $port =~ ^[1-9][0-9]{3,4}$ && $port -ge 1024 && $port -le 65535 ]] ||
                 die "Choose a port from 1024 to 65535."
             check_space
             project=lab-$(random_hex 8)
-            revision=$(latest_revision)
-            prepare "$revision"
-            echo "$project" > current
+            if [[ $1 == restore ]]; then
+                prepare "$(cat "$snapshot/revision")"
+                restore
+            else
+                revision=$(latest_revision)
+                prepare "$revision"
+            fi
+            activate
         fi
         start
-        echo "Create the first administrator with: bash fermplot admin"
+        if [[ $1 == install ]]; then echo "Create the first administrator with: bash fermplot admin"; fi
         ;;
-    admin) compose exec backend python -m app.db.bootstrap_admin ;;
-    *) die "Use bash fermplot install [PORT] or admin." ;;
+    admin) compose exec backend /app/drop-owner-credentials.sh python -m app.db.bootstrap_admin ;;
+    backup)
+        backup
+        start
+        previous=""
+        ;;
+    upgrade)
+        old_generation=$(generation)
+        backup
+        revision=$(latest_revision)
+        if [[ $revision == "$(cat "$project/revision")" ]]; then
+            echo "Already running the latest published release."
+            start
+            previous=""
+            exit 0
+        fi
+        compose stop
+        project=lab-$(random_hex 8)
+        prepare "$revision"
+        new_generation=$(generation)
+        [[ $old_generation == "$new_generation" ]] ||
+            die "Cannot upgrade data generation $old_generation to $new_generation. Keep the old install and see the self-host guide."
+        restore
+        start
+        old=$previous
+        activate
+        project=$old remove_containers
+        echo "Upgrade complete. Previous Docker volumes belong to $old."
+        ;;
+    uninstall)
+        remove_containers
+        echo "Kept Docker volumes for $project and settings in $PWD. Run bash fermplot install to restart."
+        ;;
+    *) die "Use bash fermplot install [PORT], admin, backup, restore BACKUP_DIRECTORY [PORT], upgrade or uninstall." ;;
 esac
