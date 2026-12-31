@@ -235,3 +235,44 @@ def test_calibration_recomputes_from_a_corrected_source(retained_study, monkeypa
     fresh = publish({"action": "recompute", "current_job_id": row["job_id"]})
     assert fresh["published"]["value"]["result"]["value"] == 11
     assert fresh["published"]["stale_reasons"] == []
+
+
+@pytest.mark.parametrize(
+    ("operation", "options", "symbol", "expected"),
+    [
+        ("two_point_rate:v1", {}, "g/L/h", 2),
+        ("change_difference:v1", {}, "g/L", 0),
+        ("first_reach:v1", dict(threshold=2, comparison="above"), "h", 1),
+        ("area:v1", dict(gap_hours=1), "g·h/L", 2),
+    ],
+)
+@pytest.mark.parametrize("retained_study", [("product_concentration", "g/L")], indirect=True)
+def test_native_time_calculation_preview(
+    retained_study, monkeypatch, operation, options, symbol, expected
+):
+    study = retained_study
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(study.root))
+    path = f"/api/runs/{study.run_id}/quantities"
+    spec = _spec(study.catalogue)
+    spec["selection"] = {"window": {"kind": "interval", "start_hours": 0, "end_hours": 1}}
+    spec["formula"] = {
+        "operation": operation,
+        "left_name": "Product",
+        "input_unit_id": spec["output"]["unit_id"],
+        **options,
+    }
+    if operation == "change_difference:v1":
+        spec["formula"]["right"] = {
+            "name": "Other counter",
+            "input": spec["input"],
+            "window": spec["selection"]["window"],
+            "quality": ["good"],
+            "method": "max:v1",
+            "unit_id": spec["output"]["unit_id"],
+        }
+    units = study.client.get(path + "/inputs").json()["calculation_units"]
+    spec["output"]["unit_id"] = units[symbol]
+    response = study.client.post(path + "/preview", json=spec)
+    assert response.status_code == 200, response.text
+    result = response.json()["value"]
+    assert (result["result"]["value"], result["unit"]) == (expected, symbol)

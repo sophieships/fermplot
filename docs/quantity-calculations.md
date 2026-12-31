@@ -36,3 +36,43 @@ The calculated series is evidence of a declaration, never a measurement channel.
 It retains at most 4,096 rows per input and refuses longer series. A correction
 marks the old result stale. Recompute rebuilds the series from the new snapshot.
 These operations have no effect on previously reported values.
+
+## Two named readings
+
+`change:v1` returns y₂ − y₁ at the two exact hours of a nonempty interval.
+`log_change:v1` returns ln(y₂) − ln(y₁) for positive observations in a
+ratio-scale unit. `two_point_rate:v1` and `two_point_log_rate:v1` divide
+those respective changes by t₂ − t₁ in hours. No fit or confidence interval
+is implied. Missing or tied endpoints refuse and interior observations never
+replace endpoints. `change_difference:v1` subtracts two such linear changes
+in the same unit using each counter's own endpoints. A reset is not corrected.
+
+For 2 g/L at 1 h and 8 g/L at 3 h the change is 6 g/L, the rate is 3 g/L/h
+and the log rate is ln(4)/2 = 0.693147 per hour. Only new declarations use
+these calculations. Existing regression slopes change by zero.
+
+## Observed threshold events
+
+Order distinct measured times within the selected window. `first_reach:v1`
+reports the earliest qualifying observation in native hours. `episodes:v1`
+counts groups of consecutive hits, including a group already in progress
+at the first reading. The condition is explicitly >, ≥, < or ≤. `duration:v1`
+sums the widths of adjacent intervals with **both** endpoints qualifying.
+It does not estimate crossing times or extend past the observed span.
+A gap over the declared maximum refuses duration. `after_peak:v1` reports
+the first strictly lower observation after the first global maximum, skipping
+a plateau. No hit means zero episodes but no first time. Missing, withheld,
+untimed, censored or repeated observations in the window refuse the sequence.
+Existing values change by zero.
+
+## Concentration integral without volume
+
+`area:v1` uses the balance kernel's trapezoid step on measured concentrations
+alone. The area is Σ (tᵢ₊₁ − tᵢ)(cᵢ + cᵢ₊₁)/2. Linear variation between
+readings is explicit. The span begins and ends at observed times inside the
+window. There is no extension to the window edges. Require at least two
+readings, the same completeness checks as duration, and a maximum gap in hours.
+For viable cell density, divide by 24 for cell-days per volume. For example
+2, 4 and 6 million cells/mL at 0, 12 and 36 h give (36 + 120)/24 = 6.5
+million cell-days/mL. The result needs no volume. Existing volume-based
+balances and their reported values change by zero.

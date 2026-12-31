@@ -69,6 +69,12 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 
 const REASON_LABELS: Record<ReasonCode, string> = {
   balance_role_invalid: 'the input does not meet the requirements for this role',
+  threshold_not_reached: 'no observed reading met this condition',
+  calculation_gap:
+    'the gap exceeds the declared limit. Choose a shorter interval or review the limit',
+  incomplete_sequence: 'a reading is missing, untimed or withheld. Choose a complete interval',
+  endpoint_missing: 'a selected time has no eligible reading. Choose exact reading times',
+  positive_endpoints_required: 'both readings must be positive for a log change',
   series_limit: 'too many readings. Choose a shorter series (up to 4,096 readings per input)',
   zero_divisor: 'the divisor is zero. Choose a nonzero quantity',
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',

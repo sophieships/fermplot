@@ -85,8 +85,14 @@ export function ResponseDefinitionDetails({
               <>
                 <dt>Calculated</dt>
                 <dd>
-                  {spec.formula.left_name} · {spec.formula.operation} ·{' '}
-                  {spec.formula.right?.name ?? `${spec.formula.factor} ${spec.formula.factor_unit}`}
+                  {spec.formula.left_name} · {humanizeCode(spec.formula.operation.split(':')[0])}
+                  {spec.formula.right && ` · ${spec.formula.right.name}`}
+                  {spec.formula.factor != null &&
+                    ` · × ${spec.formula.factor} ${spec.formula.factor_unit}`}
+                  {spec.formula.intercept != null && ` + ${spec.formula.intercept}`}
+                  {spec.formula.comparison &&
+                    ` · ${humanizeCode(spec.formula.comparison)} ${spec.formula.threshold}`}
+                  {spec.formula.gap_hours && ` · maximum gap ${spec.formula.gap_hours} h`}
                 </dd>
               </>
             )}

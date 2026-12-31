@@ -81,6 +81,13 @@ In the following definitions x and y have the same reviewed unit. Division by ze
 | `sum:v1`, `difference:v1`, `ratio:v1` | x + y, x − y, x / y on two named summaries. |
 | `scale:v1`, `linear:v1` | f x on a summary, f x + b on each reading. |
 | `series_ratio:v1`, `series_difference:v1` | x / y or x − y on exact sample or time pairs. |
+| `change:v1`, `log_change:v1` | y − x or ln(y/x) at two exact hours. |
+| `change_difference:v1` | First counter change minus second counter change. |
+| `two_point_rate:v1`, `two_point_log_rate:v1` | Linear or log change divided by elapsed hours. |
+| `first_reach:v1`, `episodes:v1` | First matching time or count of consecutive groups of hits. |
+| `duration:v1` | Sum of adjacent intervals with both ends matching. |
+| `after_peak:v1` | First strictly lower reading time after the first global maximum. |
+| `area:v1` | Σ Δt (x + y)/2 over adjacent concentrations, in days for cell density. |
 
 ## Reactor material balances
 

@@ -113,7 +113,30 @@ def quantity_inputs(
     return QuantityInputs(
         calculation_units={
             unit.symbol: unit.id
-            for unit in db.scalars(select(Unit).where(Unit.symbol.in_(["1", "g/L"])))
+            for unit in db.scalars(
+                select(Unit).where(
+                    Unit.symbol.in_(
+                        [
+                            "1",
+                            "g/L",
+                            "h",
+                            "g·h/L",
+                            "mM·h",
+                            "cells·day/L",
+                            "10^6 cell day/mL",
+                            "1/h",
+                            "g/L/h",
+                            "L/h",
+                            "kg/h",
+                            "AU/h",
+                            "10^6 cells/mL/h",
+                            "cells/L/h",
+                            "g/h",
+                            "mM/h",
+                        ]
+                    )
+                )
+            )
         },
         harvest_titer=HARVEST_TITER,
         data_revision=str(run.data_revision),
