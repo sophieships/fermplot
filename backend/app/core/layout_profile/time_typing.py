@@ -26,13 +26,21 @@ from app.core.layout_profile.draft_rows import Filled, PackedColumn
 from app.core.layout_profile.numbers import ungroup
 from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
 from app.core.layout_profile.sniff import TIMEISH, Sheet
-from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
+from app.core.layout_profile.units import (
+    UNIT_LABELS,
+    header_unit,
+    time_unit,
+    without_measured_unit,
+)
 
 EVIDENCE_CELLS = 3
 UNREAD_OTHER = {"role": "unread", "reason": "other"}
+# "Day 3" is one time point and "g/L/hour" is a rate, so neither names a clock.
 _TIME_NAME = re.compile(
-    r"(?<![a-z])(?:time|elapsed|duration|age|hours?|days?|día|días|jour|jours|tage?|dag|dage|timepoint|temps|durée|"
-    r"zeit|prozesszeit|laufzeit|versuchszeit|dauer|stunden?|tid|procestid|forløbet)(?![a-z])",
+    r"(?<![a-z])(?:time|elapsed|duration|age|timepoint|temps|durée|zeit|prozesszeit|laufzeit|"
+    r"versuchszeit|dauer|tid|procestid|forløbet)(?![a-z])|"
+    r"(?<![a-z/^·*])(?<!per )(?:hours?|days?|días?|jours?|tage?|dage?|stunden?)"
+    r"(?![a-z]| *[/^·*]| *-?\d)",
     re.IGNORECASE,
 )
 _STAMP_NAME = re.compile(r"stamp|date|datum|dato|fecha|clock|uhrzeit", re.IGNORECASE)
@@ -305,7 +313,7 @@ def type_time(
     if matched == len(cells):
         return _hms(header, cells, shown)
     named = (
-        _TIME_NAME.search(header) is not None
+        _TIME_NAME.search(without_measured_unit(header)) is not None
         or (
             header_unit(header) is not None
             and re.match(r"^(?:culture|run|process|fermentation)\b", header, re.I) is not None
