@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.assay_rows import ParsedAssayRow
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, SampleImport
 from app.services.assay_sample_metadata import ResolvedSampleMetadata
@@ -191,3 +194,40 @@ def reconcile_assay_sample(
         sample.sample_time_hours = assay_sample_hours(
             row_number, sample, origin, origin_declared=origin_declared
         )
+
+
+def group_endpoint_readings(rows: Sequence[ParsedAssayRow]) -> dict[str, list[dict[str, Any]]]:
+    """Keep untimed cells on their source even if another file later dates the sample."""
+    endpoints: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if row.sample_time_hours is None and row.sample_ts_utc is None:
+            endpoints.setdefault(row.sample_code, []).append(
+                {
+                    "row_number": row.row_number,
+                    "field": row.source_field,
+                    "name": row.analyte,
+                    "value": row.value,
+                    "unit": row.unit or None,
+                    "quality": row.quality,
+                }
+            )
+    return endpoints
+
+
+def stage_sample_import(
+    db: Session,
+    sample: Sample,
+    job_id: UUID,
+    data_source_id: str,
+    endpoints: list[dict[str, Any]] | None,
+) -> None:
+    """Persist the association without transferring ownership of the physical sample."""
+    db.add(
+        SampleImport(
+            endpoint_readings=endpoints,
+            sample_id=sample.id,
+            data_source_id=data_source_id,
+            ingestion_job_id=job_id,
+        )
+    )
+    db.flush()

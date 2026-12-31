@@ -43,7 +43,7 @@ def _staged_source(client):
 
 
 @pytest.fixture
-def upload_environment(series_study, authed_client, monkeypatch, tmp_path):
+def upload_environment(source_preview_worker, series_study, authed_client, monkeypatch, tmp_path):
     """Configure retained storage through the shared upload capacity helper."""
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _upload_capacity(series_study.engine, tmp_path)

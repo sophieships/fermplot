@@ -167,9 +167,6 @@ flowchart LR
   version, unit binding, review or evidence until reprocessing assigns the metric.
   Only the run plot and export include those channels. A saved layout decision is
   scoped to the source workspace and the parser, header, column and units.
-- A fresh installer registers the shipped canonical units and their unambiguous source
-  unit families through the catalogue plan validator. Missing units are withheld.
-  Rerunning the installer leaves existing catalogues and reviews alone.
 - Untimed sample or well readings stay on the sample import association with their
   original source rows, labels and units. This scopes replacement to a single source
   generation. Another file that dates the same physical sample cannot turn the untimed
@@ -239,7 +236,7 @@ stateDiagram-v2
 ```
 
 Background work (ingestion, response evaluation, response previews, async artifact
-materialization, and source-profile matching) runs in the worker process from the shared
+materialization, staged file review, and source-profile matching) runs in the worker process from the shared
 `jobs` table (`docs/ops/stuck-states.md` covers recovery):
 
 - **Slots and backends:** per-workspace concurrency slot pools bound parallelism without

@@ -41,6 +41,8 @@ def test_a_header_that_fits_one_parser_names_that_kind(
 @pytest.mark.parametrize(
     "content",
     [
+        "Time (h),Temp (°C)\n0,37\n".encode("cp1252"),
+        "Time (h);pH\n0;7,1\n".encode("utf-16"),
         b"batch,pH,OD600\nB1,7.0,0.1\n",
         b"Time (h),sample_code,sample_time_hours,analyte,value,unit\n",
         b"",

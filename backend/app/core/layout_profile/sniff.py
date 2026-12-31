@@ -27,13 +27,13 @@ from app.core.layout_profile.grammar import (
     UnreadRows,
     WorkbookContainer,
 )
+from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.refusal import (
     LAYOUT_HEADER_ROW_OUT_OF_RANGE,
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
 from app.core.layout_profile.units import marks_units_row
-from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
 SAMPLE_LINES = 2_000
@@ -89,6 +89,8 @@ class Sheet:
     stray: frozenset[int] = frozenset()
     label: Callable[[int, int], str] | None = None
     leading: tuple[tuple[int, list[str]], ...] = ()
+    time_axis: int | None = None
+    labview: bool = False
 
     packed: PackedRows | None = None
     records: UnreadRows | None = None
@@ -113,12 +115,7 @@ def _not_tabular(message: str, reason: str) -> LayoutRefusal:
 def looks_valued(text: str) -> bool:
     """Return whether a cell reads as a number under either decimal, or looks like a time."""
     token = text.strip()
-    if read_cell(token)[0] is CellReading.FINITE:
-        return True
-    if "," in token and "." not in token:
-        if read_cell(token.replace(",", "."))[0] is CellReading.FINITE:
-            return True
-    return TIMEISH.fullmatch(token) is not None
+    return TIMEISH.fullmatch(token) is not None or any(number_formats(token))
 
 
 def _decoded(data: bytes) -> tuple[Encoding, str]:
@@ -261,7 +258,22 @@ def read_sheet(
     if "\x00" in text:
         raise _not_tabular("The file holds NUL characters, so it is not text", "nul")
     lines = split_lines(text)
-    delimiter, width = _delimiter(lines)
+    labview = bool(lines and lines[0].startswith("LabVIEW Measurement"))
+    if labview:
+        heads = [i for i, line in enumerate(lines) if line.startswith("X_Value\t")]
+        if (
+            len(heads) != 1
+            or not any(line.startswith("X_Dimension\tTime") for line in lines)
+            or any(line.startswith("Time_Pref\tAbsolute") for line in lines)
+        ):
+            raise _not_tabular(
+                "Export one LabVIEW segment as tab-separated text with elapsed seconds.", "labview"
+            )
+        header_row = heads[0] + 1
+        delimiter: Delimiter = "tab"
+        width = len(loose_cells(lines[heads[0]], "\t"))
+    else:
+        delimiter, width = _delimiter(lines)
     char = DELIMITERS[delimiter]
     container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
     records = None
@@ -284,6 +296,12 @@ def read_sheet(
     units = None
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
+    axis = None
+    if "X_Value" in header:
+        for line in lines[:header_index]:
+            fields = loose_cells(line, char)
+            if len(fields) > 1 and fields[0] == "X_Dimension" and set(fields[1:]) == {"Time"}:
+                axis = header.index("X_Value")
     packed = None
     omitted = []
     body = []
@@ -310,6 +328,8 @@ def read_sheet(
         header,
         units,
         tuple(body),
+        time_axis=axis,
+        labview=labview,
         packed=packed,
         records=records,
         omitted=tuple(omitted),

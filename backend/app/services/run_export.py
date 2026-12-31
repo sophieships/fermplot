@@ -280,10 +280,8 @@ def iter_run_bundle(
     buffer = _ChunkedBuffer()
     audit_included = "audit" in include and _is_workspace_admin(actor)
     allowed_run_ids = delegated_allowed_run_ids(actor)
-    sources = (
-        resolve_sources(db, run, allowed_run_ids=allowed_run_ids)
-        if "sources" in include
-        else SourceSelection(included=[], omitted=[])
+    sources = resolve_sources(
+        db, run, allowed_run_ids=allowed_run_ids, include_files="sources" in include
     )
     buffer.check()
 
@@ -525,6 +523,7 @@ def _manifest(
             "plain_numbers_exempt": True,
         },
         "components": components,
+        **({"import_omissions": sources.reports} if sources.reports else {}),
     }
     if "assays" in include:
         manifest["assay_projection_count"] = (

@@ -207,14 +207,22 @@ export function nearestPlottedHours(
   window: readonly [number, number],
   additionalHours: readonly number[] = []
 ): number {
-  const times = [
+  const times = plottedHours(input, window, additionalHours);
+  return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
+}
+
+export function plottedHours(
+  input: MetricPanelSeriesSource,
+  window: readonly [number, number],
+  additionalHours: readonly number[] = []
+) {
+  return [
     ...metricPanelSeriesInputs(input).flatMap((entry) => [
       ...entry.points.filter(([, value]) => value !== null).map(([at]) => at),
       ...(entry.assayPoints ?? []).map((point) => point.hours),
     ]),
     ...additionalHours,
   ].filter((at) => at >= window[0] && at <= window[1]);
-  return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
 }
 
 /** What a log axis would leave out of this panel, and what it would still draw. */

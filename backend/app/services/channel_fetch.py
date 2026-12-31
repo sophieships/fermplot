@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import NamedTuple
 from uuid import UUID
 
 import numpy as np
@@ -18,6 +17,8 @@ from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     Acquisition,
     CurationAction,
+    DataSource,
+    IngestionJob,
     MeasurementChannel,
     MeasurementPointOverride,
     MeasurementType,
@@ -29,6 +30,7 @@ from app.services.channel_binary_arrays import (
     CHANNEL_ARRAY_DTYPES,
     fetch_channel_arrays,
 )
+from app.services.channel_overrides import apply_overrides, read_overrides
 from app.services.stored_channel_eligibility import (
     ChannelIneligibility,
     stored_channel_ineligibility,
@@ -104,14 +106,8 @@ class StoredChannel:
     quality: NDArray[np.int16]
     quality_action_ids: dict[int, UUID]
     unavailable: NDArray[np.bool_]
+    import_gap: bool
     reported_unit: str | None = None
-
-
-class _PointOverride(NamedTuple):
-    row_index: int
-    quality: str | None
-    value: float | None
-    action_id: UUID
 
 
 @dataclass(frozen=True)
@@ -123,6 +119,26 @@ class ChannelStats:
     eligibility: ChannelIneligibility
     complete: bool
     last_ties: int
+    import_gap: bool
+
+
+def _import_gap() -> Exists:
+    return (
+        select(IngestionJob.id)
+        .join(DataSource, DataSource.id == IngestionJob.data_source_id)
+        .correlate(MeasurementChannel, MeasurementType)
+        .where(
+            DataSource.run_id == MeasurementChannel.run_id,
+            IngestionJob.status == "completed",
+            IngestionJob.step_details["parse"]["omitted_channels"].bool_op("?")(
+                MeasurementChannel.column_name
+            )
+            | IngestionJob.step_details["parse"]["omitted_metrics"].bool_op("?")(
+                MeasurementType.code
+            ),
+        )
+        .exists()
+    )
 
 
 def applied_point_override(*, quality_only: bool = False) -> Exists:
@@ -181,7 +197,15 @@ def channel_stats(
         else_=0,
     )
     rows = db.execute(
-        select(MeasurementType.code, MeasurementType.name, row, CHANNEL_UNIT_SYMBOL, complete, ties)
+        select(
+            MeasurementType.code,
+            MeasurementType.name,
+            row,
+            CHANNEL_UNIT_SYMBOL,
+            complete,
+            ties,
+            _import_gap(),
+        )
         .select_from(MeasurementType)
         .outerjoin(
             row,
@@ -213,73 +237,14 @@ def channel_stats(
     )
     names = {}
     groups: dict[tuple[str, str], list[ChannelStats]] = {}
-    for code, name, channel, unit, whole, count in rows:
+    for code, name, channel, unit, whole, count, gap in rows:
         names[code] = name
         if channel is not None:
             eligibility = stored_channel_ineligibility(channel, unit_fingerprints=fingerprints)
             groups.setdefault((str(channel.run_id), code), []).append(
-                ChannelStats(channel, unit, eligibility, whole, count)
+                ChannelStats(channel, unit, eligibility, whole, count, gap)
             )
     return names, groups
-
-
-def _overrides(
-    db: Session, workspace_id: UUID, columns: set[tuple[UUID, str]]
-) -> dict[tuple[UUID, str], list[_PointOverride]]:
-    by_column: dict[tuple[UUID, str], list[_PointOverride]] = {}
-    if not columns:
-        return by_column
-    for source_id, column_name, row_index, quality, value, action_id in db.execute(
-        select(
-            MeasurementPointOverride.data_source_id,
-            MeasurementPointOverride.column_name,
-            MeasurementPointOverride.row_index,
-            MeasurementPointOverride.quality,
-            MeasurementPointOverride.value,
-            MeasurementPointOverride.curation_action_id,
-        )
-        .join(CurationAction, CurationAction.id == MeasurementPointOverride.curation_action_id)
-        .where(
-            MeasurementPointOverride.workspace_id == workspace_id,
-            MeasurementPointOverride.data_source_id.in_(sorted({source for source, _ in columns})),
-            MeasurementPointOverride.column_name.in_(sorted({name for _, name in columns})),
-            CurationAction.status == "applied",
-        )
-        .order_by(CurationAction.created_at, CurationAction.id)
-    ):
-        if (source_id, column_name) in columns:
-            by_column.setdefault((source_id, column_name), []).append(
-                _PointOverride(row_index, quality, value, action_id)
-            )
-    return by_column
-
-
-def _apply_overrides(
-    overrides: list[_PointOverride],
-    row_index: NDArray[np.int64],
-    quality: NDArray[np.int16],
-    values: NDArray[np.float64],
-) -> None:
-    """Lay the overrides over one chunk in action order, so the latest one wins a field."""
-    if not overrides or not row_index.size:
-        return
-    order = np.argsort(row_index, kind="stable")
-    ordered_rows = row_index[order]
-    rows = np.fromiter(
-        (entry.row_index for entry in overrides), dtype=np.int64, count=len(overrides)
-    )
-    slots = np.minimum(np.searchsorted(ordered_rows, rows), ordered_rows.size - 1)
-    held = ordered_rows[slots] == rows
-    for entry, slot in zip(
-        (override for override, here in zip(overrides, held, strict=True) if here),
-        slots[held],
-        strict=True,
-    ):
-        position = order[slot]
-        if entry.quality is not None:
-            quality[position] = CHANNEL_QUALITY_CODES.index(entry.quality)
-        if entry.value is not None:
-            values[position] = entry.value
 
 
 def _projected_instants(times: NDArray[np.float64], origin: datetime) -> NDArray[np.int64]:
@@ -310,6 +275,7 @@ def _stored_channel_metadata_statement(
     str | None,
     str,
     str | None,
+    bool,
 ]:
     """Select channel metadata, acquisition, metric, and run origin without point arrays."""
     code = CHANNEL_CODE if include_unmapped else MeasurementType.code
@@ -339,6 +305,7 @@ def _stored_channel_metadata_statement(
             MeasurementType.basis,
             CHANNEL_UNIT_SYMBOL,
             MetricMapping.unit_symbol_raw,
+            _import_gap(),
         )
         .join(
             MeasurementType,
@@ -380,6 +347,7 @@ def stored_channel_statement(
     str | None,
     str,
     str | None,
+    bool,
     bytes,
     *tuple[object, ...],
 ]:
@@ -459,7 +427,7 @@ def fetch_stored_channels(
         include_source_value=include_source_value,
         no_instant=NO_INSTANT,
     )
-    overrides = _overrides(
+    overrides = read_overrides(
         db, workspace_id, {(row[0].data_source_id, row[0].column_name) for row in rows}
     )
     stored = []
@@ -474,6 +442,7 @@ def fetch_stored_channels(
         basis,
         unit,
         raw_unit,
+        gap,
     ) in rows:
         decoded = arrays_by_id.get(channel.id)
         if decoded is None:
@@ -494,7 +463,7 @@ def fetch_stored_channels(
         )
         column_overrides = overrides.get((channel.data_source_id, channel.column_name), [])
         stored_values = values.copy() if column_overrides else values
-        _apply_overrides(column_overrides, row_index, quality, values)
+        apply_overrides(column_overrides, row_index, quality, values)
         stored.append(
             StoredChannel(
                 channel=channel,
@@ -528,6 +497,7 @@ def fetch_stored_channels(
                 if include_quality_actions
                 else {},
                 unavailable=unavailable,
+                import_gap=gap,
             )
         )
     return stored

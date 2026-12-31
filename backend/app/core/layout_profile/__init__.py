@@ -45,6 +45,7 @@ from app.core.layout_profile.grammar import (
 )
 from app.core.layout_profile.matching import Known, match
 from app.core.layout_profile.named_columns import schema_header
+from app.core.layout_profile.numbers import header_parts
 from app.core.layout_profile.proposal import Proposal, QuestionKind, answer
 from app.core.layout_profile.proposer import propose, propose_sheet
 from app.core.layout_profile.record_batch import RecordBatch
@@ -154,6 +155,7 @@ __all__ = [
     "event_table",
     "execute",
     "fingerprint_layout",
+    "header_parts",
     "kept_rules",
     "list_series",
     "listed_rows",

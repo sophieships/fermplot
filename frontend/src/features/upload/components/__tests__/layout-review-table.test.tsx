@@ -310,3 +310,18 @@ it.each(['__proto__', 'external_workbook'])(
     expect(onUpload).not.toHaveBeenCalled();
   }
 );
+
+it('cancels a pending preview when another table replaces it', async () => {
+  const job = '/api/source-files/{source_file_id}/jobs/{job_id}';
+  api.on('post', PREVIEW, { job_id: 'previous', state: 'running' });
+  api.on('delete', job, new Response(null, { status: 204 }));
+  openWorkbook();
+  await screen.findByRole('spinbutton', { name: 'Header row' });
+  setHeaderRow('1');
+  await screen.findByText('Reading file…');
+  api.on('post', PREVIEW, previewOf());
+  setHeaderRow('8');
+  expect(await screen.findByRole('cell', { name: 'Temp (°C)' })).toBeVisible();
+  expect(api.lastRequest('delete', job).pathParams.job_id).toBe('previous');
+  expect(screen.queryByText('Reading file…')).toBeNull();
+});

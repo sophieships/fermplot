@@ -104,7 +104,7 @@ def seed_workspaces(password: str, workspaces: Sequence[str], units: dict[str, s
     from tests.unit_resolution_support import adopt_default_units
 
     with SessionLocal() as db:
-        seed_metrics(db, install=units is None)
+        seed_metrics(db, starter=units is None)
         symbols = {u.symbol for u in db.query(Unit)} if units else set()
     if units is not None:
         adopt_default_units({code: unit for code, unit in units.items() if unit in symbols})

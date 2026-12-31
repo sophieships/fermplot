@@ -345,7 +345,9 @@ def _assert_only_active_job(engine, run_id, job_id, source_id):
 
 
 @pytest.mark.parametrize("operation", ["retry", "reprocess", "forced-upload", "channel-rules"])
-def test_reactivation_refuses_another_active_interpretation(uploads, tmp_path, operation):
+def test_reactivation_refuses_another_active_interpretation(
+    source_preview_worker, uploads, tmp_path, operation
+):
     client, engine, actor = uploads
     if operation == "channel-rules":
         run_id, failed, utc, newer = _failed_profile_uploads(client, engine, tmp_path)
@@ -372,7 +374,9 @@ def test_reactivation_refuses_another_active_interpretation(uploads, tmp_path, o
     _assert_only_active_job(engine, run_id, utc_job_id, utc_source_id)
 
 
-def test_concurrent_channel_rules_applies_admit_only_one_interpretation(uploads, tmp_path):
+def test_concurrent_channel_rules_applies_admit_only_one_interpretation(
+    source_preview_worker, uploads, tmp_path
+):
     client, engine, _ = uploads
     run_id, pacific, utc, newer = _failed_profile_uploads(client, engine, tmp_path)
 

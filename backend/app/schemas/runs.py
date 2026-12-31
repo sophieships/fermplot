@@ -60,16 +60,16 @@ from app.schemas.run_comparison_treatments import (
 from app.schemas.run_facts import EventKindOrigin, EventSource, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import (
     LiveSeriesRepresentation,
+    RunAssayPlotGroup,
     RunComparisonAssaySeries,
     RunComparisonSeries,
     RunDataVariable,
 )
-from app.schemas.samples import CanonicalStatus, EndpointReading, SampleRead
+from app.schemas.samples import EndpointReading, SampleRead
 from app.schemas.series import (
     EventAlignment,
     EventKindCode,
     EventOccurrence,
-    ObservationOrigin,
     SeriesDescriptor,
 )
 from app.schemas.vessels import RunScaleDescriptors
@@ -94,6 +94,7 @@ RunComparisonWarningCode = Literal[
     "missing_absolute_timestamps",
     "metadata_incomplete",
     "missing_relative_time",
+    "import_gap",
     "non_numeric_skipped",
     "no_curated_measurements",
 ]
@@ -489,7 +490,7 @@ class RunDataMixedUnits(BaseModel):
 class RunDataWarning(ResponseModel):
     """Run-level quality warning about the curated rows behind the response."""
 
-    code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch"]
+    code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch", "import_gap"]
     message: str
     count: int = Field(gt=0)
     detail: list[RunDataDuplicateTime | RunDataUnresolvedUnit | RunDataMixedUnits] = Field(
@@ -543,29 +544,6 @@ class ScientificMetricDefinition(BaseModel):
 
     code: str
     measurement_category: Optional[MeasurementCategoryType]
-
-
-class RunAssayPlotGroup(ResponseModel):
-    """Columns for independent assay results sharing one plot descriptor."""
-
-    descriptor: SeriesDescriptor
-    acquisition_id: UUID
-    metric_code: str
-    metric_display_name: str
-    canonical_status: CanonicalStatus
-    unit_symbol: str | None
-    model_config = ConfigDict(
-        json_schema_extra=allow_omitted_response_fields("display_only_reason")
-    )
-    display_only_reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
-    positions: list[int]
-    ids: list[UUID]
-    sample_ids: list[UUID]
-    observation_origins: list[ObservationOrigin | None]
-    reported_values: list[FiniteFloat | None]
-    canonical_values: list[FiniteFloat | None]
-    qualities: list[MeasurementQuality]
-    censoring: list[Literal["left", "right"] | None]
 
 
 class RunDataResponse(ResponseModel):

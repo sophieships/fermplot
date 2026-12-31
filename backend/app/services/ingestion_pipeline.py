@@ -85,8 +85,10 @@ from app.services.assay_sample_metadata import ResolvedSampleMetadata, resolve_s
 from app.services.assay_samples import (
     AssaySampleRefused,
     create_imported_sample,
+    group_endpoint_readings,
     reconcile_assay_sample,
     sample_metadata_snapshot,
+    stage_sample_import,
 )
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit import log_event, stage_required_audit
@@ -983,15 +985,29 @@ class IngestionPipeline:
             data_source.layout_signature = layout
             data_source.layout_fingerprint = fingerprint_layout(layout)
 
-        excel_rows = result["metadata"].get("accounting", {}).get("excel_time_rows")
+        accounting = result["metadata"].get("accounting", {})
         variables = result["metadata"].get("variables", [])
+        omitted = accounting.get("omitted_channels", [])
+        missing_metrics: set[str] = set()
+        if omitted:
+            resolver = MetricResolver(self._db)
+            missing_metrics = {
+                metric.code
+                for name in omitted
+                if (metric := resolver.resolve(name).metric) is not None
+            }
         self._record_step(
             job,
             step,
             t0,
             {
                 "rows_parsed": len(raw_records),
-                **({"excel_time_rows": excel_rows} if excel_rows is not None else {}),
+                **(
+                    {"omitted_channels": omitted, "omitted_metrics": sorted(missing_metrics)}
+                    if omitted
+                    else {}
+                ),
+                **{k: accounting[k] for k in ("excel_time_rows", "omissions") if k in accounting},
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,
@@ -1657,19 +1673,7 @@ class IngestionPipeline:
         samples_by_code: dict[str, Sample] = {}
         samples_created = 0
         result_count = 0
-        endpoints: dict[str, list[dict[str, Any]]] = {}
-        for row in rows:
-            if row.sample_time_hours is None and row.sample_ts_utc is None:
-                endpoints.setdefault(row.sample_code, []).append(
-                    {
-                        "row_number": row.row_number,
-                        "field": row.source_field,
-                        "name": row.analyte,
-                        "value": row.value,
-                        "unit": row.unit or None,
-                        "quality": row.quality,
-                    }
-                )
+        endpoints = group_endpoint_readings(rows)
         for row in rows:
             sample = samples_by_code.get(row.sample_code)
             if sample is None:
@@ -1708,8 +1712,8 @@ class IngestionPipeline:
                     raise AssayRowResolutionError(
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
-                self._stage_sample_import(
-                    sample, job, data_source_id, endpoints.get(row.sample_code)
+                stage_sample_import(
+                    self._db, sample, job.id, data_source_id, endpoints.get(row.sample_code)
                 )
                 samples_by_code[row.sample_code] = sample
 
@@ -1832,6 +1836,20 @@ class IngestionPipeline:
             {
                 "rows_parsed": len(rows),
                 **(
+                    {
+                        "omissions": parsed.omissions,
+                        "omitted_metrics": sorted(
+                            {
+                                item["channel"]
+                                for group in parsed.omissions
+                                for item in group["items"]
+                            }
+                        ),
+                    }
+                    if parsed.omissions
+                    else {}
+                ),
+                **(
                     {"excel_time_rows": parsed.excel_time_rows}
                     if parsed.excel_time_rows is not None
                     else {}
@@ -1843,24 +1861,6 @@ class IngestionPipeline:
                 "source_checksum": parsed.checksum,
             },
         )
-
-    def _stage_sample_import(
-        self,
-        sample: Sample,
-        job: IngestionJob,
-        data_source_id: str,
-        endpoints: list[dict[str, Any]] | None,
-    ) -> None:
-        """Persist the association without transferring ownership of the physical sample."""
-        self._db.add(
-            SampleImport(
-                endpoint_readings=endpoints,
-                sample_id=sample.id,
-                data_source_id=data_source_id,
-                ingestion_job_id=job.id,
-            )
-        )
-        self._db.flush()
 
     def _reconcile_assay_sample(
         self,

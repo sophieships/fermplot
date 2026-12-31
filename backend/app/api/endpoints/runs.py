@@ -63,7 +63,7 @@ from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
 from app.schemas.data_revision import parse_data_revision_wire
-from app.schemas.run_series import LiveSeriesRepresentation, RunDataVariable
+from app.schemas.run_series import LiveSeriesRepresentation, RunAssayPlotGroup, RunDataVariable
 from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.schemas.runs import (
     RUN_DETAIL_REPRESENTATION,
@@ -71,7 +71,6 @@ from app.schemas.runs import (
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseUpdate,
-    RunAssayPlotGroup,
     RunCommandReceiptRead,
     RunComparisonRequest,
     RunComparisonResponse,
