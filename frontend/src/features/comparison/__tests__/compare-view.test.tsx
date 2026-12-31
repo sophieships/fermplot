@@ -117,6 +117,29 @@ describe('CompareView', () => {
     expect(screen.getByText(/Diagnostic mode includes invalidated data/)).toBeInTheDocument();
   });
 
+  it('plots the available preset metrics across all twelve runs before the full list arrives', async () => {
+    const ids = Array.from({ length: 12 }, () => crypto.randomUUID());
+    const catalog = Promise.withResolvers<void>();
+    serveCompare(api, async (body) => {
+      if (!body.metrics) await catalog.promise;
+      return comparison(
+        ids.map((id) => series(id)),
+        ids
+      );
+    });
+    const { queryClient } = await renderView(<CompareView />, `runs=${ids.join(',')}`);
+    try {
+      await screen.findByTestId('cohort-panel-grid');
+      expect(plottedRequests(api)).toEqual([
+        expect.objectContaining({ run_ids: ids, metrics: ['product_concentration'] }),
+      ]);
+    } finally {
+      catalog.resolve();
+    }
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(plottedRequests(api)).toHaveLength(1);
+  });
+
   it('reserves the panels the catalog resolved to, not a fixed four', async () => {
     serveCompare(api, (body) =>
       body.max_points_per_series === 10

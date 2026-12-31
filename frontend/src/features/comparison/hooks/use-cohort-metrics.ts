@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { MAX_PLOTTED_METRICS } from '@/lib/metric-presets';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { metricNameWithoutUnit } from '@/lib/units';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
@@ -42,24 +43,45 @@ export function useCohortMetrics(
     selection: string;
     metrics: PlottableMetric[];
     signal: AbortSignal;
+    checked?: readonly string[];
   }>();
   const query = useQuery({
     queryKey: ['cohort-metrics', scopeKey, runIds],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client, queryKey }) => {
+      const discover = (ids: string[], metrics?: string[]) =>
+        runsAPI.compare(
+          {
+            run_ids: ids,
+            max_points_per_series: CATALOG_POINTS_PER_SERIES,
+            event_anchor_kind: null,
+            metrics,
+          },
+          { signal }
+        );
+      // Even ten plot points require reading the entire channel for its summary. Check
+      // the selected metrics first on large cohorts that fit in one request.
+      if (
+        runIds.length > MAX_COMPARISON_RUNS / 2 &&
+        runIds.length <= MAX_COMPARISON_RUNS &&
+        requested.length > 0 &&
+        requested.length <= MAX_PLOTTED_METRICS &&
+        requested.every((code) => /^\P{Cc}+$/u.test(code)) &&
+        !client.getQueryData(queryKey)
+      ) {
+        const page = await discover([...runIds], [...requested]);
+        signal.throwIfAborted();
+        setFirstPage({
+          selection,
+          metrics: page.metrics.map(metricOption),
+          signal,
+          checked: requested,
+        });
+      }
       // Serial discovery leaves the second demo slot free for the plotted comparison.
       const responses: RunComparisonResponse[] = [];
       for (let offset = 0; offset < runIds.length; offset += MAX_COMPARISON_RUNS) {
         signal.throwIfAborted();
-        responses.push(
-          await runsAPI.compare(
-            {
-              run_ids: runIds.slice(offset, offset + MAX_COMPARISON_RUNS),
-              max_points_per_series: CATALOG_POINTS_PER_SERIES,
-              event_anchor_kind: null,
-            },
-            { signal }
-          )
-        );
+        responses.push(await discover(runIds.slice(offset, offset + MAX_COMPARISON_RUNS)));
         if (offset === 0 && runIds.length > MAX_COMPARISON_RUNS && !signal.aborted) {
           setFirstPage({ selection, metrics: responses[0].metrics.map(metricOption), signal });
         }
@@ -81,13 +103,17 @@ export function useCohortMetrics(
       ],
     }),
   });
-  // Once every requested code is present, later pages cannot change the selection.
+  // Only a check across every run can establish that a requested code is absent.
   // The plot still reads every run. Show-all and fallback selections need the full list.
   const earlyMetrics =
     firstPage?.selection === selection &&
     !firstPage.signal.aborted &&
     requested.length > 0 &&
-    requested.every((code) => firstPage.metrics.some((metric) => metric.code === code))
+    requested.every((code) =>
+      firstPage.checked
+        ? firstPage.checked.includes(code)
+        : firstPage.metrics.some((metric) => metric.code === code)
+    )
       ? firstPage.metrics
       : [];
   const metrics = query.data?.metrics ?? earlyMetrics;
