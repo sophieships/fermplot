@@ -31,6 +31,8 @@ class SourceImpact(BaseModel):
     results: int
     empty_metrics: list[str]
     notes: int
+    pins: int
+    events: int
     filename: str | None = None
     mappings: int
     alignments: int
@@ -60,6 +62,7 @@ class VersionComparison(BaseModel):
 
 
 class SourceReview(BaseModel):
+    queued: bool = False
     linked: list[SourceImpact] = []
     revised: list[SourceImpact] = []
     displaced: list[SourceImpact] = []

@@ -1,5 +1,6 @@
 """Endpoints for run-centric data access."""
 
+import json
 import logging
 from typing import Annotated, cast
 from uuid import UUID
@@ -57,6 +58,7 @@ from app.models.domain import (
     Run,
     RunEvent,
 )
+from app.models.run_events import event_order
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
@@ -115,7 +117,7 @@ from app.services.run_companions import (
 )
 from app.services.run_comparison import build_run_comparison
 from app.services.run_data_warnings import run_data_warnings
-from app.services.run_detail import run_detail_read
+from app.services.run_detail import replacement_pending, run_detail_read
 from app.services.run_discovery import (
     DEFAULT_RUN_SORT,
     DEFAULT_RUN_SORT_ORDER,
@@ -127,6 +129,7 @@ from app.services.run_discovery import (
     run_sort_criteria,
     run_summary_query,
 )
+from app.services.run_export_sources import delegated_allowed_run_ids
 from app.services.run_series_wire import (
     pack_run_assay_groups,
     pack_run_data_variable,
@@ -234,6 +237,8 @@ def list_runs(
         total_query = apply_run_discovery_filters(
             scope_workspace_query(db.query(Run), Run.workspace_id, actor),
             filters,
+            delegated_allowed_run_ids(actor),
+            search_notes=actor.delegated is None,
         )
         total = total_query.count()
         summary_query = apply_run_discovery_filters(
@@ -243,6 +248,8 @@ def list_runs(
                 actor,
             ),
             filters,
+            delegated_allowed_run_ids(actor),
+            search_notes=actor.delegated is None,
         )
         rows = (
             summary_query.order_by(*run_sort_criteria(sort, order))
@@ -278,7 +285,7 @@ def list_run_facets(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> RunFacetsResponse:
-    """Return bounded workspace-local facets for the current run filters."""
+    """Return all matching seed sources and up to 50 values per other workspace facet."""
     filtered_query = apply_run_discovery_filters(
         scope_workspace_query(
             db.query(
@@ -300,8 +307,20 @@ def list_run_facets(
         if missing:
             missing_counts[field] = count
             continue
-        buckets[field].append(RunFacetBucket(value=facet_value(field, value), count=count))
+        if field == "seed_source":
+            key, name, bank, lot = json.loads(value)
+            label = (
+                f"{name} · {key[:8]}"
+                if name is not None
+                else f"{bank} · lot {lot if lot is not None else 'not recorded'}"
+            )
+            buckets[field].append(RunFacetBucket(value=key, label=label, count=count))
+        else:
+            buckets[field].append(RunFacetBucket(value=facet_value(field, value), count=count))
     for field in DISCOVERY_FACET_FIELDS:
+        if field == "seed_source":
+            buckets[field].sort(key=lambda bucket: (str(bucket.label).casefold(), bucket.value))
+            continue
         buckets[field].sort(key=lambda bucket: (-bucket.count, bucket.value))
         buckets[field] = buckets[field][:50]
 
@@ -406,10 +425,11 @@ def get_run(
     organism_stamp = "" if run.organism is None else run.organism.updated_at.isoformat()
     citation = active_workspace(actor).dataset_citation
     citation_stamp = "" if citation is None else citation.model_dump_json()
+    pending = replacement_pending(db, run)
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
         f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}:"
-        f"{organism_stamp}:{citation_stamp}"
+        f"{organism_stamp}:{citation_stamp}:{pending}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
@@ -422,7 +442,9 @@ def get_run(
     for name, value in cache_headers.items():
         response.headers[name] = value
 
-    return run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint)
+    return run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint).model_copy(
+        update={"replacing_file": pending}
+    )
 
 
 @router.patch(
@@ -726,7 +748,7 @@ def get_run_events(
     events = (
         db.query(RunEvent)
         .filter(RunEvent.run_id == run_id)
-        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at.asc())
+        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), *event_order())
         .all()
     )
 
@@ -736,6 +758,7 @@ def get_run_events(
             ClassifiedRunEventRead(
                 **run_event_summary(event).model_dump(),
                 event_kind=event.event_kind,
+                source=event.import_source,
                 kind_origin=event.kind_origin,
                 trigger=event.trigger,
             )

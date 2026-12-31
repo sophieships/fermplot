@@ -2,11 +2,13 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { DatasetCitation } from '@/components/dataset-citation';
 import { LoadError } from '@/components/load-error';
+import { Notes } from '@/components/notes/notes';
 import { PageContainer } from '@/components/page-container';
 import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
 import { RunDetailSkeleton, RunNotFound } from '@/features/runs/components/run-detail-states';
 import { RunHeader } from '@/features/runs/components/run-header';
 import { RunTabs } from '@/features/runs/components/run-tabs';
+import { SeedTrain } from '@/features/runs/components/seed-train';
 import { useRunDetail } from '@/features/runs/hooks/use-run-detail';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { useRunTab } from '@/features/runs/hooks/use-run-tab';
@@ -72,6 +74,12 @@ export default function RunDetailView() {
         onArchived={() => void navigate({ to: '/runs' })}
       />
       <DatasetCitation citation={run.dataset_citation} />
+      {run.replacing_file && (
+        <div role="status">
+          A file is being replaced. Calculations use the other files until import finishes.
+        </div>
+      )}
+      <SeedTrain key={runId} runId={runId} />
 
       {run.status === RunStatus.ARCHIVED && (
         <ArchivedRunBanner run={run} workspaceRole={workspaceRole} />
@@ -81,14 +89,16 @@ export default function RunDetailView() {
         <LoadError error={chartEvents.error} onRetry={() => void chartEvents.refetch()} />
       )}
 
-      <RunTabs
-        run={run}
-        activeTab={activeTab}
-        workspaceRole={workspaceRole}
-        onTabChange={selectTab}
-        events={chartEvents.data}
-        onRunDataChanged={refreshData}
-      />
+      <Notes subject="run" id={runId} run={run}>
+        <RunTabs
+          run={run}
+          activeTab={activeTab}
+          workspaceRole={workspaceRole}
+          onTabChange={selectTab}
+          events={chartEvents.data}
+          onRunDataChanged={refreshData}
+        />
+      </Notes>
     </PageContainer>
   );
 }

@@ -17,6 +17,7 @@ import type {
 import { formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
+import { importMessage } from '@/lib/import-message';
 import { humanizeCode } from '@/lib/status';
 
 type Context = SourceFileRefusal['context'];
@@ -34,7 +35,7 @@ function overBound(context: Context): boolean {
 function refusalFacts(context: Context): Fact[] {
   if (overBound(context)) {
     return [
-      ['Bound', context.bound],
+      ['Limit on', typeof context.bound === 'string' ? humanizeCode(context.bound) : context.bound],
       ['Limit', context.limit],
       ['Found', context.found],
     ];
@@ -62,11 +63,13 @@ export function LayoutRefusalAlert({
   refusal: SourceFileRefusal;
 }) {
   const facts = refusalFacts(refusal.context);
+  const { reason, action } = importMessage(refusal.code, refusal.message);
   return (
     <Alert variant="error">
       <AlertTitle>{overBound(refusal.context) ? 'Too large to preview' : title}</AlertTitle>
       <AlertDescription layout="stack">
-        <p>{refusal.message}</p>
+        <p>{reason}</p>
+        <p>{action}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-xs">
           {facts
             .filter(([, fact]) => fact !== undefined && fact !== null)

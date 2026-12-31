@@ -7,6 +7,10 @@ SELECT jsonb_build_object(
         SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id)
         FROM access_requests AS r WHERE r.id::text IN (SELECT id FROM privacy_requests)
     ), '[]'::jsonb),
+    'oidc_identities', COALESCE((
+        SELECT jsonb_agg(to_jsonb(i) ORDER BY i.user_id)
+        FROM oidc_identities AS i WHERE i.user_id::text IN (SELECT id FROM privacy_users)
+    ), '[]'::jsonb),
     'user_sessions', COALESCE((
         SELECT jsonb_agg(to_jsonb(s) - ARRAY['current_token_id', 'previous_token_id'] ORDER BY s.id)
         FROM user_sessions AS s WHERE s.user_id::text IN (SELECT id FROM privacy_users)

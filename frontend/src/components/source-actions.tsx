@@ -44,6 +44,8 @@ interface Props {
   id: string;
   filename: string;
   removed?: boolean;
+  events?: boolean;
+  failed?: boolean;
   timeseries?: boolean;
   onChanged?: (revision: DataRevision) => void;
 }
@@ -64,6 +66,9 @@ function Impact({ data }: { data: SourceImpact }) {
           {formatTimestamp(data.origin_after, 'unset')}
         </div>
       )}
+      <div>
+        {data.events} events from this file · {data.pins} reading pins stay with the run
+      </div>
       <div>
         Saved with this file — {data.corrections} corrected entries · {data.exclusions} quality
         marks · {data.notes} deviation notes
@@ -131,6 +136,7 @@ function Review({
     invalidate: [
       ['run-ingestions', scopeKey],
       ['curation-actions', scopeKey],
+      ['notes', scopeKey],
       ['run-correction-history', scopeKey],
       ['run', scopeKey],
       ['run-data-sources', scopeKey],
@@ -183,6 +189,33 @@ function Review({
         {preview.error && <div role="alert">{getApiErrorMessage(preview.error)}</div>}
         {preview.data && (
           <>
+            {preview.data.queued && (
+              <div role="status" className="text-sm">
+                {change.action === 'keep_both'
+                  ? 'This file is large. Both versions will be kept.'
+                  : 'This file is large. fermPlot takes the current version out of the run, then imports the new one. You can put the old version back.'}
+                <div>
+                  Corrections, quality marks, notes and clock alignment stay with the old version.
+                  Manual mappings are copied for the same layout. New counts will be available after
+                  import.
+                </div>
+                {(change.action === 'replace' || change.action === 'keep_both') && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={command.busy || command.uncertain}
+                    onClick={() =>
+                      choose({
+                        ...change,
+                        action: change.action === 'replace' ? 'keep_both' : 'replace',
+                      })
+                    }
+                  >
+                    {change.action === 'replace' ? 'Keep both instead' : 'Replace instead'}
+                  </Button>
+                )}
+              </div>
+            )}
             {preview.data.comparison && (
               <div className="space-y-2 text-sm">
                 <strong>Same columns and units</strong>
@@ -253,10 +286,12 @@ function Review({
                   — {file.filename}
                 </strong>
                 <Impact data={file} />
-                {preview.data.revised?.[index] && <Impact data={preview.data.revised[index]} />}
+                {!preview.data.queued && preview.data.revised?.[index] && (
+                  <Impact data={preview.data.revised[index]} />
+                )}
               </div>
             ))}
-            {preview.data.replacement && (
+            {!preview.data.queued && preview.data.replacement && (
               <>
                 <strong>New reading</strong>
                 <Impact data={preview.data.replacement} />
@@ -267,7 +302,10 @@ function Review({
                 </div>
               </>
             )}
-            {preview.data.destination && (
+            {preview.data.queued && preview.data.destination && (
+              <strong>Import into {preview.data.destination.run_name}</strong>
+            )}
+            {!preview.data.queued && preview.data.destination && (
               <>
                 <strong>Added to this run from the original file</strong>
                 <Impact data={preview.data.destination} />
@@ -351,14 +389,14 @@ export function SourceActions(props: Props) {
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setChange({ action })}>
-        {labels[action]}
+        {props.failed ? 'Put the old version back' : labels[action]}
       </Button>
-      {!props.removed && (
+      {!props.events && !props.removed && (
         <Button size="sm" variant="outline" onClick={() => setMoving(true)}>
           Move file
         </Button>
       )}
-      {!props.removed && (
+      {!props.events && !props.removed && (
         <Button size="sm" variant="outline" onClick={() => setReading(true)}>
           Read again
         </Button>

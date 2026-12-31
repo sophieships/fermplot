@@ -12,14 +12,18 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AssayResult,
     DataSource,
+    DataSourceKind,
     MeasurementChannel,
     ProcessPhase,
     RemovedSourceRow,
     Run,
+    RunEvent,
     RunOriginKind,
     Sample,
     SampleImport,
 )
+from app.services.event_import import event_protections
+from app.services.run_event_times import project_events
 from app.services.run_origin_sample_hours import (
     RunOriginHoursDisagree,
     refuse_disagreeing_sample_hours,
@@ -38,6 +42,35 @@ _TABLES = ("samples", "sample_imports", "assay_results", "measurement_channels")
 def take_out(db: Session, source: DataSource) -> None:
     """Save the actual generation, including corrections, outside all live read paths."""
     args = {"source": source.id, "workspace": source.workspace_id}
+    if source.source_kind == DataSourceKind.EVENTS:
+        events = list(
+            db.scalars(
+                select(RunEvent)
+                .where(
+                    RunEvent.run_id == source.run_id,
+                    RunEvent.import_source["filename"].as_string() == source.source_name,
+                )
+                .with_for_update()
+            )
+        )
+        if event_protections(db, source.workspace_id, events, keep_edits=False):
+            raise Refusal(
+                RefusalKind.CONFLICT,
+                "event_file_protected",
+                message="These events are linked to phases, samples or saved responses. "
+                "Check the links first.",
+            )
+        db.execute(
+            text("""
+          WITH removed AS (DELETE FROM run_events WHERE id = ANY(:ids) RETURNING *)
+          INSERT INTO removed_source_rows
+          SELECT :source,'run_events',r.id,:workspace,to_jsonb(r) FROM removed r
+        """),
+            {**args, "ids": [e.id for e in events]},
+        )
+        source.removed_at = utc_now()
+        db.flush()
+        return
     reconcile_imports(db, source, returning=False)
     # Two imports may share a physical sample and be restored in either order.
     db.execute(
@@ -91,7 +124,12 @@ def put_back(db: Session, source: DataSource) -> None:
     if db.scalar(
         select(DataSource.id).where(
             DataSource.run_id == source.run_id,
-            DataSource.checksum == source.checksum,
+            (
+                (DataSource.source_kind == DataSourceKind.EVENTS)
+                & (DataSource.source_name == source.source_name)
+            )
+            if source.source_kind == DataSourceKind.EVENTS
+            else DataSource.checksum == source.checksum,
             DataSource.removed_at.is_(None),
         )
     ):
@@ -100,10 +138,23 @@ def put_back(db: Session, source: DataSource) -> None:
             "source_already_present",
             message="This file is already in the run. Take that copy out first.",
         )
+    if (
+        db.scalar(
+            select(RemovedSourceRow.row_id)
+            .where(RemovedSourceRow.data_source_id == source.id)
+            .limit(1)
+        )
+        is None
+    ):
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            "no_saved_readings",
+            message="This version never imported. Check the file and try again.",
+        )
     try:
         source.removed_at = None
         db.flush()
-        for model in (Sample, SampleImport, AssayResult, MeasurementChannel):
+        for model in (RunEvent, Sample, SampleImport, AssayResult, MeasurementChannel):
             table = model.__tablename__
             keys = db.scalar(
                 text("""
@@ -154,6 +205,7 @@ def _earliest(db: Session, run_id: UUID) -> datetime | None:
 
 def refresh_frame(db: Session, run: Run) -> None:
     """Allow a derived zero to move later or disappear when its oldest file leaves."""
+    previous = run.origin_ts_utc
     if run.origin_kind != RunOriginKind.DECLARED:
         origin = _earliest(db, run.id)
         if run.origin_ts_utc is None and origin is not None:
@@ -194,7 +246,8 @@ def refresh_frame(db: Session, run: Run) -> None:
         run.origin_kind = RunOriginKind.DERIVED.value if origin is not None else None
     else:
         project_relative_frame_timestamps(db, run)
+    project_events(db, run, run.origin_ts_utc)
     if run.origin_ts_utc is not None:
-        rebase_timestamp_measurements(db, run, run.origin_ts_utc)
+        rebase_timestamp_measurements(db, run, run.origin_ts_utc, previous)
     refresh_run_temporal_boundaries(db, run)
     db.flush()

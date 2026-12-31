@@ -15,7 +15,7 @@ from app.core.run_status import RunStatus
 from app.core.source_interpretation import stored_interpretation
 from app.core.timezone import validate_iana_timezone
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditAction, DataSource, Run, TargetType, UploadedFile
+from app.models.domain import AuditAction, DataSource, DataSourceKind, Run, TargetType, UploadedFile
 from app.schemas.source_changes import ConfirmSourceChange, SourceChange, SourceImpact, SourceReview
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -28,8 +28,13 @@ from app.services.source_profile_tables import revision_layout
 from app.services.source_profiles import check_upload_revision
 from app.services.source_removal import put_back, refresh_frame, take_out
 from app.services.source_versions import compare_source_versions
+from app.services.staged_source_files import visible_staged_file
+from app.workers.ingestion import enqueue_audited_reprocess_job
 
 __all__ = ["publish_change", "stage_change"]
+
+
+ATOMIC_READING_LIMIT = 50_000
 
 
 def _changed() -> Refusal:
@@ -46,6 +51,7 @@ def _move(
     change: SourceChange,
     runs: dict[UUID, Run],
     audit: AuditContext,
+    deferred: list[DataSource] | None,
 ) -> tuple[Run, SourceImpact]:
     name = (change.new_run_name or "").strip()
     if bool(name) == (change.destination_id is not None) or change.destination_id == source.run_id:
@@ -85,6 +91,7 @@ def _move(
         source.source_profile_revision_id,
         audit,
         earlier=source,
+        deferred=deferred,
         rules_id=source.channel_rules_revision_id,
     )
     source.replaced_by_id = new.id
@@ -100,7 +107,12 @@ def _move(
 
 
 def _reread(
-    db: Session, source: DataSource, run: Run, change: SourceChange, audit: AuditContext
+    db: Session,
+    source: DataSource,
+    run: Run,
+    change: SourceChange,
+    audit: AuditContext,
+    deferred: list[DataSource] | None,
 ) -> SourceImpact:
     if source.checksum is None or source.uploaded_file_id is None:
         raise NotVisible()
@@ -143,6 +155,7 @@ def _reread(
         revision,
         audit,
         earlier=source,
+        deferred=deferred,
         rules_id=rules,
     )
     source.replaced_by_id = new.id
@@ -217,11 +230,16 @@ def stage_change(
     change: SourceChange,
     audit: AuditContext,
     promotions: list[Promotion] | None = None,
+    context: CommandContext | None = None,
 ) -> tuple[Run, SourceReview, Run | None]:
     source = visible_data_source(db, workspace, source_id)
+    if source.source_kind == DataSourceKind.EVENTS and change.action not in ("remove", "restore"):
+        raise NotVisible()
     _idle(db, source_id)
     swap_id = source.replaced_by_id
     swap = visible_data_source(db, workspace, swap_id) if swap_id is not None else None
+    if swap is not None:
+        _idle(db, swap.id)
     ids = {source.run_id}
     if swap is not None:
         ids.add(swap.run_id)
@@ -237,7 +255,9 @@ def stage_change(
             .execution_options(populate_existing=True)
         )
     }
-    if runs.keys() != ids or source.uploaded_file_id is None:
+    if runs.keys() != ids or (
+        source.uploaded_file_id is None and source.source_kind != DataSourceKind.EVENTS
+    ):
         raise NotVisible()
     run = runs[source.run_id]
     if any(row.status == RunStatus.ARCHIVED for row in runs.values()):
@@ -314,22 +334,39 @@ def stage_change(
             )
         put_back(db, source)
     impact = source_impact(db, run, source)
+    if companions and not restoring:
+        group = uuid4()
+        source.replacement_group = group
+        for item in companions:
+            item.replacement_group = group
+            linked.append(_withdraw_companion(db, run, item))
+    count = impact.readings + impact.results + sum(item.results for item in linked)
+    if change.action in ("replace", "keep_both") and change.staged_file_id is not None:
+        staged = visible_staged_file(db, workspace, change.staged_file_id)
+        # New exports grow. Estimate their reading count at the prior export's byte density.
+        previous = db.get_one(UploadedFile, source.uploaded_file_id)
+        count = max(count, staged.size_bytes * max(1, count) // max(1, previous.file_size))
+    queued = (
+        change.action in ("move", "reread", "replace", "keep_both") and count > ATOMIC_READING_LIMIT
+    )
+    deferred: list[DataSource] | None = [] if queued else None
     destination = other if other is not run else None
     receiving = None
     if change.action == "move":
-        destination, receiving = _move(db, source, change, runs, audit)
+        destination, receiving = _move(db, source, change, runs, audit, deferred)
     comparison = None
     if change.action in ("replace", "keep_both"):
         if change.staged_file_id is None:
             raise Refusal(
                 RefusalKind.INVALID, "version_file_required", message="Choose the new file."
             )
-        new = read_version(db, run, source, change.staged_file_id, audit, promotions)
+        new = read_version(db, run, source, change.staged_file_id, audit, promotions, deferred)
         if change.action == "replace":
             source.replaced_by_id = new.id
-        comparison = compare_source_versions(
-            db, source, new, carry=audit if change.action == "replace" else None
-        )
+        if not queued:
+            comparison = compare_source_versions(
+                db, source, new, carry=audit if change.action == "replace" else None
+            )
         stage_required_audit(
             db,
             ctx=audit,
@@ -343,23 +380,22 @@ def stage_change(
                 "action": change.action,
             },
         )
-    if companions and not restoring:
-        group = uuid4()
-        source.replacement_group = group
-        for item in companions:
-            item.replacement_group = group
-            linked.append(_withdraw_companion(db, run, item))
     if change.action in ("remove", "replace", "move", "reread"):
         take_out(db, source)
     refresh_frame(db, run)
     replacement = None
     after = sample_count(db, run)
     if change.action == "reread":
-        replacement = _reread(db, source, run, change, audit)
+        replacement = _reread(db, source, run, change, audit, deferred)
         for item in companions:
             revised.append(
                 _reread(
-                    db, item, run, change.model_copy(update={"profile_revision_id": None}), audit
+                    db,
+                    item,
+                    run,
+                    change.model_copy(update={"profile_revision_id": None}),
+                    audit,
+                    deferred,
                 )
             )
         refresh_frame(db, run)
@@ -377,11 +413,15 @@ def stage_change(
             )
             for item in displaced
         ]
+    if context is not None and deferred is not None:
+        for candidate in deferred:
+            enqueue_audited_reprocess_job(db, context, candidate)
     review = payload_digest(
         [
             source_id,
             change.model_dump(include=set(SourceChange.model_fields)),
             impact.model_dump(),
+            queued,
             [item.id for item in companions],
             [item.model_dump() for item in linked],
             [item.model_dump() for item in revised],
@@ -395,6 +435,7 @@ def stage_change(
     return (
         run,
         SourceReview(
+            queued=queued,
             linked=linked,
             revised=revised,
             displaced=displaced,
@@ -416,7 +457,7 @@ def publish_change(
     promotions: list[Promotion],
 ) -> CommandResult:
     run, review, destination = stage_change(
-        db, ctx.workspace_id, source_id, change, ctx.audit, promotions
+        db, ctx.workspace_id, source_id, change, ctx.audit, promotions, ctx
     )
     if review.review != change.review:
         raise _changed()
@@ -453,6 +494,7 @@ def publish_change(
         after={
             "run_id": str(run.id),
             "removed": removing,
+            "queued": review.queued,
             "destination": str(destination.id) if destination is not None else None,
             "action": change.action,
             "displaced": [item.model_dump(mode="json") for item in review.displaced],

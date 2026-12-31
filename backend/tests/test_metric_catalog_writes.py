@@ -32,6 +32,28 @@ def _audit(state, *actions):
     return state.audit
 
 
+@pytest.mark.parametrize("name", ["", "  "])
+def test_blank_metric_names_are_refused_even_with_a_qualifier(client, name):
+    create_metric("cw_existing")
+    body = {"display_name": name, "method": "HPLC"}
+    assert client.post("/api/metrics", json=body).status_code == 422
+    assert client.put("/api/metrics/cw_existing", json=body).status_code == 422
+
+
+def test_legacy_blank_metric_uses_its_code_in_lists_and_sub_metrics(client):
+    parent = create_metric("cw_parent")
+    child = create_metric("cw_child", name="")
+    link_sub_metric(parent, child, priority=1)
+
+    page = client.get("/api/metrics", params={"search": "cw_"}).json()
+    assert {row["code"]: row["display_name"] for row in page["metrics"]} == {
+        "cw_parent": "Cw Parent",
+        "cw_child": "cw_child",
+    }
+    detail = client.get("/api/metrics/cw_parent").json()
+    assert detail["sub_metrics"][0]["display_name"] == "cw_child"
+
+
 def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
     create_metric("cw_child_a")
     create_metric("cw_child_b")

@@ -7,11 +7,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import transaction_now
+from app.core.ingestion_status import INGESTION_ACTIVE, INGESTION_FAILED
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
     DataSource,
+    DataSourceKind,
     DataSourceOriginProvenance,
+    IngestionJob,
     Run,
     SourceClockAlignment,
     SourceProfileRevision,
@@ -27,6 +30,7 @@ from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.channel_rules import stale_rules_by_revision
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_profile_references import source_profile_references
 
@@ -85,16 +89,41 @@ def list_run_data_sources(
         else ()
     )
     stale_pins = stale_rules_by_revision(db, revisions)
+    replacements = {
+        source.replaced_by_id for source, _, _ in rows if source.replaced_by_id is not None
+    }
+    pending = set()
+    failed = {}
+    if replacements:
+        for job in db.scalars(
+            select(IngestionJob)
+            .where(IngestionJob.data_source_id.in_(replacements))
+            .distinct(IngestionJob.data_source_id)
+            .order_by(
+                IngestionJob.data_source_id, IngestionJob.created_at.desc(), IngestionJob.id.desc()
+            )
+        ):
+            if INGESTION_ACTIVE.holds(job.status):
+                pending.add(job.data_source_id)
+            elif INGESTION_FAILED.holds(job.status):
+                detail = job.error_detail if isinstance(job.error_detail, dict) else {}
+                failed[job.data_source_id] = safe_failure_message(detail.get("code"), detail)
     return RunDataSourceListResponse(
         run_id=run_id,
         data_sources=[
             RunDataSourceRead(
                 id=source.id,
                 removed=source.removed_at is not None,
+                replacing=source.replaced_by_id in pending,
+                replacement_error=failed.get(source.replaced_by_id)
+                if source.replaced_by_id is not None
+                else None,
                 source_type=source.source_type,
                 source_kind=source.source_kind,
                 source_name=source.source_name,
-                filename=filename,
+                filename=source.source_name
+                if source.source_kind == DataSourceKind.EVENTS
+                else filename,
                 created_at=source.created_at,
                 origin_provenance=(
                     None

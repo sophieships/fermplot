@@ -4,13 +4,15 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
-from app.db.database import SessionLocal
+from app.db.database import SessionLocal, engine
 from app.models.domain import (
     AssayResult,
     AuditLog,
     CurationAction,
     DataSource,
+    IngestionJob,
     MeasurementChannel,
     MeasurementPointOverride,
     Run,
@@ -21,6 +23,7 @@ from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership
+from tests.ingestion_job_fixtures import ingestion_job_loop
 from tests.run_export_fixtures import _archive
 from tests.unit_resolution_support import (
     choose_mapping_and_reprocess,
@@ -71,15 +74,22 @@ def test_remove_rebases_remaining_channels_and_restores_original_generation(clie
     run_id = create_run("Time zero")
     csv = CSV.replace("pH", "Glucose (g/L)")
     path = _import(client, scientist, run_id, csv)
+    notes = f"/api/notes/run/{run_id}"
+    point = {"data_source_id": path.split("/")[3], "column_name": "Glucose (g/L)", "row_index": 0}
+    assert client.post(
+        notes, json={"text": "Check pump", "point": point}, headers=keyed(scientist)
+    ).is_success
     stale, _ = _review(client, scientist, path)
     _import(client, scientist, run_id, csv.replace("07-01", "07-02"))
     assert client.post(path, headers=keyed(scientist), json=stale).status_code == 409
     body, impact = _review(client, scientist, path)
     assert impact["readings"] == 2 and impact["empty_metrics"] == []
+    assert impact["pins"] == 1
     with SessionLocal() as db:
         assert db.query(MeasurementChannel).count() == 2
     headers = keyed(scientist)
     first = _confirm(client, headers, path, body)
+    assert client.get(notes, headers=scientist).json()[0]["time_hours"] is None
     assert _confirm(client, headers, path, body).json() == first.json()
     assert client.post(path, headers=keyed(scientist), json=body).status_code == 409
     with SessionLocal() as db:
@@ -108,6 +118,7 @@ def test_remove_rebases_remaining_channels_and_restores_original_generation(clie
     _confirm(client, keyed(scientist), path, restore)
     with SessionLocal() as db:
         assert sorted(c.time_hours for c in db.query(MeasurementChannel)) == [[0, 1], [24, 25]]
+    assert client.get(notes, headers=scientist).json()[0]["time_hours"] == 0
 
 
 def test_restore_assay_preserves_id_and_shared_samples(client, scientist):
@@ -416,3 +427,78 @@ def test_reread_all_shared_assay_times_and_swap_back_as_one_group(client, scient
             sample = db.query(Sample).one()
             assert sample.sample_ts_utc is not None and sample.sample_ts_utc.hour == expected
             assert db.query(AssayResult).count() == 2
+
+
+@pytest.mark.scale
+def test_large_changes_use_the_worker_and_allow_one_restore_after_completion(client, scientist):
+    run = create_run("Large export")
+    content = "Time (h),Glucose (g/L),pH\n" + "".join(
+        f"{i / 1000:.3f},1,6.8\n" for i in range(750_000)
+    )
+    path = _import(client, scientist, run, content)
+    other = {"Authorization": ingest_session("scientist")}
+
+    def source():
+        rows = client.get(f"/api/runs/{run}/data-sources", headers=scientist).json()["data_sources"]
+        return next(item for item in rows if item["id"] == path.split("/")[3])
+
+    for action, fields, updated in (
+        ("replace", {}, content.replace("6.8", "6.9", 1)),
+        ("move", {"new_run_name": "Receiving vessel"}, None),
+        ("reread", {"timezone": "Europe/Berlin"}, None),
+        ("replace", {}, "wrong,header\n1,2\n"),
+    ):
+        if updated is not None:
+            staged = client.post(
+                "/api/source-files",
+                headers=keyed(scientist),
+                files={"file": ("new.csv", updated.encode(), "text/csv")},
+            )
+            assert staged.is_success, staged.text
+            fields["staged_file_id"] = staged.json()["result"]["id"]
+        body, impact = _review(client, scientist, path, action, **fields)
+        assert impact["readings"] == 1_500_000
+        headers = keyed(scientist)
+        if action == "move":
+            with ThreadPoolExecutor(2) as pool:
+                statuses = list(
+                    pool.map(
+                        lambda h, payload=body: (
+                            client.post(path, json=payload, headers=keyed(h)).status_code
+                        ),
+                        [scientist, other],
+                    )
+                )
+            assert sorted(statuses) == [200, 409]
+        else:
+            receipt = _confirm(client, headers, path, body)
+            assert _confirm(client, headers, path, body).json() == receipt.json()
+        assert source()["replacing"]
+        assert client.get(f"/api/runs/{run}", headers=scientist).json()["replacing_file"]
+        with SessionLocal() as db:
+            assert db.query(MeasurementChannel).count() == 0
+        assert (
+            client.post(
+                path + "/preview", json={"action": "restore"}, headers=scientist
+            ).status_code
+            == 409
+        )
+        assert ingestion_job_loop(engine).run_once()
+        with SessionLocal() as db:
+            original = db.get_one(DataSource, path.split("/")[3])
+            job = db.query(IngestionJob).filter_by(data_source_id=original.replaced_by_id).one()
+        assert not client.get(f"/api/runs/{run}", headers=scientist).json().get("replacing_file")
+        if updated and updated.startswith("wrong"):
+            assert source()["replacement_error"] and not source()["replacing"]
+        else:
+            assert job.status == "completed", job.error_message
+            with SessionLocal() as db:
+                readings = db.query(MeasurementChannel).all()
+                assert sum(c.point_count for c in readings) == 1_500_000
+                assert all(c.data_source_id == job.data_source_id for c in readings)
+        restore, _ = _review(client, scientist, path, "restore")
+        _confirm(client, keyed(scientist), path, restore)
+        with SessionLocal() as db:
+            assert {str(k) for k in db.scalars(select(MeasurementChannel.data_source_id))} == {
+                path.split("/")[3]
+            }

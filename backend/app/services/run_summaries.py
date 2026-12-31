@@ -372,6 +372,17 @@ def _summaries(
     return names, results, None
 
 
+def summarize_metric_columns(
+    db: Session,
+    actor: Principal,
+    visible: list[UUID],
+    requested: list[RunSummaryColumnSelection],
+) -> dict[tuple[str, str], MetricSummary]:
+    """Read selected channel summaries without scanning unrelated runs-list quality arrays."""
+    _, results, _ = _summaries(db, actor, visible, requested, [], {}, set())
+    return results
+
+
 def _single_unit(summaries: list[MetricSummary]) -> str | None:
     units = {summary.unit for summary in summaries}
     return units.pop() if len(units) == 1 else None

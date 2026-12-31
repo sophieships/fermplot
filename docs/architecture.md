@@ -46,6 +46,28 @@ flowchart LR
   `docs/contracts/workspace-route-permissions.json` and
   `docs/contracts/workspace-read-scopes/`.
 
+See the [seed train decision](seed-train.md) for inoculation links between runs.
+
+## Run and experiment notes
+
+Workspace viewers can read discussions. Technicians and higher roles can post notes and
+reply. Authors and workspace admins can edit or delete them. An edit must include the
+loaded `edited_at` value, initially null. A stale edit returns `409 note_changed` so the
+writer can compare their draft with the current text. Deletion clears the text and
+pin while retaining the thread identity for replies. Audit entries identify the note and
+its subject without copying the text.
+
+Experiment pins also appear on the selected run. Time pins move when the origin changes
+only if a measurement channel has timestamps. Without an origin, a single source-relative
+clock can carry time pins. With several independent clocks, the picker offers reading
+pins instead. Reading pins follow the source cell at its current hour and
+disappear from the plot when it is absent. Removing the source clears the source ID and
+keeps the note, column and row. Notes leave quality flags and data revisions unchanged.
+Run and experiment searches match the discussions on their respective pages. Run bundles
+include notes in `run.json` with metadata. Full workspace bundles include `notes.jsonl`
+when notes exist.
+Delegated credentials cannot access or search discussions.
+
 ## Reads, data revisions, and snapshots
 
 Each run carries a monotonic integer `data_revision` incremented once per committed
@@ -171,7 +193,10 @@ flowchart LR
   records the fields its file supplied before reconciliation. Withdrawal keeps corrections
   and fields still supplied by another file. Legacy assay imports without this metadata
   require reprocessing before withdrawal. When the last derived origin disappears,
-  timestamped samples recover their supplied hours, if any.
+  timestamped samples recover their supplied hours, if any. Reading pins remain with
+  the run and resolve again on restore. Seed links stay on their runs. Event imports
+  have a separate source per run and filename, covering all sheets. Linked events
+  block withdrawal. Event evidence is preserved with each event.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.
@@ -253,6 +278,13 @@ Restoring it reverses the move across both runs.
 
 Reading a source again with a different approved profile or time zone reuses the
 retained upload. Its new interpretation has a separate identity. The old generation
-and its corrections stay recoverable. A failed read rolls the entire change back.
+and its corrections stay recoverable. For a small file, a failed read rolls the change back.
 A time zone change includes other assay files connected through shared samples, so
 the affected files can be read and restored together.
+
+For a large file the review warns that confirmation withdraws the original and
+queues a normal ingestion job in the same transaction. Growing exports are estimated
+at the earlier file's readings per byte. Kept mappings follow the same layout.
+Corrections, exclusions, notes, pins and alignment stay with the earlier source.
+After the worker finishes or fails the scientist can restore the previous generation.
+The interim revision has no readings from either version.

@@ -38,6 +38,7 @@ from app.models.domain import (
     AuditAction,
     CommandReceipt,
     DataSource,
+    DataSourceKind,
     IngestionJob,
     Run,
     TargetType,
@@ -378,7 +379,7 @@ def _visible_source(db: Session, principal: Principal, source_id: UUID) -> DataS
         .filter(DataSource.id == source_id)
         .first()
     )
-    if data_source is None:
+    if data_source is None or data_source.source_kind == DataSourceKind.EVENTS:
         raise workspace_not_found()
     return data_source
 

@@ -35,6 +35,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
+from app.models.run_events import event_order
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
     EVENTS_HEADER,
@@ -51,7 +52,8 @@ from app.services.csv_safety import (
     FORMULA_TRIGGERS,
     SafeCsvWriter,
 )
-from app.services.run_detail import run_detail_read
+from app.services.notes import export_notes
+from app.services.run_detail import export_run_detail
 from app.services.run_export_sources import (
     Source,
     SourceSelection,
@@ -324,11 +326,12 @@ def _iter_members(
         yield from _drain(buffer)
 
         if "metadata" in include:
-            _write_json(
-                archive,
-                "run.json",
-                run_detail_read(db, actor, run).model_dump(mode="json", by_alias=True),
-            )
+            detail = export_run_detail(db, actor, run).model_dump(mode="json", by_alias=True)
+            if actor.delegated is None and (
+                notes := list(export_notes(db, run.workspace_id, run.id))
+            ):
+                detail["notes"] = notes
+            _write_json(archive, "run.json", detail)
             yield from _write_json_array(
                 archive,
                 buffer,
@@ -720,8 +723,7 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     for event in _keyset_rows(
         query,
         func.coalesce(RunEvent.event_ts_utc, cast("-infinity", RunEvent.event_ts_utc.type)),
-        RunEvent.created_at,
-        RunEvent.id,
+        *event_order(),
     ):
         yield (
             event.id,

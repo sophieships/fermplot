@@ -9,10 +9,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ReferenceRuns } from '@/features/reference-runs';
 import { alignmentWindowLabel, type CompareAlignment } from '../lib/compare-alignment';
+import type { CohortRun } from './cohort-strip';
 
 interface CompareHeaderProps {
-  runCount: number;
+  runs: readonly CohortRun[];
   plottedMetricCount: number;
   availableMetricCount: number;
   xDomain: readonly [number, number] | null;
@@ -26,7 +28,7 @@ interface CompareHeaderProps {
 }
 
 export function CompareHeader({
-  runCount,
+  runs,
   plottedMetricCount,
   availableMetricCount,
   xDomain,
@@ -44,7 +46,7 @@ export function CompareHeader({
       title="Compare"
       titleProps={{ className: 'text-[30px] leading-none font-semibold tracking-[-0.015em]' }}
       actions={
-        runCount > 0 && (
+        runs.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             <Button variant="secondary" disabled={exportDisabled} onClick={onShare}>
               Copy link
@@ -74,12 +76,13 @@ export function CompareHeader({
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
+            <ReferenceRuns runs={runs} />
             {saveEvidence}
           </div>
         )
       }
     >
-      {runCount > 0 && (
+      {runs.length > 0 && (
         <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1">
           <Fact label="Metrics" numeric>
             {/* Falls back to the plotted count while the catalog request is in flight, never "of 0". */}
