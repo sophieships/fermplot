@@ -33,6 +33,7 @@ const EVENT_LEADER_MAX_UNDER_PX = 24;
 const EVENT_LABEL_STRONG_WEIGHT = 600;
 
 export interface RunEventMarker {
+  source?: string;
   hours: number;
   label: string;
   /** The event's catalogue code; absent on a phase start and on an event read without one. */

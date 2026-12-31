@@ -1,7 +1,7 @@
 """Balance species amounts in an open reactor: net formation, yields and growth on amounts.
 
 Series in canonical units (g, L, h) in, a value or a closed refusal out; no database
-(``docs/contracts/reactor-balance.md``).
+(``docs/scientific-methods.md#reactor-material-balances``).
 """
 
 from __future__ import annotations

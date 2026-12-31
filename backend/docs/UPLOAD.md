@@ -14,6 +14,53 @@ mismatched repeat returns `409 idempotency_key_mismatch`, a busy run lock return
 different options, profile, or reader map returns `409 source_interpretation_conflict`).
 Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`).
 
+## Event logs
+
+On a run’s **Events** tab, choose **Import events**. A scientist can select a delimited
+table or one Excel worksheet, choose the header row and select **Read columns**. After
+changing the sheet or header, read the columns again. Select a time column, an event label
+or notes column, and the time format. Use the run name column for a file covering several
+runs. Each name must match one nonarchived run in the workspace. Otherwise, leave the
+run selector on **This run only**.
+
+The events layout profile uses the time column, the tag as the label and an optional
+series key as the run name. Other columns, including volumes and triggers, are ignored.
+The preview lists skipped rows, including empty notes, labels longer than 50 characters,
+unmatched run names and invalid times. A malformed table can prevent the whole read.
+Select files up to 11 MiB with at most 5,000 nonblank rows. The API request limit is
+16 MiB including Base64 encoding.
+
+- Timestamps with offsets keep their instant. Supply an IANA time zone for local clocks.
+  Choose day first or month first for local dates. A date that requires the opposite
+  order stops the entire import. For these formats, check the original dates before
+  converting a mixed column to all text or all Excel dates. Ambiguous and nonexistent
+  local times are skipped.
+  Hour 0 is the start of the run. Negative hours are allowed. Elapsed events follow the
+  run origin and can plot before the run has an absolute origin.
+- Exact catalog names, codes and aliases are matched without regard to case or surrounding
+  spaces. Edit the mapping in the preview. Unknown labels keep their text and start
+  unassigned. Every change carries a calculation warning because any event can anchor
+  a window. Events at the same time keep file order.
+- The filename and sheet identify a log within one run or, for a run name column, across
+  the workspace. Give unrelated logs different filenames. Importing an unchanged log
+  again adds no events. Revisions match repeated labels in order after matching exact
+  label and time pairs. Row position can match remaining corrections only for unprotected
+  events in files with no skipped rows.
+- Check changes and removals before confirming. Runs omitted from the file keep their
+  events. Hand edits and links to phases, samples and saved responses are protected.
+  A new row matching the kind and time of a manual event or another log keeps the
+  existing event. Unassigned events also have to match the label. If another source
+  already records an inoculation at a different time, check both times in the preview.
+  Invalid rows prevent removals. Empty notes alone do not.
+- Each imported event records the file hash, name, sheet and row. Keep the original file
+  because event imports do not store a copy of its bytes.
+
+The preview and confirmation routes are documented in OpenAPI under
+`/api/runs/{run_id}/event-import`. The event table API and the Events tab implement
+[issue #441](https://github.com/sophieships/fermplot/issues/441) in
+[the import service](https://github.com/sophieships/fermplot/pull/1256) and
+[the Events tab](https://github.com/sophieships/fermplot/pull/1274).
+
 ## Upload modes
 
 - **Plain CSV (`file_kind=timeseries` or `assay`):** `.csv` files with CSV/text MIME type.
@@ -28,6 +75,10 @@ Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`)
   (`workbook`; `.xls`/`.xlsm`/`.xlsb` are refused). Profiles with ambiguous repeated
   headers require per-file series preview approval. `GET /api/upload/limits` reports
   allowed extensions, media types, and size bounds.
+  For BioLector delimited tables with a Type column, confirm that M rows hold readings.
+  The preview lists K and R rows as unread with their original row numbers. Only these
+  declared types may differ in width. Check the named row if another type occurs or
+  an M row differs from the header width.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

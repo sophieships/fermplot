@@ -11,6 +11,7 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { NotePins } from '@/components/notes/note-pins';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,7 +42,7 @@ import {
   panelSlotColor,
   type YAxisScale,
 } from './metric-panel-option';
-import { PANEL_CHART_HEIGHT_PX } from './panel-style';
+import { PANEL_CHART_HEIGHT_PX, PANEL_TOP_PX } from './panel-style';
 import { eventHoursNear } from './run-event-markers';
 import { SeriesSwatch } from './series-swatch';
 import { useChartZoom } from './use-chart-zoom';
@@ -60,6 +61,7 @@ echarts.use([
 
 export interface MetricPanelProps {
   chart: Omit<MetricPanelInput, 'theme'>;
+  pins?: Pick<React.ComponentProps<typeof NotePins>, 'origins' | 'runClock'>;
   extraSeries?: MetricPanelExtraSeries;
   /** Apart from `chart`, so a change in one panel's ticks keeps the other panels' chart objects. */
   gutterPx?: number;
@@ -94,6 +96,7 @@ export interface MetricPanelProps {
 export function MetricPanel({
   chart,
   extraSeries,
+  pins,
   gutterPx,
   groupId,
   footnote,
@@ -342,6 +345,7 @@ export function MetricPanel({
             style={{ height: '100%', width: '100%' }}
           />
         </div>
+        {pins && <NotePins instance={instance} {...pins} top={PANEL_TOP_PX + 6} />}
         {/* Over the plot, not instead of it: disposing the instance to show this would cost
             the panel its zoom and its place in the linked group. */}
         {omissions?.drawn === 0 && (

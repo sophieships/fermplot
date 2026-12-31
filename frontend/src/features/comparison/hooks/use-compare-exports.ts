@@ -8,7 +8,7 @@ import {
   downloadCohortBundleCsv,
   downloadCohortLongCsv,
   downloadCohortPanelCsv,
-  downloadTreatmentCsv,
+  downloadComparisonCsv,
   treatmentSeriesCsv,
   treatmentSummaryCsv,
 } from '../lib/compare-export';
@@ -70,7 +70,7 @@ export function useCompareExports({
       try {
         setExportError(null);
         if (panel.treatment)
-          downloadTreatmentCsv(treatmentSeriesCsv([panel], spread, provenance), panel.name);
+          downloadComparisonCsv(treatmentSeriesCsv([panel], spread, provenance), panel.name);
         else downloadCohortPanelCsv(panel, alignment, provenance);
       } catch (err) {
         logError(err, { metric: code, operation: 'exportCohortCsv' });
@@ -85,7 +85,7 @@ export function useCompareExports({
     try {
       setExportError(null);
       if (panels[0].treatment) {
-        downloadTreatmentCsv(treatmentSeriesCsv(panels, spread, provenance), cohortName);
+        downloadComparisonCsv(treatmentSeriesCsv(panels, spread, provenance), cohortName);
       } else downloadCohortBundleCsv(panels, alignment, cohortName, provenance);
     } catch (err) {
       logError(err, { operation: 'exportCohortBundle' });
@@ -109,7 +109,7 @@ export function useCompareExports({
     try {
       setExportError(null);
       const summary = treatmentSummaryColumns(comparison, panels, columns, metrics);
-      downloadTreatmentCsv(
+      downloadComparisonCsv(
         treatmentSummaryCsv(
           comparison.treatments,
           summary,

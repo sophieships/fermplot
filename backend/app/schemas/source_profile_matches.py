@@ -41,6 +41,17 @@ class SourceProfileRevisionDraft(Closed):
     sample_order: Annotated[SampleOrder | None, NotAChoice("Copies the reviewed sample order.")]
 
 
+class LibraryMatchRead(Closed):
+    """A built-in reading, with a draft only when its columns and rules resolve."""
+
+    id: str
+    name: str
+    exact: bool
+    draft: SourceProfileRevisionDraft | None
+    choose_series: bool
+    changes: list[str]
+
+
 class SourceProfileMatchRead(Closed):
     """A live profile whose latest approved revision can read or help review the file.
 

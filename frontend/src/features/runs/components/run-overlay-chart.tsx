@@ -267,6 +267,7 @@ export function RunOverlayChart({
               layout={layout}
               assayResults={groupAssays}
               samples={samples}
+              runClock={seriesCanUseRunAnnotations(group.descriptor)}
               events={seriesCanUseRunAnnotations(group.descriptor) ? events : []}
               onZoomChange={groups.length === 1 ? onZoomChange : undefined}
               axisScales={axisScales}

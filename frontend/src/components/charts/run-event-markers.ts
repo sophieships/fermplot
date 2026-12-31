@@ -8,6 +8,7 @@ import type { MarkAreaComponentOption } from 'echarts/components';
 import type { KindedRunEventSummary, RunDataResponse } from '@/lib/api/endpoints/runs';
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import { type ChartTheme, readableOn } from '@/lib/chart-theme';
+import { eventSourceLabel } from '@/lib/event-source';
 import { numericExtent } from '@/lib/numeric-extent';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { humanizeCode } from '@/lib/status';
@@ -36,30 +37,30 @@ function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
 }
 
 /**
- * Events placed on the elapsed-hours axis. No run start means no markers; an event
+ * Events placed on the elapsed-hours axis. An event
  * outside the plotted span is dropped rather than rescaling the chart to reach it.
  */
 export function runEventMarkers(
   data: RunDataResponse,
   events: readonly KindedRunEventSummary[] | undefined
 ): RunEventMarker[] {
-  if (!events || events.length === 0 || !data.origin_ts_utc) return [];
-  const start = Date.parse(data.origin_ts_utc);
+  if (!events || events.length === 0) return [];
+  const start = Date.parse(data.origin_ts_utc ?? '');
   const extent = plottedTimeExtent(data);
-  if (!Number.isFinite(start) || !extent) return [];
+  if (!extent) return [];
 
   return events
     .flatMap((event) => {
-      if (!event.event_ts_utc) return [];
-      const at = Date.parse(event.event_ts_utc);
-      if (!Number.isFinite(at)) return [];
-      const hours = (at - start) / MS_PER_HOUR;
+      const hours =
+        event.source?.hours ?? (Date.parse(event.event_ts_utc ?? '') - start) / MS_PER_HOUR;
+      if (!Number.isFinite(hours)) return [];
       if (hours < extent[0] || hours > extent[1]) return [];
       return [
         {
           hours,
           label: humanizeCode(event.event_type) || event.event_type,
           kind: event.event_kind,
+          ...(event.source && { source: eventSourceLabel(event.source) }),
         },
       ];
     })
@@ -284,6 +285,15 @@ export function eventAnnotationSeries({
   };
 }
 
+export function visibleMarkerPixel(
+  hours: number,
+  toPx: (hours: number) => number,
+  inPlot: (x: number) => boolean
+) {
+  const x = toPx(hours);
+  return inPlot(x) ? x : null;
+}
+
 // A rule is one pixel wide; the reach is a steady hand either side of it.
 const EVENT_HOVER_REACH_PX = 4;
 
@@ -299,13 +309,10 @@ export function eventHoursNear(
 ): number | null {
   let nearest: { hours: number; distance: number } | null = null;
   for (const { hours } of markers) {
-    const px = toPx(hours);
+    const px = visibleMarkerPixel(hours, toPx, inPlot);
+    if (px === null) continue;
     const distance = Math.abs(px - pointerPx);
-    if (
-      distance <= EVENT_HOVER_REACH_PX &&
-      inPlot(px) &&
-      (!nearest || distance < nearest.distance)
-    ) {
+    if (distance <= EVENT_HOVER_REACH_PX && (!nearest || distance < nearest.distance)) {
       nearest = { hours, distance };
     }
   }
@@ -314,7 +321,13 @@ export function eventHoursNear(
 
 /** The names of the events at an hour, once each. */
 export function eventLabelsAt(markers: readonly RunEventMarker[], hours: number): string[] {
-  return [...new Set(markers.filter((marker) => marker.hours === hours).map((m) => m.label))];
+  return [
+    ...new Set(
+      markers
+        .filter((marker) => marker.hours === hours)
+        .map((m) => (m.source ? `${m.label} · ${m.source}` : m.label))
+    ),
+  ];
 }
 
 /** Never rendered; not a metric label, so a workspace variable name cannot collide with it. */

@@ -24,11 +24,11 @@ http {
   # Invite and reset tokens ride in the query string of these paths, and the two pages send
   # their URL as the Referer: log both without the query string.
   map $uri $request_logged {
-    "~^/(invite/accept|reset-password|api/auth/invite|api/auth/password-reset)/?$" "$request_method $uri $server_protocol";
+    "~^/(invite/accept|reset-password|api/auth/invite|api/auth/password-reset|api/auth/oidc/callback)/?$" "$request_method $uri $server_protocol";
     default $request;
   }
   map $http_referer $referer_logged {
-    "~^(?<referer_page>[^?#]*://[^/?#]*/(invite/accept|reset-password)/?)[?#]" $referer_page;
+    "~^(?<referer_page>[^?#]*://[^/?#]*/(invite/accept|reset-password|api/auth/oidc/callback)/?)[?#]" $referer_page;
     default $http_referer;
   }
 
@@ -107,7 +107,7 @@ http {
 
     # Same proxying as /api/ and /; error_log crit because an upstream failure logs the raw
     # request line and Referer at error level, token included.
-    location ~ ^/api/auth/(invite|password-reset)/?$ {
+    location ~ ^/api/auth/(invite|password-reset|oidc/callback)/?$ {
       error_log /var/log/nginx/error.log crit;
       proxy_read_timeout 300s;
       gzip off;
