@@ -12,6 +12,7 @@ import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { DAYS_FROM_HOURS, formatDuration } from '@/lib/run-utils';
 import { cn } from '@/lib/utils';
+import { RunSetupButton } from './run-setup-button';
 
 interface RunHeaderProps {
   run: RunDetail;
@@ -44,6 +45,12 @@ function runFacts(run: RunDetail): RunFact[] {
           // An experiment name is hyphen-free, so without this it widens the fact row past the page.
           className: 'min-w-0 max-w-full break-words [overflow-wrap:anywhere]',
           testId: 'run-detail-experiment-summary',
+        }
+      : null,
+    run.experiment_id && metadata?.planned_metrics
+      ? {
+          key: 'design',
+          node: 'Experiment factors take precedence over setup targets in analysis.',
         }
       : null,
     { key: 'program', node: corpusValue(metadata, 'program'), mono: true },
@@ -109,6 +116,7 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
             <IconArrowsLeftRight aria-hidden="true" />
             Compare
           </Button>
+          <RunSetupButton runId={run.id} />
           <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
           <RunActionsMenu run={run} onArchived={onArchived} workspaceRole={workspaceRole} />
         </div>

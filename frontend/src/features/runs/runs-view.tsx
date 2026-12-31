@@ -31,6 +31,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
+import { RunSetupButton } from './components/run-setup-button';
 import { RunsNoMatches } from './components/runs-empty-state';
 import { RunsOnboarding } from './components/runs-onboarding';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
@@ -527,12 +528,15 @@ function RunsViewContent() {
               </Button>
             ) : null
           ) : (
-            <Button variant="cta" asChild>
-              <Link to="/upload">
-                <IconUpload aria-hidden="true" className="size-4" />
-                Upload
-              </Link>
-            </Button>
+            <>
+              <RunSetupButton reload={reload} />
+              <Button variant="cta" asChild>
+                <Link to="/upload">
+                  <IconUpload aria-hidden="true" className="size-4" />
+                  Upload
+                </Link>
+              </Button>
+            </>
           )
         }
       >
