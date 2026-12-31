@@ -1,5 +1,6 @@
 import { IconMessageCircle } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
@@ -61,6 +62,7 @@ function Discussion({ target, children }: { target: NoteTarget; children?: React
   const [pins, setPins] = useState<string[]>([]);
   const [filter, setFilter] = useState('');
   const [limit, setLimit] = useState(12);
+  const [expanded, setExpanded] = useState<string[]>([]);
   const [action, setAction] = useState<Action | null>(null);
   const notes = useQuery({
     queryKey: ['notes', scopeKey, target],
@@ -99,8 +101,10 @@ function Discussion({ target, children }: { target: NoteTarget; children?: React
     setPins(ids);
     setFilter('');
     setLimit(12);
+    setExpanded([]);
     setAction(null);
     write.reset();
+    if (target.subject === 'run') void notes.refetch();
     setOpen(true);
   }
   function entry(note: Note) {
@@ -112,6 +116,16 @@ function Discussion({ target, children }: { target: NoteTarget; children?: React
           <strong className="text-foreground">{note.actor_name}</strong>
           <time dateTime={note.created_at}>{formatTimestamp(note.created_at)}</time>
           {note.edited_at && <span title={formatTimestamp(note.edited_at)}>edited</span>}
+          {target.subject === 'experiment' && note.run_id && !note.parent_id && (
+            <Link
+              to="/runs/$id"
+              params={{ id: note.run_id }}
+              search={{ tab: 'data' }}
+              className="underline"
+            >
+              {note.run_name}
+            </Link>
+          )}
           {note.time_hours !== null && <span className="font-mono">{note.time_hours} h</span>}
           {note.column_name && (
             <span>
@@ -242,7 +256,21 @@ function Discussion({ target, children }: { target: NoteTarget; children?: React
               {entry(root)}
               {replies.has(root.id) && (
                 <div className="ml-3 grid gap-3 border-l pl-3">
-                  {replies.get(root.id)?.map(entry)}
+                  {!filter &&
+                    !expanded.includes(root.id) &&
+                    (replies.get(root.id)?.length ?? 0) > 4 && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setExpanded([...expanded, root.id])}
+                      >
+                        Show earlier replies
+                      </Button>
+                    )}
+                  {replies
+                    .get(root.id)
+                    ?.slice(filter || expanded.includes(root.id) ? 0 : -4)
+                    .map(entry)}
                 </div>
               )}
             </article>

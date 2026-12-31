@@ -24581,6 +24581,17 @@
             ],
             "title": "Run Id"
           },
+          "run_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Name"
+          },
           "text": {
             "anyOf": [
               {
@@ -24606,6 +24617,7 @@
         },
         "required": [
           "id",
+          "run_name",
           "run_id",
           "experiment_id",
           "parent_id",

@@ -65,7 +65,7 @@ export function NotePins({
     update();
     instance.on('finished', update);
     return () => {
-      instance.off('finished', update);
+      if (!instance.isDisposed()) instance.off('finished', update);
     };
   }, [instance, notes, origins]);
   if (!context || !instance || !notes?.length) return null;

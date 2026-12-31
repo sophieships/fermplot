@@ -325,7 +325,9 @@ def _iter_members(
 
         if "metadata" in include:
             detail = run_detail_read(db, actor, run).model_dump(mode="json", by_alias=True)
-            if actor.delegated is None and (notes := export_notes(db, run.workspace_id, run.id)):
+            if actor.delegated is None and (
+                notes := list(export_notes(db, run.workspace_id, run.id))
+            ):
                 detail["notes"] = notes
             _write_json(archive, "run.json", detail)
             yield from _write_json_array(

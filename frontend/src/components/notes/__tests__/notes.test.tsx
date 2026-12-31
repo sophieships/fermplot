@@ -14,6 +14,7 @@ const path = '/api/notes/{subject}/{subject_id}';
 const note: Note = {
   id: 'n',
   run_id: 'run',
+  run_name: 'Batch A',
   experiment_id: null,
   parent_id: null,
   principal_id: 'person',
@@ -81,7 +82,7 @@ it('posts a time pin, reads it back and lets another author reply', async () => 
   const api = stubApiFetch();
   const user = userEvent.setup();
   const original = { ...note, principal_id: 'other', text: 'Was the pump checked?' };
-  api.on('get', path, inTurn([], [original]));
+  api.on('get', path, inTurn([], [], [original]));
   api.on('post', path, {
     receipt_id: 'receipt',
     committed_at: note.created_at,
@@ -104,4 +105,77 @@ it('posts a time pin, reads it back and lets another author reply', async () => 
   await user.type(screen.getByRole('textbox', { name: 'Reply' }), 'Yes');
   await user.click(screen.getByText('Post reply'));
   expect(api.lastRequest('post', path).body).toEqual({ text: 'Yes', parent_id: 'n' });
+});
+
+it('sends the chosen source row when readings share an hour and shows the edited author entry', async () => {
+  const api = stubApiFetch();
+  const user = userEvent.setup();
+  const point = { data_source_id: 'source', column_name: 'Glucose', row_index: 8 };
+  const pinned = { ...note, ...point, text: 'Vial leaked', time_hours: 20 };
+  const edited = { ...pinned, text: 'Check vial', edited_at: '2026-05-02T00:00:00Z' };
+  const item = '/api/notes/{subject}/{subject_id}/{note_id}';
+  const receipt = {
+    receipt_id: 'receipt',
+    committed_at: note.created_at,
+    idempotency_key: 'key',
+    operation: 'note.create',
+    status_code: 200,
+    result: { id: note.id },
+  };
+  api.on(
+    'get',
+    path,
+    inTurn([], [], [pinned], [edited], [{ ...edited, text: null, time_hours: null }])
+  );
+  api.on('post', path, receipt);
+  api.on('patch', item, receipt);
+  api.on('delete', item, receipt);
+  api.on('get', '/api/runs/{run_id}/curation-metrics', {
+    metrics: [{ id: 'glucose', label: 'Glucose', count: 2 }],
+  });
+  api.on('get', '/api/data/normalized', {
+    run_id: 'run',
+    total: 2,
+    measurements: [7, 8].map((row_index) => ({
+      ...point,
+      row_index,
+      run_id: 'run',
+      measurement_type_id: 'glucose',
+      measurement_type_version: 1,
+      variable_name: 'glucose',
+      unit: 'g/L',
+      unit_resolution: 'resolved' as const,
+      time_hours: 20,
+      ts_utc: null,
+      value_numeric: 4,
+      curated_value_numeric: 4,
+      quality: 'good' as const,
+      curated_quality: 'good' as const,
+      validation_flags: null,
+    })),
+  });
+  await renderApp(<Notes subject="run" id="run" />, { auth: { role: 'scientist' } });
+  await user.click(await screen.findByRole('button', { name: 'Notes (0)' }));
+  await user.type(screen.getByRole('textbox', { name: 'New note' }), pinned.text);
+  async function choose(name: string, choice: RegExp) {
+    await user.click(screen.getByRole('combobox', { name }));
+    await user.click(await screen.findByRole('option', { name: choice }));
+  }
+  await choose('Pin note', /Pin to reading/);
+  await user.type(screen.getByRole('spinbutton'), '20');
+  await choose('Metric', /Glucose/);
+  await choose('Reading', /row 8/);
+  await user.click(screen.getByText('Post note'));
+  expect(await screen.findByText('Vial leaked')).toBeVisible();
+  expect(api.lastRequest('post', path).body).toEqual({ text: pinned.text, point });
+  await user.click(screen.getByText('Edit'));
+  const editor = screen.getByRole('textbox', { name: 'Edit note' });
+  await user.clear(editor);
+  await user.type(editor, edited.text);
+  await user.click(screen.getByText('Save edit'));
+  expect(await screen.findByText('edited')).toBeVisible();
+  expect(api.lastRequest('patch', item).body).toEqual({ text: edited.text });
+  await user.click(screen.getByText('Delete'));
+  await user.click(screen.getByText('Delete permanently'));
+  expect(await screen.findByText('No notes yet')).toBeVisible();
 });

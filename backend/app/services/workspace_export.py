@@ -9,6 +9,7 @@ import tempfile
 import zipfile
 from collections.abc import Buffer, Iterator
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import IO, Literal
 from typing import cast as type_cast
@@ -485,8 +486,9 @@ def _iter_workspace_members(
             )
 
         if include_audit:
-            if notes := export_notes(db, workspace.id):
-                yield from _write_json_lines(archive, buffer, "notes.jsonl", notes)
+            notes = export_notes(db, workspace.id)
+            if (first := next(notes, None)) is not None:
+                yield from _write_json_lines(archive, buffer, "notes.jsonl", chain([first], notes))
             yield from _write_json_lines(
                 archive,
                 buffer,

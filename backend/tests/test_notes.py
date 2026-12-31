@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Experiment, Note, Run, Workspace
@@ -62,10 +63,8 @@ def test_discussion_roles_and_erasure(client, ingest_auth):
         assert db.get_one(Note, UUID(note_id)).text is None
         history = db.scalars(select(AuditLog).where(AuditLog.target_id == run_id)).all()
         assert len(history) == 4
-        for event in history:
-            assert "Foamed" not in str(event.after_json) and "Overflow" not in str(
-                event.before_json
-            )
+        snapshots = str([(event.before_json, event.after_json) for event in history])
+        assert "Foamed" not in snapshots and "Overflow" not in snapshots
         foreign = Workspace(id=uuid4(), name="Other lab", slug="other-lab")
         db.add(foreign)
         db.flush()
@@ -73,6 +72,9 @@ def test_discussion_roles_and_erasure(client, ingest_auth):
         db.add(hidden)
         db.commit()
         hidden_path = f"/api/notes/run/{hidden.id}"
+        db.get_one(Note, UUID(note_id)).run_id = hidden.id
+        with pytest.raises(IntegrityError):
+            db.flush()
     assert client.get(hidden_path, headers=admin).status_code == 404
     assert client.post(hidden_path, json=body, headers=keyed(admin)).status_code == 404
 
@@ -105,6 +107,8 @@ def test_experiment_reading_search_and_bundles(client, requires_postgres, monkey
     assert client.get(f"/api/notes/run/{run_id}", headers=headers).json() == [note]
     found = client.get("/api/runs?search=LEAKED", headers=headers).json()["runs"]
     assert [row["id"] for row in found] == [run_id]
+    studies = client.get("/api/experiments?search=leaked", headers=headers).json()["experiments"]
+    assert [row["id"] for row in studies] == [str(experiment_id)]
     export = client.get(f"/api/runs/{run_id}/export?include=metadata", headers=headers)
     assert export.status_code == 200, export.text
     with zipfile.ZipFile(io.BytesIO(export.content)) as bundle:

@@ -34,6 +34,7 @@ class NoteRef(ResponseModel):
 
 
 class NoteRead(NoteRef):
+    run_name: str | None = None
     run_id: UUID | None
     experiment_id: UUID | None
     parent_id: UUID | None

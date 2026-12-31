@@ -54,8 +54,9 @@ pin while retaining the thread identity for replies. Audit entries identify the 
 its subject without copying the text.
 
 Experiment pins also appear on the selected run. Time pins use elapsed hours. Reading pins
-record a source cell and its elapsed hour. Notes leave quality flags and data revisions
-unchanged. Run search includes discussion text. Run bundles include notes in `run.json`
+follow the source cell at its current hour and disappear from the plot when it is absent.
+Notes leave quality flags and data revisions unchanged. Run and experiment searches
+include discussion text. Run bundles include notes in `run.json`
 with metadata, and full workspace bundles include `notes.jsonl` when notes exist.
 Delegated credentials cannot access or search discussions.
 

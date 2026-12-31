@@ -1,13 +1,14 @@
 """Discussion references never enter scientific inputs or retain text in the audit trail."""
 
+from collections.abc import Iterator
 from uuid import UUID, uuid4
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.orm import Session
 
 from app.auth import assert_admitted_workspace_role, workspace_not_found
 from app.core.clock import transaction_now
-from app.models.domain import AuditAction, MeasurementChannel, Note, TargetType
+from app.models.domain import AuditAction, MeasurementChannel, Note, Run, TargetType
 from app.schemas.notes import NoteCreate, NoteEdit, NoteRead, Subject
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
@@ -27,23 +28,51 @@ def _notes(workspace_id: UUID, subject: Subject, subject_id: UUID) -> Select[Not
     return select(Note).where(Note.workspace_id == workspace_id, owner == subject_id)
 
 
+def _point_hours(note: Note | type[Note]) -> Select[float]:
+    channel = MeasurementChannel
+    position = func.array_position(channel.row_index, note.row_index)
+    return select(channel.time_hours[position]).where(
+        channel.workspace_id == note.workspace_id,
+        channel.run_id == note.run_id,
+        channel.data_source_id == note.data_source_id,
+        channel.column_name == note.column_name,
+        position.is_not(None),
+    )
+
+
+def _read(db: Session, query: Select[Note]) -> Iterator[NoteRead]:
+    # A reprocess may move or remove the cell. Never mark its old hour on the new plot.
+    hours = case(
+        (Note.data_source_id.is_not(None), _point_hours(Note).scalar_subquery()),
+        else_=Note.time_hours,
+    )
+    rows = (
+        query.add_columns(Run.name, hours)
+        .outerjoin(Run, Run.id == Note.run_id)
+        .order_by(Note.created_at, Note.id)
+        .execution_options(yield_per=500)
+    )
+    for row, run_name, elapsed in db.execute(rows):
+        record = NoteRead.model_validate(row, from_attributes=True)
+        record.run_name = run_name
+        record.time_hours = elapsed
+        yield record
+
+
 def list_notes(
     db: Session, workspace_id: UUID, subject: Subject, subject_id: UUID
 ) -> list[NoteRead]:
-    rows = db.scalars(_notes(workspace_id, subject, subject_id).order_by(Note.created_at, Note.id))
-    return [NoteRead.model_validate(row, from_attributes=True) for row in rows]
+    return list(_read(db, _notes(workspace_id, subject, subject_id)))
 
 
 def export_notes(
     db: Session, workspace_id: UUID, run_id: UUID | None = None
-) -> list[dict[str, object]]:
+) -> Iterator[dict[str, object]]:
     query = select(Note).where(Note.workspace_id == workspace_id)
     if run_id is not None:
         query = query.where(Note.run_id == run_id)
-    return [
-        NoteRead.model_validate(row, from_attributes=True).model_dump(mode="json")
-        for row in db.scalars(query.order_by(Note.created_at, Note.id))
-    ]
+    for row in _read(db, query):
+        yield row.model_dump(mode="json")
 
 
 def _create(
@@ -77,22 +106,12 @@ def _create(
     if (body.point or body.time_hours is not None) and note.run_id is None:
         raise workspace_not_found()
     if point := body.point:
-        channel = MeasurementChannel
-        position = func.array_position(channel.row_index, point.row_index)
-        note.time_hours = db.scalar(
-            select(channel.time_hours[position]).where(
-                channel.workspace_id == ctx.workspace_id,
-                channel.run_id == note.run_id,
-                channel.data_source_id == point.data_source_id,
-                channel.column_name == point.column_name,
-                position.is_not(None),
-            )
-        )
-        if note.time_hours is None:
-            raise workspace_not_found()
         note.data_source_id = point.data_source_id
         note.column_name = point.column_name
         note.row_index = point.row_index
+        note.time_hours = db.scalar(_point_hours(note))
+        if note.time_hours is None:
+            raise workspace_not_found()
     db.add(note)
     return note
 
