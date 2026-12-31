@@ -86,6 +86,19 @@ describe('refresh-once-on-401', () => {
     expect(assign).toHaveBeenCalledWith('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
   });
 
+  it('marks a refused workspace request as an expired session on return to sign-in', async () => {
+    apiClient.setActiveWorkspace('workspace');
+    try {
+      fetchMock.mockResolvedValueOnce(json({ detail: 'Missing session token' }, 401));
+      await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);
+      const target = new URL(assign.mock.calls[0][0], location.origin);
+      expect(target.searchParams.get('expired')).toBe('1');
+      expect(target.searchParams.get('next')).toBe('/runs/abc?tab=data');
+    } finally {
+      apiClient.setActiveWorkspace(null);
+    }
+  });
+
   it('removes the signed-in entries of a session whose refresh was refused', async () => {
     const tab = new Map([
       ['fermplot.signed-in.alice:ws-1.command.source_files.split.s1', '{"key":"k"}'],

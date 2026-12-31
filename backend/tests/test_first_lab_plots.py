@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 import zipfile
 
 import pytest
@@ -11,7 +12,10 @@ from app.db.database import SessionLocal
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType
+from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import create_run, ingest, ingest_session
+from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged
+from tests.upload_fixtures import previewing as previewing
 
 pytestmark = pytest.mark.integration
 
@@ -34,8 +38,9 @@ def _last(client, headers, run_id):
     return response.json()["runs"][0]["metrics"][0]["value"]
 
 
-def test_install_plots_and_calculates_from_explicit_units(
-    requires_postgres, monkeypatch, tmp_path, client
+@pytest.mark.parametrize("probe_headers", ["pH (pH),DO (%),OD600 (AU)", "pH,DO (%),OD600"])
+def test_starter_catalogue_plots_and_calculates_on_first_upload(
+    requires_postgres, monkeypatch, tmp_path, client, probe_headers
 ):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     with SessionLocal() as db:
@@ -44,10 +49,13 @@ def test_install_plots_and_calculates_from_explicit_units(
                 MeasurementType.code.in_([r["code"] for r in get_metrics()])
             )
         )
-        seed_metrics(db, install=True)
+        seed_metrics(db, starter=True)
     headers = {"Authorization": ingest_session()}
     run_id = create_run("First culture")
-    file = "Time (h),temperature (°C),pH (pH),DO (%),OD600 (AU),glucose (mg/L)\n0,25,7,50,0.1,1000\n1,26,7.1,51,0.2,900\n"
+    file = (
+        f"Time (h),temperature (°C),{probe_headers},glucose (mg/L)\n"
+        "0,25,7,50,0.1,1000\n1,26,7.1,51,0.2,900\n"
+    )
     job = ingest(client, headers["Authorization"], "first.csv", file, run_id)
     assert job["status"] == "completed", job
     data = _data(client, headers, run_id)
@@ -98,6 +106,44 @@ def test_reported_readings_keep_their_units_and_stay_out_of_summary(
         rows = list(csv.DictReader(io.StringIO(bundle.read("timeseries.csv").decode())))
     assert all(row["ineligibility_reason"] for row in rows)
     assert sorted(float(row["value"]) for row in rows) == [25, 26, 745, 810]
+
+
+def test_a_source_column_keeps_its_review_reason_and_its_omitted_cell(previewing, client):
+    columns = ["Time (h)", "Temp (°C)", "Fluorimeter 2 (RFU)"]
+    content = (",".join(columns) + "\n0,31,47\n1,32,blocked\n2,33,51\n").encode()
+    layout = profile(columns, [HOURS, value(), value()])
+    staged = _staged(client, previewing, "mixed.csv", content)
+    preview = _previewed(client, previewing, staged, layout, "UTC")
+    (probe,) = [s for s in preview["series"] if s["channel"] == columns[2]]
+    assert probe["withheld"] == "mapping_unconfirmed"
+    (omission,) = preview["accounting"]["omissions"]
+    assert (omission["code"], omission["count"]) == ("value_not_numeric", 1)
+    assert omission["items"][0]["text"] == "blocked"
+
+    run = create_run("Partly readable detector")
+    _promoted(client, previewing, staged, layout, "UTC", run)
+    _ingest()
+    params = {"series_representation": "acquisition-v2"}
+    data = _data(client, previewing, run)
+    (reported,) = data["reported_variables"]
+    assert (reported["times"], reported["values"], reported["unit"]) == ([0, 2], [47, 51], "RFU")
+    assert reported["display_only_reason"] == "mapping_unconfirmed"
+    assert ("import_gap", 1) in [(w["code"], w["count"]) for w in data["warnings"]]
+    comparison = client.post(
+        "/api/runs/compare", headers=previewing, json={**params, "run_ids": [run]}
+    )
+    assert comparison.status_code == 200, comparison.text
+    assert [s["variable_name"] for s in comparison.json()["series"]] == ["temperature"]
+    sources = client.get(f"/api/runs/{run}/data-sources", headers=previewing).json()
+    assert sources["data_sources"][0]["omissions"] == [omission]
+    bundle = client.get(f"/api/runs/{run}/export?include=timeseries", headers=previewing)
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        cells = list(csv.DictReader(archive.read("timeseries.csv").decode().splitlines()))
+    assert manifest["import_omissions"][0]["omissions"] == [omission]
+    assert [
+        (float(r["value"]), r["ineligibility_reason"]) for r in cells if r["unit"] == "RFU"
+    ] == [(47, "mapping_unconfirmed"), (51, "mapping_unconfirmed")]
 
 
 def test_private_column_across_matching_layouts(requires_postgres, monkeypatch, tmp_path, client):

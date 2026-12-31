@@ -44,6 +44,7 @@ class _SuggestionSeries:
     unit_id: UUID | None
     unit: str | None
     points: ChannelPoints | list[SuggestionPoint]
+    import_gap: bool = False
 
     def holds_numbers(self, qualities: tuple[SelectableQuality, ...] | None = None) -> bool:
         if isinstance(self.points, ChannelPoints):
@@ -100,7 +101,11 @@ def _numeric_series(
     for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
         identity = channel.identity
         series = _SuggestionSeries(
-            identity.acquisition, identity.unit_id, identity.unit, channel.points
+            identity.acquisition,
+            identity.unit_id,
+            identity.unit,
+            channel.points,
+            channel.import_gap,
         )
         if identity.measurement_type_id is not None and series.holds_numbers():
             numeric.setdefault(identity.measurement_type_id, []).append(series)
@@ -220,6 +225,8 @@ def read_growth_suggestion(
         acquisition=series.acquisition,
         unit=series.unit,
     )
+    if series.import_gap:
+        return of_series(outcome="no_window", message="Readings were left out during import.")
     unit_id = series.unit_id
     if unit_id is not None and not log_chain_compatible(
         unit_id, {unit.id: unit for unit in db.scalars(select(Unit))}

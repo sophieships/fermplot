@@ -7,14 +7,14 @@ import click
 from sqlalchemy import select
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from app.db.seeds.initial import approve_initial_catalogue, initial_units
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.species import seed_species
+from app.db.seeds.starter import seed_approvals, starter_storage
 from app.db.seeds.workspaces import PERSONAS, WORKSPACES, PersonaSeed, membership_id
 from app.models.domain import (
     MeasurementType,
     Role,
-    Run,
+    Unit,
     User,
     UserRole,
     Workspace,
@@ -30,14 +30,14 @@ def cli() -> None:
 
 @cli.command()
 @click.option("--dry-run", is_flag=True, help="Show what would be created without making changes")
-@click.option("--install", is_flag=True, help="Activate shipped decisions on a new installation")
-def metrics(dry_run: bool, install: bool) -> None:
+@click.option("--starter", is_flag=True, help="Install release approvals on the first seed")
+def metrics(dry_run: bool, starter: bool) -> None:
     """Seed the species catalogue and the common bioprocess metrics."""
     from app.db.database import SessionLocal
 
     db = SessionLocal()
     try:
-        seed_metrics(db, dry_run, install=install)
+        seed_metrics(db, dry_run, starter=starter)
     except Exception as e:  # CLI boundary: roll back, report, exit 1
         db.rollback()
         click.echo(f"Error seeding metrics: {e}", err=True)
@@ -198,6 +198,7 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
     _preflight_membership_identities(db)
 
     action_count = 0
+    created_workspaces = []
     for workspace_seed in WORKSPACES:
         workspace = _require_seed_identity(
             db,
@@ -214,6 +215,7 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         if workspace is None:
             workspace = Workspace(id=workspace_seed.id, slug=workspace_seed.slug)
             db.add(workspace)
+            created_workspaces.append(workspace_seed.id)
         workspace.name = workspace_seed.name
         workspace.status = "active"
 
@@ -244,27 +246,20 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         _reconcile_persona_platform_roles(db, persona, roles, dry_run=dry_run)
 
     if not dry_run:
-        db.commit()
+        with starter_storage(db, created_workspaces):
+            db.commit()
     click.echo(f"\nSummary: {action_count} deterministic records processed")
     if dry_run:
         click.echo("(dry-run mode - no changes made)")
 
 
-def seed_metrics(db: Session, dry_run: bool = False, *, install: bool = False) -> None:
+def seed_metrics(db: Session, dry_run: bool = False, *, starter: bool = False) -> None:
     """Insert the seeded species, then the seeded metrics, that are missing.
 
     Every existing species and metric is left unchanged.
     """
     seed_species(db, dry_run)
     existing = set(db.scalars(select(MeasurementType.code)))
-    fresh = (
-        install
-        and not dry_run
-        and not any(m["code"] in existing for m in get_metrics())
-        and db.scalar(select(User.id).limit(1)) is None
-        and db.scalar(select(Run.id).limit(1)) is None
-    )
-    targets = initial_units(db) if fresh else {}
     created = kept = 0
 
     for metric_data in get_metrics():
@@ -275,11 +270,26 @@ def seed_metrics(db: Session, dry_run: bool = False, *, install: bool = False) -
         created += 1
         click.echo(f"  [CREATE] {code}")
         if not dry_run:
-            db.add(MeasurementType(**metric_data, default_unit_id=targets.get(code)))
-    if fresh:
-        approve_initial_catalogue(db)
+            metric = MeasurementType(**metric_data)
+            if code == "airflow_vvm":
+                unit = db.scalar(select(Unit).where(Unit.symbol == "vvm"))
+                if unit is None:
+                    unit = Unit(
+                        symbol="vvm",
+                        name="Air volumes per working volume per minute",
+                        unit_type="volumetric_aeration",
+                    )
+                    db.add(unit)
+                    db.flush()
+                if unit.base_unit_id is not None:
+                    raise ValueError("The vvm unit must be independent of volumetric flow")
+                metric.default_unit_id = unit.id
+            db.add(metric)
 
     if not dry_run:
+        if starter and not kept:
+            db.flush()
+            seed_approvals(db)
         db.commit()
 
     click.echo(f"\nSummary: {created} created, {kept} already present and left unchanged")

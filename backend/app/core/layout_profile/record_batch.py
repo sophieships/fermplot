@@ -9,6 +9,7 @@ class RecordBatch(Protocol):
     """Collect preview evidence before the executor discards each batch."""
 
     counts: dict[str, int]
+    omission_offset: int
 
     def add(self, records: list[RawRecord], header_row: int) -> None: ...
     def retained(self) -> list[RawRecord]: ...

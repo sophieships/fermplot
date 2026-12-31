@@ -37,7 +37,6 @@ from app.schemas.source_files import PREVIEW_BODY_BYTES
 from app.schemas.source_profiles import SourceProfileReceiptRead
 from app.services import profile_library as library
 from app.services import source_profiles as service
-from app.services import upload_storage
 from app.services.command_receipts import CommandRequest
 from app.services.gas_flow_check import GasProblem
 from app.services.source_profile_examples import read_example
@@ -164,7 +163,7 @@ def import_profile_library_entry(
         example = read_example(
             db,
             visible_staged_file(db, active_workspace(actor).id, body.source_file_id),
-            upload_storage.resolve_upload_storage_dir(),
+            actor,
             layout,
             body.timezone,
             rules,

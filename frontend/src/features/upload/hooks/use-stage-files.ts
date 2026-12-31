@@ -49,7 +49,12 @@ export function useStageFiles(afterStage?: (file: File, id: string) => Promise<v
 
   /** Undefined until the file is sent, null once it is staged, else why it was not. */
   const outcomeOf = (file: File) => failures.get(fileIdentity(file));
-  return { stage, busy, outcomeOf };
+  function restage(file: File) {
+    const id = fileIdentity(file);
+    if (staged.current.delete(id)) keys.current.delete(id);
+    return stage([file]);
+  }
+  return { stage, restage, busy, outcomeOf };
 }
 
 export type FileStaging = ReturnType<typeof useStageFiles>;

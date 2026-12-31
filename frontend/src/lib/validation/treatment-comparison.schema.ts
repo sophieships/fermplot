@@ -330,6 +330,7 @@ export const TreatmentComparisonPayloadSchema = z
           'missing_absolute_timestamps',
           'metadata_incomplete',
           'missing_relative_time',
+          'import_gap',
           'non_numeric_skipped',
           'no_curated_measurements',
         ]),

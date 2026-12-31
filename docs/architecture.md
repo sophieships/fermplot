@@ -167,9 +167,6 @@ flowchart LR
   version, unit binding, review or evidence until reprocessing assigns the metric.
   Only the run plot and export include those channels. A saved layout decision is
   scoped to the source workspace and the parser, header, column and units.
-- A fresh installer registers the shipped canonical units and their unambiguous source
-  unit families through the catalogue plan validator. Missing units are withheld.
-  Rerunning the installer leaves existing catalogues and reviews alone.
 - **Run origin:** `runs.origin_ts_utc` is the instant elapsed hours count from. A person
   declares it, or a successful ingestion derives it from the earliest timestamp in its
   file; a derived origin never replaces a declared one. The first derived origin gives
@@ -234,7 +231,7 @@ stateDiagram-v2
 ```
 
 Background work (ingestion, response evaluation, response previews, async artifact
-materialization, and source-profile matching) runs in the worker process from the shared
+materialization, staged file review, and source-profile matching) runs in the worker process from the shared
 `jobs` table (`docs/ops/stuck-states.md` covers recovery):
 
 - **Slots and backends:** per-workspace concurrency slot pools bound parallelism without
