@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
 import {
   type MetricApproval,
   type MetricCreateDTO,
@@ -9,6 +8,7 @@ import {
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 
 function getErrorMessage(error: unknown, action: string): string {
   if (isAPIError(error)) {
