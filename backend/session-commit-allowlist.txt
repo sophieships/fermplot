@@ -33,7 +33,7 @@ backend/app/db/scientific_readiness.py::write_inventory
 backend/app/db/seeds/runner.py::seed_development
 backend/app/db/seeds/runner.py::seed_metrics
 backend/app/services/attempt_lease.py::AttemptProgress.record
-backend/app/services/retained_snapshot_budget.py::scientific_snapshot
+backend/app/services/retained_execution.py::_scientific_snapshot
 backend/app/services/retained_storage.py::storage_transaction
 backend/app/services/retained_storage.py::storage_transaction
 backend/app/workers/artifact_control.py::publish_materialization

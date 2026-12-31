@@ -73,6 +73,15 @@ ORIGIN_ADAPTER = TypeAdapter(ObservationOrigin)
 
 
 @dataclass(frozen=True, slots=True)
+class SnapshotBudget:
+    wall_seconds: float
+    statement_ms: int
+    lock_ms: int
+    row_limit: int
+    count_before_extraction: bool
+
+
+@dataclass(frozen=True, slots=True)
 class RetainedInputView:
     """One named balance input through the retained acquisition and conversion boundary."""
 

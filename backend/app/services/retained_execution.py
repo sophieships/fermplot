@@ -3,14 +3,15 @@ from __future__ import annotations
 import json
 import platform
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -20,6 +21,7 @@ from app.auth import (
     workspace_not_found,
 )
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
+from app.db.transaction_budget import transaction_budget
 from app.models.domain import MeasurementType, Run
 from app.schemas.auth import Principal
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateApproval
@@ -49,11 +51,11 @@ from app.services.retained_input_files import MAX_CHUNK_BYTES, MAX_CHUNKS, Retai
 from app.services.retained_reservation import ScalarReservation, retained_bytes
 from app.services.retained_snapshot import (
     RecordContext,
+    SnapshotBudget,
     output_reason,
     resolve_window,
     select_acquisition,
 )
-from app.services.retained_snapshot_budget import SnapshotBudget, scientific_snapshot
 from app.services.retained_storage import RetainedStorageError, storage_transaction
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import ReasonCode, ScalarResult, evaluate, version_digest
@@ -85,6 +87,31 @@ class _StreamedSnapshot:
     evidence: tuple[ScalarSourceEvidence, ...]
     references: tuple[RetainedSourceReference, ...]
     proofs: tuple[RetainedFile, ...]
+
+
+@contextmanager
+def _scientific_snapshot(
+    bind: Engine,
+    guard: retained_publication.PreparationGuard,
+    budget: SnapshotBudget,
+) -> Generator[Session]:
+    try:
+        with bind.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
+            with (
+                connection.begin(),
+                transaction_budget(
+                    connection,
+                    timeout_ms=max(int(budget.wall_seconds * 1000), 1),
+                    lock_timeout_ms=budget.lock_ms,
+                    statement_timeout_ms=budget.statement_ms,
+                ),
+            ):
+                connection.execute(text("SET TRANSACTION READ ONLY"))
+                guard.register_backend(connection)
+                with Session(connection, autoflush=False) as db:
+                    yield db
+    finally:
+        guard.clear_backend()
 
 
 def _stream_scalar_snapshot(
@@ -399,7 +426,7 @@ def prepare_retained_scalar(
         attempt_guard.check_active()
 
     writer = retained_publication._ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
-    with scientific_snapshot(bind, attempt_guard, RETAINED_BUDGET) as db:
+    with _scientific_snapshot(bind, attempt_guard, RETAINED_BUDGET) as db:
         snapshot = _stream_scalar_snapshot(
             db,
             workspace_id=workspace_id,
@@ -468,7 +495,7 @@ def prepare_scalar_preview(
         row_limit=PREVIEW_ROW_LIMIT,
         count_before_extraction=True,
     )
-    with scientific_snapshot(bind, preparation_guard, budget) as db:
+    with _scientific_snapshot(bind, preparation_guard, budget) as db:
         snapshot = _stream_scalar_snapshot(
             db,
             workspace_id=workspace_id,

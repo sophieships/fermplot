@@ -25,7 +25,7 @@ from app.schemas.retained_balance import BalanceManifestContext
 from app.services.balance.retained.resolve import stream_balance
 from app.services.response_result_choices import balance_result_choices
 from app.services.retained_catalogue import MAX_CONTEXT_BYTES
-from app.services.retained_execution import RETAINED_BUDGET
+from app.services.retained_execution import RETAINED_BUDGET, _scientific_snapshot
 from app.services.retained_publication import (
     PreparationGuard,
     PreparedBalanceManifest,
@@ -33,7 +33,6 @@ from app.services.retained_publication import (
     _root_digest,
 )
 from app.services.retained_reservation import ScalarReservation
-from app.services.retained_snapshot_budget import scientific_snapshot
 from app.services.retained_storage import RetainedStorageError, storage_transaction
 
 
@@ -83,7 +82,7 @@ def prepare_retained_balance(
         guard.check_active()
 
     writer = _ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
-    with scientific_snapshot(bind, guard, RETAINED_BUDGET) as db:
+    with _scientific_snapshot(bind, guard, RETAINED_BUDGET) as db:
         if run_declaration is None:
             spec, version = _pinned_spec(db, workspace_id, spec_version_id)
         else:
