@@ -186,12 +186,14 @@ test('compares two runs on the same chart', async ({ page, expectResponseDuring 
     await expect(upload.getByText('Completed', { exact: true })).toBeVisible({ timeout: 20_000 });
   }
   await sidebar.getByRole('link', { name: 'Runs', exact: true }).click();
+  await page.setViewportSize({ width: 720, height: 450 });
   for (const run of runs) {
     await page.getByRole('checkbox', { name: `Select ${run.name}`, exact: true }).check();
   }
   await page.getByRole('button', { name: 'Compare 2 runs', exact: true }).click();
 
   await expect(page).toHaveURL((url) => url.pathname === '/analytics/compare');
+  await page.setViewportSize({ width: 1280, height: 720 });
   const plot = page.getByRole('img', {
     name: /^Temperature: 2 independent series in 2 runs/,
   });
