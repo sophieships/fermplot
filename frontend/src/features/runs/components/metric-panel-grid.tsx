@@ -23,12 +23,13 @@ import {
 import { eventLabelsAt } from '@/components/charts/run-event-markers';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
-import type { SeriesDescriptor } from '@/lib/series-identity';
+import { type SeriesDescriptor, seriesCanUseRunAnnotations } from '@/lib/series-identity';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 export interface MetricPanelPlot {
+  observationOrigins?: ObservationOrigin[];
   descriptors?: SeriesDescriptor[];
   pointNotes?: (string | null)[];
   cursorStops?: readonly number[];
@@ -221,6 +222,12 @@ export function MetricPanelGrid({
                 groupId={groupId}
                 footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
                 chart={charts[slot]}
+                pins={
+                  panel.observationOrigins && {
+                    origins: panel.observationOrigins,
+                    runClock: panel.descriptors?.every(seriesCanUseRunAnnotations),
+                  }
+                }
                 gutterPx={gutterPx}
                 titleDetail={
                   (panel.descriptors?.length ?? 0) > 1

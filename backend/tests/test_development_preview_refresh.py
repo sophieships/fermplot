@@ -16,6 +16,8 @@ from app.models.domain import (
     ExperimentReferenceRun,
     MeasurementChannel,
     MeasurementType,
+    Note,
+    ReferenceMember,
     Run,
     UploadedFile,
     Workspace,
@@ -227,8 +229,9 @@ def test_preview_bootstrap_refreshes_only_its_own_runs(
 
 
 @pytest.mark.integration
-def test_preview_bootstrap_keeps_a_run_used_as_a_study_reference(
-    development_db, tmp_path, monkeypatch, capsys, api_client, principal_factory
+@pytest.mark.parametrize("dependency", [ExperimentReferenceRun, Note, ReferenceMember])
+def test_preview_bootstrap_keeps_a_run_with_a_dependency(
+    development_db, tmp_path, monkeypatch, capsys, api_client, principal_factory, dependency
 ):
     adopt_corpus_gas_units()
     db = development_db
@@ -254,20 +257,47 @@ def test_preview_bootstrap_keeps_a_run_used_as_a_study_reference(
         workspace_name=workspace.name,
     )
     client = api_client(principal=actor)
-    created = _create(client)
-    assert created.status_code == 201, created.text
-    experiment_id = created.json()["result"]["id"]
-    url = f"/api/experiments/{experiment_id}"
-    referenced = client.post(
-        f"{url}/reference-runs",
-        json={"run_id": str(run_id), "label": "Hand-picked reference", "position": 1},
-        headers={
-            "Idempotency-Key": "preview-reference",
-            "If-Match": client.get(url).headers["ETag"],
-        },
-    )
-    assert referenced.status_code == 200, referenced.text
-    reference_id = db.scalars(select(ExperimentReferenceRun.id)).one()
+    if dependency is ReferenceMember:
+        referenced = client.post(
+            "/api/reference-sets",
+            json={"name": "Weekly", "run_ids": [str(run_id)]},
+            headers={"Idempotency-Key": "preview-reference-set"},
+        )
+    elif dependency is Note:
+        channel = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
+        ).first()
+        referenced = client.post(
+            f"/api/notes/run/{run_id}",
+            json={
+                "text": "Check sample",
+                "point": {
+                    "data_source_id": str(channel.data_source_id),
+                    "column_name": channel.column_name,
+                    "row_index": channel.row_index[0],
+                },
+            },
+            headers={"Idempotency-Key": "preview-pin"},
+        )
+    else:
+        created = _create(client)
+        assert created.status_code == 201, created.text
+        experiment_id = created.json()["result"]["id"]
+        url = f"/api/experiments/{experiment_id}"
+        referenced = client.post(
+            f"{url}/reference-runs",
+            json={"run_id": str(run_id), "label": "Hand-picked reference", "position": 1},
+            headers={
+                "Idempotency-Key": "preview-reference",
+                "If-Match": client.get(url).headers["ETag"],
+            },
+        )
+    if dependency is ReferenceMember:
+        assert referenced.status_code == 201, referenced.text
+        reference_id = referenced.json()["result"]["id"]
+    else:
+        assert referenced.status_code == 200, referenced.text
+        reference_id = db.scalars(select(dependency.id)).one()
     _preview_cli(monkeypatch, db, workspace, regenerated, retained)
     capsys.readouterr()
 
@@ -275,10 +305,14 @@ def test_preview_bootstrap_keeps_a_run_used_as_a_study_reference(
 
     lines = capsys.readouterr().err.splitlines()
     assert len(lines) == 1
-    assert f"experiment_reference_runs ids={reference_id}" in lines[0]
+    assert f"{dependency.__tablename__} ids={reference_id}" in lines[0]
     assert first.corpus_fingerprint in lines[0]
     assert read_manifest(regenerated)[0]["corpus_fingerprint"] in lines[0]
     db.expire_all()
     assert db.scalars(select(Run.id).where(Run.workspace_id == workspace.id)).one() == run_id
-    assert db.get_one(ExperimentReferenceRun, reference_id).run_id == run_id
+    if dependency is ReferenceMember:
+        [saved] = client.get("/api/reference-sets").json()
+        assert saved["run_ids"] == [str(run_id)]
+    else:
+        assert db.get_one(dependency, reference_id).run_id == run_id
     assert db.scalars(select(CorpusLoad.corpus_fingerprint)).one() == first.corpus_fingerprint
