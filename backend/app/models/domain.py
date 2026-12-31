@@ -417,9 +417,6 @@ from app.models.reports import (
     _REPORT_PUBLISHER as _REPORT_PUBLISHER,
 )
 from app.models.reports import (
-    REPORT_CHART_PANEL_LIMIT as REPORT_CHART_PANEL_LIMIT,
-)
-from app.models.reports import (
     REPORT_ITEM_LIMIT as REPORT_ITEM_LIMIT,
 )
 from app.models.reports import (
