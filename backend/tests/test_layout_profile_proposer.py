@@ -137,7 +137,7 @@ def test_a_restarting_clock_offers_each_series_of_the_column_that_explains_it() 
     drafted = answer(proposal, {question.id: "1:V2"})
 
     offered = {option.id: option.explains for option in question.options}
-    assert offered == {"1:V1": 1, "1:V2": 1, "none": 0}
+    assert offered == {"1:V1": 1, "1:V2": 1}
     find = ["Time (h)", "Vessel", "pH"]
     assert drafted == profile(find, [HOURS, SERIES_KEY, value()], series="V2")
 
@@ -390,7 +390,7 @@ def test_a_question_whose_answers_miss_the_answer_profile_is_scored_missed() -> 
         ({}, "layout_answer_invalid"),
         ({"q1": "V3"}, "layout_answer_invalid"),
         ({"q1": "1:V1", "q9": "none"}, "layout_answer_invalid"),
-        ({"q1": "none"}, "layout_answer_unreadable"),
+        ({"q1": "none"}, "layout_answer_invalid"),
     ],
     ids=["unanswered", "unknown option", "unknown question", "unreadable option"],
 )

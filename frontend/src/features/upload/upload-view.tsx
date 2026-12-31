@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
+import { getRouteApi, Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { IngestionStatus } from '@/components/ingestion-status';
 import { LoadError } from '@/components/load-error';
@@ -20,12 +20,10 @@ import { UuidSchema } from '@/lib/validation/common.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { JobOutput } from './components/job-output';
-import { LazyLayoutReview } from './components/lazy-readers';
 import { OpenUploads } from './components/open-uploads';
 import type { DestinationSelection } from './components/upload-destination-picker';
 import { readAsLabel } from './components/upload-read-options';
 import { RecentJobs, useIngestionJobs } from './hooks/use-ingestion-jobs';
-import { usePlainUpload } from './hooks/use-plain-upload';
 import type { ChosenRun } from './lib/layout-split';
 
 const uploadRoute = getRouteApi('/_dashboard/upload');
@@ -126,56 +124,6 @@ function initialDestinationFromUrl(search: {
   return { experimentId: experimentId.data, unitId: unitId.data };
 }
 
-function StagedReview({
-  run,
-  id,
-  timezone,
-  onQueued,
-}: {
-  id: string;
-  timezone: string;
-  onQueued: () => void;
-  run?: ChosenRun | null;
-}) {
-  const { scopeKey } = useCurrentUser();
-  const navigate = useNavigate();
-  const upload = usePlainUpload(run?.id);
-  const [busy, setBusy] = useState(false);
-  const source = useQuery({
-    queryKey: ['source-file', scopeKey, id],
-    queryFn: ({ signal }) => sourceFilesAPI.get(id, { signal }),
-  });
-  const close = () => void navigate({ to: '/upload', replace: true });
-  if (source.isError)
-    return <LoadError error={source.error} onRetry={() => void source.refetch()} />;
-  if (!source.data) return <Skeleton className="h-40 w-full" />;
-  const file = { stagedId: id, name: source.data.original_name };
-  return (
-    <section>
-      <h2>{file.name}</h2>
-      {upload.error && <p role="alert">{upload.error}</p>}
-      <LazyLayoutReview
-        lastReading={run?.run_end_ts_utc}
-        file={file}
-        timezone={timezone}
-        busy={busy}
-        blockedReason={null}
-        onLeaveOut={close}
-        onUpload={(stagedId, revision, kind) => {
-          setBusy(true);
-          void upload.promote(file, stagedId, revision, kind, timezone).then((outcome) => {
-            setBusy(false);
-            if (outcome) {
-              onQueued();
-              close();
-            }
-          });
-        }}
-      />
-    </section>
-  );
-}
-
 export default function UploadView() {
   const { scopeKey, principal } = useCurrentUser();
   // Advisory, like the other role gates: `POST /upload` requires a technician and still decides.
@@ -183,7 +131,12 @@ export default function UploadView() {
   const queryClient = useQueryClient();
   const capabilities = useSessionCapabilities();
   const search = uploadRoute.useSearch();
-  const review = UuidSchema.safeParse(search.review);
+  const reviewId = canUpload && UuidSchema.safeParse(search.review).data;
+  const review = useQuery({
+    queryKey: ['staged-source-file', scopeKey, reviewId],
+    queryFn: ({ signal }) => sourceFilesAPI.get(reviewId || '', { signal }),
+    enabled: !!reviewId,
+  });
   const navigate = uploadRoute.useNavigate();
   const [picked, setPicked] = useState<{ scopeKey: string; run: ChosenRun } | null>(null);
   const choice = picked?.scopeKey === scopeKey ? picked.run : null;
@@ -225,6 +178,11 @@ export default function UploadView() {
     [queryClient, scopeKey]
   );
 
+  if (reviewId && !review.data) {
+    if (review.isError)
+      return <LoadError error={review.error} onRetry={() => void review.refetch()} />;
+    return <Skeleton className="h-40" />;
+  }
   if (search.run_id !== undefined && !target.data) {
     if (target.isPending) return <Skeleton className="h-40" />;
     if (target.isError)
@@ -257,35 +215,40 @@ export default function UploadView() {
             <LoadError error={target.error} onRetry={() => void target.refetch()} />
           )}
           <RecentJobs.Provider value={recent.data?.jobs ?? []}>
-            {canUpload && review.success ? (
-              <StagedReview
-                run={run}
-                key={review.data}
-                id={review.data}
-                timezone={search.zone ?? ''}
-                onQueued={refreshRecentUploads}
-              />
-            ) : (
-              <FileUpload
-                target={{
-                  run,
-                  fixed: search.run_id !== undefined,
-                  check: checkRun,
-                  choose: (next) => {
-                    setPicked(next ? { scopeKey, run: next } : null);
-                    if (search.run_id) void navigate({ search: {}, replace: true });
-                  },
-                }}
-                scopeKey={scopeKey}
-                onUploadQueued={refreshRecentUploads}
-                onUploadComplete={refreshRecentUploads}
-                onStatusUnavailableChange={setStatusUnavailable}
-                destinationAccess={destinationAccess}
-                initialDestination={run ? null : initialDestination}
-                onDestinationBound={destinationBound}
-                readOnlyReason={canUpload ? null : VIEWER_REASON}
-              />
-            )}
+            <FileUpload
+              key={reviewId || undefined}
+              review={
+                reviewId && review.data
+                  ? {
+                      stagedId: reviewId,
+                      name: review.data.original_name,
+                      profileName: review.data.original_name.replace(/\.[^.]+$/, ''),
+                      timezone: search.zone ?? 'UTC',
+                      route: 'new',
+                      answered: {},
+                      edited: {},
+                      choice: { sheet: null, headerRow: null },
+                    }
+                  : undefined
+              }
+              target={{
+                run,
+                fixed: search.run_id !== undefined,
+                check: checkRun,
+                choose: (next) => {
+                  setPicked(next ? { scopeKey, run: next } : null);
+                  if (search.run_id) void navigate({ search: {}, replace: true });
+                },
+              }}
+              scopeKey={scopeKey}
+              onUploadQueued={refreshRecentUploads}
+              onUploadComplete={refreshRecentUploads}
+              onStatusUnavailableChange={setStatusUnavailable}
+              destinationAccess={destinationAccess}
+              initialDestination={run ? null : initialDestination}
+              onDestinationBound={destinationBound}
+              readOnlyReason={canUpload ? null : VIEWER_REASON}
+            />
           </RecentJobs.Provider>
           <OpenUploads
             scopeKey={scopeKey}

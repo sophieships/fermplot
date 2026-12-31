@@ -101,18 +101,61 @@ def test_complementary_samples_keep_both_analytes_and_skip_only_a_selected_cell(
     assert [r["value_numeric"] for r in result["raw_records"]][-2:] == [18, 0.4]
 
 
-def test_sample_names_with_different_detectors_require_a_choice():
-    data = b"Time (h),Sample Name,pH,Detector\n0,S1,5,RI\n1,S2,6,RI\n1,S2,6,UV\n"
+@pytest.mark.parametrize(
+    ("label", "a", "b", "value"), [("Detector", "RI", "UV", 18), ("Method", "HPLC", "YSI", 18.3)]
+)
+def test_source_labels_distinguish_results(label, a, b, value):
+    data = f"Time (h),Sample Name,Glucose (g/L),{label}\n0,S1,24,{a}\n1,S2,18,{a}\n1,S2,{value},{b}\n".encode()
+    rows = execute(data, answer(propose(data), {}), timezone=None)["raw_records"]
+    assert [r["value_numeric"] for r in rows] == [24, 18, value]
+
+
+@pytest.mark.parametrize("sample", ["Sample", "Sample ID"])
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "0,Flask A,0.1\n0,Flask B,0.11\n2,Flask A,0.5\n2,Flask B,0.6",
+        "0,WT,0.1\n2,WT,0.5\n0,dKO,0.11\n2,dKO,0.6",
+    ],
+)
+def test_repeating_sample_labels_can_separate_flasks(sample, rows):
+    data = f"Time (h),{sample},OD600\n{rows}\n".encode()
     draft = propose(data)
-    conflict = next(q for q in draft.questions if q.kind == "sample_result")
-    assert [o.label for o in conflict.options] == ["Row 3 · Detector RI", "Row 4 · Detector UV"]
+    (q,) = draft.questions
+    layout = answer(draft, {q.id: q.options[0].id})
+    assert [r["value_numeric"] for r in execute(data, layout, timezone=None)["raw_records"]] == [
+        0.1,
+        0.5,
+    ]
+
+
+@pytest.mark.parametrize("marker", ["NA", "ND", "<0.1", ""])
+def test_missing_or_censored_values_do_not_compete(marker):
+    data = HEADER + f"0,S1,20.1,{marker}\n0,S1,{marker},0.1\n1,S2,19,0.2\n".encode()
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    assert [
+        r["value_numeric"] for r in result["raw_records"] if r["value_numeric"] is not None
+    ] == [20.1, 0.1, 19, 0.2]
+
+
+def test_id_and_name_together_identify_one_sample():
+    data = b"Time (h),Sample ID,Sample Name,Glucose (g/L)\n9,L-001,F1 1h,20\n10,L-002,F1 2h,18\n10,L-002,F1 2h,12\n"
+    draft = propose(data)
+    (q,) = draft.questions
+    chosen = answer(draft, {q.id: "4"})
+    assert [r["value_numeric"] for r in execute(data, chosen, timezone=None)["raw_records"]] == [
+        20,
+        12,
+    ]
+    exact = data.replace(b",12", b",18")
+    read = execute(exact, answer(propose(exact), {}), timezone=None)
+    assert read["metadata"]["accounting"]["omissions"][0]["items"][0]["note"] == "same as row 3"
 
 
 def test_only_the_selected_vessels_sample_conflict_needs_a_choice():
     data = b"Time (h),Sample ID,Vessel,pH\n0,S1,A,5\n1,S2,A,6\n1,S2,B,7\n1,S2,A,8\n"
     draft = propose(data)
-    series = draft.questions[0]
-    conflict = next(q for q in draft.questions if q.requires == {"series": "2:A"})
+    series, conflict = draft.questions
     b = answer(draft, {series.id: "2:B"})
     assert [r["value_numeric"] for r in execute(data, b, timezone=None)["raw_records"]] == [7]
     a = answer(draft, {series.id: "2:A", conflict.id: "5"})
@@ -123,7 +166,7 @@ def test_conflicting_sample_analyte_is_rejected_with_both_rows(write_csv):
     path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit,method\n"
         "S-1,8,glucose,4,g/L,HPLC\n"
-        "S-1,8,glucose,4,g/L,different method\n"
+        "S-1,8,glucose,4.5,g/L,HPLC\n"
     )
     with pytest.raises(AssayCSVError) as error:
         parse_assay_csv(path)
@@ -151,3 +194,13 @@ def test_duplicate_identity_includes_only_declared_repeat_columns(write_csv):
     assert str(error.value).startswith(
         "Rows 2 and 3 repeat glucose for sample S10. Shared repeat fields are aliquot blank, repeat 2."
     )
+
+
+def test_two_methods_retain_their_results_in_a_plain_assay_file(write_csv):
+    rows = parse_assay_csv(
+        write_csv(
+            "sample_code,sample_time_hours,analyte,value,unit,method\n"
+            "S1,10,glucose,18,g/L,HPLC\nS1,10,glucose,18.3,g/L,YSI\n"
+        )
+    )
+    assert [(row.method, row.value) for row in rows] == [("HPLC", 18), ("YSI", 18.3)]

@@ -62,7 +62,9 @@ export function asRecord(value: FieldValue | undefined): LayoutFields | null {
 }
 
 function columnRole(fields: LayoutFields, position: number): LayoutFields | null {
-  return asRecord(fields[`columns.${position}`]);
+  return asRecord(
+    Array.isArray(fields.columns) ? fields.columns[position] : fields[`columns.${position}`]
+  );
 }
 
 export function answerSlots(question: LayoutQuestion): (number | null)[] {
@@ -86,13 +88,14 @@ export function slotOptions(question: LayoutQuestion, column: number | null) {
   );
 }
 
-export function applies(
-  question: LayoutQuestion,
-  proposal: LayoutProposal,
-  answers: LayoutAnswers
-) {
-  return Object.entries(question.requires ?? {}).every(([kind, option]) =>
-    proposal.questions.some((q) => q.kind === kind && answers[q.id] === option)
+export function applies(question: LayoutQuestion, fields: LayoutFields) {
+  return (
+    question.kind !== 'sample_result' ||
+    question.evidence.every(
+      (cell) =>
+        columnRole(fields, cell.column)?.role !== 'series_key' ||
+        asRecord(fields.series)?.select === cell.text
+    )
   );
 }
 
@@ -121,7 +124,7 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unreadable: string | null = null;
   let unknownQuestion = false;
   for (const question of proposal.questions) {
-    if (!applies(question, proposal, answers)) continue;
+    if (!applies(question, fields)) continue;
     if (questionHeading(question.kind) === undefined) {
       unknownQuestion = true;
       continue;

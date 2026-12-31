@@ -13,6 +13,7 @@ from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
+from app.core.layout_profile.sample_groups import sample_column
 from app.core.layout_profile.sniff import Sheet
 from app.core.strict_timestamp import ParsedTimestamp
 
@@ -72,7 +73,7 @@ def series_question(
     shown: dict[Clock, list[Cell]] = {}
     explained: Counter[int] = Counter()
     count = breaks = 0
-    restart = False
+    restart = None
     for index, cells in sheet.all_rows():
         count += 1
         for c, values in distinct.items():
@@ -85,7 +86,8 @@ def series_question(
                     raise too_many_labels()
                 shown[clock] = []
             elif when <= previous[0]:
-                restart |= when < previous[0]
+                if when < previous[0] and restart is None:
+                    restart = index + 1
                 breaks += 1
                 if len(shown[clock]) < EVIDENCE_BREAKS:
                     shown[clock].append(Cell(index + 1, clock[0], cells[clock[0]]))
@@ -93,12 +95,25 @@ def series_question(
                     if cells[c].strip() != previous[1][c].strip():
                         explained[c] += 1
             last[clock] = when, cells
+    samples = any(sample_column(h) for h in header)
+    if samples:
+
+        def returns(c: int) -> bool:
+            if header[c].casefold() in {"vessel", "vessel id", "reactor", "tank", "well"}:
+                return True
+            if not sample_column(header[c]):
+                return False
+            first = {}
+            for _, row in sheet.all_rows():
+                key = tuple(row[p] for p in clocks)
+                if all(key) and first.setdefault(row[c], key) != key:
+                    return True
+            return False
+
+        candidates = [c for c in candidates if returns(c)]
+        labels = candidates
     grouping = [
-        c
-        for c in labels
-        if 1 < len(distinct[c]) <= count // 2
-        or len(distinct[c]) > 1
-        and header[c].casefold() in {"vessel", "vessel id", "reactor", "tank", "well"}
+        c for c in labels if 1 < len(distinct[c]) and (samples or len(distinct[c]) <= count // 2)
     ]
     pool = [c for c in candidates if c in grouping or 1 < len(distinct[c]) <= breaks + 1]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):
@@ -118,8 +133,8 @@ def series_question(
                     raise too_many_labels()
         return True
 
-    viable = [c for c in pool if (c in grouping and not restart) or clean([c])]
-    if not viable and not restart:
+    viable = [c for c in pool if (c in grouping and restart is None) or clean([c])]
+    if not viable and restart is None:
         return None
     options: list[Option] = []
     for c in viable:
@@ -133,9 +148,18 @@ def series_question(
             options.append(Option(f"{a}+{b}", f"{header[a]} + {header[b]}", {}, breaks))
         for c in pool:
             options.append(Option(f"{c}", header[c], {}, explained[c]))
-    options.append(
-        Option("none", "No column names the series", {} if restart else {"series": None}, 0)
-    )
+    if restart is None:
+        options.append(Option("none", "No column names the series", {"series": None}, 0))
+    elif not viable:
+        options.insert(
+            0,
+            Option(
+                "split",
+                f"Time goes back at row {restart}. "
+                "Split the file there or add a column that names the run.",
+                {},
+            ),
+        )
     columns = tuple(sorted(viable or pool))
     evidence = tuple(islice(chain.from_iterable(shown.values()), EVIDENCE_BREAKS))
     return Question("", "series", columns, tuple(options), evidence)

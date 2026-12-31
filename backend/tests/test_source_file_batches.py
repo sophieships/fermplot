@@ -112,14 +112,11 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
     assert _upload_receipts(engine) == 0
 
     stepped = _ingest(client, batch_id)
-    assert [entry["status"] for entry in stepped["files"]] == ["ingesting"] * 3 + [
-        "failed",
-        "skipped",
-    ]
+    assert [entry["status"] for entry in stepped["files"]] == ["ingesting"] * 4 + ["skipped"]
     assert _upload_receipts(engine) == 4
     assert _ingest(client, batch_id) == stepped
     assert _upload_receipts(engine) == 4
-    _drain(engine, 3)
+    _drain(engine, 4, refused=1)
 
     outcome = client.get(f"/api/source-file-batches/{batch_id}").json()
     assert [entry["status"] for entry in outcome["files"]] == [
@@ -139,7 +136,7 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
     assert outcome["files"][1]["run"]["name"] == "Vessel 2"
     failed = outcome["files"][3]["reason"]
     assert failed["code"] == "value_not_numeric"
-    assert outcome["files"][3]["run"] is None
+    assert "'x' is not a number" in failed["message"]
     assert outcome["files"][4]["reason"]["code"] == "duplicate_staged"
     assert outcome["reasons"] == [
         {"status": "failed", "code": "value_not_numeric", "count": 1},
@@ -154,7 +151,7 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
         ).all()
         readings = [value for values in channels for value in values]
         assert sorted(readings) == pytest.approx([0.1, 0.2])
-    assert set(_listed(client, revision_id)) == {"example.csv", "V1_copy.csv", "V4_a.csv"}
+    assert set(_listed(client, revision_id)) == {"example.csv", "V1_copy.csv"}
     assert _listed(client, revision_id)["V1_copy.csv"]["duplicate"] == "ingested"
 
 

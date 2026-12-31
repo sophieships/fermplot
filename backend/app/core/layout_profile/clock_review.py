@@ -109,8 +109,7 @@ class RecordingClock:
                 },
             )
         if (
-            choice.column != column
-            or key in self.finished
+            key in self.finished
             or (stamp.utc.year < FIRST_YEAR) != (choice.recorded_at.year < FIRST_YEAR)
             or key in self.active
             and previous is not None
@@ -118,7 +117,7 @@ class RecordingClock:
         ):
             raise LayoutRefusal(
                 "clock_reset_repeated",
-                "Only one reset in one time column is supported. Split the file at each reset.",
+                "The clock resets again. Split the file at each reset.",
                 {"row": row, "column": column},
             )
         self.active.add(key)

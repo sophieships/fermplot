@@ -224,7 +224,7 @@ stateDiagram-v2
 ```
 
 Background work (ingestion, response evaluation, response previews, async artifact
-materialization, and source-profile matching) runs in the worker process from the shared
+materialization, staged file review, and source-profile matching) runs in the worker process from the shared
 `jobs` table (`docs/ops/stuck-states.md` covers recovery):
 
 - **Slots and backends:** per-workspace concurrency slot pools bound parallelism without

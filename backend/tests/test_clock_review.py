@@ -1,7 +1,7 @@
 """Controller reset review in the layout reader and the published import."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -17,9 +17,28 @@ from app.core.layout_profile import (
     select_series,
 )
 from app.core.layout_profile.grammar import canonical_json, parse_profile
-from tests.layout_profile_fixtures import SAMPLE_CODE, analyte, profile, timestamp, value
+from tests.layout_profile_fixtures import (
+    HOURS,
+    SAMPLE_CODE,
+    SERIES_KEY,
+    analyte,
+    document,
+    profile,
+    timestamp,
+    value,
+)
+from tests.planning_fixtures import planning as planning
+from tests.source_file_split_fixtures import _counts, _split
+from tests.source_file_split_fixtures import splitting as splitting
 from tests.unit_resolution_support import create_run, keyed
-from tests.upload_fixtures import _approved_revision, _ingest, _previewed, _promoted, _staged
+from tests.upload_fixtures import (
+    _approved_revision,
+    _ingest,
+    _previewed,
+    _promote,
+    _promoted,
+    _staged,
+)
 from tests.upload_fixtures import previewing as previewing
 
 UPLOADED = datetime(2026, 1, 2, tzinfo=UTC)
@@ -220,6 +239,9 @@ def test_batch_review_precedes_run_creation(previewing, client, header, example,
     key = _staged(client, previewing, "example.csv", data)
     revision = _approved_revision(client, previewing, key, layout)[1]
     other = _staged(client, previewing, "unchecked.csv", f"{header}\n{bad}\n".encode())
+    _previewed(client, previewing, other, parse_profile(json.dumps(layout)), "UTC")
+    direct = _promote(client, previewing, other, None, source_profile_revision_id=revision)
+    assert direct.status_code == 422 and direct.json()["detail"]["code"] == code, direct.text
     plan = client.post(
         "/api/source-file-batches",
         headers=keyed(previewing),
@@ -235,3 +257,119 @@ def test_batch_review_precedes_run_creation(previewing, client, header, example,
     assert response.status_code == 200, response.text
     (file,) = response.json()["files"]
     assert (file["status"], file["reason"]["code"], file["run"]) == ("failed", code, None)
+
+
+@pytest.mark.parametrize("hours", [6, 144])
+def test_later_promotion_and_replay_use_the_reviewed_cutoff(hours):
+    data = b"Timestamp,pH\n2026-01-03T01:00:00Z,7\n2026-01-03T01:01:00Z,7.1\n"
+    approved = _choose(data, _review(data), "2026-01-01T00:00Z")
+    for uploaded in (UPLOADED, UPLOADED + timedelta(hours=hours), None):
+        result = execute(data, approved, timezone="UTC", uploaded_at=uploaded)
+        assert [r["ts_utc"] for r in result["raw_records"]] == [
+            datetime(2026, 1, 1, 0, minute, tzinfo=UTC) for minute in (0, 1)
+        ]
+
+
+@pytest.mark.parametrize(("start", "year"), [(None, 2003), ("2026-01-01T00:00Z", 2026)])
+def test_one_decision_covers_matching_clocks(start, year):
+    data = b"Timestamp,pH,Date,OD\n2003-01-01T00:00Z,6,2003-01-01T01:00Z,1\n"
+    layout = profile(
+        ["Timestamp", "pH", "Date", "OD"], [timestamp(), value(), timestamp(), value(2)]
+    )
+    doc = json.loads(canonical_json(layout))
+    doc["clock_review"] = dict(
+        sha256=sha256_hex(data),
+        column=0,
+        row=2,
+        recorded_at="2003-01-01T00:00Z",
+        uploaded_at=UPLOADED.isoformat(),
+        start_at=start,
+    )
+    rows = execute(data, parse_profile(json.dumps(doc)), timezone="UTC", uploaded_at=UPLOADED)[
+        "raw_records"
+    ]
+    assert [r["ts_utc"] for r in rows] == [
+        datetime(year, 1, 1, hour, tzinfo=UTC) for hour in (0, 1)
+    ]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"Time (h),pH\n0,6\n2,7\n0,8\n",
+        b"Timestamp,pH\n2025-01-01T00:00Z,6\n2025-01-01T02:00Z,7\n2025-01-01T01:00Z,8\n",
+    ],
+)
+def test_restart_needs_a_run_column_or_a_split_at_the_named_row(data):
+    (question,) = propose(data).questions
+    assert [o.label for o in question.options] == [
+        "Time goes back at row 4. Split the file there or add a column that names the run."
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("encoding", "first", "second", "code"),
+    [
+        (timestamp(), "2025-01-01T00:00Z", "2000-01-01T00:00Z", "clock_review_required"),
+        (HOURS, "0", "0", "sample_results_conflict"),
+    ],
+)
+def test_only_selected_series_must_be_reviewed_before_split(
+    splitting, encoding, first, second, code
+):
+    client, engine = splitting
+    columns = ["Time", "Vessel", "Sample", "pH"]
+    layout = document(
+        columns, [encoding, SERIES_KEY, {"role": "unread", "reason": "comment"}, value()]
+    )
+    data = f"Time,Vessel,Sample,pH\n{first},A,S1,7\n{second},B,S1,6\n"
+    if code == "sample_results_conflict":
+        data += "0,B,S1,5\n"
+    staged = _staged(client, {}, "split.csv", data.encode())
+    rows = [{"series": label, "new_run_name": label} for label in ("A", "B")]
+    before = _counts(engine)
+    response = _split(client, staged, rows, layout={"layout_profile": layout})
+    assert response.status_code == 422 and response.json()["detail"]["code"] == code, response.text
+    assert _counts(engine) == before
+    accepted = _split(client, staged, rows[:1], layout={"layout_profile": layout})
+    assert accepted.status_code == 202, accepted.text
+
+
+@pytest.mark.integration
+def test_batch_admits_two_weeks_at_thirty_seconds_without_previewing_each_file(previewing, client):
+    names = [
+        "Time (s)",
+        "pH",
+        "OD600",
+        "DO (%)",
+        "Stirrer (rpm)",
+        "Glucose (g/L)",
+        "Temperature (C)",
+        "Flow (L/h)",
+        "Speed (rpm)",
+    ]
+    header = ",".join(names) + "\n"
+    line = ",7.000000000000001" * 8 + "\n"
+    example = (header + "0" + line + "30" + line).encode()
+    layout = document(
+        names,
+        [{"role": "time", "time": {"kind": "elapsed", "unit": "s"}}, *[value() for _ in range(8)]],
+    )
+    staged = _staged(client, previewing, "example.csv", example)
+    revision = _approved_revision(client, previewing, staged, layout)[1]
+    data = (header + "".join(str(i * 30) + line for i in range(40320))).encode()
+    large = _staged(client, previewing, "fourteen-days.csv", data)
+    plan = client.post(
+        "/api/source-file-batches",
+        headers=keyed(previewing),
+        json={
+            "source_profile_revision_id": revision,
+            "rows": [{"source_file_id": large, "new_run_name": "Fourteen days", "timezone": "UTC"}],
+            "experiment_etags": {},
+        },
+    )
+    assert plan.status_code == 201, plan.text
+    batch_id = plan.json()["result"]["id"]
+    response = client.post(f"/api/source-file-batches/{batch_id}/ingest", headers=previewing)
+    assert response.json()["files"][0]["status"] == "ingesting", response.text

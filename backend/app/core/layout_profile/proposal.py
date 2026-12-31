@@ -87,7 +87,6 @@ class Question:
         options: The answers it takes.
         evidence: The cells behind it.
         per_column: Whether each column takes its own answer.
-        requires: Earlier shape and series choices that make these rows relevant.
     """
 
     id: str
@@ -96,7 +95,6 @@ class Question:
     options: tuple[Option, ...]
     evidence: tuple[Cell, ...]
     per_column: bool = False
-    requires: dict[str, str] | None = None
 
     def option(self, option_id: str) -> Option:
         """Return the option with ``option_id``.
@@ -225,10 +223,11 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
     if unknown:
         raise _invalid(f"No question has the id {echo(unknown[0])!r}", question=echo(unknown[0]))
     fields = dict(proposal.fields)
-    selected = {q.kind: answers.get(q.id) for q in proposal.questions}
     for question in proposal.questions:
-        if question.requires is not None and any(
-            selected.get(k) != value for k, value in question.requires.items()
+        if question.kind == "sample_result" and any(
+            fields.get(f"columns.{cell.column}", {}).get("role") == "series_key"
+            and fields.get("series") != {"select": cell.text}
+            for cell in question.evidence
         ):
             continue
         if question.id not in answers:

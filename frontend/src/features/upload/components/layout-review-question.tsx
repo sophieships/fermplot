@@ -51,6 +51,8 @@ export function LayoutReviewQuestion({
   onAnswer: (key: string, optionId: string) => void;
   spanOf: (column: number) => ElapsedSpan | null;
 }) {
+  if (question.kind === 'series' && question.options[0]?.id === 'split')
+    return <p role="alert">{question.options[0].label}</p>;
   const heading = asRecord(question.options[0]?.sets.unread_rows)?.reading
     ? 'Which records hold measurements?'
     : questionHeading(question.kind);
