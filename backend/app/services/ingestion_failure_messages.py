@@ -275,6 +275,8 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
         cell = f"cell {position + 1}" if column is None else f"column {_quoted(column)}"
         return f"Row {row}, {cell} holds a NUL character."
     if code == "csv_parse_invalid" and row is not None and "column" not in detail:
+        if failure == "record_type":
+            return f"Row {row} has unknown type {_quoted(detail.get('value'))}. Check the export."
         if failure == "line_break_in_field":
             return f"Row {row} has a quoted cell that continues onto the next line."
         if failure == "field_count":
@@ -289,6 +291,8 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
             f"Row {row} has {detail.get('fields')} fields, but a Cedex Bio HT row of this "
             f"version has {detail.get('expected')}."
         )
+    if code == "layout_unread_text_absent" and detail.get("reading"):
+        return f"No measurement has type {_quoted(detail.get('text'))}. Check the export."
     if code == "layout_unread_text_absent" and detail.get("text") is not None:
         return (
             f"No row of the file holds {_quoted(detail['text'])} in column "
