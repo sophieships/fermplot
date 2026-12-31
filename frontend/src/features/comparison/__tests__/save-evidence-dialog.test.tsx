@@ -82,7 +82,9 @@ async function openDialog(alignment: CompareAlignment = 'inoculation', edited = 
     { auth: signedInAs }
   );
   await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
-  return { user, dialog: await screen.findByRole('dialog', { name: 'Save as artifact' }) };
+  const dialog = await screen.findByRole('dialog', { name: 'Save as artifact' });
+  await within(dialog).findByRole('button', { name: 'Cancel' });
+  return { user, dialog };
 }
 
 beforeEach(() => {
@@ -180,7 +182,7 @@ describe('saving a Compare view as an artifact', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));
-    const save = dialog.getByRole('button', { name: 'Save' });
+    const save = await dialog.findByRole('button', { name: 'Save' });
     await user.click(save);
 
     expect(await dialog.findByRole('alert')).toHaveTextContent(

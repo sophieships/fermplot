@@ -245,7 +245,7 @@ describe('Compare assay series', () => {
     await user.click(trigger);
     const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));
     expect(
-      dialog.getByText('The saved selection leaves out the Methanol assay series on run_a.')
+      await dialog.findByText('The saved selection leaves out the Methanol assay series on run_a.')
     ).toBeVisible();
     const save = dialog.getByRole('button', { name: /^Save$/ });
     await waitFor(() => expect(save).toBeEnabled());

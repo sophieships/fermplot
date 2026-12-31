@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { useId, useState } from 'react';
+import { type ComponentType, useEffect, useId, useRef, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,15 +10,50 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { ArtifactEditor } from '@/features/artifacts/components/artifact-authoring';
-import { SaveViewForm } from '@/features/artifacts/components/save-view-form';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { SavedArtifact } from '@/features/artifacts/hooks/use-artifact-save';
 import { isOpenRequest, useArtifactRequests } from '@/features/artifacts/hooks/use-artifacts';
 import type { EvidenceHandoff } from '@/features/artifacts/lib/save-evidence';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
+import { dynamic } from '@/lib/dynamic';
 import { cn } from '@/lib/utils';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
+
+/** Radix focuses the first control only as a dialog opens, so a form loaded later does it here. */
+function focusedOnLoad<P extends object>(Form: ComponentType<P>) {
+  return function FocusedForm(props: P) {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      const form = ref.current;
+      if (!form?.closest('[role="dialog"]')?.contains(document.activeElement)) return;
+      const first = form.querySelector<HTMLElement>('input, button');
+      first?.focus({ preventScroll: true });
+      if (first instanceof HTMLInputElement) first.select();
+    }, []);
+    return (
+      <div ref={ref} className="contents">
+        <Form {...props} />
+      </div>
+    );
+  };
+}
+
+const loading = () => <Skeleton className="h-80 w-full" />;
+const ArtifactEditor = dynamic(
+  () =>
+    import('@/features/artifacts/components/artifact-authoring').then((module) =>
+      focusedOnLoad(module.ArtifactEditor)
+    ),
+  { loading }
+);
+const SaveViewForm = dynamic(
+  () =>
+    import('@/features/artifacts/components/save-view-form').then((module) =>
+      focusedOnLoad(module.SaveViewForm)
+    ),
+  { loading }
+);
 
 function preparationLine(
   saved: SavedArtifact,

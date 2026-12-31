@@ -192,7 +192,7 @@ it('saves the selected live response as an Effects artifact', async () => {
   const fit = screen.getByRole('region', { name: 'Effects of Titer' });
   await user.click(within(fit).getByRole('button', { name: 'Save as artifact' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));
-  const save = dialog.getByRole('button', { name: 'Save artifact' });
+  const save = await dialog.findByRole('button', { name: 'Save artifact' });
   await waitFor(() => expect(save).toBeEnabled());
   await user.click(save);
   expect(await dialog.findByRole('link', { name: 'Open artifact' })).toBeVisible();
