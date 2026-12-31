@@ -37,7 +37,7 @@ import {
   productionBand,
   runPanelGroups,
 } from '@/features/runs/lib/run-panel-data';
-import { useMetricNamesByCode } from '@/hooks/use-metric-search';
+import { useMetricNamesByCode, useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { useSlotColor } from '@/lib/chart-theme';
@@ -131,6 +131,21 @@ export function DataTab({
     error,
     reload,
   } = useRunData(runId, dataRevision, read, onDataRevisionObserved);
+  const { data: withheldMetrics } = useSelectedMetrics(
+    availableExclusions.flatMap((entry) =>
+      entry.ineligibility_reason === 'unit_evidence_unreviewed' && entry.measurement_type_id
+        ? [entry.measurement_type_id]
+        : []
+    )
+  );
+  const unclassified = withheldMetrics.filter(
+    (metric) => !metric.quantity_kind && !metric.default_unit_id
+  );
+  const mappingExclusions = availableExclusions.filter(
+    (entry) =>
+      entry.ineligibility_reason !== 'unit_evidence_unreviewed' ||
+      !unclassified.some((metric) => metric.id === entry.measurement_type_id)
+  );
   const ingestion = useActiveRunIngestion(runId, () => onDataRevisionObserved?.());
   const phases = data?.phases;
   const events = data?.events;
@@ -290,6 +305,7 @@ export function DataTab({
     );
   }
 
+  const unresolvedUnits = data.warnings.some((warning) => warning.code === 'unit_unresolved');
   const overlayVariables = selectedCodes.flatMap((code) => {
     return data.variables.filter((entry) => entry.variable_name === code);
   });
@@ -400,8 +416,21 @@ export function DataTab({
         )}
 
         <EligibilityExclusionNotice exclusions={availableExclusions} />
-        {(data.warnings.some((warning) => warning.code === 'unit_unresolved') ||
-          availableExclusions.some((entry) => entry.ineligibility_reason.includes('unit'))) && (
+        {unclassified.map((metric) => (
+          <div key={metric.id} className="text-sm">
+            Ask a platform admin to set the quantity kind or default unit for{' '}
+            <Link
+              className="underline underline-offset-4"
+              to="/data-library/metrics"
+              search={{ metric: metric.code }}
+            >
+              {metric.display_name} in Metrics
+            </Link>
+            , then reprocess the source.
+          </div>
+        ))}
+        {(unresolvedUnits ||
+          mappingExclusions.some((entry) => entry.ineligibility_reason.includes('unit'))) && (
           <Link
             className="text-sm underline underline-offset-4"
             to="/runs/$id"
@@ -450,6 +479,12 @@ export function DataTab({
               </div>
             )}
           </EmptyState>
+        ) : domain === null &&
+          unclassified.length > 0 &&
+          !unresolvedUnits &&
+          mappingExclusions.length === 0 &&
+          availableAssayExclusions.length === 0 ? (
+          <EmptyState icon={IconChartLine} title="No readings available to plot" />
         ) : domain === null ? (
           <RunDataEmptyState
             draft={draft}

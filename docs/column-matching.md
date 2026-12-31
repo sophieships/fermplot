@@ -56,3 +56,9 @@ channel rule can retain readings in the file’s own unit. The symbol in the fil
 resolve to the selected unit and fit the metric’s quantity kind. The review applies
 only to that column and its recorded conversion tree. It does not change the metric
 catalog or convert values. An automatic match alone leaves the readings withheld.
+
+A unit embedded in a long-table tag, such as `Sugar assay (g/L)`, stays with its
+mapping through confirmation and reprocessing. If the metric has neither a
+quantity kind nor a default unit, fermPlot cannot check compatibility. A platform
+admin must set the quantity kind or a compatible default unit in **Data library →
+Metrics**. Then reprocess the source in **Mappings**.
