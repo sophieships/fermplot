@@ -53,6 +53,10 @@ class Truth(Model):
     questions: list[str] = Field(default_factory=list)
     pending: set[str] = Field(default_factory=set, exclude=True)
     start: AwareDatetime | None = None
+    starts: dict[str, AwareDatetime] = Field(default_factory=dict)
+    defer: dict[str, set[int]] = Field(default_factory=dict)
+    withdrawn: set[str] = Field(default_factory=set)
+    private_inputs: bool = False
     answers: list[Answer]
     left_out: list[Omission]
     readings: dict[str, list[Point]]
