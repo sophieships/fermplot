@@ -63,8 +63,13 @@ function choose(question, options, evidence, { vessel, labels, story }) {
 
 export async function resolveLayout(page, context, ask) {
   for (;;) {
-    const group = page
-      .locator('fieldset:visible')
+    const tableLegend = page.locator('legend').filter({ hasText: /^Table$/ });
+    // A custom header row need not be one of the suggested tables.
+    const choosingTable = await page
+      .getByText('Choose the table to read.', { exact: true })
+      .isVisible();
+    const fields = page.locator('fieldset:visible');
+    const group = (choosingTable ? fields : fields.filter({ hasNot: tableLegend }))
       .filter({
         has: page.getByRole('radio'),
         hasNot: page.getByRole('radio', { checked: true }),
@@ -84,7 +89,7 @@ export async function resolveLayout(page, context, ask) {
     );
     ask(question, response);
     if (!response) return 'Unresolved question: ' + question;
-    await choices.nth(options.indexOf(response)).getByRole('radio').check();
+    await choices.nth(options.indexOf(response)).getByRole('radio').click();
     await page
       .locator('div[aria-busy="true"]')
       .filter({ has: page.getByRole('group') })
