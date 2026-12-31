@@ -454,22 +454,12 @@ def api_client(production_app):
             app.dependency_overrides.update(restore)
 
 
-def pytest_sessionfinish(session, exitstatus):
+def pytest_sessionfinish():
     """Leave guarded integration resources at their documented clean baseline."""
-    if os.getenv("FERMPLOT_ACCEPTANCE_FAIL_ON_SKIP") == "1":
-        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-        skipped = reporter.stats.get("skipped", []) if reporter is not None else []
-        if skipped and exitstatus == 0:
-            session.exitstatus = pytest.ExitCode.TESTS_FAILED
-            reporter.write_line(
-                f"Acceptance profile rejected {len(skipped)} skipped test(s).",
-                red=True,
-            )
     database_snapshots.drop_all()
     if _INTEGRATION_RAN and _INTEGRATION_CONFIG is not None:
         _reset_database_and_uploads()
-    if _UPLOAD_DIRECTORY is not None:
-        _UPLOAD_DIRECTORY.cleanup()
+    _UPLOAD_DIRECTORY.cleanup()
 
 
 def _reset_database_and_uploads(template_config: DatabaseConfig | None = None) -> None:

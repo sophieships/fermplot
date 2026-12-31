@@ -172,6 +172,8 @@ def test_publication_freezes_the_layout_of_each_board_item(study):
 
 
 def test_a_report_may_fill_each_size_budget_but_not_exceed_it(study, items, monkeypatch, subtests):
+    chart = items[0]
+    items = [chart, {**chart, "item_key": "second-chart"}]
     _place(study, items)
     first = _published(study, items).json()["result"]["id"]
     counts = _detail(study, first)["manifest"]["counts"]
