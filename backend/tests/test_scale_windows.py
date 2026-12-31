@@ -63,3 +63,24 @@ def test_refuse_long_gap_and_negative_speed(equipment):
     row = _read(equipment)["tip_speed"]
     assert row.value is None and row.skipped == 4
     assert "Gap" in row.reason
+
+
+@pytest.mark.parametrize("times", [[0, 0, 6], [0, 6, 6]])
+def test_refuse_tied_window_edges(equipment, times):
+    equipment.channel(times, [400, 800, 400], code="agitation", unit="RPM", quality="suspect")
+    row = _read(equipment)["tip_speed"]
+    assert row.value is None and "duplicate" in row.reason
+
+
+@pytest.mark.reference
+def test_separate_elapsed_sources_need_alignment_for_supporting_readings(equipment):
+    equipment.channel(
+        [0, 6], [400, 800], code="agitation", unit="RPM", coordinate_frame="source_relative"
+    )
+    equipment.channel(
+        [0, 6], [3, 3], code="broth_viscosity", unit="cP", coordinate_frame="source_relative"
+    )
+    rows = _read(equipment)
+    assert rows["reynolds_number"].value is None
+    assert "align" in rows["reynolds_number"].reason
+    assert rows["tip_speed"].value == pytest.approx(1.88495559)

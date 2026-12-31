@@ -403,6 +403,16 @@ def test_the_database_refuses_a_queued_batch_file_without_its_data_source(batchi
     assert [entry["status"] for entry in pending["files"]] == ["pending"]
 
 
+def test_a_suspect_file_is_not_listed_for_batch_reuse(batching):
+    client, _ = batching
+    revision_id = _revision(client)
+    _staged(client, b"Time (h),OD 600\n0,0.2\n1,-999\n2,-999", "suspect.csv")
+    _staged(client, _readings(0.3), "clean.csv")
+    listed = _listed(client, revision_id)
+    assert "clean.csv" in listed
+    assert "suspect.csv" not in listed
+
+
 def test_an_ingested_batch_file_shows_the_number_of_omitted_readings(batching):
     client, engine = batching
     revision = _revision(client)

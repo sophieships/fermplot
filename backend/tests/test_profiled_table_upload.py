@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 
+from app.core.layout_profile import answer, propose
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import SessionLocal
 from app.models.domain import (
@@ -419,3 +420,20 @@ def test_an_xlsx_name_over_bytes_that_are_not_a_zip_archive_is_refused(ingest_en
 
     assert response.status_code == 415, response.text
     assert _sources(run_id) == []
+
+
+def test_instrument_quality_survives_upload_and_ingestion(client, ingest_env):
+    data = b"Time (h),pH,Quality\n0,7,Good\n1,-999,Bad\n2,7.1,Questionable"
+    layout = answer(propose(data), {}).model_dump(mode="json")
+    response = _upload(client, ingest_env, create_run("Instrument quality"), data, layout)
+    assert response.status_code == 202, response.text
+    _run_worker()
+    with SessionLocal() as db:
+        channel = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.ingestion_job_id == UUID(response.json()["job_id"]))
+            .one()
+        )
+        assert channel.value == pytest.approx([7, 7.1])
+        assert channel.flag_detail is not None
+        assert [flag["rule"] for flag in channel.flag_detail["3"]] == ["source_quality"]

@@ -263,7 +263,10 @@ class _Prepared:
         origin = (
             ORIGIN_ADAPTER.validate_python(
                 source_cell_origin(
-                    channel.data_source_id, int(stored.row_index[position]), channel.column_name
+                    channel.data_source_id,
+                    int(stored.row_index[position]),
+                    channel.column_name,
+                    stored.source_row,
                 )
             )
             if channel.column_name

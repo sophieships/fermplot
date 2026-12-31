@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, ValidationError, field_validator, model_validator
@@ -10,8 +9,14 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.columns import (
+    UNREAD_TEXT_CHARS,
     AnalyteColumn,
     Column,
+    NumberFormat,
+    RowLabels,
+    Selection,
+    SeriesKeyColumn,
+    SourceQuality,
     TimeColumn,
     Timestamp,
     ValueColumn,
@@ -22,8 +27,6 @@ from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusa
 MAX_COLUMNS = 4_096
 MAX_SHEET_NAME_CHARS = 31
 REPORTED_PROBLEM_LIMIT = 20
-UNREAD_TEXTS = 100
-UNREAD_TEXT_CHARS = 100
 
 Encoding = Literal["utf-8", "utf-16", "cp1252", "latin-1"]
 Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
@@ -57,6 +60,11 @@ class Header(GrammarModel):
 
     find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
 
+    unnamed: bool = Field(default=False, exclude_if=lambda v: not v)
+    across: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    end_row: int | None = Field(default=None, ge=2, exclude_if=lambda v: v is None)
+    repeat: bool = Field(default=False, exclude_if=lambda v: not v)
+
     @field_validator("find")
     @classmethod
     def _trimmed(cls, find: tuple[str, ...]) -> tuple[str, ...]:
@@ -64,22 +72,6 @@ class Header(GrammarModel):
         if padded:
             raise ValueError(f"header cells {padded} have surrounding whitespace")
         return find
-
-
-class NumberFormat(GrammarModel):
-    decimal: Literal[".", ","]
-    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
-    missing: tuple[str, ...] = ()
-
-    @field_validator("missing")
-    @classmethod
-    def _distinct_markers(cls, missing: tuple[str, ...]) -> tuple[str, ...]:
-        if any(not marker or marker != marker.strip() for marker in missing):
-            raise ValueError("a missing marker is blank or has surrounding whitespace")
-        folded = Counter(marker.casefold() for marker in missing)
-        if any(count > 1 for count in folded.values()):
-            raise ValueError("missing markers repeat, ignoring case")
-        return tuple(sorted(missing))
 
 
 class Series(GrammarModel):
@@ -95,60 +87,25 @@ class Series(GrammarModel):
         return select
 
 
-class UnreadRows(GrammarModel):
-    """Skip rows whose trimmed ``columns[column]`` cell matches ``texts`` (case-sensitive)."""
-
-    column: int = Field(ge=0)
-    texts: tuple[Annotated[str, Field(min_length=1, max_length=UNREAD_TEXT_CHARS)], ...] = Field(
-        min_length=1, max_length=UNREAD_TEXTS
-    )
+class UnreadRows(RowLabels):
+    also: tuple[RowLabels, ...] = Field(default=(), exclude_if=lambda rules: not rules)
 
     reading: str | None = Field(
         default=None, min_length=1, max_length=UNREAD_TEXT_CHARS, exclude_if=lambda v: v is None
     )
 
+    def rules(self) -> tuple[RowLabels, ...]:
+        return (self, *self.also)
+
     @model_validator(mode="after")
     def _reading(self) -> Self:
+        if self.reading is not None and self.also:
+            raise ValueError("a variable-width record has one type column")
         if self.reading is not None and (
             self.reading != self.reading.strip() or self.reading in self.texts
         ):
             raise ValueError("the reading type must be trimmed and distinct from unread texts")
         return self
-
-    @field_validator("texts")
-    @classmethod
-    def _distinct_texts(cls, texts: tuple[str, ...]) -> tuple[str, ...]:
-        padded = sorted(text for text in texts if text != text.strip())
-        if padded:
-            raise ValueError(f"unread texts {padded} have surrounding whitespace")
-        repeated = sorted(text for text, count in Counter(texts).items() if count > 1)
-        if repeated:
-            raise ValueError(f"unread texts {repeated} repeat")
-        return tuple(sorted(texts))
-
-    def holds(self, text: str) -> bool:
-        return text.strip() in self.texts
-
-
-@dataclass(frozen=True)
-class Selection:
-    """Column positions left unread (exempt from cell rules) when reading selected series.
-
-    Attributes:
-        unread: Positions skipped in every row (unselected value/time columns under series labels).
-        key: Series-key column position when filtering rows by key, or None.
-        series: Series keys whose rows are read.
-        elsewhere: Positions skipped in non-matching rows (all except key, identifier, unread_rows).
-    """
-
-    unread: frozenset[int] = frozenset()
-    key: int | None = None
-    series: frozenset[str] = frozenset()
-    elsewhere: frozenset[int] = frozenset()
-
-    def outside(self, key: str) -> frozenset[int]:
-        """Return the positions unread in a row whose trimmed series key is ``key``."""
-        return self.unread if key in self.series else self.elsewhere
 
 
 class TableLayout(GrammarModel):
@@ -162,6 +119,7 @@ class TableLayout(GrammarModel):
     container: Container
     header: Header
     units: Units
+    quality: SourceQuality | None = Field(default=None, exclude_if=lambda value: value is None)
     number: NumberFormat
     columns: tuple[Column, ...]
     shape: Literal["wide", "long"]
@@ -169,6 +127,16 @@ class TableLayout(GrammarModel):
     # Omit when None so profiles without optional fields keep their canonical digest.
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
+
+    def positional(self) -> bool:
+        return (
+            self.header.unnamed
+            or self.header.end_row is not None
+            or self.quality is not None
+            or any(
+                isinstance(c, SeriesKeyColumn) and bool(c.restarts or c.parts) for c in self.columns
+            )
+        )
 
     def read_block(self) -> ReadBlock | None:
         """Return the block a reading reads: the selected series', else the first by marker."""
@@ -197,17 +165,15 @@ class TableLayout(GrammarModel):
         return Selection() if self.series is None else self.outside_series({self.series.select})
 
     def outside_series(self, series: Collection[str]) -> Selection:
-        """Return unread cells for the supplied series names.
-
-        With value labels, keep each requested value column and its time column readable,
-        including shared time columns. With a series key, still check the key, identifier,
-        and unread-row cells of other rows.
-        """
+        """Keep series keys, identifiers and unread-row labels readable outside the selection."""
         key = next(iter(self.positions("series_key")), None)
         if key is not None:
+            column = self.columns[key]
+            if isinstance(column, SeriesKeyColumn) and (column.parts or column.restarts):
+                return Selection()
             checked = {key, *self.positions("identifier")}
             if self.unread_rows is not None:
-                checked.add(self.unread_rows.column)
+                checked.update(r.column for r in self.unread_rows.rules())
             elsewhere = frozenset(range(len(self.columns))) - checked
             return Selection(key=key, series=frozenset(series), elsewhere=elsewhere)
         labels = self.labels()
@@ -234,6 +200,29 @@ class LayoutProfile(TableLayout):
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
+        if self.quality:
+            self.quality.validate_positions(len(find))
+        if self.header.unnamed and (
+            self.header.repeat
+            or self.header.across is not None
+            or self.blocks
+            or self.units != "none"
+            or self.shape != "wide"
+            or self.target != "timeseries"
+            or self.unread_rows
+            or (isinstance(self.container, WorkbookContainer) and self.container.header_rows != 1)
+        ):
+            raise ValueError("headerless data needs a single wide table without units")
+        if self.header.across is not None and (
+            self.header.repeat
+            or self.unread_rows
+            or self.blocks
+            or self.units == "row_below_header"
+            or self.target != "timeseries"
+            or self.positions("time") != [0]
+            or self.shape != "wide"
+        ):
+            raise ValueError("time across columns needs a single wide table starting with time")
         for where, cells in self._headers():
             if len(self.columns) != len(cells):
                 raise ValueError(
@@ -242,10 +231,12 @@ class LayoutProfile(TableLayout):
             blank = [i for i, c in enumerate(cells) if not c and self.columns[i].role != "unread"]
             if blank:
                 raise ValueError(f"{where}blank header cells {blank} are not unread")
-        if self.unread_rows is not None and self.unread_rows.column >= len(find):
-            raise ValueError(
-                f"unread_rows names column {self.unread_rows.column} of {len(find)} header cells"
-            )
+        if self.unread_rows:
+            for rule in self.unread_rows.rules():
+                if rule.column >= len(find):
+                    raise ValueError(
+                        f"unread_rows names column {rule.column} of {len(find)} header cells"
+                    )
         if (
             self.unread_rows
             and self.unread_rows.reading is not None
@@ -275,8 +266,26 @@ class LayoutProfile(TableLayout):
             column = self.columns[index]
             if isinstance(column, ValueColumn) and column.time_column not in times:
                 raise ValueError(f"value column {index} names column {column.time_column}: no time")
+        for c in self.columns:
+            if isinstance(c, SeriesKeyColumn) and any(
+                i >= len(find) or self.columns[i].role != "unread" for i in c.parts
+            ):
+                raise ValueError("check the other columns of the vessel key")
         if len(self.positions("series_key")) > 1:
             raise ValueError("more than one column has the series_key role")
+        if (
+            (self.header.repeat or (self.blocks and self.blocks.source == "headers"))
+            and isinstance(self.container, WorkbookContainer)
+            and self.container.header_rows != 1
+        ):
+            raise ValueError("repeated tables require a single header row")
+        if self.header.repeat and (
+            self.blocks
+            or self.unread_rows
+            or self.units == "row_below_header"
+            or self.target != "timeseries"
+        ):
+            raise ValueError("joined tables require one header row and no other row rules")
         if self.blocks is not None:
             self._blocks_fit(self.blocks)
         labels = self.labels()
@@ -330,8 +339,16 @@ class LayoutProfile(TableLayout):
             )
 
     def _blocks_fit(self, blocks: Blocks) -> None:
-        if self.container.kind != "delimited" or self.target != "timeseries":
+        if (
+            self.container.kind != "delimited" and blocks.source is None
+        ) or self.target != "timeseries":
             raise ValueError("blocks are read only from a delimited file for a timeseries target")
+        if blocks.source == "sheets" and (
+            not isinstance(self.container, WorkbookContainer)
+            or self.container.sheet not in blocks.markers()
+            or (self.series is not None and self.container.sheet != self.series.select)
+        ):
+            raise ValueError("select one of the named vessel sheets")
         if self.positions("series_key") or self.labels():
             raise ValueError("blocks name the series, so no column has a series_key or label")
         if self.unread_rows is not None:
@@ -411,23 +428,15 @@ def parse_profile(text: str | bytes) -> LayoutProfile:
 
 
 def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
-    """Return the profile read for the one series ``select`` names.
-
-    Raises:
-        ValidationError: When the value columns declare labels and none is ``select``,
-            when no read block names ``select``, or when the profile has no series key,
-            series labels or blocks.
-    """
-    return LayoutProfile.model_validate({**profile.model_dump(), "series": {"select": select}})
+    """Read just the named series."""
+    document = profile.model_dump()
+    if profile.blocks and profile.blocks.source == "sheets":
+        document["container"]["sheet"] = select
+    return LayoutProfile.model_validate({**document, "series": {"select": select}})
 
 
 def require_splittable(profile: LayoutProfile) -> None:
-    """Verify that ``profile`` can be split into multiple timeseries.
-
-    Raises:
-        LayoutRefusal: ``layout_profile_invalid`` when ``profile`` does not target
-            timeseries, already selects a series, or defines no series key, labels, or blocks.
-    """
+    """Reject profiles without a usable series key."""
     if profile.target != "timeseries":
         problem = f"A {profile.target} layout_profile is not split into series"
     elif profile.series is not None:

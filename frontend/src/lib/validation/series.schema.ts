@@ -46,6 +46,7 @@ export const ObservationOriginSchema = z.discriminatedUnion('kind', [
     kind: z.literal('source_cell'),
     data_source_id: UuidSchema,
     row_index: CountSchema,
+    cell: z.string().nullish(),
     column_name: z.string().min(1),
   }),
   z.object({
