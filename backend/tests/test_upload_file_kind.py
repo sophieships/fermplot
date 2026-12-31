@@ -78,6 +78,11 @@ def test_a_header_that_fits_both_parsers_or_neither_leaves_the_choice_open(
         "Collection date",
         "Sampling time",
         "collected_at",
+        "SampleTime",
+        "SampleDate",
+        "SamplingTime",
+        "CollectionTime",
+        "ElapsedTime",
     ],
 )
 def test_sample_tables_with_possible_clocks_need_layout_review(

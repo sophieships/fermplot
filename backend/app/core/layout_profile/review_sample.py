@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 
 from app.core.layout_profile.across import time_row
 from app.core.layout_profile.column_names import (
@@ -19,11 +20,12 @@ from app.core.layout_profile.vessels import vessel_label
 
 def possible_sample_clock(header: str) -> bool:
     """Keep possible collection times out of untimed sample measurements."""
+    key = title_key(header)
     return (
         names_clock(header)
         or header_unit(header) is not None
-        or title_key(header) in {"eft", "collectedat", "sampledat"}
-        or header.casefold().startswith(("time", "date", "sample time"))
+        or key in {"eft", "collectedat", "sampledat"}
+        or re.match(r"^(?:sample|sampling|collection|elapsed)?(?:time|date)", key) is not None
     )
 
 
