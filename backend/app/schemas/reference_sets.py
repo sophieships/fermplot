@@ -40,6 +40,15 @@ class ReferenceSetRead(ResponseModel):
     name: str
     run_ids: list[UUID]
     archived: bool
+    record_revision: Revision
+
+
+class ReferenceDifference(ResponseModel):
+    hours: FiniteFloat
+    value: FiniteFloat
+    n: int
+    difference: FiniteFloat
+    brackets: dict[str, tuple[FiniteFloat, FiniteFloat]]
 
 
 class ReferenceBand(ResponseModel):
@@ -51,11 +60,25 @@ class ReferenceBand(ResponseModel):
     median: list[FiniteFloat | None]
     high: list[FiniteFloat | None]
     individual: dict[str, list[FiniteFloat | None]]
-    differences: dict[int, FiniteFloat]
+    observed: dict[str, list[tuple[FiniteFloat, FiniteFloat]]]
+    gaps: dict[str, list[int]]
+    stepped: bool
+    excluded: dict[str, str]
+    outside_count: int
+    differences: list[ReferenceDifference]
+    between_count: int
+    between: list[ReferenceDifference]
+
+
+class WithheldMetric(ResponseModel):
+    panel: TreatmentPanel
+    reason: str
 
 
 class ReferenceComparison(ResponseModel):
     input_revisions: list[RunDataRevision]
+    record_revision: Revision
     names: dict[str, str]
     anchor: str | None
     bands: list[ReferenceBand]
+    withheld: list[WithheldMetric]

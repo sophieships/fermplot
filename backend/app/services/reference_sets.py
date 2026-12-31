@@ -1,36 +1,39 @@
-from math import isfinite
-from statistics import median
 from uuid import UUID, uuid4
 
-import numpy as np
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace
+from app.core.feed_rates import FEED_RATES
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AuditAction, ReferenceMember, ReferenceSet, Run, TargetType
+from app.models.domain import (
+    AuditAction,
+    MeasurementType,
+    MetricRevision,
+    ReferenceMember,
+    ReferenceSet,
+    Run,
+    TargetType,
+)
 from app.schemas.auth import Principal
 from app.schemas.reference_sets import (
-    ReferenceBand,
     ReferenceComparison,
     ReferenceCreate,
     ReferenceSetRead,
+    WithheldMetric,
 )
 from app.schemas.run_comparison_treatments import TreatmentPanel
-from app.schemas.runs import RunComparisonRequest
 from app.schemas.series import EventOccurrence
 from app.services.audit import log_event
-from app.services.bracketed_linear import BracketedArray
-from app.services.channel_decimation import GAP_FACTOR
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.comparison_assays import with_comparison_assays
 from app.services.comparison_collectors import ComparisonCollectors
 from app.services.comparison_treatments import ComparisonTraces, check_reading_limit
+from app.services.reference_band import DISPLAY_POINTS, reference_band
 from app.services.series_queries import SeriesSelection, prepare_series, resolve_series_scope
-from app.services.treatment_statistics import treatment_values
 
 
 def reference_sets(
@@ -40,6 +43,7 @@ def reference_sets(
         select(
             ReferenceSet.id,
             ReferenceSet.name,
+            ReferenceSet.record_revision,
             func.array_agg(Run.id),
             func.bool_or(Run.status == ARCHIVED_RUN_STATUS),
         )
@@ -53,8 +57,10 @@ def reference_sets(
     if set_id is not None:
         query = query.where(ReferenceSet.id == set_id)
     return [
-        ReferenceSetRead(id=key, name=name, run_ids=sorted(ids), archived=archived)
-        for key, name, ids, archived in db.execute(query)
+        ReferenceSetRead(
+            id=key, name=name, record_revision=str(revision), run_ids=sorted(ids), archived=archived
+        )
+        for key, name, revision, ids, archived in db.execute(query)
     ]
 
 
@@ -104,60 +110,17 @@ def create_set(db: Session, context: CommandContext, body: ReferenceCreate) -> C
     )
 
 
-def reference_band(
-    panel: TreatmentPanel, target: BracketedArray, members: dict[UUID, BracketedArray]
-) -> ReferenceBand:
-    """Evaluate the observed range at every sample time and break unsupported spans."""
-    traces = [target, *members.values()]
-    grid = np.unique(np.concatenate([trace.times for trace in traces]))
-    # Endpoints can both have three readings even if fewer than three span the interval.
-    edges = np.unique(
-        np.concatenate(
-            [trace.times[~np.isfinite(trace.values)] for trace in traces]
-            + [trace.times[[0, -1]] for trace in traces]
-        )
+def _stepped_metrics(db: Session, panels: set[TreatmentPanel]) -> set[tuple[UUID, int | None]]:
+    kinds = {*FEED_RATES, "inlet_gas_flow_setpoint"}
+    ids = {p.metric_id for p in panels if p.source_kind == "timeseries"}
+    current = select(MeasurementType.id, MeasurementType.current_version).where(
+        MeasurementType.id.in_(ids), MeasurementType.quantity_kind.in_(kinds)
     )
-    breaks = np.isin(grid[:-1], edges) | np.isin(grid[1:], edges)
-    for trace in traces:
-        if trace.capped and trace.median is not None:
-            gaps = np.diff(trace.times) > GAP_FACTOR * trace.median
-            breaks |= np.isin(grid[:-1], trace.times[:-1][gaps])
-    grid = np.union1d(grid, (grid[:-1][breaks] + grid[1:][breaks]) / 2)
-    values = target.at(grid)
-    actual = np.isin(grid, target.times)
-    sampled = {str(key): trace.at(grid) for key, trace in members.items()}
-    band = ReferenceBand(
-        panel=panel,
-        hours=grid.tolist(),
-        target=[],
-        n=[],
-        low=[],
-        median=[],
-        high=[],
-        individual={},
-        differences={},
+    history = select(MetricRevision.measurement_type_id, MetricRevision.version).where(
+        MetricRevision.measurement_type_id.in_(ids),
+        MetricRevision.snapshot["quantity_kind"].as_string().in_(kinds),
     )
-    for i, column in enumerate(zip(*sampled.values(), strict=True)):
-        points = [float(v) for v in column if isfinite(v)]
-        stats = treatment_values(points)
-        band.n.append(stats["n"])
-        low, high = stats["min"], stats["max"]
-        supported = len(points) >= 3
-        band.low.append(low if supported else None)
-        band.high.append(high if supported else None)
-        band.median.append(median(points) if supported else None)
-        y = float(values[i])
-        band.target.append(y if isfinite(y) else None)
-        if supported and actual[i] and isfinite(y) and low is not None and high is not None:
-            if y < low or y > high:
-                band.differences[i] = y - (low if y < low else high)
-    for key, series in sampled.items():
-        sparse = [
-            float(v) if n < 3 and isfinite(v) else None for v, n in zip(series, band.n, strict=True)
-        ]
-        if any(v is not None for v in sparse):
-            band.individual[key] = sparse
-    return band
+    return {(key, version) for key, version in db.execute(current.union_all(history))}
 
 
 def compare_reference(
@@ -188,9 +151,8 @@ def compare_reference(
             "reference_archived",
             message="A run was archived. Choose a different set or restore the run.",
         )
-    request = RunComparisonRequest(series_representation="acquisition-v2", run_ids=ids)
-    check_reading_limit(db, request, workspace)
-    traces = ComparisonTraces(request)
+    check_reading_limit(db, ids, workspace)
+    traces = ComparisonTraces()
     prepared = prepare_series(
         db,
         actor,
@@ -198,22 +160,65 @@ def compare_reference(
         SeriesSelection(
             run_ids=tuple(ids),
             qualities=DEFAULT_QUALITY_FILTER,
-            point_budget=request.max_points_per_series,
+            point_budget=DISPLAY_POINTS,
             event_anchor_kind=anchor,
             occurrence=occurrence,
         ),
         collector=ComparisonCollectors(None, traces),
     )
-    with_comparison_assays(db, prepared, traces)
+    prepared, _ = with_comparison_assays(db, prepared, traces)
+    alignment = prepared.event_alignment
+    unaligned = {a.run_id for a in alignment.anchors if a.status != "found"} if alignment else set()
+    panels = dict(traces.panels())
+    stepped = _stepped_metrics(db, set(panels))
     bands = []
-    for panel, rows in traces.panels():
+    withheld = []
+    for panel, rows in panels.items():
         eligible = {key: item[0] for key, item in rows.items() if isinstance(item, tuple)}
         target = eligible.pop(run_id, None)
-        if target is not None and eligible:
-            bands.append(reference_band(panel, target, eligible))
+        reasons = {}
+        for key in (run_id, *reference.run_ids):
+            if key in unaligned:
+                reasons[str(key)] = "no_anchor"
+            elif key in rows:
+                entry = rows[key]
+                if isinstance(entry, str):
+                    reasons[str(key)] = entry
+            else:
+                reasons[str(key)] = "no_readings"
+                for other, others in panels.items():
+                    if other.metric_id == panel.metric_id and key in others:
+                        reasons[str(key)] = (
+                            "other_version"
+                            if other.metric_version != panel.metric_version
+                            else "other_unit"
+                            if other.unit_id != panel.unit_id
+                            else "other_series"
+                        )
+                        break
+        if target is None or not eligible:
+            withheld.append(
+                WithheldMetric(
+                    panel=panel, reason=reasons.get(str(run_id), "no_matching_references")
+                )
+            )
+            continue
+        bands.append(
+            reference_band(
+                panel,
+                run_id,
+                target,
+                eligible,
+                reasons,
+                hold=panel.source_kind == "timeseries"
+                and (panel.metric_id, panel.metric_version) in stepped,
+            )
+        )
     return ReferenceComparison(
         input_revisions=list(scope.input_revisions),
+        record_revision=reference.record_revision,
         names={str(run.id): run.name for run in scope.runs},
-        anchor=prepared.event_alignment.label if prepared.event_alignment else None,
+        anchor=alignment.label if alignment else None,
         bands=bands,
+        withheld=withheld,
     )

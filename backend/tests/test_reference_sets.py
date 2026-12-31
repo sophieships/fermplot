@@ -1,12 +1,13 @@
+from datetime import timedelta
 from uuid import UUID
 
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import Run
+from app.models.domain import Run, RunEvent
 from tests.planning_fixtures import _execution_rows
 from tests.planning_fixtures import planning as planning
-from tests.scientific_query_fixtures import _metric_type
+from tests.scientific_query_fixtures import BASE_TS, _metric_type
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
 
 pytestmark = pytest.mark.integration
@@ -65,7 +66,7 @@ def test_irregular_readings_use_the_local_range_and_stop_at_a_missing_value(plan
     assert point(3) == (2, None, None, None)
     assert point(4) == (3, 6, 8, 10)
     assert band["individual"][refs[0]][band["hours"].index(3)] == 5
-    assert {band["hours"][int(i)]: v for i, v in band["differences"].items()} == {
+    assert {row["hours"]: row["difference"] for row in band["differences"]} == {
         0: -1,
         1: 1,
         2: -2,
@@ -78,7 +79,20 @@ def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
     key = _save(client, [ref])
     assert _save(client, [ref]) == key
     [saved] = client.get("/api/reference-sets").json()
-    assert saved == {"name": "Seed train", "id": key, "run_ids": [ref], "archived": False}
+    assert saved == {
+        "name": "Seed train",
+        "id": key,
+        "record_revision": "1",
+        "run_ids": [ref],
+        "archived": False,
+    }
+    duplicate = client.post(
+        "/api/reference-sets",
+        json={"name": "Seed train", "run_ids": [target]},
+        headers={"Idempotency-Key": "different-members"},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["code"] == "reference_name_taken"
     path = f"/api/reference-sets/{key}/runs/"
     assert client.get(path + ref).status_code == 422
     assert client.get(path + target).json()["bands"] == []
@@ -93,7 +107,7 @@ def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
         db.commit()
     [panel] = client.get(path + target).json()["bands"]
     assert panel["individual"] == {ref: [4]}
-    assert panel["differences"] == {}
+    assert panel["differences"] == []
     assert client.get(path + target + "?event_anchor_kind=inoculation").json()["bands"] == []
     with Session(engine) as db:
         run = db.get(Run, UUID(ref))
@@ -102,3 +116,39 @@ def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
         db.commit()
     assert client.get("/api/reference-sets").json()[0]["archived"]
     assert client.get(path + target).status_code == 409
+
+
+@pytest.mark.reference
+def test_inoculation_aligns_three_references_and_names_the_missing_anchor(planning):
+    client, engine, _ = planning
+    target, *refs = _execution_rows(engine, statuses=("completed",) * 5)
+    with Session(engine) as db:
+        metric = _metric_type(db)
+        for hour, key in enumerate([target, *refs]):
+            run = db.get(Run, UUID(key))
+            start = BASE_TS + timedelta(hours=hour)
+            if key != refs[-1]:
+                db.add(
+                    RunEvent(
+                        run_id=UUID(key),
+                        event_type="inoculation",
+                        event_ts_utc=start,
+                        time_source="manual",
+                    )
+                )
+            reading = curated_measurement(
+                run,
+                metric,
+                time_hours=hour + 1,
+                ts_utc=start + timedelta(hours=1),
+                value=hour + 1,
+                quality="good",
+            )
+            establish_scientific_read_fixture(db, readings=[reading])
+        db.commit()
+    path = f"/api/reference-sets/{_save(client, refs)}/runs/{target}"
+    [band] = client.get(path + "?event_anchor_kind=inoculation").json()["bands"]
+    assert (band["hours"], band["n"], band["median"]) == ([1], [3], [3])
+    assert band["excluded"] == {refs[-1]: "no_anchor"}
+    missing = client.get(path + "?event_anchor_kind=induction").json()
+    assert missing["withheld"][0]["reason"] == "no_anchor"

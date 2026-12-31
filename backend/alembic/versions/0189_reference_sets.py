@@ -40,6 +40,7 @@ def upgrade() -> None:
             sa.ForeignKey("workspaces.id", ondelete="CASCADE"),
             nullable=False,
         ),
+        sa.Column("record_revision", sa.Integer, nullable=False),
         sa.Column("name", sa.String(120), nullable=False),
         sa.UniqueConstraint("id", "workspace_id"),
         sa.UniqueConstraint("workspace_id", "name"),

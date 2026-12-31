@@ -86,7 +86,7 @@ class BracketedArray:
             times, values = times[starts], np.where(agree, values[starts], np.nan)
         return cls(times, values, median_positive_interval(times), capped)
 
-    def at(self, grid: NDArray[np.float64]) -> NDArray[np.float64]:
+    def at(self, grid: NDArray[np.float64], *, hold: bool = False) -> NDArray[np.float64]:
         """Use exact values or valid brackets, leaving other grid cells unavailable."""
         if not self.times.size:
             return np.full_like(grid, np.nan)
@@ -100,6 +100,9 @@ class BracketedArray:
         bracketed = (start < grid) & (grid < end) & ~np.isnan(lower) & ~np.isnan(upper)
         if self.capped and self.median is not None:
             bracketed &= span <= GAP_FACTOR * self.median
+        if hold:
+            result[bracketed] = lower[bracketed]
+            return result
         delta = (grid[bracketed] - start[bracketed]) / span[bracketed]
         result[bracketed] = lower[bracketed] + (upper[bracketed] - lower[bracketed]) * delta
         return result

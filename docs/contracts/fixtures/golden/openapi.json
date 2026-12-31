@@ -30736,11 +30736,39 @@
       },
       "ReferenceBand": {
         "properties": {
+          "between": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceDifference"
+            },
+            "title": "Between",
+            "type": "array"
+          },
+          "between_count": {
+            "title": "Between Count",
+            "type": "integer"
+          },
           "differences": {
-            "additionalProperties": {
-              "type": "number"
+            "items": {
+              "$ref": "#/components/schemas/ReferenceDifference"
             },
             "title": "Differences",
+            "type": "array"
+          },
+          "excluded": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "object"
+          },
+          "gaps": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Gaps",
             "type": "object"
           },
           "high": {
@@ -30816,8 +30844,36 @@
             "title": "N",
             "type": "array"
           },
+          "observed": {
+            "additionalProperties": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "title": "Observed",
+            "type": "object"
+          },
+          "outside_count": {
+            "title": "Outside Count",
+            "type": "integer"
+          },
           "panel": {
             "$ref": "#/components/schemas/TreatmentPanel"
+          },
+          "stepped": {
+            "title": "Stepped",
+            "type": "boolean"
           },
           "target": {
             "items": {
@@ -30843,7 +30899,14 @@
           "median",
           "high",
           "individual",
-          "differences"
+          "observed",
+          "gaps",
+          "stepped",
+          "excluded",
+          "outside_count",
+          "differences",
+          "between_count",
+          "between"
         ],
         "title": "ReferenceBand",
         "type": "object"
@@ -30881,13 +30944,27 @@
             },
             "title": "Names",
             "type": "object"
+          },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          },
+          "withheld": {
+            "items": {
+              "$ref": "#/components/schemas/WithheldMetric"
+            },
+            "title": "Withheld",
+            "type": "array"
           }
         },
         "required": [
           "input_revisions",
+          "record_revision",
           "names",
           "anchor",
-          "bands"
+          "bands",
+          "withheld"
         ],
         "title": "ReferenceComparison",
         "type": "object"
@@ -30917,6 +30994,52 @@
           "run_ids"
         ],
         "title": "ReferenceCreate",
+        "type": "object"
+      },
+      "ReferenceDifference": {
+        "properties": {
+          "brackets": {
+            "additionalProperties": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Brackets",
+            "type": "object"
+          },
+          "difference": {
+            "title": "Difference",
+            "type": "number"
+          },
+          "hours": {
+            "title": "Hours",
+            "type": "number"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hours",
+          "value",
+          "n",
+          "difference",
+          "brackets"
+        ],
+        "title": "ReferenceDifference",
         "type": "object"
       },
       "ReferenceReceipt": {
@@ -31160,6 +31283,11 @@
             "title": "Name",
             "type": "string"
           },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          },
           "run_ids": {
             "items": {
               "format": "uuid",
@@ -31173,7 +31301,8 @@
           "id",
           "name",
           "run_ids",
-          "archived"
+          "archived",
+          "record_revision"
         ],
         "title": "ReferenceSetRead",
         "type": "object"
@@ -55732,6 +55861,23 @@
           "at"
         ],
         "title": "WithdrawalKindPersonOrigin",
+        "type": "object"
+      },
+      "WithheldMetric": {
+        "properties": {
+          "panel": {
+            "$ref": "#/components/schemas/TreatmentPanel"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "panel",
+          "reason"
+        ],
+        "title": "WithheldMetric",
         "type": "object"
       },
       "WorkbookContainer": {

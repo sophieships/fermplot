@@ -16,6 +16,7 @@ class ReferenceSet(Base):
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    record_revision: Mapped[int] = mapped_column(default=1)
     name: Mapped[str] = mapped_column(String(120))
 
 

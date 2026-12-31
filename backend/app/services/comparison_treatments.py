@@ -47,18 +47,18 @@ from app.services.treatment_summaries import treatment_summary
 MAX_TREATMENT_READINGS = 4_320_000
 
 
-def check_reading_limit(db: Session, request: RunComparisonRequest, workspace_id: UUID) -> None:
-    at_metrics = {column.metric_code for column in request.at_times}
+def check_reading_limit(
+    db: Session, run_ids: list[str], workspace_id: UUID, request: RunComparisonRequest | None = None
+) -> None:
+    at_metrics = {column.metric_code for column in request.at_times} if request else set()
     metrics = (
         None
-        if request.metrics is None
+        if request is None or request.metrics is None
         else {code for code in request.metrics if "\x00" not in code}
     )
     channel_metrics = None if metrics is None else sorted(metrics | at_metrics)
     channels = (
-        stored_channel_statement(
-            workspace_id, run_ids=request.run_ids, metric_codes=channel_metrics
-        )
+        stored_channel_statement(workspace_id, run_ids=run_ids, metric_codes=channel_metrics)
         .with_only_columns(func.coalesce(func.sum(MeasurementChannel.point_count), 0))
         .order_by(None)
         .scalar_subquery()
@@ -68,7 +68,7 @@ def check_reading_limit(db: Session, request: RunComparisonRequest, workspace_id
         .select_from(AssayResult)
         .join(MeasurementType, MeasurementType.id == AssayResult.measurement_type_id)
         .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
-        .where(AssayResult.run_id.in_(request.run_ids), ~assay_projection())
+        .where(AssayResult.run_id.in_(run_ids), ~assay_projection())
     )
     main = assays if metrics is None else assays.where(MeasurementType.code.in_(metrics))
     at_time = (
@@ -78,6 +78,13 @@ def check_reading_limit(db: Session, request: RunComparisonRequest, workspace_id
         db.execute(select(channels + main.scalar_subquery() + at_time)).scalar_one()
         > MAX_TREATMENT_READINGS
     ):
+        if request is None:
+            raise Refusal(
+                RefusalKind.INVALID,
+                "reference_readings",
+                message=f"Reference comparisons allow {MAX_TREATMENT_READINGS:,} readings. "
+                "Choose fewer runs.",
+            )
         raise Refusal(
             RefusalKind.INVALID,
             "comparison_treatment_readings",
@@ -124,7 +131,7 @@ def compare_treatments(
     )
     if len(treatments) > MAX_TREATMENTS:
         raise treatment_cap_refusal()
-    check_reading_limit(db, request, workspace_id)
+    check_reading_limit(db, request.run_ids, workspace_id, request)
     revision = db.execute(
         select(Experiment.context_revision).where(
             Experiment.workspace_id == workspace_id, Experiment.id == experiment_id
@@ -159,9 +166,9 @@ class RunContribution(NamedTuple):
 class ComparisonTraces:
     """Collect matching full-resolution series before plot reduction."""
 
-    def __init__(self, request: RunComparisonRequest) -> None:
-        self.include_members = request.include_members
-        self._metrics = None if request.metrics is None else set(request.metrics)
+    def __init__(self, request: RunComparisonRequest | None = None) -> None:
+        self.include_members = request.include_members if request else False
+        self._metrics = set(request.metrics) if request and request.metrics is not None else None
         self._anchors: frozenset[str] | None = None
         self._panels: dict[TreatmentPanel, dict[UUID, dict[UUID, _Readings]]] = defaultdict(
             lambda: defaultdict(dict)
