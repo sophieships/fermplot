@@ -46,7 +46,6 @@ from app.schemas.common import (
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.dataset_citation import DatasetCitation
-from app.schemas.event_import import EventSource
 from app.schemas.experiment_design import TreatmentRead
 from app.schemas.organisms import OrganismCode
 from app.schemas.run_comparison_treatments import (
@@ -58,7 +57,7 @@ from app.schemas.run_comparison_treatments import (
     TreatmentTimeResult,
     treatment_cap_refusal,
 )
-from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
+from app.schemas.run_facts import EventKindOrigin, EventSource, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import (
     LiveSeriesRepresentation,
     RunComparisonAssaySeries,

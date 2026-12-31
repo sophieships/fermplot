@@ -7,6 +7,8 @@ from pydantic import Base64Bytes, Field, field_validator
 from app.core.layout_profile import EventColumns
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import Closed, Digest
+from app.schemas.run_facts import EventSource
+from app.schemas.runs import KindedRunEventSummary
 
 
 class EventFile(Closed):
@@ -31,16 +33,6 @@ class EventConfirmation(EventFile):
     columns: EventColumns
 
 
-class EventSource(Closed):
-    filename: str
-    sheet: str | None
-    row: int
-    sha256: Digest
-    multiple: bool
-    hours: float | None
-    edited: bool = False
-
-
 class EventValue(Closed):
     label: str
     kind: str
@@ -59,6 +51,7 @@ class EventChange(Closed):
     after: EventValue | None
     keep: str | None
     affects_calculations: bool
+    existing_inoculation: KindedRunEventSummary | None = None
 
 
 class SkippedEvent(Closed):

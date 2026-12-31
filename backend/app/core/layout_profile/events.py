@@ -1,11 +1,12 @@
 """Event tables use the layout reader's tag for the label and series key for the run."""
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 from pydantic import Field
 
-from app.core.layout_profile.cells import CellRejected, When
+from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, When
 from app.core.layout_profile.columns import (
     Column,
     ElapsedDate,
@@ -93,6 +94,7 @@ class EventTable:
         order = None
         if isinstance(clock, Timestamp | ElapsedDate) and clock.format != "iso8601":
             order = "day_first" if clock.format.startswith(("dd", "day")) else "month_first"
+        excel_row = text_row = None
         rows = []
         for index, cells in table.rows(len(self.header), profile.outside_selection()):
             if cells is None:
@@ -103,14 +105,26 @@ class EventTable:
             label = cell_text(cells[columns.label])
             cell = cells[columns.time]
             raw = cell_text(cell)
-            if order and isinstance(cell, str):
-                decisive = decisive_date_order((index, raw.strip()))
-                if decisive and decisive != order:
+            if order is not None:
+                if isinstance(cell, str):
+                    if TIMESTAMP_PATTERNS[order].fullmatch(raw.strip()):
+                        text_row = index + 1
+                    decisive = decisive_date_order((index, raw.strip()))
+                    if decisive and decisive != order:
+                        raise LayoutRefusal(
+                            LAYOUT_PROFILE_INVALID,
+                            f"Row {index + 1} requires {decisive.replace('_', ' ')} dates. "
+                            "Check the date order for the entire column.",
+                            {"row": index + 1},
+                        )
+                elif isinstance(cell.value, date):
+                    excel_row = index + 1
+                if excel_row is not None and text_row is not None:
                     raise LayoutRefusal(
                         LAYOUT_PROFILE_INVALID,
-                        f"Row {index + 1} requires {decisive.replace('_', ' ')} dates. "
-                        "Check the date order for the entire column.",
-                        {"row": index + 1},
+                        f"Row {excel_row} has an Excel date and row {text_row} has a text date. "
+                        "Check the original dates and use all Excel dates or all text dates.",
+                        {"rows": [excel_row, text_row]},
                     )
             when = problem = None
             if not label.strip():

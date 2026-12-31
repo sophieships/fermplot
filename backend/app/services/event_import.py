@@ -1,6 +1,7 @@
 """Review a file against its last confirmed events, then publish the reviewed changes."""
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import cast, func, select
@@ -22,19 +23,20 @@ from app.models.domain import (
     Sample,
     TargetType,
 )
-from app.models.run_events import EventKind, event_kind_from_label
+from app.models.run_events import EventKind, event_kind_from_label, event_order
 from app.schemas.event_import import (
     EventChange,
     EventConfirmation,
     EventFile,
     EventPreview,
-    EventSource,
     EventValue,
     SkippedEvent,
 )
+from app.schemas.run_facts import EventSource
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import person_origin
+from app.services.run_companions import kinded_run_event_summary
 from app.services.run_data_revisions import bump_run_data_revisions
 
 
@@ -77,6 +79,13 @@ def _match(
             if by == "row" and event.id in protected:
                 continue
             lookup[key(event.run_id, _old_value(event))].append(event)
+        if by == "label":
+            counts = Counter(
+                key(run.id, value) for i, (run, value) in enumerate(incoming) if i not in matches
+            )
+            for label, queue in lookup.items():
+                if len(queue) != counts[label]:
+                    lookup[label] = deque(e for e in queue if e.id not in protected)
         for i, (run, value) in enumerate(incoming):
             if i not in matches and (queue := lookup.get(key(run.id, value))):
                 event = queue.popleft()
@@ -120,9 +129,18 @@ def _changes(
 ) -> None:
     matches = _match(previous, incoming, protected, use_rows=not preview.skipped)
     matched = set(matches.values())
-    recorded = set()
+
+    def identity(
+        run_id: UUID, kind: str, label: str, when: datetime | float | None
+    ) -> tuple[object, ...]:
+        return run_id, kind, label if kind == "unassigned" else None, when
+
+    recorded = {}
     source_rows = set()
+    inoculations = {}
     for existing in other:
+        if existing.event_kind == "inoculation":
+            inoculations.setdefault(existing.run_id, existing)
         hours = None
         if existing.import_source is not None:
             source = EventSource.model_validate(existing.import_source)
@@ -132,11 +150,23 @@ def _changes(
             )
         when = existing.event_ts_utc if existing.event_ts_utc is not None else hours
         if when is not None:
-            recorded.add((existing.run_id, existing.event_kind, when))
+            recorded[identity(existing.run_id, existing.event_kind, existing.event_type, when)] = (
+                "Kept existing event of this kind at the same time from another source"
+            )
+
+    missing = [e for e in previous if e not in matched]
+    for event in missing:
+        if incomplete:
+            protected.setdefault(event.id, "Kept because some rows were skipped")
+        if event.id in protected:
+            value = _old_value(event)
+            when = value.instant if value.instant is not None else value.source.hours
+            recorded[identity(event.run_id, value.kind, value.label, when)] = protected[event.id]
 
     def add(run: Run, event: RunEvent | None, after: EventValue | None) -> None:
         before = _old_value(event) if event is not None else None
         keep = None
+        existing_inoculation = None
         if before is None:
             assert after is not None
             action = "new"
@@ -144,12 +174,12 @@ def _changes(
             location = after.source
             if (run.id, location.sha256, location.sheet, location.row, after.label) in source_rows:
                 keep = "Kept this file row already imported from another source"
-            elif (run.id, after.kind, when) in recorded:
-                keep = "Kept existing event of this kind at the same time from another source"
+            else:
+                keep = recorded.get(identity(run.id, after.kind, after.label, when))
+            if keep is None and after.kind == "inoculation" and run.id in inoculations:
+                existing_inoculation = kinded_run_event_summary(inoculations[run.id])
         elif after is None:
             action = "gone"
-            if incomplete:
-                keep = "Kept because some rows were skipped"
         else:
             # A new workbook hash alone does not change a row or its original evidence.
             exclude = {"source": {"sha256"}}
@@ -167,14 +197,14 @@ def _changes(
                 after=after,
                 keep=keep,
                 affects_calculations=keep is None and action != "unchanged",
+                existing_inoculation=existing_inoculation,
             )
         )
 
     for i, (run, value) in enumerate(incoming):
         add(run, matches.get(i), value)
-    for event in previous:
-        if event not in matched:
-            add(runs[event.run_id], event, None)
+    for event in missing:
+        add(runs[event.run_id], event, None)
 
 
 def _review(
@@ -223,11 +253,17 @@ def _review(
         named = {by_name[name][0].id for name in names if len(by_name[name]) == 1}
         for event in previous:
             if event.run_id not in named:
-                protected[event.id] = "Kept because this run is not in the file"
+                protected[event.id] = (
+                    "Kept because multiple active runs have this name"
+                    if runs[event.run_id].name in names
+                    else "Kept because this run is not in the file"
+                )
     prior_ids = {e.id for e in previous}
     other = list(
         db.scalars(
-            select(RunEvent).where(RunEvent.run_id.in_(named), RunEvent.id.not_in(prior_ids))
+            select(RunEvent)
+            .where(RunEvent.run_id.in_(named), RunEvent.id.not_in(prior_ids))
+            .order_by(RunEvent.event_ts_utc, *event_order())
         )
     )
     kinds = list(db.scalars(select(EventKind).where(EventKind.retired_at.is_(None))))

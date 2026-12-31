@@ -16350,6 +16350,16 @@
             ],
             "title": "Event Id"
           },
+          "existing_inoculation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KindedRunEventSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "keep": {
             "anyOf": [
               {
