@@ -59,6 +59,7 @@ const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms))
 async function openWithFile(name = 'data.csv') {
   const view = await renderUpload();
   await selectFiles(name);
+  await act(() => vi.dynamicImportSettled());
   return view;
 }
 
@@ -281,6 +282,15 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.queryByText('Upload queued')).not.toBeInTheDocument();
     expect(polls().map(({ signal }) => signal?.aborted)).toEqual([true]);
     expect(uploads(api)).toHaveLength(1);
+  });
+
+  it('shows a local timestamp format for a plain CSV without forcing UTC', async () => {
+    api.on('get', JOB, job('dead_letter', { error_code: 'timestamp_format_invalid' }));
+    await submitUpload();
+    await advance(1000);
+    expect(
+      screen.getByText(/time zone selected above, in the format 2026-06-01 14:00\./)
+    ).toBeVisible();
   });
 
   it('renders a safe terminal failure and resumes polling after retry', async () => {

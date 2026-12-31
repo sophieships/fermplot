@@ -153,7 +153,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The file has a local time that does not exist on a clock change."
         ),
         "time_missing": "The file has a reading with no time.",
-        "time_not_numeric": "The file has a 'Time (h)' cell that is not a number.",
+        "time_not_numeric": "An elapsed time is not a number.",
         "timestamp_timezone_required": (
             "The file has a timestamp with no time zone, and none was supplied."
         ),
@@ -174,6 +174,11 @@ def _quoted(text: object) -> str:
 
 
 def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
+    columns = detail.get("unresolved_columns")
+    if code == "no_columns_matched_metric_catalog" and isinstance(columns, list) and columns:
+        names = ", ".join(map(_quoted, columns[:20]))
+        more = f" and {len(columns) - 20} more" if len(columns) > 20 else ""
+        return f"No metrics matched these columns: {names}{more}."
     headers = detail.get("headers")
     if code == "csv_time_column_missing" and isinstance(headers, list):
         named = ", ".join(_quoted(header) for header in headers)
@@ -206,7 +211,7 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
     )
     if whole is not None:
         return whole
-    row, column = detail.get("row"), detail.get("column")
+    row, column = detail.get("row", detail.get("line")), detail.get("column")
     if row is None or column is None:
         return None
     place = f"Row {row}" if detail.get("cell") is None else f"Cell {detail['cell']}"
@@ -216,12 +221,10 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
         return f"{where}: timestamp {_quoted(detail.get('value'))} {rule}."
     if code == "non_finite_value":
         return f"{where}: {_quoted(detail.get('value'))} is not a finite number."
-    if code == "value_not_numeric":
+    if code == "value_not_numeric" or (code == "time_not_numeric" and rule is None):
         return f"{where}: {_quoted(detail.get('value'))} is not a number."
     if code in {"time_not_numeric", "layout_elapsed_hms_invalid"} and rule is not None:
         return f"{where}: {_quoted(detail.get('value'))} {rule}."
-    if code == "time_not_numeric":
-        return f"{where}: {_quoted(detail.get('value'))} is not a number of hours."
     if code == "time_missing" and detail.get("value_column") is not None:
         return f"{where} has no time for the reading in column {_quoted(detail['value_column'])}."
     if code == "clock_restart" and detail.get("previous_row") is not None:
@@ -261,7 +264,7 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
             "A metric or unit changed after you reviewed this file. Choose Specified schema, "
             "review the file again, and upload it to a new run."
         )
-    row = detail.get("row")
+    row = detail.get("row", detail.get("line"))
     failure = detail.get("failure")
     if code == "csv_parse_invalid" and failure == "decode":
         return (
@@ -280,7 +283,8 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
                 f"Row {row} has {detail.get('fields')} cells, but the header has "
                 f"{detail.get('header_fields')}."
             )
-        return f"Row {row} could not be split into cells."
+        hint = " Check its separators and quotes." if failure == "tokenize" else ""
+        return f"Row {row} could not be split into cells.{hint}"
     if code == "bio_ht_field_count" and row is not None:
         return (
             f"Row {row} has {detail.get('fields')} fields, but a Cedex Bio HT row of this "

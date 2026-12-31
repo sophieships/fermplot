@@ -41,7 +41,7 @@
   "assay_reader_invalid": "The analyzer settings do not match this file.\nChoose the analyzer and map its results again.",
   "bio_ht_analyte_unmapped": "A Cedex test has no matching measurement.\nMap the test or exclude it.",
   "bio_ht_code_unknown": "A Cedex test code is unknown.\nCheck the test code in the original report.",
-  "bio_ht_dilution_invalid": "The Cedex dilution is unreadable.\nUse a ratio such as 1/10.",
+  "bio_ht_dilution_invalid": "The Cedex dilution is unreadable.\nCheck the dilution ratio against the original report.",
   "bio_ht_field_count": "A Cedex row has the wrong number of fields.\nExport the original report again.",
   "bio_ht_title_invalid": "This file lacks a Cedex report heading.\nChoose the original Cedex Bio HT export.",
   "bio_ht_unit_missing": "A Cedex result lacks a unit.\nExport the report with units.",

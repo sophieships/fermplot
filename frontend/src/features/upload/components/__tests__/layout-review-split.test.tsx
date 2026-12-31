@@ -330,7 +330,7 @@ it('shows each of 96 series with its run and outcome, failures grouped by reason
   const failures = within(await screen.findByRole('region', { name: 'Failed series' }));
   const reasons = failures.getAllByRole('listitem');
   expect(reasons.map((reason) => reason.textContent)).toEqual([
-    'A reading is not a number. Check the original reading and enter a number without the unit. · 2B03, C07',
+    'A reading is not a number. Leave the cell blank if there is no reading. If the column holds names, such as vessels, choose “Another layout, reviewed”. · 2B03, C07',
     'No measurement rows were found. Check the header and the first row of data. · 1H12',
   ]);
   const rows = within(screen.getByRole('table', { name: 'Series outcomes' })).getAllByRole('row');
