@@ -28,6 +28,7 @@ import {
   type SplitRow,
   splitRequest,
 } from '../lib/layout-split';
+import { trackReview } from './source-review';
 import { plainUploadRefusal } from './use-plain-upload';
 
 const POLL_MS = 2000;
@@ -64,7 +65,13 @@ export function seriesOptions(
     queryKey: ['source-file-series', scopeKey, stagedId, profile],
     queryFn:
       stagedId && profile
-        ? ({ signal }) => sourceFilesAPI.series(stagedId, { layout_profile: profile }, { signal })
+        ? ({ signal, client, queryKey }) =>
+            sourceFilesAPI.series(
+              stagedId,
+              { layout_profile: profile },
+              { signal },
+              trackReview(client, scopeKey, stagedId, queryKey)
+            )
         : skipToken,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
