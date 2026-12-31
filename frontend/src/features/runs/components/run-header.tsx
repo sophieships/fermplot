@@ -4,14 +4,12 @@ import type * as React from 'react';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ReferenceRuns } from '@/features/comparison';
 import { ExperimentLink } from '@/features/runs/components/experiment-link';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
 import { corpusValue } from '@/features/runs/lib/run-corpus';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import { RunStatus } from '@/lib/run-status';
 import { DAYS_FROM_HOURS, formatDuration } from '@/lib/run-utils';
 import { cn } from '@/lib/utils';
 
@@ -111,7 +109,6 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
             <IconArrowsLeftRight aria-hidden="true" />
             Compare
           </Button>
-          {run.status !== RunStatus.ARCHIVED && <ReferenceRuns runs={[run]} />}
           <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
           <RunActionsMenu run={run} onArchived={onArchived} workspaceRole={workspaceRole} />
         </div>

@@ -272,7 +272,7 @@ export default function CompareView() {
 
   const header = (
     <CompareHeader
-      runs={cohort}
+      runCount={selectedRunIds.length}
       plottedMetricCount={plottedCodes.length}
       availableMetricCount={metrics.length}
       xDomain={xDomain}

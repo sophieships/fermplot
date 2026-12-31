@@ -12,7 +12,7 @@ import type { CohortPanel, CohortPlot } from './compare-cohort';
 
 type ChartLayer = LineSeriesOption | ScatterSeriesOption | CustomSeriesOption;
 
-export function renderBand(color: string, faded: boolean): CustomSeriesOption['renderItem'] {
+function renderBand(color: string, faded: boolean): CustomSeriesOption['renderItem'] {
   return ({ dataIndexInside: start, dataInsideLength }, api) => {
     // ECharts indexes the visible rows after zoom. Draw one polygon per continuous
     // interval so there are no seams and no fill across a missing or single-run point.
