@@ -39,6 +39,7 @@ class QuantitySeries(QuantityPlotData):
     assay_method: str | None
     log_rate: RateApproval | None
     suggested: IntervalWindow | None
+    nonpositive_excluded: int
     budget_exceeded: bool
     starts_at_first_reading: bool
     od_valid_max: float | None
