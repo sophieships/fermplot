@@ -64,6 +64,21 @@ export function serveRunPage(run = runDetailFixture()) {
   api.on('get', ANALYSIS_RUNS, analysisPage());
   api.on('get', '/api/runs/{run_id}/data', () => new Promise(() => {}));
   api.on('get', '/api/runs/{run_id}/quantities', []);
+  api.on('get', '/api/runs/{run_id}/scale', {
+    vessel_id: null,
+    data_revision: run.data_revision,
+    catalog_fingerprint: run.catalog_fingerprint,
+    vessel_name: null,
+    has_channels: false,
+    window: null,
+    reading_count: 0,
+    suggested: null,
+    points: [],
+    means: [],
+    assumptions: [],
+    warning: null,
+  });
+  api.on('get', '/api/vessels', { items: [], next_cursor: null });
   api.on('get', '/api/runs/{run_id}/assay-results', {
     assay_results: [],
     ...emptyPage,

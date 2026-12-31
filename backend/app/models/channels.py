@@ -72,7 +72,7 @@ class MeasurementChannel(Base):
         acquisition_source_segment_id: Source channel assigned to the acquisition.
         chunk_no: Position of this row among the chunks of a long channel.
         column_name: Persisted parser column token of the source cells.
-        measurement_type_id: Metric the channel was normalized to.
+        measurement_type_id: Metric, absent while the source column awaits assignment.
         measurement_type_version: Metric definition version used for the generation.
         variable_name: Source variable name.
         variable_display_name: Source variable display name.
@@ -154,6 +154,13 @@ class MeasurementChannel(Base):
             # replaces the generation that names them, in one transaction.
             deferrable=True,
             initially="DEFERRED",
+        ),
+        CheckConstraint(
+            "measurement_type_id IS NOT NULL OR (metric_mapping_id IS NOT NULL AND "
+            "variable_name IS NOT NULL AND measurement_type_version IS NULL AND "
+            "unit_id IS NULL AND source_unit_id IS NULL AND "
+            "unit_evidence IS NULL AND unit_review IS NULL)",
+            name="chk_measurement_channels_unassigned",
         ),
         CheckConstraint("chunk_no >= 0", name="chk_measurement_channels_chunk_no"),
         CheckConstraint(
@@ -247,8 +254,8 @@ class MeasurementChannel(Base):
     )
     chunk_no: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     column_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
+    measurement_type_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=True
     )
     measurement_type_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     variable_name: Mapped[str | None] = mapped_column(Text, nullable=True)

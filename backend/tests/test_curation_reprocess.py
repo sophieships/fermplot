@@ -278,9 +278,9 @@ def test_reprocess_refuses_a_stored_file_that_is_not_the_uploaded_file(
     ("shape", "replacement_csv", "expected_code"),
     [
         (
-            "no metric columns match",
-            "Time (h),Zzyzx Flux (zz)\n0,1.0\n2,2.0\n",
-            "no_columns_matched_metric_catalog",
+            "no numeric values",
+            "Time (h),OD 600\n0,n/a\n2,n/a\n",
+            "no_rows_parsed",
         ),
         (
             "header only",
@@ -357,16 +357,12 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         )
         assert replacement.status == "dead_letter"
         assert replacement.failure_kind == "permanent"
+        assert replacement.error_detail is not None
         assert replacement.error_detail["code"] == expected_code
         assert replacement.error_detail["message"] == replacement.error_message
-        if expected_code == "no_columns_matched_metric_catalog":
-            assert replacement.error_detail["step"] == "normalize"
-            assert replacement.error_detail["rows_parsed"] == 2
-            assert replacement.error_detail["unresolved_columns"] == ["Zzyzx Flux (zz)"]
-        else:
-            assert replacement.error_detail["step"] == "parse"
-            assert replacement.error_detail["rows_parsed"] == 0
-            assert replacement.error_detail["original_columns"][0] == "Time (h)"
+        assert replacement.error_detail["step"] == "parse"
+        assert replacement.error_detail["rows_parsed"] == 0
+        assert replacement.error_detail["original_columns"][0] == "Time (h)"
 
         # The whole attempt rolled back: nothing of it reached the database.
         assert _generation_rows(db, replacement_job_id) == []
@@ -830,18 +826,10 @@ def test_an_upload_with_no_known_column_names_each_unmatched_column(
     with SessionLocal() as db:
         job = db.get_one(IngestionJob, UUID(payload["job_id"]))
         uploaded = db.get_one(UploadedFile, UUID(payload["file_id"]))
-        assert job.error_detail and uploaded.upload_metadata
-        assert (job.status, job.error_detail["code"]) == (
-            "dead_letter",
-            "no_columns_matched_metric_catalog",
-        )
-        assert job.error_message == (
-            "No CSV columns matched the metric catalog; 0 of 4 rows normalized."
-            " Unmatched columns: Qwxyl, Zzyzx Flux (zz)"
-        )
-        assert uploaded.status == "failed"
-        assert uploaded.upload_metadata["ingestion_error"] == job.error_message
-        assert uploaded.upload_metadata["ingestion_error_code"] == job.error_detail["code"]
+        assert uploaded.status == job.status == "completed"
+        assert job.step_details is not None
+        assert job.step_details["normalize"]["unresolved_columns"] == ["Qwxyl", "Zzyzx Flux (zz)"]
+        assert job.step_details["curate"]["rows_curated"] == 4
 
 
 @pytest.mark.integration

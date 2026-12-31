@@ -228,11 +228,15 @@
               2.0
             ],
             "summary": {
+              "first_hours": 0.0,
               "last": 0.1,
+              "last_hours": 2.0,
               "last_tie_count": 1,
               "max": 123456.789012,
+              "max_hours": 1.25,
               "mean": 24692.2780024,
-              "min": -2.5
+              "min": -2.5,
+              "min_hours": 0.5
             },
             "times": [
               0.0,
@@ -354,11 +358,15 @@
               2.0
             ],
             "summary": {
+              "first_hours": 0.0,
               "last": 0.0,
+              "last_hours": 2.0,
               "last_tie_count": 1,
               "max": 100.0,
+              "max_hours": 0.5,
               "mean": 32.0,
-              "min": -40.0
+              "min": -40.0,
+              "min_hours": 1.25
             },
             "times": [
               0.0,
@@ -1234,11 +1242,15 @@
               2.25
             ],
             "summary": {
+              "first_hours": 0.5,
               "last": -2.5,
+              "last_hours": 2.25,
               "last_tie_count": 1,
               "max": 0.001,
+              "max_hours": 0.5,
               "mean": -1.2495,
-              "min": -2.5
+              "min": -2.5,
+              "min_hours": 2.25
             },
             "times": [
               0.5,
@@ -1340,11 +1352,15 @@
               5.0
             ],
             "summary": {
+              "first_hours": 0.0,
               "last": -2.5,
+              "last_hours": 5.0,
               "last_tie_count": 1,
               "max": 123456.789012,
+              "max_hours": 4.0,
               "mean": 30863.597502999997,
-              "min": -2.5
+              "min": -2.5,
+              "min_hours": 5.0
             },
             "times": [
               0.0,
@@ -1452,11 +1468,15 @@
               2.25
             ],
             "summary": {
+              "first_hours": 0.25,
               "last": 37.0,
+              "last_hours": 2.25,
               "last_tie_count": 1,
               "max": 37.0,
+              "max_hours": 2.25,
               "mean": -0.75,
-              "min": -40.0
+              "min": -40.0,
+              "min_hours": 1.25
             },
             "times": [
               0.25,

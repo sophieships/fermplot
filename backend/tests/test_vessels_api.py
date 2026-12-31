@@ -18,6 +18,7 @@ from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
     ingest,
+    ingest_session,
     keyed,
     session_user,
 )
@@ -322,6 +323,8 @@ def test_vessel_list_and_assignment_respect_the_selected_workspace(client, heade
     )
     assert refused_owner.status_code == 422
     run = create_run("Scoped assignment")
+    hidden = client.get(f"/api/runs/{run}/scale", headers=other)
+    assert hidden.status_code == 404 and hidden.json() == {"detail": {"code": "not_found"}}
     assert _set(client, headers, run, foreign).json() == {"detail": {"code": "not_found"}}
     with SessionLocal() as db, pytest.raises(IntegrityError) as failure:
         db.execute(
@@ -420,3 +423,54 @@ def test_scale_rejects_an_earlier_duplicate_on_an_otherwise_exact_trace(client, 
     descriptors = _read(client, headers, run)
     assert descriptors["superficial_gas_velocity"]["reason"] == "no_temperature_channel"
     assert descriptors["vvm"]["value"] == pytest.approx(1)
+
+
+@pytest.mark.reference
+def test_scale_window_weights_derived_power_by_time_and_excludes_stopped_endpoint(client, headers):
+    _configure_channels()
+    vessel = _create(client, headers).json()["result"]["id"]
+    run = create_run("Changing stirrer")
+    detail = ingest(
+        client,
+        headers["Authorization"],
+        "window.csv",
+        "Time (h),Agitation (RPM),Air Flow [NL/min 0°C 1 atm],Temperature (C)\n"
+        "0,400,1,0\n1,800,2,0\n4,800,2,0\n5,0,0,0\n",
+        run,
+    )
+    assert detail["status"] == "completed", detail
+    base = f"/api/runs/{run}"
+    assert _set(client, headers, run, vessel).status_code == 200
+    draft = client.get(base + "/scale", headers=headers).json()
+    detail = client.get(base, headers=headers).json()
+    assert draft["data_revision"] == detail["data_revision"]
+    assert draft["catalog_fingerprint"] == detail["catalog_fingerprint"]
+    assert draft["suggested"] == [0, 4]
+    assert draft["means"] == []
+    window = {"start_hours": 0, "end_hours": 4, "volume_l": 2, "viscosity_cp": 3}
+
+    def calculate():
+        response = client.put(
+            base + "/vessel",
+            headers=keyed(headers),
+            json={"vessel_id": vessel, "scale_window": window},
+        )
+        assert response.status_code == 200, response.text
+        result = client.get(base + "/scale", headers=headers).json()
+        assert result["data_revision"] == response.json()["result"]["data_revision"]
+        return result, {r["metric"]: r for r in result["means"]}
+
+    result, means = calculate()
+    viewer = {**headers, "Authorization": ingest_session("viewer")}
+    assert client.get(base + "/scale", headers=viewer).json() == result
+    assert _set(client, viewer, run, None).status_code == 403
+    # 576 and 4608 W/m³ for one hour, then 4608 for three hours.
+    assert means["power_per_volume"]["value"] == pytest.approx(4104)
+    assert means["vvm"]["value"] == pytest.approx(0.9375)
+    assert "8,000" in result["warning"]
+    assert means["superficial_gas_velocity"]["repair"] == "window"
+    window.update(pressure_atm=1, start_hours=1)
+    _, means = calculate()
+    assert means["superficial_gas_velocity"]["value"] == pytest.approx(0.00251132, abs=1e-7)
+    assert means["power_per_volume"]["value"] == pytest.approx(4608)
+    assert _read(client, headers, run)["tip_speed"]["value"] == 0

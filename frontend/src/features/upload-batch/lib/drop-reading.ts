@@ -105,9 +105,7 @@ export function duplicateFiles(items: DropItem[], readings: Map<ReviewFile, Read
 
 export function acceptsCsv(read: Reading, kind: ReadAs) {
   return (
-    (kind === 'assay' || kind === 'timeseries') &&
-    read.inspection?.accepted_readers?.includes(kind) &&
-    !(kind === 'timeseries' && read.inspection.has_resolved_metric === false)
+    (kind === 'assay' || kind === 'timeseries') && read.inspection?.accepted_readers?.includes(kind)
   );
 }
 

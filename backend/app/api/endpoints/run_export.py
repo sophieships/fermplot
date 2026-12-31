@@ -29,7 +29,9 @@ from app.kernel.roles import role_at_least
 from app.kernel.wire import NO_STORE
 from app.models.domain import DataSource, IngestionJob, Run, TargetType
 from app.schemas.auth import Principal
+from app.schemas.meeting_sheet import ComparisonWorkbook
 from app.schemas.runs import RunComparisonRequest
+from app.schemas.vessels import ScaleMetric
 from app.services.excel import XLSX
 from app.services.export_audit import record_export_audit
 from app.services.run_commands import visible_run
@@ -247,7 +249,10 @@ def download_superseded_snapshot(
 @limiter.limit(EXPORT_LIMIT)
 def export_excel(
     request: Request,
-    selection: Annotated[list[UUID], Field(min_length=1, max_length=500)] | RunComparisonRequest,
+    selection: Annotated[list[UUID], Field(min_length=1, max_length=500)]
+    | RunComparisonRequest
+    | ComparisonWorkbook,
+    omit_scale: Annotated[list[ScaleMetric] | None, Query(max_length=5)] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> FileResponse:
@@ -255,4 +260,13 @@ def export_excel(
         raise Refusal(
             RefusalKind.INVALID, "invalid_export_selection", message="Select each run once."
         )
-    return excel_download(request, db, actor, selection)
+    if isinstance(selection, ComparisonWorkbook):
+        return excel_download(
+            request,
+            db,
+            actor,
+            selection.comparison,
+            meeting=selection.meeting,
+            omit_scale=omit_scale,
+        )
+    return excel_download(request, db, actor, selection, omit_scale=omit_scale)

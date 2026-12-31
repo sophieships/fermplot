@@ -283,10 +283,9 @@ export function ExperimentDrop({
                       </label>
                     )}
                   </div>
-                  {read.kind === 'layout' &&
-                    !read.method &&
+                  {read.method?.kind === 'timeseries' &&
                     read.inspection?.has_resolved_metric === false && (
-                      <p>{importText('no_columns_matched_metric_catalog')}</p>
+                      <span>Reported only · Assign metrics in Mappings</span>
                     )}
                   {multiple && (
                     <p role="alert">

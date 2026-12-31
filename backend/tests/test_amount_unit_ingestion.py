@@ -74,7 +74,8 @@ def test_millimoles_on_a_mass_metric_need_mapping_review(ingest_env, client):
         run_id,
     )
 
-    assert channel_rows(run_id, "Glucose Delivered (mmol)") == []
+    (source,) = channel_rows(run_id, "Glucose Delivered (mmol)")
+    assert source.measurement_type_id is None and source.value == [12]
     assert "glucose_delivered" not in curated_codes(run_id)
     mapping = mapping_for(run_id, "Glucose Delivered (mmol)")
     assert mapping.measurement_type_id is None

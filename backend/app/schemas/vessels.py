@@ -16,6 +16,7 @@ from app.schemas.common import (
     ResponseModel,
     Revision,
 )
+from app.schemas.data_revision import DataRevision
 
 _Positive = Annotated[FiniteNumber, Field(gt=0)]
 _Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -81,10 +82,31 @@ class VesselReceipt(CommandReceiptRead[VesselResult]):
     """A receipt for a committed vessel command."""
 
 
+class ScaleWindow(Closed):
+    start_hours: FiniteNumber
+    end_hours: FiniteNumber
+    pressure_atm: _Positive | None = None
+    viscosity_cp: _Positive | None = None
+    volume_l: _Positive | None = None
+
+    @model_validator(mode="after")
+    def ordered(self) -> Self:
+        if self.start_hours >= self.end_hours:
+            raise ValueError("End time must be later than start time.")
+        return self
+
+
 class RunVesselSet(Closed):
     """The vessel to assign, or null to remove the assignment."""
 
     vessel_id: UUID | None
+    scale_window: ScaleWindow | None = None
+
+    @model_validator(mode="after")
+    def requires_vessel(self) -> Self:
+        if self.vessel_id is None and self.scale_window is not None:
+            raise ValueError("Choose a vessel for the window.")
+        return self
 
 
 class ScaleInput(ResponseModel):
@@ -103,6 +125,7 @@ ScaleReason = Literal[
     "no_agitation_channel",
     "no_gas_flow_channel",
     "no_temperature_channel",
+    "no_pressure",
     "no_power_number",
     "no_working_volume",
     "nonfinite_result",
@@ -127,3 +150,34 @@ class RunScaleDescriptors(ResponseModel):
     vvm: ScaleDescriptor
     superficial_gas_velocity: ScaleDescriptor
     reynolds_number: ScaleDescriptor
+
+
+type ScaleMetric = Literal[
+    "tip_speed", "power_per_volume", "vvm", "superficial_gas_velocity", "reynolds_number"
+]
+
+
+class ScaleMean(ResponseModel):
+    metric: ScaleMetric
+    label: str
+    unit: str
+    value: FiniteFloat | None
+    reason: str | None
+    repair: Literal["volume", "vessel", "window", "channels"] | None
+    readings: int
+    skipped: int
+
+
+class RunScaleRead(ResponseModel):
+    data_revision: DataRevision
+    catalog_fingerprint: str
+    vessel_id: UUID | None
+    vessel_name: str | None
+    has_channels: bool
+    window: ScaleWindow | None
+    suggested: tuple[FiniteFloat, FiniteFloat] | None
+    reading_count: int
+    points: list[tuple[FiniteFloat, FiniteFloat]]
+    means: list[ScaleMean]
+    assumptions: list[str]
+    warning: str | None

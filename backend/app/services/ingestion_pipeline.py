@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, NoReturn
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -107,8 +107,10 @@ from app.services.channel_rules import (
 )
 from app.services.column_resolution import (
     ColumnResolution,
+    mapped_metrics,
     recheck_retained_gas_flows,
     resolution_status,
+    reusable_layout_mappings,
     review_collisions,
 )
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
@@ -199,7 +201,7 @@ class NormalizedPoint:
     acquisition_source_segment_id: UUID
     row_index: int
     column_name: str
-    measurement_type_id: UUID
+    measurement_type_id: UUID | None
     measurement_type_version: int | None
     metric_mapping_id: UUID | None
     time_hours: float
@@ -669,9 +671,9 @@ class IngestionPipeline:
         self,
         raw: ParsedPoint,
         mapping: MetricMapping,
-        measurement_type: MeasurementType,
+        measurement_type: MeasurementType | None,
     ) -> NormalizedPoint:
-        """Build a suspect normalized point with no unit when the supplied symbol did not resolve.
+        """Preserve the source reading when the metric or its unit did not resolve.
 
         An unknown symbol cannot use the metric default, even for display.
         """
@@ -683,8 +685,10 @@ class IngestionPipeline:
             acquisition_source_segment_id=raw.acquisition_source_segment_id,
             row_index=raw.row_index,
             column_name=raw.column_name,
-            measurement_type_id=measurement_type.id,
-            measurement_type_version=measurement_type.current_version,
+            measurement_type_id=measurement_type.id if measurement_type is not None else None,
+            measurement_type_version=measurement_type.current_version
+            if measurement_type is not None
+            else None,
             metric_mapping_id=mapping.id,
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
@@ -693,7 +697,9 @@ class IngestionPipeline:
             if raw.ts_utc is not None
             else None,
             unit_id=None,
-            unit_resolution=UnitResolutionState.EXPLICIT_UNRESOLVED.value,
+            unit_resolution=UnitResolutionState.EXPLICIT_UNRESOLVED.value
+            if measurement_type is not None
+            else mapping.unit_resolution,
             original_unit_id=None,
             value_numeric=raw.value_numeric,
             original_value=raw.value_numeric,
@@ -701,7 +707,9 @@ class IngestionPipeline:
             quality="suspect",
             norm_metadata={
                 "unit_normalized": False,
-                "unit_normalization_error": f"unresolved unit symbol {supplied!r}",
+                "unit_normalization_error": f"unresolved unit symbol {supplied!r}"
+                if measurement_type is not None
+                else "unassigned metric",
                 "source_unit_symbol": supplied,
             },
         )
@@ -1113,6 +1121,8 @@ class IngestionPipeline:
             else {}
         )
         bindings: dict[str, ColumnResolution | None] = {}
+        keys, by_layout = reusable_layout_mappings(self._db, data_source, job, column_units)
+        refused = set()
         for col_name in column_names:
             existing = (
                 self._db.query(MetricMapping)
@@ -1126,6 +1136,7 @@ class IngestionPipeline:
                 .first()
             )
             if existing is not None:
+                existing.column_layout = keys[col_name]
                 mapping_cache[col_name] = existing
                 retained_mappings[col_name] = existing
                 continue
@@ -1165,25 +1176,19 @@ class IngestionPipeline:
             if resolved is None:
                 continue
             unit_raw = column_units[col_name]
-            candidates = resolved.candidates
-            prior = answers.get((col_name, unit_raw))
-            if resolved.metric is None and prior is not None:
-                candidates = list(dict.fromkeys([prior, *(candidates or [])]))
-            mapping = MetricMapping(
-                id=uuid4(),
-                data_source_id=data_source_id,
-                column_name=col_name,
-                measurement_type_id=resolved.metric.id if resolved.metric is not None else None,
-                unit_id=resolved.unit_id,
-                unit_origin=resolved.unit_origin,
-                unit_resolution=resolved.unit_state.value,
-                unit_symbol_raw=unit_raw,
-                resolution_method=resolved.method,
-                confidence=resolved.confidence,
-                candidates_json=candidates,
-                is_confirmed=False,
-                ignore_reason=resolved.ignore_reason,
+            if resolved.binding_refused:
+                refused.add(col_name)
+            layout_key = keys[col_name]
+            mapping = resolved.mapping(
+                data_source_id,
+                col_name,
+                unit_raw,
+                layout_key,
+                by_layout.get(layout_key),
+                answers.get((col_name, unit_raw)),
             )
+            if mapping.is_confirmed:
+                retained_mappings[col_name] = mapping
             self._db.add(mapping)
             mapping_cache[col_name] = mapping
             gas_flow_stamps[col_name] = resolved.gas_flow_stamp
@@ -1194,21 +1199,7 @@ class IngestionPipeline:
             self._db, data_source.id, retained_mappings.values()
         )
 
-        measurement_type_ids = {
-            mapping.measurement_type_id
-            for mapping in mapping_cache.values()
-            if mapping.measurement_type_id is not None
-        }
-        measurement_types = (
-            self._db.scalars(
-                select(MeasurementType).where(MeasurementType.id.in_(measurement_type_ids))
-            ).all()
-            if measurement_type_ids
-            else []
-        )
-        measurement_type_map = {
-            measurement_type.id: measurement_type for measurement_type in measurement_types
-        }
+        measurement_type_map = mapped_metrics(self._db, mapping_cache)
         gas_flow_stamps.update(
             recheck_retained_gas_flows(
                 retained_mappings,
@@ -1216,6 +1207,7 @@ class IngestionPipeline:
                 unit_resolver,
                 producer,
                 self._column_labels,
+                refused,
             )
         )
 
@@ -1230,8 +1222,15 @@ class IngestionPipeline:
             if raw.acquisition_id is None or raw.acquisition_source_segment_id is None:
                 raise ValueError("A new normalized generation requires a recorded acquisition")
             mapping = mapping_cache.get(raw.column_name)
-            if mapping is None or mapping.measurement_type_id is None:
+            if (
+                mapping is None
+                or mapping.ignore_reason is not None
+                or (mapping.is_confirmed and mapping.measurement_type_id is None)
+            ):
                 rows_skipped += 1
+                continue
+            if mapping.measurement_type_id is None and raw.column_name not in refused:
+                normalized_batch.append(self._unresolved_normalized_point(raw, mapping, None))
                 continue
             measurement_type = measurement_type_map.get(mapping.measurement_type_id)
             if measurement_type is None:
@@ -1561,7 +1560,9 @@ class IngestionPipeline:
                     column_name=norm.column_name,
                     measurement_type_id=norm.measurement_type_id,
                     measurement_type_version=norm.measurement_type_version,
-                    variable_name=mt.code if mt is not None else "",
+                    variable_name=mt.code
+                    if mt is not None
+                    else f"unmapped_{norm.acquisition_source_segment_id.hex}",
                     variable_display_name=self._column_labels.get(
                         norm.column_name, norm.column_name
                     ),

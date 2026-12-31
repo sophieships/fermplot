@@ -59,14 +59,15 @@ def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(auth, client):
     mapping = mapping_for(run_id, FUZZY_HEADER)
     assert mapping.measurement_type_id is None
     assert mapping.candidates_json == ["glucose"]
-    assert not channel_rows(run_id, FUZZY_HEADER)
+    (source,) = channel_rows(run_id, FUZZY_HEADER)
+    assert source.measurement_type_id is None and source.value == [1000]
     confirmed = client.patch(
         f"/api/metric-mappings/{mapping.id}",
         json={"measurement_type_code": "glucose", "confirm": True},
         headers=keyed({"Authorization": auth}),
     )
     assert confirmed.status_code == 200, confirmed.text
-    assert not channel_rows(run_id, FUZZY_HEADER)
+    assert run_data_admission(client, auth, run_id)[0] == {}
     _reprocess(client, auth, detail["data_source_id"])
     assert run_data_admission(client, auth, run_id) == ({"glucose": [1.0]}, [])
 
@@ -133,6 +134,7 @@ def test_plain_csv_offers_the_previous_answer_without_binding_again(auth, client
     _reprocess(client, auth, question.data_source_id)
     kept = mapping_for(second, column)
     assert kept.is_confirmed and not kept.candidates_json and kept.measurement_type_id is None
+    assert not channel_rows(second, column)
 
 
 def test_an_unknown_scale_survives_metric_confirmation(auth, client):
@@ -206,4 +208,5 @@ def test_competing_readings_leave_the_clear_columns_in_place(
         else:
             mapping = mapping_for(run, heading)
             assert mapping.measurement_type_id is None and mapping.candidates_json == [candidate]
-            assert not channel_rows(run, heading)
+            (source,) = channel_rows(run, heading)
+            assert source.measurement_type_id is None and source.value == [7 + index]

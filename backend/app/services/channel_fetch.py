@@ -41,6 +41,7 @@ NO_INSTANT = np.iinfo(np.int64).min
 EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
 MICROSECOND = timedelta(microseconds=1)
 _MICROSECONDS_PER_HOUR = 3_600_000_000
+CHANNEL_CODE = func.coalesce(MeasurementType.code, MeasurementChannel.variable_name)
 CHANNEL_UNIT_SYMBOL = func.coalesce(Unit.symbol, MeasurementChannel.unit_symbol)
 _CONSTANTS = (
     MeasurementChannel.id,
@@ -258,6 +259,7 @@ def _projected_instants(times: NDArray[np.float64], origin: datetime) -> NDArray
 def stored_channel_metadata_statement(
     workspace_id: UUID,
     *,
+    include_unmapped: bool = False,
     run_ids: Sequence[str | UUID],
     metric_codes: Sequence[str] | None = None,
     acquisition_ids: Sequence[UUID] | None = None,
@@ -278,6 +280,7 @@ def stored_channel_metadata_statement(
     bool,
 ]:
     """Select channel metadata, acquisition, metric, and run origin without point arrays."""
+    code = CHANNEL_CODE if include_unmapped else MeasurementType.code
     filters = [
         MeasurementChannel.run_id.in_(run_ids),
         MeasurementChannel.workspace_id == workspace_id,
@@ -287,9 +290,7 @@ def stored_channel_metadata_statement(
     if channel_ids is not None:
         filters.append(MeasurementChannel.id.in_(channel_ids))
     if metric_codes is not None:
-        filters.append(
-            MeasurementType.code.in_([code for code in metric_codes if "\x00" not in code])
-        )
+        filters.append(code.in_([name for name in metric_codes if "\x00" not in name]))
     if start_hours is not None:
         filters.append(MeasurementChannel.last_time_hours >= start_hours)
     if end_hours is not None:
@@ -299,8 +300,8 @@ def stored_channel_metadata_statement(
             MeasurementChannel,
             Acquisition,
             Run.origin_ts_utc,
-            MeasurementType.code,
-            func.dense_rank().over(order_by=MeasurementType.code),
+            code,
+            func.dense_rank().over(order_by=code),
             MeasurementType.name,
             MeasurementType.method,
             MeasurementType.basis,
@@ -308,7 +309,11 @@ def stored_channel_metadata_statement(
             MetricMapping.unit_symbol_raw,
             _import_gap(),
         )
-        .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+        .join(
+            MeasurementType,
+            MeasurementType.id == MeasurementChannel.measurement_type_id,
+            isouter=include_unmapped,
+        )
         .outerjoin(MetricMapping, MetricMapping.id == MeasurementChannel.metric_mapping_id)
         .join(Acquisition, Acquisition.id == MeasurementChannel.acquisition_id)
         .join(Run, Run.id == MeasurementChannel.run_id)
@@ -377,6 +382,7 @@ def fetch_stored_channels(
     start_hours: float | None = None,
     end_hours: float | None = None,
     include_quality_actions: bool = False,
+    include_unmapped: bool = False,
     include_source_value: bool = True,
 ) -> list[StoredChannel]:
     """Fetch every channel row of the runs that can hold a point of the selection.
@@ -398,6 +404,7 @@ def fetch_stored_channels(
         channel_ids: Channel rows to keep; None keeps every row.
         start_hours: Earliest elapsed hour the selection can hold.
         end_hours: Latest elapsed hour the selection can hold.
+        include_unmapped: Include source columns awaiting assignment on run plots and exports.
         include_quality_actions: Include the latest action that set each overridden quality.
         include_source_value: Include the ``source_value`` array when stored; pass ``False``
             for callers that only inspect canonical values.
@@ -405,6 +412,7 @@ def fetch_stored_channels(
     rows = db.execute(
         stored_channel_metadata_statement(
             workspace_id,
+            include_unmapped=include_unmapped,
             run_ids=run_ids,
             metric_codes=metric_codes,
             acquisition_ids=acquisition_ids,
@@ -504,16 +512,3 @@ def fetch_stored_channels(
             )
         )
     return stored
-
-
-def reported_values(stored: StoredChannel) -> NDArray[np.float64] | None:
-    """Return every point's value as the source reported it, NaN where it held no number.
-
-    A channel whose source unit differs from its unit stores the reported values; any other
-    reports the value ingestion stored. None means the unit differs and the row predates
-    the writer of reported values (``docs/contracts/measurement-rw.md``).
-    """
-    channel = stored.channel
-    if channel.unit_id is not None and channel.source_unit_id not in (None, channel.unit_id):
-        return stored.source_value
-    return np.where(stored.unavailable, np.nan, stored.stored_value)

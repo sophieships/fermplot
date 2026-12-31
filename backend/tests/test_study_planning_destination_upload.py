@@ -247,7 +247,7 @@ def test_destination_upload_failures_leave_no_binding(
     client, engine, _, experiment_id, unit_id = _destination_fixture(
         planning, monkeypatch, tmp_path
     )
-    content = b"Time (h),Unrecognized metric\n0,0.1\n" if failure == "empty" else None
+    content = b"Time (h),Unrecognized metric\n0,n/a\n" if failure == "empty" else None
     queued = _destination_upload(client, experiment_id, unit_id, content=content)
     assert queued.status_code == 202, queued.text
     job_id = queued.json()["job_id"]
@@ -331,7 +331,7 @@ def test_destination_upload_failures_leave_no_binding(
         failed_job = db.get_one(IngestionJob, job_id)
         assert failed_job.status != "completed"
         if failure == "empty":
-            assert failed_job.error_detail["code"] == "no_columns_matched_metric_catalog"
+            assert failed_job.error_detail["code"] == "no_rows_parsed"
             assert failed_job.step_details["parse"]["total_rows"] == 1
     assert _counts(engine)[1:3] == before[1:3]
 

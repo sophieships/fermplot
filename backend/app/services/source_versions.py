@@ -17,7 +17,9 @@ from app.services.curation_errors import CurationConflictError
 from app.services.curation_target_identity import SourceCell, identity_cell
 
 
-def _columns(db: Session, source: DataSource) -> set[tuple[str, UUID, UUID | None, UUID | None]]:
+def _columns(
+    db: Session, source: DataSource
+) -> set[tuple[str, UUID | None, UUID | None, UUID | None]]:
     c = MeasurementChannel
     return {
         (name, metric, unit, original)
