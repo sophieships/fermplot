@@ -57,8 +57,9 @@ class ParsedAssayRow:
     row_number: int
     sample_code: str
     analyte: str
-    value: float
+    value: float | None
     unit: str
+    value_text: str | None = None
     censoring: Censoring | None = None
     sample_name: str | None = None
     sample_time_hours: float | None = None

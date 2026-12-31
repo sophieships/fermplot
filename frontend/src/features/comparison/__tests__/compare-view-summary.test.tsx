@@ -517,7 +517,7 @@ describe('the cohort summary, panels and presets', () => {
 
   it('offers Custom only once the plotted metrics match no preset, already selected', async () => {
     const base = comparison([series(RUN_A), series(RUN_B)]);
-    api.on('post', COMPARE, {
+    serveCompare(api, {
       ...base,
       metrics: [
         ...base.metrics,

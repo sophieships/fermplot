@@ -253,7 +253,7 @@ def test_a_wrong_decimal_reaches_the_job_without_losing_other_readings(ingest_en
     ).json()
     (group,) = sources["data_sources"][0]["omissions"]
     assert group["items"][0]["text"] == "37.1"
-    assert [r[2] for r in _records(detail["id"]) if r[1] == TEMP] == [37.0, 37.2]
+    assert [r[2] for r in _records(detail["id"]) if r[1] == TEMP] == [37.0, None, 37.2]
 
 
 def test_a_nul_character_past_the_sniffed_prefix_fails_the_job_once(ingest_env, client):
@@ -420,6 +420,17 @@ def test_an_xlsx_name_over_bytes_that_are_not_a_zip_archive_is_refused(ingest_en
 
     assert response.status_code == 415, response.text
     assert _sources(run_id) == []
+
+
+def test_two_different_samples_at_one_instant_survive_ingestion(ingest_env, client):
+    run_id = create_run("profiled-samples")
+    data = b"Timestamp,Sample ID,pH\n2025-05-01T10:00:00Z,S1,6\n2025-05-01T10:00:00Z,S2,7\n2025-05-01T10:01:00Z,S3,8\n"
+    layout = answer(propose(data), {}).model_dump(mode="json")
+    response = _upload(client, ingest_env, run_id, data, layout)
+    assert response.status_code == 202, response.text
+    job_id = response.json()["job_id"]
+    _run_worker()
+    assert [r[2] for r in _records(job_id)] == [6, 7, 8]
 
 
 def test_instrument_quality_survives_upload_and_ingestion(client, ingest_env):

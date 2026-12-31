@@ -11,6 +11,7 @@ import type { SavedLayout } from '../hooks/source-review';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import {
+  applies,
   type LayoutDraft,
   previewSpan,
   questionHeading,
@@ -18,6 +19,8 @@ import {
   timeColumns,
 } from '../lib/layout-answers';
 import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
+import type { ReviewFile } from '../lib/upload-destination';
+import { ControllerClockQuestion } from './controller-clock-question';
 import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
@@ -60,7 +63,9 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
 }
 
 type ReviewProps = {
-  file: File | SavedLayout;
+  onLeaveOut: () => void;
+  lastReading?: string | null;
+  file: ReviewFile | SavedLayout;
   existingId?: string;
   dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
   onSplit?: (id: string) => void;
@@ -85,7 +90,18 @@ export function LayoutReview(props: ReviewProps) {
 }
 
 function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
-  const { file, timezone, busy, blockedReason, onUpload, existingId, dropRuns, onSplit } = props;
+  const {
+    onLeaveOut,
+    lastReading,
+    file,
+    timezone,
+    busy,
+    blockedReason,
+    onUpload,
+    existingId,
+    dropRuns,
+    onSplit,
+  } = props;
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
@@ -119,6 +135,7 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
           timezone={timezone || null}
           recovery={{
             recovering: review.splitting.recovering,
+            questions: proposal?.questions.filter((q) => q.kind === 'sample_result'),
             dropRuns,
             onSplit,
             retainStage: review.retainStage,
@@ -266,7 +283,9 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
       { layout: shown.profile, channels: shown.channels, timezone: timezone || null },
       shown.preview.preview_digest
     );
-    if (revisionId) onUpload(stagedId, revisionId, fileKindOf(shown.profile));
+    if (!revisionId) return;
+    const kind = fileKindOf(shown.profile);
+    onUpload(stagedId, revisionId, kind);
   };
   return (
     <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
@@ -292,6 +311,7 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
         .filter(
           (question) =>
             question.kind !== 'table' &&
+            applies(question, draft.fields) &&
             (question.options[0]?.id !== 'unplaced' || !!draft.fields.series) &&
             !missingTime(question) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)
@@ -320,14 +340,34 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
         fields={draft.fields}
         accounting={stale ? undefined : current?.preview.accounting}
       />
-      {draft.profile && preview.data && (
-        <LayoutReviewPreview
-          preview={preview.data.preview}
-          loadOmissions={preview.data.loadOmissions}
-          zone={timezone}
-          stale={stale}
-          rule={ruleControls(review.rules, channels, working)}
+      {review.decision && (
+        <Button type="button" variant="outline" disabled={working} onClick={review.resetClock}>
+          Change clock answer
+        </Button>
+      )}
+      {current?.preview.refusal?.code === 'clock_review_required' &&
+      current.profile.target !== 'samples' ? (
+        <ControllerClockQuestion
+          lastReading={lastReading}
+          timezone={timezone}
+          key={current.preview.preview_digest}
+          sha256={current.preview.sha256}
+          context={current.preview.refusal.context}
+          busy={working || stale}
+          onReview={review.reviewClock}
+          onLeaveOut={onLeaveOut}
         />
+      ) : (
+        draft.profile &&
+        preview.data && (
+          <LayoutReviewPreview
+            preview={preview.data.preview}
+            loadOmissions={preview.data.loadOmissions}
+            zone={timezone}
+            stale={stale}
+            rule={ruleControls(review.rules, channels, working)}
+          />
+        )
       )}
       {previewBound ? (
         <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />

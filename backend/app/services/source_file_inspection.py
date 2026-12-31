@@ -38,6 +38,8 @@ from app.core.source_interpretation import current_interpretation
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
     ChannelCandidatesRead,
+    InboxOrigin,
+    InboxReading,
     MetricCandidateRead,
     ProposalRead,
     SampleRowRead,
@@ -48,7 +50,7 @@ from app.schemas.source_files import (
     TableRead,
 )
 from app.services.assay_csv import AssayCSVError, header_has_assay_columns, parse_assay_csv
-from app.services.file_kind_inference import REACTOR_TERMS
+from app.services.file_kind_inference import FILE_KIND_SAMPLE_BYTES, REACTOR_TERMS, infer_upload
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
@@ -335,7 +337,9 @@ def inspect_staged_file(
         return inspected.refused(db, exc)
 
 
-def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> FileMatches:
+def staged_matches(
+    db: Session, row: StagedSourceFile, stream: IO[bytes], *, origin: InboxOrigin | None = None
+) -> FileMatches:
     """Return what :func:`inspect_staged_file` finds a file to stage matches, and its tables.
 
     Staging runs inside the upload transaction. Keep its eager matching bounded
@@ -343,30 +347,50 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
     """
     name = row.original_name.lower()
     limit = (3 if name.endswith(WORKBOOK_EXTENSIONS) else 5) * 1024 * 1024
-    data = stream.read(limit + 1)
-    if len(data) > limit:
-        return FileMatches(None, [], False)
-    row.size_bytes = len(data)
+    large = row.size_bytes > limit
+    # A large arrival still needs its folder and header hints before worker inspection.
+    data = stream.read(FILE_KIND_SAMPLE_BYTES if large else limit + 1)
     inspected = _Inspected(row)
     draft: Sheet | None = None
     try:
-        if name.endswith(WORKBOOK_EXTENSIONS):
+        if not large and name.endswith(WORKBOOK_EXTENSIONS):
             survey = survey_workbook(data, None)
             inspected.data, inspected.survey = data, survey
             draft = propose_workbook(data, survey, None, None).table
-        elif name.endswith(DELIMITED_EXTENSIONS):
-            inspected.data = data
-            draft = read_sheet(data, draft=True)
+        elif name.endswith(DELIMITED_EXTENSIONS) and (not large or origin is None):
+            # Match manual uploads on complete sample lines. The worker checks the full file.
+            inspected.data = data.rpartition(b"\n")[0] if large else data
+            draft = read_sheet(inspected.data, draft=True)
     except LayoutRefusal:
         draft = None
-    found = inspected.matched(db, draft, staging=True)
+    found = inspected.matched(db, draft, staging=origin is None)
+    if origin is not None:
+        header = (
+            infer_upload(data[:FILE_KIND_SAMPLE_BYTES]) if name.endswith((".txt", ".csv")) else None
+        )
+        exact = [m.profile.name for m in found.matches if m.kind == "exact"]
+        exact = exact or [m.name for m in found.library if m.exact]
+        layout = exact[0] if len(exact) == 1 else None
+        plain = header.file_kind if header and name.endswith(".csv") else None
+        row.inbox = InboxReading(
+            **origin.model_dump(),
+            layout=layout,
+            file_kind=plain,
+            reader=header.reader if header else None,
+            suggestion=header.suggestion if header else None,
+        ).model_dump()
     if inspected.data is None or inspected.survey is None:
         return found
     return replace(found, tables=found.tables | surveyed_tables(inspected.survey))
 
 
 def series_listing(
-    row: StagedSourceFile, path: Path, profile: LayoutProfile, read: list[str] | None, stop: Event
+    row: StagedSourceFile,
+    path: Path,
+    profile: LayoutProfile,
+    read: list[str] | None,
+    stop: Event,
+    timezone: str | None = None,
 ) -> SourceFileSeriesRead:
     """Return a staged file's series in file order, or the refusal ingestion would record.
 
@@ -376,7 +400,14 @@ def series_listing(
     """
     try:
         admit_size(row, profile.container.kind)
-        found = list_series(path.read_bytes(), profile, read or (), stop=stop)
+        found = list_series(
+            path.read_bytes(),
+            profile,
+            read or (),
+            stop=stop,
+            uploaded_at=row.created_at if read is not None else None,
+            timezone=timezone,
+        )
     except LayoutRefusal as exc:
         if read is not None:
             raise

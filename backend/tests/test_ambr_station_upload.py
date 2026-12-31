@@ -139,7 +139,7 @@ def test_the_default_channels_import_and_temperature_plots_under_its_metric_name
         key: mapping_for(run_id, _token(member, key)).unit_resolution
         for member, key in ((PH, PH_KEY), (DO, DO_KEY))
     } == {PH_KEY: "resolved", DO_KEY: "explicit_unresolved"}
-    assert curated_codes(run_id) == {"temperature", "ph"}
+    assert curated_codes(run_id) == {"temperature", "ph", "do"}
 
     plotted = _run_data(client, ingest_env, run_id)
     assert set(plotted) == {"temperature", "ph"}

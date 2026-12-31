@@ -124,3 +124,20 @@ class ChannelPoints:
             quality=CHANNEL_QUALITY_CODES[int(self.quality[position])],
             unavailable=bool(self.unavailable[position]),
         )
+
+    def origins(self, indices: NDArray[np.intp]) -> tuple[dict[str, str | int], ...]:
+        """Return the retained source coordinates in display order."""
+        columns = [(str(s.data_source_id), s.column_name, s.source_row) for s in self.sources]
+        return tuple(
+            source_cell_origin(columns[source][0], row, columns[source][1], columns[source][2])
+            for source, row in zip(
+                self.source[indices].tolist(), self.row_index[indices].tolist(), strict=True
+            )
+        )
+
+    def timestamps(self, indices: NDArray[np.intp]) -> tuple[datetime | None, ...]:
+        """Return stored UTC instants in display order."""
+        return tuple(
+            None if instant == NO_INSTANT else EPOCH + instant * MICROSECOND
+            for instant in self.instants[indices].tolist()
+        )

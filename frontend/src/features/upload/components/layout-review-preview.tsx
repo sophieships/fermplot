@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ClockReviewNote } from '@/components/clock-review-note';
 import { ExcelTimeNote } from '@/components/excel-time-note';
 import { ImportOmissions, type LoadOmissions } from '@/components/import-omissions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -124,6 +125,7 @@ function Selection({
   return (
     <div className="mb-3 space-y-1 text-sm">
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
+      <ClockReviewNote review={accounting.clock_review} />
       <ExcelTimeNote rows={accounting.excel_time_rows} />
       {accounting.source_marks?.map(({ column, count, reason, rows }) => (
         <div key={`${column}-${reason}`} className="text-sm">
@@ -229,7 +231,7 @@ export function LayoutReviewPreview({
                   </span>
                   {series.withheld && (
                     <span className="text-warning block text-xs">
-                      Withheld: {humanizeCode(series.withheld)}
+                      Excluded from calculations · {humanizeCode(series.withheld)}
                     </span>
                   )}
                 </TableCell>

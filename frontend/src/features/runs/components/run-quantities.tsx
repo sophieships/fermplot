@@ -40,7 +40,7 @@ const QuantityEditor = lazy(() =>
   import('./quantity-editor').then((m) => ({ default: m.QuantityEditor }))
 );
 const QuantityRemoval = lazy(() =>
-  import('./quantity-editor').then((m) => ({ default: m.QuantityRemoval }))
+  import('./quantity-form').then((m) => ({ default: m.QuantityRemoval }))
 );
 
 export function RunQuantities({
@@ -58,7 +58,7 @@ export function RunQuantities({
   const [editor, setEditor] = useState<{
     action: 'declare' | 'remove' | 'edit';
     row?: QuantityRead;
-    initialMethod?: 'event_value:v1';
+    initialMethod?: 'event_value:v1' | 'last:v1';
   } | null>(null);
   const command = useReceiptCommand({
     invalidate: [runKeys.quantities(scopeKey, runId, dataRevision, catalogFingerprint)],
@@ -97,6 +97,13 @@ export function RunQuantities({
             >
               Add quantity
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditor({ action: 'declare', initialMethod: 'last:v1' })}
+            >
+              Add calculation
+            </Button>
             <Button size="sm" onClick={() => setEditor({ action: 'declare' })}>
               Add growth rate
             </Button>
@@ -111,6 +118,7 @@ export function RunQuantities({
               <QuantityRemoval row={editor.row} save={save} busy={command.busy} />
             ) : (
               <QuantityEditor
+                quantities={quantities.data}
                 initialMethod={editor.initialMethod}
                 runId={runId}
                 dataRevision={dataRevision}

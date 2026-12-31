@@ -12,22 +12,25 @@ from sqlalchemy.orm import Session
 from app.auth import parse_id_or_not_found, workspace_not_found
 from app.core.clock import utc_now
 from app.core.source_interpretation import SourceInterpretation
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext
 from app.services.command_transactions import is_command_busy_error
 from app.services.run_drafts import create_draft
-from app.services.staged_source_files import active_source
+from app.services.source_matches import active_source, live_successors
 
 logger = logging.getLogger(__name__)
 
 
 def find_duplicate_datasource(
     db: Session,
-    run_id: str,
+    run: Run,
     checksum: str,
     interpretation_fingerprint: str,
+    *,
+    earlier: DataSource | None = None,
 ) -> DataSource | None:
     """Return a source with identical bytes and interpretation in the target run."""
     query = (
@@ -35,11 +38,28 @@ def find_duplicate_datasource(
         .join(Run, DataSource.run_id == Run.id)
         .filter(DataSource.workspace_id == Run.workspace_id)
     )
-    return query.filter(
-        DataSource.run_id == run_id,
+    direct = query.filter(
+        DataSource.run_id == run.id,
+        DataSource.removed_at.is_(None),
         DataSource.checksum == checksum,
         DataSource.interpretation_fingerprint == interpretation_fingerprint,
     ).first()
+    if direct is not None:
+        return direct
+    successors = live_successors({checksum}, workspace_id=run.workspace_id, run_id=run.id)
+    match = query.join(successors, DataSource.id == successors.c.source_id).add_columns(Run.name)
+    if earlier is not None:
+        match = match.filter(DataSource.id != earlier.id)
+    if current := match.first():
+        source, name = current
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            "newer_source_exists",
+            message=f"This file is now {source.source_name} in {name}. Open that run to review it.",
+            run_id=str(source.run_id),
+            data_source_id=str(source.id),
+        )
+    return None
 
 
 def refuse_reinterpreted_source(
@@ -59,6 +79,7 @@ def refuse_reinterpreted_source(
         db.query(DataSource)
         .filter(
             DataSource.run_id == run_id,
+            DataSource.removed_at.is_(None),
             DataSource.checksum == checksum,
             DataSource.interpretation_fingerprint != interpretation_fingerprint,
             active_source(),

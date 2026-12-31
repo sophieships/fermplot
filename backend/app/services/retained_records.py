@@ -341,7 +341,10 @@ class _DirectionalLimits:
 class ScalarObservationStream:
     """Account for resolver exclusions and selected censoring during scalar evaluation."""
 
-    def __init__(self, spec: ScientificSpecV1, window: RetainedWindow) -> None:
+    def __init__(
+        self, spec: ScientificSpecV1, window: RetainedWindow, *, endpoints_only: bool = False
+    ) -> None:
+        self._endpoints_only = endpoints_only
         self.selected_count = 0
         self.exclusions: Counter[ResolverReason] = Counter()
         self._event = spec.calculation.method == "event_value:v1"
@@ -383,6 +386,7 @@ class ScalarObservationStream:
             time is None
             or not math.isfinite(time)
             or not self._bounds[0] <= time <= self._bounds[1]
+            or (self._endpoints_only and time not in self._bounds)
         ):
             return
         if record.censoring is None or record.censoring_limit is None:

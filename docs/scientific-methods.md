@@ -3,25 +3,17 @@
 See also [statistical methods and experimental design](statistical-methods.md).
 Backend services and their `reference` tests define input and refusal rules.
 
+## Measurement eligibility
+
+A single run can display source readings that calculations exclude. See
+[reported values and calculation approvals](measurement-eligibility.md) for
+unit decisions and the distinction between unreviewed and omitted readings.
+
 ## Incomplete time-series imports
 
 Calculations withhold channels with missing readings identified during layout import.
 See [import methods](import-methods.md) for coverage, number formats, date order,
-elapsed time and how omissions affect reported results.
-
-## Calculation approvals
-
-An approval binds a metric to its canonical unit, permitted source units and missing-unit
-decision. New installations adopt a missing unit only for pH and OD600. A label that
-does not resolve is never a missing unit. Only the reviewed fit, input basis and output
-unit can produce a rate. See [installation and review](ops/scientific-readiness.md#first-install-and-upgrades).
-
-The active plan checks each input against the reviewed metric definition, conversion
-chains, ambiguous symbol claims, species and rate relationships. Balance target units
-and same-sample titer partners also need approval. New units, unambiguous spellings,
-descriptions and plausible ranges leave existing inputs approved. Older operator
-registrations keep their missing-unit choice across metric-only edits when the live
-default still matches. Review never rewrites older observations or repairs their evidence.
+elapsed time, corrected controller clocks and how omissions affect reported results.
 
 ## Scalar methods
 
@@ -84,6 +76,12 @@ the same time retain their readings.
 
 - **Run ranking (`competition:v1`):** rank = 1 + the count of strictly better
   values in one column ([SciPy rankdata, min](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rankdata.html)).
+
+### Calculations on declared quantities
+
+Run quantities and experiment responses share the same calculations for named
+summaries, paired readings, changes, rates, thresholds and concentration integrals.
+See [operation definitions, evidence and worked examples](quantity-calculations.md).
 
 ## Reactor material balances
 

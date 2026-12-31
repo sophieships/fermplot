@@ -91,7 +91,11 @@ def test_quality_tab_rows_are_curation_targets_and_then_show_the_curated_value_a
         (0, 0.0, 13.0),
         (1, 2.0, 15.0),
     ]
-    assert {row["column_name"] for row in rows} == {"Glucose (g/L)"}
+    assert [
+        (row["value_numeric"], row["unit"], row["unit_resolution"])
+        for row in rows
+        if row["column_name"] == "pH (furlongs)"
+    ] == [(1.0, "furlongs", "explicit_unresolved"), (2.0, "furlongs", "explicit_unresolved")]
 
     suspect = client.post(
         "/api/curation/measurements/mark-suspect",
@@ -138,6 +142,7 @@ def test_quality_tab_rows_are_curation_targets_and_then_show_the_curated_value_a
             row["curated_quality"],
         )
         for row in listing.json()["measurements"]
+        if row["column_name"] == "Glucose (g/L)"
     ) == [
         (0.0, 13.0, "good", 13.0, "suspect"),
         (2.0, 15.0, "good", 14.5, "good"),
@@ -350,10 +355,11 @@ def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
     assert metrics.status_code == 200, metrics.text
     listed = metrics.json()["metrics"]
     assert [(metric["label"], metric["count"]) for metric in listed] == [
+        ("Acidity (pH)", 3),
         ("Glucose concentration", 3),
         ("Optical density (600nm)", 3),
     ]
-    glucose_id = listed[0]["id"]
+    glucose_id = listed[1]["id"]
 
     window = client.get(
         "/api/data/normalized",
@@ -385,6 +391,7 @@ def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
 
     metrics = client.get(f"/api/runs/{run_id}/curation-metrics", headers=headers)
     assert [(metric["label"], metric["count"]) for metric in metrics.json()["metrics"]] == [
+        ("Acidity (pH)", 3),
         ("Glucose concentration", 2),
         ("Optical density (600nm)", 3),
     ]
