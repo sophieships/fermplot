@@ -19,6 +19,7 @@ from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
+from app.schemas.common import Digest
 from app.schemas.run_setups import (
     SetupPreview,
     StartRuns,
@@ -93,11 +94,51 @@ def save_run_template(
     return versioned_command_response(response, outcome, TemplateReceipt, TemplateResult)
 
 
+@router.delete(
+    "/run-templates/{template_id}",
+    responses=refusal_responses(409, "Review the setup", _CONFLICT),
+)
+@limiter.limit(WRITE_LIMIT)
+def delete_run_template(
+    request: Request,
+    response: Response,
+    template_id: UUID,
+    digest: Digest,
+    actor: _Scientist,
+    db: _Db,
+    key: _Key,
+) -> TemplateReceipt:
+    """Remove a reviewed template while retaining each run's setup and provenance."""
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="run_template.delete",
+            idempotency_key=key,
+            path={"template_id": str(template_id)},
+            body={"digest": digest},
+        ),
+        handler=lambda ctx: run_setups.delete_template(db, ctx, template_id, digest),
+        check_visibility=lambda: run_setups.visible_source(
+            db, active_workspace(actor).id, "run_template", template_id
+        ),
+        minimum_role="scientist",
+        capability=None,
+    )
+    return versioned_command_response(response, outcome, TemplateReceipt, TemplateResult)
+
+
 @router.post(
     "/runs",
     status_code=201,
     responses={
-        **refusal_responses(409, "Review the setup", _CONFLICT),
+        **refusal_responses(
+            409,
+            "Review the setup",
+            _CONFLICT,
+            coded_refusal(run_setups.RUN_NAME_TAKEN, message=TEXT),
+        ),
         **validation_responses(
             _INVALID,
             coded_refusal("solution_invalid", message=TEXT, field=TEXT),

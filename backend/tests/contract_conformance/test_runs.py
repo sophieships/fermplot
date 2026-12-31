@@ -70,6 +70,7 @@ BODIES = {
 }
 V2 = {"series_representation": "acquisition-v2"}
 QUERIES = {
+    "DELETE /api/run-templates/{template_id}": {"digest": "0" * 64},
     "GET /api/runs/{run_id}/data": V2,
     "DELETE /api/runs/{run_id}": {"change_reason": "cleanup"},
 }
@@ -137,6 +138,18 @@ def _seed_superseded_snapshot(study):
 
 
 def _run_identifiers(path, study, ids, client, headers):
+    if "{template_id}" in path:
+        preview = client.get(f"/api/runs/{study.run_ids[0]}/setup", headers=headers).json()
+        created = client.post(
+            "/api/run-templates",
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json={
+                "source": preview["source"],
+                "name": "Test",
+                "fields": preview["setup"]["fields"],
+            },
+        )
+        return ids(study, template_id=created.json()["result"]["id"])
     if "{event_id}" not in path:
         return ids(study)
     created = client.post(
@@ -207,7 +220,7 @@ def test_runs(
             )
         elif case.method == "DELETE" and case.operation.path == CALIBRATION:
             seed_calibration(client, case.path_parameters, headers)
-        elif case.method == "DELETE":
+        elif case.method == "DELETE" and "{run_id}" in case.operation.path:
             with Session(series_study.engine) as db:
                 target = Run(
                     id=uuid4(),

@@ -87,12 +87,17 @@ def test_batch_replays_once_and_keeps_template_revision(client, scientist):
         if row["source"]["id"] == saved.json()["result"]["id"]
     )
     drafts = [
-        {**fields, "name": f"Trial {i}", "temperature_c": t} for i, t in enumerate([30, 33, 37])
+        {**fields, "name": f"Standard {i + 1:02d}", "temperature_c": t}
+        for i, t in enumerate([30, 33, 37])
     ]
     body = {"source": template["source"], "runs": drafts}
     headers = keyed(scientist)
     first = client.post("/api/runs", headers=headers, json=body)
     assert first.status_code == 201, first.text
+    conflict = client.post("/api/runs", headers=keyed(scientist), json=body)
+    assert conflict.status_code == 409
+    assert all(row["name"] in conflict.json()["detail"]["message"] for row in drafts)
+    assert client.get(path, headers=scientist).json()[0]["next_number"] == "4"
     edit = {**save, "source": template["source"], "fields": {**fields, "medium": "LB"}}
     changed = client.post(path, headers=keyed(scientist), json=edit)
     assert changed.status_code == 200, changed.text
@@ -110,6 +115,23 @@ def test_batch_replays_once_and_keeps_template_revision(client, scientist):
             for row in rows
         )
         assert all((row.run_metadata or {})["planned_feeds"] == "Feed A at 6 h" for row in rows)
+
+    delete = f"{path}/{template['source']['id']}"
+    stale = client.delete(
+        delete, params={"digest": template["source"]["digest"]}, headers=keyed(scientist)
+    )
+    assert stale.status_code == 409
+    current = client.get(path, headers=scientist).json()[0]
+    response = client.delete(
+        delete, params={"digest": current["source"]["digest"]}, headers=keyed(scientist)
+    )
+    assert response.status_code == 200, response.text
+    assert client.get(path, headers=scientist).json() == []
+    new = first.json()["result"]["id"]
+    detail = client.get(f"/api/runs/{new}", headers=scientist).json()
+    assert detail["metadata"]["template_name"] == "Standard"
+    assert detail["metadata"]["template_revision"] == 1
+    assert detail["metadata"]["medium"] == "M9"
 
 
 def test_source_visibility_and_write_role(client, scientist):

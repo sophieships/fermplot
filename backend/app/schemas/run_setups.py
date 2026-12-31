@@ -44,6 +44,7 @@ class SetupPreview(Closed):
     source: SetupSource
     name: str
     revision: Revision
+    next_number: str
     vessel: str | None
     setup: SetupSnapshot
 

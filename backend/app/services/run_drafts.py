@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.run_status import RunStatus
@@ -9,6 +10,13 @@ from app.models.domain import Run
 from app.models.run_events import OperationMode
 from app.services.command_receipts import CommandContext
 from app.services.run_commands import person_origin, refuse_organism, require_active_code
+
+
+def taken_names(db: Session, workspace_id: UUID, names: set[str]) -> set[str]:
+    """Return which of ``names`` a run of the workspace already has."""
+    return set(
+        db.scalars(select(Run.name).where(Run.workspace_id == workspace_id, Run.name.in_(names)))
+    )
 
 
 def create_draft(
