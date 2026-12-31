@@ -38,6 +38,19 @@ RESULT_CENSORED = "result_censored"
 GAS_FLOW_CHECK_KEY = "gas_flow_check"
 GAS_FLOW_UNCHECKED = "gas_flow_unchecked"
 
+# Only the single-run plot and reported-value exports use this set. An explicit
+# withholding, incompatible dimension or missing gas check still blocks display.
+REPORTABLE_REASONS = frozenset(
+    {
+        MAPPING_UNCONFIRMED,
+        "reported_unit_missing",
+        "reported_unit_unresolved",
+        "canonical_unit_missing",
+        "unit_evidence_unreviewed",
+        "evidence_unresolved",
+    }
+)
+
 
 class UnitFingerprints(dict[str, str]):
     """Each metric's unit-evidence fingerprint, keyed by metric id.
@@ -302,7 +315,25 @@ _REFERENCE_UNITS = {
 }
 
 
-def reviewed_file_unit(
+def reviewed_column_units(
+    mappings: Mapping[str, MetricMapping],
+    metrics: Mapping[UUID, MeasurementType],
+    units: UnitResolver,
+    fingerprints: UnitFingerprints,
+) -> dict[str, str | None]:
+    """Check file-unit evidence once per confirmed or rule-bound column."""
+    return {
+        name: _reviewed_file_unit(
+            metric, name, mapping.unit_symbol_raw, mapping.unit_id, units, fingerprints
+        )
+        for name, mapping in mappings.items()
+        if (mapping.is_confirmed or mapping.unit_origin == "profile")
+        and mapping.measurement_type_id is not None
+        and (metric := metrics.get(mapping.measurement_type_id)) is not None
+    }
+
+
+def _reviewed_file_unit(
     metric: MeasurementType,
     column_name: str,
     symbol: str | None,
@@ -421,7 +452,7 @@ def channel_ineligibility_reason(
         if (
             resolution.method == PROFILE_METHOD
             and resolution.unit_origin == "profile"
-            and reviewed_file_unit(
+            and _reviewed_file_unit(
                 metric, column_name, file_symbol, source.id, units, unit_fingerprints
             )
             is not None

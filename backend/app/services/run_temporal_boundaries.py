@@ -276,6 +276,8 @@ def rebase_timestamp_measurements(
     run: Run,
     origin_ts_utc: datetime,
     previous: datetime | None,
+    *,
+    first_import: bool = False,
 ) -> int:
     """Restate elapsed hours from the absolute instant every affected point already carries.
 
@@ -300,11 +302,16 @@ def rebase_timestamp_measurements(
     sample_hours = elapsed_hours_sql(Sample.sample_ts_utc, origin_ts_utc)
     if previous is not None and previous != origin_ts_utc:
         session.execute(rebase_time_pins(run.id, elapsed_hours(previous, origin_ts_utc)))
-    points = session.execute(
-        _REBASE_CHANNELS,
-        {"sources": _run_sources(session, run.id).absolute, "origin": origin_ts_utc},
-    ).scalars()
-    return sum(points) + _execute_all(
+    # On first publication the parser has already measured every channel on this origin.
+    moved = 0
+    if not first_import:
+        moved = sum(
+            session.execute(
+                _REBASE_CHANNELS,
+                {"sources": _run_sources(session, run.id).absolute, "origin": origin_ts_utc},
+            ).scalars()
+        )
+    return moved + _execute_all(
         session,
         (
             update(ProcessPhase)
@@ -327,7 +334,9 @@ def rebase_timestamp_measurements(
             .where(
                 Sample.run_id == run.id,
                 Sample.sample_ts_utc.is_not(None),
-                _out_of_frame(Sample.sample_time_hours, sample_hours),
+                Sample.sample_time_hours.is_(None)
+                if first_import
+                else _out_of_frame(Sample.sample_time_hours, sample_hours),
             )
             .values(sample_time_hours=sample_hours),
         ),
@@ -449,6 +458,8 @@ def synchronize_derived_run_origin(
     session: Session,
     run: Run,
     candidate_ts_utc: datetime,
+    *,
+    replacing: bool = False,
 ) -> RunOriginResult:
     """Advance a run's derived origin to an earlier candidate, preserving declared origins.
 
@@ -456,7 +467,7 @@ def synchronize_derived_run_origin(
     the revision bump that publishes it must be one transaction.
 
     Raises:
-        RunOriginHoursDisagree: The run had no origin, and a stored sample's supplied
+        RunOriginHoursDisagree: A first import conflicts with a stored sample whose supplied
             hours disagree with the candidate. The run is left without one.
     """
     candidate = _as_utc(candidate_ts_utc)
@@ -467,7 +478,7 @@ def synchronize_derived_run_origin(
     advanced = (
         previous is not None and run.origin_kind == RunOriginKind.DERIVED and candidate < previous
     )
-    if previous is None:
+    if previous is None and not replacing:
         refuse_disagreeing_sample_hours(session, run.id, candidate)
     if previous is None or advanced:
         project_events(session, run, candidate)
@@ -477,18 +488,10 @@ def synchronize_derived_run_origin(
     origin = _as_utc(run.origin_ts_utc)
     if origin is None:
         raise ValueError(f"Run {run.id} has no origin after timestamp synchronization")
-    rows_rebased = rebase_timestamp_measurements(session, run, origin, previous) if advanced else 0
-    if previous is None:
-        rows_rebased += affected_rows(
-            session.execute(
-                update(Sample)
-                .where(
-                    Sample.run_id == run.id,
-                    Sample.sample_ts_utc.is_not(None),
-                    Sample.sample_time_hours.is_(None),
-                )
-                .values(sample_time_hours=elapsed_hours_sql(Sample.sample_ts_utc, origin))
-            )
+    rows_rebased = 0
+    if advanced or previous is None:
+        rows_rebased = rebase_timestamp_measurements(
+            session, run, origin, previous, first_import=previous is None and not replacing
         )
     return RunOriginResult(origin, previous != origin, rows_rebased)
 

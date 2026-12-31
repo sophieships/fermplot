@@ -169,7 +169,10 @@ def test_an_unknown_scale_survives_metric_confirmation(auth, client):
     kept = mapping_for(run, column)
     assert kept.is_confirmed and kept.unit_symbol_raw == "°F"
     assert kept.unit_id is None and kept.unit_resolution == "explicit_unresolved"
-    assert not channel_rows(run, column)
+    assert channel_rows(run, column)[0].value == [98.6]
+    admitted, exclusions = run_data_admission(client, auth, run)
+    assert "temperature" not in admitted
+    assert ("temperature", "reported_unit_unresolved", 1) in exclusions
     assert channel_rows(run, "pH")[0].value == [7]
     assert channel_rows(run, "Titer (µg/mL)")[0].value == [1]
 

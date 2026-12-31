@@ -7,6 +7,7 @@ import { formatUnitSymbol } from '@/lib/units';
 interface UnitResolutionNoticeProps {
   warnings: readonly RunDataWarning[];
   excludedAssays: readonly AssayOverlayExclusion[];
+  displayedColumns?: readonly string[];
 }
 
 function unresolvedColumns(warnings: readonly RunDataWarning[]): RunDataUnresolvedUnit[] {
@@ -17,8 +18,7 @@ function unresolvedColumns(warnings: readonly RunDataWarning[]): RunDataUnresolv
 }
 
 const COLUMN_SENTENCE: Record<RunDataUnresolvedUnit['reason'], string> = {
-  unresolved:
-    'These columns report a unit symbol that matches no unit, so their readings are kept out of the plot with the reported symbol intact',
+  unresolved: 'This symbol matches no unit in the catalogue',
   incompatible:
     'These columns report a unit from a different dimension than the metric measures, so their readings are kept out of the plot in the unit they reported',
 };
@@ -58,8 +58,14 @@ function exclusionLabel(exclusion: AssayOverlayExclusion): string {
 }
 
 /** Source-unit warnings and assay points that cannot be placed on a scientific axis. */
-export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutionNoticeProps) {
-  const columns = unresolvedColumns(warnings);
+export function UnitResolutionNotice({
+  warnings,
+  excludedAssays,
+  displayedColumns = [],
+}: UnitResolutionNoticeProps) {
+  const columns = unresolvedColumns(warnings).filter(
+    (column) => column.reason !== 'unresolved' || !displayedColumns.includes(column.column_name)
+  );
   const mixed = warnings.filter((warning) => warning.code === 'unit_mismatch');
   const gaps = warnings.filter((warning) => warning.code === 'import_gap');
   if (!columns.length && !excludedAssays.length && !mixed.length && !gaps.length) return null;

@@ -327,9 +327,9 @@ describe('DataTab cache address', () => {
 });
 
 describe('DataTab default view', () => {
-  it('opens on a preset rather than on every metric', async () => {
+  it('opens on all available metrics', async () => {
     await renderPanels();
-    expect(panelMetrics()).toEqual([OD]);
+    expect(panelMetrics()).toHaveLength(6);
     expect(screen.queryByTestId('metric-cap-note')).not.toBeInTheDocument();
     expect(screen.queryByTestId('run-overlay-chart')).not.toBeInTheDocument();
   });
@@ -377,7 +377,7 @@ describe('DataTab panel footnotes', () => {
   });
 
   it('puts an offline result on the panel of its metric and says it was never downsampled', async () => {
-    const { panels } = await renderPanels();
+    const { panels } = await renderPanels('preset=growth');
     expect(panels).toHaveLength(1);
     expect(panels[0]).toHaveAttribute('data-metric', OD);
     expect(panels[0]).toHaveAttribute('data-assays', '1');
@@ -390,7 +390,7 @@ describe('DataTab panel footnotes', () => {
         assays: [{ ...assayResult, unit_symbol: 'RPM', canonical_status: 'unconvertible' }],
       })
     );
-    await renderTab();
+    await renderTab('preset=growth');
 
     await screen.findByTestId('run-data-empty-state');
     expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
@@ -401,7 +401,7 @@ describe('DataTab panel footnotes', () => {
 
   it('draws a censored result on the panel of its metric, apart from the flagged ones', async () => {
     serveData(runData({ assays: [], censored: [{ ...assayResult, censoring: 'left' }] }));
-    const { panels } = await renderPanels();
+    const { panels } = await renderPanels('preset=growth');
     expect(panels).toHaveLength(1);
     expect(panels[0]).toHaveAttribute('data-metric', OD);
     expect(panels[0]).toHaveAttribute('data-assays', '1');
@@ -411,7 +411,7 @@ describe('DataTab panel footnotes', () => {
 
   it('plots a converted assay on the panel of its metric whatever unit it reported', async () => {
     serveData(runData({ assays: [{ ...assayResult, unit_symbol: 'mg/L' }] }));
-    const { panels } = await renderPanels();
+    const { panels } = await renderPanels('preset=growth');
     expect(panels[0]).toHaveAttribute('data-assays', '1');
     expect(screen.queryByTestId('unit-resolution-notice')).not.toBeInTheDocument();
   });
@@ -630,10 +630,10 @@ describe('DataTab controls', () => {
     expect(screen.getByRole('radio', { name: 'Custom' })).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('keeps "show all" opt-in and off by default', async () => {
+  it('lets the reader return to the default preset', async () => {
     await renderPanels();
     const showAll = screen.getByRole('checkbox', { name: /Show all/ });
-    expect(showAll).toHaveAttribute('aria-checked', 'false');
+    expect(showAll).toHaveAttribute('aria-checked', 'true');
     expect(showAll.closest('div')).toHaveTextContent('Show all 6 metrics');
   });
 
@@ -666,7 +666,7 @@ describe('DataTab controls', () => {
   });
 
   it('offers only the four presets while the chips match one', async () => {
-    await renderPanels();
+    await renderPanels('preset=growth');
     const presets = within(screen.getByRole('radiogroup', { name: 'Metric preset' }));
     expect(presets.getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
       'Growth',
@@ -699,7 +699,7 @@ describe('DataTab controls', () => {
   it('hands the panels the x mode named in the URL', async () => {
     serveData(runData({ origin_ts_utc: '2026-08-17T02:00:00Z', origin_kind: 'declared' }));
     const { panels } = await renderPanels('x=clock');
-    expect(panels).toHaveLength(1);
+    expect(panels).toHaveLength(6);
     expect(panels[0]).toHaveAttribute('data-x-mode', 'clock');
   });
 });

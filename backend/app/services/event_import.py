@@ -16,6 +16,8 @@ from app.core.strict_timestamp import ParsedTimestamp
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
+    DataSource,
+    DataSourceKind,
     ExperimentResponseSpecVersion,
     ProcessPhase,
     Run,
@@ -93,7 +95,9 @@ def _match(
     return matches
 
 
-def _protections(db: Session, workspace_id: UUID, previous: list[RunEvent]) -> dict[UUID, str]:
+def event_protections(
+    db: Session, workspace_id: UUID, previous: list[RunEvent], *, keep_edits: bool = True
+) -> dict[UUID, str]:
     if not previous:
         return {}
     ids = {e.id for e in previous}
@@ -112,7 +116,7 @@ def _protections(db: Session, workspace_id: UUID, previous: list[RunEvent]) -> d
         if event_id in ids:
             reasons[event_id] = "Kept link to a saved response"
     for event in previous:
-        if event.import_source is not None and event.import_source["edited"]:
+        if keep_edits and event.import_source is not None and event.import_source["edited"]:
             reasons[event.id] = "Kept manual edit"
     return reasons
 
@@ -247,7 +251,7 @@ def _review(
             same.where(RunEvent.run_id.in_(runs)).order_by(source["row"].as_integer(), RunEvent.id)
         )
     )
-    protected = _protections(db, workspace_id, previous)
+    protected = event_protections(db, workspace_id, previous)
     named = {run_id}
     if multiple:
         named = {by_name[name][0].id for name in names if len(by_name[name]) == 1}
@@ -414,6 +418,27 @@ def apply_events(
             before=change.before.model_dump(mode="json") if change.before else None,
             after=value.model_dump(mode="json") if value else None,
         )
+    for owner in touched:
+        if (
+            db.scalar(
+                select(DataSource.id).where(
+                    DataSource.run_id == owner,
+                    DataSource.source_kind == DataSourceKind.EVENTS,
+                    DataSource.source_name == file.filename,
+                    DataSource.removed_at.is_(None),
+                )
+            )
+            is None
+        ):
+            db.add(
+                DataSource(
+                    workspace_id=context.workspace_id,
+                    run_id=owner,
+                    source_type="event_import",
+                    source_kind=DataSourceKind.EVENTS,
+                    source_name=file.filename,
+                )
+            )
     db.flush()
     revisions = bump_run_data_revisions(db, workspace_id=context.workspace_id, run_ids=touched)
     revision = next(

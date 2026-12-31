@@ -637,6 +637,119 @@
           "good",
           "suspect"
         ],
+        "reported_variables": [
+          {
+            "acquisition_id": "acquisition:OD 600",
+            "descriptor": {
+              "acquisition": {
+                "channel_label": null,
+                "id": "acquisition:OD 600",
+                "identity_status": "recorded",
+                "instrument_label": null,
+                "native_origin": {
+                  "data_source_id": "data_source",
+                  "kind": "source_relative",
+                  "schema_version": 1
+                },
+                "run_id": "68600000-0000-4000-8000-000000000002",
+                "source_kind": "timeseries",
+                "technical_replicate_label": null
+              },
+              "basis": null,
+              "catalog_fingerprint": "catalog_fingerprint",
+              "method": null,
+              "metric_id": "metric:od_600",
+              "metric_version": 1,
+              "reported_segment_id": "segment:OD 600",
+              "unit_id": null,
+              "unit_symbol": null,
+              "view": {
+                "anchor_event_id": null,
+                "anchor_event_type": null,
+                "anchor_ts_utc": null,
+                "frame": "run_relative",
+                "run_origin_kind": null,
+                "run_origin_ts_utc": null
+              }
+            },
+            "display_only_reason": "reported_unit_missing",
+            "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false,
+              false
+            ],
+            "gap_reasons": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "median_interval_hours": 0.75,
+            "observation_origins": [
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 0
+              },
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 1
+              },
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 2
+              },
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 3
+              },
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 4
+              }
+            ],
+            "original_point_count": 5,
+            "qualities": [
+              "good",
+              "suspect",
+              "suspect",
+              "good",
+              "good"
+            ],
+            "series_id": "reported:od_600",
+            "terminal_gap_reason": null,
+            "times": [
+              0.0,
+              0.5,
+              0.5,
+              1.25,
+              2.0
+            ],
+            "unit": null,
+            "values": [
+              0.1,
+              0.001,
+              0.25,
+              -2.5,
+              123456.789012
+            ],
+            "variable_display_name": "OD 600",
+            "variable_name": "od_600"
+          }
+        ],
         "run_id": "68600000-0000-4000-8000-000000000002",
         "series_representation": "acquisition-v2",
         "unified_time": [
@@ -1553,6 +1666,107 @@
         "quality_filter": [
           "good",
           "suspect"
+        ],
+        "reported_variables": [
+          {
+            "acquisition_id": "acquisition:OD 600",
+            "descriptor": {
+              "acquisition": {
+                "channel_label": null,
+                "id": "acquisition:OD 600",
+                "identity_status": "recorded",
+                "instrument_label": null,
+                "native_origin": {
+                  "kind": "absolute_utc",
+                  "schema_version": 1
+                },
+                "run_id": "68600000-0000-4000-8000-000000000001",
+                "source_kind": "timeseries",
+                "technical_replicate_label": null
+              },
+              "basis": null,
+              "catalog_fingerprint": "catalog_fingerprint",
+              "method": null,
+              "metric_id": "metric:od_600",
+              "metric_version": 1,
+              "reported_segment_id": "segment:OD 600",
+              "unit_id": null,
+              "unit_symbol": null,
+              "view": {
+                "anchor_event_id": null,
+                "anchor_event_type": null,
+                "anchor_ts_utc": null,
+                "frame": "run_relative",
+                "run_origin_kind": "derived",
+                "run_origin_ts_utc": "2025-11-02T07:15:00Z"
+              }
+            },
+            "display_only_reason": "reported_unit_missing",
+            "downsampled": false,
+            "gap_after": [
+              false,
+              false,
+              false,
+              false
+            ],
+            "gap_reasons": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "median_interval_hours": 0.75,
+            "observation_origins": [
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 0
+              },
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 1
+              },
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 2
+              },
+              {
+                "column_name": "OD 600",
+                "data_source_id": "data_source",
+                "kind": "source_cell",
+                "row_index": 3
+              }
+            ],
+            "original_point_count": 4,
+            "qualities": [
+              "good",
+              "good",
+              "good",
+              "good"
+            ],
+            "series_id": "reported:od_600",
+            "terminal_gap_reason": null,
+            "times": [
+              0.25,
+              0.5,
+              1.25,
+              2.25
+            ],
+            "unit": null,
+            "values": [
+              0.1,
+              0.1,
+              -2.5,
+              123456.789012
+            ],
+            "variable_display_name": "OD 600",
+            "variable_name": "od_600"
+          }
         ],
         "run_id": "68600000-0000-4000-8000-000000000001",
         "series_representation": "acquisition-v2",

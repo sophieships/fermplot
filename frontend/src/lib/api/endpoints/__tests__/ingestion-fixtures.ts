@@ -29,6 +29,7 @@ export function ingestionJob(
     failure_kind: null,
     error_code: null,
     safe_error_message: null,
+    removed: false,
     retry_allowed: false,
     result: null,
     curation_action_id: null,

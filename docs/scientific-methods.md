@@ -1,10 +1,13 @@
 # fermPlot scientific methods
 
-Published equations, conventions, and literature references behind fermPlot's scalar,
-reactor-balance, off-gas, and bioreactor-scale calculations. Statistical modeling and
-design-of-experiments methods live in [`docs/statistical-methods.md`](statistical-methods.md).
-Authoritative input schemas, refusal codes, and edge-case rules live in the backend
-services and their `@pytest.mark.reference` tests.
+See also [statistical methods and experimental design](statistical-methods.md).
+Backend services and their `reference` tests define input and refusal rules.
+
+## Measurement eligibility
+
+A single run can display source readings that calculations exclude. See
+[reported values and calculation approvals](measurement-eligibility.md) for
+unit decisions and the distinction between unreviewed and omitted readings.
 
 ## Matching imported time series
 
@@ -19,11 +22,6 @@ resolver version unchanged.
 Calculations withhold channels with missing readings identified during layout import.
 See [import methods](import-methods.md) for coverage, number formats, date order,
 elapsed time, corrected controller clocks and how omissions affect reported results.
-
-## Calculation approvals
-
-[Calculation approvals](column-matching.md#calculation-approvals) describe which
-units a calculation can use and when a reviewed file unit is sufficient.
 
 ## Scalar methods
 
@@ -83,6 +81,12 @@ the same time retain their readings.
   how treatment lines, requested times and saved results use readings. Interpolation
   follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
   [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+
+### Calculations on declared quantities
+
+Run quantities and experiment responses share the same calculations for named
+summaries, paired readings, changes, rates, thresholds and concentration integrals.
+See [operation definitions, evidence and worked examples](quantity-calculations.md).
 
 ## Reactor material balances
 

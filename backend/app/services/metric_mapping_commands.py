@@ -42,7 +42,11 @@ def _scoped(db: Session, workspace_id: UUID, mapping_id: UUID) -> Query[MetricMa
     return (
         db.query(MetricMapping)
         .join(DataSource, MetricMapping.data_source_id == DataSource.id)
-        .filter(DataSource.workspace_id == workspace_id, MetricMapping.id == mapping_id)
+        .filter(
+            DataSource.workspace_id == workspace_id,
+            DataSource.removed_at.is_(None),
+            MetricMapping.id == mapping_id,
+        )
     )
 
 

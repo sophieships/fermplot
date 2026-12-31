@@ -4,6 +4,7 @@ import { Label } from '@/components/ui/label';
 import type { ResponseAuthoring } from '@/lib/api/endpoints/analysis-choices';
 import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
+import { operand } from '@/lib/quantity-formula';
 import {
   AnalysisScaleSchema,
   MethodNameSchema,
@@ -21,7 +22,7 @@ import {
   OBJECTIVE_LABELS,
   type ResponseDraft,
 } from '../lib/response-drafts';
-import { changeScalarMethod, type MetricChoice } from '../lib/response-spec-drafts';
+import { buildSpec, changeScalarMethod, type MetricChoice } from '../lib/response-spec-drafts';
 import { BalanceSpecFields } from './balance-spec-fields';
 import { ResponseMethodSelect } from './response-method-select';
 import { ResponsePreviewControl } from './response-preview';
@@ -321,6 +322,16 @@ export function ResponseEditor({
                       experimentId={experimentId}
                       id={id}
                       draft={draft.spec}
+                      changes={drafts.flatMap((other) => {
+                        if (other === draft || other.balance || other.retire) return [];
+                        const built = buildSpec(other.spec);
+                        return built.ok ? operand(other.label, built.spec, true) : [];
+                      })}
+                      operands={drafts.flatMap((other) => {
+                        if (other === draft || other.balance || other.retire) return [];
+                        const built = buildSpec(other.spec);
+                        return built.ok ? operand(other.label, built.spec) : [];
+                      })}
                       metrics={metrics}
                       units={units}
                       toleranceDefaults={toleranceDefaults}

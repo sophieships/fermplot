@@ -58,6 +58,7 @@ export function CreateCredentialDialog({
     ? DELEGATED_SCOPES
     : DELEGATED_SCOPES.filter((scope) => scope !== 'export:read');
   const [offset, setOffset] = useState(0);
+  const [watch, setWatch] = useState(false);
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<DelegatedScope[]>(['data:read']);
   const [ceiling, setCeiling] = useState<DelegatedRoleCeiling>('viewer');
@@ -68,7 +69,7 @@ export function CreateCredentialDialog({
   const runs = useQuery({
     queryKey: ['agent-credential-runs', scopeKey, offset],
     queryFn: ({ signal }) => runsAPI.list({ limit: 50, offset }, { signal }),
-    enabled: open && mode === 'runs' && !isSwitching,
+    enabled: open && !watch && mode === 'runs' && !isSwitching,
     retry: false,
   });
 
@@ -79,10 +80,10 @@ export function CreateCredentialDialog({
   function submit() {
     const parsed = DelegatedCredentialCreateSchema.safeParse({
       name: name.trim(),
-      scopes,
-      role_ceiling: ceiling,
-      resource_mode: mode,
-      run_ids: mode === 'runs' ? runIds : [],
+      scopes: watch ? ['files:stage'] : scopes,
+      role_ceiling: watch ? 'technician' : ceiling,
+      resource_mode: watch ? 'workspace' : mode,
+      run_ids: !watch && mode === 'runs' ? runIds : [],
       expires_in_days: Number(days),
     });
     if (!parsed.success) {
@@ -122,119 +123,133 @@ export function CreateCredentialDialog({
               />
             </div>
 
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Scopes</legend>
-              {selectableScopes.map((scope) => (
-                <div key={scope} className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    id={`credential-scope-${scope}`}
-                    checked={scopes.includes(scope)}
-                    onCheckedChange={() => setScopes((current) => toggle(current, scope))}
-                  />
-                  <Label htmlFor={`credential-scope-${scope}`}>{SCOPE_LABELS[scope]}</Label>
-                  <span className="text-muted-foreground font-mono text-xs">{scope}</span>
-                </div>
-              ))}
-            </fieldset>
-
-            <div className="space-y-1">
-              <Label htmlFor="credential-ceiling">Role ceiling</Label>
-              <select
-                id="credential-ceiling"
-                className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-                value={ceiling}
-                onChange={(event) => setCeiling(event.target.value as DelegatedRoleCeiling)}
-              >
-                {DELEGATED_ROLE_CEILINGS.map((value) => (
-                  <option key={value} value={value}>
-                    {CEILING_LABELS[value]}
-                  </option>
-                ))}
-              </select>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="folder-upload"
+                checked={watch}
+                onCheckedChange={(value) => setWatch(value === true)}
+              />
+              <Label htmlFor="folder-upload">Folder upload only</Label>
             </div>
-
-            <div className="space-y-1">
-              <Label htmlFor="credential-mode">Reach</Label>
-              <select
-                id="credential-mode"
-                className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-                value={mode}
-                onChange={(event) => {
-                  setMode(event.target.value as DelegatedResourceMode);
-                  setRunIds([]);
-                }}
-              >
-                {DELEGATED_RESOURCE_MODES.map((value) => (
-                  <option key={value} value={value}>
-                    {RESOURCE_MODE_LABELS[value]}
-                  </option>
-                ))}
-              </select>
-              <p className="text-muted-foreground text-xs">
-                {mode === 'workspace'
-                  ? 'Covers the workspace, including runs created later.'
-                  : `Fixes 1 to ${FIXED_RUN_MAX} runs. The list never grows later.`}
-              </p>
-            </div>
-
-            {mode === 'runs' && (
-              <fieldset className="max-h-56 space-y-2 overflow-y-auto rounded-md border p-3">
-                <legend className="text-sm font-medium">
-                  Runs ({runIds.length} of {FIXED_RUN_MAX})
-                </legend>
-                {!isSwitching && runs.data?.runs.length ? (
-                  runs.data.runs.map((run) => (
-                    <div key={run.id} className="flex items-center gap-2 text-sm">
+            {!watch && (
+              <>
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">Scopes</legend>
+                  {selectableScopes.map((scope) => (
+                    <div key={scope} className="flex items-center gap-2 text-sm">
                       <Checkbox
-                        id={`credential-run-${run.id}`}
-                        checked={runIds.includes(run.id)}
-                        disabled={!runIds.includes(run.id) && runIds.length >= FIXED_RUN_MAX}
-                        onCheckedChange={() => setRunIds((current) => toggle(current, run.id))}
+                        id={`credential-scope-${scope}`}
+                        checked={scopes.includes(scope)}
+                        onCheckedChange={() => setScopes((current) => toggle(current, scope))}
                       />
-                      <Label htmlFor={`credential-run-${run.id}`} className="min-w-0">
-                        <span className="truncate">{run.name}</span>
-                      </Label>
+                      <Label htmlFor={`credential-scope-${scope}`}>{SCOPE_LABELS[scope]}</Label>
+                      <span className="text-muted-foreground font-mono text-xs">{scope}</span>
                     </div>
-                  ))
-                ) : runs.isError && !isSwitching ? (
-                  <LoadError error={runs.error} onRetry={() => void runs.refetch()} />
-                ) : (
-                  <p role="status" className="text-muted-foreground text-sm">
-                    {isSwitching || runs.isPending
-                      ? 'Loading runs…'
-                      : offset === 0
-                        ? 'This workspace holds no runs yet.'
-                        : 'No runs on this page.'}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={offset === 0 || runs.isFetching || isSwitching}
-                    onClick={() => setOffset(offset - 50)}
-                  >
-                    Previous runs
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={
-                      !runs.data || offset + 50 >= runs.data.total || runs.isFetching || isSwitching
-                    }
-                    onClick={() => setOffset(offset + 50)}
-                  >
-                    Next runs
-                  </Button>
-                  {!isSwitching && runs.data && (
-                    <span className="text-sm">
-                      Page {offset / 50 + 1} of {Math.max(1, Math.ceil(runs.data.total / 50))}
-                    </span>
-                  )}
-                </div>
-              </fieldset>
-            )}
+                  ))}
+                </fieldset>
 
+                <div className="space-y-1">
+                  <Label htmlFor="credential-ceiling">Role ceiling</Label>
+                  <select
+                    id="credential-ceiling"
+                    className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+                    value={ceiling}
+                    onChange={(event) => setCeiling(event.target.value as DelegatedRoleCeiling)}
+                  >
+                    {DELEGATED_ROLE_CEILINGS.map((value) => (
+                      <option key={value} value={value}>
+                        {CEILING_LABELS[value]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="credential-mode">Reach</Label>
+                  <select
+                    id="credential-mode"
+                    className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+                    value={mode}
+                    onChange={(event) => {
+                      setMode(event.target.value as DelegatedResourceMode);
+                      setRunIds([]);
+                    }}
+                  >
+                    {DELEGATED_RESOURCE_MODES.map((value) => (
+                      <option key={value} value={value}>
+                        {RESOURCE_MODE_LABELS[value]}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-muted-foreground text-xs">
+                    {mode === 'workspace'
+                      ? 'Covers the workspace, including runs created later.'
+                      : `Fixes 1 to ${FIXED_RUN_MAX} runs. The list never grows later.`}
+                  </p>
+                </div>
+
+                {mode === 'runs' && (
+                  <fieldset className="max-h-56 space-y-2 overflow-y-auto rounded-md border p-3">
+                    <legend className="text-sm font-medium">
+                      Runs ({runIds.length} of {FIXED_RUN_MAX})
+                    </legend>
+                    {!isSwitching && runs.data?.runs.length ? (
+                      runs.data.runs.map((run) => (
+                        <div key={run.id} className="flex items-center gap-2 text-sm">
+                          <Checkbox
+                            id={`credential-run-${run.id}`}
+                            checked={runIds.includes(run.id)}
+                            disabled={!runIds.includes(run.id) && runIds.length >= FIXED_RUN_MAX}
+                            onCheckedChange={() => setRunIds((current) => toggle(current, run.id))}
+                          />
+                          <Label htmlFor={`credential-run-${run.id}`} className="min-w-0">
+                            <span className="truncate">{run.name}</span>
+                          </Label>
+                        </div>
+                      ))
+                    ) : runs.isError && !isSwitching ? (
+                      <LoadError error={runs.error} onRetry={() => void runs.refetch()} />
+                    ) : (
+                      <p role="status" className="text-muted-foreground text-sm">
+                        {isSwitching || runs.isPending
+                          ? 'Loading runs…'
+                          : offset === 0
+                            ? 'This workspace holds no runs yet.'
+                            : 'No runs on this page.'}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={offset === 0 || runs.isFetching || isSwitching}
+                        onClick={() => setOffset(offset - 50)}
+                      >
+                        Previous runs
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={
+                          !runs.data ||
+                          offset + 50 >= runs.data.total ||
+                          runs.isFetching ||
+                          isSwitching
+                        }
+                        onClick={() => setOffset(offset + 50)}
+                      >
+                        Next runs
+                      </Button>
+                      {!isSwitching && runs.data && (
+                        <span className="text-sm">
+                          Page {offset / 50 + 1} of {Math.max(1, Math.ceil(runs.data.total / 50))}
+                        </span>
+                      )}
+                    </div>
+                  </fieldset>
+                )}
+              </>
+            )}
             <div className="space-y-1">
               <Label htmlFor="credential-days">Expires in (days)</Label>
               <Input

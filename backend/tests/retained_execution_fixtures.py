@@ -122,23 +122,33 @@ def retained_run(
 
 
 def attach_retained_source(db, run, tmp_path, *, coordinate_frame="absolute_utc", quota=True):
-    """Give ``run`` a retained source file on disk and, with ``quota``, the rows a retained computation reserves against."""
+    """Retain the synthetic time-series files and optionally reserve storage for the run."""
     establish_scientific_read_fixture(db, run_ids=[run.id], coordinate_frame=coordinate_frame)
-    source = db.scalar(select(DataSource).where(DataSource.run_id == run.id))
-    path = tmp_path / str(source.id) / "input.csv"
-    path.parent.mkdir()
-    path.write_bytes(b"synthetic fixture source: 1,3,8,NaN\n")
-    uploaded = UploadedFile(
-        id=uuid4(),
-        workspace_id=run.workspace_id,
-        filename="input.csv",
-        file_path=f"{source.id}/input.csv",
-        file_size=path.stat().st_size,
-    )
-    db.add(uploaded)
-    db.flush()
-    source.uploaded_file_id = uploaded.id
-    source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+    sources = db.scalars(
+        select(DataSource).where(
+            DataSource.run_id == run.id, DataSource.source_kind == "timeseries"
+        )
+    ).all()
+    for index, source in enumerate(sources):
+        path = tmp_path / str(source.id) / "input.csv"
+        path.parent.mkdir()
+        path.write_bytes(
+            b"synthetic fixture source: 1,3,8,NaN\n"
+            if len(sources) == 1
+            else f"synthetic fixture source {index}\n".encode()
+        )
+        uploaded = UploadedFile(
+            id=uuid4(),
+            workspace_id=run.workspace_id,
+            filename="input.csv",
+            file_path=f"{source.id}/input.csv",
+            file_size=path.stat().st_size,
+        )
+        db.add(uploaded)
+        db.flush()
+        source.uploaded_file_id = uploaded.id
+        source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+    path = tmp_path / str(sources[0].id) / "input.csv"
     if not quota:
         return path
     digest = hashlib.sha256(b"Synthetic test quota, not production capacity approval").hexdigest()

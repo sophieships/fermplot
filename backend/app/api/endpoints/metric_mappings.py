@@ -77,7 +77,7 @@ def list_run_metric_mappings(
         raise workspace_not_found()
     data_sources = (
         scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
-        .filter(DataSource.run_id == run_id)
+        .filter(DataSource.removed_at.is_(None), DataSource.run_id == run_id)
         .all()
     )
     return list_mappings_for_data_sources(

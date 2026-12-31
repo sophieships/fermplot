@@ -19,8 +19,14 @@ from app.schemas.retained_inputs import ResolverReason, RetainedObservation
 from app.schemas.retained_numbers import RetainedNumber
 from app.services.acquisitions import source_cell_origin
 from app.services.balance_clock import balance_hours
-from app.services.channel_cells import NO_CELLS, point_reviews, read_channel_cells, reported_values
-from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, StoredChannel
+from app.services.channel_cells import NO_CELLS, point_reviews, read_channel_cells
+from app.services.channel_fetch import (
+    EPOCH,
+    MICROSECOND,
+    NO_INSTANT,
+    StoredChannel,
+    reported_values,
+)
 from app.services.retained_reservation import text_bytes
 from app.services.retained_snapshot import MAX_RECORD_BYTES, ORIGIN_ADAPTER, RecordContext
 from app.services.retained_storage import RetainedStorageError
