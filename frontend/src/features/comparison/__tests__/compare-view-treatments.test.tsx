@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
+import { titerByMethod } from '@/__tests__/fixtures/treatment-comparison';
 import { decodeComparison } from '@/lib/api/endpoints/run-series';
 import CompareView from '../compare-view';
 import { assaySeries } from './compare-assay-fixtures';
@@ -209,7 +210,7 @@ describe('Compare treatment mean lines', () => {
 
   it.each([
     ['grid', 'Glucose', /Run means for 1 treatment/],
-    ['overlay', 'Overlay — one axis group', /metrics for 1 treatment/],
+    ['overlay', 'Overlay — one axis group', /^1 metric for 1 treatment/],
   ])('names treatments in the %s panel count and plot label', async (view, heading, label) => {
     const { search } = serveTreatments(api, [3, 1], { withAssay: true });
     await renderView(
@@ -272,6 +273,71 @@ describe('Compare treatment mean lines', () => {
     expect(card.getByText('n = 1 run')).toBeVisible();
     expect(plotted().bands).toHaveLength(2);
     expect(within(screen.getByTestId('treatment-strip')).getByText('n = 3')).toBeVisible();
+  });
+});
+
+describe('Compare charts that share a metric', () => {
+  const chartNames = () =>
+    screen
+      .getAllByRole('img', { name: /Run means for/ })
+      .map((chart) => chart.getAttribute('aria-label')!.split(':')[0]);
+  const overlayNames = () =>
+    screen.getAllByTestId('overlay-metric-key').map(({ textContent }) => textContent);
+
+  it('names each method and basis across split panels, Overlay, Grid and an edit', async () => {
+    const user = userEvent.setup();
+    const live = titerByMethod(3);
+    live.metrics[0].variable_display_name = 'Product Concentration';
+    [
+      { method: 'HPLC', basis: 'broth' },
+      { method: 'HPLC', basis: 'supernatant' },
+      { method: 'ELISA', basis: 'broth', unit_symbol: 'mg/L' },
+    ].forEach((identity, index) => Object.assign(live.treatment_grids![index].panel, identity));
+    const [broth, supernatant, elisa] = [
+      'Product Concentration · HPLC · broth',
+      'Product Concentration · HPLC · supernatant',
+      'Product Concentration · ELISA · broth',
+    ];
+    serveCompare(api, () => live);
+    await renderView(
+      <CompareView />,
+      `runs=${live.request.run_ids.join(',')}&align=elapsed&group=treatment&metrics=product_concentration&cols=product_concentration:last,product_concentration:at_t:10`
+    );
+    const summary = within(await screen.findByRole('region', { name: 'Treatment summary' }));
+    const headings = () =>
+      summary
+        .getAllByRole('columnheader')
+        .slice(2)
+        .map(({ textContent }) => textContent);
+    await waitFor(() => expect(chartNames()).toEqual([broth, supernatant]));
+
+    await user.click(screen.getByRole('radio', { name: 'Split panels' }));
+    await waitFor(() => expect(chartNames()).toEqual([broth, supernatant, elisa]));
+    const split = [
+      `Final ${broth} · Elapsed hours (g/L)`,
+      `Final ${supernatant} · Elapsed hours (g/L)`,
+      `Final ${elisa} · Elapsed hours (mg/L)`,
+      'Product Concentration at 10 h',
+    ];
+    expect(headings()).toEqual(split);
+
+    await user.click(screen.getByRole('radio', { name: 'Overlay' }));
+    const picker = within(
+      await screen.findByRole('toolbar', { name: 'Overlay 2 metrics at most' })
+    );
+    expect(overlayNames()).toEqual([broth, supernatant]);
+    await user.click(picker.getByRole('button', { name: `${broth} (g/L)` }));
+    expect(overlayNames()).toEqual([supernatant]);
+    expect(screen.getByRole('img', { name: /^1 metric for 2 treatments/ })).toBeVisible();
+    await user.click(picker.getByRole('button', { name: `${elisa} (mg/L)` }));
+    expect(overlayNames()).toEqual([supernatant, elisa]);
+    expect(screen.getByRole('img', { name: /^2 metrics for 2 treatments/ })).toBeVisible();
+
+    await user.click(screen.getByRole('radio', { name: 'Grid' }));
+    expect(chartNames()).toEqual([broth, supernatant, elisa]);
+    await user.click(summary.getByRole('button', { name: 'Remove Product Concentration at 10 h' }));
+    await waitFor(() => expect(headings()).toEqual(split.slice(0, 3)));
+    await waitFor(() => expect(chartNames()).toEqual([broth, supernatant, elisa]));
   });
 });
 

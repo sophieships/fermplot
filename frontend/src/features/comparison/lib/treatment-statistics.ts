@@ -5,7 +5,7 @@ import {
   formatMeasurementValue,
   orderComparisons,
 } from '@/lib/format-measurement';
-import { treatmentExclusions } from './treatment-exclusions';
+import { treatmentExclusions } from '@/lib/treatment-exclusions';
 
 const spreads = { sd: 'SD', ci: '95% CI', range: 'Range' } as const;
 export type TreatmentSpread = keyof typeof spreads;

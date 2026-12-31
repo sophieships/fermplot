@@ -216,9 +216,11 @@ export function overlayPickerNote(choices: readonly OverlayMetricChoice[]): stri
 
 /** Each toggle's label: the metric name, with its unit where split panels repeat a name. */
 export function overlayChoiceLabels(choices: readonly OverlayMetricChoice[]): string[] {
-  return choices.map(({ panel }) => {
+  const metricOf = ({ panel }: OverlayMetricChoice) => panel.metricName ?? panel.name;
+  return choices.map((choice) => {
+    const { panel } = choice;
     const repeated = choices.some(
-      (other) => other.panel !== panel && other.panel.name === panel.name
+      (other) => other.panel !== panel && metricOf(other) === metricOf(choice)
     );
     const unit = formatUnitSymbol(panel.unit);
     return repeated && unit ? `${panel.name} (${unit})` : panel.name;

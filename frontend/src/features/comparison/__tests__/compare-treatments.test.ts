@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
 import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
+import { titerByMethod } from '@/__tests__/fixtures/treatment-comparison';
 import { cohortHoverRows, cohortUnitNote } from '../lib/compare-cohort';
-import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
+import { overlayChoiceLabels, overlayMetricChoices } from '../lib/compare-overlay-option';
+import { cohortTreatments, treatmentEventBands, treatmentPanels } from '../lib/compare-treatments';
 
 it('plots treatment means and gaps on the assay grid with a count at each point', () => {
   const treatments = Array.from({ length: 9 }, (_, index) => ({
@@ -128,4 +130,78 @@ it('names the treatment excluded from the majority unit panel', () => {
   expect(cohortUnitNote(panel, 'strict')).toBe(
     '1 series excluded from this axis: pH 7 reports mg/L'
   );
+});
+
+function titerPanels(
+  comparison: ReturnType<typeof titerByMethod>,
+  units: 'strict' | 'warn' = 'warn'
+) {
+  return treatmentPanels(
+    {
+      comparison,
+      metricCodes: ['product_concentration'],
+      runIds: comparison.request.run_ids,
+      units,
+    },
+    cohortTreatments(comparison)
+  );
+}
+
+it.each([
+  [
+    'nothing when they share both',
+    'warn',
+    [{ method: 'HPLC' }, { method: 'HPLC', frame: 'anchor_relative' }],
+    ['Product Concentration', 'Product Concentration'],
+  ],
+  [
+    'the basis',
+    'warn',
+    [
+      { method: 'HPLC', basis: 'broth' },
+      { method: 'HPLC', basis: 'supernatant' },
+    ],
+    ['Product Concentration · HPLC · broth', 'Product Concentration · HPLC · supernatant'],
+  ],
+  [
+    'nothing when the other method is off screen',
+    'strict',
+    [{ method: 'HPLC' }, { method: 'ELISA', unit_symbol: 'mg/L' }],
+    ['Product Concentration'],
+  ],
+] as const)('tells the charts of a metric apart by %s', (_, units, identities, names) => {
+  const comparison = titerByMethod(identities.length);
+  comparison.treatment_grids!.forEach(({ panel }, index) =>
+    Object.assign(panel, identities[index])
+  );
+  expect(titerPanels(comparison, units).map(({ name }) => name)).toEqual(names);
+});
+
+it('keeps the unit in the overlay choices of a metric measured by two methods', () => {
+  const comparison = titerByMethod(2);
+  comparison.metrics[0].variable_display_name = 'Product Concentration';
+  comparison.treatment_grids![1].panel.unit_symbol = 'mg/L';
+  const panels = titerPanels(comparison);
+  expect(overlayChoiceLabels(overlayMetricChoices(panels, panels))).toEqual([
+    'Product Concentration · probe 1 (g/L)',
+    'Product Concentration · probe 2 (mg/L)',
+  ]);
+});
+
+it('marks only the aligned event of a grouped chart, at hour 0 inside the window', () => {
+  const comparison = titerByMethod(1);
+  expect(treatmentEventBands(titerPanels(comparison), [-5, 5])).toEqual([]);
+  comparison.treatment_grids![0].panel.frame = 'anchor_relative';
+  comparison.event_alignment = {
+    rule: 'event_kind_occurrence',
+    event_kind: 'feed_start',
+    occurrence: 'first',
+    label: 'Feed start',
+    anchors: [],
+  };
+  const aligned = titerPanels(comparison);
+  expect(treatmentEventBands(aligned, [-5, 5])).toEqual([
+    { label: 'Feed start', from: 0, to: 0, everyRun: true },
+  ]);
+  expect(treatmentEventBands(aligned, [1, 5])).toEqual([]);
 });

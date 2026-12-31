@@ -1,3 +1,4 @@
+import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
@@ -5,6 +6,7 @@ import { numericExtent } from '@/lib/numeric-extent';
 import { assignRunStyles, type RunStyle } from '@/lib/run-styles';
 import { frameAxisName, withSuffix } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
+import { comparisonRunNames } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import { comparisonPlotSeries, comparisonSeriesSamples } from './compare-assay-series';
 import {
@@ -14,7 +16,7 @@ import {
   cohortLine,
   panelUnit,
 } from './compare-cohort';
-import { comparisonRunNames } from './treatment-exclusions';
+import { bandsInDomain } from './compare-events';
 import {
   type TreatmentGrid,
   type TreatmentLine,
@@ -127,6 +129,10 @@ function meanSeries(
   } satisfies CohortRunSeries;
 }
 
+function measuredBy({ panel }: TreatmentGrid): string {
+  return [panel.method, panel.basis].filter(Boolean).join(' · ');
+}
+
 function plottedUnit(grid: TreatmentGrid): string | null {
   return formatUnitSymbol(grid.panel.unit_symbol) ?? null;
 }
@@ -177,12 +183,15 @@ export function treatmentPanels(
       formatUnitSymbol(panelUnit(runIds.flatMap((id) => unitsByRun.get(id) ?? []))) ?? null;
     const visible = matching.filter((grid) => units === 'warn' || plottedUnit(grid) === majority);
     const hasChannels = visible.some(({ panel }) => panel.source_kind === 'timeseries');
+    const mixedMethods = new Set(visible.map(measuredBy)).size > 1;
     return visible.map((grid, index): CohortPanel => {
       const { frame, unit_symbol: unit, source_kind } = grid.panel;
       const anchor = frame === 'anchor_relative' ? comparison.event_alignment : null;
       const anchorKind = anchor?.event_kind;
       const anchorLabel = anchor?.label ?? (anchorKind ? humanizeCode(anchorKind) : undefined);
       const label = metricNameWithoutUnit(metric?.variable_display_name ?? metricCode, unit);
+      const metricName =
+        source_kind === 'assay' && hasChannels ? withSuffix(label, 'assay') : label;
       const tolerance = Math.max(
         0,
         ...grid.times.slice(1).map((time, i) => (time - grid.times[i]) / 2)
@@ -213,7 +222,8 @@ export function treatmentPanels(
       return {
         code: index === 0 ? metricCode : grid.panel_id,
         metricCode,
-        name: source_kind === 'assay' && hasChannels ? withSuffix(label, 'assay') : label,
+        name: withSuffix(metricName, mixedMethods ? measuredBy(grid) : ''),
+        metricName,
         unit,
         coordinateKey: frame,
         coordinateLabel: anchorLabel ? `Hours from ${anchorLabel}` : frameAxisName(frame),
@@ -239,4 +249,13 @@ export function treatmentPanels(
       };
     });
   });
+}
+
+/** A grouped chart marks only the event its hours count from. */
+export function treatmentEventBands(
+  panels: readonly CohortPanel[],
+  xDomain: readonly [number, number] | null
+): MetricPanelEventBand[] {
+  const label = panels.find(({ anchorLabel }) => anchorLabel !== undefined)?.anchorLabel;
+  return label ? bandsInDomain([{ label, from: 0, to: 0, everyRun: true }], xDomain) : [];
 }

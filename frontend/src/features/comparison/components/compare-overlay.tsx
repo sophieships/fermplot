@@ -226,7 +226,8 @@ export function CompareOverlay({
               {pluralize(cohortRunCount, member)} ·{' '}
             </>
           )}
-          <span className="font-mono tabular-nums">{plotted.length}</span> metrics
+          <span className="font-mono tabular-nums">{plotted.length}</span>{' '}
+          {pluralize(plotted.length, 'metric')}
         </span>
         <span className="flex-1" />
         {axes.map((group, index) => (
@@ -256,7 +257,7 @@ export function CompareOverlay({
         className="mt-1"
         role="img"
         aria-label={plotLabelWithRange(
-          `${plotted.length} metrics for ${countLabel(runCount, member)} on one axis group`,
+          `${countLabel(plotted.length, 'metric')} for ${countLabel(runCount, member)} on one axis group`,
           option.yAxis
         )}
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}

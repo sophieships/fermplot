@@ -1,15 +1,15 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
-import { frameAxisName } from '@/lib/series-identity';
-import { formatUnitSymbol } from '@/lib/units';
-import { anchorEventName } from './compare-alignment';
-import type { CohortPanel } from './compare-cohort';
-import { type CompareColumn, columnHeaderText, columnKey } from './compare-summary';
+import { frameAxisName, withSuffix } from '@/lib/series-identity';
 import {
   comparisonRunNames,
   type TreatmentExclusion,
   treatmentExclusions,
-} from './treatment-exclusions';
+} from '@/lib/treatment-exclusions';
+import { formatUnitSymbol } from '@/lib/units';
+import { anchorEventName } from './compare-alignment';
+import type { CohortPanel } from './compare-cohort';
+import { type CompareColumn, columnHeaderText, columnKey } from './compare-summary';
 import type { TreatmentStatistics } from './treatment-statistics';
 
 export type TreatmentSummaryMetric = Pick<PlottableMetric, 'code' | 'name' | 'unit'>;
@@ -55,11 +55,12 @@ function metricPanels(
             .filter(Boolean)
             .join(' · ')
         : '';
-    const name = panel?.name ?? label;
     return {
       panelId,
       unit: identity.unit_symbol,
-      name: detail ? `${name} · ${detail}` : name,
+      name: detail
+        ? withSuffix(panel?.metricName ?? panel?.name ?? label, detail)
+        : (panel?.name ?? label),
       exclusions: new Map(
         (comparison.treatment_series ?? [])
           .filter((line) => line.panel_id === panelId)
