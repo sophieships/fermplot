@@ -16,7 +16,7 @@ from app.schemas.scientific_specs import (
     SpecOutput,
     SpecSelection,
 )
-from app.services.growth_window import LN_2, GrowthWindow, growth_window
+from app.services.growth_window import GrowthWindow, growth_window
 from app.services.scientific_methods import (
     Observation,
     RateScalarResult,
@@ -46,22 +46,6 @@ class GrowthSuggestion:
 
     window: GrowthWindow
     rate: RateScalarResult | None
-
-    @property
-    def search_nonpositive_excluded(self) -> int:
-        """Finite points the search skipped because a logarithm needs a positive value."""
-        return self.window.nonpositive_excluded
-
-    @property
-    def starts_at_first_reading(self) -> bool:
-        return self.window.starts_at_first_reading
-
-    @property
-    def doubling_time_hours(self) -> float | None:
-        """Hours in which the fitted biomass doubles, None without a positive rate."""
-        if self.rate is None or self.rate.value is None or self.rate.value <= 0:
-            return None
-        return LN_2 / self.rate.value
 
 
 def suggest_growth(

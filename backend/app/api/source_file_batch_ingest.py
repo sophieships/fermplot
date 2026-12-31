@@ -96,7 +96,7 @@ def _place(
     ):
         return None
     revision = check_upload_revision(
-        db, workspace_id, file.source_profile_revision_id, staged.checksum
+        db, workspace_id, file.source_profile_revision_id, staged.checksum, staged.path
     )
     if claimed is not None and not matching_revision(db, revision, [claimed.id]):
         raise Refusal(RefusalKind.INVALID, LAYOUT_NOT_MATCHED)

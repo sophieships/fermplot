@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session, attributes
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.measurement_category import MeasurementCategoryType
 from app.core.quantity_kinds import CELL_DENSITY_ROOT, GAS_FLOW_KINDS
-from app.db.scientific_read import ScientificReadSession
+from app.db.scientific_read import UNIT_EVIDENCE_FIELDS, ScientificReadSession
+from app.db.scientific_read import read_catalog_epoch as read_catalog_epoch
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     MeasurementChannel,
@@ -24,7 +25,7 @@ from app.models.domain import (
 )
 from app.schemas.balance_roles import MetricIdentity, UnitCheck
 from app.schemas.scientific_specs import TiterBasis
-from app.services.pilot_plan_selection import active_plan
+from app.services.pilot_plan_selection import active_plan, current_plan
 from app.services.response_spec_versions import count_harvest_titer_responses
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.species_conversion import (
@@ -39,16 +40,6 @@ from app.services.species_rules import composition
 from app.services.unit_conversion import conversion_root, units_share_dimension
 from app.services.unit_resolution import load_unit_resolver
 
-_METRIC_FIELDS = (
-    "id",
-    "code",
-    "default_unit_id",
-    "data_type",
-    "method",
-    "basis",
-    "wavelength",
-    "assay_type",
-)
 _UNIT_FIELDS = (
     "id",
     "symbol",
@@ -162,14 +153,6 @@ class CatalogueEpochChanged(Refusal, RuntimeError):
         )
 
 
-def read_catalog_epoch(db: Session) -> int:
-    """Read the catalog epoch without locking; call before resolving catalog inputs."""
-    with db.no_autoflush:
-        return db.execute(
-            select(ScientificCatalogEpoch.revision).where(ScientificCatalogEpoch.id == 1)
-        ).scalar_one()
-
-
 def locked_catalog_epoch(db: Session) -> int:
     """Read the catalog epoch under ``FOR SHARE`` held until transaction end.
 
@@ -230,9 +213,11 @@ def adopted_units(db: Session) -> dict[str, str]:
     if plan is None:
         return {}
     return {
-        approval["metric_id"]: approval["canonical_unit_id"]
-        for approval in plan.registration.plan["metrics"]
-        if approval["absent_unit"] == "adopt_canonical"
+        str(approval.metric_id): str(approval.canonical_unit_id)
+        for approval in current_plan(
+            db, plan.registration, read_catalog_epoch(db), adoption=True
+        ).metrics
+        if approval.absent_unit == "adopt_canonical"
     }
 
 
@@ -346,7 +331,7 @@ def _read_unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     metric_rows = (
         db.execute(
             select(
-                *(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS),
+                *(MeasurementType.__table__.c[field] for field in UNIT_EVIDENCE_FIELDS),
                 MeasurementType.species,
                 MeasurementType.reported_as,
                 MeasurementType.quantity_kind,
@@ -359,7 +344,7 @@ def _read_unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     by_root = {_root_symbol(tree): tree for tree in trees.values()}
     fingerprints, pairing = {}, {}
     for row in metric_rows:
-        metric = {field: row[field] for field in _METRIC_FIELDS}
+        metric = {field: row[field] for field in UNIT_EVIDENCE_FIELDS}
         unit_id = metric["default_unit_id"]
         units = trees[unit_id] if unit_id is not None else []
         fingerprints[str(metric["id"])] = canonical_digest(

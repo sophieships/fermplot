@@ -10,6 +10,8 @@ import { useMetricDetail } from '../hooks/use-metric-detail';
 import { isMeasurementCategory } from '../lib/category-helpers';
 import { isQuantityKind, QUANTITY_KIND_LABELS } from '../lib/quantity-kinds';
 
+import { CalculationReview } from './calculation-review';
+
 interface MetricDetailPanelProps {
   metricCode: string;
   onEdit: (metric: Metric) => void;
@@ -118,6 +120,15 @@ export function MetricDetailPanel({
       </div>
 
       <Separator />
+
+      {metric.calculation && (
+        <CalculationReview
+          key={metric.calculation.review_digest ?? metric.id}
+          review={metric.calculation}
+          metric={metric}
+          canManage={canManage}
+        />
+      )}
 
       {metric.description && (
         <section>

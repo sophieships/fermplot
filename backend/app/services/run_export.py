@@ -67,6 +67,7 @@ from app.services.run_export_timeseries import (
     iter_timeseries_batches,
     metric_versions,
 )
+from app.services.run_quantities import read_quantities
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
@@ -304,6 +305,19 @@ def iter_run_bundle(
         raise
 
 
+def run_document(
+    db: Session, actor: Principal, run: Run, *, catalog_fingerprint: str | None = None
+) -> dict[str, object]:
+    """Keep the same reviewed quantities in individual and workspace run documents."""
+    detail = export_run_detail(db, actor, run, catalog_fingerprint=catalog_fingerprint)
+    document = detail.model_dump(mode="json", by_alias=True)
+    if actor.delegated is None:
+        document["quantities"] = [
+            item.model_dump(mode="json") for item in read_quantities(db, run.workspace_id, run.id)
+        ]
+    return document
+
+
 def _iter_members(
     db: Session,
     actor: Principal,
@@ -324,7 +338,7 @@ def _iter_members(
         yield from _drain(buffer)
 
         if "metadata" in include:
-            detail = export_run_detail(db, actor, run).model_dump(mode="json", by_alias=True)
+            detail = run_document(db, actor, run)
             if actor.delegated is None and (
                 notes := list(export_notes(db, run.workspace_id, run.id))
             ):

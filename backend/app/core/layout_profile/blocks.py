@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
@@ -60,6 +60,10 @@ class Blocks(GrammarModel):
     read: tuple[ReadBlock, ...] = Field(min_length=1, max_length=MAX_BLOCKS)
     unread: tuple[Marker, ...] = Field(default=(), max_length=MAX_BLOCKS)
 
+    source: Literal["headers", "sheets"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
     @field_validator("read")
     @classmethod
     def _sorted_read(cls, read: tuple[ReadBlock, ...]) -> tuple[ReadBlock, ...]:
@@ -75,6 +79,8 @@ class Blocks(GrammarModel):
 
     @model_validator(mode="after")
     def _distinct(self) -> Self:
+        if self.source and (self.unread or any(b.series or b.header for b in self.read)):
+            raise ValueError("repeated tables use one header and one marker per series")
         markers = _repeated((*(block.marker for block in self.read), *self.unread))
         if markers:
             raise ValueError(f"markers {markers} are declared more than once")

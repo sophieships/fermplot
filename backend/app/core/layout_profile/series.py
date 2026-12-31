@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
-from itertools import chain, combinations, islice
+from collections.abc import Iterator, Mapping, Sequence
+from itertools import chain, islice
 
 from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
+from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
 from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.joint_keys import combined
+from app.core.layout_profile.label_review import Labels
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
 
 MAX_CANDIDATES = 12
-MAX_PAIRED = 6
+_GROUP = re.compile(r"^(?:site|block|strain|replicate)(?:[ _-]?(?:id|no|number))?$", re.I)
 EVIDENCE_BREAKS = 5
 _NO_MARKERS: frozenset[str] = frozenset()
 
@@ -29,17 +33,9 @@ def series_question(
     decimal: str,
     tag: int | None,
     candidates: Sequence[int],
-    labels: Collection[int],
+    labels: Labels,
 ) -> Question | None:
-    """Return the series question a file's clock breaks raise, or None when they raise none.
-
-    A restart always raises it, and so does a ``labels`` column whose few values change.
-    Repeated times raise it only when a candidate column splits the clocks into series
-    without a break; otherwise they are read as written. Each option names a key column
-    and the series it selects; keys grammar 1 cannot express, a column that splits only
-    some breaks or a pair of columns, are offered without fields, with the number of
-    breaks each explains.
-    """
+    """Offer keys for varying labels even when the clock never breaks."""
     header = sheet.header
 
     def instants(index: int, cells: list[str]) -> Iterator[tuple[Clock, float]]:
@@ -62,13 +58,18 @@ def series_question(
                 continue
             yield (position, None if tag is None else cells[tag].strip()), moment(when)
 
-    distinct: dict[int, dict[str, None]] = {c: {} for c in candidates}
+    identifiers = [
+        i for i, h in enumerate(header) if VESSEL_NAME.fullmatch(h) or _GROUP.fullmatch(h)
+    ]
+    distinct: dict[int, dict[str, None]] = {c: {} for c in [*candidates, *identifiers]}
     last: dict[Clock, tuple[float, list[str]]] = {}
     shown: dict[Clock, list[Cell]] = {}
     explained: Counter[int] = Counter()
     count = breaks = 0
     restart = False
     for index, cells in sheet.all_rows():
+        if index in labels.excluded or (clocks and not any(cells[p].strip() for p in clocks)):
+            continue
         count += 1
         for c, values in distinct.items():
             if len(values) <= MAX_LABELS:
@@ -88,16 +89,51 @@ def series_question(
                     if cells[c].strip() != previous[1][c].strip():
                         explained[c] += 1
             last[clock] = when, cells
-    grouping = [c for c in labels if 1 < len(distinct[c]) <= count // 2]
-    pool = [c for c in candidates if c in grouping or 1 < len(distinct[c]) <= breaks + 1]
+    group = [c for c in identifiers if len(distinct[c]) > 1] or identifiers[:1]
+    if group and all("" not in distinct[c] for c in group):
+        starts = []
+        prior = {}
+        for i, row in sheet.all_rows():
+            if i in labels.references:
+                continue
+            key = tuple(row[c].strip() for c in group)
+            for (clock, _), when in instants(i, row):
+                if when == 0 and prior.get((key, clock), 0) > 0:
+                    if not starts or starts[-1] != i:
+                        starts.append(i)
+                prior[key, clock] = when
+        if starts or len(group) > 1:
+            return combined(
+                ((i, row) for i, row in sheet.all_rows() if i not in labels.references),
+                header,
+                group,
+                starts,
+                labels.excluded,
+            )
+    named = {
+        c
+        for c in candidates
+        if VESSEL_NAME.fullmatch(header[c].split(" / ")[-1]) and len(distinct[c]) > 1
+    }
+    samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c])}
+    grouping = named.union(c for c in labels.columns if len(distinct[c].keys() - {""}) > 1)
+    pool = [
+        c
+        for c in candidates
+        if c in grouping or ("" not in distinct[c] and 1 < len(distinct[c]) <= breaks + 1)
+    ]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):
         raise too_many_labels()
-    pool.sort(key=lambda c: -explained[c])
+    if len(grouping) > MAX_CANDIDATES:
+        raise too_many_labels()
+    pool.sort(key=lambda c: (c not in grouping, c not in named, -explained[c]))
     pool = pool[:MAX_CANDIDATES]
 
     def clean(columns: Sequence[int]) -> bool:
         latest: dict[tuple[Clock, tuple[str, ...]], float] = {}
         for index, cells in sheet.all_rows():
+            if index in labels.excluded:
+                continue
             key = tuple(cells[c].strip() for c in columns)
             for clock, when in instants(index, cells):
                 if (prior := latest.get((clock, key))) is not None and when <= prior:
@@ -107,26 +143,39 @@ def series_question(
                     raise too_many_labels()
         return True
 
-    viable = [c for c in pool if (c in grouping and not restart) or clean([c])]
+    viable = [c for c in pool if clean([c]) or (c in grouping and not restart)]
+    pool = [c for c in pool if c not in samples or c in viable]
+    if named.intersection(viable):
+        viable = [c for c in viable if c not in samples or len(distinct[c]) < count]
     if not viable and not restart:
         return None
     options: list[Option] = []
     for c in viable:
         for key in distinct[c]:
-            sets = {f"columns.{c}": {"role": "series_key"}, "series": {"select": key}}
+            if not key:
+                continue
+            sets = {
+                f"columns.{c}": {"role": "series_key"},
+                "series": {"select": key},
+            }
             options.append(Option(f"{c}:{key}", f"{header[c]} = {key}", sets, explained[c]))
     if not viable:
-        paired = [pair for pair in combinations(pool[:MAX_PAIRED], 2) if clean(pair)]
-        for a, b in paired:
-            # A clean pair must distinguish every consecutive break.
-            options.append(Option(f"{a}+{b}", f"{header[a]} + {header[b]}", {}, breaks))
         for c in pool:
             options.append(Option(f"{c}", header[c], {}, explained[c]))
     options.append(
-        Option("none", "No column names the series", {} if restart else {"series": None}, 0)
+        Option(
+            "none",
+            "No column names the series" if restart else "Read these labels as one series",
+            {} if restart else {"series": None},
+            0,
+        )
     )
     columns = tuple(sorted(viable or pool))
     evidence = tuple(islice(chain.from_iterable(shown.values()), EVIDENCE_BREAKS))
+    if not evidence:
+        evidence = tuple(
+            Cell(i + 1, p, row[p]) for i, row in islice(sheet.all_rows(), 2) for p in columns
+        )
     return Question("", "series", columns, tuple(options), evidence)
 
 

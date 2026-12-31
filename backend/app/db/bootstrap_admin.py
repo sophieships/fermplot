@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.emails import normalize_email
 from app.core.passwords import PasswordPolicyError, hash_password
+from app.db.seeds.starter import starter_storage
 from app.models.domain import (
     AuditAction,
     OidcIdentity,
@@ -155,6 +156,7 @@ def bootstrap_admin(
         changes.append(f"user {normalized}")
 
     workspace = db.query(Workspace).filter(Workspace.slug == workspace_slug).first()
+    initial = workspace is None and os.getenv("FERMPLOT_LAB_INSTALL") == "1"
     if workspace is None:
         workspace = Workspace(slug=workspace_slug, name=workspace_name, status="active")
         db.add(workspace)
@@ -181,7 +183,8 @@ def bootstrap_admin(
     ):
         changes.append("workspace admin membership")
 
-    db.commit()
+    with starter_storage(db, [workspace.id] if initial else []):
+        db.commit()
     return BootstrapResult(
         user_id=user.id,
         workspace_id=workspace.id,

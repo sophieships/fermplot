@@ -8,10 +8,8 @@ from math import isclose, isfinite
 from pydantic import Field
 from sqlalchemy import select
 
-from app.core import profiled_samples, profiled_table
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
-from app.core.layout_profile import MAX_RECORDS, execute, preview_samples
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
@@ -35,9 +33,11 @@ from app.services.scientific_eligibility import run_assay_ineligibility_reason
 from app.services.unit_conversion import conversion_coefficients, units_share_dimension
 from app.services.unit_resolution import load_unit_resolver
 from scripts.synth_data.run_table import split_unit
+from tests.proving_ground.evidence import layout_accounting, missing_markers
 from tests.proving_ground.generate import START, Point, canonical
 from tests.proving_ground.imports import Check
-from tests.proving_ground.packages_io import file_path, package
+from tests.proving_ground.packages_io import file_path, package, read_key
+from tests.proving_ground.reported import reported, source_rows
 
 
 class Stored(Check):
@@ -46,6 +46,7 @@ class Stored(Check):
     runs: dict[str, str] = Field(default_factory=dict)
     problems: list[str] = Field(default_factory=list)
     unread: list[str] = Field(default_factory=list)
+    reported: dict[str, str] = Field(default_factory=dict)
     lost_samples: list[str] = Field(default_factory=list)
     selected: list[Point] = Field(default_factory=list)
 
@@ -57,13 +58,17 @@ def _value(value, check):
     return float(value)
 
 
-def _channels(rows, vessel, labels, fingerprints, check, source, absolute, start):
+def _channels(
+    rows, vessel, labels, fingerprints, check, source, absolute, start, samples, across, gaps
+):
     # Plain CSV numbers data records. Profiled tables number the whole sheet.
     offset = 2 if source.parser_version == CSVProcessor.parser_version else 1
     for stored in rows:
         channel = stored.channel
         reasons = point_reasons(stored, fingerprints)
         for i, row in enumerate(stored.row_index):
+            if (int(row) + offset, channel.column_name) in gaps and not isfinite(stored.value[i]):
+                continue
             if reason := reasons[i]:
                 check.withheld[reason] = check.withheld.get(reason, 0) + 1
             elif CHANNEL_QUALITY_CODES[stored.quality[i]] not in DEFAULT_QUALITY_FILTER:
@@ -77,7 +82,8 @@ def _channels(rows, vessel, labels, fingerprints, check, source, absolute, start
                 if abs(micros - stored.instants[i]) > 1:
                     check.problems.append(f"Timestamp mismatch at row {row + offset}")
             yield Point(
-                row=int(row) + offset,
+                row=across.get(channel.acquisition_source_segment_id, int(row) + offset),
+                sample=samples.get(str(row)),
                 column=0,
                 vessel=vessel,
                 metric=labels.get(stored.metric_code, stored.metric_code),
@@ -130,28 +136,6 @@ def _assays(db, job, vessel, labels, fingerprints, check, source, clocks, unused
         )
 
 
-def _accounting(source, data):
-    if source.parser_version not in (
-        profiled_table.PARSER_VERSION,
-        profiled_samples.PARSER_VERSION,
-    ):
-        return [], None, None
-    profile = profiled_table.StoredTable.model_validate_json(source.interpretation_options)
-    sheet = getattr(profile.container, "sheet", None)
-    if not profile.unread_rows:
-        return [], profile.series, sheet
-    zone = source.interpretation_timezone
-    read = (
-        preview_samples(data, profile, zone, limit=MAX_RECORDS)
-        if profile.target == "samples"
-        else execute(data, profile, timezone=zone)
-    )
-    accounting = read["metadata"]["accounting"]
-    sheet = accounting.get("sheet")
-    prefix = f"{sheet}!" if sheet else ""
-    return [prefix + str(row) for row in accounting["unread_row_numbers"]], profile.series, sheet
-
-
 class Installation:
     """Express the independent key in the configured units before reading any observations."""
 
@@ -168,6 +152,8 @@ class Installation:
         target = self.units.get(point.metric)
         if not target or point.unit == target.symbol or point.value is None:
             return point
+        if point.unit is None and target.symbol == "pH":
+            return point.model_copy(update={"unit": target.symbol})
         source = self.resolver.resolve(point.unit).unit
         if not source or not units_share_dimension(source, target):
             return point
@@ -178,8 +164,8 @@ class Installation:
         return point.model_copy(update=change)
 
 
-def _expected(point, source, draws, start):
-    unit, value = canonical(point, source)
+def _expected(point, source, draws, start, reported):
+    unit, value = (point.unit, point.value) if reported else canonical(point, source)
     time = point.time
     if point.sample in draws:
         time = draws[point.sample]
@@ -218,12 +204,15 @@ def _compare(check, expected, actual, unresolved, times):
                     )
                 )
             ):
+                if want.sample and not got.sample:
+                    lost.add(want.sample)
                 candidates.remove(got)
                 break
         else:
             missing.append(want)
     for points in by_cell.values():
-        unexpected.extend(points)
+        # A sensor gap retained as a null is already counted as unavailable.
+        unexpected.extend(p for p in points if p.value is not None)
     check.lost_samples = sorted(lost)
     check.missing, check.unexpected = len(missing), len(unexpected)
     check.first_missing, check.first_unexpected = (
@@ -311,9 +300,21 @@ def stored(db, slug, folder, truth, installation=None):
     for source, job, series, name, filename in db.execute(query):
         sources[source.checksum].append((source, job, series, name, filename))
         runs.add(source.run_id)
+    if not (folder / "lab.toml").exists():
+        # A replacement that stopped at preview leaves the earlier export active.
+        completed = {
+            file
+            for file in truth.readings
+            if any(
+                job.status == "completed"
+                for _, job, *_ in sources.get(sha256_hex(file_path(folder, file).read_bytes()), ())
+            )
+        }
+        truth = read_key(folder, completed=completed)
     fingerprints = unit_evidence_fingerprints(db)
     for row in fetch_stored_channels(db, workspace, run_ids=list(runs), include_source_value=False):
         channels[row.channel.ingestion_job_id].append(row)
+    across = source_rows(db, unclaimed)
     results, by_vessel, by_run = {}, {}, {}
     for file, points in truth.readings.items():
         path = file_path(folder, file)
@@ -347,7 +348,7 @@ def stored(db, slug, folder, truth, installation=None):
         keyed_sheets = any(p.sheet is not None for p in points)
         actual, unresolved = [], set()
         for source, job, series, name in entries:
-            unread, selected, sheet = _accounting(source, data)
+            unread, selected, sheet = layout_accounting(source, data)
             check.unread.extend(unread)
             if not keyed_sheets:
                 sheet = None
@@ -378,6 +379,9 @@ def stored(db, slug, folder, truth, installation=None):
                     )
                 )
             else:
+                parse = (job.step_details or {}).get("parse", {})
+                samples = parse.get("sample_codes", {})
+                gaps = missing_markers(parse, check)
                 rows = channels[job.id]
                 for r in rows:
                     unused_channels.pop(r.channel.id, None)
@@ -396,6 +400,14 @@ def stored(db, slug, folder, truth, installation=None):
                         source,
                         bool(clocks),
                         truth.starts.get(vessel, start),
+                        samples,
+                        across,
+                        gaps,
+                    )
+                )
+                actual.extend(
+                    reported(
+                        db, job, source, check, vessel, samples, across, unused_channels, clocks
                     )
                 )
                 columns = db.scalars(
@@ -410,12 +422,11 @@ def stored(db, slug, folder, truth, installation=None):
             if sheet:
                 for i in range(first, len(actual)):
                     actual[i] = actual[i].model_copy(update={"sheet": sheet})
-        expected = [
-            installation.convert(
-                _expected(p, instrument, truth.draws, truth.starts.get(p.vessel, start))
-            )
-            for p in points
-        ]
+        expected = []
+        for p in points:
+            raw = p.metric in check.reported
+            target = _expected(p, instrument, truth.draws, truth.starts.get(p.vessel, start), raw)
+            expected.append(target if raw else installation.convert(target))
         for point in actual:
             if point.time is not None and point.value is not None:
                 observed[
