@@ -1,7 +1,9 @@
 """First plots made with installation seeds or an existing, unconfigured catalogue."""
 
 import csv
+import gzip
 import io
+import json
 import zipfile
 
 import pytest
@@ -11,7 +13,10 @@ from app.db.database import SessionLocal
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType
+from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import create_run, ingest, ingest_session
+from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged
+from tests.upload_fixtures import previewing as previewing
 
 pytestmark = pytest.mark.integration
 
@@ -65,6 +70,24 @@ def test_starter_catalogue_plots_and_calculates_on_first_upload(
     assert _last(client, headers, run_id) == 0.9
     assert client.get("/api/catalogue-status", headers=headers).json()["pilot_plan"] == "current"
 
+    job = ingest(
+        client,
+        headers["Authorization"],
+        "extra.csv",
+        "Time (h),Fluorimeter 2 (RFU),Agitation\n0,47,300\n1,52,310\n",
+        run_id,
+    )
+    assert job["status"] == "completed", job
+    assert {
+        series["display_only_reason"]
+        for series in _data(client, headers, run_id)["reported_variables"]
+    } == {"mapping_unconfirmed", "reported_unit_missing"}
+    inputs = client.get(f"/api/runs/{run_id}/quantities/inputs", headers=headers)
+    assert inputs.status_code == 200, inputs.text
+    assert {series["metric_id"] for series in inputs.json()["series"]} == {
+        series["descriptor"]["metric_id"] for series in data["variables"]
+    }
+
 
 def test_reported_readings_keep_their_units_and_stay_out_of_summary(
     requires_postgres, monkeypatch, tmp_path, client
@@ -102,3 +125,122 @@ def test_reported_readings_keep_their_units_and_stay_out_of_summary(
         rows = list(csv.DictReader(io.StringIO(bundle.read("timeseries.csv").decode())))
     assert all(row["ineligibility_reason"] for row in rows)
     assert sorted(float(row["value"]) for row in rows) == [25, 26, 745, 810]
+
+
+def test_a_source_column_keeps_its_review_reason_and_its_omitted_cell(previewing, client):
+    columns = ["Time (h)", "Temp (°C)", "Fluorimeter 2 (RFU)"]
+    content = (",".join(columns) + "\n0,31,47\n1,32,blocked\n2,33,51\n").encode()
+    layout = profile(columns, [HOURS, value(), value()])
+    staged = _staged(client, previewing, "mixed.csv", content)
+    preview = _previewed(client, previewing, staged, layout, "UTC")
+    (probe,) = [s for s in preview["series"] if s["channel"] == columns[2]]
+    assert probe["withheld"] == "mapping_unconfirmed"
+    (omission,) = preview["accounting"]["omissions"]
+    assert (omission["code"], omission["count"]) == ("value_not_numeric", 1)
+    assert omission["items"][0]["text"] == "blocked"
+
+    run = create_run("Partly readable detector")
+    _promoted(client, previewing, staged, layout, "UTC", run)
+    _ingest()
+    params = {"series_representation": "acquisition-v2"}
+    data = _data(client, previewing, run)
+    (reported,) = data["reported_variables"]
+    assert (reported["times"], reported["values"], reported["unit"]) == ([0, 2], [47, 51], "RFU")
+    assert reported["display_only_reason"] == "mapping_unconfirmed"
+    assert ("import_gap", 1) in [(w["code"], w["count"]) for w in data["warnings"]]
+    comparison = client.post(
+        "/api/runs/compare", headers=previewing, json={**params, "run_ids": [run]}
+    )
+    assert comparison.status_code == 200, comparison.text
+    assert [s["variable_name"] for s in comparison.json()["series"]] == ["temperature"]
+    sources = client.get(f"/api/runs/{run}/data-sources", headers=previewing).json()
+    assert sources["data_sources"][0]["omissions"] == [omission]
+    bundle = client.get(f"/api/runs/{run}/export?include=timeseries", headers=previewing)
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        cells = list(csv.DictReader(archive.read("timeseries.csv").decode().splitlines()))
+    assert manifest["import_omissions"][0]["omissions"] == [omission]
+    assert [
+        (float(r["time_hours"]), r["value"] and float(r["value"]), r["ineligibility_reason"])
+        for r in cells
+        if r["unit"] == "RFU"
+    ] == [
+        (0, 47, "mapping_unconfirmed"),
+        (1, "", "mapping_unconfirmed"),
+        (2, 51, "mapping_unconfirmed"),
+    ]
+
+
+def test_private_column_across_matching_layouts(requires_postgres, monkeypatch, tmp_path, client):
+    from tests.unit_resolution_support import (
+        adopt_default_units,
+        keyed,
+        mapping_for,
+        run_ingestion_worker,
+    )
+
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    adopt_default_units({"glucose": "g/L"})
+    auth = ingest_session()
+    headers = {"Authorization": auth}
+    runs = [create_run(f"Reader {index}") for index in range(4)]
+    column = "Detector 37 (mg/L)"
+
+    def upload(index, name=column):
+        return ingest(
+            client, auth, f"reader{index}.csv", f"Time (h),{name}\n0,470\n1,510\n", runs[index]
+        )
+
+    first = upload(0)
+    assert first["status"] == "completed", first
+    upload(1)
+    data = _data(client, headers, runs[0])
+    (display,) = data["reported_variables"]
+    assert display["values"] == [470, 510]
+    assert display["unit"] == "mg/L" and display["variable_display_name"] == column
+    assert display["descriptor"]["metric_id"] is None
+    assert not data["variables"]
+    archive = client.get(f"/api/runs/{runs[0]}/export?include=timeseries", headers=headers)
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+        rows = list(csv.DictReader(io.StringIO(bundle.read("timeseries.csv").decode())))
+    assert [float(row["value"]) for row in rows] == [470, 510]
+    assert all(row["ineligibility_reason"] == "mapping_unconfirmed" for row in rows)
+    mapping = mapping_for(runs[0], column)
+    response = client.patch(
+        f"/api/metric-mappings/{mapping.id}",
+        headers=keyed(headers),
+        json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", "confirm": True},
+    )
+    assert response.status_code == 200, response.text
+    response = client.post(
+        f"/api/ingestions/{mapping.data_source_id}/reprocess",
+        headers=keyed(headers),
+        json={"change_reason": "recalibration", "apply_mapping_to_layout": str(mapping.id)},
+    )
+    assert response.status_code == 202, response.text
+    for _ in range(2):
+        job = run_ingestion_worker()
+        assert job and job.status == "completed"
+    previous = client.get(
+        f"/api/runs/{runs[0]}/superseded-snapshots/{first['id']}", headers=headers
+    )
+    assert previous.status_code == 200, previous.text
+    snapshot = json.loads(gzip.decompress(previous.content))
+    assert snapshot["column_name"] == column
+    assert snapshot["measurement_type_id"] is None
+    upload(2)
+    upload(3, "Detector 37 (g/L)")
+    for run in runs[:3]:
+        assert _last(client, headers, run) == pytest.approx(0.51)
+    assert _last(client, headers, runs[3]) is None
+
+
+def test_unrecognised_reading_survives_ingestion(requires_postgres, monkeypatch, tmp_path, client):
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    auth = ingest_session()
+    run = create_run("Unassigned")
+    job = ingest(client, auth, "reader.csv", "time (h),fluorimeter 2 (RFU)\n0,47\n", run)
+    assert job["status"] == "completed", job
+    (reading,) = _data(client, {"Authorization": auth}, run)["reported_variables"]
+    assert reading["variable_display_name"] == "fluorimeter 2 (RFU)"
+    assert reading["unit"] == "RFU" and reading["values"] == [47]

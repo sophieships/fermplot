@@ -325,7 +325,10 @@ def inspect_staged_file(
                     pass
                 else:
                     result.accepted_readers.append("assay")
-            if result.has_resolved_metric is True:
+            if any(
+                TIME_HOURS_HEADER.search(cell) or TIMESTAMP_HEADER.search(cell)
+                for cell in table.header
+            ):
                 parsed = CSVProcessor(
                     interpretation=current_interpretation("timeseries", "UTC")
                 ).parse_to_raw(str(path), expected_checksum=row.sha256, inspect_only=True)

@@ -253,9 +253,6 @@ from app.models.core import (
     Sample as Sample,
 )
 from app.models.core import (
-    SampleImport as SampleImport,
-)
-from app.models.core import (
     ScientificCatalogEpoch as ScientificCatalogEpoch,
 )
 from app.models.core import (
@@ -537,6 +534,9 @@ from app.models.runs import (
 from app.models.runs import RunTemplate as RunTemplate
 from app.models.runs import (
     SeedLink as SeedLink,
+)
+from app.models.sample_imports import (
+    SampleImport as SampleImport,
 )
 from app.models.source_file_batches import (
     BatchFileOutcome as BatchFileOutcome,

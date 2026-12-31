@@ -1,5 +1,14 @@
 # Reading time-series exports
 
+## Unassigned channels
+
+A channel without an assigned metric belongs to the same workspace, source
+mapping and acquisition as any other channel. Its private column label never enters
+the shared catalog. PostgreSQL requires the source mapping and forbids a metric
+version, unit binding, review or evidence until reprocessing assigns the metric.
+Only the run plot and export include those channels. A saved layout decision is
+scoped to the source workspace and the parser, header, column and units.
+
 ## Coverage and calculation gaps
 
 A reviewed layout keeps each usable reading on its own clock. When a cell cannot be

@@ -288,7 +288,7 @@ def fixture_setup(engine, root, case, monkeypatch):
         metric_codes = {metric.id: code for code, metric in metrics.items()}
         quality_flags: list[dict[str, Any]] = []
         for channel in channels:
-            if not channel.flag_detail:
+            if not channel.flag_detail or channel.measurement_type_id is None:
                 continue
             qualities = channel.quality or [0] * channel.point_count
             code = metric_codes[channel.measurement_type_id]

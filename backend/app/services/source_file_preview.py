@@ -252,12 +252,12 @@ def _empty_refusal(
     gathered: Mapping[str, _Channel],
     bindings: Mapping[str, ColumnResolution | None],
 ) -> SourceFileRefusalRead | None:
-    """Return the empty-ingestion refusal if no rows parse or bind to a metric, else None."""
+    """Return the empty-ingestion refusal if no rows parse or yield a visible column, else None."""
     rows_parsed = sum(channel.count for channel in gathered.values())
     rows_normalized = sum(
         gathered[name].count
         for name, bound in bindings.items()
-        if bound is not None and bound.metric is not None
+        if bound is not None and bound.ignore_reason is None and not bound.binding_refused
     )
     code = empty_ingestion_code(rows_parsed, rows_normalized)
     if code is None or any(b and b.candidates for b in bindings.values()):

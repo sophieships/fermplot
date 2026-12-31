@@ -126,7 +126,7 @@ def read_points(
     ):
         channel = stored.channel
         rows = wanted.get((channel.data_source_id, channel.column_name))
-        if rows is None:
+        if rows is None or channel.measurement_type_id is None:
             continue
         for position in np.flatnonzero(np.isin(stored.row_index, rows)):
             cell = SourceCell(

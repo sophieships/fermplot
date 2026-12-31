@@ -7671,32 +7671,6 @@
         "title": "ChangeReason",
         "type": "string"
       },
-      "ChangeReasonPayload": {
-        "description": "Reusable mixin requiring a structured change reason and optional note.",
-        "properties": {
-          "change_reason": {
-            "$ref": "#/components/schemas/ChangeReason"
-          },
-          "change_reason_note": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Change Reason Note"
-          }
-        },
-        "required": [
-          "change_reason"
-        ],
-        "title": "ChangeReasonPayload",
-        "type": "object"
-      },
       "ChangedReading": {
         "properties": {
           "column": {
@@ -9045,6 +9019,23 @@
           "tie"
         ],
         "type": "string"
+      },
+      "ComparisonWorkbook": {
+        "additionalProperties": false,
+        "properties": {
+          "comparison": {
+            "$ref": "#/components/schemas/RunComparisonRequest-Input"
+          },
+          "meeting": {
+            "$ref": "#/components/schemas/MeetingSheet"
+          }
+        },
+        "required": [
+          "comparison",
+          "meeting"
+        ],
+        "title": "ComparisonWorkbook",
+        "type": "object"
       },
       "CompleteExperiment": {
         "additionalProperties": false,
@@ -23947,6 +23938,61 @@
         "title": "MeasurementSelectionRequest",
         "type": "object"
       },
+      "MeetingSheet": {
+        "additionalProperties": false,
+        "properties": {
+          "headers": {
+            "items": {
+              "maxLength": 512,
+              "type": "string"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "title": "Headers",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "maxItems": 512,
+              "type": "array"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          },
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "headers",
+          "rows",
+          "run_ids"
+        ],
+        "title": "MeetingSheet",
+        "type": "object"
+      },
       "MembershipAssignRequest": {
         "additionalProperties": false,
         "description": "A workspace membership to grant or re-grant.",
@@ -35339,6 +35385,44 @@
         "title": "ReportedIVCD",
         "type": "object"
       },
+      "ReprocessPayload": {
+        "description": "Optionally reuse one confirmed mapping for identical unassigned columns.",
+        "properties": {
+          "apply_mapping_to_layout": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apply Mapping To Layout"
+          },
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          }
+        },
+        "required": [
+          "change_reason"
+        ],
+        "title": "ReprocessPayload",
+        "type": "object"
+      },
       "ResolutionStatus": {
         "description": "Resolution summary for uploaded CSV columns.",
         "properties": {
@@ -44941,6 +45025,138 @@
         "title": "RunScaleDescriptors",
         "type": "object"
       },
+      "RunScaleRead": {
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "catalog_fingerprint": {
+            "title": "Catalog Fingerprint",
+            "type": "string"
+          },
+          "data_revision": {
+            "title": "Data Revision",
+            "type": "string"
+          },
+          "has_channels": {
+            "title": "Has Channels",
+            "type": "boolean"
+          },
+          "means": {
+            "items": {
+              "$ref": "#/components/schemas/ScaleMean"
+            },
+            "title": "Means",
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "reading_count": {
+            "title": "Reading Count",
+            "type": "integer"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested"
+          },
+          "vessel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Id"
+          },
+          "vessel_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Name"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScaleWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data_revision",
+          "catalog_fingerprint",
+          "vessel_id",
+          "vessel_name",
+          "has_channels",
+          "window",
+          "suggested",
+          "reading_count",
+          "points",
+          "means",
+          "assumptions",
+          "warning"
+        ],
+        "title": "RunScaleRead",
+        "type": "object"
+      },
       "RunSolutionAdditionRead": {
         "description": "A stored addition with who added it and when.",
         "properties": {
@@ -45950,6 +46166,16 @@
         "additionalProperties": false,
         "description": "The vessel to assign, or null to remove the assignment.",
         "properties": {
+          "scale_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScaleWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "vessel_id": {
             "anyOf": [
               {
@@ -47464,6 +47690,7 @@
                   "no_agitation_channel",
                   "no_gas_flow_channel",
                   "no_temperature_channel",
+                  "no_pressure",
                   "no_power_number",
                   "no_working_volume",
                   "nonfinite_result"
@@ -47560,6 +47787,145 @@
           "reference"
         ],
         "title": "ScaleInput",
+        "type": "object"
+      },
+      "ScaleMean": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/ScaleMetric"
+          },
+          "readings": {
+            "title": "Readings",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "repair": {
+            "anyOf": [
+              {
+                "enum": [
+                  "volume",
+                  "vessel",
+                  "window",
+                  "channels"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "metric",
+          "label",
+          "unit",
+          "value",
+          "reason",
+          "repair",
+          "readings",
+          "skipped"
+        ],
+        "title": "ScaleMean",
+        "type": "object"
+      },
+      "ScaleMetric": {
+        "enum": [
+          "tip_speed",
+          "power_per_volume",
+          "vvm",
+          "superficial_gas_velocity",
+          "reynolds_number"
+        ],
+        "type": "string"
+      },
+      "ScaleWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "pressure_atm": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pressure Atm"
+          },
+          "start_hours": {
+            "title": "Start Hours",
+            "type": "number"
+          },
+          "viscosity_cp": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viscosity Cp"
+          },
+          "volume_l": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume L"
+          }
+        },
+        "required": [
+          "start_hours",
+          "end_hours"
+        ],
+        "title": "ScaleWindow",
         "type": "object"
       },
       "ScientificMetricDefinition": {
@@ -48622,9 +48988,16 @@
             "title": "Method"
           },
           "metric_id": {
-            "format": "uuid",
-            "title": "Metric Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Id"
           },
           "metric_version": {
             "anyOf": [
@@ -49432,6 +49805,32 @@
         "additionalProperties": false,
         "description": "Aggregates of all eligible numeric readings of one series in the selected window.",
         "properties": {
+          "first_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Hours"
+          },
+          "hours_basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first_sample",
+                  "anchor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Basis"
+          },
           "last": {
             "anyOf": [
               {
@@ -49443,6 +49842,17 @@
             ],
             "title": "Last"
           },
+          "last_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Hours"
+          },
           "last_tie_count": {
             "minimum": 1.0,
             "title": "Last Tie Count",
@@ -49452,6 +49862,17 @@
             "title": "Max",
             "type": "number"
           },
+          "max_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hours"
+          },
           "mean": {
             "title": "Mean",
             "type": "number"
@@ -49459,6 +49880,17 @@
           "min": {
             "title": "Min",
             "type": "number"
+          },
+          "min_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Hours"
           }
         },
         "required": [
@@ -87637,7 +88069,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChangeReasonPayload"
+                "$ref": "#/components/schemas/ReprocessPayload"
               }
             }
           },
@@ -96437,6 +96869,26 @@
         "operationId": "export_excel_api_runs_export_xlsx_post",
         "parameters": [
           {
+            "in": "query",
+            "name": "omit_scale",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ScaleMetric"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Omit Scale"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Workspace-ID",
             "required": false,
@@ -96485,6 +96937,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/RunComparisonRequest-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ComparisonWorkbook"
                   }
                 ],
                 "title": "Selection"
@@ -106582,6 +107037,141 @@
         "summary": "Create Run Sample",
         "tags": [
           "samples"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/scale": {
+      "get": {
+        "operationId": "run_scale_api_runs__run_id__scale_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunScaleRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Scale",
+        "tags": [
+          "vessels"
         ]
       }
     },

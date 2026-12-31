@@ -221,6 +221,20 @@ describe('Confirm and reprocess', () => {
     expect(keyOf(update)).not.toBe(keyOf(reprocess));
   });
 
+  it('includes the reviewed mapping only when the technician opts into layout reuse', async () => {
+    await renderMappings();
+    await chooseUnit(/^mg\/L/);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Apply to unassigned columns/ }));
+    await giveReason();
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Reprocessing the source.');
+    expect(api.lastRequest('post', REPROCESS).body).toEqual({
+      change_reason: 'recalibration',
+      apply_mapping_to_layout: mapping.id,
+    });
+  });
+
   it('stops before the reprocess when the update is refused', async () => {
     api.on('patch', MAPPING, refusal(422, { code: 'unit_not_found' }));
     await confirmMilligrams();

@@ -44,7 +44,6 @@ from app.models.domain import (
     TargetType,
     UploadedFile,
 )
-from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionAcceptedResponse,
@@ -53,11 +52,13 @@ from app.schemas.ingestion import (
     IngestionJobListResponse,
     IngestionJobSummary,
     IngestionResult,
+    ReprocessPayload,
     RunIngestionHistoryResponse,
 )
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.ingestion_failure_messages import safe_failure_message
+from app.services.metric_mapping_commands import apply_layout_choice
 from app.services.run_commands import locked_run
 from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import (
@@ -424,7 +425,9 @@ def _stage_retry(db: Session, context: CommandContext, job_id: UUID) -> CommandR
     return CommandResult(202, "ingestion_job", job.id, None, None)
 
 
-def _stage_reprocess(db: Session, context: CommandContext, source_id: UUID) -> CommandResult:
+def _stage_reprocess(
+    db: Session, context: CommandContext, source_id: UUID, mapping_id: UUID | None = None
+) -> CommandResult:
     """Queue a new reprocess generation for a source with no active one."""
     data_source = _visible_source(db, context.actor, source_id)
     run = locked_run(db, context, data_source.run_id)
@@ -432,6 +435,9 @@ def _stage_reprocess(db: Session, context: CommandContext, source_id: UUID) -> C
     refuse_reinterpreted_source(
         db, run.id, data_source.checksum, data_source.interpretation_fingerprint
     )
+    if mapping_id is not None:
+        for other in apply_layout_choice(db, context, source_id, mapping_id):
+            _stage_reprocess(db, context, other)
     job = enqueue_audited_reprocess_job(db, context, data_source)
     return CommandResult(202, "ingestion_job", job.id, None, None)
 
@@ -477,7 +483,7 @@ def reprocess_data_source(
     request: Request,
     response: Response,
     data_source_id: str,
-    payload: ChangeReasonPayload,
+    payload: ReprocessPayload,
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
@@ -495,7 +501,9 @@ def reprocess_data_source(
             path={"data_source_id": str(source_uuid)},
             body=payload.model_dump(mode="json"),
         ),
-        handler=lambda context: _stage_reprocess(db, context, source_uuid),
+        handler=lambda context: _stage_reprocess(
+            db, context, source_uuid, payload.apply_mapping_to_layout
+        ),
         check_visibility=lambda: _visible_source(db, actor, source_uuid),
         source_of=lambda: source_uuid,
     )

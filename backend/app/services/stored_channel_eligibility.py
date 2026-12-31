@@ -137,6 +137,8 @@ def stored_channel_ineligibility(
     A channel row holds no state for ``unit_provenance_missing``,
     ``metric_lineage_mismatch``, ``unit_lineage_mismatch``, or ``source_unit_assumed``.
     """
+    if channel.measurement_type_id is None:
+        return ChannelIneligibility(MAPPING_UNCONFIRMED, ())
     metric_id = str(channel.measurement_type_id)
     unit_id = None if channel.unit_id is None else str(channel.unit_id)
     version = channel.measurement_type_version

@@ -431,8 +431,10 @@ def channel_ineligibility_reason(
     file_symbol: str | None,
 ) -> str | None:
     """Give a bound channel's fresh points a unit reason; test_staged_source_withheld pins it."""
-    if resolution is None or resolution.metric is None:
+    if resolution is None or resolution.ignore_reason is not None or resolution.binding_refused:
         return None
+    if resolution.metric is None:
+        return MAPPING_UNCONFIRMED
     metric = resolution.metric
     if metric.quantity_kind in GAS_FLOW_KINDS and not gas_flow_stamp_matches(
         resolution.gas_flow_stamp, metric.quantity_kind

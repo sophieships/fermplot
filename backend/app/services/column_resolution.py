@@ -3,10 +3,13 @@
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from uuid import UUID
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.csv_processor import HEADER_UNIT
-from app.core.digests import header_review_fingerprint
+from app.core.digests import ARTIFACT_V1, canonical_digest, header_review_fingerprint
 from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, is_gas_volume_rate
 from app.core.layout_profile import header_parts as profile_header_parts
 from app.core.layout_profile import trailing_unit
@@ -15,6 +18,8 @@ from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.core.record_producers import HeaderResolution, RecordProducer, header_parts
 from app.models.domain import (
     ChannelIgnoreReason,
+    DataSource,
+    IngestionJob,
     MeasurementType,
     MetricMapping,
     UnitResolutionState,
@@ -84,6 +89,51 @@ class ColumnResolution:
     unit_origin: UnitOrigin | None
     ignore_reason: ChannelIgnoreReason | None = None
     gas_flow_stamp: GasFlowStamp | None = None
+    binding_refused: bool = False
+
+    def mapping(
+        self,
+        data_source_id: str,
+        col_name: str,
+        unit_raw: str | None,
+        layout_key: str,
+        choice: MetricMapping | None,
+        prior: str | None,
+    ) -> MetricMapping:
+        """Reuse a saved layout choice only for an unresolved, permitted binding."""
+        mapping = MetricMapping(
+            id=uuid4(),
+            data_source_id=data_source_id,
+            column_name=col_name,
+            column_layout=None if self.binding_refused else layout_key,
+            measurement_type_id=self.metric.id if self.metric is not None else None,
+            unit_id=self.unit_id,
+            unit_origin=self.unit_origin,
+            unit_resolution=self.unit_state.value,
+            unit_symbol_raw=unit_raw,
+            resolution_method=self.method,
+            confidence=self.confidence,
+            candidates_json=self.candidates,
+            is_confirmed=False,
+            ignore_reason=self.ignore_reason,
+        )
+        if (
+            choice is not None
+            and self.metric is None
+            and self.method == "unresolved"
+            and not self.binding_refused
+            and self.ignore_reason is None
+            and choice.unit_symbol_raw == unit_raw
+        ):
+            mapping.measurement_type_id = choice.measurement_type_id
+            mapping.unit_id = choice.unit_id
+            mapping.unit_origin = "mapping"
+            mapping.unit_resolution = UnitResolutionState.RESOLVED.value
+            mapping.resolution_method = "manual"
+            mapping.is_confirmed = True
+        elif self.metric is None and prior is not None and not self.binding_refused:
+            mapping.candidates_json = list(dict.fromkeys([prior, *(self.candidates or [])]))
+        return mapping
 
 
 def colliding_columns(codes: Mapping[str, str], label: Callable[[str], str] = str) -> set[str]:
@@ -176,6 +226,7 @@ def resolve_column(
             binding.unit_id,
             binding.unit_state,
             unit_origin=binding.unit_origin,
+            binding_refused=True,
         )
     return ColumnResolution(
         metric=metric,
@@ -189,12 +240,25 @@ def resolve_column(
     )
 
 
+def mapped_metrics(
+    db: Session, mappings: Mapping[str, MetricMapping]
+) -> dict[UUID, MeasurementType]:
+    ids = {m.measurement_type_id for m in mappings.values() if m.measurement_type_id is not None}
+    if not ids:
+        return {}
+    return {
+        metric.id: metric
+        for metric in db.scalars(select(MeasurementType).where(MeasurementType.id.in_(ids)))
+    }
+
+
 def recheck_retained_gas_flows(
     mappings: Mapping[str, MetricMapping],
     metrics: Mapping[UUID, MeasurementType],
     units: UnitResolver,
     producer: RecordProducer,
     labels: Mapping[str, str],
+    refused: set[str],
 ) -> dict[str, GasFlowStamp | None]:
     """Update kept gas bindings and return the checks for the new generation."""
     stamps = {}
@@ -222,6 +286,7 @@ def recheck_retained_gas_flows(
             ),
         )
         if not binding.metric_bound:
+            refused.add(name)
             mapping.measurement_type_id = None
             mapping.resolution_method = "unresolved"
             mapping.is_confirmed = False
@@ -259,3 +324,36 @@ def resolution_status(
         else:
             resolved.append(name)
     return {"resolved": resolved, "ambiguous": ambiguous, "unresolved": unresolved}
+
+
+def reusable_layout_mappings(
+    db: Session, data_source: DataSource, job: IngestionJob, column_units: Mapping[str, str | None]
+) -> tuple[dict[str, str], dict[str, MetricMapping | None]]:
+    """Return each column's layout key and the workspace's unambiguous confirmed choices."""
+    layout = canonical_digest(
+        [
+            data_source.parser_version,
+            data_source.layout_fingerprint,
+            (job.step_details or {}).get("parse", {}).get("original_columns"),
+            column_units,
+        ],
+        ARTIFACT_V1,
+    )
+    keys = {name: canonical_digest([layout, name], ARTIFACT_V1) for name in column_units}
+    choices = db.scalars(
+        select(MetricMapping)
+        .join(DataSource, DataSource.id == MetricMapping.data_source_id)
+        .join(MeasurementType, MeasurementType.id == MetricMapping.measurement_type_id)
+        .where(
+            DataSource.workspace_id == data_source.workspace_id,
+            MetricMapping.column_layout.in_(list(keys.values())),
+            MetricMapping.reuse_layout,
+            MetricMapping.is_confirmed,
+            MeasurementType.is_active,
+        )
+    )
+    by_layout: dict[str, MetricMapping | None] = {}
+    for choice in choices:
+        if choice.column_layout is not None:
+            by_layout[choice.column_layout] = None if choice.column_layout in by_layout else choice
+    return keys, by_layout

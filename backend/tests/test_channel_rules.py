@@ -273,7 +273,8 @@ def test_a_truncated_unit_leaves_the_metric_as_a_candidate(profiling, client):
     )
     assert binding["candidates"] == ["temperature"]
     assert source["mappings"] == {TEMP: ("unresolved", None, None, False, None)}
-    assert source["channels"] == Counter()
+    assert series["withheld"] == "mapping_unconfirmed"
+    assert source["channels"] == Counter({TEMP: 2})
 
 
 UNKNOWN = "is not in the unit catalog, so it cannot be matched to 'C'"

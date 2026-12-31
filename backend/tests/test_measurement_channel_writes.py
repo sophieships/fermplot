@@ -156,6 +156,7 @@ def test_non_finite_points_keep_their_condition_in_the_channel(client, auth, amb
             for c in (channel.value_condition or [0] * channel.point_count)[:3]
         ]
         for channel in channels
+        if channel.measurement_type_id is not None
     } == {
         "temperature": ["nan", "nan", "finite"],
         "ph": ["nan", "nan", "finite"],

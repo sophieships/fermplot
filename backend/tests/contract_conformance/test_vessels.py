@@ -26,7 +26,7 @@ def test_vessel_operation(operation, client, headers):
         path["run_id"] = str(uuid4())
     body = (
         {"vessel_id": None}
-        if path.get("run_id")
+        if path.get("run_id") and operation.method == "put"
         else VESSEL
         if operation.method in {"post", "put"}
         else None

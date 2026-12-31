@@ -23,10 +23,15 @@ from app.portable.fermplot.workspace_bundle_models import (
 )
 from app.schemas.auth import Principal
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
-from app.services.channel_fetch import StoredChannel, fetch_stored_channels, reported_values
+from app.services.channel_fetch import (
+    CHANNEL_CODE,
+    StoredChannel,
+    fetch_stored_channels,
+)
 from app.services.channel_series import point_reasons
 from app.services.csv_safety import SafeCsvWriter
 from app.services.measurement_channels import CHUNK_POINTS
+from app.services.reported_values import reported_values
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
@@ -75,11 +80,12 @@ def _csv_fields(*fields: object) -> str:
 
 def _metric_groups(db: Session, run: Run) -> Iterator[list[str]]:
     counts = db.execute(
-        select(MeasurementType.code, func.sum(MeasurementChannel.point_count))
-        .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+        select(CHANNEL_CODE, func.sum(MeasurementChannel.point_count))
+        .select_from(MeasurementChannel)
+        .outerjoin(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
         .where(MeasurementChannel.run_id == run.id)
-        .group_by(MeasurementType.code)
-        .order_by(MeasurementType.code)
+        .group_by(CHANNEL_CODE)
+        .order_by(CHANNEL_CODE)
     )
     # Sorting interleaved acquisitions needs the whole metric. A larger metric
     # still travels alone so batching small ones never adds to its peak memory.
@@ -130,7 +136,7 @@ def iter_timeseries_batches(
     for codes in _metric_groups(db, run):
         by_code: dict[str, list[StoredChannel]] = defaultdict(list)
         for channel in fetch_stored_channels(
-            db, workspace_id, run_ids=[run.id], metric_codes=codes
+            db, workspace_id, run_ids=[run.id], metric_codes=codes, include_unmapped=True
         ):
             by_code[channel.metric_code].append(channel)
         for code in codes:

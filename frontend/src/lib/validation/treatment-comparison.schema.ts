@@ -180,6 +180,11 @@ const SummaryInputSchema = z.strictObject({
           max: NumberSchema,
           mean: NumberSchema,
           last_tie_count: z.number().int().min(1),
+          hours_basis: z.enum(['first_sample', 'anchor']).optional(),
+          first_hours: z.number().finite().optional(),
+          last_hours: z.number().finite().optional(),
+          min_hours: z.number().finite().optional(),
+          max_hours: z.number().finite().optional(),
         })
         .nullable(),
     })
