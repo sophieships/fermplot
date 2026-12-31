@@ -1,7 +1,6 @@
 import { IconDeviceFloppy } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
-import { toast } from 'sonner';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
 import { StatusUnavailable } from '@/components/status-unavailable';
@@ -46,6 +45,7 @@ import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode, NEUTRAL, processStatusMeta } from '@/lib/status';
+import { toast } from '@/lib/toast';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { PointAddress } from '@/lib/validation/curation.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';

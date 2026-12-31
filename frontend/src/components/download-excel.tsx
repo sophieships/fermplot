@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { apiClient, type BlobDownload } from '@/lib/api/client';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { downloadFile } from '@/lib/download';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 
 type ExcelSelection =
   | readonly string[]

@@ -54,7 +54,7 @@ function HeaderBreadcrumbs(): React.ReactElement {
 }
 
 export function SiteHeader(): React.ReactElement {
-  const { isMac, openModal } = useKeyboardShortcuts();
+  const { isMac, openModal, preloadModal } = useKeyboardShortcuts();
 
   return (
     // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
@@ -64,7 +64,14 @@ export function SiteHeader(): React.ReactElement {
         <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
         <HeaderBreadcrumbs />
         <div className="flex-1" />
-        <Button variant="picker" size="sm" className="shrink-0" onClick={() => openModal('search')}>
+        <Button
+          variant="picker"
+          size="sm"
+          className="shrink-0"
+          onMouseEnter={() => preloadModal('search')}
+          onFocus={() => preloadModal('search')}
+          onClick={() => openModal('search')}
+        >
           <IconSearch className="h-4 w-4" />
           <span className="hidden sm:inline">Search…</span>
           {/* eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160) */}
