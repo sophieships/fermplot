@@ -6,6 +6,15 @@ import re
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
+from app.core.layout_profile.column_names import (
+    COMMENT_NAME,
+    ROLE_NAME,
+    SAMPLE_NAME,
+    TAG_NAME,
+    UNIT_NAME,
+    VALUE_NAME,
+    possible_key,
+)
 from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.headerless import unnamed_proposal
 from app.core.layout_profile.proposal import (
@@ -32,13 +41,6 @@ from app.core.layout_profile.unread_question import unread_question
 from app.core.layout_profile.vessels import vessel_choices
 
 _NO_MARKERS: frozenset[str] = frozenset()
-_VALUE_NAME = re.compile(
-    r"(?:values?|werte?|val|reading|result|messwert)(?:\s*[(\[].*[)\]])?", re.IGNORECASE
-)
-_TAG_NAME = re.compile(r"tag|variable|parameter|channel|signal|analyte|kanal", re.IGNORECASE)
-_UNIT_NAME = re.compile(r"^(?:units?|einheit|uom)$", re.IGNORECASE)
-_ROLE_NAME = re.compile(f"{_TAG_NAME.pattern}|{_UNIT_NAME.pattern}", re.IGNORECASE)
-_COMMENT_NAME = re.compile(r"comment|note|remark|bemerkung|kommentar", re.IGNORECASE)
 _COMMA_NUMBER = re.compile(r"[+-]?\d*,\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _POINT_NUMBER = re.compile(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _GROUP_DIGITS = 3
@@ -256,10 +258,10 @@ class _Draft:
         self, numbers: list[int], texts: list[int], empty: list[int], clocks: list[int]
     ) -> tuple[int | None, list[int]]:
         find = self.find
-        named = [p for p in numbers if _VALUE_NAME.fullmatch(find[p])]
-        tags = [p for p in texts if _TAG_NAME.search(find[p])]
-        loose = [p for p in numbers if _TAG_NAME.search(find[p]) and trailing_unit(find[p]) is None]
-        unit = next((p for p in texts if _UNIT_NAME.fullmatch(find[p])), None)
+        named = [p for p in numbers if VALUE_NAME.fullmatch(find[p])]
+        tags = [p for p in texts if TAG_NAME.search(find[p])]
+        loose = [p for p in numbers if TAG_NAME.search(find[p]) and trailing_unit(find[p]) is None]
+        unit = next((p for p in texts if UNIT_NAME.fullmatch(find[p])), None)
         if not tags and not loose and len(named) == 1:
             loose = [p for p in texts if p != unit]
         unit_in_header = any(trailing_unit(find[p]) for p in named)
@@ -269,7 +271,7 @@ class _Draft:
             self.evidence["shape"] = self._first(tags[0])
             return tags[0], named
         self.fields["shape"] = "wide"
-        values = [*numbers, *(p for p in empty if not _COMMENT_NAME.search(find[p]))]
+        values = [*numbers, *(p for p in empty if not COMMENT_NAME.search(find[p]))]
         tags += loose
         if tags:
             measured = named if len(named) == 1 else [p for p in numbers if p not in tags]
@@ -324,12 +326,14 @@ class _Draft:
             )
             if self.sheet.records and p == self.sheet.records.column:
                 self._set(p, _UNREAD_TEXT)
+            elif SAMPLE_NAME.fullmatch(header):
+                self._set(p, _UNREAD_TEXT)
             elif not header:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
                 typings[p] = typing
             elif self._constant(p) and (
-                is_number(cells[0][1], self.decimal) or not _ROLE_NAME.search(header)
+                is_number(cells[0][1], self.decimal) or not ROLE_NAME.search(header)
             ):
                 constants.append(p)
             elif not cells:
@@ -354,7 +358,7 @@ class _Draft:
         keyed = set()
         if tag is not None:
             self._set(tag, _TAG)
-            unit_columns = [p for p in texts + empty if _UNIT_NAME.fullmatch(self.find[p])]
+            unit_columns = [p for p in texts + empty if UNIT_NAME.fullmatch(self.find[p])]
             for p in unit_columns[:1]:
                 self._set(p, {"role": "unit"})
             keyed = {tag, *values, *unit_columns[:1]}
@@ -365,9 +369,9 @@ class _Draft:
         unasked = [p for p in texts if self._constant(p) and p not in asked]
         constants = sorted([*constants, *unasked])
         texts = [p for p in texts if p not in unasked]
-        for p in [*texts, *(p for p in empty if _COMMENT_NAME.search(self.find[p]))]:
+        for p in [*texts, *(p for p in empty if COMMENT_NAME.search(self.find[p]))]:
             if p not in keyed:
-                comment = _COMMENT_NAME.search(self.find[p])
+                comment = COMMENT_NAME.search(self.find[p])
                 self._set(p, _UNREAD_COMMENT if comment else _UNREAD_TEXT)
         self._assign(values, sorted(clocks), stamped, long)
         if constants:
@@ -378,7 +382,10 @@ class _Draft:
         candidates = [
             p
             for p in [*(p for p in numbers if self._whole(p)), *texts]
-            if p not in keyed and len(self.filled[p]) == complete
+            if p not in keyed
+            and len(self.filled[p]) == complete
+            and possible_key(self.find[p], self.filled[p])
+            and p not in asked
         ]
         rows = dict(self.sheet.rows)
         labels = [p for p in candidates if p in texts]
