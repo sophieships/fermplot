@@ -20,7 +20,7 @@ pytestmark = pytest.mark.integration
 
 GOOD_CSV = "Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n"
 LATER_CSV = "Time (h),Glucose (g/L),OD 600\n0,12.0,0.12\n2,14.0,0.30\n"
-UNMATCHED_CSV = "Time (h),Mystery probe\n0,1.0\n2,2.0\n"
+EMPTY_CSV = "Time (h),OD 600\n0,n/a\n2,n/a\n"
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ def test_a_run_with_curated_data_completes_once_and_restores_as_completed(auth, 
     assert _status(run_id) == "completed"
     assert _status_moves(run_id) == [("draft", "completed")]
 
-    ingest(client, auth, "unmatched.csv", UNMATCHED_CSV, run_id)
+    ingest(client, auth, "empty.csv", EMPTY_CSV, run_id)
     assert _status(run_id) == "completed"
     assert _status_moves(run_id) == [("draft", "completed")]
 
@@ -133,7 +133,7 @@ def test_a_run_archived_while_an_empty_ingestion_finishes_stays_archived(auth, c
     run_id = create_run("archived mid-demotion")
     _archive_before(monkeypatch, "_complete_job", run_id)
 
-    ingest(client, auth, "unmatched.csv", UNMATCHED_CSV, run_id)
+    ingest(client, auth, "empty.csv", EMPTY_CSV, run_id)
 
     assert _status(run_id) == "archived"
     assert _status_moves(run_id) == []
@@ -142,7 +142,7 @@ def test_a_run_archived_while_an_empty_ingestion_finishes_stays_archived(auth, c
 def test_an_empty_ingestion_demotes_and_a_rerun_restores_each_with_one_audit_row(auth, client):
     run_id = create_run("demoted then restored")
 
-    ingest(client, auth, "unmatched.csv", UNMATCHED_CSV, run_id)
+    ingest(client, auth, "empty.csv", EMPTY_CSV, run_id)
     assert _status(run_id) == "draft"
     assert _status_moves(run_id) == [("completed", "draft")]
     assert _demotion(run_id) == (True, [(False, True)])
@@ -166,7 +166,7 @@ def test_a_rerun_clears_the_demotion_of_a_run_already_restored_as_completed(
     auth, client, monkeypatch
 ):
     run_id = create_run("demoted, then archived during its rerun")
-    ingest(client, auth, "unmatched.csv", UNMATCHED_CSV, run_id)
+    ingest(client, auth, "empty.csv", EMPTY_CSV, run_id)
     with monkeypatch.context() as patched:
         _archive_before(patched, "_publish_run_time_axis", run_id)
         ingest(client, auth, "good.csv", GOOD_CSV, run_id)
