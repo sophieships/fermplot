@@ -30,6 +30,8 @@ import { pluralize } from '@/lib/count-label';
 import { dynamic } from '@/lib/dynamic';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
+import { useCurrentUser } from '@/providers/auth-provider';
 
 const IngestionDetailDialog = dynamic(
   () =>
@@ -101,6 +103,8 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
 }
 
 function DataLibraryContent(): React.ReactElement {
+  const { principal } = useCurrentUser();
+  const canUpload = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const write = useQueryWriter();
 
   const { page: pageParam, search = '', ingestion } = dataLibraryRoute.useSearch();
@@ -153,19 +157,31 @@ function DataLibraryContent(): React.ReactElement {
       />
     );
   } else if (jobs.length === 0 && filenameSearch) {
-    sources = <EmptyState icon={IconDatabase} title="No matching filenames" />;
+    sources = (
+      <EmptyState
+        icon={IconDatabase}
+        title="No matching filenames"
+        action={
+          <Button variant="outline" onClick={() => write({ search: null, page: null })}>
+            Clear search
+          </Button>
+        }
+      />
+    );
   } else if (jobs.length === 0) {
     sources = (
       <EmptyState
         icon={IconDatabase}
-        title="Nothing ingested yet"
+        title="No files uploaded yet"
         action={
-          <Button asChild size="sm">
-            <Link to="/upload">
-              <IconUpload className="h-4 w-4" />
-              Upload a file
-            </Link>
-          </Button>
+          canUpload && (
+            <Button asChild size="sm">
+              <Link to="/upload">
+                <IconUpload className="h-4 w-4" />
+                Upload a file
+              </Link>
+            </Button>
+          )
         }
       />
     );
@@ -196,12 +212,14 @@ function DataLibraryContent(): React.ReactElement {
                 Metric library
               </Link>
             </Button>
-            <Button asChild size="sm">
-              <Link to="/upload">
-                <IconUpload className="h-4 w-4" />
-                Upload
-              </Link>
-            </Button>
+            {canUpload && (
+              <Button asChild size="sm">
+                <Link to="/upload">
+                  <IconUpload className="h-4 w-4" />
+                  Upload
+                </Link>
+              </Button>
+            )}
           </>
         }
       />

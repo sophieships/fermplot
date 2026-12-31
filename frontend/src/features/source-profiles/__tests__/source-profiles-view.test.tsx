@@ -142,7 +142,10 @@ describe('source profiles list', () => {
 
     await openList();
 
-    expect(await screen.findByText('No source profiles.')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Upload an example file' })).toHaveAttribute(
+      'href',
+      '/upload'
+    );
   });
 });
 

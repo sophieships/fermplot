@@ -34,8 +34,10 @@ export function useActiveRunIngestion(runId: string, onSettled: () => void) {
     activeRunId.current = active === null ? null : runId;
   }, [active, runId]);
 
+  const latest = query.isError ? undefined : query.data?.jobs[0];
   return {
     job: active,
+    failedJobId: latest?.status === 'failed' || latest?.status === 'dead_letter' ? latest.id : null,
     unreadable: active !== null && query.isError,
     error: query.error,
     rechecking: query.isFetching,
