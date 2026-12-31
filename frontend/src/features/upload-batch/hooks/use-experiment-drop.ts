@@ -5,7 +5,7 @@ import { commandSignature, useCommandReplay } from '@/hooks/use-command-replay';
 import { type AssayReaderOptions, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { type FileKind, uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
-import { writeStoredJson } from '@/lib/storage';
+import { removeStored, writeStored, writeStoredJson } from '@/lib/storage';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { loadRunIndex } from '../lib/batch-rows';
 import type { DropItem } from '../lib/drop';
@@ -13,6 +13,7 @@ import { dropRetry, fileProblem, type Reading, readDrop } from '../lib/drop-read
 import {
   type Assignment,
   analyzerChoice,
+  csvSlot,
   importRow,
   proposedRun,
   resolveReading,
@@ -46,7 +47,7 @@ export function useExperimentDrop(
     let read: Reading;
     try {
       const source = await readDrop(file, id, seen.current);
-      read = await resolveReading(source, scopeKey);
+      read = await resolveReading(file, source, scopeKey);
     } catch (error) {
       logError(error, { operation: 'inspectDrop' });
       read = { id, digest: '', error: fileProblem(error) };
@@ -109,6 +110,20 @@ export function useExperimentDrop(
     setEditing(null);
     const method = kind === 'timeseries' || kind === 'assay' ? { kind } : undefined;
     update(file, { kind, method, slot: undefined, suggestion: undefined });
+    const slot = csvSlot(scopeKey, file, read);
+    if (slot && method) {
+      writeStored(slot, kind);
+      for (const [other, row] of readings) {
+        if (
+          other !== file &&
+          !row.queued &&
+          !row.method?.revision &&
+          csvSlot(scopeKey, other, row) === slot
+        ) {
+          update(other, { kind, method });
+        }
+      }
+    } else if (slot) removeStored(slot);
     if (!isAssayReader(kind)) return;
     setBusy(true);
     try {

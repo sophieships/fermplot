@@ -1,14 +1,16 @@
 import { isAssayReader, type ReadAs, readAsLabel } from '@/features/upload';
 import {
   type AssayReaderName,
+  type AssayReaderOptions,
   type SourceFileInspection,
   sourceFilesAPI,
 } from '@/lib/api/endpoints/source-files';
-import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { type FileKind, uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { Method } from './experiment-runs';
+
+export type Method = { kind: FileKind; revision?: string; reader?: AssayReaderOptions };
 
 export const dropRetry = {
   times: 5,

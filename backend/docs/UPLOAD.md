@@ -28,7 +28,8 @@ A possible match needs review. Analyzer reports use the reader identified from t
 content, with metric choices for the keys in the full file. Approving a layout saves a
 workspace profile. The other files must match that revision exactly before they can use
 it. This browser remembers analyzer choices for your account and workspace when the
-reader, keys and units match.
+reader, keys and units match. It also remembers manual choices between time series
+and assays for CSVs with the same layout fingerprint.
 
 Check the proposed run for each file. Suggestions come from the file name, folder, sheet
 or vessel names in the preview. Give several files the same new name to create one run.

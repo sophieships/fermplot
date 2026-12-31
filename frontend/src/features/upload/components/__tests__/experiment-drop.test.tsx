@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { archive } from '@/__tests__/archive-fixtures';
 import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
+import { fakeStorage } from '@/__tests__/session-storage';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { ingestionJob } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import { inspectionOf, stagedReceipt } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
@@ -145,11 +146,14 @@ it('applies one reviewed layout to the second file only after an exact server ma
 });
 
 it('shares the analyzer map only for the same reader, keys and units and remembers it next time', async () => {
+  const store = fakeStorage(new Map());
+  vi.mocked(window.localStorage.setItem).mockImplementation(store.setItem);
+  vi.mocked(window.localStorage.getItem).mockImplementation(store.getItem);
   api.on('post', FILE_KIND, { file_kind: null, reader: 'cedex_bio_ht' });
   api.on('get', READER_KEYS, ({ pathParams }) => ({
-    schema_version: 1,
+    schema_version: 1 as const,
     id: pathParams.source_file_id,
-    reader: 'cedex_bio_ht',
+    reader: 'cedex_bio_ht' as const,
     keys: [{ key: 'GLU', unit: pathParams.source_file_id === third ? 'mg/L' : 'g/L' }],
   }));
   api.on('get', '/api/metrics', {
@@ -179,4 +183,19 @@ it('shares the analyzer map only for the same reader, keys and units and remembe
   expect(
     await screen.findByRole('button', { name: 'Confirm runs and import 2 files' })
   ).toBeEnabled();
+});
+
+it('copies a CSV reader choice across matching headers only', async () => {
+  const same = inspectionReply(inspectionOf({ layout_fingerprint: 'same' }));
+  api.on(
+    'get',
+    INSPECTION,
+    inTurn(same, same, inspectionReply(inspectionOf({ layout_fingerprint: 'other' })))
+  );
+  await renderUpload();
+  await selectFiles('A.csv', 'B.csv', 'C.csv');
+  await screen.findByText('3 of 3 staged');
+  fireEvent.change(screen.getByLabelText('Reader for A.csv'), { target: { value: 'assay' } });
+  expect(screen.getByLabelText('Reader for B.csv')).toHaveValue('assay');
+  expect(screen.getByLabelText('Reader for C.csv')).toHaveValue('timeseries');
 });

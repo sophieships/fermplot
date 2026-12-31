@@ -2,17 +2,15 @@ import { z } from 'zod';
 import { fileKindOf, isAssayReader } from '@/features/upload';
 import {
   type AssayReaderName,
-  type AssayReaderOptions,
   type SourceFileInspection,
   sourceFilesAPI,
 } from '@/lib/api/endpoints/source-files';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
-import { type FileKind, uploadAPI } from '@/lib/api/endpoints/upload';
-import { readStoredJson, signedInStorageKey } from '@/lib/storage';
+import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { readStored, readStoredJson, signedInStorageKey } from '@/lib/storage';
 import { fileStem, type RunIndex } from './batch-rows';
-import { dropRetry, type Reading } from './drop-reading';
+import { dropRetry, type Method, type Reading } from './drop-reading';
 
-export type Method = { kind: FileKind; revision?: string; reader?: AssayReaderOptions };
 export interface Assignment {
   file: File;
   read: Reading;
@@ -72,8 +70,25 @@ export async function analyzerChoice(scope: string, id: string, reader: AssayRea
   return { slot, method };
 }
 
-export async function resolveReading(read: Reading, scope: string): Promise<Reading> {
+export function csvSlot(scope: string, file: File, read: Reading) {
+  const fingerprint = read.inspection?.layout_fingerprint;
+  if (
+    !fingerprint ||
+    !/\.csv$/i.test(file.name) ||
+    read.suggestion ||
+    read.inspection?.matches.length ||
+    read.inspection?.library?.length
+  )
+    return null;
+  return signedInStorageKey(scope, 'csv-reader.' + fingerprint);
+}
+
+export async function resolveReading(file: File, read: Reading, scope: string): Promise<Reading> {
   if (read.duplicate || read.error) return read;
+  const slot = csvSlot(scope, file, read);
+  const saved = slot && readStored(slot);
+  if (saved === 'assay' || saved === 'timeseries')
+    return { ...read, kind: saved, method: { kind: saved } };
   if (read.kind === 'assay' || read.kind === 'timeseries')
     return { ...read, method: { kind: read.kind } };
   if (read.kind && isAssayReader(read.kind))

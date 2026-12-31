@@ -4,10 +4,10 @@ import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  AssayReaderMap,
   COMMON_TIMEZONES,
   fileIdentity,
   isAssayReader,
+  LazyAssayReaderMap,
   LazyLayoutReview,
   type ReadAs,
   readAsLabel,
@@ -92,6 +92,7 @@ export function ExperimentDrop({
                     <p>Reading…</p>
                   ) : target ? (
                     <div className="flex flex-wrap gap-2">
+                      {read.kind && <span>{label}</span>}
                       {read.jobId && <DropJob id={read.jobId} />}
                       <Link className="underline" to="/runs/$id" params={{ id: target }}>
                         {read.duplicate ? 'Already imported · View run' : read.name || 'View run'}
@@ -101,11 +102,13 @@ export function ExperimentDrop({
                     <p className="text-muted-foreground">
                       {label} ·{' '}
                       <span>
-                        {!read.method || open
-                          ? 'Needs one answer'
-                          : !name.trim() || (!runId && existing.length > 1)
-                            ? 'Choose a run'
-                            : 'Ready'}
+                        {read.failure
+                          ? 'Import paused'
+                          : !read.method || open
+                            ? 'Needs one answer'
+                            : !name.trim() || (!runId && existing.length > 1)
+                              ? 'Choose a run'
+                              : 'Ready'}
                       </span>
                     </p>
                   )}
@@ -217,7 +220,7 @@ export function ExperimentDrop({
                     />
                   )}
                   {open && read.kind && isAssayReader(read.kind) && (
-                    <AssayReaderMap
+                    <LazyAssayReaderMap
                       file={file}
                       existingId={read.id}
                       reader={read.kind}
