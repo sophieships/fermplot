@@ -8,8 +8,6 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import response_preview as preview_endpoint
-from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import AssayResult, MeasurementType, ScientificManifestAcquisition
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import admit_preparation, finish_preparation
@@ -30,6 +28,7 @@ from tests.retained_balance_fixtures import (
     _replay,
     _retain_graph,
     _upload,
+    publish_convention,
 )
 from tests.retained_balance_fixtures import (
     lab as lab,
@@ -205,24 +204,6 @@ def test_typed_samples_at_one_time_each_contribute_a_withdrawal(lab):
 
 
 def test_prepare_and_preview_use_the_experiment_convention_pin(lab):
-    def publish_convention(version, threshold):
-        document = {
-            "schema_version": 1,
-            "confidence_level": 0.95,
-            "power": 0.80,
-            "repeat_relative_difference": threshold,
-        }
-        with Session(lab.fixture.engine) as db, db.begin():
-            db.add(
-                AnalysisConventionVersion(
-                    version=version,
-                    document=document,
-                    document_digest=canonical_digest(document, ARTIFACT_V1),
-                    reason="Review assay spread",
-                    actor_name="Reviewer",
-                )
-            )
-
     _upload(
         lab,
         "repeats.csv",
@@ -230,12 +211,12 @@ def test_prepare_and_preview_use_the_experiment_convention_pin(lab):
     )
     plan = _activate(lab)
     spec = _yield_spec(lab)
-    publish_convention(3, 0.5)
+    publish_convention(lab, 3, 0.5)
     assert _preview(lab, spec)["consumed_concentration"]["repeat_disagreements"] == []
     plan_url = f"/api/experiments/{lab.experiment}/analysis-plan"
     assert lab.client.get(plan_url).json()["current"] is None
     version = _prepared(lab, spec, plan).context.spec_version_id
-    publish_convention(4, 0.10)
+    publish_convention(lab, 4, 0.10)
     prepared = _prepare_version(lab, version, plan)
     assert prepared.context.convention_version == 3
     assert prepared.context.convention.repeat_relative_difference == 0.5
@@ -373,12 +354,13 @@ def test_balance_preview_refuses_busy_storage_and_changed_catalogue_states(lab, 
 
     metric_id, _ = lab.metrics["glucose"]
     with Session(lab.fixture.engine) as db, db.begin():
-        db.get_one(MeasurementType, metric_id).description = "Revised approved metric"
+        db.get_one(MeasurementType, metric_id).basis = "Revised approved metric"
 
     response = _post_preview(lab, _yield_spec(lab))
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == {
         "code": "pilot_plan_stale",
+        "metric_code": "glucose",
         "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
     }
     assert response.headers["Cache-Control"] == "private, no-store"

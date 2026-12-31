@@ -49,6 +49,7 @@ class Source(Model):
     vessel: Text | None = None
     columns: list[Text] = []
     faults: set[Fault] = set()
+    style: Text | None = None
     report_mg_l: set[Text] = set()
 
     @property
@@ -60,11 +61,13 @@ class Source(Model):
         if any(c not in self.columns or not c.endswith(" (g/L)") for c in self.report_mg_l):
             raise ValueError("report_mg_l requires a listed g/L column")
         if self.kind in {"notes", "cedex"}:
-            if self.columns or self.faults:
+            if self.columns or self.faults or self.style:
                 raise ValueError("Notes and Cedex have fixed formats")
             return self
         if not self.columns or len(set(self.columns)) != len(self.columns):
             raise ValueError("Supply distinct simulator columns")
+        if self.style and self.faults - {"several_vessels"}:
+            raise ValueError("Site exports define their own faults")
         faults = self.faults
         if self.kind != "offline" and faults & {"merged_header", "transposed", "percent_cells"}:
             raise ValueError("This format needs an offline workbook")
@@ -187,15 +190,36 @@ class Recipe[File: (Source, Instrument)](Model):
         return catalog
 
 
+class SampleJob(Model):
+    metric: Text
+    unit: Text
+    tolerance: Annotated[float, Field(ge=0)]
+    method: Literal["log_slope", "yield", "productivity", "peak", "mean"]
+    inputs: list[Text]
+    window_h: tuple[float, float]
+
+
 class Package(Recipe[Instrument]):
     model_config = ConfigDict(extra="ignore")
     steps: list[Job] = Field(default_factory=list)
+    sample_jobs: list[SampleJob] = Field(default_factory=list)
 
 
 class Lab(Recipe[Source]):
+    sample_jobs: list[SampleJob] = Field(default_factory=list)
     seed: NonNegativeInt
-    model: Literal["ecoli_recombinant", "yeast_ethanol", "cho_fed_batch"]
-    scale_l: PositiveFloat
+    model: Literal[
+        "ecoli_recombinant",
+        "yeast_ethanol",
+        "cho_fed_batch",
+        "ecoli_glucose",
+        "pichia_methanol",
+        "bacillus_secreted",
+        "corynebacterium",
+        "streptomyces",
+        "chemostat",
+    ]
+    scale_l: PositiveFloat | dict[Text, PositiveFloat]
     feed_start_h: PositiveFloat | None = None
     left_out: list[Omission]
 
@@ -204,8 +228,10 @@ class Lab(Recipe[Source]):
         extensions = dict(
             controller=".csv", offline=".xlsx", hplc=".csv", cedex=".txt", notes=".txt"
         )
+        if isinstance(self.scale_l, dict) and len(self.scale_l) != self.vessels:
+            raise ValueError("Supply one scale per vessel")
         if (
-            not self.answers
+            not (self.answers or self.sample_jobs)
             or len(set(self.names)) != self.vessels
             or len(self.names) != self.vessels
         ):
@@ -214,7 +240,7 @@ class Lab(Recipe[Source]):
         if self.feed_start_h is not None and self.feed_start_h >= self.duration_h:
             raise ValueError("Feeding must begin before harvest")
         for name, source in self.files.items():
-            if not name.endswith(extensions[source.kind]):
+            if not source.style and not name.endswith(extensions[source.kind]):
                 raise ValueError(f"{name} needs {extensions[source.kind]}")
             if source.kind == "notes":
                 continue
@@ -232,6 +258,14 @@ class Lab(Recipe[Source]):
                 raise ValueError("A calculation requires an independently supplied answer key")
             if target.column not in available:
                 raise ValueError(f"No source for {target.column}")
+        for job in self.sample_jobs:
+            if not 0 <= job.window_h[0] < job.window_h[1] <= self.duration_h:
+                raise ValueError("Choose an interval within the run")
+            if (
+                len(job.inputs) != (2 if job.method == "yield" else 1)
+                or not set(job.inputs) <= available
+            ):
+                raise ValueError("Supply observed inputs for the calculation")
         if any(item.file not in self.files for item in self.left_out):
             raise ValueError("Unknown source in left_out")
         return self

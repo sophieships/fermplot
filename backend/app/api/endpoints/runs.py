@@ -2,7 +2,7 @@
 
 import json
 import logging
-from typing import Annotated, cast
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -46,7 +46,6 @@ from app.core.quality import (
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.core.release import running_release
-from app.core.run_status import RunStatusValue
 from app.db.database import (
     get_db,
 )
@@ -68,6 +67,8 @@ from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.schemas.runs import (
     RUN_DETAIL_REPRESENTATION,
     ClassifiedRunEventRead,
+    ComparisonMetricList,
+    ComparisonMetricSelection,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseUpdate,
@@ -91,6 +92,7 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.services.command_receipts import command_body
+from app.services.comparison_metrics import comparison_metrics
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
     visible_run,
@@ -163,30 +165,12 @@ _PHASE_REFUSED = validation_responses(
 
 
 def _run_list_item_from_row[*Columns](row: Row[*Columns]) -> RunListItem:
-    return RunListItem(
-        id=str(row.id),
-        name=row.name,
-        status=cast(RunStatusValue, row.status),
-        data_revision=row.data_revision,
-        timezone=row.timezone,
-        origin_ts_utc=row.origin_ts_utc,
-        origin_kind=row.origin_kind,
-        run_start_ts_utc=row.run_start_ts_utc,
-        run_end_ts_utc=row.run_end_ts_utc,
-        created_at=row.created_at,
-        experiment_id=str(row.experiment_id) if row.experiment_id else None,
-        experiment_name=row.experiment_name,
-        program=row.program,
-        site=row.site,
-        scale_l=row.scale_l,
-        organism=row.organism,
-        product=row.product,
-        model_key=row.model_key,
-        operation_mode=row.operation_mode,
-        campaign=row.campaign,
-        seed=row.seed,
-        tags=row.tags,
-        duration_hours=row.duration_hours,
+    return RunListItem.model_validate(
+        {
+            **row._mapping,
+            "id": str(row.id),
+            "experiment_id": str(row.experiment_id) if row.experiment_id else None,
+        }
     )
 
 
@@ -285,13 +269,14 @@ def list_run_facets(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> RunFacetsResponse:
-    """Return all matching seed sources and up to 50 values per other workspace facet."""
+    """Return all strains, media and seed sources and up to 50 values per other facet."""
     filtered_query = apply_run_discovery_filters(
         scope_workspace_query(
             db.query(
                 Run.id.label("id"),
                 Run.run_metadata.label("metadata"),
                 Run.operation_mode,
+                Run.strain,
                 Organism.scientific_name.label("organism"),
             ).outerjoin(Organism, Organism.code == Run.organism_code),
             Run.workspace_id,
@@ -322,7 +307,8 @@ def list_run_facets(
             buckets[field].sort(key=lambda bucket: (str(bucket.label).casefold(), bucket.value))
             continue
         buckets[field].sort(key=lambda bucket: (-bucket.count, bucket.value))
-        buckets[field] = buckets[field][:50]
+        if field not in {"strain", "medium"}:
+            buckets[field] = buckets[field][:50]
 
     total = filtered_query.count()
     return RunFacetsResponse(
@@ -379,6 +365,21 @@ def get_run_summaries(
         return RunSummaryResponse()
 
     return summarize_runs(db, actor, visible, requested, candidates)
+
+
+@router.post(
+    "/runs/compare/metrics",
+    dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_comparison_metrics(
+    request: Request,
+    selection: ComparisonMetricSelection,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db, scope="function"),
+) -> ComparisonMetricList:
+    """List metrics available for an elapsed-time comparison at default quality."""
+    return comparison_metrics(db, actor, list(dict.fromkeys(map(str, selection.run_ids))))
 
 
 @router.post(

@@ -19,6 +19,7 @@ import {
   timeColumns,
 } from '../lib/layout-answers';
 import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
+import type { ReviewFile } from '../lib/upload-destination';
 import { ControllerClockQuestion } from './controller-clock-question';
 import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
@@ -64,7 +65,7 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
 type ReviewProps = {
   onLeaveOut: () => void;
   lastReading?: string | null;
-  file: File | SavedLayout;
+  file: ReviewFile | SavedLayout;
   existingId?: string;
   dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
   onSplit?: (id: string) => void;

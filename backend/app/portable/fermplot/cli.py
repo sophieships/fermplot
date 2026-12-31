@@ -1,4 +1,4 @@
-"""Check local exports, inspect a study or validate a review draft offline."""
+"""Check or send instrument exports, inspect a study, or validate a review draft."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ import sys
 from importlib.util import find_spec
 from pathlib import Path
 
+from . import watch
 from .draft import Draft
 from .study import Study
 from .workspace_bundle import verify_workspace_bundle
@@ -36,6 +37,7 @@ def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="fp", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    watch.arguments(commands.add_parser("watch", help="Send new exports to the inbox"))
     check = commands.add_parser("check", help="Read an instrument export locally")
     check.add_argument("path", type=Path, help="CSV, TSV, TXT or XLSX export")
     check.add_argument("--json", action="store_true", help="Print a JSON report")
@@ -50,6 +52,9 @@ def main() -> None:
     verify.add_argument("path", type=Path, help="Workspace export ZIP bundle")
     verify.add_argument("--json", action="store_true", help="Print a JSON report")
     args = parser.parse_args()
+    if args.command == "watch":
+        watch.run(args)
+        return
     if args.command == "check":
         _check(parser, args)
         return

@@ -139,11 +139,19 @@ test('uploads a CSV and plots the ingested run', async ({ page, expectResponseDu
     openSignIn(page)
   );
   await signIn(page);
+  await page.setViewportSize({ width: 720, height: 450 });
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click();
   await page
-    .locator('[data-sidebar="sidebar"]')
+    .getByRole('dialog', { name: 'Sidebar' })
     .getByRole('link', { name: 'Upload', exact: true })
     .click();
+  await expect(page.getByRole('dialog', { name: 'Sidebar' })).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Upload', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.getByRole('link', { name: 'See all data sources' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(1);
   await page.getByLabel(/Browse for files/).setInputFiles(resolve(csvFixtures, 'aligned.csv'));
   await page.getByLabel('Read file as').selectOption({ label: 'Time-series measurements' });
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
@@ -178,12 +186,14 @@ test('compares two runs on the same chart', async ({ page, expectResponseDuring 
     await expect(upload.getByText('Completed', { exact: true })).toBeVisible({ timeout: 20_000 });
   }
   await sidebar.getByRole('link', { name: 'Runs', exact: true }).click();
+  await page.setViewportSize({ width: 720, height: 450 });
   for (const run of runs) {
     await page.getByRole('checkbox', { name: `Select ${run.name}`, exact: true }).check();
   }
   await page.getByRole('button', { name: 'Compare 2 runs', exact: true }).click();
 
   await expect(page).toHaveURL((url) => url.pathname === '/analytics/compare');
+  await page.setViewportSize({ width: 1280, height: 720 });
   const plot = page.getByRole('img', {
     name: /^Temperature: 2 independent series in 2 runs/,
   });

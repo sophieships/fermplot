@@ -50,6 +50,7 @@ interface MetricHoverCardProps {
 
 /** The pointer in viewport pixels, and the column the card should stay inside when it fits. */
 export interface HoverCardAnchor {
+  keyboard?: boolean;
   x: number;
   y: number;
   column?: { left: number; right: number };
@@ -154,6 +155,7 @@ export function MetricHoverCard({
     <div
       ref={cardRef}
       role="tooltip"
+      aria-live={anchor.keyboard ? 'polite' : undefined}
       data-testid="metric-hover-card"
       // eslint-disable-next-line shadcn/no-arbitrary-values -- off the design pack's scale, kept as rendered (#160)
       className="pointer-events-none fixed z-50 rounded-md border bg-popover px-2.25 pt-1.75 pb-2 shadow-[0_1px_3px_color-mix(in_srgb,var(--foreground)_12%,transparent)]"

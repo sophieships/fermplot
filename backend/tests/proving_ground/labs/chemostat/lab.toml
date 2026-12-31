@@ -1,0 +1,21 @@
+story = "Our glucose-limited aerobic yeast chemostat CSTR10 (V01) was already steady at the start of collection on 17 March 2025 at 08:00 UTC. We stepped D from 0.10 to 0.22 per hour just after drawing the 48 h effluent bottle. Our historian uses 0 for good quality."
+job = "Give me mean residual glucose in g/L at each steady state, averaging the three bottles at 40, 44 and 48 h and then the three at 88, 92 and 96 h."
+seed = 3107
+model = "chemostat"
+scale_l = 2
+duration_h = 96
+sample_jobs = [
+  { metric = "Low D glucose", method = "mean", inputs = ["Glucose (g/L)"], window_h = [40, 48], unit = "g/L", tolerance = 0.0005 },
+  { metric = "High D glucose", method = "mean", inputs = ["Glucose (g/L)"], window_h = [88, 96], unit = "g/L", tolerance = 0.0005 },
+]
+left_out = []
+
+[files."History.csv"]
+kind = "controller"
+style = "historian"
+columns = ["D (1/h)", "Flow (L/h)"]
+
+[files."Bottles.txt"]
+kind = "offline"
+style = "effluent"
+columns = ["Glucose (g/L)", "Dry Cell Weight (g/L)"]

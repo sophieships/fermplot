@@ -51,7 +51,13 @@ def test_metric_search_matches_alternative_names(guarded_database, api_client, p
         "qzx_scalar_aliases",
         "qzx_unnamed",
     ]
-    assert literal_percent.json() == {"metrics": [], "total": 0, "limit": 50, "offset": 0}
+    assert literal_percent.json() == {
+        "metrics": [],
+        "approved_codes": [],
+        "total": 0,
+        "limit": 50,
+        "offset": 0,
+    }
     assert last_page.json()["total"] == 3
     assert [row["code"] for row in last_page.json()["metrics"]] == ["qzx_unnamed"]
 

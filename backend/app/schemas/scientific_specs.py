@@ -229,14 +229,19 @@ class ScalarSpecInput(SpecInput):
         default=None, gt=0, exclude_if=lambda value: value is None
     )
 
+    @property
+    def partner_code(self) -> str | None:
+        if self.titer_basis == "cell_content":
+            return "dry_cell_weight"
+        if self.titer_basis == "mass_fraction" and self.density_kg_per_l is None:
+            return "broth_density"
+        return None
+
     @model_validator(mode="after")
     def _titer_basis_matches_source(self) -> ScalarSpecInput:
         if self.density_kg_per_l is not None and self.titer_basis != "mass_fraction":
             raise ValueError("constant density applies only to mass fraction")
-        needs_partner = self.titer_basis == "cell_content" or (
-            self.titer_basis == "mass_fraction" and self.density_kg_per_l is None
-        )
-        if needs_partner and self.source_kind != "assay_results":
+        if self.partner_code is not None and self.source_kind != "assay_results":
             raise ValueError("same-sample titer conversion needs assay results")
         return self
 
@@ -343,6 +348,58 @@ Calculation = Annotated[
 ]
 
 
+class Operand(Closed):
+    """A named summary copied by value, never a lookup of another result."""
+
+    name: Annotated[Label, Field(max_length=100)]
+    input: SpecInput
+    window: Annotated[AllWindow | IntervalWindow, Field(discriminator="kind")]
+    quality: tuple[SelectableQuality, ...]
+    method: Literal["last:v1", "sample_mean:v1", "min:v1", "max:v1"]
+    unit_id: UUID
+
+    def specification(self) -> ScientificSpecV1:
+        return ScientificSpecV1(
+            input=ScalarSpecInput.model_validate(self.input.model_dump()),
+            selection=SpecSelection(quality=self.quality, window=self.window),
+            calculation=ParameterlessCalculation(method=self.method),
+            output=SpecOutput(unit_id=self.unit_id),
+        )
+
+
+class Formula(Closed):
+    """A single operation with explicit observation units and no nesting."""
+
+    operation: Literal[
+        "sum:v1",
+        "difference:v1",
+        "ratio:v1",
+        "scale:v1",
+        "series_ratio:v1",
+        "series_difference:v1",
+        "linear:v1",
+    ]
+    input_unit_id: UUID
+    left_name: Annotated[Label, Field(max_length=100)]
+    right: Operand | None = None
+    intercept: FiniteNumber | None = Field(default=None, exclude_if=lambda v: v is None)
+    factor: FiniteNumber | None = None
+    factor_unit: Literal["1", "g/L per OD"] | None = None
+
+    @model_validator(mode="after")
+    def _operands(self) -> Formula:
+        if (self.operation == "linear:v1") != (self.intercept is not None):
+            raise ValueError("Enter an intercept for a linear conversion, including zero.")
+        if self.operation in {"scale:v1", "linear:v1"}:
+            if self.right or self.factor is None or not self.factor_unit:
+                raise ValueError("Choose a factor and its unit.")
+        elif self.right is None or self.factor is not None or self.factor_unit is not None:
+            raise ValueError("Choose a second quantity.")
+        else:
+            self.right.specification()
+        return self
+
+
 @choice_bearing()
 class ScientificSpecV1(Closed, ResponseModel):
     """The complete effective specification of one scalar response."""
@@ -354,6 +411,7 @@ class ScientificSpecV1(Closed, ResponseModel):
     selection: SpecSelection = Field(default_factory=SpecSelection)
     calculation: Calculation
     output: SpecOutput
+    formula: Formula | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator("schema_version", mode="before")
     @classmethod
@@ -370,6 +428,12 @@ class ScientificSpecV1(Closed, ResponseModel):
             raise ValueError(
                 "rate:v1 requires a catalog rate unit and its own reviewed input basis"
             )
+        if self.formula and (
+            not isinstance(self.calculation, ParameterlessCalculation)
+            or self.input.titer_basis not in (None, "concentration")
+            or self.output.dimensionless
+        ):
+            raise ValueError("Choose a summary of measured values with a catalog unit.")
         is_event_method = self.calculation.method == "event_value:v1"
         is_event_window = self.selection.window.kind == "event"
         if is_event_method and not is_event_window:
@@ -381,6 +445,8 @@ class ScientificSpecV1(Closed, ResponseModel):
 
 def evaluator_input_basis(spec: ScientificSpecV1) -> SpecOutput:
     """Return the observation conversion target independently of the result identity."""
+    if spec.formula:
+        return SpecOutput(unit_id=spec.formula.input_unit_id)
     if isinstance(spec.calculation, RateCalculation):
         return spec.calculation.parameters.input_basis
     return spec.output

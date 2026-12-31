@@ -175,7 +175,7 @@ def rebuild_development_database(
     # Readiness refuses an empty metric catalog, so the catalog is seeded first.
     owner_environment = dict(environment)
     owner_environment["DATABASE_URL"] = config.migration_database_url
-    _run([sys.executable, "-m", "app.db.seeds.runner", "metrics"], owner_environment)
+    _run([sys.executable, "-m", "app.db.seeds.runner", "metrics", "--starter"], owner_environment)
 
     _run([sys.executable, "-m", "app.db.workspace_readiness"], environment)
     plans = environment.get("DEV_CANONICAL_UNIT_PLANS")

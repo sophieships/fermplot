@@ -31,6 +31,9 @@ export const RunSortFieldSchema = z.enum([
   'program',
   'site',
   'scale_l',
+  'strain',
+  'medium',
+  'experiment_name',
 ]);
 export type RunSortField = z.infer<typeof RunSortFieldSchema>;
 
