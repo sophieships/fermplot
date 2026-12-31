@@ -307,12 +307,22 @@ def evaluate_balance_spec[InputKey: str](
     method = spec.calculation.method
     definition = BALANCE_METHODS[method]
     keyed: dict[str, RunEvaluationInput] = dict(inputs.items())
-    result = definition.evaluate(
-        BalanceEvaluation(
-            spec, keyed, identities, species, facts, channels, gas_totals, run_window, harvest
-        ),
-        definition,
+    evaluation = BalanceEvaluation(
+        spec, keyed, identities, species, facts, channels, gas_totals, run_window, harvest
     )
+    # Productivity has its own sample-share rules. Viable cell integrals do not use draws.
+    if (
+        method not in {"volumetric_productivity:v1", "viable_cell_integrals:v1"}
+        and "sampled_volume" not in spec.inputs
+        and facts.has_incomplete_draws()
+    ):
+        result = refused(
+            evaluation.empty_result(definition, run_id=facts.opening.run_id),
+            Refusal(RefusalReason.ANALYTICAL_WITHDRAWAL_MISSING),
+            "sampled_volume",
+        )
+    else:
+        result = definition.evaluate(evaluation, definition)
     return replace(
         result,
         evaluator_version=definition.version,

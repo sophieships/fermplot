@@ -150,6 +150,12 @@ consumed, and ratios of concentration differences are not yields.
   above a declared acceptance limit refuses (`repeats_disagree`) per
   [FDA OOS Guidance (May 2022), §§IV.C.1, V.B.2][fda-oos], and without a limit emits an
   advisory above 10%.
+- **Product limits and sample records:** a censored formed-product assay within
+  the yield window withholds the result. A censored last product reading before
+  harvest cannot be replaced by an older quantitative reading for productivity.
+  A partial analytical draw list cannot erase known withdrawals. Supply the
+  missing times and volumes or an eligible cumulative sampling channel.
+  A wholly unrecorded draw stream remains labeled as excluded on the result.
 - **Left-censored substrate assays (`< LLOQ`):** evaluated across exact `[0, LLOQ]`
   interval endpoints rather than substituting `0` or `LLOQ/2`, following
   [Helsel, *Statistics for Censored Environmental Data*][helsel-2012] and
@@ -182,7 +188,10 @@ consumed, and ratios of concentration differences are not yields.
   `calculated_end_mass = start_mass + solutions_delivered + net_O₂_uptake − net_CO₂_release − samples − partial_harvests − evaporation`,
   `mass_closure = calculated_end_mass / measured_end_mass`. A cumulative solution,
   sampling or evaporation total that decreases within the window refuses
-  (`decreasing_counter`); net gas exchange is signed and may decrease.
+  (`decreasing_counter`). Net gas exchange is signed and may decrease.
+  Undeclared evaporation leaves the ledger arithmetic unchanged but marks
+  coverage as partial. The ledger keeps the calculated ratio and withholds the
+  reported closure until an evaporation record or explicit zero is supplied.
 
 ## Off-gas exchange, oxygen transfer, and scale
 

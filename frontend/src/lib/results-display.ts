@@ -238,13 +238,14 @@ export function balanceDisplay(
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
   const sampling =
-    result.method === 'net_formation:v1' && result.withdrawal_source === 'not_supplied'
+    result.withdrawal_source === 'not_supplied'
       ? 'Analytical samples excluded because draw records are incomplete'
       : null;
   if (outcome === 'value') {
     const productivity = result.productivity;
     const detail = productivity
       ? [
+          sampling,
           productivity.sample_share === null
             ? 'Sample share unavailable'
             : `Sample share ${formatMeasurement(productivity.sample_share * 100, '%')}`,
@@ -289,7 +290,10 @@ export function balanceDisplay(
   return {
     outcome,
     text: outcome === 'bounded' ? 'Bounded' : OUTCOME_LABELS[outcome],
-    detail: missing_terms.length ? `Missing terms: ${missing_terms.join(', ')}` : explanation,
+    detail:
+      [missing_terms.length ? `Missing terms: ${missing_terms.join(', ')}` : explanation, sampling]
+        .filter(Boolean)
+        .join(' · ') || null,
   };
 }
 

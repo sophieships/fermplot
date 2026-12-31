@@ -13,6 +13,7 @@ from app.core.sample_order import (
     SAMPLE_ORDER_DEFAULT_VERSION,
     SampleOrder,
 )
+from app.core.withdrawal_kinds import HARVEST_KINDS
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_solutions import (
     AdditionDeclare,
@@ -111,6 +112,13 @@ class RunFacts:
         if additions:
             note["coincident_addition_times"] = additions
         return note
+
+    def has_incomplete_draws(self) -> bool:
+        """Would discarding incomplete analytical records also discard a known withdrawal?"""
+        draws = [s for s in self.samples if s.withdrawal_kind not in HARVEST_KINDS]
+        return any(s.volume_ml is not None and s.volume_ml > 0 for s in draws) and any(
+            s.volume_ml is None or s.sample_time_hours is None for s in draws
+        )
 
     def withdrawals_for(
         self, sampled_volume: Series | None, *, require_complete_harvests: bool = True

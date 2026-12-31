@@ -22,6 +22,7 @@ FACTS = RunFacts(
         source="weight_over_density",
         metric_id=SCALE,
         broth_mass_tared=True,
+        evaporation={"form": "constant", "g_per_h": 0, "source": "Closed vessel"},
         density={"form": "constant", "g_per_l": 1030, "source": "Pycnometer"},
     ),
 )

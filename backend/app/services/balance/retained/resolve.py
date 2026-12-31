@@ -96,7 +96,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
 
-BALANCE_RESOLVER_VERSION = 7
+BALANCE_RESOLVER_VERSION = 8
 
 
 def balance_resolver_digest() -> str:
@@ -210,7 +210,16 @@ def stream_balance(
             definition.censored_role is not None
             and definition.censored_role(spec, facts.opening, {key: metric.species}) == key
         )
-        view = RetainedInputView(key, given, spec.selection, basis, factor, allow_censored)
+        view = RetainedInputView(
+            key,
+            given,
+            spec.selection,
+            basis,
+            factor,
+            allow_censored,
+            review_product_limits=key == "formed_concentration"
+            or (key == "concentration" and spec.calculation.method == "volumetric_productivity:v1"),
+        )
         reader = (
             ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
             if given.source_kind == "measurements"

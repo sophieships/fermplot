@@ -15,14 +15,22 @@ from app.services.balance.evaluator import evaluate_balance_spec, retain_balance
 from app.services.balance.kernel import OpeningContext
 from app.services.balance.run_facts import sample_withdrawals
 from app.services.balance.run_facts.terms import SampleFacts
-from app.services.scientific_methods import ResolvedEventInstant, ResolvedInterval
+from app.services.scientific_methods import Observation, ResolvedEventInstant, ResolvedInterval
 from tests.balance_response_fixtures import _define, _inoculate, _write
 from tests.balance_response_fixtures import balance_spec as api_balance_spec
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 from tests.retained_balance_fixtures import _activate, _online, _post_preview, _probe, _upload
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.scientific_balance_fixtures import NET, RUN, UNIT, balance_value, run_input, vessel_facts
+from tests.scientific_balance_fixtures import (
+    ACQUISITION,
+    NET,
+    RUN,
+    UNIT,
+    balance_value,
+    run_input,
+    vessel_facts,
+)
 
 METHOD = "volumetric_productivity:v1"
 EVENT = {"policy": "unique_event_kind:v1", "event_kind": "final_harvest"}
@@ -108,6 +116,7 @@ def _evaluate(
     harvest=True,
     closing_hours=None,
     extra_readings=(),
+    limits=(),
     liquid_fraction=None,
     matrix="broth",
     delivered=None,
@@ -159,7 +168,10 @@ def _evaluate(
     )
     inputs = {
         "concentration": run_input(
-            sorted({(t, c) for t, c, _, _ in samples if c is not None} | set(extra_readings)),
+            [
+                *sorted({(t, c) for t, c, _, _ in samples if c is not None} | set(extra_readings)),
+                *limits,
+            ],
             instance=interval,
         )
     }
@@ -321,6 +333,16 @@ def test_culture_average_requires_complete_draws_or_a_sampling_channel():
     )
     assert balance_value(supplied) == pytest.approx(0.419221, abs=5e-7)
     assert supplied.productivity.sample_share == 0
+
+
+@pytest.mark.reference
+def test_a_censored_harvest_cannot_be_replaced_by_an_earlier_product_reading():
+    volume, samples = FED_BATCH
+    case = (volume, [*samples[:-1], (40, None, 2.4, "final_harvest")])
+    limit = Observation("harvest", ACQUISITION, "good", 0.1, 40, censoring="left")
+    result = _evaluate(case, extra_readings=[(36, 8.2)], limits=[limit])
+    assert (result.value, result.reason, result.time_hours) == (None, "result_censored", 40)
+    assert "<0.1" in result.message
 
 
 def test_harvest_uses_prior_assay_and_liquid_fraction_and_subtracts_feed():
