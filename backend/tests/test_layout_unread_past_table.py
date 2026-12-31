@@ -411,7 +411,10 @@ def test_a_row_past_the_table_holding_a_timed_reading_is_not_asked_about():
     proposal = _draft(data)
 
     assert [q.kind for q in proposal.questions] == []
-    assert _outcome(data, proposal, ()) == (9, 14, [])
+    result = execute(data, answer(proposal, {}), timezone=None)
+    assert len(result["raw_records"]) == 14
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert [(r["cell"], r["text"]) for r in group["items"]] == [("'Vessel 1'!C9", "8.3")]
 
 
 def test_a_row_past_the_table_whose_time_is_an_uncached_formula_is_not_asked_about():
@@ -420,7 +423,11 @@ def test_a_row_past_the_table_whose_time_is_an_uncached_formula_is_not_asked_abo
     proposal = _draft(data)
 
     assert _questions(proposal) == [STRAIN_QUESTION]
-    assert _outcome(data, proposal, ("identifier",)) == ("layout_formula_uncached", "C6")
+    result = execute(data, answer(proposal, {"q1": "identifier"}), timezone=None)
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert group["code"] == "layout_formula_uncached"
+    assert [(r["row"], r["time_text"], r["text"]) for r in group["items"]] == [(6, "=60", "400")]
+    assert _read_rows(result) == [2, 3, 4, 5, 7]
 
 
 def test_a_label_a_row_above_the_header_holds_is_not_offered_for_a_row_past_the_table():

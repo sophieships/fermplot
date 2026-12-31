@@ -82,7 +82,11 @@ export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {
                 </Link>
               </TableCell>
               <TableCell className="space-y-1">
-                <IngestionStatus status={one.status} />
+                {one.omitted_readings ? (
+                  <span className="text-warning">{one.omitted_readings} readings left out</span>
+                ) : (
+                  <IngestionStatus status={one.status} />
+                )}
                 {one.failure && (
                   <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
                     {one.failure.message}

@@ -21,6 +21,8 @@ from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
 from app.core.layout_profile.records import raw_record
 from app.core.layout_profile.refusal import (
+    LAYOUT_CELL_ERROR,
+    LAYOUT_FORMULA_UNCACHED,
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
     LAYOUT_SEVERAL_SERIES,
@@ -207,12 +209,27 @@ class _Execution:
             )
         return True
 
+    def _fault(self, index: int, position: int, text: str, field: str) -> LayoutRefusal:
+        if text.startswith("="):
+            return self._refuse(
+                LAYOUT_FORMULA_UNCACHED,
+                "is a formula with no cached value",
+                index,
+                position,
+                text,
+                field,
+            )
+        return self._refuse(LAYOUT_CELL_ERROR, "is an Excel error", index, position, text, field)
+
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         tag = self._tag(index, cells) if self.long else None
         times: dict[int, When | LayoutRefusal | None] = {}
         for position in self.times:
             cell = cells[position]
             text = cell_text(cell)
+            if self.table.flagged(index, position):
+                times[position] = self._fault(index, position, text, self._time_field(position))
+                continue
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 times[position] = None
                 continue
@@ -301,6 +318,8 @@ class _Execution:
                 self._time_field(time_position),
                 value_column=echo(self.find[position]),
             )
+        if self.table.flagged(index, position):
+            when = self._fault(index, position, text, "value")
         if isinstance(when, LayoutRefusal):
             self.omissions.add(
                 when, name, text, position, self.table.where(index, position), time_text

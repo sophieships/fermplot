@@ -14,7 +14,7 @@ nonblank measurements. A tie or minority may describe a different part of the ru
 Blank rows and rows outside the selection provide no evidence of coverage. A clock
 restart or a change of vessel still requires a corrected layout.
 
-The preview, run sources and source manifest list omitted readings by reason with their
+The preview, run sources and every export manifest list omitted readings by reason with their
 original text and coordinates. A missing timestamp cannot be localized to a calculation
 window. The affected channel is therefore withheld across its full span from response and
 balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.

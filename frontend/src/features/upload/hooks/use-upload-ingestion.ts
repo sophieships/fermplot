@@ -30,7 +30,7 @@ export type UploadCompletion = Pick<
   | 'time_ranges'
   | 'resolution_status'
 > &
-  Partial<Pick<NonNullable<IngestionJobDetail['result']>, 'excel_time_rows'>>;
+  Partial<Pick<NonNullable<IngestionJobDetail['result']>, 'excel_time_rows' | 'omitted_readings'>>;
 
 export interface QueuedUpload {
   job_id: string;

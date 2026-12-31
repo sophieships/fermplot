@@ -164,7 +164,9 @@ def preview_source_file(
     # Parsing needs only the loaded row. Catalog binding opens its own snapshot.
     db.close()
     try:
-        return preview_staged_file(db, row, path, profile, body.timezone, rules)
+        return preview_staged_file(
+            db, row, path, profile, body.timezone, rules, omission_offset=body.omission_offset
+        )
     except FileNotFoundError as exc:
         raise NotVisible() from exc
 

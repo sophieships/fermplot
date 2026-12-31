@@ -159,7 +159,17 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                           </Badge>
                         )}
                     </div>
-                    <ImportOmissions groups={source.omissions} />
+                    <ImportOmissions
+                      groups={source.omissions}
+                      load={async (start) => {
+                        const page = await dataSourcesAPI.listForRun(runId, {
+                          limit: SOURCES_PAGE_SIZE,
+                          offset,
+                          omission_offset: start,
+                        });
+                        return page.data_sources.find((item) => item.id === source.id)?.omissions;
+                      }}
+                    />
                   </TableCell>
                   <TableCell>
                     {source.source_profile && (
