@@ -159,7 +159,9 @@ def review_schema(
         return review.model_copy(update={"problem": "Use one column per measurement."})
     profile = _table(header, review.sheet, corrections)
     channels = pin_rules(db, rules)
-    preview = preview_staged_file(db, row, path, profile, body.timezone, channels)
+    preview = preview_staged_file(
+        db, row, path, profile, body.timezone, channels, omission_offset=body.omission_offset
+    )
     upload = None
     if preview.refusal is None:
         upload = SpecifiedSchemaUpload(

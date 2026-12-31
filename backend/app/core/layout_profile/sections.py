@@ -5,14 +5,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from app.core.layout_profile.blocks import MARKER_CHARS, MAX_BLOCKS
-from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.grammar import TableLayout
+from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import (
     LAYOUT_BLOCK_ABSENT,
     LAYOUT_BLOCK_REPEATED,
     LAYOUT_BLOCK_UNDECLARED,
     LAYOUT_NOT_TABULAR,
-    LAYOUT_SEVERAL_SERIES,
     LayoutRefusal,
     echo,
     repeated_header,
@@ -29,21 +29,18 @@ TIMEISH = re.compile(
 def looks_valued(text: str) -> bool:
     """Return whether a cell reads as a number under either decimal, or looks like a time."""
     token = text.strip()
-    if read_cell(token)[0] is CellReading.FINITE:
-        return True
-    if "," in token and "." not in token:
-        if read_cell(token.replace(",", "."))[0] is CellReading.FINITE:
-            return True
-    return TIMEISH.fullmatch(token) is not None
+    return TIMEISH.fullmatch(token) is not None or any(number_formats(token))
 
 
 TIME_NAME = re.compile(
-    r"(?<![a-z])(?:time|(?:prozess|lauf|kultur|fermentations)?zeit|tid|temps|tiempo|"
-    r"elapsed|duration|dauer|age|hours?|timepoint|stunden?)(?![a-z])",
+    r"(?<![a-z])(?:time|elapsed|duration|age|hours?|days?|día|días|jour|jours|tage?|dag|dage|"
+    r"timepoint|tiempo|kulturzeit|fermentationszeit|temps|durée|zeit|prozesszeit|laufzeit|versuchszeit|dauer|stunden?|tid|"
+    r"procestid|forløbet)(?![a-z])",
     re.IGNORECASE,
 )
 STAMP_NAME = re.compile(
-    r"(?<![a-z])(?:timestamp|datetime|stamp|date|datum|clock|uhrzeit)(?![a-z])", re.IGNORECASE
+    r"(?<![a-z])(?:timestamp|datetime|stamp|date|datum|dato|fecha|clock|uhrzeit|date/time)(?![a-z])",
+    re.IGNORECASE,
 )
 
 
@@ -197,7 +194,7 @@ class SectionRead:
 
 
 def read_sections(
-    profile: LayoutProfile,
+    profile: TableLayout,
     headers: Sequence[int],
     height: int,
     cells: Callable[[int], Sequence[str]],
@@ -232,21 +229,3 @@ def read_sections(
     chosen = next(part for part in parts if part.label == block.label)
     series = tuple((part.label, part.header, part.count) for part in parts)
     return SectionRead(chosen.header, chosen.end, series, frozenset())
-
-
-def require_selection(profile: LayoutProfile) -> None:
-    labels = profile.labels()
-    if profile.series is None and len(set(labels.values())) > 1:
-        first, *rest = labels.items()
-        second = next(item for item in rest if item[1] != first[1])
-        raise LayoutRefusal(
-            LAYOUT_SEVERAL_SERIES,
-            f"Value column {second[0]} declares the series {echo(second[1])!r} after "
-            f"{echo(first[1])!r}, and the profile selects none",
-            {
-                "column": echo(profile.read_header()[second[0]]),
-                "column_position": second[0],
-                "value": echo(second[1]),
-                "first_value": echo(first[1]),
-            },
-        )

@@ -33,7 +33,13 @@ import {
   replayKey,
   serveProfileCommands,
 } from '../../__tests__/upload-api';
-import { overBound, STAGED, twoChannelInspection, twoChannels } from './layout-review-fixtures';
+import {
+  overBound,
+  STAGED,
+  semicolon,
+  twoChannelInspection,
+  twoChannels,
+} from './layout-review-fixtures';
 import {
   approveButton,
   onUpload,
@@ -70,6 +76,19 @@ beforeEach(() => {
   api = stubReviewApi();
   api.on('post', PREVIEW, twoChannels);
   serveProfileCommands(api, { target: 'samples' });
+});
+
+it('names the saved date order and shows both ends when this file is ambiguous', async () => {
+  serveProfileCommands(api, {
+    target: 'timeseries',
+    columns: [{ role: 'time', time: { format: 'month_first' } }],
+  });
+  openMatched([profileMatch('exact')], semicolon);
+  expect(
+    await screen.findByText(
+      /saved layout uses month first.*1 Nov 2026, 13:00 UTC.*1 Nov 2026, 14:00 UTC/
+    )
+  ).toBeVisible();
 });
 
 it('uploads under the one profile revision a file matches exactly, after preview', async () => {

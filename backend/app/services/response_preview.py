@@ -66,6 +66,7 @@ _REFUSAL_KINDS = {
     "preview_input_limit": RefusalKind.TOO_LARGE,
     "preview_payload_too_large": RefusalKind.TOO_LARGE,
     "preview_cancelled": RefusalKind.CLIENT_CLOSED,
+    "pilot_plan_inactive": RefusalKind.CONFLICT,
     "preview_plan_changed": RefusalKind.CONFLICT,
     "preview_context_changed": RefusalKind.CONFLICT,
     "preview_catalogue_changed": RefusalKind.CONFLICT,
@@ -190,7 +191,7 @@ def admit_preview(
         ) from exc
     plan = active_plan(db)
     if plan is None:
-        raise _conflict("preview_plan_changed")
+        raise _conflict("pilot_plan_inactive")
     epoch = read_catalog_epoch(db)
     require_current_plan_catalogue(db, plan.registration, epoch)
     uncovered = plan_admission_refusal(

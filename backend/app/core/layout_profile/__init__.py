@@ -23,6 +23,7 @@ from app.core.layout_profile.columns import (
     ValueColumn,
 )
 from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
+from app.core.layout_profile.events import EventColumns, EventRow, event_table
 from app.core.layout_profile.executor import MAX_RECORDS, execute, read_file
 from app.core.layout_profile.fingerprint import draft_signature, fingerprint_layout, signature
 from app.core.layout_profile.grammar import (
@@ -44,9 +45,11 @@ from app.core.layout_profile.grammar import (
 )
 from app.core.layout_profile.matching import Known, match, unreviewed_quality
 from app.core.layout_profile.named_columns import schema_header
+from app.core.layout_profile.numbers import header_parts
 from app.core.layout_profile.proposal import Proposal, QuestionKind, answer
 from app.core.layout_profile.proposer import propose, propose_sheet
 from app.core.layout_profile.quality_proposal import quality_signal
+from app.core.layout_profile.record_batch import RecordBatch
 from app.core.layout_profile.refusal import (
     CHANNEL_RULE_SETPOINT_MISMATCH,
     LAYOUT_BOUND_EXCEEDED,
@@ -95,6 +98,8 @@ __all__ = [
     "ElapsedHms",
     "ElapsedUnit",
     "Encoding",
+    "EventColumns",
+    "EventRow",
     "Header",
     "HeaderRows",
     "IdentifierColumn",
@@ -119,6 +124,7 @@ __all__ = [
     "Proposal",
     "QuestionKind",
     "ReadBlock",
+    "RecordBatch",
     "SAMPLE_CODE_CHARS",
     "Series",
     "SeriesKeyColumn",
@@ -148,8 +154,10 @@ __all__ = [
     "draft_signature",
     "echo",
     "elapsed_unit_name",
+    "event_table",
     "execute",
     "fingerprint_layout",
+    "header_parts",
     "kept_rules",
     "list_series",
     "listed_rows",

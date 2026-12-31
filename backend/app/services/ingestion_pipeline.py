@@ -990,20 +990,32 @@ class IngestionPipeline:
             data_source.layout_fingerprint = fingerprint_layout(layout)
 
         accounting = result["metadata"].get("accounting", {})
-        excel_rows = accounting.get("excel_time_rows")
         variables = result["metadata"].get("variables", [])
+        omitted = accounting.get("omitted_channels", [])
+        missing_metrics: set[str] = set()
+        if omitted:
+            resolver = MetricResolver(self._db)
+            missing_metrics = {
+                metric.code
+                for name in omitted
+                if (metric := resolver.resolve(name).metric) is not None
+            }
         self._record_step(
             job,
             step,
             t0,
             {
                 "rows_parsed": len(raw_records),
-                **({"excel_time_rows": excel_rows} if excel_rows is not None else {}),
                 **(
-                    {"source_marks": accounting["source_marks"]}
-                    if "source_marks" in accounting
+                    {"omitted_channels": omitted, "omitted_metrics": sorted(missing_metrics)}
+                    if omitted
                     else {}
                 ),
+                **{
+                    k: accounting[k]
+                    for k in ("excel_time_rows", "omissions", "source_marks")
+                    if k in accounting
+                },
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,
@@ -1754,6 +1766,20 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(rows),
+                **(
+                    {
+                        "omissions": parsed.omissions,
+                        "omitted_metrics": sorted(
+                            {
+                                item["channel"]
+                                for group in parsed.omissions
+                                for item in group["items"]
+                            }
+                        ),
+                    }
+                    if parsed.omissions
+                    else {}
+                ),
                 **(
                     {"excel_time_rows": parsed.excel_time_rows}
                     if parsed.excel_time_rows is not None

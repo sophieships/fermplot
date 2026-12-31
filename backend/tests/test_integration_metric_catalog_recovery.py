@@ -81,9 +81,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
         assert payload["job"]["step_details"]["parse"]["total_rows"] > 0
         assert payload["status"] == "dead_letter"
         assert payload["job"]["error_code"] == "no_columns_matched_metric_catalog"
-        assert payload["job"]["safe_error_message"] == (
-            "No uploaded columns matched the metric catalog."
-        )
+        assert "'OD 600'" in payload["job"]["safe_error_message"]
 
     run_ids = [payload["run_id"] for payload in payloads]
     with SessionLocal() as db:

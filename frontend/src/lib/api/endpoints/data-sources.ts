@@ -17,7 +17,7 @@ const ClockAlignmentOffsets = z.looseObject({
 export const dataSourcesAPI = {
   listForRun: (
     runId: string,
-    params: { limit: number; offset: number },
+    params: { limit: number; offset: number; omission_offset?: number },
     config: RequestConfig = {}
   ) =>
     openapiRequest(
