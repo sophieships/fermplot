@@ -244,7 +244,11 @@ function overlayEventSeries(
   const areas: MarkAreaDatum[] = overlayEventBands(input, xDomain)
     .filter((band) => band.to > band.from)
     .map((band) => [
-      { xAxis: band.from, itemStyle: { color: withAlpha(input.theme.event, EVENT_BAND_ALPHA) } },
+      {
+        name: band.label,
+        xAxis: band.from,
+        itemStyle: { color: withAlpha(input.theme.event, EVENT_BAND_ALPHA) },
+      },
       { xAxis: band.to },
     ]);
   return eventAnnotationSeries({
@@ -253,7 +257,9 @@ function overlayEventSeries(
     theme: input.theme,
     axisOrigin,
     markArea:
-      areas.length > 0 ? { silent: true, animation: CHART_ANIMATION, data: areas } : undefined,
+      areas.length > 0
+        ? { silent: true, label: { show: false }, animation: CHART_ANIMATION, data: areas }
+        : undefined,
   });
 }
 
@@ -292,8 +298,13 @@ function gapMarkArea(
     markArea: {
       silent: true,
       animation: CHART_ANIMATION,
+      label: { show: false },
       data: gapSpans.map((gap) => [
-        { xAxis: gap.from, itemStyle: { color: withAlpha(color, GAP_SPAN_ALPHA) } },
+        {
+          name: 'Data gap',
+          xAxis: gap.from,
+          itemStyle: { color: withAlpha(color, GAP_SPAN_ALPHA) },
+        },
         { xAxis: gap.to },
       ]),
     },

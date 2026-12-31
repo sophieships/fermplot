@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
 from app.api.endpoints import upload as upload_endpoint
-from app.api.source_file_split_commands import taken_names
 from app.api.upload_destination_commands import queue_destination_ingestion
 from app.api.upload_files import (
     StagedUpload,
@@ -49,6 +48,7 @@ from app.schemas.upload_destination import UploadDestination
 from app.services import upload_storage
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.experiments import visible_experiment
+from app.services.run_drafts import taken_names
 from app.services.source_profile_tables import revision_layout
 from app.services.source_profiles import approved_revision, check_upload_revision
 from app.services.staged_source_files import (

@@ -12,27 +12,40 @@ export interface ScientificProvenance {
   fingerprint?: string;
 }
 
-/** Embed UTF-8 scientific provenance without changing the exported PNG's pixels. */
-export function pngWithProvenance(dataUrl: string, provenance: ScientificProvenance): string {
-  const png = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (value) =>
-    value.charCodeAt(0)
-  );
-  const text = new TextEncoder().encode(`fermplot\0\0\0\0\0${JSON.stringify(provenance)}`);
-  const chunk = new Uint8Array(text.length + 12);
-  const view = new DataView(chunk.buffer);
-  view.setUint32(0, text.length);
-  chunk.set(new TextEncoder().encode('iTXt'), 4);
-  chunk.set(text, 8);
+function chunk(type: string, data: Uint8Array) {
+  const bytes = new Uint8Array(data.length + 12);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, data.length);
+  bytes.set(new TextEncoder().encode(type), 4);
+  bytes.set(data, 8);
   let crc = 0xffffffff;
-  for (const byte of chunk.subarray(4, -4)) {
+  for (const byte of bytes.subarray(4, -4)) {
     crc ^= byte;
     for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
   }
-  view.setUint32(chunk.length - 4, (crc ^ 0xffffffff) >>> 0);
-  const output = new Uint8Array(png.length + chunk.length);
-  // PNG's final IEND chunk is 12 bytes; ancillary chunks must precede it.
-  output.set(png.subarray(0, -12));
-  output.set(chunk, png.length - 12);
-  output.set(png.subarray(-12), png.length - 12 + chunk.length);
-  return `data:image/png;base64,${btoa(Array.from(output, (byte) => String.fromCharCode(byte)).join(''))}`;
+  view.setUint32(bytes.length - 4, (crc ^ 0xffffffff) >>> 0);
+  return bytes;
+}
+
+/** PNG physical dimensions must precede IDAT. Replace the browser's 96 dpi tag. */
+export function pngWithProvenance(dataUrl: string, metadata: object, dpi: number) {
+  const png = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (v) =>
+    v.charCodeAt(0)
+  );
+  const view = new DataView(png.buffer);
+  const density = new Uint8Array(9);
+  const tag = new DataView(density.buffer);
+  tag.setUint32(0, Math.round(dpi / 0.0254));
+  tag.setUint32(4, Math.round(dpi / 0.0254));
+  density[8] = 1;
+  const pieces = [png.subarray(0, 33), chunk('pHYs', density)];
+  for (let i = 33; i < png.length - 12; i += view.getUint32(i) + 12) {
+    if (view.getUint32(i + 4) !== 0x70485973)
+      pieces.push(png.subarray(i, i + view.getUint32(i) + 12));
+  }
+  pieces.push(
+    chunk('iTXt', new TextEncoder().encode(`fermplot\0\0\0\0\0${JSON.stringify(metadata)}`)),
+    png.subarray(-12)
+  );
+  return new Blob(pieces, { type: 'image/png' });
 }

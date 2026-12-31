@@ -8,9 +8,9 @@ from app.models.domain import SourceFileBatchFile
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.source_file_batch_fixtures import _plan, _readings, _revision
 from tests.source_file_split_fixtures import _counts, _plate, _split, _staged
 from tests.test_experiment_confirmations import NOISY, _bind, _commit, _draft, _review
-from tests.test_source_file_batches import _plan, _readings, _revision
 
 pytestmark = pytest.mark.integration
 

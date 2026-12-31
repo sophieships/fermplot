@@ -11,7 +11,6 @@ from app.api.source_file_split_commands import (
     Locked,
     lock_places,
     room_left,
-    taken_names,
     unit_problem,
 )
 from app.auth import active_workspace, apply_receipt_headers
@@ -37,6 +36,7 @@ from app.services.command_receipts import (
     CommandResult,
     ExperimentResultReference,
 )
+from app.services.run_drafts import taken_names
 from app.services.source_profiles import approved_revision
 from app.services.staged_source_files import (
     LAYOUT_NOT_MATCHED,
