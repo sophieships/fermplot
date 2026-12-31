@@ -9,10 +9,10 @@ from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.column_names import (
     COMMENT_NAME,
     ROLE_NAME,
-    SAMPLE_NAME,
     TAG_NAME,
     UNIT_NAME,
     VALUE_NAME,
+    metadata,
     possible_key,
 )
 from app.core.layout_profile.columns import Timestamp
@@ -319,6 +319,8 @@ class _Draft:
         for p, header in enumerate(self.find):
             cells = self.filled[p]
             stored = self.sheet.times.get(p)
+            if self.sheet.time_axis and header.casefold() == "x_value":
+                header = "Time"
             typing = (
                 TimeTyping(stored, evidence=self._first(p))
                 if stored is not None
@@ -326,7 +328,7 @@ class _Draft:
             )
             if self.sheet.records and p == self.sheet.records.column:
                 self._set(p, _UNREAD_TEXT)
-            elif SAMPLE_NAME.fullmatch(header):
+            elif metadata(header):
                 self._set(p, _UNREAD_TEXT)
             elif not header:
                 self._set(p, UNREAD_OTHER)
@@ -429,5 +431,5 @@ def propose_sheet(sheet: Sheet) -> Proposal:
         return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)
     draft = builder.proposal()
     if sheet.across is not None:
-        return across_question(draft, sheet.across)
+        return across_question(draft, sheet.across, sheet.leading)
     return vessel_choices(draft, sheet)

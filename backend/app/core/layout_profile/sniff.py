@@ -88,6 +88,7 @@ class Sheet:
     omitted: tuple[tuple[int, str], ...] = ()
     sections: tuple[Section, ...] = ()
     across: int | None = None
+    time_axis: bool = False
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
@@ -253,6 +254,8 @@ def _across(
         left = time_row(first)
         if left is None or not all(looks_valued(t) for t in first[left + 1 :]):
             continue
+        if any(len(loose_cells(line, char)) != len(first) for line in lines[index + 1 :]):
+            continue
         rows = [cells or [] for _, cells in data_rows(lines, index, char, len(first))]
         source = matrix(rows, 0)
         if source:
@@ -328,4 +331,7 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
     body = tuple((index, cells) for index, cells in rows if cells is not None)
-    return Sheet(container, header_index, header, units, body, sections=parts)
+    axis = any(
+        loose_cells(line, char)[:2] == ["X_Dimension", "Time"] for line in lines[:header_index]
+    )
+    return Sheet(container, header_index, header, units, body, sections=parts, time_axis=axis)

@@ -23,10 +23,31 @@ class Section:
     end: int
     title: str | None
     count: int
+    metadata: int | None = None
 
     @property
     def label(self) -> str:
         return self.title or f"Row {self.header + 1}"
+
+
+def _metadata(headers: Sequence[int], cells: Callable[[int], Sequence[str]]) -> dict[int, int]:
+    starts = {}
+    reference: tuple[str, ...] | None = None
+    for header in headers:
+        if header < 3 or any(cells(header - 1)):
+            return {}
+        names = []
+        index = header - 2
+        while index >= 0 and any(row := cells(index)):
+            if not row[0] or any(row[2:]) or read_cell(row[0])[0] is CellReading.FINITE:
+                return {}
+            names.append(row[0])
+            index -= 1
+        if len(names) < 2 or (reference is not None and tuple(names) != reference):
+            return {}
+        starts[header] = index + 1
+        reference = tuple(names)
+    return starts
 
 
 def sections(
@@ -45,15 +66,16 @@ def sections(
             continue
         if read_cell(above[0])[0] is not CellReading.FINITE:
             titles[row] = above[0]
+    metadata = _metadata(headers, cells)
     found = []
     seen: set[str] = set()
     for i, row in enumerate(headers):
         end = height
         if i + 1 < len(headers):
             following = headers[i + 1]
-            end = following - int(following in titles)
+            end = metadata.get(following, following - int(following in titles))
         count = sum(any(cells(n)) for n in range(row + 1 + units, end))
-        part = Section(row, end, titles.get(row), count)
+        part = Section(row, end, titles.get(row), count, metadata.get(row))
         if not count or len(part.label) > MARKER_CHARS:
             raise repeated_header(headers)
         if part.label in seen:
@@ -78,10 +100,19 @@ def section_question(parts: tuple[Section, ...], units: bool) -> Question:
         "series": {"select": markers[0]},
     }
     options = [Option("separate", f"Separate tables · preview {markers[0]}", sets)]
-    if not units and all(part.title is None for part in parts):
+    if not units and all(part.title is None and part.metadata is None for part in parts):
         options.append(Option("join", "One run with repeated headers", {"header.repeat": True}))
     evidence = tuple(
-        Cell(part.header + 1, 0, f"{part.label} · rows {part.header + 1}–{part.end}")
+        Cell(
+            part.header + 1,
+            0,
+            f"{part.label} · rows {part.header + 1}–{part.end}"
+            + (
+                f" · metadata {part.metadata + 1}–{part.header - 1} left out"
+                if part.metadata is not None
+                else ""
+            ),
+        )
         for part in parts[:10]
     )
     return Question("", "series", (), tuple(options), evidence)

@@ -13,8 +13,10 @@ from app.core.layout_profile.xlsx_sheet import reference
 
 TIME_UNITS: dict[str, ElapsedUnit] = {
     **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
-    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
-    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
+    **dict.fromkeys(("min", "mins", "minute", "minutes", "minutter"), "min"),
+    **dict.fromkeys(
+        ("h", "hr", "hrs", "hour", "hours", "timer", "heure", "heures", "stunden"), "h"
+    ),
     **dict.fromkeys(("d", "day", "days"), "d"),
 }
 _BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+(?:\(s\)|\.)?)\s*[)\]]")

@@ -33,3 +33,12 @@ def possible_key(header: str, cells: list[tuple[int, str]]) -> bool:
         # "Unit" also names equipment in multi-reactor exports.
         return header.casefold() == "unit" and not any(_UNIT_TOKEN.search(t) for _, t in cells)
     return True
+
+
+_CORRECTED = re.compile(
+    r"(?:dilution|verdünnung).*(?:applied|corrected|verrechnet|berücksichtigt)", re.I
+)
+
+
+def metadata(name: str) -> bool:
+    return bool(SAMPLE_NAME.fullmatch(name) or _CORRECTED.search(name))

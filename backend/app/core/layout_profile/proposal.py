@@ -235,10 +235,17 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
     return parse_profile(canonical_bytes(_document(fields), UTF8_COMPACT))
 
 
-def across_question(draft: Proposal, top: int) -> Proposal:
+def across_question(
+    draft: Proposal, top: int, leading: tuple[tuple[int, list[str]], ...]
+) -> Proposal:
     fields = {"header.across": top}
     option = Option("across", f"Time across row {top + 1}, measurements below", fields)
-    question = Question("orientation", "shape", (), (option,), ())
+    evidence = ()
+    if leading:
+        row, labels = leading[0]
+        example = " · ".join(t for t in labels[:5] if t)
+        evidence = (Cell(row + 1, 0, f"Row {row + 1} left out of readings · {example}"),)
+    question = Question("orientation", "shape", (), (option,), evidence)
     return Proposal({**draft.fields, **fields}, (question, *draft.questions), draft.evidence)
 
 

@@ -24,7 +24,7 @@ Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`)
   quote. A stray quote that a later row closes at the end of a cell is valid CSV and reads
   as multiline text.
 - **Layout and source profiles:** attach a grammar-1 `layout_profile` (≤ 512 KiB) or an
-  approved `source_profile_revision_id` for `.csv`/`.tsv`/`.txt` (`delimited`) or `.xlsx`
+  approved `source_profile_revision_id` for `.csv`/`.tsv`/`.txt`/`.lvm` (`delimited`) or `.xlsx`
   (`workbook`; `.xls`/`.xlsm`/`.xlsb` are refused). Profiles with ambiguous repeated
   headers require per-file series preview approval. `GET /api/upload/limits` reports
   allowed extensions, media types, and size bounds.
@@ -49,6 +49,9 @@ Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`)
   Check **Left out of readings** for comments and identifiers. A time series does
   not store sample names as assay identities. A long table with a tag, a value and
   an engineering unit uses each row's unit for that tag.
+  Check the time scale on a LabVIEW X axis and confirm whether to exclude results
+  marked rejected in the validation column. Repeated key-value preambles between
+  tables appear as metadata ranges in the table selection.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

@@ -308,7 +308,7 @@ def test_a_tab_separated_file_needs_a_profile(ingest_env, client):
     assert profiled.status_code == 202, profiled.text
     limits = client.get("/api/upload/limits", headers={"Authorization": ingest_env}).json()
     assert limits["accepted_extensions"] == [".csv"]
-    assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt", ".xlsx"]
+    assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt", ".lvm", ".xlsx"]
     assert "text/tab-separated-values" in limits["layout_profile_media_types"]
     assert limits["layout_profile_max_bytes"] == 512 * 1024
 

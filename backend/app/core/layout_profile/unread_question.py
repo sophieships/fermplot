@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
@@ -203,6 +204,34 @@ def _asked(
     return _question(sheet, untimed, timed, sheet.trailing, unread) if untimed else None
 
 
+_REJECTED = re.compile(r"^(?:rejected|invalid|rejet[ée]e?|verworfen|ungültig)\b", re.I)
+
+
+def _rejected(sheet: Sheet) -> Question | None:
+    for p, header in enumerate(sheet.header):
+        if header.casefold() not in {"status", "validation", "approval", "freigabe"}:
+            continue
+        entries = [(i, t.strip()) for i, t in sheet.cells(p) if _REJECTED.match(t.strip())]
+        labels = sorted({t for _, t in entries})
+        if (
+            not labels
+            or len(labels) > UNREAD_TEXTS
+            or any(len(t) > UNREAD_TEXT_CHARS for t in labels)
+        ):
+            continue
+        options = (
+            Option(
+                "reject",
+                f"Leave out {len(entries)} rejected rows",
+                {"unread_rows": {"column": p, "texts": labels}},
+            ),
+            Option("keep", "Include the rejected rows", {"unread_rows": None}),
+        )
+        evidence = tuple(Cell(i + 1, p, t) for i, t in entries[:EVIDENCE_ROWS])
+        return Question("", "unread_rows", (p,), options, evidence)
+    return None
+
+
 def unread_question(
     sheet: Sheet,
     drafted: Proposal,
@@ -246,6 +275,8 @@ def unread_question(
             Cell(i + 1, records.column, text) for i, text in sheet.omitted[:EVIDENCE_ROWS]
         )
         return Question("", "unread_rows", (records.column,), tuple(options), evidence)
+    if not sheet.sections and (rejected := _rejected(sheet)):
+        return rejected
     missing = frozenset(marker.casefold() for marker in drafted.fields.get("number.missing", ()))
     series_columns = _series_columns(drafted)
     for answered in ((), ("time_column",)):

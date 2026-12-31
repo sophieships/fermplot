@@ -41,6 +41,7 @@ function OptionHint({
 }
 
 function reviewHeading(question: LayoutQuestion) {
+  if (question.options[0]?.id === 'reject') return 'Read rejected results?';
   if (question.options[0]?.id === 'vessels') return 'Which columns belong to each vessel?';
   const fields = question.options[0]?.sets;
   if (asRecord(fields?.unread_rows)?.reading) return 'Which records hold measurements?';

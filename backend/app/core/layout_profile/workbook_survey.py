@@ -273,7 +273,7 @@ class SheetCells:
                 continue
             found.extend(block)
             row = max(candidate.last_row for candidate in block) + 1
-        if not found:
+        if not any(c.timed for c in found):
             for top in range(min(HEADER_ROWS_SEARCHED, self.height)):
                 source = grid_matrix(self.grid, top)
                 if source and all(
