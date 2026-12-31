@@ -84,7 +84,6 @@ export function useCohortMetrics(
   // Once every requested code is present, later pages cannot change the selection.
   // The plot still reads every run. Show-all and fallback selections need the full list.
   const earlyMetrics =
-    query.isLoading &&
     firstPage?.selection === selection &&
     !firstPage.signal.aborted &&
     requested.length > 0 &&

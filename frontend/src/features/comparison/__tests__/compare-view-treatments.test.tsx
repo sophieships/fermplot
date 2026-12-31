@@ -108,6 +108,29 @@ describe('Compare treatment mean lines', () => {
     expect(compared(api)).toHaveLength(5);
   });
 
+  it('keeps the completed plot when the second page of metrics fails and retries', async () => {
+    const user = fakeTimerUser();
+    const { respond, search } = treatmentCohort([7, 6]);
+    const secondPage = Promise.withResolvers<never>();
+    let pages = 0;
+    serveCompare(api, (request) => {
+      if (request.group_by !== 'treatment' && ++pages === 2) return secondPage.promise;
+      return respond(request);
+    });
+    await renderView(<CompareView />, search);
+    const chart = await screen.findByTestId('echarts');
+    secondPage.reject(new TypeError('Failed to fetch'));
+
+    const notice = await screen.findByTestId('comparison-refresh-error');
+    expect(chart).toBeInTheDocument();
+    await user.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(pages).toBe(4));
+    await settleChart();
+    expect(notice).not.toBeInTheDocument();
+    expect(chart).toBeInTheDocument();
+    expect(compared(api)).toHaveLength(5);
+  });
+
   it('plots FP-101 as nine treatments and requests its 28 members on demand', async () => {
     const user = fakeTimerUser();
     const { grouped, respond, search } = treatmentCohort([4, 4, 4, 4, 4, 2, 2, 2, 2]);
