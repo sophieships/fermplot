@@ -44,6 +44,7 @@ from app.api.endpoints import (
     curation,
     data,
     docs,
+    event_import,
     experiment_analysis_plans,
     experiment_design,
     experiment_duplicate,
@@ -62,8 +63,11 @@ from app.api.endpoints import (
     metric_mappings,
     metric_reads,
     metrics,
+    notes,
+    oidc,
     organisms,
     profile_library,
+    reference_sets,
     report_publications,
     response_input_discovery,
     response_preview,
@@ -72,11 +76,13 @@ from app.api.endpoints import (
     run_facts,
     run_gas,
     run_opening_amounts,
+    run_pca,
     run_solutions,
     run_volumes,
     runs,
     samples,
     scientific_queries,
+    seed_links,
     settings,
     source_file_batches,
     source_file_preview,
@@ -103,6 +109,7 @@ from app.auth import configured_capabilities, enforce_delegated_policy
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.mail import email_backend
+from app.core.oidc import provider
 from app.core.origins import allowed_origins, development_hosts
 from app.core.passwords import warm_password_hasher
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
@@ -141,6 +148,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         validate_token_config()
     is_audit_strict()
     privacy_notice_url()
+    provider()
     configured_capabilities()
     email_backend()
     warm_password_hasher()
@@ -321,7 +329,14 @@ app.add_middleware(
         "If-Match",
         IDEMPOTENCY_KEY_HEADER,
     ],
-    expose_headers=["ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"],
+    expose_headers=[
+        "ETag",
+        RECEIPT_ID_HEADER,
+        REPLAYED_HEADER,
+        "Location",
+        "Retry-After",
+        "X-Export-Notice",
+    ],
 )
 if development:
     app.add_middleware(
@@ -338,6 +353,7 @@ app.include_router(source_profiles.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_split.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_batches.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
+app.include_router(oidc.router, prefix="/api", tags=["auth"])
 app.include_router(auth_recovery.router, prefix="/api", tags=["auth"])
 app.include_router(browser_errors.router, prefix="/api", tags=["browser-errors"])
 app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
@@ -363,17 +379,22 @@ app.include_router(experiment_references.router, prefix="/api", tags=["experimen
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
+app.include_router(run_pca.router, prefix="/api", tags=["runs"])
 app.include_router(run_export.router, prefix="/api", tags=["runs"])
+app.include_router(event_import.router, prefix="/api", tags=["runs"])
 app.include_router(run_facts.router, prefix="/api", tags=["runs"])
 app.include_router(run_gas.router, prefix="/api", tags=["runs"])
 app.include_router(run_volumes.router, prefix="/api", tags=["runs"])
 app.include_router(vessels.router, prefix="/api", tags=["vessels"])
 app.include_router(run_solutions.router, prefix="/api", tags=["runs"])
 app.include_router(run_calibrations.router, prefix="/api", tags=["runs"])
+app.include_router(seed_links.router, prefix="/api", tags=["runs"])
+app.include_router(notes.router, prefix="/api", tags=["notes"])
 app.include_router(run_opening_amounts.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
 app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
 app.include_router(artifact_requests.router, prefix="/api", tags=["artifacts"])
+app.include_router(reference_sets.router, prefix="/api", tags=["runs"])
 app.include_router(boards.router, prefix="/api", tags=["boards"])
 app.include_router(artifact_templates.router, prefix="/api", tags=["templates"])
 app.include_router(report_publications.router, prefix="/api", tags=["reports"])

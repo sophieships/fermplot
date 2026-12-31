@@ -19,9 +19,19 @@ UNIT_CHARS = 50
 SERIES_LABEL_CHARS = 100
 
 ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other", "setpoint"]
+UnreadReason = Literal["text", "comment", "other", "setpoint", "flag", "side", "labview_comment"]
 TimestampFormat = Literal[
-    "iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm", "mm/dd/yyyy hh:mm"
+    "iso8601",
+    "dd.mm.yyyy hh:mm:ss",
+    "mm/dd/yyyy hh:mm:ss am/pm",
+    "mm/dd/yyyy hh:mm",
+    "day_first",
+    "month_first",
+    "year_first",
+    "unix_s",
+    "unix_ms",
+    "excel_1900",
+    "excel_1904",
 ]
 
 
@@ -30,6 +40,7 @@ class Timestamp(GrammarModel):
 
     kind: Literal["timestamp"]
     format: TimestampFormat
+    clock_column: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
 
     def zero(self) -> str:
         """Return what its times count from: none, as each names its own instant."""
@@ -51,6 +62,7 @@ class ElapsedHms(GrammarModel):
     """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
 
     kind: Literal["elapsed_hms"]
+    minutes_first: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
     def zero(self) -> str:
         """Return what its times count from: the zero the run's elapsed time shares."""
@@ -250,6 +262,7 @@ class Selection:
 
 class NumberFormat(GrammarModel):
     decimal: Literal[".", ","]
+    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
     missing: tuple[str, ...] = ()
 
     @field_validator("missing")
@@ -261,3 +274,19 @@ class NumberFormat(GrammarModel):
         if any(count > 1 for count in folded.values()):
             raise ValueError("missing markers repeat, ignoring case")
         return tuple(sorted(missing))
+
+
+Position = Annotated[int, Field(ge=0)]
+
+
+class SourceQuality(GrammarModel):
+    pairs: tuple[tuple[Position, Position], ...] = ()
+    exclude: tuple[tuple[Position, str], ...] = ()
+    zero_good: tuple[tuple[Position, bool], ...] = ()
+    unknown: Literal["questionable", "bad"] = "questionable"
+
+    def validate_positions(self, width: int) -> None:
+        if any(max(p, q) >= width or p == q for p, q in self.pairs) or any(
+            p >= width for p, _ in (*self.exclude, *self.zero_good)
+        ):
+            raise ValueError("a quality rule names an invalid column")

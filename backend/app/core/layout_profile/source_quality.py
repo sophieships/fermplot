@@ -4,28 +4,9 @@ import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Annotated, Literal
 
-from pydantic import Field
-
-from app.core.layout_profile.grammar_model import GrammarModel
+from app.core.layout_profile.columns import SourceQuality
 from app.core.layout_profile.workbook_cells import Cell, cell_text
-
-Position = Annotated[int, Field(ge=0)]
-
-
-class SourceQuality(GrammarModel):
-    pairs: tuple[tuple[Position, Position], ...] = ()
-    exclude: tuple[tuple[Position, str], ...] = ()
-    zero_good: tuple[tuple[Position, bool], ...] = ()
-    unknown: Literal["questionable", "bad"] = "questionable"
-
-    def validate_positions(self, width: int) -> None:
-        if any(max(p, q) >= width or p == q for p, q in self.pairs) or any(
-            p >= width for p, _ in (*self.exclude, *self.zero_good)
-        ):
-            raise ValueError("a quality rule names an invalid column")
-
 
 WORD = re.compile(
     r"^(good|ok|bad|invalid|failed|error|disconnected|questionable|uncertain|suspect)\b", re.I

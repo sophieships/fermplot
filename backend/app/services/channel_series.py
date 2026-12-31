@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.auth import Principal
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
@@ -97,6 +98,7 @@ class ChannelSeries:
     eligible: bool
     non_numeric_count: int
     plottable_count: int
+    import_gap: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,6 +151,7 @@ class _Gathered:
     eligible: bool = False
     non_numeric_count: int = 0
     plottable_count: int = 0
+    import_gap: bool = False
 
 
 def point_reasons(stored: StoredChannel, unit_fingerprints: dict[str, str]) -> NDArray:
@@ -206,6 +209,7 @@ def read_channel_series(
     end_hours: float | None = None,
     phase_type: str | None = None,
     quality_breaks: bool = False,
+    require_complete: bool = False,
 ) -> ChannelSeriesRead:
     """Read the native series of the actor's runs from channel rows, without decimation.
 
@@ -225,6 +229,7 @@ def read_channel_series(
         end_hours: Latest elapsed hour to keep.
         phase_type: Keep only the points inside a declared phase of this type.
         quality_breaks: Keep quality-excluded points as unavailable timestamps.
+        require_complete: Refuse calculations across a channel with import omissions.
     """
     channels = fetch_stored_channels(
         db,
@@ -252,6 +257,13 @@ def read_channel_series(
 
     for stored in channels:
         channel = stored.channel
+        if require_complete and stored.import_gap:
+            raise Refusal(
+                RefusalKind.INVALID,
+                "import_gap",
+                message=f"Some readings of {stored.metric_code} were left out. "
+                "Check the run’s data sources before calculating.",
+            )
         if channel.acquisition_id not in descriptors:
             descriptors[channel.acquisition_id] = AcquisitionRead.model_validate(stored.acquisition)
         identity = ChannelSeriesIdentity(
@@ -323,6 +335,7 @@ def read_channel_series(
                 ),
             ),
         )
+        series.import_gap |= stored.import_gap
         series.selected_count += int(selected.sum())
         series.eligible = series.eligible or bool((selected & admitted).any())
         series.non_numeric_count += int((selected & missing).sum())
@@ -374,6 +387,7 @@ def read_channel_series(
                 eligible=item.eligible,
                 non_numeric_count=item.non_numeric_count,
                 plottable_count=item.plottable_count,
+                import_gap=item.import_gap,
             )
             for item in sorted(gathered.values(), key=lambda item: item.order)
             if item.selected_count or (quality_breaks and item.parts)

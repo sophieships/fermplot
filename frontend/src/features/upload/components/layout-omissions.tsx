@@ -26,8 +26,10 @@ export function LayoutOmissions({
       for (const part of role.parts) used.add(part);
     }
   }
-  const utc = fields['header.utc_pair'];
-  if (Array.isArray(utc)) used.add(utc[0]);
+  for (const value of Object.values(fields)) {
+    const time = asRecord(asRecord(value)?.time);
+    if (typeof time?.clock_column === 'number') used.add(time.clock_column);
+  }
   const excluded = headers.flatMap((name, position) => {
     if (used.has(position)) return [];
     const column = asRecord(fields[`columns.${position}`]);

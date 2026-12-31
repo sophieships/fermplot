@@ -22,6 +22,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
+from app.models.run_events import event_order
 from app.schemas.runs import KindedRunEventSummary, ProcessPhaseRead, RunEventSummary
 from app.schemas.samples import CanonicalStatus, SampleRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
@@ -122,7 +123,9 @@ def process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
 
 def kinded_run_event_summary(row: RunEvent) -> KindedRunEventSummary:
     """Include the recorded kind on an event a chart draws or Compare aligns on."""
-    return KindedRunEventSummary(**run_event_summary(row).model_dump(), event_kind=row.event_kind)
+    return KindedRunEventSummary(
+        **run_event_summary(row).model_dump(), event_kind=row.event_kind, source=row.import_source
+    )
 
 
 def read_cohort_events[EventRead: RunEventSummary](
@@ -133,7 +136,7 @@ def read_cohort_events[EventRead: RunEventSummary](
     for row in (
         db.query(RunEvent)
         .filter(RunEvent.run_id.in_(run_ids))
-        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at, RunEvent.id)
+        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), *event_order())
         .all()
     ):
         result[str(row.run_id)].append(project(row))

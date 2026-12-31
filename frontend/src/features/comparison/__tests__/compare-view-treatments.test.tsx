@@ -85,6 +85,52 @@ describe('Compare treatment mean lines', () => {
     );
   });
 
+  it('plots all 48 runs after one page confirms the selection, without a second plot request', async () => {
+    fakeTimerUser();
+    const { respond, search } = treatmentCohort([12, 12, 12, 12]);
+    const nextPage = Promise.withResolvers<void>();
+    let pages = 0;
+    serveCompare(api, async (request) => {
+      if (request.group_by !== 'treatment' && ++pages > 1) await nextPage.promise;
+      return respond(request);
+    });
+    await renderView(<CompareView />, search);
+    try {
+      await screen.findByTestId('echarts');
+      expect(plotted().means).toHaveLength(4);
+      expect(compared(api)).toHaveLength(3);
+      expect(compared(api).at(-1)?.run_ids).toHaveLength(48);
+    } finally {
+      nextPage.resolve();
+    }
+    await waitFor(() => expect(pages).toBe(4));
+    await settleChart();
+    expect(compared(api)).toHaveLength(5);
+  });
+
+  it('keeps the completed plot when the second page of metrics fails and retries', async () => {
+    const user = fakeTimerUser();
+    const { respond, search } = treatmentCohort([7, 6]);
+    const secondPage = Promise.withResolvers<never>();
+    let pages = 0;
+    serveCompare(api, (request) => {
+      if (request.group_by !== 'treatment' && ++pages === 2) return secondPage.promise;
+      return respond(request);
+    });
+    await renderView(<CompareView />, search);
+    const chart = await screen.findByTestId('echarts');
+    secondPage.reject(new TypeError('Failed to fetch'));
+
+    const notice = await screen.findByTestId('comparison-refresh-error');
+    expect(chart).toBeInTheDocument();
+    await user.click(within(notice).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(pages).toBe(4));
+    await settleChart();
+    expect(notice).not.toBeInTheDocument();
+    expect(chart).toBeInTheDocument();
+    expect(compared(api)).toHaveLength(5);
+  });
+
   it('plots FP-101 as nine treatments and requests its 28 members on demand', async () => {
     const user = fakeTimerUser();
     const { grouped, respond, search } = treatmentCohort([4, 4, 4, 4, 4, 2, 2, 2, 2]);
@@ -208,6 +254,9 @@ describe('Compare treatment mean lines', () => {
     ).toThrow('mean must contain 2 points');
     await renderView(<CompareView />, search);
     expect(within(await screen.findByTestId('treatment-strip')).getByText('n = 1')).toBeVisible();
+    expect(screen.getByTestId('treatment-strip')).toHaveTextContent(
+      'One run per treatment · Spread unavailable'
+    );
     expect(plotted().means).toHaveLength(1);
     expect(plotted().bands).toHaveLength(0);
   });

@@ -14,12 +14,13 @@ from app.core.layout_profile.columns import (
     NumberFormat,
     Selection,
     SeriesKeyColumn,
+    SourceQuality,
     TimeColumn,
+    Timestamp,
     ValueColumn,
 )
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
-from app.core.layout_profile.source_quality import SourceQuality
 
 MAX_COLUMNS = 4_096
 MAX_SHEET_NAME_CHARS = 31
@@ -62,7 +63,6 @@ class Header(GrammarModel):
     unnamed: bool = Field(default=False, exclude_if=lambda v: not v)
     across: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
     end_row: int | None = Field(default=None, ge=2, exclude_if=lambda v: v is None)
-    utc_pair: tuple[int, int, bool] | None = Field(default=None, exclude_if=lambda v: v is None)
     repeat: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @field_validator("find")
@@ -122,8 +122,12 @@ class UnreadRows(GrammarModel):
         return text.strip() in self.texts
 
 
-class LayoutProfile(GrammarModel):
-    """One role per header cell, with value columns pointing to their clocks."""
+class TableLayout(GrammarModel):
+    """A closed, frozen description of one export's layout.
+
+    ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
+    is the position of its time column in that list.
+    """
 
     grammar_version: int = Field(ge=1, le=1)
     container: Container
@@ -137,13 +141,11 @@ class LayoutProfile(GrammarModel):
     # Omit when None so profiles without optional fields keep their canonical digest.
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
-    target: Literal["timeseries", "samples"]
 
     def positional(self) -> bool:
         return (
             self.header.unnamed
             or self.header.end_row is not None
-            or self.header.utc_pair is not None
             or self.quality is not None
             or any(
                 isinstance(c, SeriesKeyColumn) and bool(c.restarts or c.parts) for c in self.columns
@@ -177,7 +179,7 @@ class LayoutProfile(GrammarModel):
         return Selection() if self.series is None else self.outside_series({self.series.select})
 
     def outside_series(self, series: Collection[str]) -> Selection:
-        """Keep the series key, identifiers and exclusion labels readable on other rows."""
+        """Keep series keys, identifiers and unread-row labels readable outside the selection."""
         key = next(iter(self.positions("series_key")), None)
         if key is not None:
             column = self.columns[key]
@@ -198,6 +200,10 @@ class LayoutProfile(GrammarModel):
         measured = (*self.positions("time"), *labels)
         return Selection(unread=frozenset(index for index in measured if index not in read))
 
+
+class LayoutProfile(TableLayout):
+    target: Literal["timeseries", "samples"]
+
     def _headers(self) -> list[tuple[str, tuple[str, ...]]]:
         own = [] if self.blocks is None else self.blocks.read
         return [
@@ -208,10 +214,6 @@ class LayoutProfile(GrammarModel):
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
-        if self.header.utc_pair:
-            a, b, _ = self.header.utc_pair
-            if a == b or min(a, b) < 0 or max(a, b) >= len(find) or b not in self.positions("time"):
-                raise ValueError("a date must be paired with a clock in the table")
         if self.quality:
             self.quality.validate_positions(len(find))
         if self.header.unnamed and (
@@ -255,6 +257,11 @@ class LayoutProfile(GrammarModel):
             raise ValueError("record types require a delimited file")
         times = set(self.positions("time"))
         values = self.positions("value")
+        for column in self.columns:
+            if isinstance(column, TimeColumn) and isinstance(column.time, Timestamp):
+                clock = column.time.clock_column
+                if clock is not None and clock not in self.positions("unread"):
+                    raise ValueError("A separate clock must name a companion column")
         if not times:
             raise ValueError("no column has the time role")
         clocks = [

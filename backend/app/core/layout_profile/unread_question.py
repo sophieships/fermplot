@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from itertools import chain
 from typing import Any
 
-from app.core.layout_profile.cells import CellRejected, is_missing, read_time
+from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, read_time
 from app.core.layout_profile.column_names import SAMPLE_NAME, SAMPLE_TYPE
-from app.core.layout_profile.columns import TimeEncoding
+from app.core.layout_profile.columns import TimeEncoding, Timestamp
+from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import UNREAD_TEXT_CHARS, UNREAD_TEXTS
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
 from app.core.layout_profile.sections import looks_valued
@@ -19,6 +21,7 @@ EVIDENCE_ROWS = 5
 _NO_MARKERS: frozenset[str] = frozenset()
 
 Rows = Sequence[tuple[int, list[str]]]
+Timed = Iterable[tuple[int, list[str]]]
 Times = Mapping[int, Collection[int]]
 Clocks = Mapping[int, TimeEncoding]
 
@@ -85,6 +88,8 @@ def _clock_status(
         text = cells[position]
         if is_missing(text, missing):
             continue
+        if isinstance(encoding, Timestamp) and encoding.clock_column is not None:
+            text = join_clock(text, cells[encoding.clock_column])
         try:
             read_time(
                 encoding, text, decimal=decimal, zone="UTC", row_number=index + 1, column_name=""
@@ -138,7 +143,7 @@ def _blocked_by_clock(
     )
 
 
-def _labels(sheet: Sheet, column: int, untimed: Rows, timed: Rows) -> list[str] | None:
+def _labels(sheet: Sheet, column: int, untimed: Rows, timed: Timed) -> list[str] | None:
     texts = [cells[column].strip() for _, cells in untimed]
     if any(_blank(text) or looks_valued(text) or len(text) > UNREAD_TEXT_CHARS for text in texts):
         return None
@@ -148,18 +153,19 @@ def _labels(sheet: Sheet, column: int, untimed: Rows, timed: Rows) -> list[str] 
     ):
         return None
     labels = list(dict.fromkeys(texts))
-    held = {sheet.matched(index, cells, column) for index, cells in timed}
-    if len(labels) > UNREAD_TEXTS or held.intersection(labels):
+    if len(labels) > UNREAD_TEXTS or any(
+        sheet.matched(i, cells, column) in labels for i, cells in timed
+    ):
         return None
     return labels
 
 
 def _question(
-    sheet: Sheet, untimed: Rows, timed: Rows, others: Rows, unread: set[int]
+    sheet: Sheet, untimed: Rows, timed: Callable[[], Timed], others: Rows, unread: set[int]
 ) -> Question | None:
     for column in range(len(untimed[0][1])):
         late = [(i, cells) for i, cells in others if _holds_more(cells, unread | {column})]
-        labels = _labels(sheet, column, untimed, [*timed, *late])
+        labels = _labels(sheet, column, untimed, chain(timed(), late))
         if labels is None:
             continue
         named = ", ".join(labels)
@@ -187,12 +193,30 @@ def _asked(
         for p, given in roles.items()
         if all(role["role"] == "value" for role in given)
     }
-    untimed = [(index, cells) for index, cells in sheet.rows if _untimed(cells, times, missing)]
-    timed = [
-        (index, cells)
-        for index, cells in sheet.rows
-        if any(not is_missing(cells[c], missing) for c in clocks)
-    ]
+    untimed = []
+    seen: list[set[str]] = [set() for _ in sheet.header]
+    for index, cells in sheet.all_rows():
+        if not _untimed(cells, times, missing):
+            continue
+        keep = len(untimed) < EVIDENCE_ROWS or not sheet.packed
+        if sheet.packed:
+            # Once a column has more labels than the grammar allows, it cannot be offered.
+            for values, text in zip(seen, cells, strict=True):
+                if len(values) <= UNREAD_TEXTS and text.strip() not in values:
+                    values.add(text.strip())
+                    keep = True
+        if keep:
+            if len(untimed) * len(cells) > 500_000 and sheet.packed:
+                raise too_many_labels()
+            untimed.append((index, cells))
+
+    def timed() -> Timed:
+        return (
+            (index, cells)
+            for index, cells in sheet.all_rows()
+            if any(not is_missing(cells[c], missing) for c in clocks)
+        )
+
     unread = {p for p, given in roles.items() if all(role["role"] == "unread" for role in given)}
     past, rejected = _past(sheet, times, clocks, decimal, missing)
     if past:
@@ -200,7 +224,9 @@ def _asked(
         if not _blocked_by_clock(sheet, offered, rejected, series_columns):
             asked = {index for index, _ in past}
             others = [(index, cells) for index, cells in sheet.trailing if index not in asked]
-            question = _question(sheet, offered, [*timed, *sheet.leading], others, unread)
+            question = _question(
+                sheet, offered, lambda: chain(timed(), sheet.leading), others, unread
+            )
             if question is not None:
                 return question
     return _question(sheet, untimed, timed, sheet.trailing, unread) if untimed else None

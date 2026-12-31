@@ -1,38 +1,12 @@
 """Group compatible time choices so the user can answer once per clock."""
 
 import re
-from collections.abc import Iterator
 
 from app.core.gas_references import is_setpoint_label
-from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
+from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.time_typing import TimeTyping, is_number
+from app.core.layout_profile.time_typing import Cells, TimeTyping, is_number
 from app.core.layout_profile.units import header_unit, time_unit
-
-_TIME_KINDS: tuple[QuestionKind, ...] = ("time_encoding", "date_order", "elapsed_unit")
-
-
-def time_questions(typings: dict[int, TimeTyping]) -> Iterator[Question]:
-    for kind in _TIME_KINDS:
-        group = {p: typing for p, typing in typings.items() if typing.ask == kind}
-        if not group:
-            continue
-        choices = [(p, choice) for p, typing in group.items() for choice in typing.choices]
-        options = []
-        for option_id in dict.fromkeys(choice.id for _, choice in choices):
-            if (
-                option_id == "unread"
-                and len(typings) == 1
-                and any(c.id == "elapsed_hms" and c.column is not None for _, c in choices)
-            ):
-                continue
-            same = [(p, choice) for p, choice in choices if choice.id == option_id]
-            sets = {f"columns.{p}": c.column for p, c in same if c.column is not None}
-            counts = [c.explains for _, c in same if c.explains is not None]
-            explains = sum(counts) if counts else None
-            options.append(Option(option_id, same[0][1].label, sets, explains))
-        evidence = tuple(cell for typing in group.values() for cell in typing.evidence)
-        yield Question("", kind, tuple(group), tuple(options), evidence, per_column=True)
 
 
 def resolve_temps(
@@ -64,7 +38,7 @@ def identifier_question(
     constants: list[int],
     clocks: list[int],
     long: bool,
-    filled: list[list[tuple[int, str]]],
+    filled: list[Cells],
     decimal: str,
     header: tuple[str, ...],
 ) -> Question:
@@ -76,7 +50,7 @@ def identifier_question(
     evidence = []
     for p in constants:
         path = f"columns.{p}"
-        row, text = filled[p][0]
+        row, text = next(iter(filled[p]))
         evidence.append(Cell(row + 1, p, text))
         numeric = is_number(text, decimal)
         if not numeric or long:

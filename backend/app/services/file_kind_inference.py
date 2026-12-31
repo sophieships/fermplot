@@ -5,9 +5,15 @@ from __future__ import annotations
 import csv
 import io
 
+from pydantic import BaseModel, Field
+
+from app.core.cedex_bio_ht import CedexBioHtReader
 from app.core.csv_processor import TIME_HOURS_HEADER, TIMESTAMP_HEADER
-from app.core.layout_profile import needs_layout_review
+from app.core.layout_profile import LayoutRefusal, needs_layout_review
+from app.core.nucleoview import NucleoViewReader
 from app.core.source_interpretation import SourceKind
+from app.core.vi_cell_xr import ViCellXrReader
+from app.schemas.assay_reader_keys import AssayReaderName
 from app.services.assay_csv import header_has_assay_columns
 from app.services.csv_reader import CsvStructureError, normalize_headers
 
@@ -49,6 +55,8 @@ def infer_file_kind(text: str) -> SourceKind | None:
 
     A header that fits both parsers, or neither, identifies no kind: the person chooses.
     """
+    if "\x00" in text or "\ufffd" in text:
+        return None
     first, header = _header_rows(text)
     is_timeseries = header is not None and any(
         TIME_HOURS_HEADER.search(cell) or TIMESTAMP_HEADER.search(cell) for cell in header
@@ -59,3 +67,44 @@ def infer_file_kind(text: str) -> SourceKind | None:
     if is_timeseries and header is not None and needs_layout_review(header, text):
         return None
     return "timeseries" if is_timeseries else "assay"
+
+
+def infer_reader(data: bytes) -> tuple[AssayReaderName | None, bool]:
+    """Return the analyzer named in the sample and whether its reader accepts it."""
+    name: AssayReaderName
+    first = data.removeprefix(b"\xef\xbb\xbf").partition(b"\n")[0]
+    if b"CEDEX BIO HT" in first and b"#ARC-FILE#" in first:
+        name, reader = "cedex_bio_ht", CedexBioHtReader
+    elif first.startswith(b"Vi-CELL XR"):
+        name, reader = "vi_cell_xr", ViCellXrReader
+    elif b"NucleoView NC-200" in data:
+        name, reader = "nucleoview", NucleoViewReader
+    else:
+        return None, False
+    try:
+        return name, bool(reader.keys(data))
+    except LayoutRefusal:
+        return name, False
+
+
+FILE_KIND_SAMPLE_BYTES = 64 * 1024
+
+
+class FileKindInference(BaseModel):
+    """The file kind a CSV header identifies, or None when the person has to choose."""
+
+    file_kind: SourceKind | None
+    reader: AssayReaderName | None = Field(default=None, exclude_if=lambda value: value is None)
+    suggestion: AssayReaderName | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+def infer_upload(data: bytes) -> FileKindInference:
+    reader, accepted = infer_reader(data)
+    if reader is not None:
+        return FileKindInference(
+            file_kind=None,
+            reader=reader if accepted else None,
+            suggestion=None if accepted else reader,
+        )
+    text = data.decode("utf-8-sig", errors="replace")
+    return FileKindInference(file_kind=infer_file_kind(text))

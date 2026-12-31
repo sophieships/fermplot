@@ -5,6 +5,7 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
 import type { FileUploadResponse } from '@/lib/api/endpoints/upload';
+import { countLabel } from '@/lib/count-label';
 import {
   type QueuedUpload,
   type UploadCompletion,
@@ -61,7 +62,11 @@ export function PlainUploadTracker({
         <UploadUnreportedAlert jobDetail={jobDetail} />
       )}
       {backendResponse && (
-        <UploadCompleteAlert response={backendResponse} profile={upload.run?.source_profile} />
+        <UploadCompleteAlert
+          details={jobDetail?.step_details}
+          response={backendResponse}
+          profile={upload.run?.source_profile}
+        />
       )}
     </>
   );
@@ -77,15 +82,24 @@ function formatTimeRange(range: number[]): string {
 
 export function UploadCompleteAlert({
   response,
+  details,
   profile,
 }: {
   response: UploadCompletion;
+  details?: Record<string, unknown>;
   profile?: SourceProfileReference | null;
 }): React.ReactElement {
+  const curate = details?.curate;
+  const count =
+    curate && typeof curate === 'object' && 'rows_curated' in curate ? curate.rows_curated : null;
   return (
-    <Alert variant="success" size="lg" className="mt-4">
+    <Alert variant={response.omitted_readings ? 'warning' : 'success'} size="lg" className="mt-4">
       <AlertTitle className="mb-2">
-        {response.is_duplicate ? 'Duplicate upload recognized' : 'Ingestion complete'}
+        {response.omitted_readings
+          ? `Imported with ${countLabel(response.omitted_readings, 'reading')} left out`
+          : response.is_duplicate
+            ? 'Duplicate upload recognized'
+            : 'Ingestion complete'}
       </AlertTitle>
       <AlertDescription size="sm" className="block">
         {response.is_duplicate ? (
@@ -96,31 +110,34 @@ export function UploadCompleteAlert({
         ) : (
           <div className="space-y-2">
             <div className="flex justify-between">
-              <span className="text-current/80">Rows Processed:</span>
+              <span className="text-current/80">Input rows</span>
               <span className="font-mono">{response.rows_processed}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-current/80">Columns Detected:</span>
+              {typeof count === 'number' && <span>{countLabel(count, 'reading')} imported</span>}
+              <span className="text-current/80">Columns detected</span>
               <span className="font-mono">{response.columns_detected.length}</span>
             </div>
-            <div className="mt-3">
-              <span className="text-current/80">Time Ranges:</span>
-              <div className="mt-1 max-h-24 overflow-y-auto">
-                {Object.entries(response.time_ranges)
-                  .slice(0, 5)
-                  .map(([variable, range]) => (
-                    <div key={variable} className="flex justify-between text-xs">
-                      <span className="text-current/80 truncate max-w-[120px]">{variable}:</span>
-                      <span className="font-mono">{formatTimeRange(range)}</span>
+            {Object.keys(response.time_ranges).length > 0 && (
+              <div className="mt-3">
+                <span className="text-current/80">Time ranges</span>
+                <div className="mt-1 max-h-24 overflow-y-auto">
+                  {Object.entries(response.time_ranges)
+                    .slice(0, 5)
+                    .map(([variable, range]) => (
+                      <div key={variable} className="flex justify-between text-xs">
+                        <span className="text-current/80 truncate max-w-[120px]">{variable}:</span>
+                        <span className="font-mono">{formatTimeRange(range)}</span>
+                      </div>
+                    ))}
+                  {Object.keys(response.time_ranges).length > 5 && (
+                    <div className="text-xs text-current/80 italic">
+                      ...and {Object.keys(response.time_ranges).length - 5} more variables
                     </div>
-                  ))}
-                {Object.keys(response.time_ranges).length > 5 && (
-                  <div className="text-xs text-current/80 italic">
-                    ...and {Object.keys(response.time_ranges).length - 5} more variables
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
         <ExcelTimeNote rows={response.excel_time_rows} filename={response.filename} />

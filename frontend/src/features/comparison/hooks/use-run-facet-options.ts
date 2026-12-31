@@ -8,11 +8,12 @@ export interface FacetOption {
 }
 
 export interface RunFacetOptions {
+  seedSource: FacetOption[];
   program: FacetOption[];
   site: FacetOption[];
 }
 
-/** Program and site values this workspace's runs carry, scoped by `scopeKey` so a workspace switch does not serve the previous one's. */
+/** Run filters in this workspace, scoped by `scopeKey` so a workspace switch does not serve the previous one's. */
 export function useRunFacetOptions({
   enabled = true,
 }: {
@@ -29,14 +30,17 @@ export function useRunFacetOptions({
 
   const facets = query.data?.facets;
   return {
+    seedSource: toOptions(facets?.seed_source?.buckets),
     program: toOptions(facets?.program.buckets),
     site: toOptions(facets?.site.buckets),
   };
 }
 
-function toOptions(buckets: readonly { value: string | number }[] | undefined): FacetOption[] {
+function toOptions(
+  buckets: readonly { value: string | number; label?: string | null }[] | undefined
+): FacetOption[] {
   return (buckets ?? []).map((bucket) => ({
     value: String(bucket.value),
-    label: String(bucket.value),
+    label: bucket.label ?? String(bucket.value),
   }));
 }
