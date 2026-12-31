@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import { excludedNotes } from '@/components/charts/figure-menu';
 import type { YAxisScale } from '@/components/charts/metric-panel-option';
@@ -53,8 +53,8 @@ interface RunOverlayChartProps {
   onZoomChange?: (window: ChartWindow | null) => void;
   logMetrics?: ReadonlySet<string>;
   onMetricScaleChange?: (codes: readonly string[], scale: YAxisScale) => void;
+  zoom?: { domain: ChartWindow; window: ChartWindow | null } | null;
   /** The x span of the Panels view, by coordinate group key. */
-  zoom?: { domain: ChartWindow; window: ChartWindow } | null;
   xDomains?: ReadonlyMap<string, ChartWindow>;
 }
 
@@ -74,31 +74,40 @@ export function RunOverlayChart({
   xDomains,
 }: RunOverlayChartProps) {
   const headingIdBase = useId();
-  const assays = assaySeriesForSnapshot(assayResults, samples);
-  const codes = [
-    ...new Set([
-      ...variables.map((entry) => entry.variable_name),
-      ...assays.series.map((entry) => entry.metricCode),
-    ]),
-  ];
-  const metricNames = new Map(
-    variables.map((variable) => [
-      variable.series_id,
-      metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
-    ])
-  );
-  for (const result of assayResults) {
-    if (result.descriptor)
-      metricNames.set(
-        assayPlotKey(result.descriptor),
-        metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol)
-      );
-  }
-  const panels = buildRunMetricPanels({ ...data, variables: [...variables] }, codes, assays, 1000);
-  const groups = runPanelGroups(panels);
-  return (
-    <div className="space-y-4" data-testid="run-overlay-chart">
-      {groups.map((group, groupIndex) => {
+  // ECharts replaces its drag controller when the option changes. Keep the plotted
+  // inputs stable while only the visible window moves.
+  const { seriesGroups, metricNames } = useMemo(() => {
+    const assays = assaySeriesForSnapshot(assayResults, samples);
+    const codes = [
+      ...new Set([
+        ...variables.map((entry) => entry.variable_name),
+        ...assays.series.map((entry) => entry.metricCode),
+      ]),
+    ];
+    const metricNames = new Map(
+      variables.map((variable) => [
+        variable.series_id,
+        metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null),
+      ])
+    );
+    for (const result of assayResults) {
+      if (result.descriptor)
+        metricNames.set(
+          assayPlotKey(result.descriptor),
+          metricNameWithoutUnit(result.metric_display_name, result.descriptor.unit_symbol)
+        );
+    }
+    const panels = buildRunMetricPanels(
+      { ...data, variables: [...variables] },
+      codes,
+      assays,
+      1000
+    );
+    return { seriesGroups: runPanelGroups(panels), metricNames };
+  }, [data, variables, assayResults, samples]);
+  const groups = useMemo(
+    () =>
+      seriesGroups.map((group) => {
         const byUnit = new Map<string, typeof group.panels>();
         for (const panel of group.panels) {
           const key = JSON.stringify([panel.descriptor.unit_id, panel.descriptor.unit_symbol]);
@@ -115,6 +124,7 @@ export function RunOverlayChart({
           })),
           hidden: leftBehind.map((panel) => panel.code),
         };
+        const groupEvents = seriesCanUseRunAnnotations(group.descriptor) ? events : [];
         const groupVariables = variables.filter(
           (variable) => seriesCoordinateKey(variable.descriptor) === group.key
         );
@@ -182,6 +192,40 @@ export function RunOverlayChart({
               `No positive values on the ${labelOf(axis.axisId)} axis to draw on a log scale; switch it to Linear.`
             );
         }
+        return {
+          group,
+          axes,
+          leftBehind,
+          layout,
+          groupAssays,
+          times,
+          plottedData,
+          axisInfo,
+          axisScales,
+          labelOf,
+          logNotes,
+          groupEvents,
+        };
+      }),
+    [seriesGroups, metricNames, data, variables, assayResults, samples, logMetrics, events]
+  );
+  return (
+    <div className="space-y-4" data-testid="run-overlay-chart">
+      {groups.map((frame, groupIndex) => {
+        const {
+          group,
+          axes,
+          leftBehind,
+          layout,
+          groupAssays,
+          times,
+          plottedData,
+          axisInfo,
+          axisScales,
+          labelOf,
+          logNotes,
+          groupEvents,
+        } = frame;
         return (
           <section
             key={group.key}
@@ -280,12 +324,14 @@ export function RunOverlayChart({
               assayResults={groupAssays}
               samples={samples}
               runClock={seriesCanUseRunAnnotations(group.descriptor)}
-              events={seriesCanUseRunAnnotations(group.descriptor) ? events : []}
+              events={groupEvents}
               onZoomChange={groups.length === 1 ? onZoomChange : undefined}
               axisScales={axisScales}
               showLegend={false}
               xDomain={zoom?.domain ?? xDomains?.get(group.key)}
-              visibleWindow={zoom?.window}
+              visibleWindow={
+                onZoomChange && groups.length === 1 ? (zoom?.window ?? null) : undefined
+              }
               seriesSlots={seriesSlots}
             />
             {logNotes.length > 0 && (

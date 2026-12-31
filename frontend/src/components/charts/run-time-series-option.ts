@@ -155,7 +155,6 @@ export interface RunTimeSeriesOptionInput {
   showLegend?: boolean;
   /** Fixed x bounds, so the chart ends at the same hour as the panels beside it. */
   xDomain?: readonly [number, number];
-  visibleWindow?: readonly [number, number];
   /** Colour slot by series id or assay group key, from `seriesColorSlots`. */
   seriesSlots?: ReadonlyMap<string, number>;
 }
@@ -273,7 +272,6 @@ export function buildRunTimeSeriesOption(
     axisScales,
     showLegend = true,
     xDomain,
-    visibleWindow,
     seriesSlots,
   }: RunTimeSeriesOptionInput
 ): RunTimeSeriesOption {
@@ -442,14 +440,13 @@ export function buildRunTimeSeriesOption(
       outerBoundsContain: 'axisLabel',
     },
     dataZoom: [
-      insideTimeZoom(visibleWindow),
+      insideTimeZoom(),
       ...(drawsZoomSlider
         ? [
             {
               type: 'slider' as const,
-              ...(visibleWindow
-                ? { startValue: visibleWindow[0], endValue: visibleWindow[1] }
-                : { start: 0, end: 100 }),
+              start: 0,
+              end: 100,
               // The slider's end label sits right of the plot; with no right axis the margin
               // cannot hold it, and the x axis already shows the window while dragging.
               showDetail: multiAxis,

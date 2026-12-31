@@ -1,6 +1,5 @@
 import type { EChartsInstance } from 'echarts-for-react';
 import { useLayoutEffect, useRef } from 'react';
-import type { MetricPanelOption } from './metric-panel-option';
 
 interface SavedZoom {
   start: number;
@@ -12,13 +11,13 @@ interface SavedZoom {
 // layout cleanup and restore it before paint only if the time axis still matches.
 export function useChartZoom(
   instance: EChartsInstance | null,
-  option: MetricPanelOption,
+  option: object | null,
   xDomain: readonly [number, number],
   window?: readonly [number, number] | null
 ) {
   const savedZoomRef = useRef<SavedZoom | null>(null);
   useLayoutEffect(() => {
-    if (!instance) return;
+    if (!instance || !option || instance.isDisposed()) return;
     if (window !== undefined) {
       // Replacing the option mid-drag ends the gesture. Only restore a controlled
       // window when a refresh or an explicit reset has changed the live axis.

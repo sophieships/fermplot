@@ -28,7 +28,12 @@ import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import { showChartCursor } from './chart-cursor';
-import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
+import {
+  type ChartWindow,
+  type DataZoomEvent,
+  dataZoomWindow,
+  keyboardWindow,
+} from './chart-window';
 import { EChart } from './echart';
 import { PANEL_RIGHT_PX } from './event-label-placement';
 import { FigureItems, type PanelContext, useGridFigure, visibleOption } from './figure-menu';
@@ -282,24 +287,12 @@ export function MetricPanel({
     const at = (x: number) => Number(instance.convertFromPixel({ xAxisIndex: 0 }, x));
     const [start, end] = visibleWindow ?? [at(option.grid.left), at(box.width - PANEL_RIGHT_PX)];
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-    const pan = event.shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight');
-    if (pan || key === '+' || key === '=' || key === '-') {
-      const width = pan ? end - start : (end - start) * (key === '-' ? 2 : 0.5);
-      if (key === '-' && width / 2 >= chart.xDomain[1] - chart.xDomain[0]) {
-        zoomRef.current?.(null);
-        return;
-      }
-      const center = pan
-        ? (start + end) / 2 + (key === 'ArrowLeft' ? -width : width) / 4
-        : (cursorHours ?? (start + end) / 2);
-      const left = Math.max(
-        chart.xDomain[0],
-        Math.min(center - width / 2, chart.xDomain[1] - width)
-      );
+    const nextWindow = keyboardWindow(event, chart.xDomain, [start, end], cursorHours);
+    if (nextWindow) {
       instance.dispatchAction({
         type: 'dataZoom',
-        startValue: left,
-        endValue: Math.min(left + width, chart.xDomain[1]),
+        startValue: nextWindow[0],
+        endValue: nextWindow[1],
       });
       return;
     }

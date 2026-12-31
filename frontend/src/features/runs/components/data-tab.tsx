@@ -97,7 +97,9 @@ export function DataTab({
     [pointHour]
   );
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
-  const [zoom, setZoom] = useState<{ domain: ChartWindow; window: ChartWindow } | null>(null);
+  const [zoom, setZoom] = useState<{ domain: ChartWindow; window: ChartWindow | null } | null>(
+    null
+  );
   const visibleWindow = zoom?.window ?? null;
   const [previousRunId, setPreviousRunId] = useState(runId);
   if (previousRunId !== runId) {
@@ -263,8 +265,23 @@ export function DataTab({
   const onZoomChange =
     groups.length === 1 && pointHour === null && domain
       ? (window: ChartWindow | null) =>
-          setZoom((current) => (window ? { domain: current?.domain ?? domain, window } : null))
+          setZoom((current) => ({ domain: current?.domain ?? domain, window }))
       : undefined;
+  // A reset can be followed by another zoom before the debounced full read returns.
+  if (zoom && !visibleWindow && selection.start_hours === undefined && !refreshing && !error) {
+    setZoom(null);
+  }
+  const overlayVariables = useMemo(
+    () =>
+      selectedCodes.flatMap(
+        (code) => data?.variables.filter((entry) => entry.variable_name === code) ?? []
+      ),
+    [selectedCodes, data]
+  );
+  const overlayResults = useMemo(
+    () => overlay.results.filter((result) => selectedCodes.includes(result.metric_code)),
+    [overlay.results, selectedCodes]
+  );
   const groupDomains = useMemo(
     () =>
       new Map(
@@ -296,9 +313,6 @@ export function DataTab({
     );
   }
 
-  const overlayVariables = selectedCodes.flatMap((code) => {
-    return data.variables.filter((entry) => entry.variable_name === code);
-  });
   const flagged = panels.some(
     (panel) =>
       panel.flaggedPoints.length > 0 ||
@@ -395,7 +409,7 @@ export function DataTab({
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setZoom(null);
+                  setZoom((current) => current && { ...current, window: null });
                   if (pointHour !== null) plot.clearPoint();
                 }}
               >
@@ -458,9 +472,7 @@ export function DataTab({
             runName={runName}
             data={data}
             variables={overlayVariables}
-            assayResults={overlay.results.filter((result) =>
-              selectedCodes.includes(result.metric_code)
-            )}
+            assayResults={overlayResults}
             samples={overlay.samples}
             events={events}
             slotColor={slotColor}
