@@ -5,13 +5,13 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { readDurableCommand, sessionCommandHold } from '@/hooks/use-durable-command';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import type { StagedSourceFileReceipt } from '@/lib/api/endpoints/source-files';
 import { sourceFilesAPI, type TableChoice } from '@/lib/api/endpoints/source-files';
-import { signedInStorageKey } from '@/lib/storage';
+import { removeSession, signedInStorageKey, writeSessionJson } from '@/lib/storage';
 import { SourceFileSplitBodySchema } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -19,6 +19,7 @@ import { draftLayout, type LayoutAnswers } from '../lib/layout-answers';
 import { SPLIT_OPERATION } from '../lib/layout-split';
 import { type MatchRoute, opening } from '../lib/profile-matches';
 import type { ReviewFile } from '../lib/upload-destination';
+import { reviewSlot, type SavedLayout, trackReview, useReplaceReview } from './source-review';
 import { plainUploadRefusal } from './use-plain-upload';
 import { useRulePreview } from './use-rule-preview';
 
@@ -32,7 +33,14 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
     queryFn:
       stagedId === null
         ? skipToken
-        : ({ signal }) => sourceFilesAPI.inspect(stagedId, target, { signal }),
+        : ({ signal, client, queryKey }) =>
+            sourceFilesAPI.inspect(
+              stagedId,
+              target,
+              { signal },
+              trackReview(client, scopeKey, stagedId, queryKey)
+            ),
+    retry: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
 }
@@ -41,12 +49,18 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: ReviewFile, timezone: string, existingId?: string) {
+export function useLayoutReview(
+  file: ReviewFile | SavedLayout,
+  timezone: string,
+  existingId?: string
+) {
+  const restored = 'stagedId' in file ? file : null;
+  const savedId = 'staged' in file ? file.staged.id : restored?.stagedId;
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const signature = commandSignature(
     'source_files.stage',
-    'staged' in file ? [file.staged.id] : [file.name, file.size, file.lastModified]
+    file instanceof File ? [file.name, file.size, file.lastModified] : [savedId]
   );
   const slot = signedInStorageKey(scopeKey, signature);
   const hold = useMemo(() => sessionCommandHold(slot), [slot]);
@@ -68,12 +82,15 @@ export function useLayoutReview(file: ReviewFile, timezone: string, existingId?:
       }
     },
   });
-  const stagedId =
-    existingId ?? ('staged' in file ? file.staged.id : (stage.receipt?.result.id ?? null));
-  const [choice, setChoice] = useState<TableChoice>(PROPOSED);
-  const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
-  const [route, setRoute] = useState<MatchRoute>('matches');
+  const stagedId = existingId ?? savedId ?? stage.receipt?.result.id ?? null;
+  const replaceReview = useReplaceReview(scopeKey, stagedId);
+  const [choice, setChoice] = useState<TableChoice>(restored?.choice ?? PROPOSED);
+  const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>(
+    restored?.answered ?? {}
+  );
+  const [route, setRoute] = useState<MatchRoute>(restored?.route ?? 'matches');
 
+  const [name, setName] = useState(restored?.profileName ?? file.name.replace(/\.[^.]+$/, ''));
   const inspectionOf = (target: TableChoice) => inspectionOptions(scopeKey, stagedId, target);
   const inspection = useQuery({ ...inspectionOf(choice), enabled: splitting === null });
   // The table shown changes only once its inspection is in: a refused choice keeps the last one.
@@ -101,17 +118,41 @@ export function useLayoutReview(file: ReviewFile, timezone: string, existingId?:
       ? inspection.data?.library
       : undefined;
   const rules = useRulePreview(
-    splitting?.recovering ? null : stagedId,
+    splitting || reinspect.isPending ? null : stagedId,
     opened === null && !library?.length ? profile : null,
-    zone
+    zone,
+    { initialEdits: restored?.edited }
   );
 
-  const answer = (key: string, optionId: string) =>
+  const target = reinspect.isPending ? reinspect.variables : choice;
+  const key = existingId ? null : reviewSlot(scopeKey);
+  const { edited } = rules;
+  useEffect(() => {
+    if (!key) return;
+    if (splitting) removeSession(key);
+    else if (stagedId)
+      writeSessionJson(key, {
+        stagedId,
+        name: file.name,
+        timezone,
+        choice: target,
+        answered,
+        edited,
+        route,
+        profileName: name,
+      });
+  }, [key, stagedId, file.name, timezone, target, answered, route, edited, splitting, name]);
+
+  const answer = (key: string, optionId: string) => {
+    if (answers[key] !== optionId) replaceReview();
     setAnswered((current) => ({
       ...current,
       [choiceKey]: { ...current[choiceKey], [key]: optionId },
     }));
+  };
   const choose = (target: TableChoice) => {
+    replaceReview();
+    if (reinspect.isPending) void client.cancelQueries(inspectionOf(reinspect.variables));
     if (opened && 'extend' in opened) setRoute(opened.extend);
     reinspect.mutate(target, { onSuccess: () => setChoice(target) });
   };
@@ -128,8 +169,12 @@ export function useLayoutReview(file: ReviewFile, timezone: string, existingId?:
   };
 
   return {
+    name,
+    setName,
     stage: () =>
-      'staged' in file ? undefined : stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
+      file instanceof File
+        ? stage.run(signature, (key) => sourceFilesAPI.stage(file, key))
+        : undefined,
     staging: stage.busy,
     stageError: stage.error,
     stagedId,
@@ -138,6 +183,7 @@ export function useLayoutReview(file: ReviewFile, timezone: string, existingId?:
     choice,
     choosing: reinspect.isPending ? reinspect.variables : null,
     choiceError: reinspect.error,
+    retryChoice: () => reinspect.variables && choose(reinspect.variables),
     choose,
     chooseTable,
     tableQuestion,

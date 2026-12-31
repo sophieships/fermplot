@@ -2,6 +2,7 @@ import { isAssayReader, type ReadAs, type ReviewFile, readAsLabel } from '@/feat
 import {
   type AssayReaderName,
   type AssayReaderOptions,
+  type ReviewTracker,
   type SourceFileInspection,
   sourceFilesAPI,
 } from '@/lib/api/endpoints/source-files';
@@ -109,7 +110,9 @@ export function acceptsCsv(read: Reading, kind: ReadAs) {
   );
 }
 
-export async function readDrop(file: ReviewFile, id: string): Promise<Reading> {
+export type TrackDrop = (id: string, ...request: unknown[]) => ReviewTracker;
+
+export async function readDrop(file: ReviewFile, id: string, track: TrackDrop): Promise<Reading> {
   const detail = await sourceFilesAPI.get(id, { retry: dropRetry });
   const previous = detail.ingested_source;
   const row = {
@@ -144,7 +147,11 @@ export async function readDrop(file: ReviewFile, id: string): Promise<Reading> {
   const inspection = await sourceFilesAPI.inspect(
     id,
     { sheet: null, headerRow: null },
-    { retry: dropRetry }
+    {
+      retry: dropRetry,
+      headers: plain === 'timeseries' ? { Prefer: 'return=representation' } : {},
+    },
+    track(id, 'inspection', null)
   );
   const matched = inspection.matches.length || inspection.library?.length;
   const unmapped = plain && !acceptsCsv({ ...row, inspection }, plain);

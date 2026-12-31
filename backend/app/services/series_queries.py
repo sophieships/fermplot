@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, Sequence
 from uuid import UUID
@@ -424,6 +424,30 @@ def prepare_series(
         phase_type=selection.phase_filter,
         quality_breaks=treatments is not None,
     )
+    gaps = {item.identity.key for item in result.series if item.import_gap}
+    if gaps:
+        calculating = include_summary or collector is not None
+        for item in result.series:
+            if not item.import_gap:
+                continue
+            identity = item.identity
+            if collector is not None and collector.at_times is not None:
+                collector.at_times.withhold(identity)
+            action = "Series withheld" if calculating else "Series incomplete"
+            diagnostics.append(
+                series_diagnostic(
+                    AnalysisWarningCode.IMPORT_GAP,
+                    f"{action} for run '{identity.run_id}', metric '{identity.variable_name}'. "
+                    "Some readings were left out during import.",
+                    run_id=identity.run_id,
+                    variable_name=identity.variable_name,
+                )
+            )
+        if calculating:
+            result = replace(
+                result,
+                series=tuple(item for item in result.series if item.identity.key not in gaps),
+            )
     growth_anchor_metrics = tuple(
         sorted(
             growth_metric_codes.intersection(

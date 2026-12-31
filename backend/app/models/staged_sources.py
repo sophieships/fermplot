@@ -137,3 +137,32 @@ class StagedSourceFileLayout(Base):
     )
     sheet: Mapped[str | None] = mapped_column(Text)
     layout_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class SourcePreviewJob(Base):
+    """Private request and result, deleted on promotion, deletion or expiry sweep."""
+
+    __tablename__ = "source_preview_jobs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["id", "workspace_id"],
+            ["jobs.id", "jobs.workspace_id"],
+            name="fk_source_preview_job",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["source_file_id", "workspace_id"],
+            ["staged_source_files.id", "staged_source_files.workspace_id"],
+            name="fk_source_preview_file",
+            ondelete="CASCADE",
+        ),
+        Index("idx_source_preview_file", "source_file_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    source_file_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    request: Mapped[str] = mapped_column(Text)
+    catalog_epoch: Mapped[int] = mapped_column(BigInteger)
+    result: Mapped[str | None] = mapped_column(Text)
+    layout_signature: Mapped[str | None] = mapped_column(Text)

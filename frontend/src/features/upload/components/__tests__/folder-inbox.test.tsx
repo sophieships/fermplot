@@ -1,14 +1,17 @@
-import { fireEvent, screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 import { ingestionJob } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
-import { inspectionOf } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { inspectionOf, previewOf } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { profileMatch } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
 import {
   FILE_KIND,
   INSPECTION,
   inspectionReply,
   JOB,
+  PREVIEW,
   SOURCE_FILE,
   STAGE,
+  settle,
   stagedFile,
   stagedFiles,
   stubUploadApi,
@@ -120,4 +123,36 @@ it('checks accepted readers and multiple vessels on the staged bytes before impo
   expect(screen.getAllByText('Needs one answer')).toHaveLength(2);
   expect(screen.getByRole('button', { name: 'Confirm runs and import 0 files' })).toBeDisabled();
   expect(uploads(api)).toHaveLength(0);
+});
+
+it('follows a large arrival through worker inspection and preview without uploading it again', async () => {
+  vi.useFakeTimers();
+  try {
+    const api = folderApi([{ ...arrival, size_bytes: 50 * 1024 * 1024 }]);
+    const job = '/api/source-files/{source_file_id}/jobs/{job_id}';
+    api.on('get', INSPECTION, { job_id: 'inspection', state: 'queued' });
+    api.on('get', job, inspectionReply(inspectionOf({ matches: [profileMatch('exact')] })));
+    api.on('post', PREVIEW, { job_id: 'preview', state: 'running' });
+    await renderUpload();
+    await press('Inbox');
+    await press(review);
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByText('Waiting to read file…')).toBeVisible();
+    await act(async () => vi.advanceTimersByTimeAsync(1600));
+    await settle();
+    expect(api.lastRequest('get', job).pathParams).toEqual({
+      source_file_id: stagedFile.id,
+      job_id: 'inspection',
+    });
+    expect(screen.getByText('Reading file…')).toBeVisible();
+    api.on('get', job, previewOf());
+    await act(async () => vi.advanceTimersByTimeAsync(1600));
+    await settle();
+    expect(api.lastRequest('get', job).pathParams.job_id).toBe('preview');
+    expect(screen.getByText('Choose a run')).toBeVisible();
+    expect(stagedFiles(api)).toHaveLength(0);
+    expect(uploads(api)).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -303,6 +303,7 @@ def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeries
         actor,
         run_ids=(run_id,),
         metric_codes=sorted(codes),
+        require_complete=True,
         qualities=DEFAULT_QUALITY_FILTER,
     ).series
     outlet, rates, dry_outlet = _composition_rates(db, run_id, declaration.gas, channels, metrics)

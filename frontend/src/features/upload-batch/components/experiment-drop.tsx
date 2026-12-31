@@ -15,6 +15,7 @@ import {
   readAsLabel,
   readChoices,
   SELECT_CLASS,
+  SourceReviewProgress,
   StageFiles,
 } from '@/features/upload';
 import { importText } from '@/lib/import-message';
@@ -134,6 +135,7 @@ export function ExperimentDrop({
               ? readChoices(file, limits.data).filter((value) => value !== 'specified_schema')
               : [];
           const target = read?.duplicate ?? read?.queued;
+          const progressId = plan.inspecting?.file === file ? plan.inspecting.id : read?.id;
           const waiting = file && 'staged' in file && !read?.queued && !read?.splitId;
           const open = file !== null && editing === file;
           const label = read ? readingLabel(read) : '';
@@ -165,6 +167,9 @@ export function ExperimentDrop({
                       )}
                     </>
                   )}
+                  {progressId && !open && !read?.splitId && locked && (
+                    <SourceReviewProgress id={progressId} reading={!read} />
+                  )}
                   {file && staging.failure === file && (
                     <p role="alert">{importText('drop_remove_failed')}</p>
                   )}
@@ -173,7 +178,7 @@ export function ExperimentDrop({
                   ) : problem ? (
                     <p className="text-destructive">Not readable · {problem}</p>
                   ) : !read ? (
-                    <p>Reading…</p>
+                    !progressId && <p>Reading…</p>
                   ) : read.splitId ? (
                     <span> · Split submitted</span>
                   ) : target ? (

@@ -24,15 +24,38 @@ def inbox(delegated, tmp_path, monkeypatch):
     headers = _bearer(secret)
     path = str(uuid4())
 
-    def stage(version):
+    def stage(version, content=None):
         return client.post(
             "/api/source-files",
             headers={**headers, "Idempotency-Key": str(uuid4())},
             data={"folder": "Controller", "watch_path": path, "version": version},
-            files={"file": ("run.csv", PLAIN_CSV + f"{version + 1},0.3\n".encode(), "text/csv")},
+            files={
+                "file": (
+                    "run.csv",
+                    content or PLAIN_CSV + f"{version + 1},0.3\n".encode(),
+                    "text/csv",
+                )
+            },
         )
 
     return client, engine, stage, headers, minted["credential"]["id"]
+
+
+def test_large_arrival_keeps_its_header_and_uses_the_inspection_worker(inbox):
+    client, _, stage, _, _ = inbox
+    data = PLAIN_CSV.ljust(50 * 1024 * 1024, b"\n")
+    response = stage(1, data)
+    assert response.status_code == 201, response.text
+    (file,) = client.get("/api/source-files?inbox=true", headers=HUMAN).json()["items"]
+    assert file["size_bytes"] == len(data)
+    assert file["inbox"]["folder"] == "Controller"
+    assert file["inbox"]["file_kind"] == "timeseries"
+    path = f"/api/source-files/{file['id']}"
+    pending = client.get(f"{path}/inspection", headers={**HUMAN, "Prefer": "return=representation"})
+    assert pending.status_code == 202, pending.text
+    job = f"{path}/jobs/{pending.json()['job_id']}"
+    assert client.get(job, headers=HUMAN).json()["state"] == "queued"
+    assert client.delete(job, headers=HUMAN).status_code == 204
 
 
 def test_watched_copy_links_to_the_run_of_a_manual_upload(inbox):
@@ -128,6 +151,6 @@ def test_folder_staging_does_not_spend_the_issuers_budget(inbox, monkeypatch):
 def test_downgrade_explains_revoked_grant(inbox, guarded_database):
     client, _, _, _, credential = inbox
     assert client.post(f"/api/api-tokens/{credential}/revoke", headers=HUMAN).is_success
-    refused = _alembic(guarded_database, "downgrade", "run_templates_20261231")
+    refused = _alembic(guarded_database, "downgrade", "source_preview_jobs_20261231")
     assert refused.returncode != 0
     assert "including expired or revoked" in refused.stderr

@@ -132,6 +132,7 @@ class AnalysisWarningCode(StrEnum):
     SERIES_DOWNSAMPLED = "series_downsampled"
     MISSING_ABSOLUTE_TIMESTAMPS = "missing_absolute_timestamps"
     MISSING_RELATIVE_TIME = "missing_relative_time"
+    IMPORT_GAP = "import_gap"
     NON_NUMERIC_SKIPPED = "non_numeric_skipped"
     NO_CURATED_MEASUREMENTS = "no_curated_measurements"
     RESOLVER_EXCLUSION = "resolver_exclusion"

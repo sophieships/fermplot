@@ -51,7 +51,6 @@ RUNS = [
 ]
 SERIES = ("series", (1,), ["Vessel = Run1", "Vessel = Run2", "No column names the series"])
 FEED = ("unread_rows", (0,), ["Leave out rows labelled Feed", "Read rows labelled Feed"])
-OFFLINE = ("time_not_numeric", "C9")
 
 
 def _by_run(first: object, second: object) -> dict[str, object]:
@@ -88,13 +87,13 @@ CASES = {
         [HEAD, *SIX, ["Feed", None, "below detection", 26.2, "probe", "x"]],
         SIX_ROLES,
         [],
-        {"": ("value_not_numeric", "C8")},
+        {"": (6, 12, [])},
     ),
     "a date in a value column of a footer": (
         [HEAD, *SIX, ["Footer", None, date(2024, 6, 13), None, "printed", "archive"]],
         SIX_ROLES,
         [],
-        {"": ("layout_cell_type_mismatch", "C8")},
+        {"": (6, 12, [])},
     ),
     "a number in a notes column": (
         [HEAD, *SIX, ["Total", None, None, None, 44.1, "archive", "ok"]],
@@ -111,7 +110,7 @@ CASES = {
         ],
         SIX_ROLES,
         TWO_TABLES,
-        {"t1": ("time_not_numeric", "B8"), "t2": "layout_answer_invalid"},
+        {"t1": ("clock_restart", "B9"), "t2": "layout_answer_invalid"},
     ),
     "a time of day in a value column stored as text": (
         [
@@ -122,7 +121,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": ("value_not_numeric", "C8")},
+        {"": (7, 14, [])},
     ),
     "a second table with no times": (
         [
@@ -133,7 +132,7 @@ CASES = {
         ],
         SIX_ROLES,
         TWO_TABLES,
-        {"t1": ("time_missing", "B8"), "t2": "layout_answer_invalid"},
+        {"t1": (6, 12, []), "t2": "layout_answer_invalid"},
     ),
     "a timed notes row": (
         [
@@ -144,7 +143,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": ("value_not_numeric", "C9")},
+        {"": (8, 13, [])},
     ),
     "a footer of totals": (
         [
@@ -156,7 +155,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": ("time_missing", "B8")},
+        {"": (7, 12, [])},
     ),
     "a second timestamped table": (
         [
@@ -173,13 +172,13 @@ CASES = {
         [*RUNS, [None, "Run2"]],
         [TEXT, TEXT, HOURS, value(2), NOTE, NOTE],
         [SERIES, FEED],
-        _by_run((3, 3, [4]), ("time_missing", "C8")),
+        _by_run((3, 3, [4]), (3, 2, [4])),
     ),
     "an unlabelled row past the table before a timed row": (
         [*RUNS, ["S6", "Run2", 2, 7.7]],
         [TEXT, TEXT, HOURS, value(2), NOTE, NOTE],
         [SERIES, FEED],
-        _by_run((3, 3, [4]), ("time_missing", "C8")),
+        _by_run((3, 3, [4]), (3, 3, [4])),
     ),
     "a notes row past the table with one pH": (
         _elapsed([7.1] * 6),
@@ -188,14 +187,14 @@ CASES = {
         {
             f"{ph},{key}": outcome
             for ph, read in (("identifier", (3, 2, [4])), ("value", (3, 5, [4])))
-            for key, outcome in _by_run(read, OFFLINE).items()
+            for key, outcome in _by_run(read, (4, 3 if ph == "identifier" else 5, [4])).items()
         },
     ),
     "a notes row past the table with changing pH": (
         _elapsed([7.1, 7.2, 7.3, 7.4, 7.5, 7.6]),
         [TEXT, TEXT, HOURS, value(2), HOURS, value(4), NOTE, NOTE],
         [SERIES, FEED],
-        _by_run((3, 5, [4]), OFFLINE),
+        _by_run((3, 5, [4]), (4, 5, [4])),
     ),
 }
 
@@ -322,14 +321,14 @@ def test_text_in_a_clock_cell_does_not_resume_readings_past_the_table():
     proposal = _draft(data)
 
     assert _questions(proposal) == [SERIES]
-    assert _outcome(data, proposal, ("1:Run2",)) == OFFLINE
+    assert _outcome(data, proposal, ("1:Run2",)) == (3, 3, [])
 
 
 @pytest.mark.parametrize(
     ("clock", "feed_run", "unread", "choices", "outcome"),
     [
-        ("offline", "Run2", [], ("1:Run2",), ("time_missing", "C8")),
-        ("--", "Run2", [], ("1:Run2",), ("time_missing", "C8")),
+        ("offline", "Run2", [], ("1:Run2",), (4, 4, [])),
+        ("--", "Run2", [], ("1:Run2",), (4, 4, [])),
         (
             "n/a",
             "Run1",
@@ -358,15 +357,12 @@ def test_leaving_out_rows_when_readings_resume_past_the_table(
 
 
 @pytest.mark.parametrize(
-    ("feed_run", "offline_run", "first", "second"),
-    [
-        ("Run1", "Run2", (3, 3, [8]), OFFLINE),
-        ("Run2", "Run1", OFFLINE, (4, 4, [8])),
-    ],
+    ("feed_run", "offline_run"),
+    [("Run1", "Run2"), ("Run2", "Run1")],
     ids=["feed-in-run-1", "feed-in-run-2"],
 )
 def test_a_series_can_leave_out_its_feed_and_skip_an_unreadable_clock_in_another_run(
-    feed_run, offline_run, first, second
+    feed_run, offline_run
 ):
     feed = ["Feed", feed_run, None, 8.4, "fed 50 mL", "pump 2"]
     data = one_sheet([*VESSELS, feed, ["S7", offline_run, "offline", 7.7], ["S8", "Run2", 3, 7.8]])
@@ -375,7 +371,7 @@ def test_a_series_can_leave_out_its_feed_and_skip_an_unreadable_clock_in_another
     assert _questions(proposal) == [SERIES, FEED]
     choices = product(*([o.id for o in q.options] for q in proposal.questions))
     assert {",".join(choice): _outcome(data, proposal, choice) for choice in choices} == _by_run(
-        first, second
+        (3, 3, [8]), (4, 4, [8])
     )
 
 
@@ -415,7 +411,10 @@ def test_a_row_past_the_table_holding_a_timed_reading_is_not_asked_about():
     proposal = _draft(data)
 
     assert [q.kind for q in proposal.questions] == []
-    assert _outcome(data, proposal, ()) == ("time_missing", "B9")
+    result = execute(data, answer(proposal, {}), timezone=None)
+    assert len(result["raw_records"]) == 14
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert [(r["cell"], r["text"]) for r in group["items"]] == [("'Vessel 1'!C9", "8.3")]
 
 
 def test_a_row_past_the_table_whose_time_is_an_uncached_formula_is_not_asked_about():
@@ -424,7 +423,11 @@ def test_a_row_past_the_table_whose_time_is_an_uncached_formula_is_not_asked_abo
     proposal = _draft(data)
 
     assert _questions(proposal) == [STRAIN_QUESTION]
-    assert _outcome(data, proposal, ("identifier",)) == ("layout_formula_uncached", "C6")
+    result = execute(data, answer(proposal, {"q1": "identifier"}), timezone=None)
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert group["code"] == "layout_formula_uncached"
+    assert [(r["row"], r["time_text"], r["text"]) for r in group["items"]] == [(6, "=60", "400")]
+    assert _read_rows(result) == [2, 3, 4, 5, 7]
 
 
 def test_a_label_a_row_above_the_header_holds_is_not_offered_for_a_row_past_the_table():

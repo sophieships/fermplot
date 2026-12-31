@@ -26,8 +26,8 @@ function keyRefusal(failure: unknown): string | null {
 /** Stages an analyser file once and reads the keys an upload with `reader` must map. */
 export function useAssayReader(file: ReviewFile, reader: AssayReaderName, existingId?: string) {
   const { scopeKey } = useCurrentUser();
-  const stage = useStagedFile(file, !existingId);
-  const stagedId = existingId ?? stage.stagedId;
+  const stage = useStagedFile('staged' in file ? null : file, !existingId);
+  const stagedId = existingId ?? ('staged' in file ? file.staged.id : stage.stagedId);
 
   const keys = useQuery({
     queryKey: ['source-file-assay-reader-keys', scopeKey, stagedId, reader],

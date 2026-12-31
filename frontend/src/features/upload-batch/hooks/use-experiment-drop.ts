@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { isAssayReader, type ReadAs, type ReviewFile } from '@/features/upload';
+import { isAssayReader, type ReadAs, type ReviewFile, trackReview } from '@/features/upload';
 import { commandSignature, useCommandReplay } from '@/hooks/use-command-replay';
 import { type AssayReaderOptions, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
@@ -17,6 +17,7 @@ import {
   fileProblem,
   type Reading,
   readDrop,
+  type TrackDrop,
 } from '../lib/drop-reading';
 import {
   type Assignment,
@@ -54,11 +55,15 @@ export function useExperimentDrop(
     queryFn: ({ signal }) => uploadAPI.limits({ signal }),
     staleTime: Infinity,
   });
+  const track: TrackDrop = (id, ...request) =>
+    trackReview(client, scopeKey, id, ['drop', id, ...request]);
+  const [inspecting, setInspecting] = useState<{ file: ReviewFile; id: string } | null>(null);
   const reviewing = useRef(new Map<ReviewFile, Reading>());
   const staging = useDropStage(async (file, id) => {
+    setInspecting({ file, id });
     let read: Reading;
     try {
-      const source = await readDrop(file, id);
+      const source = await readDrop(file, id, track);
       const failed = reviewing.current.get(file);
       if (failed && !source.duplicate) {
         read = {
@@ -70,12 +75,13 @@ export function useExperimentDrop(
           answered: true,
         };
         setEditing(file);
-      } else read = await resolveReading(file, source, scopeKey, timezone);
+      } else read = await resolveReading(file, source, scopeKey, timezone, track);
       reviewing.current.delete(file);
     } catch (error) {
       logError(error, { operation: 'inspectDrop' });
       read = { id, digest: '', error: fileProblem(error) };
     }
+    setInspecting(null);
     setReadings((current) => new Map(current).set(file, read));
   });
   const files = items.flatMap((row) => ('file' in row ? [row.file] : []));
@@ -308,7 +314,8 @@ export function useExperimentDrop(
       const initial = await sourceFilesAPI.inspect(
         source.id,
         { sheet: null, headerRow: null },
-        { retry: dropRetry, signal: controller.signal }
+        { retry: dropRetry, signal: controller.signal },
+        track(source.id, 'inspection', null)
       );
       const match = initial.matches.find((m) => m.profile.revision.id === revision);
       if (!match)
@@ -317,8 +324,8 @@ export function useExperimentDrop(
           method: undefined,
           failure: importText('layout_not_matched'),
         });
-      const { method, verify } = await profileMethod(match, timezone);
-      const inspection = await methodInspection(source.id, initial, method);
+      const { method, verify } = await profileMethod(match, timezone, track);
+      const inspection = await methodInspection(source.id, initial, method, track);
       const fingerprint = inspection?.layout_fingerprint ?? source.inspection?.layout_fingerprint;
       for (const [other, read] of new Map([[file, source], ...readings])) {
         if (controller.signal.aborted) return;
@@ -339,7 +346,8 @@ export function useExperimentDrop(
               : await sourceFilesAPI.inspect(
                   read.id,
                   { sheet: method.sheet ?? null, headerRow: null },
-                  { retry: dropRetry, signal: controller.signal }
+                  { retry: dropRetry, signal: controller.signal },
+                  track(read.id, 'inspection', method.sheet ?? null)
                 );
           if (
             other !== file &&
@@ -416,6 +424,7 @@ export function useExperimentDrop(
   }
   return {
     rows,
+    inspecting,
     ready,
     staging,
     editing,
