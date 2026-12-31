@@ -16,6 +16,7 @@ from app.core.layout_profile.columns import (
 )
 from app.core.layout_profile.executor import read_file
 from app.core.layout_profile.grammar import (
+    MAX_COLUMNS,
     Container,
     Header,
     NumberFormat,
@@ -61,6 +62,8 @@ class EventTable:
     header: tuple[str, ...]
 
     def read(self, data: bytes, columns: EventColumns, timezone: str | None) -> list[EventRow]:
+        if len(self.header) > MAX_COLUMNS:
+            raise bound_refusal("columns", MAX_COLUMNS, len(self.header))
         roles: dict[int, Column] = {
             columns.time: TimeColumn(role="time", time=columns.clock),
             columns.label: TagColumn(role="tag"),

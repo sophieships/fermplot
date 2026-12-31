@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import Base64Bytes, Field, field_validator
 
-from app.core.layout_profile.events import EventColumns
+from app.core.layout_profile import EventColumns
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import Closed, Digest
 
@@ -13,7 +13,7 @@ class EventFile(Closed):
     filename: str = Field(min_length=1, max_length=255, pattern=r"^[^/\\]+\.(?i:csv|tsv|txt|xlsx)$")
     content: Base64Bytes
     sheet: str | None = None
-    header_row: int = Field(default=1, ge=1)
+    header_row: int = Field(default=1, ge=1, strict=True)
     columns: EventColumns | None = None
     timezone: str | None = None
     kinds: dict[str, str] = Field(default_factory=dict)

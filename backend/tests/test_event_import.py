@@ -120,7 +120,7 @@ def test_excel_sheet_matches_run_names_and_places_local_times(logbook):
                 [
                     ["Run", "Time", "Event"],
                     ["V2", datetime.fromisoformat("2026-01-01T10:00"), "Harvest"],
-                    ["V1", "2026-01-01T09:00:00+02:00", "Inoculation"],
+                    ["V1", "2026-01-01T09:00:00+02:00", "Feed start"],
                     ["V1", "2026-11-01T01:30:00", "DST"],
                     ["V3", "2026-01-01T10:00:00", "missing"],
                 ]
@@ -144,6 +144,7 @@ def test_excel_sheet_matches_run_names_and_places_local_times(logbook):
     _apply(logbook, file, review)
     first = client.get(f"{path}/events", headers=headers).json()["events"]
     other = client.get(f"/api/runs/{second}/events", headers=headers).json()["events"]
+    assert first[0]["event_kind"] == "feed_start"
     assert [e["event_ts_utc"] for e in first] == ["2026-01-01T07:00:00Z"]
     assert [(e["event_ts_utc"], e["source"]["sheet"], e["source"]["filename"]) for e in other] == [
         ("2026-01-01T18:00:00Z", "Events", "book.xlsx")

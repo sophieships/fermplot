@@ -8,8 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import payload_digest, sha256_hex
 from app.core.elapsed import project_instant
-from app.core.layout_profile.events import EventRow, event_table
-from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile import EventRow, LayoutRefusal, event_table
 from app.core.strict_timestamp import ParsedTimestamp
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, ProcessPhase, Run, RunEvent, Sample, TargetType
@@ -83,7 +82,13 @@ def _changes(
 ) -> None:
     matches = _match(previous, incoming)
     matched = set(matches.values())
-    referenced = set(db.scalars(select(Sample.run_event_id).where(Sample.run_id.in_(runs))))
+    referenced = set(
+        db.scalars(
+            select(Sample.run_event_id).where(
+                Sample.run_id.in_(runs), Sample.run_event_id.is_not(None)
+            )
+        )
+    )
     for start, end in db.execute(
         select(ProcessPhase.start_event_id, ProcessPhase.end_event_id).where(
             ProcessPhase.run_id.in_(runs)
@@ -101,14 +106,9 @@ def _changes(
             if preview.skipped:
                 keep = "Kept because some rows were skipped"
         else:
-            same = (
-                before.model_copy(
-                    update={
-                        "source": before.source.model_copy(update={"sha256": after.source.sha256})
-                    }
-                )
-                == after
-            )
+            # A new workbook hash alone does not change a row or its original evidence.
+            exclude = {"source": {"sha256"}}
+            same = before.model_dump(exclude=exclude) == after.model_dump(exclude=exclude)
             action = "unchanged" if same else "changed"
         if before and before.source.edited:
             keep = "Kept manual edit"
@@ -145,7 +145,7 @@ def _review(
     preview: EventPreview,
     *,
     lock: bool,
-) -> None:
+) -> str:
     assert file.columns
     multiple = file.columns.run is not None
     source = RunEvent.import_source
@@ -171,12 +171,21 @@ def _review(
         )
     )
     kinds = list(db.scalars(select(EventKind).where(EventKind.retired_at.is_(None))))
-    if not set(file.kinds.values()) <= {k.code for k in kinds}:
+    active = {k.code for k in kinds}
+    if not set(file.kinds.values()) <= active:
         raise _invalid("Choose an active event kind for each label.")
-    aliases = {label.casefold(): k.code for k in kinds for label in (k.label, k.code, *k.aliases)}
+    aliases = {
+        label.casefold(): k.code
+        for k in kinds
+        for label in (k.label, k.code, k.code.replace("_", " "), *k.aliases)
+    }
     saved = {}
     for event in previous:
-        if event.import_source is not None and not event.import_source["edited"]:
+        if (
+            event.import_source is not None
+            and not event.import_source["edited"]
+            and event.event_kind in active
+        ):
             saved[event.event_type] = event.event_kind
     digest = sha256_hex(file.content)
     incoming = []
@@ -228,6 +237,13 @@ def _review(
             )
         )
     _changes(db, runs, previous, incoming, preview)
+    return payload_digest(
+        {
+            "file": digest,
+            "preview": preview.model_dump(mode="json"),
+            "runs": {str(run.id): run.data_revision for run in runs.values()},
+        }
+    )
 
 
 def preview_events(
@@ -246,8 +262,8 @@ def preview_events(
         rows = table.read(file.content, file.columns, file.timezone)
     except LayoutRefusal as exc:
         raise _invalid(str(exc)) from exc
-    _review(db, workspace_id, run_id, file, rows, preview, lock=lock)
-    return preview.model_copy(update={"digest": payload_digest(preview.model_dump(mode="json"))})
+    digest = _review(db, workspace_id, run_id, file, rows, preview, lock=lock)
+    return preview.model_copy(update={"digest": digest})
 
 
 def apply_events(
@@ -261,12 +277,13 @@ def apply_events(
             message="Events changed. Preview the file again.",
         )
     touched = set()
-    for change in preview.changes:
-        if change.keep is not None or change.action == "unchanged":
-            continue
+    changes = [c for c in preview.changes if c.keep is None and c.action != "unchanged"]
+    ids = [c.event_id for c in changes if c.event_id is not None]
+    existing = {e.id: e for e in db.scalars(select(RunEvent).where(RunEvent.id.in_(ids)))}
+    for change in changes:
         touched.add(change.run_id)
         event = (
-            db.get_one(RunEvent, change.event_id)
+            existing[change.event_id]
             if change.event_id
             else RunEvent(id=uuid4(), run_id=change.run_id, created_by=context.audit.actor_name)
         )
