@@ -3,9 +3,9 @@
 from fractions import Fraction
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
-from app.db.database import SessionLocal
+from app.db.database import SessionLocal, scientific_read_session
 from app.models.domain import MeasurementType, Unit
 from app.services.scientific_catalog import (
     stale_observation_count,
@@ -127,6 +127,40 @@ def test_no_default_unit_ignores_unit_edits_but_rejects_cycles(requires_postgres
         db.flush()
         with pytest.raises(ValueError, match="cycle"):
             unit_evidence_fingerprints(db)
+
+
+def test_a_read_snapshot_reads_unit_evidence_once_and_the_next_one_sees_catalogue_edits(
+    authored_run,
+):
+    statements = []
+    with SessionLocal() as writer:
+        bind = writer.get_bind()
+        glucose = writer.scalars(
+            select(MeasurementType).where(MeasurementType.code == "glucose")
+        ).one()
+        with scientific_read_session(bind) as reader:
+            event.listen(
+                reader.connection(),
+                "before_cursor_execute",
+                lambda _conn, _cursor, statement, *_: statements.append(statement),
+            )
+            first = unit_evidence_fingerprints(reader)
+            glucose.basis = "dry_weight"
+            writer.flush()
+            edited = unit_evidence_fingerprints(writer)
+            assert edited[str(glucose.id)] != first[str(glucose.id)]
+            writer.commit()
+            assert not workspace_has_stale_catalogue(reader, INGEST_WORKSPACE_ID)
+            statements.clear()
+            assert unit_evidence_fingerprints(reader) == first
+            assert statements == []
+
+            reader.commit()
+            assert unit_evidence_fingerprints(reader) == edited
+
+        with scientific_read_session(bind) as reader:
+            assert unit_evidence_fingerprints(reader) == edited
+            assert workspace_has_stale_catalogue(reader, INGEST_WORKSPACE_ID)
 
 
 def test_stale_total_is_a_separate_command_from_the_startup_seed(authored_run):

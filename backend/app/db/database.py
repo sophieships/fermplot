@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.env import env_int
 from app.db.engines import create_utc_engine
+from app.db.scientific_read import ScientificReadSession
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
@@ -89,7 +90,7 @@ def scientific_read_session(
             connection = connection.execution_options(
                 isolation_level="REPEATABLE READ", postgresql_readonly=True
             )
-            with Session(bind=connection, autoflush=False) as db:
+            with ScientificReadSession(bind=connection, autoflush=False) as db:
                 with transaction_budget(
                     db.connection(),
                     timeout_ms=effective_timeout_ms,
