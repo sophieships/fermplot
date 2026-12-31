@@ -1,6 +1,6 @@
 .PHONY: proving-ground-import proving-ground
 PROVING_LAB = $(if $(LAB),--lab "$(LAB)")
-PROVING_COMMAND = uv run python -m tests.proving_ground --browser $(PROVING_LAB) $(if $(DRIVER),--driver "$(abspath $(DRIVER))") $(if $(AGENT),--agent "$(abspath $(AGENT))")
+PROVING_COMMAND = uv run python -m tests.proving_ground --browser $(PROVING_LAB) $(if $(PREPARED),--prepared "$(abspath $(PREPARED))") $(if $(DRIVER),--driver "$(abspath $(DRIVER))") $(if $(AGENT),--agent "$(abspath $(AGENT))")
 
 proving-ground-import:
 	$(BACKEND_SYNC)

@@ -5,20 +5,23 @@ from pathlib import Path
 
 from tests.proving_ground.generate import generate
 from tests.proving_ground.imports import inspect_lab
-from tests.proving_ground.manifest import LABS, load, trial_folder
+from tests.proving_ground.manifest import LABS, trial_folder
+from tests.proving_ground.packages_io import copy_inputs
 
 
-def build(root: Path, lab: str | None) -> list[str]:
+def build(root: Path, lab: str | None, prepared: Path | None = None) -> list[str]:
     names = [lab] if lab else [p.parent.name for p in sorted(LABS.glob("*/lab.toml"))]
     revision = {
         "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
         "dirty": bool(subprocess.check_output(["git", "status", "--porcelain"])),
     }
     (root / "revision.json").write_text(json.dumps(revision))
+    if prepared:
+        copy_inputs(prepared, root / "prepared")
+        return ["prepared"]
     for name in names:
         directory = root / name
         try:
-            load(LABS / name).catalog()
             checks = inspect_lab(directory, generate(LABS / name, directory))
         except Exception as exc:  # noqa: BLE001 - a broken recipe must not discard the other trials
             directory.mkdir(exist_ok=True)
@@ -38,7 +41,9 @@ def build(root: Path, lab: str | None) -> list[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lab", choices=[p.parent.name for p in LABS.glob("*/lab.toml")])
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--prepared", type=Path)
+    source.add_argument("--lab", choices=[p.parent.name for p in LABS.glob("*/lab.toml")])
     parser.add_argument("--browser", action="store_true")
     driver = parser.add_mutually_exclusive_group()
     driver.add_argument("--driver", type=Path, default=Path(__file__).with_name("scripted.mjs"))
@@ -46,7 +51,7 @@ def main() -> None:
     args = parser.parse_args()
     root = trial_folder()
     print(root, flush=True)
-    names = build(root, args.lab)
+    names = build(root, args.lab, args.prepared)
     if args.browser:
         from tests.proving_ground.browser import run
 
