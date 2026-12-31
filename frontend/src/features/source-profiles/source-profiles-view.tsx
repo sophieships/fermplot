@@ -1,3 +1,4 @@
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
@@ -14,14 +15,26 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useSourceProfilePages } from './hooks/use-source-profiles';
+
+const PROFILE_PAGE = 25;
 
 export default function SourceProfilesView() {
-  const query = useSourceProfilePages();
-  const { principal } = useCurrentUser();
+  const { principal, scopeKey, isSwitching } = useCurrentUser();
+  const query = useInfiniteQuery({
+    queryKey: ['source-profiles', scopeKey, 'pages'],
+    enabled: !isSwitching,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      sourceProfilesAPI.list(
+        { limit: PROFILE_PAGE, ...(pageParam ? { cursor: pageParam } : {}) },
+        { signal }
+      ),
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  });
   const canUpload = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const profiles = query.data?.pages.flatMap((page) => page.items) ?? [];
 
