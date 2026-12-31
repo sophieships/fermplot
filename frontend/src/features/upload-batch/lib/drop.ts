@@ -2,7 +2,7 @@ import { logError } from '@/lib/error-utils';
 import { importText } from '@/lib/import-message';
 import type { ArchiveItem } from './archive';
 
-export type DropItem = ArchiveItem;
+export type DropItem = ArchiveItem & { dropId?: number };
 
 async function* walk(entry: FileSystemEntry): AsyncGenerator<DropItem> {
   const path = entry.fullPath.slice(1);

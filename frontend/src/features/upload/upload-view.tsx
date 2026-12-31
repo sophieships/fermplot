@@ -22,7 +22,7 @@ import { JobOutput } from './components/job-output';
 import { OpenUploads } from './components/open-uploads';
 import type { DestinationSelection } from './components/upload-destination-picker';
 import { readAsLabel } from './components/upload-read-options';
-import { useIngestionJobs } from './hooks/use-ingestion-jobs';
+import { RecentJobs, useIngestionJobs } from './hooks/use-ingestion-jobs';
 import type { ChosenRun } from './lib/layout-split';
 
 const uploadRoute = getRouteApi('/_dashboard/upload');
@@ -61,16 +61,13 @@ function AcceptedFormats(): React.ReactElement | null {
 }
 
 function RecentUploads({
-  refreshKey,
+  recent,
   suppressUnavailable,
 }: {
-  refreshKey: number;
+  recent: ReturnType<typeof useIngestionJobs>;
   suppressUnavailable: boolean;
 }): React.ReactElement {
-  const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({
-    limit: RECENT_UPLOAD_COUNT,
-    refreshKey,
-  });
+  const { data, isPending, isError, error, retry, isFetching } = recent;
   const warning =
     isError && !suppressUnavailable ? (
       <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
@@ -147,6 +144,7 @@ export default function UploadView() {
   const [initialDestination] = useState(() => initialDestinationFromUrl(search));
   // Bumped when queue state or a terminal outcome changes so this durable list stays live.
   const [uploadChanges, setUploadChanges] = useState(0);
+  const recent = useIngestionJobs({ limit: RECENT_UPLOAD_COUNT, refreshKey: uploadChanges });
   const [statusUnavailable, setStatusUnavailable] = useState(false);
 
   function refreshRecentUploads(): void {
@@ -204,25 +202,27 @@ export default function UploadView() {
           {choice && target.isError && !target.data && (
             <LoadError error={target.error} onRetry={() => void target.refetch()} />
           )}
-          <FileUpload
-            target={{
-              run,
-              fixed: search.run_id !== undefined,
-              check: checkRun,
-              choose: (next) => {
-                setPicked(next ? { scopeKey, run: next } : null);
-                if (search.run_id) void navigate({ search: {}, replace: true });
-              },
-            }}
-            scopeKey={scopeKey}
-            onUploadQueued={refreshRecentUploads}
-            onUploadComplete={refreshRecentUploads}
-            onStatusUnavailableChange={setStatusUnavailable}
-            destinationAccess={destinationAccess}
-            initialDestination={run ? null : initialDestination}
-            onDestinationBound={destinationBound}
-            readOnlyReason={canUpload ? null : VIEWER_REASON}
-          />
+          <RecentJobs.Provider value={recent.data?.jobs ?? []}>
+            <FileUpload
+              target={{
+                run,
+                fixed: search.run_id !== undefined,
+                check: checkRun,
+                choose: (next) => {
+                  setPicked(next ? { scopeKey, run: next } : null);
+                  if (search.run_id) void navigate({ search: {}, replace: true });
+                },
+              }}
+              scopeKey={scopeKey}
+              onUploadQueued={refreshRecentUploads}
+              onUploadComplete={refreshRecentUploads}
+              onStatusUnavailableChange={setStatusUnavailable}
+              destinationAccess={destinationAccess}
+              initialDestination={run ? null : initialDestination}
+              onDestinationBound={destinationBound}
+              readOnlyReason={canUpload ? null : VIEWER_REASON}
+            />
+          </RecentJobs.Provider>
           <OpenUploads
             scopeKey={scopeKey}
             onUploadComplete={refreshRecentUploads}
@@ -235,7 +235,7 @@ export default function UploadView() {
             <CardTitle>Recent uploads</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <RecentUploads refreshKey={uploadChanges} suppressUnavailable={statusUnavailable} />
+            <RecentUploads recent={recent} suppressUnavailable={statusUnavailable} />
             <Button asChild variant="outline" size="sm">
               <Link to="/data-library">See all data sources</Link>
             </Button>

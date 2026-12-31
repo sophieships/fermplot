@@ -25,7 +25,37 @@ the archive and encrypted entries are refused. An ambr station package stays int
 
 Inspection compares each table with saved workspace layouts and built-in examples.
 A possible match needs review. Analyzer reports use the reader identified from their
-content, with metric choices for the keys in the full file.
+content, with metric choices for the keys in the full file. Approving a layout saves a
+workspace profile. The other files must match that revision exactly before they can use
+it. This browser remembers analyzer choices for your account and workspace when the
+reader, keys and units match. It also remembers manual choices between time series
+and assays for CSVs with the same layout fingerprint.
+
+Check the proposed run for each file. Suggestions come from the file name, reactor folder,
+sheet or vessel names across the inspected table. If several files share only a reactor
+folder, confirm that they belong together. Repeated reactor names across folders or
+drops need a separate choice for each experiment. A saved workbook layout uses its own
+sheet for the run proposal. For runs created on the same day you can make one choice
+to add to the existing runs or create new ones, then adjust individual rows.
+
+Confirm any saved series selection before importing it. When no CSV measurement column
+matches a metric, review the column mapping. For a table with several vessels, import
+the individual runs first, then review the layout and split the table. Matching vessels
+use the run IDs from that folder and drop. Check each destination before submitting.
+For layouts that cannot split, export separate files.
+
+Confirm the ready files together. An unreadable or unresolved row stays out of the import.
+Select files and assign them together when their names differ but they belong to one run.
+A duplicate names the earlier file. For a partly imported file, choose Review unread
+series to split the remaining vessels under the original layout. If a job fails,
+choose Review again to restage the original file on this page. A new, empty run with
+only failed imports leaves the default list until you retry it.
+Remove deletes the staged copy. If you leave early, Upload lists the files still staged
+from your last drop in this browser.
+
+The first staged upload for a new run sends `new_run_name` to `POST /api/upload`.
+Subsequent files use the returned `run_id`. Each upload has its own idempotency key.
+Leave the page open while the browser submits the files.
 
 ## Event logs
 
