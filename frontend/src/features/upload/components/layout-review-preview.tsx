@@ -35,10 +35,7 @@ function overBound(context: Context): boolean {
 function refusalFacts(context: Context): Fact[] {
   if (overBound(context)) {
     return [
-      [
-        'Limit on',
-        typeof context.bound === 'string' ? context.bound.replaceAll('_', ' ') : context.bound,
-      ],
+      ['Limit on', typeof context.bound === 'string' ? humanizeCode(context.bound) : context.bound],
       ['Limit', context.limit],
       ['Found', context.found],
     ];
