@@ -350,7 +350,7 @@ class SheetTable:
         return typed(value)
 
     def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[Cell] | None]]:
-        """Yield each data row's sheet index with its cells, or None for a blank row.
+        """Yield sheet rows, with None for blank rows.
 
         Cells outside the selection are unchecked. Errors in a time-series value
         or clock retain their text and are flagged for the omission report.
@@ -360,8 +360,8 @@ class SheetTable:
             if self.sections and row in self.sections.repeated:
                 continue
             self._refuse_stray(row)
-            if self.unread is not None and self.unread.holds(
-                self._text(row, self.left + self.unread.column)
+            if self.unread and any(
+                r.holds(self._text(row, self.left + r.column)) for r in self.unread.rules()
             ):
                 cells: list[Cell] = [
                     self._text(row, self.left + position) for position in range(width)

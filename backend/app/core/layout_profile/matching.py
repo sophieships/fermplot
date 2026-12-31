@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -27,6 +27,7 @@ from app.core.layout_profile.grammar import (
     LayoutProfile,
     WorkbookContainer,
 )
+from app.core.layout_profile.label_review import changed_labels
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.refusal import LayoutRefusal
@@ -92,17 +93,14 @@ def _trimmed(line: str, container: DelimitedContainer) -> tuple[str, ...]:
 
 def unreviewed_quality(layout: LayoutProfile, table: Table | SheetTable) -> bool:
     header = layout.read_header()
-    return (
-        layout.target == "timeseries"
-        and layout.quality is None
-        and quality_signal(
-            header,
-            (
-                [cell_text(c) for c in cells]
-                for _, cells in table.rows(len(header), layout.outside_selection())
-                if cells is not None
-            ),
-        )
+
+    def rows() -> Iterator[list[str]]:
+        for _, cells in table.rows(len(header), layout.outside_selection()):
+            if cells is not None:
+                yield [cell_text(c) for c in cells]
+
+    return layout.target == "timeseries" and (
+        changed_labels(layout, rows()) or layout.quality is None and quality_signal(header, rows())
     )
 
 
@@ -252,7 +250,7 @@ def match[Key: Hashable](
     if (
         draft is None
         or proposal is None
-        or quality_signal(draft.header, (row for _, row in draft.rows))
+        or quality_signal(draft.header, (row for _, row in draft.all_rows()))
     ):
         return matches
     drafted = settled_columns(proposal)
@@ -262,7 +260,7 @@ def match[Key: Hashable](
             continue
         same_clocks = only_clock_units_changed(item.layout, draft.header)
         if same_clocks or _holds_a_reading(item.layout, draft.header):
-            matches.partial[item.key] = adapt(
+            adapted = adapt(
                 item.layout,
                 draft.header,
                 drafted,
@@ -270,4 +268,8 @@ def match[Key: Hashable](
                 units=draft.units,
                 same_clocks=same_clocks,
             )
+            if adapted.layout is None or not changed_labels(
+                adapted.layout, (row for _, row in draft.all_rows())
+            ):
+                matches.partial[item.key] = adapted
     return matches

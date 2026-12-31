@@ -366,8 +366,31 @@ def test_reviewed_layout_rechecks_quality_and_missing_codes(xlsx, before, after)
         if xlsx
         else propose_sheet(read_sheet(data))
     )
-    layout = answer(draft, {})
+    layout = answer(draft, {q.id: "none" for q in draft.questions})
     known = _known("clean", data, layout)
     matches = _workbook if xlsx else _delimited
     assert "clean" in matches(data, known).exact
     assert matches(file(after), known) == Matches()
+
+
+@pytest.mark.parametrize("xlsx", [False, True])
+@pytest.mark.parametrize(
+    ("label", "last"), [("Type", "QC"), ("Status", "failed"), ("Sample", "S9")]
+)
+def test_layout_detects_new_reference_or_repeated_sample_but_allows_renaming(xlsx, label, last):
+    def table(first, second):
+        rows = [["Time (h)", label, "pH"], [0, first, 7], [1, second, 6]]
+        return one_sheet(rows) if xlsx else "\n".join(",".join(map(str, r)) for r in rows).encode()
+
+    data = table("S1", "S2")
+    draft = (
+        propose_workbook(data, survey_workbook(data)).proposal
+        if xlsx
+        else propose_sheet(read_sheet(data))
+    )
+    (question,) = draft.questions
+    layout = answer(draft, {question.id: "none"})
+    known = _known("reviewed", data, layout)
+    matches = _workbook if xlsx else _delimited
+    assert "reviewed" in matches(table("S9", "S10"), known).exact
+    assert matches(table("S9", last), known) == Matches()

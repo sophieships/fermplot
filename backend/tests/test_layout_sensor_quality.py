@@ -27,7 +27,6 @@ def test_bad_readings_do_not_remove_another_sensors_values(good, bad, uncertain,
     assert result["raw_records"][3]["raw_metadata"] == {"questionable": True}
     assert not result["raw_records"][4]["raw_metadata"]
     assert result["metadata"]["accounting"]["source_marks"] == [
-        {"column": 1, "reason": "bad", "count": 1, "rows": [3]},
         {"column": 1, "reason": "questionable", "count": 1, "rows": [4]},
     ]
 
@@ -39,9 +38,13 @@ def test_confirm_a_repeated_placeholder_once(placeholder):
     (question,) = draft.questions
     result = execute(data, answer(draft, {question.id: "omit"}), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [50, 48]
-    assert result["metadata"]["accounting"]["source_marks"] == [
-        {"column": 1, "reason": "placeholder", "count": 2, "rows": [3, 4]}
-    ]
+    (group,) = result["metadata"]["accounting"]["omissions"]
+    assert (
+        group["reason"],
+        group["count"],
+        group["items"][0]["row"],
+        group["items"][0]["end_row"],
+    ) == ("confirmed missing code", 2, 3, 4)
     kept = execute(data, answer(draft, {question.id: "keep"}), timezone=None)
     assert [r["value_raw"] for r in kept["raw_records"]] == ["50", placeholder, placeholder, "48"]
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from itertools import chain, islice
 
 from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
@@ -13,6 +13,7 @@ from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.joint_keys import combined
+from app.core.layout_profile.label_review import Labels
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
@@ -32,17 +33,9 @@ def series_question(
     decimal: str,
     tag: int | None,
     candidates: Sequence[int],
-    labels: Collection[int],
+    labels: Labels,
 ) -> Question | None:
-    """Return the series question a file's clock breaks raise, or None when they raise none.
-
-    A restart always raises it, and so does a ``labels`` column whose few values change.
-    Repeated times raise it only when a candidate column splits the clocks into series
-    without a break; otherwise they are read as written. Each option names a key column
-    and the series it selects; keys grammar 1 cannot express, a column that splits only
-    some breaks or a pair of columns, are offered without fields, with the number of
-    breaks each explains.
-    """
+    """Offer keys for varying labels even when the clock never breaks."""
     header = sheet.header
 
     def instants(index: int, cells: list[str]) -> Iterator[tuple[Clock, float]]:
@@ -75,6 +68,8 @@ def series_question(
     count = breaks = 0
     restart = False
     for index, cells in sheet.all_rows():
+        if index in labels.excluded or (clocks and not any(cells[p].strip() for p in clocks)):
+            continue
         count += 1
         for c, values in distinct.items():
             if len(values) <= MAX_LABELS:
@@ -95,41 +90,50 @@ def series_question(
                         explained[c] += 1
             last[clock] = when, cells
     group = [c for c in identifiers if len(distinct[c]) > 1] or identifiers[:1]
-    if group and (restart or len(group) > 1) and all("" not in distinct[c] for c in group):
+    if group and all("" not in distinct[c] for c in group):
         starts = []
         prior = {}
         for i, row in sheet.all_rows():
+            if i in labels.references:
+                continue
             key = tuple(row[c].strip() for c in group)
             for (clock, _), when in instants(i, row):
                 if when == 0 and prior.get((key, clock), 0) > 0:
-                    starts.append(i)
+                    if not starts or starts[-1] != i:
+                        starts.append(i)
                 prior[key, clock] = when
         if starts or len(group) > 1:
-            return combined(sheet.all_rows(), header, group, starts)
+            return combined(
+                ((i, row) for i, row in sheet.all_rows() if i not in labels.references),
+                header,
+                group,
+                starts,
+                labels.excluded,
+            )
     named = {
         c
         for c in candidates
         if VESSEL_NAME.fullmatch(header[c].split(" / ")[-1]) and len(distinct[c]) > 1
     }
     samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c])}
-    grouping = named.union(c for c in labels if 1 < len(distinct[c]) <= count // 2)
+    grouping = named.union(c for c in labels.columns if len(distinct[c].keys() - {""}) > 1)
     pool = [
         c
         for c in candidates
-        if (
-            bool(breaks) and "" not in distinct[c] and len(distinct[c]) > 1
-            if c in samples
-            else c in grouping or 1 < len(distinct[c]) <= breaks + 1
-        )
+        if c in grouping or ("" not in distinct[c] and 1 < len(distinct[c]) <= breaks + 1)
     ]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):
         raise too_many_labels()
-    pool.sort(key=lambda c: (c not in named, -explained[c]))
+    if len(grouping) > MAX_CANDIDATES:
+        raise too_many_labels()
+    pool.sort(key=lambda c: (c not in grouping, c not in named, -explained[c]))
     pool = pool[:MAX_CANDIDATES]
 
     def clean(columns: Sequence[int]) -> bool:
         latest: dict[tuple[Clock, tuple[str, ...]], float] = {}
         for index, cells in sheet.all_rows():
+            if index in labels.excluded:
+                continue
             key = tuple(cells[c].strip() for c in columns)
             for clock, when in instants(index, cells):
                 if (prior := latest.get((clock, key))) is not None and when <= prior:
@@ -146,13 +150,11 @@ def series_question(
     if not viable and not restart:
         return None
     options: list[Option] = []
-    identifiers = {f"columns.{c}": {"role": "unread", "reason": "text"} for c in named}
     for c in viable:
         for key in distinct[c]:
             if not key:
                 continue
             sets = {
-                **identifiers,
                 f"columns.{c}": {"role": "series_key"},
                 "series": {"select": key},
             }
@@ -163,13 +165,17 @@ def series_question(
     options.append(
         Option(
             "none",
-            "No column names the series",
-            {} if restart else {**identifiers, "series": None},
+            "No column names the series" if restart else "Read these labels as one series",
+            {} if restart else {"series": None},
             0,
         )
     )
     columns = tuple(sorted(viable or pool))
     evidence = tuple(islice(chain.from_iterable(shown.values()), EVIDENCE_BREAKS))
+    if not evidence:
+        evidence = tuple(
+            Cell(i + 1, p, row[p]) for i, row in islice(sheet.all_rows(), 2) for p in columns
+        )
     return Question("", "series", columns, tuple(options), evidence)
 
 

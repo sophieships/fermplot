@@ -3,9 +3,11 @@
 import re
 
 from app.core.gas_references import is_setpoint_label
+from app.core.layout_profile.column_names import INSTRUMENT
 from app.core.layout_profile.proposal import Cell, Option, Question
+from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
 from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.time_typing import Cells, TimeTyping, is_number
+from app.core.layout_profile.time_typing import Cells, TimeTyping, is_number, time_role, type_time
 from app.core.layout_profile.units import header_unit, time_unit
 
 
@@ -22,6 +24,48 @@ def resolve_temps(
             ):
                 del typings[p]
                 numbers.append(p)
+
+
+def process_time(
+    sheet: Sheet,
+    filled: list[Cells],
+    decimal: str,
+    typings: dict[int, TimeTyping],
+    questions: list[Question],
+) -> None:
+    if typings:
+        return
+    instruments = [p for p, name in enumerate(sheet.header) if INSTRUMENT.search(name)]
+    if not instruments:
+        return
+    possible = [p for p in instruments if re.search("acquisition|duration", sheet.header[p], re.I)]
+    if len(possible) == 1:
+        p = possible[0]
+        name = sheet.header[p]
+        typed = type_time(
+            p,
+            INSTRUMENT.sub("Time", name),
+            filled[p],
+            decimal,
+            sheet.units[p] if sheet.units is not None else None,
+        )
+        if typed and typed.clock:
+            typings[p] = typed
+            if typed.time:
+                options = (
+                    Option(
+                        "process",
+                        f"Use {name} as process time",
+                        {f"columns.{p}": time_role(typed.time)},
+                    ),
+                )
+                questions.append(Question("", "time_column", (p,), options, typed.evidence))
+            return
+    raise LayoutRefusal(
+        LAYOUT_NOT_TABULAR,
+        "Which column gives sample time? Add sample times and their unit.",
+        {"reason": "sample_time"},
+    )
 
 
 def clocks_for(position: int, clocks: list[int]) -> list[int]:

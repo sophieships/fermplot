@@ -8,8 +8,8 @@ from app.core.layout_profile.column_names import (
     SAMPLE_NAME,
     UNIT_NAME,
     VESSEL_NAME,
+    count_columns,
     metadata,
-    summary,
 )
 from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.sections import looks_valued, title_key
@@ -20,8 +20,9 @@ from app.core.layout_profile.vessels import vessel_label
 def needs_layout_review(header: list[str], text: str) -> bool:
     """Check the bounded upload sample before preselecting the plain time-series reader."""
     names = [cell.strip() for cell in header]
-    if summary(names) or any(
+    if count_columns(names) or any(
         metadata(name)
+        or name.casefold() in {"validation", "status", "approval", "freigabe"}
         or VESSEL_NAME.fullmatch(name)
         or SAMPLE_NAME.fullmatch(name)
         or UNIT_NAME.fullmatch(name)

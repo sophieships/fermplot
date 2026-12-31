@@ -5,10 +5,12 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
+from app.core.layout_profile.cells import is_missing
 from app.core.layout_profile.column_names import COMMENT_NAME, TAG_NAME
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.source_quality import WORD, status
+from app.core.layout_profile.time_typing import Cells
 from app.core.layout_profile.vessels import value_roles
 
 QUALITY_NAME = re.compile(
@@ -82,12 +84,16 @@ def quality_signal(header: Sequence[str], rows: Iterable[Sequence[str]]) -> bool
 
 
 class QualityReview:
-    def __init__(self, sheet: Sheet) -> None:
+    def __init__(self, sheet: Sheet, filled: list[Cells]) -> None:
         self.sheet = sheet
         self.columns = {}
         status_fields = _status_columns(sheet.header)
         for q, name in enumerate(sheet.header):
-            labels = {t.strip().casefold() for _, t in sheet.cells(q) if t.strip()}
+            if not (QUALITY_NAME.search(name) or q in status_fields) and not all(
+                WORD.match(t) for _, t in filled[q]
+            ):
+                continue
+            labels = {t.casefold() for _, t in filled[q]}
             if COMMENT_NAME.search(name) or (
                 len(labels) == 1
                 and TAG_NAME.search(name)
@@ -100,29 +106,35 @@ class QualityReview:
                     all(WORD.match(t) for t in labels)
                     or (
                         q in status_fields
-                        and any(
-                            status(t, None) != "unknown" or t in {"true", "false"} for t in labels
+                        and all(
+                            status(t, None) != "unknown" or t in {"true", "false"} or t.isdecimal()
+                            for t in labels
                         )
                     )
                 )
             ):
                 self.columns[q] = labels
 
-    def _placeholders(self, columns: Sequence[int]) -> list[tuple[int, str, int]]:
-        found = []
-        for p in columns:
-            hits = Counter(
-                t.strip() for _, t in self.sheet.cells(p) if SENTINEL.fullmatch(t.strip())
-            )
-            for text, count in hits.items():
-                if count < 2 and not any(
-                    cells[p].strip() == text and any(_FAULT.search(t) for t in cells)
-                    for _, cells in self.sheet.rows
-                ):
+    def _placeholders(
+        self,
+        columns: Sequence[int],
+        pairs: dict[int, int],
+        uncertain: list[int],
+        missing: frozenset[str],
+    ) -> list[tuple[int, str, int]]:
+        hits: Counter[tuple[int, str]] = Counter()
+        rows = {}
+        for i, cells in self.sheet.all_rows():
+            for p in columns:
+                text = cells[p].strip()
+                if not SENTINEL.fullmatch(text) or is_missing(text, missing):
                     continue
-                row = next(i for i, cells in self.sheet.rows if cells[p].strip() == text)
-                found.append((p, text, row))
-        return found
+                q = pairs.get(p)
+                if q is not None and status(cells[q], None, opc=q not in uncertain) == "bad":
+                    continue
+                hits[p, text] += 1 + any(_FAULT.search(t) for t in cells)
+                rows.setdefault((p, text), i)
+        return [(p, t, rows[p, t]) for (p, t), n in hits.items() if n > 1]
 
     def apply(self, draft: Proposal) -> Proposal:
         fields = dict(draft.fields)
@@ -131,6 +143,17 @@ class QualityReview:
         pairs, ambiguous = _pairs(self.sheet.header, values, list(self.columns))
         paired = {p for p, _ in pairs}
         free = [p for p in values if p not in paired]
+        uncertain = [
+            q
+            for q, words in self.columns.items()
+            if not QUALITY_NAME.search(self.sheet.header[q])
+            and any(re.fullmatch(r"[0-9]{1,3}(?:\.0)?", t) for t in words)
+            and not any(
+                re.fullmatch(r"[0-9]{1,3}(?:\.0)?", t) and 64 <= float(t) < 256 for t in words
+            )
+        ]
+        if uncertain:
+            fields["quality.uncertain_codes"] = uncertain
         if pairs:
             fields["quality.pairs"] = pairs
         if self.columns and values:
@@ -173,7 +196,11 @@ class QualityReview:
                 )
                 marks = tuple(c for c in evidence if c.column in switches)
                 questions.append(Question("quality", "shape", switches, options, marks))
-            if not labels or any(status(t, None) == "unknown" for t in labels - binary):
+            if not labels or any(
+                status(t, None, opc=q not in uncertain) == "unknown"
+                for q, words in self.columns.items()
+                for t in words - binary
+            ):
                 options = (
                     Option(
                         "flag",
@@ -190,7 +217,8 @@ class QualityReview:
                 questions.append(
                     Question("unknown", "shape", tuple(self.columns), options, evidence)
                 )
-        extremes = self._placeholders(free)
+        missing = frozenset(t.casefold() for t in fields.get("number.missing", ()))
+        extremes = self._placeholders(values, {p: q for p, q in pairs}, uncertain, missing)
         if extremes:
             exclude = [[p, text] for p, text, _ in extremes]
             options = (

@@ -144,10 +144,11 @@ def _adapted(
         return None
     document = layout.model_dump(mode="json")
     if layout.unread_rows is not None:
-        unread = moved.get(layout.unread_rows.column)
-        if unread is None:
-            return None
-        document["unread_rows"]["column"] = unread
+        rule = document["unread_rows"]
+        for entry in [rule, *rule.get("also", [])]:
+            if entry["column"] not in moved:
+                return None
+            entry["column"] = moved[entry["column"]]
     document["header"]["find"] = list(header)
     document["columns"] = columns
     if sheet is not None and document["container"]["kind"] == "workbook":

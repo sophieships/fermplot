@@ -79,9 +79,9 @@ def list_series(
     for index, cells in execution.table.rows(len(execution.find), profile.outside_series(read)):
         if stop and stop.is_set():
             raise CancelledError
-        if cells is None or execution.unread.holds(index, cells):
+        if cells is None or execution.unread_row(index, cells):
             continue
-        key = execution.series_key(index, cells)
+        key = execution.selection.series_key(index, cells)
         if key is not None:
             counts[key] = counts.get(key, 0) + 1
         filled = {
