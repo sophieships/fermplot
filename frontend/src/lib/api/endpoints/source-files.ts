@@ -8,9 +8,11 @@ import {
   PreviewReadChecks,
 } from '@/lib/validation/source-files.schema';
 import { type ChannelRules, ChannelRulesSchema } from '@/lib/validation/source-profiles.schema';
-import { ValidationError } from '../errors';
+import { waitForRetry } from '../client';
+import { isAPIError, ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
+import { problemCode } from '../problem';
 import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
@@ -72,6 +74,55 @@ export function parseProfileDocument<T extends { layout: unknown; channels: Chan
   return { ...fields, layout: parseLayoutFields(layout), channels: parsed.data };
 }
 
+export type PendingReview = Schemas['SourcePreviewPending'];
+
+export interface ReviewTracker {
+  resume: string | null;
+  progress: (pending: PendingReview | null) => void;
+}
+
+async function reviewResult(
+  id: string,
+  start: () => Promise<
+    | PendingReview
+    | Schemas['SourceFileInspection']
+    | SourceFilePreview
+    | Schemas['SpecifiedSchemaReview']
+  >,
+  config: RequestConfig,
+  tracker?: ReviewTracker
+) {
+  const read = (job_id: string) =>
+    openapiRequest(
+      'get',
+      '/api/source-files/{source_file_id}/jobs/{job_id}',
+      { params: { path: { source_file_id: id, job_id } }, cache: 'no-store' },
+      { ...config, params: undefined }
+    );
+  try {
+    let result = tracker?.resume ? await read(tracker.resume) : await start();
+    while ('job_id' in result) {
+      tracker?.progress(result);
+      await waitForRetry(850, config.signal ?? undefined);
+      result = await read(result.job_id);
+    }
+    return result;
+  } catch (error) {
+    if (isAPIError(error)) {
+      const code = problemCode(error.body);
+      if (code === 'source_preview_cancelled')
+        throw new Error('Review cancelled. Retry to start again.');
+      if (code === 'source_preview_failed' || code === 'scientific_read_unavailable')
+        throw new Error(
+          'Could not finish reading this file. Retry, or check that the worker is running.'
+        );
+    }
+    throw error;
+  } finally {
+    if (!config.signal?.aborted) tracker?.progress(null);
+  }
+}
+
 export const sourceFilesAPI = {
   stage: (file: File, key: string, config: RequestConfig = {}) => {
     const formData = new FormData();
@@ -92,19 +143,39 @@ export const sourceFilesAPI = {
       config
     ),
 
-  inspect: async (id: string, choice: TableChoice, config: RequestConfig = {}) => {
-    const inspection = await openapiRequest(
-      'get',
-      '/api/source-files/{source_file_id}/inspection',
-      {
-        params: {
-          path: { source_file_id: id },
-          query: { sheet: choice.sheet ?? undefined, header_row: choice.headerRow ?? undefined },
-        },
-      },
-      { ...config, params: undefined }
+  cancelReview: (id: string, job_id: string) =>
+    openapiRequest('delete', '/api/source-files/{source_file_id}/jobs/{job_id}', {
+      params: { path: { source_file_id: id, job_id } },
+    }),
+
+  inspect: async (
+    id: string,
+    choice: TableChoice,
+    config: RequestConfig = {},
+    tracker?: ReviewTracker
+  ) => {
+    const inspection = await reviewResult(
+      id,
+      () =>
+        openapiRequest(
+          'get',
+          '/api/source-files/{source_file_id}/inspection',
+          {
+            params: {
+              path: { source_file_id: id },
+              query: {
+                sheet: choice.sheet ?? undefined,
+                header_row: choice.headerRow ?? undefined,
+              },
+            },
+          },
+          { ...config, params: undefined }
+        ),
+      config,
+      tracker
     );
-    if (!inspection) return inspection;
+    if (!('proposal' in inspection))
+      throw new Error('The file inspection is unavailable. Retry the review.');
     const { proposal } = inspection;
     return {
       ...inspection,
@@ -126,33 +197,57 @@ export const sourceFilesAPI = {
     };
   },
 
-  preview: (
+  preview: async (
     id: string,
     body: { layout_profile: LayoutFields; channels: ChannelRules; timezone: string | null },
-    config: RequestConfig = {}
-  ) =>
-    openapiRequest(
-      'post',
-      '/api/source-files/{source_file_id}/preview',
-      {
-        params: { path: { source_file_id: id } },
-        body,
-        headers: { 'Content-Type': 'application/json' },
-      },
-      { ...config, schema: PreviewReadChecks }
-    ),
+    config: RequestConfig = {},
+    tracker?: ReviewTracker
+  ) => {
+    const result = await reviewResult(
+      id,
+      () =>
+        openapiRequest(
+          'post',
+          '/api/source-files/{source_file_id}/preview',
+          {
+            params: { path: { source_file_id: id } },
+            body,
+            headers: { 'Content-Type': 'application/json' },
+          },
+          config
+        ),
+      config,
+      tracker
+    );
+    if (!('series' in result))
+      throw new Error('The file preview is unavailable. Retry the review.');
+    const checked = PreviewReadChecks.safeParse(result);
+    if (!checked.success) throw new ValidationError('Response validation failed', checked.error);
+    return result;
+  },
 
-  specifiedSchema: (
+  specifiedSchema: async (
     id: string,
     body: Schemas['SpecifiedSchemaRequest'],
-    config: RequestConfig = {}
-  ) =>
-    openapiRequest(
-      'post',
-      '/api/source-files/{source_file_id}/specified-schema',
-      { params: { path: { source_file_id: id } }, body },
-      config
-    ),
+    config: RequestConfig = {},
+    tracker?: ReviewTracker
+  ) => {
+    const result = await reviewResult(
+      id,
+      () =>
+        openapiRequest(
+          'post',
+          '/api/source-files/{source_file_id}/specified-schema',
+          { params: { path: { source_file_id: id } }, body },
+          config
+        ),
+      config,
+      tracker
+    );
+    if (!('columns' in result))
+      throw new Error('The schema review is unavailable. Retry the review.');
+    return result;
+  },
 
   ambrChannels: (id: string, config: RequestConfig = {}) =>
     openapiRequest(

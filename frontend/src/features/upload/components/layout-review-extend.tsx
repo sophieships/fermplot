@@ -12,6 +12,7 @@ import { boundRefusal, CommandError, previewReason, ReasonedButton } from './lay
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { ruleControls } from './layout-review-rules';
 import { LayoutReviewSeries, type SeriesAssignments, seriesReview } from './layout-review-series';
+import { SourceReviewProgress } from './source-review-progress';
 
 /**
  * Reviews selected channels in the next revision of an existing profile.
@@ -101,6 +102,7 @@ export default function LayoutReviewExtend({
           {editable.length ? 'New columns' : 'Review layout'} for {profile.name}
         </h3>
       )}
+      {stagedId && <SourceReviewProgress id={stagedId} />}
       {children}
       {series && !wrongTable && (
         <LayoutReviewSeries

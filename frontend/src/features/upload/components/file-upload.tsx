@@ -10,6 +10,9 @@ import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-ou
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
+import { removeSession } from '@/lib/storage';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { reviewSlot, savedReview } from '../hooks/source-review';
 import {
   type DestinationAccess,
   useDestinationUploadSection,
@@ -77,6 +80,16 @@ export default function FileUpload({
   onDestinationBound,
   readOnlyReason = null,
 }: FileUploadProps): React.ReactElement {
+  const user = useCurrentUser();
+  const [saved, setResume] = useState(() => ({
+    scope: user.scopeKey,
+    review: savedReview(user.scopeKey),
+  }));
+  const resume = saved.scope === user.scopeKey ? saved.review : undefined;
+  const clearReview = () => {
+    removeSession(reviewSlot(user.scopeKey));
+    setResume({ scope: user.scopeKey, review: undefined });
+  };
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -170,7 +183,11 @@ export default function FileUpload({
   const firstFile = selectedFiles[0] ?? null;
   const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
 
+  const layoutFile = firstFile ? (readAs === 'layout' ? firstFile : null) : resume;
+  const layoutTimezone = resume?.timezone ?? selectedTimezone;
+
   function addFiles(files: File[]): void {
+    clearReview();
     setSelectedFiles((prev) => [...prev, ...files]);
     setUploadMessage(null);
     dismissUploadFailure();
@@ -188,6 +205,7 @@ export default function FileUpload({
       onUploadComplete?.(false, name);
       return;
     }
+    clearReview();
     setSelectedFiles([]);
     const result = classifyPlainUpload(data);
     if (result.kind === 'file') {
@@ -244,6 +262,7 @@ export default function FileUpload({
 
   function removeFile(fileName: string): void {
     if (destinationLocked) return;
+    clearReview();
     setSelectedFiles((prev) => prev.filter((file) => file.name !== fileName));
   }
 
@@ -398,19 +417,31 @@ export default function FileUpload({
         />
       )}
 
-      {firstFile && readAs === 'layout' && (
-        <LayoutReview
-          key={`${scopeKey}:${fileIdentity(firstFile)}`}
-          file={firstFile}
-          timezone={selectedTimezone}
-          busy={isUploading}
-          blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
-          onUpload={(stagedId, revisionId, fileKind) =>
-            void sendPlain(firstFile.name, () =>
-              plainUpload.promote(firstFile, stagedId, revisionId, fileKind, selectedTimezone)
-            )
-          }
-        />
+      {layoutFile && !readOnlyReason && (
+        <>
+          {resume && (
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="break-all font-medium">
+                {resume.name} · {resume.timezone}
+              </h3>
+              <Button type="button" variant="outline" onClick={clearReview}>
+                Dismiss review
+              </Button>
+            </div>
+          )}
+          <LayoutReview
+            key={firstFile ? `${scopeKey}:${fileIdentity(firstFile)}` : resume?.stagedId}
+            file={layoutFile}
+            timezone={layoutTimezone}
+            busy={isUploading}
+            blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
+            onUpload={(stagedId, revisionId, fileKind) =>
+              void sendPlain(layoutFile.name, () =>
+                plainUpload.promote(layoutFile, stagedId, revisionId, fileKind, layoutTimezone)
+              )
+            }
+          />
+        </>
       )}
 
       {isUploading && (

@@ -11,6 +11,7 @@ import { previewOptions } from '../hooks/use-rule-preview';
 import { asRecord } from '../lib/layout-answers';
 import { boundRefusal, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
+import { SourceReviewProgress } from './source-review-progress';
 
 function matchLabel(match: SourceProfileMatch): string {
   const label = `${match.profile.name}, revision ${match.profile.revision.revision_number}`;
@@ -90,6 +91,7 @@ export function LayoutReviewMatch({
       <h3 id="layout-match-heading" className="text-lg font-medium">
         {matches.length > 1 ? `${heading}s` : heading}
       </h3>
+      {stagedId && <SourceReviewProgress id={stagedId} />}
       {only ? (
         <p className="text-sm">
           {matchLabel(only)}

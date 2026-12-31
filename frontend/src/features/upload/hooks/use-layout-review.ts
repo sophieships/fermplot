@@ -5,19 +5,20 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { readDurableCommand, sessionCommandHold } from '@/hooks/use-durable-command';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
-import type { StagedSourceFileReceipt } from '@/lib/api/endpoints/source-files';
+import type { PendingReview, StagedSourceFileReceipt } from '@/lib/api/endpoints/source-files';
 import { sourceFilesAPI, type TableChoice } from '@/lib/api/endpoints/source-files';
-import { signedInStorageKey } from '@/lib/storage';
+import { removeSession, signedInStorageKey, writeSessionJson } from '@/lib/storage';
 import { SourceFileSplitBodySchema } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { draftLayout, type LayoutAnswers } from '../lib/layout-answers';
 import { SPLIT_OPERATION } from '../lib/layout-split';
 import { type MatchRoute, opening } from '../lib/profile-matches';
+import { reviewKey, reviewSlot, type SavedLayoutReview, trackReview } from './source-review';
 import { plainUploadRefusal } from './use-plain-upload';
 import { useRulePreview } from './use-rule-preview';
 
@@ -31,7 +32,14 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
     queryFn:
       stagedId === null
         ? skipToken
-        : ({ signal }) => sourceFilesAPI.inspect(stagedId, target, { signal }),
+        : ({ signal, client, queryKey }) =>
+            sourceFilesAPI.inspect(
+              stagedId,
+              target,
+              { signal },
+              trackReview(client, scopeKey, stagedId, queryKey)
+            ),
+    retry: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
 }
@@ -40,14 +48,14 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: File, timezone: string) {
+export function useLayoutReview(file: File | SavedLayoutReview, timezone: string) {
+  const restored = 'stagedId' in file ? file : null;
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const signature = commandSignature('source_files.stage', [
-    file.name,
-    file.size,
-    file.lastModified,
-  ]);
+  const signature = commandSignature(
+    'source_files.stage',
+    'stagedId' in file ? [file.stagedId] : [file.name, file.size, file.lastModified]
+  );
   const slot = signedInStorageKey(scopeKey, signature);
   const hold = useMemo(() => sessionCommandHold(slot), [slot]);
   const [splitting, setSplitting] = useState<SplitReview | null>(null);
@@ -68,10 +76,12 @@ export function useLayoutReview(file: File, timezone: string) {
       }
     },
   });
-  const stagedId = stage.receipt?.result.id ?? null;
-  const [choice, setChoice] = useState<TableChoice>(PROPOSED);
-  const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
-  const [route, setRoute] = useState<MatchRoute>('matches');
+  const stagedId = restored?.stagedId ?? stage.receipt?.result.id ?? null;
+  const [choice, setChoice] = useState<TableChoice>(restored?.choice ?? PROPOSED);
+  const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>(
+    restored?.answered ?? {}
+  );
+  const [route, setRoute] = useState<MatchRoute>(restored?.creating ? 'new' : 'matches');
 
   const inspectionOf = (target: TableChoice) => inspectionOptions(scopeKey, stagedId, target);
   const inspection = useQuery({ ...inspectionOf(choice), enabled: splitting === null });
@@ -98,8 +108,41 @@ export function useLayoutReview(file: File, timezone: string) {
   const rules = useRulePreview(
     splitting?.recovering ? null : stagedId,
     opened === null ? profile : null,
-    zone
+    zone,
+    { initialEdits: restored?.edited }
   );
+
+  const { data: pending } = useQuery<PendingReview | null>({
+    queryKey: reviewKey(scopeKey, stagedId ?? ''),
+    queryFn: skipToken,
+  });
+  const target = reinspect.isPending ? reinspect.variables : choice;
+  useEffect(() => {
+    if (splitting) removeSession(reviewSlot(scopeKey));
+    else if (stagedId && (pending || restored)) {
+      writeSessionJson(reviewSlot(scopeKey), {
+        stagedId,
+        name: file.name,
+        timezone,
+        choice: target,
+        answered,
+        edited: rules.edited,
+        creating: route === 'new',
+      });
+    }
+  }, [
+    scopeKey,
+    stagedId,
+    file.name,
+    timezone,
+    target,
+    answered,
+    route,
+    rules.edited,
+    splitting,
+    pending,
+    restored,
+  ]);
 
   const answer = (key: string, optionId: string) =>
     setAnswered((current) => ({
@@ -123,7 +166,10 @@ export function useLayoutReview(file: File, timezone: string) {
   };
 
   return {
-    stage: () => stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
+    stage: () =>
+      'stagedId' in file
+        ? undefined
+        : stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
     staging: stage.busy,
     stageError: stage.error,
     stagedId,

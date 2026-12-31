@@ -8,9 +8,11 @@ import { useUnitCatalogue } from '@/hooks/use-unit-symbols';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { type SpecifiedSchemaUpload, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { trackReview } from '../hooks/source-review';
 import { useStagedFile } from '../hooks/use-staged-file';
 import { boundRefusal, CommandError, ReasonedButton } from './layout-review-approve';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
+import { SourceReviewProgress } from './source-review-progress';
 import { SELECT_CLASS } from './upload-read-options';
 
 function HeaderExample() {
@@ -66,7 +68,13 @@ export function SpecifiedSchemaReview({
     queryKey: ['source-file-specified-schema', scopeKey, stagedId, request],
     queryFn:
       stagedId && timezone && !blockedReason
-        ? ({ signal }) => sourceFilesAPI.specifiedSchema(stagedId, request, { signal })
+        ? ({ signal, client, queryKey }) =>
+            sourceFilesAPI.specifiedSchema(
+              stagedId,
+              request,
+              { signal },
+              trackReview(client, scopeKey, stagedId, queryKey)
+            )
         : skipToken,
     staleTime: 0,
     retry: false,
@@ -92,6 +100,7 @@ export function SpecifiedSchemaReview({
       <h3 id="schema-heading" className="text-lg font-medium">
         Review time series
       </h3>
+      {stagedId && <SourceReviewProgress id={stagedId} />}
       <details className="text-sm" onToggle={(event) => setShowFormat(event.currentTarget.open)}>
         <summary className="cursor-pointer font-medium">Header format</summary>
         <p className="mt-1 text-muted-foreground">

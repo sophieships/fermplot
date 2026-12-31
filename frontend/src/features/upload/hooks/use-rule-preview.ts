@@ -9,6 +9,8 @@ import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type ChannelChoice, choicesFor, rulesOf, unitMissing } from '../lib/channel-choices';
 
+import { type SavedLayoutReview, trackReview } from './source-review';
+
 const NO_RULES: ChannelRules = {};
 const NO_EDITS: Readonly<Record<string, ChannelChoice>> = {};
 const EVERY_CHANNEL = () => true;
@@ -25,13 +27,14 @@ export function previewOptions(
     queryFn:
       stagedId === null || layout === null
         ? skipToken
-        : async ({ signal }) => ({
+        : async ({ signal, client, queryKey }) => ({
             profile: layout,
             channels,
             preview: await sourceFilesAPI.preview(
               stagedId,
               { layout_profile: layout, channels, timezone: zone },
-              { signal }
+              { signal },
+              trackReview(client, scopeKey, stagedId, queryKey)
             ),
           }),
     retry: false,
@@ -51,12 +54,18 @@ export function useRulePreview(
     kept = NO_RULES,
     editable = EVERY_CHANNEL,
     repair = false,
-  }: { kept?: ChannelRules; editable?: (channel: string) => boolean; repair?: boolean } = {}
+    initialEdits,
+  }: {
+    initialEdits?: SavedLayoutReview['edited'];
+    kept?: ChannelRules;
+    editable?: (channel: string) => boolean;
+    repair?: boolean;
+  } = {}
 ) {
   const { scopeKey } = useCurrentUser();
   const [edited, setEdited] = useState<
     Readonly<Record<string, Readonly<Record<string, ChannelChoice>>>>
-  >({});
+  >(initialEdits ?? {});
   // A channel name on another sheet or under another header is another column, so edits
   // stay with the table they were made on.
   const table = JSON.stringify([layout?.container, layout?.header]);
@@ -117,6 +126,7 @@ export function useRulePreview(
   return {
     preview,
     listing: shown,
+    edited,
     choices,
     unitMissing: unitMissing(changed, new Set(units?.map((unit) => unit.id))),
     choose: (channel: string, choice: ChannelChoice | null) =>

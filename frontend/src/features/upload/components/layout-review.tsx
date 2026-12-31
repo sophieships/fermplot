@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { FileKind } from '@/lib/api/endpoints/upload';
+import type { SavedLayoutReview } from '../hooks/source-review';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import {
@@ -24,6 +25,7 @@ import { LayoutReviewQuestion } from './layout-review-question';
 import { ruleControls } from './layout-review-rules';
 import { LayoutReviewTable } from './layout-review-table';
 import { LazyLayoutReviewExtend } from './lazy-layout-review-extend';
+import { SourceReviewProgress } from './source-review-progress';
 
 const LayoutReviewSplit = lazy(() =>
   import('./layout-review-split').then((module) => ({ default: module.LayoutReviewSplit }))
@@ -54,7 +56,7 @@ export function LayoutReview({
   blockedReason,
   onUpload,
 }: {
-  file: File;
+  file: File | SavedLayoutReview;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
@@ -102,7 +104,13 @@ export function LayoutReview({
       </Suspense>
     );
   }
-  if (inspection.isPending) return <Skeleton className="mt-6 h-40 w-full" />;
+  if (inspection.isPending)
+    return (
+      <>
+        <SourceReviewProgress id={stagedId} />
+        <Skeleton className="mt-6 h-40 w-full" />
+      </>
+    );
   if (inspection.isError) {
     const bound = boundRefusal(inspection.error);
     return bound ? (
@@ -183,6 +191,7 @@ export function LayoutReview({
     return (
       <div className="mt-6 space-y-5">
         {table}
+        <SourceReviewProgress id={stagedId} />
         {review.unknownContainer && (
           <div className="text-center">
             <Button type="button" size="lg" disabled>
@@ -228,6 +237,7 @@ export function LayoutReview({
         Review the layout
       </h3>
       {table}
+      <SourceReviewProgress id={stagedId} />
       <LayoutReviewCells
         sample={sample}
         headerRow={inspection.data.header_row}
