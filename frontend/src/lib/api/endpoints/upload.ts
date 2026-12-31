@@ -16,8 +16,6 @@ export type AmbrUploadOptions = Schemas['AmbrUploadOptions'];
 export type FileKind = NonNullable<Schemas['FileKindInference']['file_kind']>;
 export type UploadFileKind = NonNullable<Schemas['Body_upload_file_api_upload_post']['file_kind']>;
 
-const FILE_KIND_SAMPLE_BYTES = 64 * 1024;
-
 function isDestinationUpload(
   outcome: FileUploadOutcome | UploadDestinationAccepted
 ): outcome is UploadDestinationAccepted {
@@ -26,18 +24,6 @@ function isDestinationUpload(
 
 export const uploadAPI = {
   limits: (config: RequestConfig = {}) => openapiRequest('get', '/api/upload/limits', {}, config),
-
-  // The server reads only the header; sending the whole file would cost a second full upload.
-  inferFileKind: (file: Blob, config: RequestConfig = {}) => {
-    const formData = new FormData();
-    formData.append('file', file.slice(0, FILE_KIND_SAMPLE_BYTES), 'header.csv');
-    return openapiRequest(
-      'post',
-      '/api/upload/file-kind',
-      { body: formData },
-      { ...config, schema: undefined }
-    );
-  },
 
   // The caller owns the replay key and mints a new one when any multipart field changes.
   plain: async (formData: FormData, key: string, config: RequestConfig = {}) => {

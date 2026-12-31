@@ -365,3 +365,14 @@ def test_a_zip_that_is_not_the_uploaded_zip_is_refused_with_both_digests(ambr_st
         "expected_checksum": sha256_hex(b"uploaded"),
         "actual_checksum": actual,
     }
+
+
+def test_ambr_refuses_a_reset_clock_before_storing_any_readings(ambr_station_zip):
+    path = ambr_station_zip({DO_MEMBER: _do_history("2000-01-01T01:00:00.0000000,5")})
+    producer = ambr_producer.Ambr250Producer(
+        plan_interpretation(path, "UTC", ["DO (% air sat.)"], None)
+    )
+    producer.uploaded_at = datetime(2026, 1, 1, tzinfo=UTC)
+    result = producer.parse_to_raw(str(path))
+    assert result["error_code"] == "clock_review_required"
+    assert result["raw_records"] == []

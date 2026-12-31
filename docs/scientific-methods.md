@@ -13,7 +13,7 @@ unit decisions and the distinction between unreviewed and omitted readings.
 
 Calculations withhold channels with missing readings identified during layout import.
 See [import methods](import-methods.md) for coverage, number formats, date order,
-elapsed time and how omissions affect reported results.
+elapsed time, corrected controller clocks and how omissions affect reported results.
 
 ## Scalar methods
 

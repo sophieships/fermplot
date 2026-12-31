@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { inferFileKind } from '@/lib/api/endpoints/infer-file-kind';
 import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
 import { type UploadLimits, uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
@@ -66,8 +67,7 @@ export function useReadChoices(file: File | null) {
   useEffect(() => {
     if (!file || !infers) return;
     const controller = new AbortController();
-    uploadAPI
-      .inferFileKind(file, { signal: controller.signal })
+    inferFileKind(file, { signal: controller.signal })
       .then(({ file_kind, reader, suggestion }) => {
         let readAs: ReadAs | null = file_kind === null ? 'layout' : null;
         if (file_kind === 'timeseries' || file_kind === 'assay') readAs = file_kind;

@@ -51,6 +51,8 @@ from app.api.upload_options import (
     UploadLimits,
     ambr_interpretation,
     assay_reader_formats,
+    check_questions,
+    check_review,
     coded_refusal,
     parse_ambr_options,
     parse_assay_reader,
@@ -444,6 +446,9 @@ def upload_file(
         return replayed
     if schema is not None:
         verify_schema(db, actor, schema, staged_source, effective_timezone)
+    reviewed = schema is not None or check_review(
+        db, actor, staged_source, layout, effective_timezone
+    )
     # The worker module reaches this endpoint through the pipeline; handing the queue
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
@@ -451,6 +456,8 @@ def upload_file(
     def queue(
         streamed: StreamedUpload,
     ) -> tuple[UploadDestinationAccepted | PlainUploadResponse, Path | None]:
+        if not reviewed and file_kind in {"timeseries", "assay"}:
+            check_questions(streamed.sample, profile, effective_timezone)
         staged = StagedUpload(
             file_id=file_id,
             safe_name=safe_name,
