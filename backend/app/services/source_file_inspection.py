@@ -86,7 +86,10 @@ def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
         if "value" in roles[position] and not long:
             channels.setdefault(sheet.header[position], position)
         if "tag" in roles[position]:
-            for _, text in sheet.cells(position):
+            for _, cells in sheet.all_rows():
+                if len(channels) >= CANDIDATE_CHANNELS:
+                    break
+                text = cells[position]
                 if text.strip():
                     channels.setdefault(text.strip(), position)
     return list(channels.items())[:CANDIDATE_CHANNELS]
@@ -281,7 +284,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
             draft = propose_workbook(data, survey, None, None).table
         elif name.endswith(DELIMITED_EXTENSIONS):
             inspected.data = data
-            draft = read_sheet(data, draft=True)
+            draft = read_sheet(data, header_only=True)
     except LayoutRefusal:
         draft = None
     found = inspected.matched(db, draft)

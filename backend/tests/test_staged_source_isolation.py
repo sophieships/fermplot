@@ -1,6 +1,7 @@
 """A staged source file is its workspace's alone, in the API and in the database (#2035)."""
 
 from datetime import datetime, timedelta, timezone
+from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,14 +23,17 @@ from app.services.retained_storage import reserve_retained_upload
 from app.services.scientific_admission import expire_preparations
 from app.workers import job_queue
 from app.workers.job_loop import KindLoop
+from app.workers.job_threads import start_job_threads
 from app.workers.source_preview import SOURCE_PREVIEW_KIND
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership, commit_user, session_authorization
 from tests.layout_profile_fixtures import HOURS, document, value
+from tests.response_fixtures import wait_until
 from tests.source_file_split_fixtures import _counts, _plate, _split, _staged
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, prepare_ingest_env
 from tests.upload_fixtures import (
     PLAIN_CSV,
+    _plain_upload,
     _stage,
     _staged_reservation,
     _stored_files,
@@ -342,3 +346,36 @@ def test_a_new_table_supersedes_the_pending_inspection_and_an_identical_retry_re
     )
     assert KindLoop(engine, SOURCE_PREVIEW_KIND).run_once()
     assert client.get(f"{base}/jobs/{changed}", headers=owner).status_code == 200
+
+
+def test_a_small_import_finishes_during_another_labs_cancellable_read(two_workspaces, client):
+    owner, other, _, _ = two_workspaces
+    data = b"Time (min),pH\n" + b"10,7.0\n" * 1_500_000
+    file_id = _stage(client, owner, content=data).json()["result"]["id"]
+    base = f"/api/source-files/{file_id}"
+    queued = client.get(f"{base}/inspection", headers={**owner, "Prefer": "respond-async"})
+    review = UUID(queued.json()["job_id"])
+
+    def state(job_id):
+        with Session(engine) as db:
+            return db.get_one(Job, job_id).state
+
+    stop = Event()
+    threads, engines = start_job_threads(stop, recompute_engine=engine)
+    try:
+        wait_until(lambda: state(review) == "running")
+        uploaded = _plain_upload(client, headers=keyed(other))
+        assert uploaded.status_code == 202, uploaded.text
+        imported = UUID(uploaded.json()["job_id"])
+        wait_until(lambda: state(imported) == "succeeded")
+        assert state(review) == "running"
+        assert client.delete(f"{base}/jobs/{review}", headers=owner).status_code == 204
+        wait_until(lambda: state(review) == "cancelled")
+        with Session(engine) as db:
+            assert db.get_one(SourcePreviewJob, review).result is None
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join(30)
+        for control in engines:
+            control.dispose()

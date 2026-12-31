@@ -114,22 +114,18 @@ def cancel(db: Session, actor: Principal, file_id: UUID, job_id: UUID) -> None:
     request_cancel(db, job)
 
 
-def _completed(subject: SourcePreviewJob) -> SourcePreviewJob:
-    if subject.result is None:
-        raise NotVisible()
-    result = json.loads(subject.result)
-    if "error" in result:
-        detail = result["error"]
-        raise Refusal(RefusalKind(result["kind"]), detail["code"], detail_fields=detail)
-    return subject
-
-
 def outcome(
     db: Session, workspace: UUID, file_id: UUID, job_id: UUID
 ) -> SourcePreviewPending | SourcePreviewJob:
     job, subject = _visible(db, workspace, file_id, job_id)
     if job.state == JobState.SUCCEEDED:
-        return _completed(subject)
+        if subject.result is None:
+            raise NotVisible()
+        result = json.loads(subject.result)
+        if "error" in result:
+            detail = result["error"]
+            raise Refusal(RefusalKind(result["kind"]), detail["code"], detail_fields=detail)
+        return subject
     if job.state == JobState.CANCELLED or job.cancel_requested_at is not None:
         raise Refusal(RefusalKind.CONFLICT, "source_preview_cancelled")
     if job.state == JobState.FAILED:
@@ -150,11 +146,7 @@ def submit(
     wait: float,
     reuse: bool = False,
 ) -> SourcePreviewPending | SourcePreviewJob:
-    """Return a quick result inline, or a handle the client can poll after reloading.
-
-    A proposal or promotion may reuse a completed preview of these immutable bytes with
-    the same pinned rules, layout, zone and catalog epoch.
-    """
+    """Release the caller's transaction before waiting for an inline result or a job ID."""
     workspace, file_id = active_workspace(actor).id, row.id
     document = canonical_bytes(dict(body, versions=VERSIONS), ASCII_COMPACT_FINITE).decode()
     db.rollback()

@@ -5,16 +5,15 @@ import logging
 from concurrent.futures import CancelledError
 from threading import Event
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.job_status import JobRefusal, JobState
-from app.core.layout_profile import DELIMITED_EXTENSIONS, LayoutRefusal, parse_profile
+from app.core.layout_profile import LayoutRefusal, parse_profile
 from app.db.database import ScientificReadUnavailable, engine
 from app.kernel.refusals import NotVisible, Refusal
-from app.models.domain import Job, SourcePreviewJob, StagedSourceFile
+from app.models.domain import SourcePreviewJob
 from app.schemas.source_files import SourceFilePreviewRequest, SpecifiedSchemaRequest
 from app.services.initiating_authority import initiating_workspace_is_authorized
 from app.services.source_file_inspection import inspect_staged_file, series_listing
@@ -87,23 +86,15 @@ def run_attempt(claim: JobClaim, *, stop: Event, wall_deadline_monotonic: float 
                 result = _read(db, claim, stop)
             except LayoutRefusal as exc:
                 detail = {"code": exc.code, "message": str(exc), **exc.context}
-                result = (
-                    canonical_bytes(
-                        {"kind": "invalid", "error": detail}, ASCII_COMPACT_FINITE
-                    ).decode(),
-                    None,
-                )
+                error = {"kind": "invalid", "error": detail}
+                result = canonical_bytes(error, ASCII_COMPACT_FINITE).decode(), None
             except ScientificReadUnavailable as exc:
                 raise JobRefused("scientific_read_unavailable") from exc
             except NotVisible as exc:
                 raise JobRefused("source_file_missing") from exc
             except Refusal as exc:
-                result = (
-                    canonical_bytes(
-                        {"kind": exc.kind, "error": exc.detail}, ASCII_COMPACT_FINITE
-                    ).decode(),
-                    None,
-                )
+                error = {"kind": exc.kind, "error": exc.detail}
+                result = canonical_bytes(error, ASCII_COMPACT_FINITE).decode(), None
         if stop.is_set():
             raise JobRefused(JobRefusal.CANCELLED)
         transact(engine, publish)
@@ -116,19 +107,6 @@ def run_attempt(claim: JobClaim, *, stop: Event, wall_deadline_monotonic: float 
     except Exception as exc:  # A failed job must not end the worker loop.
         logger.exception("Source preview %s failed", claim.job_id)
         raise JobRefused("source_preview_failed") from exc
-
-
-def small_file(db: Session, job: Job) -> bool:
-    row = db.scalar(
-        select(StagedSourceFile)
-        .join(SourcePreviewJob, SourcePreviewJob.source_file_id == StagedSourceFile.id)
-        .where(SourcePreviewJob.id == job.id)
-    )
-    return (
-        row is not None
-        and row.size_bytes <= 512 * 1024
-        and row.original_name.lower().endswith(DELIMITED_EXTENSIONS)
-    )
 
 
 SOURCE_PREVIEW_KIND = register_kind(

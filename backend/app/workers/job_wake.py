@@ -38,17 +38,20 @@ class JobWake:
             .set(drivername="postgresql")
             .render_as_string(hide_password=False)
         )
-        self._events = {kind: threading.Event() for kind in kinds}
+        self._events: dict[str, list[threading.Event]] = {}
+        for kind in kinds:
+            self._events.setdefault(kind, []).append(threading.Event())
         self._retry = retry_seconds
         self._idle = idle_seconds
 
-    def event(self, kind: str) -> threading.Event:
+    def event(self, kind: str, loop: int = 0) -> threading.Event:
         """Return the event a loop of ``kind`` waits on while idle."""
-        return self._events[kind]
+        return self._events[kind][loop]
 
     def _ring_all(self) -> None:
-        for event in self._events.values():
-            event.set()
+        for events in self._events.values():
+            for event in events:
+                event.set()
 
     def run_until_stopped(self, stopping: threading.Event) -> None:
         """Listen until ``stopping`` is set, reconnecting after ``retry_seconds`` on a loss.
@@ -79,6 +82,5 @@ class JobWake:
             self._ring_all()
             while not stopping.is_set():
                 for notice in connection.notifies(timeout=self._idle):
-                    event = self._events.get(notice.payload)
-                    if event is not None:
+                    for event in self._events.get(notice.payload, []):
                         event.set()
