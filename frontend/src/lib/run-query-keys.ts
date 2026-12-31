@@ -82,13 +82,17 @@ export const runKeys = {
     runId: string,
     page: Page
   ) => ['analysis', scopeKey, runId, 'runs', page] as const,
-  growthSuggestion: (
+  quantities: (scopeKey: string, runId: string, revision: DataRevision, catalog: string) =>
+    ['run-quantities', scopeKey, runId, revision, catalog] as const,
+  quantityReadings: (scope: string, id: string, analysis: string, offset: number) =>
+    ['quantity-readings', scope, id, analysis, offset] as const,
+  quantityInputs: (
     scopeKey: string,
     runId: string,
-    dataRevision: DataRevision,
-    catalogFingerprint: string,
-    selection: { metricId: string | null; includeSuspect: boolean }
-  ) => ['growth-suggestion', scopeKey, runId, dataRevision, catalogFingerprint, selection] as const,
+    revision: DataRevision,
+    catalog: string,
+    suspect: boolean
+  ) => ['quantity-inputs', scopeKey, runId, revision, catalog, suspect] as const,
 };
 
 // No workspace in the key: units and organisms are global (`docs/contracts/workspace-ownership.md`).

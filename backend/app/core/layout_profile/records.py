@@ -2,13 +2,14 @@
 
 from collections.abc import Sequence
 from datetime import datetime
+from itertools import islice
 
 from app.core.elapsed import elapsed_hours, project_instant
 from app.core.layout_profile.cells import When
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.numbers import header_parts
-from app.core.layout_profile.refusal import cell_refusal
+from app.core.layout_profile.refusal import cell_refusal, echo
 from app.core.layout_profile.workbook import SheetTable
 from app.core.layout_profile.workbook_cells import Cell, cell_text
 from app.core.parse_refusal_codes import TIME_NOT_NUMERIC
@@ -16,6 +17,25 @@ from app.core.record_producers import RawRecord, stated_unit
 from app.core.strict_timestamp import ParsedTimestamp
 
 FINITE_CONDITION = "finite"
+
+
+def table_metadata(table: Table | SheetTable) -> dict[str, object]:
+    preamble = (
+        {"row": r + 1, "column": c, "text": echo(t)} for r, c, t in table.preamble(20) if t.strip()
+    )
+    return {
+        "total_rows": table.total_rows,
+        "preamble_sample": list(islice(preamble, 20)),
+        "first_column": table.left if isinstance(table, SheetTable) else 0,
+    }
+
+
+def header_rows(table: Table | SheetTable) -> dict[str, int | None]:
+    return {
+        "preamble_rows": table.header_index,
+        "header_row": table.header_index + 1,
+        "units_row": None if table.units is None else table.header_index + table.header_rows + 1,
+    }
 
 
 def raw_record(

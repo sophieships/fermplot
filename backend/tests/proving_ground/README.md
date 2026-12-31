@@ -69,19 +69,27 @@ reset, migration, seeding and server startup.
 
 Each invocation prints its own folder under `backend/generated-data/proving-ground`.
 Open `scoreboard.html` or `scoreboard.json` there. The report includes the
-runner commit and dirty flag, each lab's answers, questions, recoveries,
-stops, screenshots, and stored evidence. A blocked lab is a result. Driver
-failures, timeouts and invalid numbers are runner errors. The command fails
-after reporting the remaining labs.
+runner commit and dirty flag, a row per lab with the total question count and
+first stop across deliveries, and a table grouping those stops by cause.
+Each delivery includes screen captures, visible text, answers and stored evidence.
+Browser timeouts count as **stuck**. Driver failures and invalid numbers are
+runner errors. The command fails after reporting the remaining labs.
+
+The scripted driver records questions and responses in order. It uses the
+brief, file headers and visible choices to resolve layouts and stops at an
+ambiguous question. It reuses the run for each vessel. When a file extends
+a previous export byte for byte, the upload page offers no replacement
+action. The driver records the stop before importing duplicate readings.
 
 A finish requires a one-to-one vessel and run assignment, completed imports,
 matching sample IDs, metric identities, canonical units, values, and elapsed
 times. Readings withheld from analysis block a finish. A finish also requires product
 evidence for every expected omission. The scorer checks harvest
 values at full precision against the recipe tolerances. It separately
-checks the visible run table against those stored values to half a unit in the fourth
-significant digit. A clipped table or a nonnumeric result appears as
-**Not shown**. The configured canonical unit determines how both the key
+checks the visible run table against the stored values rounded to the
+precision shown, requiring at least three significant digits of accuracy.
+When the catalog specifies pH, the key may omit that unit. A clipped table
+or a nonnumeric result appears as **Not shown**. The configured canonical unit determines how both the key
 and its tolerance are expressed. An empty failed import followed by success
 counts as friction. Unexpected workspace data or competing readings for the
 same vessel, metric and time block a finish. Mark each intended additional

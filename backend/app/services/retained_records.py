@@ -307,7 +307,7 @@ def resolved_window_instance(
 
 
 def _observation(record: RetainedObservation) -> Observation:
-    origin, output = record.origin, record.output_value
+    origin, output = record.origin, record.output_value or record.censoring_limit
     if origin is None or output is None:
         raise ValueError("an admitted observation needs its origin and output value")
     acquisition_id = record.acquisition_id
@@ -319,6 +319,7 @@ def _observation(record: RetainedObservation) -> Observation:
         acquisition_id=acquisition_id,
         quality=record.quality,
         value=output.decode(),
+        censoring=record.censoring,
         titer_partner=record.titer_partner,
         time_hours=native if native is not None and math.isfinite(native) else None,
     )
@@ -343,6 +344,7 @@ class ScalarObservationStream:
     def __init__(self, spec: ScientificSpecV1, window: RetainedWindow) -> None:
         self.selected_count = 0
         self.exclusions: Counter[ResolverReason] = Counter()
+        self._event = spec.calculation.method == "event_value:v1"
         self._assays = spec.input.source_kind == "assay_results"
         self._quality = spec.selection.quality
         self._bounds = selection_bounds(spec, resolved_window_instance(window))
@@ -363,12 +365,15 @@ class ScalarObservationStream:
                 raise RetainedStorageError("retained_observation_limit")
             if writer is not None:
                 writer.append(record)
+            if record.exclusion == RESULT_CENSORED:
+                self._add_censored(record)
+                if self._event:
+                    yield _observation(record)
+                    continue
             if record.exclusion is None:
                 yield _observation(record)
             else:
                 self.exclusions[record.exclusion] += 1
-                if record.exclusion == RESULT_CENSORED:
-                    self._add_censored(record)
 
     def _add_censored(self, record: RetainedObservation) -> None:
         if record.quality not in self._quality:
