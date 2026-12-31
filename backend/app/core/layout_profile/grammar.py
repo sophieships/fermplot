@@ -51,6 +51,7 @@ class Header(GrammarModel):
 
     find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
 
+    across: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
     repeat: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @field_validator("find")
@@ -226,6 +227,16 @@ class LayoutProfile(GrammarModel):
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
+        if self.header.across is not None and (
+            self.header.repeat
+            or self.unread_rows
+            or self.blocks
+            or self.units == "row_below_header"
+            or self.target != "timeseries"
+            or self.positions("time") != [0]
+            or self.shape != "wide"
+        ):
+            raise ValueError("time across columns needs a single wide table starting with time")
         for where, cells in self._headers():
             if len(self.columns) != len(cells):
                 raise ValueError(

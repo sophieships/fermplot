@@ -230,6 +230,11 @@ export function LayoutReview({
       {table}
       <LayoutReviewCells
         sample={sample}
+        across={
+          typeof draft.fields['header.across'] === 'number'
+            ? draft.fields['header.across']
+            : undefined
+        }
         headerRow={inspection.data.header_row}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
         unreadRows={new Set(stale ? [] : current?.preview.accounting?.unread_row_numbers)}

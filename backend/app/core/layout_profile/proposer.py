@@ -8,7 +8,14 @@ from typing import Any, get_args
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Timestamp
-from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
+from app.core.layout_profile.proposal import (
+    Cell,
+    Option,
+    Proposal,
+    Question,
+    QuestionKind,
+    across_question,
+)
 from app.core.layout_profile.sections import section_question
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -411,4 +418,7 @@ def propose(data: bytes, header_row: int | None = None) -> Proposal:
 
 def propose_sheet(sheet: Sheet) -> Proposal:
     """Return the draft ``propose`` gives for a table already read from a file's bytes."""
-    return _Draft(sheet).proposal()
+    draft = _Draft(sheet).proposal()
+    if sheet.across is not None:
+        return across_question(draft, sheet.across)
+    return draft

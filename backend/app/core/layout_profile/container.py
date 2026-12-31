@@ -77,7 +77,9 @@ class Table:
         """Return the number of physical lines."""
         return len(self.lines)
 
-    def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[str] | None]]:
+    def rows(
+        self, width: int, unselected: Selection
+    ) -> Iterator[tuple[int, Sequence[Cell] | None]]:
         """Yield each data row's index with its cells, or None for a blank row.
 
         Every cell is text that only the executor checks, so ``unselected`` changes nothing.

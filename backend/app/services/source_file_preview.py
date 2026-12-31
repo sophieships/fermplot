@@ -113,7 +113,9 @@ def admit_size(row: StagedSourceFile, container: str) -> None:
     _admit(row.size_bytes, PREVIEW_BYTES[container])
 
 
-def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead]:
+def _selected_sample(
+    records: list[RawRecord], left: int, across: int | None
+) -> list[SourceCellRead]:
     sample = []
     for index, readings in islice(groupby(records, key=lambda r: r["row_index"]), 3):
         cells: dict[int, str] = {}
@@ -122,6 +124,8 @@ def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead
             cells[record["column_position"]] = record["value_raw"]
         sample.extend(
             SourceCellRead(row=index + 1, column=left + position, text=echo(text))
+            if across is None
+            else SourceCellRead(row=across + position + 1, column=index, text=echo(text))
             for position, text in sorted(cells.items())
         )
     return sample
@@ -398,7 +402,9 @@ def _read_preview(
             total_rows=metadata["total_rows"],
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
-            selected_sample=_selected_sample(result["raw_records"], metadata["first_column"]),
+            selected_sample=_selected_sample(
+                result["raw_records"], metadata["first_column"], profile.header.across
+            ),
             **{
                 key: value
                 for key, value in metadata["accounting"].items()

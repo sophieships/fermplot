@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
+from app.core.layout_profile.across import Matrix, matrix, time_row
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.container import (
     DELIMITERS,
@@ -30,6 +31,7 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.layout_profile.sections import Section, sections
 from app.core.layout_profile.units import marks_units_row
+from app.core.layout_profile.workbook_cells import shown
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
@@ -85,6 +87,7 @@ class Sheet:
     records: UnreadRows | None = None
     omitted: tuple[tuple[int, str], ...] = ()
     sections: tuple[Section, ...] = ()
+    across: int | None = None
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
@@ -231,6 +234,33 @@ def _record_table(
     return None
 
 
+def across_sheet(container: DelimitedContainer | WorkbookContainer, source: Matrix) -> Sheet:
+    rows = tuple((i, [shown(v) for v in values]) for i, values in source.columns())
+    typed = {
+        p: frozenset(i for i, value in enumerate(row) if isinstance(value, int | float))
+        for p, row in enumerate(source.rows)
+    }
+    return Sheet(container, source.top, source.header, None, rows, typed=typed, across=source.top)
+
+
+def _across(
+    lines: list[str], char: str, container: DelimitedContainer, header_row: int | None
+) -> Sheet | None:
+    for index, line in enumerate(lines[:SAMPLE_LINES]):
+        if header_row is not None and header_row != index + 1:
+            continue
+        first = loose_cells(line, char)
+        left = time_row(first)
+        if left is None or not all(looks_valued(t) for t in first[left + 1 :]):
+            continue
+        rows = [cells or [] for _, cells in data_rows(lines, index, char, len(first))]
+        source = matrix(rows, 0)
+        if source:
+            return across_sheet(container, Matrix(index, source.left, source.header, rows))
+        break
+    return None
+
+
 def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     """Return the table a delimited export holds, its header at ``header_row`` when given.
 
@@ -250,6 +280,9 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     records = _record_table(lines, char, header_row, container)
     if records is not None:
         return records
+    across = _across(lines, char, container, header_row)
+    if across is not None:
+        return across
     if header_row is None:
         header_index, units_index = _units_row(lines, char, width, _header(lines, char, width))
     else:

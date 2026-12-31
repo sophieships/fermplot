@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+from app.core.layout_profile.across import grid_matrix
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.sniff import (
     DATA_RUN,
@@ -82,6 +83,7 @@ class Candidate:
     header: tuple[str, ...]
     unit_cells: tuple[str, ...] | None
     groups: tuple[str, ...] | None
+    across: bool = False
 
     @property
     def data_start(self) -> int:
@@ -255,6 +257,28 @@ class SheetCells:
                 continue
             found.extend(block)
             row = max(candidate.last_row for candidate in block) + 1
+        if not found:
+            for top in range(min(HEADER_ROWS_SEARCHED, self.height)):
+                source = grid_matrix(self.grid, top)
+                if source and all(
+                    looks_valued(shown(v)) for v in source.rows[0][source.left + 1 :]
+                ):
+                    found.append(
+                        Candidate(
+                            top,
+                            1,
+                            False,
+                            source.left,
+                            self.width - 1,
+                            self.height - 1,
+                            True,
+                            source.header,
+                            None,
+                            None,
+                            True,
+                        )
+                    )
+                    break
         return tuple(sorted(found, key=lambda candidate: candidate.header_row))
 
     def empty(self) -> bool:

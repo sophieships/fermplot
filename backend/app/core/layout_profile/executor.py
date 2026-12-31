@@ -8,6 +8,7 @@ from itertools import islice
 from typing import Any
 
 from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
+from app.core.layout_profile.across import read_across
 from app.core.layout_profile.cells import (
     CellRejected,
     When,
@@ -448,6 +449,8 @@ def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
     Raises:
         LayoutRefusal: When the container's rules refuse the file.
     """
+    if profile.header.across is not None:
+        return read_across(data, profile)
     container = profile.container
     if isinstance(container, WorkbookContainer):
         return read_sheet(data, profile, container)
