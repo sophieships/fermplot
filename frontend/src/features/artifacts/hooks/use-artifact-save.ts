@@ -59,6 +59,7 @@ export function useArtifactSave() {
     save,
     busy: command.busy || resolving,
     committed,
+    uncertain: command.uncertain,
     linkFailed,
     error: command.error,
   };

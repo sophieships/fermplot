@@ -1,8 +1,14 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
-import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import {
+  type ApiFetchStub,
+  deferredReply,
+  inTurn,
+  refusal,
+  stubApiFetch,
+} from '@/__tests__/fetch-stub';
 import {
   createReceipt,
   requestRead,
@@ -12,6 +18,7 @@ import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
+import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { compareEvidenceDraft } from '../lib/compare-evidence';
@@ -238,6 +245,68 @@ describe('saving a Compare view as an artifact', () => {
     expect(save).toBeDisabled();
     await user.click(save);
     expect(created()).toHaveLength(1);
+  });
+
+  it('retries a lost save with the submitted title and key', async () => {
+    prepareInBackground('succeeded');
+    const lost = deferredReply<ArtifactReceipt>();
+    api.on('post', ARTIFACTS, inTurn(lost.promise, createReceipt('artifact_request')));
+    const { user, dialog } = await openDialog();
+    const title = within(dialog).getByLabelText('Title');
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    await user.click(save);
+    await user.type(title, ' while saving');
+    await act(async () => lost.reject(new TypeError('Lost reply')));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'it will not be applied twice'
+    );
+    await user.type(title, ' before retrying');
+    await user.click(save);
+
+    await waitFor(() => expect(created()).toHaveLength(2));
+    const [original, retried] = created().map(({ body, headers }) => ({
+      body,
+      key: headers.get('Idempotency-Key'),
+    }));
+    expect(retried).toEqual(original);
+    expect(await within(dialog).findByText(/Saved and prepared/)).toBeInTheDocument();
+  });
+
+  it('opens the title again once a retried save is refused', async () => {
+    api.on(
+      'post',
+      ARTIFACTS,
+      inTurn(
+        () => Promise.reject(new TypeError('Lost reply')),
+        refusal(409, { code: 'compare_capture_inputs_changed' })
+      )
+    );
+    const { user, dialog } = await openDialog();
+    const title = within(dialog).getByLabelText('Title');
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    await user.click(save);
+    await within(dialog).findByText(/it will not be applied twice/);
+    await user.click(save);
+    await within(dialog).findByText(/The comparison inputs changed/);
+
+    await user.clear(title);
+    await user.type(title, 'Renamed');
+    await user.click(save);
+    await waitFor(() => expect(created()).toHaveLength(3));
+    const [original, , renamed] = created();
+    expect(renamed.body).toMatchObject({ spec: { title: 'Renamed' } });
+    expect(renamed.headers.get('Idempotency-Key')).not.toBe(
+      original.headers.get('Idempotency-Key')
+    );
+  });
+
+  it('can be cancelled while a save is unconfirmed', async () => {
+    api.on('post', ARTIFACTS, () => Promise.reject(new TypeError('Lost reply')));
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await within(dialog).findByText(/it will not be applied twice/);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('says the preparation could not be checked when the status read fails', async () => {

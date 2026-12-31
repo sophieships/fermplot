@@ -72,6 +72,8 @@ export function SaveViewForm({
   const command = useArtifactSave();
 
   const titled = title.trim().length > 0;
+  // An edited title would be sent as a second save instead of a retry of the first.
+  const titleLocked = command.busy || command.uncertain;
 
   const build = () => {
     setErrors(built.valid ? [] : built.errors);
@@ -95,7 +97,11 @@ export function SaveViewForm({
       <div className="min-w-0 space-y-4">
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Title</span>
-          <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+          <Input
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            disabled={titleLocked}
+          />
         </label>
 
         <dl aria-label="What will be saved" className="space-y-3 text-sm">
