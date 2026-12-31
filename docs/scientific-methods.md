@@ -79,7 +79,7 @@ the same time retain their readings.
   The last-value method also checks the final sample. A non-detect at either endpoint
   withholds its value. An earlier non-detect permits a measured final result.
   A missing conversion partner withholds a selected limit.
-- **Growth-window suggestion and run comparison:** exponential growth-window suggestion
+- **Growth-window suggestion:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
   the five-point minimum from [Hall et al. (2014)][hall-2014].
@@ -119,7 +119,9 @@ consumed, and ratios of concentration differences are not yields.
   event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). The
   `final_pre_harvest`, `production_phase` and `whole_cycle` variants add back product
   removed in partial harvests during the calculation interval and exclude product
-  removed in analytical samples. Continuous and perfusion runs refuse.
+  removed in analytical samples. Non-detects before the last measurement at
+  or before production starts count as outside the window.
+  Continuous and perfusion runs refuse.
   `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
   `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all

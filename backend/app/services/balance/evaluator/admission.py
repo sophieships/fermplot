@@ -135,6 +135,7 @@ def classify_balance_observations(
     assert isinstance(acquisition, ResolvedAcquisition), "checked by input_context_reason"
     counts = dict.fromkeys(BalanceInputAccounting.__dataclass_fields__, 0)
     timed: list[AdmittedReading] = []
+    prior_limits: list[float] = []
     for observation in run_input.observations:
         if observation.acquisition_id != acquisition.acquisition_id:
             raise ValueError(
@@ -155,6 +156,9 @@ def classify_balance_observations(
                     continue
                 if endpoint_limits is not None:
                     endpoint_limits.append(observation)
+                if time < bounds[0]:
+                    prior_limits.append(time)
+                    continue
             counts["missing_value"] += 1
         elif value is None or classify_reading(value) == "missing":
             outside = time is not None and not bounds[0] <= time <= bounds[1]
@@ -165,7 +169,9 @@ def classify_balance_observations(
             timed.append((time, value, observation))
     low, high = bounds
     if online or bracket_start:
-        low = max((time for time, _, _ in timed if time <= low), default=low)
+        low = max((time for time, _, _ in timed if time <= low), default=-math.inf)
+    for time in prior_limits:
+        counts["outside_window" if time < low else "missing_value"] += 1
     if online:
         high = min((time for time, _, _ in timed if time >= high), default=high)
     readings: list[AdmittedReading] = []
