@@ -7,6 +7,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from itertools import chain, combinations, islice
 
 from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
+from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
 from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
@@ -88,11 +89,25 @@ def series_question(
                     if cells[c].strip() != previous[1][c].strip():
                         explained[c] += 1
             last[clock] = when, cells
-    grouping = [c for c in labels if 1 < len(distinct[c]) <= count // 2]
-    pool = [c for c in candidates if c in grouping or 1 < len(distinct[c]) <= breaks + 1]
+    named = {
+        c
+        for c in candidates
+        if VESSEL_NAME.fullmatch(header[c].split(" / ")[-1]) and len(distinct[c]) > 1
+    }
+    samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c])}
+    grouping = named.union(c for c in labels if 1 < len(distinct[c]) <= count // 2)
+    pool = [
+        c
+        for c in candidates
+        if (
+            bool(breaks) and "" not in distinct[c] and len(distinct[c]) > 1
+            if c in samples
+            else c in grouping or 1 < len(distinct[c]) <= breaks + 1
+        )
+    ]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):
         raise too_many_labels()
-    pool.sort(key=lambda c: -explained[c])
+    pool.sort(key=lambda c: (c not in named, -explained[c]))
     pool = pool[:MAX_CANDIDATES]
 
     def clean(columns: Sequence[int]) -> bool:
@@ -107,13 +122,23 @@ def series_question(
                     raise too_many_labels()
         return True
 
-    viable = [c for c in pool if (c in grouping and not restart) or clean([c])]
+    viable = [c for c in pool if clean([c]) or (c in grouping and not restart)]
+    pool = [c for c in pool if c not in samples or c in viable]
+    if named.intersection(viable):
+        viable = [c for c in viable if c not in samples or len(distinct[c]) < count]
     if not viable and not restart:
         return None
     options: list[Option] = []
+    identifiers = {f"columns.{c}": {"role": "unread", "reason": "text"} for c in named}
     for c in viable:
         for key in distinct[c]:
-            sets = {f"columns.{c}": {"role": "series_key"}, "series": {"select": key}}
+            if not key:
+                continue
+            sets = {
+                **identifiers,
+                f"columns.{c}": {"role": "series_key"},
+                "series": {"select": key},
+            }
             options.append(Option(f"{c}:{key}", f"{header[c]} = {key}", sets, explained[c]))
     if not viable:
         paired = [pair for pair in combinations(pool[:MAX_PAIRED], 2) if clean(pair)]
@@ -123,7 +148,12 @@ def series_question(
         for c in pool:
             options.append(Option(f"{c}", header[c], {}, explained[c]))
     options.append(
-        Option("none", "No column names the series", {} if restart else {"series": None}, 0)
+        Option(
+            "none",
+            "No column names the series",
+            {} if restart else {**identifiers, "series": None},
+            0,
+        )
     )
     columns = tuple(sorted(viable or pool))
     evidence = tuple(islice(chain.from_iterable(shown.values()), EVIDENCE_BREAKS))

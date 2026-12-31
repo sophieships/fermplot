@@ -1,0 +1,53 @@
+import type { SourceFilePreview } from '@/lib/api/endpoints/source-files';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { asRecord } from '../lib/layout-answers';
+
+export function LayoutOmissions({
+  file,
+  fields,
+  accounting,
+}: {
+  file: string;
+  fields: LayoutFields;
+  accounting: SourceFilePreview['accounting'] | undefined;
+}) {
+  const headers = fields['header.find'];
+  if (!Array.isArray(headers)) return null;
+  const across = fields['header.across'];
+  const excluded = headers.flatMap((name, position) => {
+    const column = asRecord(fields[`columns.${position}`]);
+    if (column?.role !== 'unread' && column?.role !== 'identifier') return [];
+    const location =
+      typeof across === 'number'
+        ? `Row ${across + position + 1}`
+        : `Column ${(accounting?.first_column ?? 0) + position + 1}`;
+    const reason =
+      column.role === 'identifier'
+        ? 'identifier check only'
+        : column.reason === 'comment'
+          ? 'comment'
+          : column.reason === 'text'
+            ? 'text or identifier'
+            : 'excluded by layout';
+    return [
+      <li key={position}>
+        {location} · {String(name) || 'Unnamed'} · {reason}
+      </li>,
+    ];
+  });
+  if (!excluded.length) return null;
+  const start = accounting && (accounting.units_row ?? accounting.header_row) + 1;
+  return (
+    <section aria-label="Left out of readings" className="space-y-1 text-sm">
+      <h4 className="break-words font-medium">
+        Left out of readings ({excluded.length}) · {file}
+        {accounting?.sheet && ` · ${accounting.sheet}`}
+        {accounting &&
+          !accounting.rows_outside_block &&
+          typeof across !== 'number' &&
+          ` · rows ${start}–${accounting.total_rows}`}
+      </h4>
+      <ul className="max-h-36 overflow-auto text-muted-foreground">{excluded}</ul>
+    </section>
+  );
+}

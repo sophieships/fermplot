@@ -18,6 +18,7 @@ import {
   timeColumns,
 } from '../lib/layout-answers';
 import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
+import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutReviewMatch } from './layout-review-match';
@@ -310,6 +311,11 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
             spanOf={spanOf}
           />
         ))}
+      <LayoutOmissions
+        file={file.name}
+        fields={draft.fields}
+        accounting={stale ? undefined : current?.preview.accounting}
+      />
       {draft.profile && preview.data && (
         <LayoutReviewPreview
           preview={preview.data.preview}

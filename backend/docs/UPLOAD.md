@@ -136,6 +136,9 @@ The preview and confirmation routes are documented in OpenAPI under
   a workbook with a matching table on each vessel sheet, choose **Assign matching
   sheets to runs**. Check the names and row counts, choose a destination for each
   vessel, and submit once. Hidden tabs stay out of this group.
+  Check **Left out of readings** for comments and identifiers. A time series does
+  not store sample names as assay identities. A long table with a tag, a value and
+  an engineering unit uses each row's unit for that tag.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's
