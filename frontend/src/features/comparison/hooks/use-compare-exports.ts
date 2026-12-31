@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
-import type { PanelContext } from '@/components/charts/figure-menu';
+import { excludedNotes, type PanelContext } from '@/components/charts/figure-menu';
 import { logError } from '@/lib/error-utils';
 import type { CompareAlignment } from '../lib/compare-alignment';
-import type { CohortPanel } from '../lib/compare-cohort';
+import { type CohortPanel, cohortPanelFootnote } from '../lib/compare-cohort';
 import {
   downloadCohortBundleCsv,
   downloadCohortLongCsv,
@@ -22,14 +22,19 @@ export interface CompareExportsInput {
   alignment: CompareAlignment;
   cohortName: string;
   provenance?: ComparisonProvenance;
-  comparison?: TreatmentComparison | null;
+  comparison?:
+    | (TreatmentComparison & {
+        quality_exclusions?: PanelContext['exclusions'];
+        eligibility_exclusions?: PanelContext['exclusions'];
+      })
+    | null;
   columns: readonly CompareColumn[];
   metrics: readonly TreatmentSummaryMetric[];
   spread: TreatmentSpread;
 }
 
 export interface CompareExports {
-  figure: PanelContext;
+  figure: PanelContext & { overlayNotes: (code: string) => string[] };
   exportCsv: (code: string) => void;
   exportBundle: () => void;
   exportLongCsv: () => void;
@@ -111,8 +116,25 @@ export function useCompareExports({
     }
   }, [comparison, panels, columns, metrics, cohortName, provenance, spread]);
 
+  const exclusions = [
+    ...(comparison?.quality_exclusions ?? []),
+    ...(comparison?.eligibility_exclusions ?? []),
+  ];
   return {
-    figure: { name: cohortName, provenance },
+    figure: {
+      name: cohortName,
+      provenance,
+      exclusions,
+      overlayNotes: (code) => {
+        const panel = panels.find((p) => p.code === code);
+        if (!panel) return [];
+        const footnote = cohortPanelFootnote(panel);
+        return [
+          ...(footnote ? [footnote] : []),
+          ...excludedNotes(exclusions, panel.metricCode),
+        ].map((note) => panel.name + ' · ' + note);
+      },
+    },
     exportCsv,
     exportBundle,
     exportLongCsv,

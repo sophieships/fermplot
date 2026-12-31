@@ -488,6 +488,7 @@ export default function CompareView() {
           </div>
         ) : viewMode === 'overlay' ? (
           <CompareOverlay
+            overlayNotes={figure.overlayNotes}
             panels={panels}
             cohortRunCount={treatments.length || selectedRunIds.length}
             group={group}

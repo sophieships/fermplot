@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { PANEL_Y_GUTTER_PX } from '@/components/charts/event-label-placement';
-import { FigureGrid } from '@/components/charts/figure-menu';
+import { excludedNotes, FigureGrid } from '@/components/charts/figure-menu';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -279,6 +279,14 @@ export function CohortPanelGrid({
                       figure={
                         figure && {
                           name: figure.name,
+                          notes: [
+                            ...(runCount === cohortRunCount
+                              ? []
+                              : [
+                                  `${runCount} of ${cohortRunCount} ${pluralize(cohortRunCount, member)}`,
+                                ]),
+                            ...excludedNotes(figure.exclusions, panel.metricCode),
+                          ],
                           provenance: figure.provenance && {
                             ...figure.provenance,
                             series_descriptors: panel.series.flatMap(({ descriptor }) =>

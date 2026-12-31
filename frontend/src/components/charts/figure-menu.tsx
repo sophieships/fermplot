@@ -13,10 +13,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { logError } from '@/lib/error-utils';
+import { humanizeCode } from '@/lib/status';
 import type { ScientificProvenance } from './chart-export-provenance';
+import { FLAGGED_MARKER_SERIES_ID } from './flagged-markers';
 
 export interface FigurePanel {
   title: string;
+  notes?: readonly string[];
   option: object;
   provenance?: ScientificProvenance;
   legend?: readonly { label: string; color: string; symbol?: string }[];
@@ -26,8 +29,26 @@ export interface FigureSource {
   panels: FigurePanel[];
 }
 export interface PanelContext {
+  notes?: readonly string[];
+  exclusions?: readonly {
+    variable_name: string | null;
+    count: number;
+    quality?: string;
+    ineligibility_reason?: string;
+  }[];
   name: string;
   provenance?: ScientificProvenance;
+}
+
+export function excludedNotes(exclusions: PanelContext['exclusions'], metric: string) {
+  return (
+    exclusions
+      ?.filter((entry) => entry.variable_name === metric)
+      .map(
+        (entry) =>
+          `${entry.count} excluded · ${humanizeCode(entry.quality ?? entry.ineligibility_reason ?? 'unknown')}`
+      ) ?? []
+  );
 }
 
 export function visibleOption(option: object, instance: EChartsInstance | null) {
@@ -35,12 +56,18 @@ export function visibleOption(option: object, instance: EChartsInstance | null) 
   if (!live) return option;
   const selected = (live.legend as { selected?: Record<string, boolean> }[] | undefined)?.[0]
     ?.selected;
-  const series = (option as { series: { name?: string }[] }).series;
+  const series = (option as { series: { id?: string; name?: string }[] }).series;
   return {
     ...option,
     dataZoom: live.dataZoom,
     series: selected
-      ? series.filter((entry) => !entry.name || selected[entry.name] !== false)
+      ? series.filter(({ id, name }) => {
+          if (!name) return true;
+          const owner = id?.startsWith(FLAGGED_MARKER_SERIES_ID)
+            ? name.slice(0, name.lastIndexOf(' ('))
+            : name;
+          return selected[owner] !== false;
+        })
       : series,
   };
 }
@@ -127,9 +154,11 @@ export function FigureItems({ read }: { read: ReadFigure }) {
     } catch (error) {
       logError(error, { operation: 'exportFigure' });
       toast.error(
-        format === 'copy'
-          ? 'Could not copy the image. Download PNG instead.'
-          : 'Could not export the figure. Check that all panels loaded or try a smaller width or resolution.'
+        error instanceof RangeError
+          ? 'Image too large. Try a smaller width or resolution.'
+          : format === 'copy'
+            ? 'Could not copy the image. Download PNG instead.'
+            : 'Could not export the figure. Check that all panels loaded or try a smaller width or resolution.'
       );
     }
   }

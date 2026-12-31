@@ -5,7 +5,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { EChart } from '@/components/charts/echart';
 import { FigureButton } from '@/components/charts/figure-menu';
 import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
-import { useChartTheme } from '@/lib/chart-theme';
+import { lightChartTheme, useChartTheme } from '@/lib/chart-theme';
 import { formatMeasurement, formatTickValue } from '@/lib/format-measurement';
 import { reasonLabel } from '@/lib/results-display';
 import { type ClosureEndpoint, formatClosureRatio } from '../lib/closure-result';
@@ -35,7 +35,7 @@ export function ClosureThroughRunChart({
     }
     return totals.closure_withheld ? 'Ratio withheld' : formatClosureRatio(totals.closure, unit);
   });
-  const option = {
+  const build = (theme: ReturnType<typeof lightChartTheme>) => ({
     animation: CHART_ANIMATION,
     color: theme.series[0],
     grid: { left: 56, right: 34, top: 26, bottom: 30 },
@@ -80,7 +80,7 @@ export function ClosureThroughRunChart({
         },
       },
     ],
-  };
+  });
   return (
     <figure>
       <figcaption className="text-sm font-medium">
@@ -89,11 +89,11 @@ export function ClosureThroughRunChart({
       <FigureButton
         read={() => ({
           name: 'closure-by-time',
-          panels: [{ title: 'Closure by shared time', option }],
+          panels: [{ title: 'Closure by shared time', option: build(lightChartTheme()) }],
         })}
       />
       <div aria-hidden="true">
-        <EChart echarts={echarts} style={{ height: 160, width: '100%' }} option={option} />
+        <EChart echarts={echarts} style={{ height: 160, width: '100%' }} option={build(theme)} />
       </div>
       <ul className="sr-only">
         {points.map(([time], index) => (

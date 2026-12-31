@@ -260,3 +260,77 @@ it('exports every run at full strength while one is highlighted', async () => {
 
   expect(strokes(await exportPng())).toEqual(plain);
 });
+
+it('uses light colors for the figure, including flagged markers, when the screen is dark', async () => {
+  const style = document.createElement('style');
+  style.textContent =
+    ':root { --chart-1: #eeffee; --chart-axis: #ffffff; } .chart-light { --chart-1: #001122; --chart-axis: #112233; }';
+  document.head.appendChild(style);
+  try {
+    serveCompare(api, () =>
+      comparison([series(RUN_A, { qualities: ['good', 'suspect'] }), series(RUN_B)])
+    );
+    await openView();
+    const exported = await exportPng();
+    expect(liveChart().getOption()).toMatchObject({ yAxis: [{ axisLabel: { color: '#ffffff' } }] });
+    expect(exported.getOption()).toMatchObject({ yAxis: [{ axisLabel: { color: '#112233' } }] });
+    expect(
+      (exported.getOption().series as { type: string }[]).find((s) => s.type === 'scatter')
+    ).toMatchObject({ itemStyle: { color: 'transparent', borderColor: '#001122' } });
+  } finally {
+    style.remove();
+  }
+});
+
+it('copies a PNG with the same displayed data without a download', async () => {
+  serveCompare(api, () => comparison([series(RUN_A), series(RUN_B)]));
+  await openView();
+  const downloads = captureDownloads();
+  const write = vi.spyOn(navigator.clipboard, 'write').mockResolvedValue(undefined);
+  vi.stubGlobal(
+    'ClipboardItem',
+    class {
+      constructor(readonly items: Record<string, Promise<Blob>>) {}
+      getType(type: string) {
+        return this.items[type];
+      }
+    }
+  );
+  try {
+    await userEvent.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy image' }));
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    const image = await write.mock.calls[0][0][0].getType('image/png');
+    expect(image.type).toBe('image/png');
+    expect(await image.text()).toContain('Elapsed hours,g/L');
+    expect(downloads).toHaveLength(0);
+  } finally {
+    vi.unstubAllGlobals();
+    write.mockRestore();
+  }
+});
+
+it('prints partial run coverage, reduction and exclusions alongside the plotted numbers', async () => {
+  const selected = series(RUN_A, { downsampled: true, original_point_count: 240 });
+  serveCompare(api, () => ({
+    ...comparison([selected]),
+    quality_exclusions: [
+      {
+        descriptor: selected.descriptor,
+        run_id: RUN_A,
+        variable_name: 'product_concentration',
+        unit: 'g/L',
+        quality: 'bad',
+        count: 3,
+      },
+    ],
+  }));
+  await openView();
+  const chart = await exportPng();
+  const notes = (chart.getOption().graphic as { style?: { text?: string } }[])
+    .map((item) => item.style?.text)
+    .join(' ');
+  expect(notes).toContain('1 of 2 runs');
+  expect(notes).toContain('2 of 240 points');
+  expect(notes).toContain('3 excluded');
+});

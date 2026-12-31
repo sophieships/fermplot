@@ -129,7 +129,7 @@ export function SavedTreatmentComparison({ payload }: { payload: TreatmentCompar
       {exportError && <output className="block text-sm text-destructive">{exportError}</output>}
       {chart &&
         (viewMode === 'overlay' ? (
-          <CompareOverlay {...chart} fixed />
+          <CompareOverlay {...chart} overlayNotes={figure.overlayNotes} fixed />
         ) : (
           <CohortPanelGrid
             {...chart}

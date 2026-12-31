@@ -474,6 +474,12 @@ export function DataTab({
                       seriesSlots={colorSlots.series}
                       figure={{
                         name: runName,
+                        exclusions: [
+                          ...availableExclusions,
+                          ...data.assay_eligibility_exclusions,
+                          ...data.quality_exclusions,
+                          ...data.assay_quality_exclusions,
+                        ],
                         provenance: {
                           series_representation: data.series_representation,
                           input_revisions: [

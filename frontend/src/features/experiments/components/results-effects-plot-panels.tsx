@@ -7,12 +7,12 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { useId, useMemo } from 'react';
+import { useCallback, useId, useMemo } from 'react';
 import { EChart } from '@/components/charts/echart';
 import { FigureButton } from '@/components/charts/figure-menu';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
-import { useChartTheme } from '@/lib/chart-theme';
+import { lightChartTheme, useChartTheme } from '@/lib/chart-theme';
 import { settingFactors } from '../lib/effects-display';
 import {
   type EffectsPlot,
@@ -34,14 +34,14 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-function PlotPanel({ plot }: { plot: EffectsPlot }) {
+function PlotPanel({ plot, light }: { plot: EffectsPlot; light: () => EffectsPlot }) {
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} className="min-w-0 rounded-md border bg-card p-3">
       <h5 id={headingId} className="text-sm font-medium wrap-anywhere">
         {plot.title}
       </h5>
-      <FigureButton read={() => ({ name: plot.title, panels: [plot] })} />
+      <FigureButton read={() => ({ name: plot.title, panels: [light()] })} />
       {plot.legend.length > 0 && (
         <ul aria-label="Plot legend" className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {plot.legend.map(({ label, color, symbol }) => (
@@ -123,20 +123,21 @@ interface PlotsProps {
 export function ScreeningPlot({ fit, unit }: { fit: EffectsScreeningFit; unit?: string }) {
   const theme = useChartTheme();
   const plot = useMemo(() => halfNormalPlot(fit, unit, theme), [fit, unit, theme]);
-  return <PlotPanel plot={plot} />;
+  return <PlotPanel plot={plot} light={() => halfNormalPlot(fit, unit, lightChartTheme())} />;
 }
 
 export function EffectsPlotPanels({ fit, label, unit }: PlotsProps) {
   const theme = useChartTheme();
-  const plots = useMemo(
-    () => [
+  const build = useCallback(
+    (theme: ReturnType<typeof lightChartTheme>) => [
       ...fittedResponsePlot(fit, label, unit, theme),
       ...settingFactors(fit).map((factor) => rawResponsePlot(fit, factor, label, unit, theme)),
       ...interactionPlots(fit, unit, theme),
       ...fit.factors.map((factor) => mainEffectPlot(fit, factor, unit, theme)),
     ],
-    [fit, label, unit, theme]
+    [fit, label, unit]
   );
+  const plots = useMemo(() => build(theme), [build, theme]);
   return (
     <div className="mt-3 space-y-2">
       <p className="text-muted-foreground text-xs">
@@ -145,12 +146,12 @@ export function EffectsPlotPanels({ fit, label, unit }: PlotsProps) {
       {plots.length > 1 && (
         <FigureButton
           label="Export grid"
-          read={() => ({ name: `${label}-effects`, panels: plots })}
+          read={() => ({ name: `${label}-effects`, panels: build(lightChartTheme()) })}
         />
       )}
       <div className="grid min-w-0 gap-3 xl:grid-cols-2">
-        {plots.map((plot) => (
-          <PlotPanel key={plot.title} plot={plot} />
+        {plots.map((plot, index) => (
+          <PlotPanel key={plot.title} plot={plot} light={() => build(lightChartTheme())[index]} />
         ))}
       </div>
     </div>

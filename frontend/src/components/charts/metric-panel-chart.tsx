@@ -22,7 +22,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { plotLabelWithRange } from '@/lib/chart-rules';
-import { useChartTheme } from '@/lib/chart-theme';
+import { lightChartTheme, useChartTheme } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
@@ -126,6 +126,11 @@ export function MetricPanel({
   );
 
   const [instance, setInstance] = useState<EChartsInstance | null>(null);
+  const log = chart.yScale === 'log';
+  const omissions = useMemo(() => (log ? metricPanelLogOmissions(chart) : null), [chart, log]);
+  const logNote = omissions?.omitted
+    ? `${formatCount(omissions.omitted)} nonpositive ${pluralize(omissions.omitted, 'point')} not drawn on the log axis`
+    : '';
   const readFigure = () => ({
     name: [figure?.name, chart.metricName].filter(Boolean).join('-'),
     panels: [
@@ -133,7 +138,15 @@ export function MetricPanel({
         title: [chart.metricName, unit, chart.yScale === 'log' ? 'log scale' : null]
           .filter(Boolean)
           .join(' · '),
-        option: visibleOption(option, instance),
+        notes: [
+          ...(figure?.notes ?? []),
+          logNote,
+          typeof footnote === 'string' ? footnote : '',
+        ].filter(Boolean),
+        option: visibleOption(
+          buildMetricPanelOption({ ...chart, gutterPx, theme: lightChartTheme() }, extraSeries),
+          instance
+        ),
         provenance: figure?.provenance,
       },
     ],
@@ -166,9 +179,6 @@ export function MetricPanel({
   }, [option, fade, instance]);
 
   useChartZoom(instance, option, chart.xDomain);
-
-  const log = chart.yScale === 'log';
-  const omissions = useMemo(() => (log ? metricPanelLogOmissions(chart) : null), [chart, log]);
 
   // Fades here as well as in the effect: the wrapper paints the chart it keeps before the
   // re-render `setInstance` schedules.
@@ -340,12 +350,7 @@ export function MetricPanel({
           </p>
         )}
       </div>
-      {omissions !== null && omissions.omitted > 0 && (
-        <p className="mt-1.5 text-xs text-muted-foreground">
-          {formatCount(omissions.omitted)} nonpositive {pluralize(omissions.omitted, 'point')} not
-          drawn on the log axis
-        </p>
-      )}
+      {logNote && <p className="mt-1.5 text-xs text-muted-foreground">{logNote}</p>}
       {footnote ? <p className="mt-1.5 text-xs text-muted-foreground">{footnote}</p> : null}
     </section>
   );

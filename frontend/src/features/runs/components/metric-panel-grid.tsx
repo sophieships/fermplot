@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { RunEventMarker } from '@/components/charts/event-label-placement';
-import { FigureGrid, type PanelContext } from '@/components/charts/figure-menu';
+import { excludedNotes, FigureGrid, type PanelContext } from '@/components/charts/figure-menu';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -242,6 +242,7 @@ export function MetricPanelGrid({
                   figure={
                     figure && {
                       name: figure.name,
+                      notes: [...excludedNotes(figure.exclusions, panel.metricCode)],
                       provenance: figure.provenance && {
                         ...figure.provenance,
                         series_descriptors: panel.descriptors,
