@@ -202,6 +202,7 @@ def _compute(
                     request.spec_version_id,
                     reservation,
                     guard,
+                    run_declaration=spec if request.experiment_id is None else None,
                     catalogue_plan=registration_id,
                     storage_root=storage_root,
                 )

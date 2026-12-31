@@ -68,6 +68,7 @@ def prepare_retained_balance(
     *,
     catalogue_plan: PilotCataloguePlan | UUID,
     storage_root: Path,
+    run_declaration: ScientificSpecV2 | None = None,
 ) -> PreparedBalanceManifest:
     """Freeze a stored spec's inputs and chunk references for later publication."""
     workspace_id = active_workspace(actor).id
@@ -82,7 +83,10 @@ def prepare_retained_balance(
 
     writer = _ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
     with _scientific_snapshot(bind, guard, RETAINED_BUDGET) as db:
-        spec, version = _pinned_spec(db, workspace_id, spec_version_id)
+        if run_declaration is None:
+            spec, version = _pinned_spec(db, workspace_id, spec_version_id)
+        else:
+            spec, version = run_declaration, None
         snapshot, result, _, sources, proofs, digests = stream_balance(
             db,
             workspace_id,
@@ -91,7 +95,7 @@ def prepare_retained_balance(
             catalogue_plan,
             storage_root,
             checkpoint,
-            experiment_id=version.experiment_id,
+            experiment_id=version.experiment_id if version is not None else None,
             writer=writer,
             version_id=spec_version_id,
         )
