@@ -16,6 +16,7 @@ from app.schemas.common import (
     ResponseModel,
     Revision,
 )
+from app.schemas.data_revision import DataRevision
 
 _Positive = Annotated[FiniteNumber, Field(gt=0)]
 _Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -168,6 +169,8 @@ class ScaleMean(ResponseModel):
 
 
 class RunScaleRead(ResponseModel):
+    data_revision: DataRevision
+    catalog_fingerprint: str
     vessel_id: UUID | None
     vessel_name: str | None
     has_channels: bool

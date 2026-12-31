@@ -5,7 +5,14 @@ import { openapiRequest } from '../openapi-client';
 
 type Schemas = components['schemas'];
 export type RunScale = Schemas['RunScaleRead'];
+export type Vessel = Schemas['VesselRead'];
+export type VesselFields = Schemas['VesselFields'];
+export type VesselReceipt = Schemas['VesselReceipt'];
 export type Assignment = Schemas['RunVesselSet'];
+
+export function matchesScaleSnapshot(scale: RunScale, revision: string, catalog: string) {
+  return scale.data_revision === revision && scale.catalog_fingerprint === catalog;
+}
 
 export function scaleQuery(scope: string, id: string, revision: string, catalog: string) {
   return queryOptions({
@@ -40,6 +47,17 @@ export const scaleAPI = {
       cursor = page.next_cursor ?? undefined;
     } while (cursor);
     return vessels;
+  },
+  saveVessel: (vessel: Vessel | null, body: VesselFields, key: string) => {
+    const header = { 'Idempotency-Key': key };
+    if (!vessel) return openapiRequest('post', '/api/vessels', { params: { header }, body });
+    return openapiRequest('put', '/api/vessels/{vessel_id}', {
+      params: {
+        path: { vessel_id: vessel.id },
+        header: { ...header, 'if-match': `"vessel:${vessel.id}:${vessel.record_revision}"` },
+      },
+      body,
+    });
   },
   assign: (runId: string, body: Assignment, key: string) =>
     openapiRequest('put', '/api/runs/{run_id}/vessel', {

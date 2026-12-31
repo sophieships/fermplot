@@ -18,6 +18,7 @@ from app.schemas.auth import Principal
 from app.schemas.meeting_sheet import MeetingSheet
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.runs import RunComparisonRequest
+from app.schemas.vessels import ScaleMetric
 from app.services.excel import XLSX, ExcelData
 from app.services.excel_selection import collect_excel
 from app.services.export_audit import record_export_audit
@@ -31,6 +32,7 @@ def excel_download(
     selection: list[UUID] | RunComparisonRequest | tuple[UUID, PreparedSelection],
     *,
     meeting: MeetingSheet | None = None,
+    omit_scale: list[ScaleMetric] | None = None,
 ) -> PreparedBundleResponse:
     workspace = active_workspace(actor).id
     bind = db.get_bind()
@@ -48,7 +50,7 @@ def excel_download(
                 matrix = read_study_matrix(snapshot, workspace, *selection)
                 ids = collect_excel(data, snapshot, actor, matrix)
             else:
-                ids = collect_excel(data, snapshot, actor, selection)
+                ids = collect_excel(data, snapshot, actor, selection, omit_scale=omit_scale)
                 if isinstance(selection, list) and len(ids) == 1:
                     target, identity = TargetType.RUN, selection[0]
                     name = f"run-{identity}"
@@ -71,7 +73,12 @@ def excel_download(
             target_type=target,
             target_id=str(identity),
             workspace_id=workspace,
-            parameters={"format": "xlsx", "filename": filename, "run_ids": ids},
+            parameters={
+                "format": "xlsx",
+                "filename": filename,
+                "run_ids": ids,
+                **({"omit_scale": omit_scale} if omit_scale is not None else {}),
+            },
         )
         headers = dict(NO_STORE)
         if data.notice is not None:

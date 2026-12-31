@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { lazy, Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { formatScaleMean, ScaleColumns } from '@/components/scale-columns';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { commandSignature } from '@/hooks/use-command-replay';
@@ -12,11 +13,11 @@ import {
   scaleAPI,
   scaleQuery,
 } from '@/lib/api/endpoints/run-scale';
-import { formatMeasurement } from '@/lib/format-measurement';
 import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal } from '../lib/run-write';
 import { type Bounds, QuantityPlot } from './quantity-plot';
+import { ScaleVesselForm } from './scale-vessel-form';
 
 const Volume = lazy(() =>
   import('./run-volume-dialog').then((m) => ({ default: m.RunVolumeDialog }))
@@ -42,6 +43,7 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
   const { scopeKey } = useCurrentUser();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [vesselForm, setVesselForm] = useState<'new' | 'edit' | null>(null);
   const [volume, setVolume] = useState(false);
   const { window, vessel_id: vessel } = data;
   const empty = !vessel && !data.has_channels;
@@ -61,7 +63,8 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
     );
   }
   if (empty && !equipment.data?.length && !equipment.error) return null;
-  const edit = canEdit && (editing || !window);
+  const selected = equipment.data?.find((item) => item.id === vessel);
+  const edit = canEdit && (editing || !window || !!vesselForm);
   return (
     <details
       open={open}
@@ -87,44 +90,86 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
           )}
           {edit && (
             <>
-              <label className="flex flex-wrap items-center gap-2">
-                Vessel
-                <select
-                  className="h-9 rounded-md border bg-background px-2"
-                  value={vessel ?? ''}
-                  disabled={!equipment.data || command.busy}
-                  onChange={(e) => save({ vessel_id: e.target.value })}
-                >
-                  <option value="" disabled>
-                    Choose a vessel
-                  </option>
-                  {equipment.data?.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {item.total_volume_l} L
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {equipment.data?.length === 0 && <p>No vessels in this workspace.</p>}
-              {vessel && (data.has_channels || window) && (
-                <WindowForm
-                  key={vessel}
-                  data={data}
-                  save={save}
-                  busy={command.busy}
-                  close={() => setEditing(false)}
+              {vesselForm && (vesselForm === 'new' || selected) && (
+                <ScaleVesselForm
+                  runId={runId}
+                  initial={vesselForm === 'new' ? null : (selected ?? null)}
+                  close={() => setVesselForm(null)}
+                  assign={(id) => save({ vessel_id: id })}
                 />
               )}
-              {vessel && !data.has_channels && (
-                <Link
-                  className="underline"
-                  to="/runs/$id"
-                  params={{ id: runId }}
-                  search={{ tab: 'data' }}
-                >
-                  Agitation and airflow missing · Review data
-                </Link>
-              )}
+              <div
+                hidden={!!vesselForm && (vesselForm === 'new' || !!selected)}
+                className="space-y-3"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex flex-wrap items-center gap-2">
+                    Vessel
+                    <select
+                      className="h-9 rounded-md border bg-background px-2"
+                      value={vessel ?? ''}
+                      disabled={!equipment.data || command.busy}
+                      onChange={(e) => {
+                        if (
+                          !window ||
+                          confirm(
+                            'Changing the vessel clears the saved equipment window. Continue?'
+                          )
+                        )
+                          save({ vessel_id: e.target.value });
+                      }}
+                    >
+                      <option value="" disabled>
+                        Choose a vessel
+                      </option>
+                      {equipment.data?.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name} · {item.total_volume_l} L
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {selected && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={command.busy}
+                      onClick={() => setVesselForm('edit')}
+                    >
+                      Edit vessel
+                    </Button>
+                  )}
+                  {!window && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={command.busy}
+                      onClick={() => setVesselForm('new')}
+                    >
+                      New vessel
+                    </Button>
+                  )}
+                </div>
+                {vessel && (data.has_channels || window) && (
+                  <WindowForm
+                    key={vessel}
+                    data={data}
+                    save={save}
+                    busy={command.busy}
+                    close={() => setEditing(false)}
+                  />
+                )}
+                {vessel && !data.has_channels && (
+                  <Link
+                    className="underline"
+                    to="/runs/$id"
+                    params={{ id: runId }}
+                    search={{ tab: 'data' }}
+                  >
+                    Agitation and airflow missing · Review data
+                  </Link>
+                )}
+              </div>
             </>
           )}
           {!edit && window && (
@@ -136,19 +181,15 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
                     <dd className="tabular-nums">
                       {m.value != null ? (
                         <>
-                          <strong>
-                            {formatMeasurement(
-                              m.value,
-                              m.unit === '1' ? '(dimensionless)' : m.unit
-                            )}
-                          </strong>{' '}
+                          <strong>{formatScaleMean(m, true)}</strong>{' '}
                           <span className="ml-2 text-xs text-muted-foreground">
                             {m.readings} readings{m.skipped > 0 && ` · ${m.skipped} skipped`}
                           </span>
                         </>
                       ) : (
                         <>
-                          {m.reason}{' '}
+                          {m.reason}
+                          {m.skipped > 0 && ` · ${m.skipped} skipped`}{' '}
                           {m.repair === 'channels' ? (
                             <Link
                               className="underline"
@@ -164,7 +205,11 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
                                 type="button"
                                 className="min-h-6 underline"
                                 onClick={() =>
-                                  m.repair === 'volume' ? setVolume(true) : setEditing(true)
+                                  m.repair === 'volume'
+                                    ? setVolume(true)
+                                    : m.repair === 'vessel'
+                                      ? setVesselForm('edit')
+                                      : setEditing(true)
                                 }
                               >
                                 {m.repair === 'volume'
@@ -186,6 +231,10 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
                 Time-weighted mean of each calculated value, using trapezoids between readings.
               </p>
               <p className="text-xs text-muted-foreground">{data.assumptions.join(' · ')}</p>
+              <details>
+                <summary className="min-h-6 cursor-pointer font-medium">Excel columns</summary>
+                <ScaleColumns />
+              </details>
               {canEdit && (
                 <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
                   Edit scale window

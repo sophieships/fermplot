@@ -244,6 +244,8 @@ it('loads published calculations only on request and preserves their source and 
     },
   ]);
   api.on('get', '/api/runs/{run_id}/scale', {
+    data_revision: run.data_revision,
+    catalog_fingerprint: 'a'.repeat(64),
     vessel_id: 'tank',
     vessel_name: 'Tank',
     window: { start_hours: 2, end_hours: 8 },

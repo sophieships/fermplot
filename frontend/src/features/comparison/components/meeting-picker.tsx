@@ -25,7 +25,7 @@ export function MeetingPicker({
       runs.map((r) => [r.id, r.data_revision, r.experiment_id]),
     ],
     queryFn: ({ signal }) =>
-      meetingColumns(runs, signal, (run) =>
+      meetingColumns(runs, catalog, signal, (run) =>
         client.fetchQuery({
           ...scaleQuery(scopeKey, run.id, run.data_revision, catalog),
           retry: false,

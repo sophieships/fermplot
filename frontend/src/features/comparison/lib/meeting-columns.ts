@@ -1,4 +1,4 @@
-import type { RunScale } from '@/lib/api/endpoints/run-scale';
+import { matchesScaleSnapshot, type RunScale } from '@/lib/api/endpoints/run-scale';
 import { type QuantityRead, type RunSummary, runsAPI } from '@/lib/api/endpoints/runs';
 import { type PreparedStudy, studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { jobFailureText, reasonLabel } from '@/lib/results-display';
@@ -161,6 +161,7 @@ function equipmentColumns(columns: Map<string, MeetingColumn>, scales: Map<strin
 
 export async function meetingColumns(
   runs: RunSummary[],
+  catalog: string,
   signal: AbortSignal,
   readScale: (run: RunSummary) => Promise<RunScale>
 ) {
@@ -191,7 +192,8 @@ export async function meetingColumns(
     if (study.status === 'fulfilled') studyColumns(columns, study.value, runs);
   const available = new Map<string, RunScale>();
   scales.forEach((s, i) => {
-    if (s.status === 'fulfilled') available.set(runs[i].id, s.value);
+    if (s.status === 'fulfilled' && matchesScaleSnapshot(s.value, runs[i].data_revision, catalog))
+      available.set(runs[i].id, s.value);
   });
   equipmentColumns(columns, available);
   for (const run of runs)

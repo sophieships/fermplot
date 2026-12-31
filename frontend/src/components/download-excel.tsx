@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useOmittedScale } from '@/components/scale-columns';
 import { Button } from '@/components/ui/button';
 import { apiClient, type BlobDownload } from '@/lib/api/client';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
@@ -28,6 +29,7 @@ export function DownloadExcel({
   selection: ExcelSelection;
   disabled?: boolean;
 }) {
+  const omitted = useOmittedScale();
   const [busy, setBusy] = useState(false);
   async function download() {
     setBusy(true);
@@ -38,6 +40,7 @@ export function DownloadExcel({
           ? await selection()
           : await apiClient.getBlob('/runs/export.xlsx', {
               method: 'POST',
+              params: { omit_scale: omitted },
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(sheet ? { comparison: selection, meeting: sheet } : selection),
               cache: 'no-store',

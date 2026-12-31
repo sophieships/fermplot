@@ -31,6 +31,7 @@ from app.models.domain import DataSource, IngestionJob, Run, TargetType
 from app.schemas.auth import Principal
 from app.schemas.meeting_sheet import ComparisonWorkbook
 from app.schemas.runs import RunComparisonRequest
+from app.schemas.vessels import ScaleMetric
 from app.services.excel import XLSX
 from app.services.export_audit import record_export_audit
 from app.services.run_commands import visible_run
@@ -251,6 +252,7 @@ def export_excel(
     selection: Annotated[list[UUID], Field(min_length=1, max_length=500)]
     | RunComparisonRequest
     | ComparisonWorkbook,
+    omit_scale: Annotated[list[ScaleMetric] | None, Query(max_length=5)] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> FileResponse:
@@ -259,5 +261,12 @@ def export_excel(
             RefusalKind.INVALID, "invalid_export_selection", message="Select each run once."
         )
     if isinstance(selection, ComparisonWorkbook):
-        return excel_download(request, db, actor, selection.comparison, meeting=selection.meeting)
-    return excel_download(request, db, actor, selection)
+        return excel_download(
+            request,
+            db,
+            actor,
+            selection.comparison,
+            meeting=selection.meeting,
+            omit_scale=omit_scale,
+        )
+    return excel_download(request, db, actor, selection, omit_scale=omit_scale)
