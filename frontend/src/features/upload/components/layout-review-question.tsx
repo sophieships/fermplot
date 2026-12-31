@@ -96,7 +96,7 @@ export function LayoutReviewQuestion({
           {heading ?? 'Layout question'}
           {column !== null && `: ${header[column] ?? column}`}
         </legend>
-        {question.kind !== 'date_order' && evidence.length > 0 && (
+        {evidence.length > 0 && (
           <p className="font-mono text-xs text-muted-foreground">
             {evidence.map((cell) => cell.text).join(' · ')}
           </p>

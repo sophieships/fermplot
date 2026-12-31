@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
+import { countLabel } from '@/lib/count-label';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
@@ -172,7 +173,13 @@ export default function FileUpload({
   }, []);
 
   const firstFile = selectedFiles[0] ?? null;
-  const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
+  const {
+    choices: readChoices,
+    readAs,
+    setReadAs,
+    inferring,
+    suggestion,
+  } = useReadChoices(firstFile);
 
   function addFiles(files: File[]): void {
     setSelectedFiles((prev) => [...prev, ...files]);
@@ -304,6 +311,7 @@ export default function FileUpload({
             readAs={readAs}
             onReadAsChange={setReadAs}
             inferring={inferring}
+            suggestion={suggestion}
             locked={destinationLocked}
             timezone={selectedTimezone}
             onTimezoneChange={setSelectedTimezone}
@@ -462,8 +470,13 @@ export default function FileUpload({
         >
           {jobDetail.result && (
             <div className="mt-2 space-y-1">
+              {jobDetail.result.omitted_readings ? (
+                <p className="text-warning">
+                  {countLabel(jobDetail.result.omitted_readings, 'reading')} left out
+                </p>
+              ) : null}
               <div className="flex justify-between">
-                <span className="text-current/80">Rows Processed:</span>
+                <span className="text-current/80">Input rows</span>
                 <span className="font-mono">{jobDetail.result.rows_processed}</span>
               </div>
               <div className="flex justify-between">

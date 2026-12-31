@@ -220,7 +220,7 @@ describe('Compare assay series', () => {
 
     const reason = await screen.findByText('Saved selections hold sensor channels only.');
     expect(reason).toBeVisible();
-    const trigger = screen.getByRole('button', { name: 'Save as artifact' });
+    const trigger = await screen.findByRole('button', { name: 'Save as artifact' });
     expect(trigger).toBeDisabled();
     expect(trigger).toHaveAccessibleDescription('Saved selections hold sensor channels only.');
   });
@@ -240,7 +240,7 @@ describe('Compare assay series', () => {
       `runs=${RUN_A},${RUN_B}&align=elapsed&metrics=product_concentration,methanol_conc`,
       'technician'
     );
-    const trigger = screen.getByRole('button', { name: 'Save as artifact' });
+    const trigger = await screen.findByRole('button', { name: 'Save as artifact' });
     await waitFor(() => expect(trigger).toBeEnabled());
     await user.click(trigger);
     const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));

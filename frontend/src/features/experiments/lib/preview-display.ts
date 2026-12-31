@@ -28,6 +28,8 @@ const REFUSAL_TEXT: Record<string, string> = {
   preview_validation_failed:
     'The server refused this draft definition. Review the fields and preview again.',
   preview_cancelled: PREVIEW_CANCELLED,
+  pilot_plan_inactive:
+    'Ask an administrator to activate a reviewed catalog plan before previewing.',
   preview_plan_changed:
     'The approved plan changed while the preview ran. Reload the experiment and preview again.',
   pilot_plan_stale:
@@ -66,7 +68,7 @@ export function previewRefusal(
       detail && Object.hasOwn(REFUSAL_TEXT, detail.code)
         ? REFUSAL_TEXT[detail.code]
         : UNNAMED_REFUSAL,
-    reload: status === 409,
+    reload: status === 409 && detail?.code !== 'pilot_plan_inactive',
   };
 }
 

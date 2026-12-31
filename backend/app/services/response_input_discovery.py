@@ -34,6 +34,7 @@ from app.models.domain import (
     Run,
     RunEvent,
 )
+from app.models.run_events import event_order
 from app.schemas.response_input_discovery import (
     DiscoverySelection,
     ResponseAcquisition,
@@ -361,7 +362,7 @@ def list_input_events(
     ).where(RunEvent.run_id == run_id)
     if event_type is not None:
         query = query.where(event_type_matches(RunEvent.event_type, event_type))
-    query = query.order_by(RunEvent.event_ts_utc.asc().nullslast(), RunEvent.id)
+    query = query.order_by(RunEvent.event_ts_utc.asc().nullslast(), *event_order())
     page, rows = _page(db, query, RunEvent.id, selection, _envelope(context))
     return _finish(
         ResponseEventPage(

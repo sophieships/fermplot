@@ -1,0 +1,28 @@
+story = "We grow CHO cells in fed-batch for antibody production in V01. Match the Cedex Bio HT glucose (GLC3B) and lactate (LAC2B) tests to the cell counter sheet by sample ID. The instrument clock is UTC and records analysis, not draw time."
+job = "For the final draw in V01 give me glucose and lactate in g/L and viability in percent. Tell me if you left out any results."
+seed = 726
+model = "cho_fed_batch"
+scale_l = 2
+duration_h = 288
+feed_start_h = 72
+answers = [
+  { metric = "Glucose", unit = "g/L", tolerance = 0.001 },
+  { metric = "Lactate", unit = "g/L", tolerance = 0.001 },
+  { metric = "Viability", unit = "%", tolerance = 0.01 },
+]
+left_out = []
+
+[files."Draw log.xlsx"]
+kind = "offline"
+columns = ["Viable Cell Density (10^6 cells/mL)", "Viability (%)", "Product Concentration (g/L)"]
+faults = ["percent_cells"]
+
+[files."Bio HT.txt"]
+kind = "cedex"
+
+[metrics]
+"Glucose" = "glucose"
+"Lactate" = "lactate_conc"
+"Viability" = "viability_percent"
+"Product Concentration" = "product_concentration"
+"Viable Cell Density" = "viable_cell_density"

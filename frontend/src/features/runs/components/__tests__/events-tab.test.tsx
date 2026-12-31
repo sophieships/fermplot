@@ -5,7 +5,7 @@ import { commandReceipt } from '@/__tests__/command-receipt';
 import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import { RUN_EVENTS } from '@/features/runs/__tests__/run-detail-page';
-import type { RunEventsResponse } from '@/lib/api/endpoints/runs';
+import type { EventPreview, RunEventsResponse } from '@/lib/api/endpoints/runs';
 import { EventsTab } from '../events-tab';
 
 const EVENT = '/api/runs/{run_id}/events/{event_id}';
@@ -60,6 +60,15 @@ function serve() {
   return api;
 }
 
+async function readColumns(file: File) {
+  await renderApp(<EventsTab runId="run-a" dataRevision="1" canEdit />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Import events' }));
+  await userEvent.upload(await screen.findByLabelText('CSV or Excel file'), file);
+  await userEvent.click(screen.getByRole('button', { name: 'Read columns' }));
+  await userEvent.selectOptions(await screen.findByLabelText('Time column'), '0');
+  await userEvent.selectOptions(screen.getByLabelText('Event label'), '1');
+}
+
 describe('EventsTab', () => {
   it("shows the newly selected run's events after a run switch", async () => {
     serve();
@@ -112,6 +121,128 @@ describe('EventsTab', () => {
 
     expect(await screen.findByText('Feed started')).toBeInTheDocument();
     expect(screen.queryByText('Events are unavailable')).not.toBeInTheDocument();
+  });
+
+  it('checks the corrected event mapping before confirming an import on an empty run', async () => {
+    const api = serve();
+    const preview = '/api/runs/{run_id}/event-import/preview';
+    const apply = '/api/runs/{run_id}/event-import';
+    const table = { sheets: [], header: ['Time', 'Event'] };
+    function result(code: string): EventPreview {
+      return {
+        ...table,
+        digest: code,
+        kinds: { Pump: code },
+        changes: [
+          {
+            run_id: 'run-a',
+            run_name: 'Vessel A',
+            event_id: null,
+            action: 'new',
+            keep: null,
+            before: null,
+            affects_calculations: code === 'feed_start',
+            after: {
+              label: 'Pump',
+              kind: code,
+              raw: '2',
+              instant: null,
+              timezone: null,
+              source: {
+                filename: 'events.csv',
+                sheet: null,
+                row: 2,
+                sha256: 'a'.repeat(64),
+                multiple: false,
+                hours: 2,
+              },
+            },
+          },
+        ],
+      };
+    }
+    api.on('get', RUN_EVENTS, { run_id: 'run-a', total: 0, events: [] });
+    api.on('get', '/api/event-kinds', [
+      kind('unassigned', 'Unassigned', 1),
+      kind('feed_start', 'Feed start', 2),
+    ]);
+    api.on(
+      'post',
+      preview,
+      inTurn<EventPreview>(table, result('unassigned'), result('feed_start'))
+    );
+    api.on('post', apply, commandReceipt('run.event.import', 'run', 'run-a', '2'));
+    await readColumns(new File(['Time,Event\n2,Pump'], 'events.csv', { type: 'text/csv' }));
+    const format = screen.getByLabelText('Time format');
+    await userEvent.selectOptions(format, 'Day first (DD/MM/YYYY or DD.MM.YYYY)');
+    expect(screen.getByLabelText('Time zone for local times')).toBeInTheDocument();
+    await userEvent.selectOptions(format, 'Elapsed hours');
+    expect(screen.getByText('Hour 0 is the start of the run.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Preview events' }));
+    await userEvent.selectOptions(await screen.findByLabelText('Pump'), 'feed_start');
+    expect(await screen.findByText('May affect calculations')).toBeInTheDocument();
+    expect(api.requestsTo('post', apply)).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm changes' }));
+    expect(api.lastRequest('post', apply).body).toMatchObject({
+      filename: 'events.csv',
+      kinds: { Pump: 'feed_start' },
+      columns: { time: 0, label: 1, clock: { kind: 'elapsed', unit: 'h' } },
+    });
+  });
+
+  it('shows the original file and time beside a proposed second inoculation', async () => {
+    const api = serve();
+    const table = { sheets: [], header: ['Time', 'Event'] };
+    const source = {
+      filename: 'log.csv',
+      sheet: null,
+      row: 2,
+      sha256: 'a'.repeat(64),
+      multiple: false,
+      hours: 0,
+    };
+    const current = eventsFor('run-a', 'Inoculation');
+    const event = { ...current.events[0], event_kind: 'inoculation', source };
+    api.on('get', RUN_EVENTS, { ...current, events: [event] });
+    api.on('get', '/api/event-kinds', [kind('inoculation', 'Inoculation', 1)]);
+    api.on(
+      'post',
+      '/api/runs/{run_id}/event-import/preview',
+      inTurn<EventPreview>(table, {
+        ...table,
+        digest: 'review',
+        kinds: { Inoculation: 'inoculation' },
+        changes: [
+          {
+            run_id: 'run-a',
+            run_name: 'Vessel A',
+            event_id: null,
+            action: 'new',
+            keep: null,
+            before: null,
+            existing_inoculation: event,
+            affects_calculations: true,
+            after: {
+              label: 'Inoculation',
+              kind: 'inoculation',
+              raw: '0.5',
+              instant: null,
+              timezone: null,
+              source: { ...source, filename: 'log (1).csv', hours: 0.5 },
+            },
+          },
+        ],
+      })
+    );
+    await readColumns(
+      new File(['Time,Event\n0.5,Inoculation'], 'log (1).csv', { type: 'text/csv' })
+    );
+    await userEvent.selectOptions(screen.getByLabelText('Time format'), 'Elapsed hours');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview events' }));
+    const row = await screen.findByRole('row', { name: /Adds another inoculation/ });
+    expect(row).toHaveTextContent('Inoculation · 0 h');
+    expect(row).toHaveTextContent('log.csv · row 2');
+    expect(row).toHaveTextContent('Inoculation · 0.5 h');
   });
 
   it('says so when the run has no events', async () => {

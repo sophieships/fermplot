@@ -121,11 +121,13 @@ describe('an ambr station ZIP', () => {
     const setpoint = screen.getByRole('checkbox', { name: 'pH SP (pH)' });
     expect(setpoint).toBeDisabled();
     expect(setpoint).not.toBeChecked();
-    expect(setpoint).toHaveAccessibleDescription('a setpoint, not a measurement');
+    expect(setpoint).toHaveAccessibleDescription('This is a setpoint. Choose the measured value.');
     expect(screen.getByRole('checkbox', { name: 'Feed#1 volume pumped (mL)' })).toBeDisabled();
     expect(
       screen.getByRole('checkbox', { name: 'Feed#1 volume pumped (mL)' })
-    ).toHaveAccessibleDescription('no history file in the ZIP');
+    ).toHaveAccessibleDescription(
+      'The ZIP lacks this channel’s history. Include its history file.'
+    );
   });
 
   it('sends the checked channels in list order with the interval', async () => {
@@ -175,7 +177,7 @@ describe('an ambr station ZIP', () => {
         message: "The station ZIP has no 'ExperimentData.csv'",
         basename: 'ExperimentData.csv',
       },
-      "The station ZIP has no 'ExperimentData.csv'.",
+      "The station ZIP has no 'ExperimentData.csv'. Include VariableIdentifiers.txt and ambr250 Experiment.txt.",
     ],
     [
       {
@@ -183,7 +185,7 @@ describe('an ambr station ZIP', () => {
         message: 'The ZIP cannot be read',
         member: 'B01/pH.all.csv',
       },
-      'The ZIP cannot be read: B01/pH.all.csv.',
+      'The ZIP cannot be read: B01/pH.all.csv. Rebuild it from the original station files.',
     ],
   ])('renders a package refusal of the channel read with its member', async (detail, text) => {
     api.on('get', STATION_CHANNELS, refusal(422, detail));
@@ -295,7 +297,7 @@ describe('an ambr station ZIP', () => {
 
     expect(
       screen.getByText(
-        'Failed to upload station.zip: 1 of 1 requested channels cannot be imported. Refused: pH SP (pH): a setpoint, not a measurement.'
+        'Failed to upload station.zip: 1 of 1 requested channels cannot be imported. pH SP (pH): This is a setpoint. Choose the measured value.'
       )
     ).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Glucose (g/L)' })).toBeChecked();
@@ -355,8 +357,17 @@ describe('an analyser report', () => {
     expect(screen.queryByRole('option', { name: 'Specified schema' })).toBeNull();
     expect(screen.getByRole('option', { name: 'Time-series measurements' })).toBeDisabled();
     expect(screen.queryByRole('option', { name: 'NucleoView NC-200 report' })).toBeNull();
-    expect(api.requestsTo('post', FILE_KIND)).toEqual([]);
+    expect(api.requestsTo('post', FILE_KIND)).toHaveLength(1);
     expect(stagedFiles(api)).toEqual([]);
+  });
+
+  it('opens a recognized analyzer and lets the scientist switch readers', async () => {
+    api.on('post', FILE_KIND, { file_kind: null, reader: 'cedex_bio_ht' });
+    await openWith('export.txt');
+    expect(readAs()).toHaveDisplayValue('Cedex Bio HT export');
+    expect(await screen.findByText('GLU2B')).toBeVisible();
+    fireEvent.change(readAs(), { target: { value: 'layout' } });
+    expect(await screen.findByRole('button', { name: 'Review layout' })).toBeEnabled();
   });
 
   it('adds NucleoView for a .csv and keeps the header inference', async () => {
@@ -468,7 +479,9 @@ describe('an analyser report', () => {
     await readWith('vi_cell_xr');
 
     expect(
-      screen.getByText("line 'Cell count' is not a Vi-CELL XR report line (line 4).")
+      screen.getByText(
+        "line 'Cell count' is not a Vi-CELL XR report line (line 4). Choose the correct analyzer or an assay CSV."
+      )
     ).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
     expect(uploadButton()).toBeDisabled();
