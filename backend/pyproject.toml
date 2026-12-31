@@ -77,7 +77,7 @@ strict = true
 markers = [
     "core: cross-cutting invariants every pull-request gate runs, including workspace isolation, lineage, command guarantees, API contracts, and test-database safety",
     "conformance_sweep: generative golden-OpenAPI conformance passes; run by `make test-contract-conformance` and nightly by .github/workflows/contract-conformance.yml, excluded from `make ci-integration` and `make test-integration`",
-    "cold_start: builds its study in its own database instead of restoring one; for clocks, stored identities and the build itself",
+    "cold_start: builds its starting state in its own database instead of restoring it; for clocks, stored identities and the build itself",
     "fault_injection: process-level ingestion crash and worker-race scenarios",
     "integration: marks tests that require Postgres (deselect with -m \"not integration\")",
     "performance: isolated wall-clock budgets; run by make ci-performance",

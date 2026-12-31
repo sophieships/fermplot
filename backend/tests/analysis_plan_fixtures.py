@@ -225,8 +225,17 @@ def study(scalar_fixture, api_client, request):
     snapshot = restored(request, _study_state(case))
     if snapshot is not None:
         return _restored_study(snapshot.built["study"], scalar_fixture, client)
-    assert case.values is None and not case.other, "results come only from a snapshot"
-    return _build_study(scalar_fixture, client, case.variant, case.objective)
+    return _cold_study(scalar_fixture, client, case)
+
+
+def _cold_study(fixture, client, case):
+    """Build the study in the test's own database, through the steps its starting state takes."""
+    extended = _extended_case(case)
+    if extended is None:
+        return _build_study(fixture, client, case.variant, case.objective)
+    api = _cold_study(fixture, client, extended)
+    _extend_study(api, case)
+    return api
 
 
 def _build_study(fixture, client, variant, objective):

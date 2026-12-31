@@ -50,7 +50,8 @@ class StartingState:
     """A database and file tree that tests start from.
 
     ``build`` continues from ``parent``, given what the parent's build returned, and returns the
-    plain data a fixture needs to find the rows and files again. ``kept=False`` stores the state
+    plain data a fixture needs to find the rows and files again. ``key`` names that one step, so
+    only states whose whole ``path`` of keys agrees are the same. ``kept=False`` stores the state
     only for tests that start from it, not on the way to a state that extends it.
     """
 
@@ -65,6 +66,11 @@ class StartingState:
         while state is not None:
             yield state
             state = state.parent
+
+    @property
+    def path(self) -> tuple[tuple[Any, ...], ...]:
+        """The key of this state, then of each state it extends."""
+        return tuple(state.key for state in self.lineage())
 
 
 @dataclass(frozen=True)
@@ -121,7 +127,7 @@ def start(request) -> None:
 def restored(request, state: StartingState) -> Snapshot | None:
     """Return the snapshot the test started from if it holds ``state``, else None to build it."""
     snapshot = request.node.stash.get(_STARTED, None)
-    if snapshot and state.key in (held.key for held in snapshot.state.lineage()):
+    if snapshot and state.path in (held.path for held in snapshot.state.lineage()):
         return snapshot
     _record(request, state, "built in test")
     return None
@@ -149,30 +155,30 @@ def _declared(request) -> StartingState | None:
 
 def only_state(states: Collection[StartingState]) -> StartingState | None:
     """Return the state that extends all the others, refusing states that hold different data."""
-    keys = {state.key for state in states}
+    paths = {state.path for state in states}
     for state in states:
-        if keys <= {held.key for held in state.lineage()}:
+        if paths <= {held.path for held in state.lineage()}:
             return state
     if states:
         raise pytest.UsageError(
-            f"a test cannot start from more than one of {sorted(map(str, keys))}"
+            f"a test cannot start from more than one of {sorted(map(str, paths))}"
         )
     return None
 
 
 def prepared(request, state: StartingState) -> Snapshot:
     """Return the snapshot of ``state``, building it and the states it extends that are missing."""
-    if state.key not in _snapshots:
+    if state.path not in _snapshots:
         _build(request, state)
-    _snapshots.move_to_end(state.key)
-    return _snapshots[state.key]
+    _snapshots.move_to_end(state.path)
+    return _snapshots[state.path]
 
 
 def _build(request, state: StartingState) -> None:
     from app.db.database import engine as app_engine
     from app.db.engines import create_utc_engine
 
-    missing = list(takewhile(lambda step: step.key not in _snapshots, state.lineage()))
+    missing = list(takewhile(lambda step: step.path not in _snapshots, state.lineage()))
     extended = missing[-1].parent
     base = prepared(request, extended) if extended else None
     app = request.getfixturevalue("production_app")
@@ -212,20 +218,22 @@ def _take(state, working, root, files, built) -> None:
 
     _taken += 1
     database = working.for_sibling_database(f"{working.target.database}_snapshot{_taken}")
-    copy_test_database(target=database, source=working)
+    snapshot = Snapshot(state, database, files, deepcopy(built))
     shutil.copytree(root, files, dirs_exist_ok=True)
-    _snapshots[state.key] = Snapshot(state, database, files, deepcopy(built))
+    # Last, because only a registered snapshot has its database dropped.
+    copy_test_database(target=database, source=working)
+    _snapshots[state.path] = snapshot
     if len(_snapshots) > KEPT_SNAPSHOTS:
         _drop(next(iter(_snapshots)))
 
 
 def drop_all() -> None:
     """Drop every snapshot this process took."""
-    for key in list(_snapshots):
-        _drop(key)
+    for path in list(_snapshots):
+        _drop(path)
 
 
-def _drop(key) -> None:
-    snapshot = _snapshots.pop(key)
+def _drop(path) -> None:
+    snapshot = _snapshots.pop(path)
     drop_disposable_databases(snapshot.database, [snapshot.database.target.database])
     shutil.rmtree(snapshot.files)

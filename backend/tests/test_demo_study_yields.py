@@ -142,22 +142,25 @@ def _corpus_environment(patch):
     patch.setenv("DEMO_AUTHOR_EMAIL", DEMO_AUTHOR_EMAIL)
 
 
-def _load_preview_corpus(bench, _built):
-    _corpus_environment(bench.patch)
-    uploads = resolve_upload_storage_dir()
-    with Session(bench.engine) as db:
+def _load_preview_corpus(engine, patch):
+    with Session(engine) as db:
         seed_development(db)
         seed_metrics(db)
         workspace = db.get_one(Workspace, DEVELOPMENT_SANDBOX_ID)
-        author = _seed_demo_author(db, bench.patch, workspace)
+        author = _seed_demo_author(db, patch, workspace)
         _approve_yield_metrics(db)
-        retained_allowance(db.bind, uploads)
+        retained_allowance(db.bind, resolve_upload_storage_dir())
         summary = load_corpus(db, MANIFEST, workspace=workspace, actor=author.display_name)
         assert not summary.errors, summary.errors
-    shutil.copytree(uploads, bench.root, dirs_exist_ok=True)
 
 
-CORPUS = StartingState(("demo corpus",), _load_preview_corpus)
+def _corpus_state(bench, _built):
+    _corpus_environment(bench.patch)
+    _load_preview_corpus(bench.engine, bench.patch)
+    shutil.copytree(resolve_upload_storage_dir(), bench.root, dirs_exist_ok=True)
+
+
+CORPUS = StartingState(("demo corpus",), _corpus_state)
 
 
 @pytest.fixture
@@ -165,10 +168,12 @@ CORPUS = StartingState(("demo corpus",), _load_preview_corpus)
 def loaded_corpus(guarded_database, monkeypatch, request):
     """Yield a session over the loaded preview corpus."""
     _corpus_environment(monkeypatch)
-    snapshot = restored(request, CORPUS)
-    assert snapshot is not None, "the corpus comes only from a snapshot"
-    snapshot.copy_files(resolve_upload_storage_dir())
     engine = create_engine(guarded_database.database_url)
+    snapshot = restored(request, CORPUS)
+    if snapshot is None:
+        _load_preview_corpus(engine, monkeypatch)
+    else:
+        snapshot.copy_files(resolve_upload_storage_dir())
     with Session(engine) as db:
         yield db
     engine.dispose()

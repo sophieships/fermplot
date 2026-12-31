@@ -12,7 +12,7 @@ def pytest_runtest_logreport(report):
 
 def pytest_terminal_summary(terminalreporter):
     """List the counts, seconds and database size of a run that asks for ``--durations``."""
-    if not _events or not terminalreporter.config.option.durations:
+    if not _events or terminalreporter.config.option.durations is None:
         return
     terminalreporter.section("starting states")
     for key in sorted({(name, event) for name, event, *_ in _events}):
