@@ -22,10 +22,10 @@ from app.auth import active_workspace, assert_record_revision, workspace_not_fou
 from app.core.clock import transaction_now
 from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest
 from app.core.listing import keyset_page, search_keyset
+from app.core.payload_limits import REPORT_CHART_PANEL_LIMIT
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
-    REPORT_CHART_PANEL_LIMIT,
     REPORT_RETAINED_POINT_LIMIT,
     Artifact,
     ArtifactDependency,

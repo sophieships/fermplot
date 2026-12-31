@@ -21,12 +21,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
 from app.core.artifact_vocabulary import AttributionCredentialKind, AttributionPrincipalType
+from app.core.payload_limits import REPORT_CHART_PANEL_LIMIT
 from app.models.artifacts import ArtifactKind
 from app.models.base import Base
 from app.models.core import vocabulary_check
 
 REPORT_ITEM_LIMIT = 24
-REPORT_CHART_PANEL_LIMIT = 24
 REPORT_RETAINED_POINT_LIMIT = 96_000
 REPORT_MANIFEST_BYTES = 24 * 1024 * 1024
 REPORT_LAYOUT_BYTES = 4 * 1024

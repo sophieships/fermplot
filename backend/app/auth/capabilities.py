@@ -7,11 +7,14 @@ from fastapi import HTTPException
 from app.core.delegated_inventory import granted_operations
 from app.core.digests import ASCII_SPACED, canonical_digest
 from app.core.env import env_bool
-from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
+from app.core.payload_limits import (
+    ARTIFACT_SPEC_BYTES,
+    REPORT_CHART_PANEL_LIMIT,
+    SCIENTIFIC_PAYLOAD_BYTES,
+)
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.kernel.roles import role_at_least
 from app.models.domain import (
-    REPORT_CHART_PANEL_LIMIT,
     REPORT_ITEM_LIMIT,
     REPORT_MANIFEST_BYTES,
     REPORT_RETAINED_POINT_LIMIT,

@@ -15,8 +15,8 @@ from pydantic import Field, model_validator
 
 from app.core.artifact_vocabulary import TITLE_MAX, ArtifactKindName
 from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest, payload_digest
+from app.core.payload_limits import REPORT_CHART_PANEL_LIMIT
 from app.models.domain import (
-    REPORT_CHART_PANEL_LIMIT,
     REPORT_ITEM_LIMIT,
     REPORT_RETAINED_POINT_LIMIT,
 )
