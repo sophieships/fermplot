@@ -84,7 +84,7 @@ def _resolve_resolution_status(pre_result: dict[str, Any], db: Session) -> Resol
             status.unresolved.append(column_name)
         elif candidates is not None and len(candidates) > 0:
             status.ambiguous[column_name] = AmbiguousResolution(
-                selected=resolved_name, candidates=candidates
+                selected=resolved_name if resolution == "fuzzy" else "", candidates=candidates
             )
     return status
 

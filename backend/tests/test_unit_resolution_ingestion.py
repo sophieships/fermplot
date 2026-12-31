@@ -187,45 +187,23 @@ def test_an_absent_unit_records_the_default_it_adopted(ingest_env, client):
 
 @pytest.mark.integration
 def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client):
-    run_id = create_run("incompatible-unit-run")
-    detail = ingest(
-        client,
-        ingest_env,
-        "incompatible.csv",
-        "Time (h),Glucose (°C)\n0,150\n",
-        run_id,
-    )
-
-    mapping = mapping_for(run_id, "Glucose (°C)")
-    assert mapping.unit_resolution == "resolved"
-    assert channel_rows(run_id, "Glucose (°C)") == []
-    assert "glucose" not in curated_codes(run_id)
-    assert detail["step_details"]["normalize"]["unresolved_units"] == {
-        "row_count": 1,
-        "columns": [
-            {
-                "column_name": "Glucose (°C)",
-                "unit_symbol": "°C",
-                "row_count": 1,
-                "reason": "incompatible",
-            }
-        ],
-    }
-    assert any("not on the metric's dimension" in w for w in detail["result"]["warnings"])
-
-    data = client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
-        headers={"Authorization": ingest_env},
-    ).json()
-    warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
-    assert warning["detail"] == [
-        {
-            "column_name": "Glucose (°C)",
-            "unit_symbol": "°C",
-            "row_count": 1,
-            "reason": "incompatible",
-        }
-    ]
+    for other in ("", ",pH"):
+        run_id = create_run("incompatible" + other)
+        detail = ingest(
+            client,
+            ingest_env,
+            "incompatible.csv",
+            f"Time (h),Glucose (°C){other}\n0,150{',7' if other else ''}\n",
+            run_id,
+        )
+        assert detail["status"] == "completed"
+        mapping = mapping_for(run_id, "Glucose (°C)")
+        assert mapping.measurement_type_id is None
+        assert mapping.unit_symbol_raw == "°C"
+        assert curated_codes(run_id) == ({"ph"} if other else set())
+        status = detail["result"]["resolution_status"]
+        assert status["ambiguous"] == {"Glucose (°C)": {"selected": "", "candidates": ["glucose"]}}
+        assert not status["unresolved"]
 
 
 @pytest.mark.integration

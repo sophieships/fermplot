@@ -21,8 +21,6 @@ from app.core.ambr.refusal import AmbrRefusal, echo
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin
 from app.core.record_producers import (
-    HeaderResolution,
-    HeaderResolver,
     OriginKind,
     ParseResult,
     RawRecord,
@@ -122,12 +120,6 @@ class Ambr250Producer:
                 for member in options["members"]
             }
         return self._descriptors
-
-    def resolve_variable(
-        self, column_name: str, resolve_header: HeaderResolver
-    ) -> HeaderResolution:
-        """Resolve a channel token through its catalog VariableKey to a metric code."""
-        return resolve_header(self.column_label(column_name))
 
     def column_label(self, column_name: str) -> str:
         """Return the catalog VariableKey a channel token stands for."""

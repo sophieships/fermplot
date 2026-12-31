@@ -20,12 +20,12 @@ from app.core.layout_profile import (
     trailing_unit,
 )
 from app.core.record_producers import (
-    HeaderResolution,
-    HeaderResolver,
+    COMMA_UNIT,
     OriginKind,
     ParseResult,
     RawRecord,
     implements,
+    stated_unit,
     unsupported_interpretation_result,
 )
 from app.core.source_file import SourceFileError, read_source_bytes
@@ -201,12 +201,6 @@ class ProfiledTableProducer:
         refusal = _unstorable(profile, result)
         return result if refusal is None else _failure(refusal)
 
-    def resolve_variable(
-        self, column_name: str, resolve_header: HeaderResolver
-    ) -> HeaderResolution:
-        """Resolve a header, or a long table's tag, the way a plain CSV header resolves."""
-        return resolve_header(column_name)
-
     def column_label(self, column_name: str) -> str:
         """Return the header text or tag, which is already the channel's own name."""
         return column_name
@@ -224,7 +218,10 @@ class ProfiledTableProducer:
     def binding_unit(self, column_name: str, raw: str | None) -> str | None:
         """Use a confirmed unit spelling for mapping while preserving the source in raw rows."""
         corrected = self._profile.header_corrections.get(column_name)
-        return raw if corrected is None else trailing_unit(corrected)
+        if corrected is not None:
+            return trailing_unit(corrected)
+        comma = COMMA_UNIT.search(column_name)
+        return stated_unit(comma[1]) if comma and raw is None else raw
 
     def channel_header(self, column_name: str) -> str:
         """Return the value column's header for a wide channel or long-table tag."""

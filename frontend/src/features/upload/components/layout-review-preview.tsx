@@ -19,6 +19,7 @@ import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
 import { importMessage } from '@/lib/import-message';
 import { humanizeCode } from '@/lib/status';
+import { metricQuestion } from '../lib/channel-choices';
 
 type Context = SourceFileRefusal['context'];
 type Fact = [string, Context[string] | undefined];
@@ -184,12 +185,18 @@ export function LayoutReviewPreview({
             {preview.series.filter(shows).map((series) => (
               <TableRow key={series.channel}>
                 <TableCell className="whitespace-normal">
-                  {series.channel}
-                  <span className="text-muted-foreground block text-xs">
-                    {series.ignore_reason
-                      ? `Ignored: ${humanizeCode(series.ignore_reason)}`
-                      : (series.binding?.metric?.name ?? 'No metric')}
-                  </span>
+                  {!series.binding?.metric && series.binding?.candidates?.length ? (
+                    metricQuestion(series.channel, series.binding.candidates, series.unit_symbol)
+                  ) : (
+                    <>
+                      {series.channel}
+                      <span className="text-muted-foreground block text-xs">
+                        {series.ignore_reason
+                          ? `Ignored: ${humanizeCode(series.ignore_reason)}`
+                          : (series.binding?.metric?.name ?? 'No metric')}
+                      </span>
+                    </>
+                  )}
                   {series.withheld && (
                     <span className="text-warning block text-xs">
                       Withheld: {humanizeCode(series.withheld)}

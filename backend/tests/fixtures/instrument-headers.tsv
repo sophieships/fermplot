@@ -1,0 +1,551 @@
+BLU	Viable cells		ask
+BLU	Viability (%)		viability_percent
+BLU	Average diameter (μm)		cell_diameter
+BLU	Cell count		none
+BLU	Average viable diameter (μm)		none
+BLU	Average circularity		none
+BLU	Average viable circularity		none
+BLU	Average cells per image		none
+BLU	Average background intensity		none
+BLU	Bubble count		none
+BLU	Cluster count		none
+BLU	Images for analysis		none
+BLU	Minimum Diameter (μm)		none
+BLU	Maximum Diameter (μm)		none
+BLU	Images		none
+BLU	Cell sharpness		none
+BLU	Minimum circularity		none
+BLU	Decluster degree		none
+BLU	Aspiration cycles		none
+BLU	Viable spot brightness (%)		none
+BLU	Viable spot area (%)		none
+BLU	Mixing cycles		none
+BLU	Dilution		none
+FLEX	Na+		none
+FLEX	K+		none
+FLEX	Ca++		none
+FLEX	PO2		po2
+FLEX	PCO2		pco2
+FLEX	Total Density		none
+FLEX	Avg. Live Diameter		none
+FLEX	Total Live Count		none
+FLEX	Total Cell Count		none
+FLEX	Live Cell Std. Deviation		none
+FLEX	Pre-Dilution Multiplier		none
+FLEX	Cell Density Dilution		none
+FLEX	Valid Images		none
+FLEX	Vessel Pressure (psi)		none
+FLEX	Sparging O2%		none
+FLEX	Chemistry Dilution Ratio		none
+FLEX	pH @ Temp		none
+FLEX	PCO2 @ Temp		none
+FLEX	PO2 @ Temp		none
+FLEX	CO2 Saturation		none
+FLEX	HCO3		none
+FLEX	Chemistry Flow Time		none
+FLEX	pH / Gas Flow Time		none
+FLEX	Cell Density Flow		none
+FLEX	Time In Tray		none
+FLEX	Gln		glutamine_conc
+FLEX	Glu		glutamate_conc
+FLEX	Gluc		glucose
+FLEX	Lac		lactate_conc
+FLEX	NH4+		ask
+FLEX	pH		ph
+FLEX	Osm		osmolality
+FLEX	Viability		viability_percent
+FLEX	Viable Density		viable_cell_density
+FLEX	Vessel Temperature (°C)		temperature
+FLEX	O2 Saturation		do
+Cedex	Sample volume		none
+Cedex	Avg Area		none
+Cedex	Avg Perimeter		none
+Cedex	Avg Segm. Area		none
+Cedex	Avg Compactness		none
+Cedex	Viable Cell Count		none
+Cedex	Dead Cell Count		none
+Cedex	Total Object Count		none
+Cedex	Dead Cell Conc.		dead_cell_density
+Cedex	Total Cell Conc.		total_cell_density
+Cedex	Std Dev.		none
+Cedex	Aggregate Rate		none
+Cedex	Avg Diameter		cell_diameter
+Cedex	Viable Cell Conc.		viable_cell_density
+NC	Dead (cells/ml)		dead_cell_density
+NC	Total (cells/ml)		total_cell_density
+NC	Cell diameter standard deviation (um)		none
+NC	Sample Volume (ul)		none
+NC	Dilution Volume (ul)		none
+NC	Multiplication factor		none
+NC	Estimated cell diameter (um)		cell_diameter
+NC	Live (cells/ml)		viable_cell_density
+Chi	od_measured		none
+Chi	od_setpoint		none
+Chi	od_zero_setpoint		none
+Chi	thermostat_setpoint		none
+Chi	heating_rate		none
+Chi	internal_air_temp		none
+Chi	external_air_temp		none
+Chi	media_temp		temperature
+Chi	opt_gen_act_int		none
+Chi	pump_1_rate		none
+Chi	pump_2_rate		none
+Chi	pump_3_rate		none
+Chi	pump_4_rate		none
+Chi	media_vol		none
+Chi	stirring_rate		none
+Chi	LED_395nm_setpoint		none
+Chi	LED_457nm_setpoint		none
+Chi	LED_500nm_setpoint		none
+Chi	LED_523nm_setpoint		none
+Chi	LED_595nm_setpoint		none
+Chi	LED_623nm_setpoint		none
+Chi	LED_6500K_setpoint		none
+Chi	laser_setpoint		none
+Chi	LED_UV_int		none
+Chi	FP1_base		none
+Chi	FP1_emit1		none
+Chi	FP1_emit2		none
+Chi	FP2_base		none
+Chi	FP2_emit1		none
+Chi	FP2_emit2		none
+Chi	FP3_base		none
+Chi	FP3_emit1		none
+Chi	FP3_emit2		none
+Chi	zigzag_target		none
+Chi	growth_rate		none
+Labfors	OPC_Temperature [Celsius]		temperature
+Labfors	OPC_pH []		ph
+Labfors	OPC_DO2 [%]		do
+Labfors	OPC_AgitatorSpeed [rpm]		agitation
+Labfors	OPC_O2_offgas [%]		o2_percent
+Labfors	OPC_CO2_offgas [%]		co2_percent
+Labfors	OPC_WeightAcid [g]		none
+Labfors	OPC_WeightBase [g]		none
+Labfors	OPC_WeightNP [g]		none
+Labfors	OPC_WeightBleed [g]		none
+Labfors	OPC_WeightHarvest [g]		none
+Labfors	OPC_WeightReactor [g]		none
+Labfors	Humidity_abs [%]		none
+Labfors	Humidity_rel [%]		none
+Labfors	Pressure [bar]		none
+Labfors	Induction []		none
+DAS	DO2.Out [%]		none
+DAS	DO2.SP [%DO]		none
+DAS	F2.Out [sL/h]		none
+DAS	F2.PV [sL/h]		none
+DAS	F2.SP [sL/h]		none
+DAS	FA2.PV [mL/h]		ask
+DAS	FA2.SP [mL/h]		none
+DAS	FB2.PV [mL/h]		ask
+DAS	FB2.SP [mL/h]		none
+DAS	FC2.PV [mL/h]		ask
+DAS	FC2.SP [mL/h]		none
+DAS	FD2.PV [mL/h]		ask
+DAS	FD2.SP [mL/h]		none
+DAS	N2.SP [rpm]		none
+DAS	N2.TStirPV [mNm]		none
+DAS	Lvl2.PV [µS]		none
+DAS	OfflineA2.OD []		none
+DAS	pH2.Out [%]		none
+DAS	pH2.SP [pH]		none
+DAS	RQ2.PV []		none
+DAS	T2.Out [%]		none
+DAS	T2.SP [°C]		none
+DAS	XCO22.Out [%]		none
+DAS	Corr XCO22.Out [%]		none
+DAS	XCO22.SP [%]		none
+DAS	XO22.Out [%]		none
+DAS	Corr XO22.Out [%]		none
+DAS	XO22.SP [%]		none
+DAS	LoopA2.Out [%]		none
+DAS	LoopA2.SP []		none
+DAS	LoopA2.PV []		none
+DAS	LoopB2.Out [%]		none
+DAS	LoopB2.SP []		none
+DAS	LoopB2.PV []		none
+DAS	LoopC2.Out [%]		none
+DAS	LoopC2.SP []		none
+DAS	LoopC2.PV []		none
+DAS	LoopD2.Out [%]		none
+DAS	LoopD2.SP []		none
+DAS	LoopD2.PV []		none
+ambr	7 - Acid flow rate		none
+ambr	7 - Acid volume pumped		none
+ambr	7 - Base flow rate		none
+ambr	7 - Base volume pumped		none
+ambr	7 -  pressure reading		none
+ambr	7 - Feed#1 flow rate		none
+ambr	7 - Feed#1 volume pumped		none
+ambr	7 - Gas flow (Air/mix).SP		none
+ambr	7 - RQ		rq
+ambr	7 - Sampling events		none
+ambr	7 - Volume		none
+ambr	7 - Volume - sampled		none
+ambr	Volume (ml, adjusted for evaporation)		none
+ambr	Sample volume (ml)		none
+ambr	Feed volume (ml)		none
+ambr	Galacturonate (g/L, residual)		none
+ambr	Galacturonate consumed (g)		none
+ambr	Mucic acid (g/L)		none
+ambr	CDW (g/L)		dry_cell_weight
+ambr	Glucose (g/L)		glucose
+ambr	7 - DO		do
+ambr	7 - Temperature		temperature
+ambr	7 - pH		ph
+ambr	7 - Stir speed		agitation
+ambr	7 - O2%		o2_percent
+ambr	7 - CO2%		co2_percent
+ambr	7 - Air flow		airflow_lpm
+ambr	7 - CER		cer
+ambr	7 - OUR		our
+W68	Dissolved CO2 (%-sat)		ask
+W68	Dissolved O2 (% air sat)		do
+W68	Temperature (°C)		temperature
+W68	Agitation rate (rpm)		agitation
+W68	Transmission (arb. Unit)		none
+W68	Reflection (arb. Unit)		none
+W68	Conductivity (mS/cm)		none
+W68	Permittivity (pF/cm)		none
+W68	fc (kHz)		none
+W68	DeltaEps (pF/cm)		none
+W68	Alpha		none
+W68	Fitting Quality (Cole fit R2)		none
+W68	Fitting Error (Cole fit RMSE)		none
+W68	Antifoam		none
+W68	Antifoam volume (mL)		none
+W68	VCD SEM (cells/mL)		none
+W68	TCD Mean (cells/mL)		total_cell_density
+W68	TCD SEM (cells/mL)		none
+W68	Viability SEM (%)		none
+W68	Avg. diameter SEM (µm)		none
+W68	Refractive index		none
+W68	Original gravity (SG)		none
+W68	Real extract (SG)		none
+W68	Residual extract (SG)		none
+W68	Alcohol content (% w/w)		none
+W68	Degree of fermentation (%)		none
+W68	Energy (kcal/100 mL)		none
+W68	VCD Mean (cells/mL)		viable_cell_density
+W68	Viability Mean (%)		viability_percent
+W68	Avg. diameter Mean (µm)		cell_diameter
+W68	Osmolality (mOsmol/kg)		osmolality
+CHO	Avg. compactness Mean		none
+CHO	Avg. compactness SEM		none
+CHO	Aggregation Mean (%)		none
+CHO	Aggregation SEM (%)		none
+CHO	Aeration rate total (sL/h)		none
+CHO	Cumulative NaOH weight (g)		none
+CHO	Cumulative feed weight (g)		none
+CHO	O2 fraction inlet (%)		inlet_o2_percent
+CHO	CO2 fraction inlet (%)		inlet_co2_percent
+CHO	Liquid volume (L)		vessel_volume
+CHO	Lactate (g/L)		lactate_conc
+CHO	Ammonium (mM)		none
+XY	Reactor volume (mL)		vessel_volume
+XY	Feed / Feed vessel (g)		none
+XY	Feed / Feed added (mL)		none
+XY	Feed / Feed rate (mL/h)		ask
+XY	Biomass / sem		none
+XY	HPLC data (g/L) / Pyruvate		none
+XY	HPLC data (g/L) / Xylose		none
+XY	HPLC data (g/L) / Xylitol		none
+XY	Calculated / Total added glucose (g/L)		none
+XY	Calculated / Total added xylose (g/L)		none
+XY	Calculated / Consumed xylose (g/L)		none
+XY	Calculated / Xylitol with sample (g/L)		none
+XY	Calculated / Yield xylitol (g/g xylose)		none
+XY	Calculated / Specific xylitol (g/g DW)		none
+BioFlo	Temperature|Temperature [°C]|Temperature, °C	°C	temperature
+BioFlo	Temp|Temp [°C]|Temp, °C	°C	temperature
+BioFlo	Temperatur|Temperatur [°C]|Temperatur, °C	°C	temperature
+BioFlo	Température|Température [°C]|Température, °C	°C	temperature
+BioFlo	Temperatura|Temperatura [°C]|Temperatura, °C	°C	temperature
+BioFlo	温度|温度 [°C]|温度, °C	°C	temperature
+BioFlo	Dissolved Oxygen|Dissolved Oxygen [%]|Dissolved Oxygen, %	%	do
+BioFlo	Dissolved O2|Dissolved O2 [%]|Dissolved O2, %	%	do
+BioFlo	DO|DO [%]|DO, %	%	do
+BioFlo	dO2|dO2 [%]|dO2, %	%	do
+BioFlo	Gelöster Sauerstoff|Gelöster Sauerstoff [%]|Gelöster Sauerstoff, %	%	do
+BioFlo	Oxygène dissous|Oxygène dissous [%]|Oxygène dissous, %	%	do
+BioFlo	Oxígeno disuelto|Oxígeno disuelto [%]|Oxígeno disuelto, %	%	do
+BioFlo	溶存酸素飽和率|溶存酸素飽和率 [%]|溶存酸素飽和率, %	%	do
+BioFlo	Agitation|Agitation [rpm]|Agitation, rpm	rpm	agitation
+BioFlo	Stirrer Speed|Stirrer Speed [rpm]|Stirrer Speed, rpm	rpm	agitation
+BioFlo	Agitation rate|Agitation rate [rpm]|Agitation rate, rpm	rpm	agitation
+BioFlo	Rührerdrehzahl|Rührerdrehzahl [rpm]|Rührerdrehzahl, rpm	rpm	agitation
+BioFlo	Vitesse d’agitation|Vitesse d’agitation [rpm]|Vitesse d’agitation, rpm	rpm	agitation
+BioFlo	Velocidad de agitación|Velocidad de agitación [rpm]|Velocidad de agitación, rpm	rpm	agitation
+BioFlo	撹拌速度|撹拌速度 [rpm]|撹拌速度, rpm	rpm	agitation
+BioFlo	pH [pH]		ph
+BioFlo	pH, pH		ph
+BioFlo	Acidity|Acidity [pH]|Acidity, pH	pH	ph
+BioFlo	pH-Wert|pH-Wert [pH]|pH-Wert, pH	pH	ph
+BioFlo	pH値|pH値 [pH]|pH値, pH	pH	ph
+Countess	Viable Cell Density|Viable Cell Density [cells/mL]|Viable Cell Density, cells/mL	cells/mL	viable_cell_density
+Countess	VCD|VCD [cells/mL]|VCD, cells/mL	cells/mL	viable_cell_density
+Countess	Live cell concentration|Live cell concentration [cells/mL]|Live cell concentration, cells/mL	cells/mL	viable_cell_density
+Countess	Viable cells [cells/mL]		viable_cell_density
+Countess	Viable cells, cells/mL		viable_cell_density
+Countess	Densité de cellules viables|Densité de cellules viables [cells/mL]|Densité de cellules viables, cells/mL	cells/mL	viable_cell_density
+Countess	Densidad de células viables|Densidad de células viables [cells/mL]|Densidad de células viables, cells/mL	cells/mL	viable_cell_density
+Countess	Lebendzelldichte|Lebendzelldichte [cells/mL]|Lebendzelldichte, cells/mL	cells/mL	viable_cell_density
+Countess	生細胞密度|生細胞密度 [cells/mL]|生細胞密度, cells/mL	cells/mL	viable_cell_density
+Countess	Cell Viability|Cell Viability [%]|Cell Viability, %	%	viability_percent
+Countess	Viability [%]		viability_percent
+Countess	Viability, %		viability_percent
+Countess	Viabilité|Viabilité [%]|Viabilité, %	%	viability_percent
+Countess	Viabilidad|Viabilidad [%]|Viabilidad, %	%	viability_percent
+Countess	Zellviabilität|Zellviabilität [%]|Zellviabilität, %	%	viability_percent
+Countess	生存率|生存率 [%]|生存率, %	%	viability_percent
+culture	Glucose|Glucose [g/L]|Glucose, g/L	g/L	glucose
+culture	Glc|Glc [g/L]|Glc, g/L	g/L	glucose
+culture	Glucose concentration|Glucose concentration [g/L]|Glucose concentration, g/L	g/L	glucose
+culture	Glukose|Glukose [g/L]|Glukose, g/L	g/L	glucose
+culture	Glucosa|Glucosa [g/L]|Glucosa, g/L	g/L	glucose
+culture	グルコース|グルコース [g/L]|グルコース, g/L	g/L	glucose
+culture	Lactate|Lactate [g/L]|Lactate, g/L	g/L	lactate_conc
+culture	Lactate concentration|Lactate concentration [g/L]|Lactate concentration, g/L	g/L	lactate_conc
+culture	Laktat|Laktat [g/L]|Laktat, g/L	g/L	lactate_conc
+culture	Lactato|Lactato [g/L]|Lactato, g/L	g/L	lactate_conc
+culture	乳酸|乳酸 [g/L]|乳酸, g/L	g/L	lactate_conc
+culture	O2 off-gas|O2 off-gas [%]|O2 off-gas, %	%	o2_percent
+culture	Off-gas O2|Off-gas O2 [%]|Off-gas O2, %	%	o2_percent
+culture	O2|O2 [%]|O2, %	%	o2_percent
+culture	O₂ off-gas|O₂ off-gas [%]|O₂ off-gas, %	%	o2_percent
+culture	CO2 off-gas|CO2 off-gas [%]|CO2 off-gas, %	%	co2_percent
+culture	Off-gas CO2|Off-gas CO2 [%]|Off-gas CO2, %	%	co2_percent
+culture	CO2|CO2 [%]|CO2, %	%	co2_percent
+culture	CO₂ off-gas|CO₂ off-gas [%]|CO₂ off-gas, %	%	co2_percent
+culture	Inlet O2|Inlet O2 [%]|Inlet O2, %	%	inlet_o2_percent
+culture	O2 Inlet|O2 Inlet [%]|O2 Inlet, %	%	inlet_o2_percent
+culture	Inlet CO2|Inlet CO2 [%]|Inlet CO2, %	%	inlet_co2_percent
+culture	CO2 Inlet|CO2 Inlet [%]|CO2 Inlet, %	%	inlet_co2_percent
+culture	OD 600|OD 600 [AU]|OD 600, AU	AU	od_600
+culture	OD600|OD600 [AU]|OD600, AU	AU	od_600
+culture	Optical density (600nm)|Optical density (600nm) [AU]|Optical density (600nm), AU	AU	od_600
+culture	Vessel Volume|Vessel Volume [L]|Vessel Volume, L	L	vessel_volume
+culture	Reactor Volume|Reactor Volume [L]|Reactor Volume, L	L	vessel_volume
+culture	Air flow|Air flow [mol/h]|Air flow, mol/h	mol/h	airflow_lpm
+culture	Airflow|Airflow [mol/h]|Airflow, mol/h	mol/h	airflow_lpm
+culture	Air flow rate|Air flow rate [mol/h]|Air flow rate, mol/h	mol/h	airflow_lpm
+culture	Air Flow SP|Air Flow SP [mol/h]|Air Flow SP, mol/h	mol/h	airflow_setpoint
+culture	Air flow setpoint|Air flow setpoint [mol/h]|Air flow setpoint, mol/h	mol/h	airflow_setpoint
+culture	O2 Flow|O2 Flow [mol/h]|O2 Flow, mol/h	mol/h	o2_flow
+culture	Oxygen Flow|Oxygen Flow [mol/h]|Oxygen Flow, mol/h	mol/h	o2_flow
+culture	O2 Flow SP|O2 Flow SP [mol/h]|O2 Flow SP, mol/h	mol/h	o2_flow_setpoint
+culture	CO2 Flow|CO2 Flow [mol/h]|CO2 Flow, mol/h	mol/h	co2_flow
+culture	CO2 Flow SP|CO2 Flow SP [mol/h]|CO2 Flow SP, mol/h	mol/h	co2_flow_setpoint
+conflict	Glucose (°C)		ask
+conflict	Glucose (mL)		ask
+conflict	Glucose (kg)		ask
+conflict	Temperature (g/L)		ask
+conflict	Temp (mV)		ask
+conflict	pH (mV)		ask
+conflict	pH (AU)		ask
+conflict	DO (nA)		ask
+conflict	DO (mg/L)		ask
+conflict	Dissolved oxygen (RFU)		ask
+conflict	Dissolved O2 (% vol)		ask
+conflict	O2 (% air sat)		ask
+conflict	CO2 (% air saturation)		ask
+conflict	O2 Flow (L)		ask
+conflict	Air Flow (mL)		ask
+conflict	Vessel volume (L/h)		ask
+conflict	VCD (cells)		ask
+conflict	Viable Cell Density (%)		ask
+conflict	Viability (cells/mL)		ask
+conflict	OD600 (RFU)		ask
+conflict	Cell diameter (%)		ask
+conflict	Off-gas CO2 (mol/h)		ask
+conflict	Probe A (°C)		ask
+conflict	Probe B (rpm)		ask
+conflict	Dissolved CO2 (%)		ask
+conflict	Dissolved CO₂ [%]		ask
+conflict	Live Cell Count		ask
+conflict	Live Cell Count (cells)		ask
+conflict	DO (setpoint)		ask
+conflict	Temperature (Output)		ask
+conflict	Viability (SD)		ask
+conflict	Glucose [Std Dev]		ask
+conflict	pH (controller state)		ask
+conflict	Temperature (SP)		ask
+conflict	Agitation (mode)		ask
+conflict	Dissolved Oxygen (raw)		ask
+conflict	OD (450nm)		ask
+conflict	OD 600 (700nm)		ask
+conflict	Glutathione		none
+conflict	Glutamine SD		none
+conflict	Glucose output		none
+conflict	Glucose concentration SD		none
+conflict	Glucose concentration SP		none
+conflict	Temperature SP		none
+conflict	Temperature.Out		none
+conflict	Dissolved oxygen SP		none
+conflict	Viable cell density SD		none
+conflict	Dissolved oxygen CV		none
+conflict	Glucose concentration SEM		none
+conflict	Vessel volume SP		none
+conflict	Glucose concentration avg SD		none
+conflict	Ethanol concentration SD		none
+conflict	Methanal concentration		none
+conflict	Ethanal concentration		none
+conflict	Maltose concentration		none
+conflict	Lactone concentration		none
+conflict	Dissolved N2		none
+conflict	Glucose controller state		none
+conflict	OD450		none
+conflict	OD660		none
+conflict	O2 total volume		none
+conflict	CO2 total volume		none
+conflict	Glucose standard deviation		none
+ambr	8 - Air flow		airflow_lpm
+ambr	8 - CER		cer
+ambr	8 - CO2%		co2_percent
+ambr	8 - DO		do
+ambr	8 - O2%		o2_percent
+ambr	8 - OUR		our
+ambr	8 - pH		ph
+ambr	8 - RQ		rq
+ambr	8 - Stir speed		agitation
+ambr	8 - Temperature		temperature
+ambr	9 - Air flow		airflow_lpm
+ambr	9 - CER		cer
+ambr	9 - CO2%		co2_percent
+ambr	9 - DO		do
+ambr	9 - O2%		o2_percent
+ambr	9 - OUR		our
+ambr	9 - pH		ph
+ambr	9 - RQ		rq
+ambr	9 - Stir speed		agitation
+ambr	9 - Temperature		temperature
+ambr	10 - Air flow		airflow_lpm
+ambr	10 - CER		cer
+ambr	10 - CO2%		co2_percent
+ambr	10 - DO		do
+ambr	10 - O2%		o2_percent
+ambr	10 - OUR		our
+ambr	10 - pH		ph
+ambr	10 - RQ		rq
+ambr	10 - Stir speed		agitation
+ambr	10 - Temperature		temperature
+ambr	11 - Air flow		airflow_lpm
+ambr	11 - CER		cer
+ambr	11 - CO2%		co2_percent
+ambr	11 - DO		do
+ambr	11 - O2%		o2_percent
+ambr	11 - OUR		our
+ambr	11 - pH		ph
+ambr	11 - RQ		rq
+ambr	11 - Stir speed		agitation
+ambr	11 - Temperature		temperature
+ambr	12 - Air flow		airflow_lpm
+ambr	12 - CER		cer
+ambr	12 - CO2%		co2_percent
+ambr	12 - DO		do
+ambr	12 - O2%		o2_percent
+ambr	12 - OUR		our
+ambr	12 - pH		ph
+ambr	12 - RQ		rq
+ambr	12 - Stir speed		agitation
+ambr	12 - Temperature		temperature
+ambr	13 - Air flow		airflow_lpm
+ambr	13 - CER		cer
+ambr	13 - CO2%		co2_percent
+ambr	13 - DO		do
+ambr	13 - O2%		o2_percent
+ambr	13 - OUR		our
+ambr	13 - pH		ph
+ambr	13 - RQ		rq
+ambr	13 - Stir speed		agitation
+ambr	13 - Temperature		temperature
+ambr	4 - Air flow		airflow_lpm
+ambr	4 - CER		cer
+ambr	4 - CO2%		co2_percent
+ambr	4 - DO		do
+ambr	4 - O2%		o2_percent
+ambr	4 - OUR		our
+ambr	4 - pH		ph
+ambr	4 - RQ		rq
+ambr	4 - Stir speed		agitation
+ambr	4 - Temperature		temperature
+ambr	5 - Air flow		airflow_lpm
+ambr	5 - CER		cer
+ambr	5 - CO2%		co2_percent
+ambr	5 - DO		do
+ambr	5 - O2%		o2_percent
+ambr	5 - OUR		our
+ambr	5 - pH		ph
+ambr	5 - RQ		rq
+ambr	5 - Stir speed		agitation
+ambr	5 - Temperature		temperature
+ambr	6 - Air flow		airflow_lpm
+ambr	6 - CER		cer
+ambr	6 - CO2%		co2_percent
+ambr	6 - DO		do
+ambr	6 - O2%		o2_percent
+ambr	6 - OUR		our
+ambr	6 - pH		ph
+ambr	6 - RQ		rq
+ambr	6 - Stir speed		agitation
+ambr	6 - Temperature		temperature
+DAS	DO1.Out [%]		none
+DAS	DO1.SP [%DO]		none
+DAS	F1.Out [sL/h]		none
+DAS	F1.SP [sL/h]		none
+DAS	FA1.SP [mL/h]		none
+DAS	FAir1.SP [sL/h]		none
+DAS	FB1.SP [mL/h]		none
+DAS	FC1.SP [mL/h]		none
+DAS	FCO21.SP [sL/h]		none
+DAS	FD1.SP [mL/h]		none
+DAS	FN21.SP [sL/h]		none
+DAS	FO21.SP [sL/h]		none
+DAS	LoopA1.Out [%]		none
+DAS	LoopA1.SP []		none
+DAS	LoopB1.Out [%]		none
+DAS	LoopB1.SP []		none
+DAS	LoopC1.Out [%]		none
+DAS	LoopC1.SP []		none
+DAS	LoopD1.Out [%]		none
+DAS	LoopD1.SP []		none
+DAS	N1.SP [rpm]		none
+DAS	pH1.Out [%]		none
+DAS	pH1.SP [pH]		none
+DAS	T1.Out [%]		none
+DAS	T1.SP [°C]		none
+DAS	XCO21.Out [%]		none
+DAS	XCO21.SP [%]		none
+DAS	XO21.Out [%]		none
+DAS	XO21.SP [%]		none
+DAS	DO3.Out [%]		none
+DAS	DO3.SP [%DO]		none
+DAS	F3.Out [sL/h]		none
+DAS	F3.SP [sL/h]		none
+DAS	FA3.SP [mL/h]		none
+DAS	FAir3.SP [sL/h]		none
+DAS	FB3.SP [mL/h]		none
+DAS	FC3.SP [mL/h]		none
+DAS	FCO23.SP [sL/h]		none
+DAS	FD3.SP [mL/h]		none
+DAS	FN23.SP [sL/h]		none
+DAS	FO23.SP [sL/h]		none
+DAS	LoopA3.Out [%]		none
+DAS	LoopA3.SP []		none
+DAS	LoopB3.Out [%]		none
+DAS	LoopB3.SP []		none
+DAS	LoopC3.Out [%]		none
+DAS	LoopC3.SP []		none
+DAS	LoopD3.Out [%]		none
+DAS	LoopD3.SP []		none
+DAS	N3.SP [rpm]		none
+DAS	pH3.Out [%]		none
+DAS	pH3.SP [pH]		none
+DAS	T3.Out [%]		none
+DAS	T3.SP [°C]		none
+DAS	XCO23.Out [%]		none
+DAS	Corr XCO23.Out [%]		none
+DAS	XCO23.SP [%]		none
+DAS	XO23.Out [%]		none
+DAS	Corr XO23.Out [%]		none
+DAS	XO23.SP [%]		none

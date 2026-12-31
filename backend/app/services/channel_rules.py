@@ -227,7 +227,7 @@ def bind_channel(
     rule = rules.get(column_name)
     if rule is None:
         return resolve_column(
-            db, producer, metrics, units, column_name, unit_symbol, source_header=source_header
+            producer, metrics, units, column_name, unit_symbol, source_header=source_header
         )
     if isinstance(rule, IgnoreRule):
         return ColumnResolution(

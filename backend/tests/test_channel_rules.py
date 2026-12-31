@@ -437,3 +437,22 @@ def test_a_refused_preview_never_approves_once_the_catalogue_admits_the_unit(pro
         409,
         "preview_digest_mismatch",
     )
+
+
+def test_a_unit_conflict_is_answered_once_for_the_layout(profiling, client):
+    headers = profiling.session()
+    staged = _staged(client, headers, "first.csv", _temperatures("g/L", 3))
+    preview = _preview(client, headers, staged, TEMP_LAYOUT, "UTC").json()
+    assert preview["refusal"] is None
+    (series,) = preview["series"]
+    assert series["unit_symbol"] == "g/L"
+    assert series["binding"]["metric"] is None
+    assert "temperature" in series["binding"]["candidates"]
+    _, revision = _approved_revision(
+        client, headers, staged, TEMP_LAYOUT, channels={TEMP: metric_rule("glucose", "g/L")}
+    )
+    next_job = uploaded(client, headers, revision, _temperatures("g/L", 4))
+    _ingest()
+    result = source_state(next_job)
+    assert result["mappings"][TEMP][:3] == ("profile", "glucose", "g/L")
+    assert not result["normalize"]["resolution_status"]["ambiguous"]

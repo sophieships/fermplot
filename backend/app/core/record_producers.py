@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
 from datetime import datetime
 from typing import Any, ClassVar, Literal, NotRequired, Protocol, Self, TypedDict
 
@@ -14,8 +14,9 @@ OriginKind = Literal["declared", "derived"]
 HeaderResolution = tuple[
     str, Literal["resolved", "fuzzy", "ambiguous", "unresolved"], list[str] | None
 ]
-HeaderResolver = Callable[[str], HeaderResolution]
 
+TRAILING_HEADER_UNIT = re.compile(r"\s*(?:\([^)]*\)|\[[^\]]*\])\s*$")
+COMMA_UNIT = re.compile(r",\s*([^,()\[\]]+)\s*$")
 UNIT_RAW_LIMIT = 50
 
 
@@ -96,12 +97,6 @@ class RecordProducer(Protocol):
 
         A file whose SHA-256 is not ``expected_checksum`` is refused before it is parsed.
         """
-        ...
-
-    def resolve_variable(
-        self, column_name: str, resolve_header: HeaderResolver
-    ) -> HeaderResolution:
-        """Resolve a record's ``column_name`` to a metric code, status and candidates."""
         ...
 
     def column_label(self, column_name: str) -> str:

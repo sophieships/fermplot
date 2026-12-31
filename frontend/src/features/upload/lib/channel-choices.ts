@@ -1,5 +1,15 @@
 import type { ChannelCandidates, PreviewSeries } from '@/lib/api/endpoints/source-files';
+import { humanizeCode } from '@/lib/status';
 import type { ChannelRules, IgnoreReason } from '@/lib/validation/source-profiles.schema';
+
+export function metricQuestion(
+  channel: string,
+  candidates: readonly string[],
+  unit?: string | null
+) {
+  const label = unit && !channel.includes(unit) ? `${channel} [${unit}]` : channel;
+  return `Which metric fits ${label}? ${candidates.map(humanizeCode).join(', ')}`;
+}
 
 interface ChosenMetric {
   id: string;

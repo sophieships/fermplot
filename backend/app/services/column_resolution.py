@@ -1,12 +1,9 @@
 """The metric and unit normalisation binds one source channel to, before it writes a mapping."""
 
-import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
-
-from sqlalchemy.orm import Session
 
 from app.core.csv_processor import HEADER_UNIT
 from app.core.digests import header_review_fingerprint
@@ -29,14 +26,12 @@ from app.services.gas_flow_check import (
 from app.services.metric_resolver import MetricResolver, ResolveResult
 from app.services.unit_resolution import UnitResolver
 
-logger = logging.getLogger(__name__)
-
 PROFILE_METHOD = "profile"
 
 _METHODS = {
     "resolved": "exact",
     "fuzzy": "fuzzy",
-    "ambiguous": "fuzzy",
+    "ambiguous": "unresolved",
     "unresolved": "unresolved",
 }
 
@@ -55,7 +50,7 @@ def _header_resolution(column_name: str, result: ResolveResult) -> HeaderResolut
     name = HEADER_UNIT.sub("", column_name).strip().lower()
     name = re.sub(r"[^\w\s]", "", name)
     review_code = re.sub(r"\s+", "_", name) or f"unknown_{header_review_fingerprint(column_name)}"
-    if len(result.candidates) > 1:
+    if result.candidates:
         return review_code, "ambiguous", [metric.code for metric, _ in result.candidates]
     return review_code, "unresolved", None
 
@@ -89,7 +84,6 @@ class ColumnResolution:
 
 
 def resolve_column(
-    db: Session,
     producer: RecordProducer,
     metrics: MetricResolver,
     units: UnitResolver,
@@ -97,32 +91,12 @@ def resolve_column(
     unit_symbol: str | None,
     *,
     source_header: str | None = None,
-) -> ColumnResolution | None:
-    """Return the metric and unit normalisation binds a channel to.
-
-    Returns:
-        The resolution, or None for a code the producer resolves but the catalogue no
-        longer holds, a channel normalisation skips.
-    """
+) -> ColumnResolution:
+    """Apply the same checks to every reader's source label."""
     label = producer.column_label(column_name)
-    result = metrics.resolve(label)
-
-    def resolve(name: str) -> HeaderResolution:
-        return _header_resolution(name, result if name == label else metrics.resolve(name))
-
-    code, status, candidates = producer.resolve_variable(column_name, resolve)
-    # Only the resolver may bind a private header to a global metric.
-    # A standardized review slug can collide with a global code.
-    metric = None
-    if status in ("resolved", "fuzzy"):
-        metric = result.metric
-        if metric is None or metric.code != code:
-            metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
-        if metric is None:
-            logger.warning(
-                "No metric type found for resolved code %s (column %s)", code, column_name
-            )
-            return None
+    result = metrics.resolve(label, unit_symbol, source_header=source_header)
+    metric = result.metric
+    _, status, candidates = _header_resolution(label, result)
     binding = check_channel_binding(
         ProposedBinding(metric, label, unit_symbol, None, None), units, source_header=source_header
     )
@@ -191,3 +165,28 @@ def recheck_retained_gas_flows(
         mapping.unit_origin = binding.unit_origin
         stamps[name] = binding.stamp
     return stamps
+
+
+def resolution_status(
+    mappings: Mapping[str, MetricMapping], metrics: Mapping[UUID, MeasurementType]
+) -> dict[str, object]:
+    """Report each channel exactly once, including questions with no selected metric."""
+    resolved: list[str] = []
+    unresolved: list[str] = []
+    ambiguous = {}
+    for name, mapping in mappings.items():
+        if mapping.ignore_reason is not None:
+            continue
+        metric = metrics.get(mapping.measurement_type_id) if mapping.measurement_type_id else None
+        if mapping.candidates_json and (metric is None or mapping.resolution_method == "fuzzy"):
+            unit = mapping.unit_symbol_raw
+            label = f"{name} [{unit}]" if unit is not None and unit not in name else name
+            ambiguous[label] = {
+                "selected": metric.code if metric is not None else "",
+                "candidates": mapping.candidates_json,
+            }
+        elif metric is None:
+            unresolved.append(name)
+        else:
+            resolved.append(name)
+    return {"resolved": resolved, "ambiguous": ambiguous, "unresolved": unresolved}

@@ -135,6 +135,30 @@ async function openGlucose() {
   return userEvent.setup();
 }
 
+it('asks once for a metric when a separate unit conflicts with the label', async () => {
+  const shown = readings();
+  api.on('post', PREVIEW, {
+    ...shown,
+    series: [
+      {
+        ...shown.series[0],
+        unit_symbol: '°C',
+        binding: {
+          confidence: 100,
+          unit_resolution: 'resolved',
+          metric: null,
+          method: 'unresolved',
+          unit: CELSIUS,
+          candidates: ['glucose'],
+        },
+      },
+    ],
+  });
+  await openGlucose();
+  const region = within(screen.getByRole('region', { name: 'Readings' }));
+  expect(region.getByText('Which metric fits GLC [°C]? Glucose')).toBeVisible();
+});
+
 it('holds Approve on the unit a preview binds until the unit is shown', async () => {
   const listed = deferredReply<typeof UNITS>();
   api.on('get', '/api/units', listed.promise);

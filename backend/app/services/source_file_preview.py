@@ -260,7 +260,7 @@ def _empty_refusal(
         if bound is not None and bound.metric is not None
     )
     code = empty_ingestion_code(rows_parsed, rows_normalized)
-    if code is None:
+    if code is None or any(b and b.candidates for b in bindings.values()):
         return None
     if code == EMPTY_PARSE_CODE:
         _, detail = unparsed_failure(
@@ -297,7 +297,7 @@ def _bind(
     On a unit conflict (except non-molar gas flow), rebinds with ``unit_raw=None`` so
     the preview still displays the rule's declared binding alongside the refusal.
     """
-    metrics = MetricResolver(db)
+    metrics = MetricResolver(db, units)
     bindings: dict[str, ColumnResolution | None] = {}
     conflicts: dict[str, LayoutRefusal] = {}
     for name in sorted(gathered):

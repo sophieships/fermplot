@@ -17,9 +17,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, GAS_REFERENCES, MOLAR_FLOW_ROOT
-from app.core.record_producers import unit_may_be_cut
+from app.core.record_producers import TRAILING_HEADER_UNIT, unit_may_be_cut
 from app.models.domain import MeasurementType, Unit, UnitAlias, UnitResolutionState
-from app.services.metric_resolver import TRAILING_HEADER_UNIT
 from app.services.species_conversion import (
     Formulas,
     RootPair,

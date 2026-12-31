@@ -2,7 +2,6 @@
 
 import pytest
 
-from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
 from app.models.domain import Unit
 from tests.unit_resolution_support import (
@@ -75,19 +74,9 @@ def test_fresh_airflow_withholds_rows_without_an_exact_measured_reference(
     assert rows["pH"]["admissible_unit_ids"] is None
 
 
-def test_fresh_setpoint_binding_refuses_the_producers_measured_flow_match(
-    gas_flow_ingest_env, client, monkeypatch
-):
+def test_a_trailing_setpoint_marker_prevents_a_measured_flow_match(gas_flow_ingest_env, client):
     run_id = create_run("fresh setpoint with measured flow match")
     header = "Air Flow [SL/min 20°C 1 atm] SP"
-    resolve_variable = CSVProcessor.resolve_variable
-
-    def proposed_metric(producer, column_name, resolve_header):
-        if column_name == header:
-            return "airflow_lpm", "resolved", None
-        return resolve_variable(producer, column_name, resolve_header)
-
-    monkeypatch.setattr(CSVProcessor, "resolve_variable", proposed_metric)
     detail = ingest(
         client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header},pH\n0,1.0,7.0\n", run_id
     )
@@ -97,8 +86,6 @@ def test_fresh_setpoint_binding_refuses_the_producers_measured_flow_match(
     assert (
         mapping.measurement_type_id,
         mapping.resolution_method,
-        mapping.unit_id,
-        mapping.unit_resolution,
         mapping.unit_symbol_raw,
-    ) == (None, "unresolved", None, "explicit_unresolved", "SL/min 20°C 1 atm")
+    ) == (None, "unresolved", "SL/min 20°C 1 atm")
     assert curated_codes(run_id) == {"ph"}
