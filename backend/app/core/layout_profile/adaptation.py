@@ -8,7 +8,7 @@ from typing import Any
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.cells import is_missing
-from app.core.layout_profile.columns import Column, Elapsed, TimeColumn, ValueColumn
+from app.core.layout_profile.columns import Column, Elapsed, TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.refusal import LayoutRefusal
@@ -85,6 +85,12 @@ def _kept(column: Column, moved: Mapping[int, int]) -> Role | None:
         if time is None:
             return None
         kept["time_column"] = time
+    if isinstance(column, TimeColumn) and isinstance(column.time, Timestamp):
+        clock = column.time.clock_column
+        if clock is not None:
+            if clock not in moved:
+                return None
+            kept["time"]["clock_column"] = moved[clock]
     return kept
 
 

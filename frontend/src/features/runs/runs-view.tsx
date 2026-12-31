@@ -1,10 +1,12 @@
 import { IconUpload } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
+import { RunsOnboarding } from '@/components/runs-onboarding';
 import { Button } from '@/components/ui/button';
 import { useCommandReplay } from '@/hooks/use-command-replay';
 import { useUnitSymbols } from '@/hooks/use-unit-symbols';
@@ -16,12 +18,12 @@ import {
 } from '@/lib/api/endpoints/runs';
 import type { RequiredChangeReason } from '@/lib/change-reason';
 import { countLabel } from '@/lib/count-label';
-import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { type MetricColumn, metricColumnKey } from '@/lib/metric-columns';
 import { exportRuns } from '@/lib/run-export';
+import { runKeys } from '@/lib/run-query-keys';
 import { DEFAULT_RUNS_SORT } from '@/lib/run-sort';
 import type { GroupingOption, RunsDensity, RunView } from '@/lib/run-types';
 import { readStored, writeStored } from '@/lib/storage';
@@ -32,7 +34,6 @@ import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
 import { RunsNoMatches } from './components/runs-empty-state';
-import { RunsOnboarding } from './components/runs-onboarding';
 import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { RunsTableFooter } from './components/runs-table-footer';
 import { RunsToolbar } from './components/runs-toolbar';
@@ -44,6 +45,7 @@ import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { useRunsSummary } from './hooks/use-runs-summary';
 import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
+import { STATUS_OPTIONS } from './lib/run-filters';
 import {
   ARCHIVE_DENIED,
   commandRefusal,
@@ -136,6 +138,23 @@ function RunsViewContent() {
     clearFilters,
     hasActiveFilters,
   } = useRunsFilters();
+  const { principal, scopeKey } = useCurrentUser();
+  const sourceLabel = (items?: RunFacets) =>
+    items?.seed_source?.buckets.find((bucket) => bucket.value === filters.seedSource)?.label;
+  const currentLabel = sourceLabel(facets);
+  const allSources = useQuery({
+    queryKey: runKeys.allStatusFacets(scopeKey),
+    queryFn: () => runsAPI.facets({ status: STATUS_OPTIONS }),
+    enabled: Boolean(hasLoaded && filters.seedSource && !currentLabel),
+  });
+  const sourceName = currentLabel ?? sourceLabel(allSources.data?.facets);
+  const lookupFailed = filters.seedSource && !sourceName && allSources.isError;
+  const missingLabel = lookupFailed
+    ? 'Source unavailable'
+    : allSources.isSuccess && allSources.fetchStatus === 'idle'
+      ? 'Unknown source'
+      : undefined;
+
   const offset = (page - 1) * RUNS_PAGE_SIZE;
   const scaleL = Number(filters.scaleL);
   const matchesNothing = filters.status.length === 0 && filters.undeclaredStatus.length > 0;
@@ -158,6 +177,7 @@ function RunsViewContent() {
       ...(filters.tag.trim() ? { tag: [filters.tag.trim()] } : {}),
       ...(filters.organism ? { organism: filters.organism } : {}),
       ...(filters.product ? { product: filters.product } : {}),
+      ...(filters.seedSource ? { seed_source: filters.seedSource } : {}),
       ...(filters.campaign ? { campaign: filters.campaign } : {}),
       ...(filters.experimentId ? { experiment_id: filters.experimentId } : {}),
       ...(filters.flagged ? { flagged: true } : {}),
@@ -169,6 +189,7 @@ function RunsViewContent() {
     [
       debouncedSearch,
       filters.campaign,
+      filters.seedSource,
       filters.experimentId,
       filters.flagged,
       filters.modelKey,
@@ -289,23 +310,13 @@ function RunsViewContent() {
   );
 
   const exportRunsCsv = async () => {
-    if (selectionCount > 0) {
-      try {
-        await exportRuns(selectedRuns, { format: 'csv' });
-      } catch (err) {
-        logError(err, { context: 'RunsView.exportSelection' });
-        toast.error(`Could not export runs: ${getErrorMessage(err)}`);
-      }
-      return;
-    }
-
     const controller = new AbortController();
     exportControllerRef.current = controller;
     setExporting(true);
     try {
-      const exported: RunView[] = [];
-      let matched = 0;
-      while (!matchesNothing) {
+      const exported = [...selectedRuns];
+      let matched = exported.length;
+      while (selectionCount === 0 && !matchesNothing) {
         const response = await runsAPI.list(
           { ...discoveryParams, limit: EXPORT_PAGE_SIZE, offset: exported.length },
           { signal: controller.signal }
@@ -321,7 +332,9 @@ function RunsViewContent() {
       if (exported.length !== matched) {
         throw new Error(`the server returned ${exported.length} of ${matched} matching runs`);
       }
-      await exportRuns(exported, { format: 'csv' });
+      const seedTrain = await runsAPI.seedTrain();
+      if (controller.signal.aborted) return;
+      await exportRuns(exported, { format: 'csv', seedTrain });
     } catch (err) {
       if (controller.signal.aborted) return;
       logError(err, { context: 'RunsView.exportFilter' });
@@ -338,7 +351,6 @@ function RunsViewContent() {
     );
   };
 
-  const { isSwitching, principal, selectWorkspace } = useCurrentUser();
   // Advisory only: a 403 the gate misses still reaches the summary toast.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -501,8 +513,6 @@ function RunsViewContent() {
 
   const onboarding = hasLoaded && total === 0 && !hasActiveFilters && workspaceTotal === 0;
 
-  const demoWorkspace = switchableDemoWorkspace(principal);
-
   return (
     // `relative`: the selection bar is positioned against this column, not the viewport.
     <div ref={columnRef} className="relative flex min-h-0 flex-1 flex-col gap-4">
@@ -511,22 +521,7 @@ function RunsViewContent() {
         title="Runs"
         titleProps={{ className: 'text-[1.875rem] leading-[1.1] tracking-[-0.015em]' }}
         actions={
-          onboarding ? (
-            demoWorkspace ? (
-              <Button
-                variant="secondary"
-                disabled={isSwitching}
-                onClick={() => {
-                  void selectWorkspace(demoWorkspace.id).catch((error) => {
-                    logError(error);
-                    toast.error(`Could not open ${demoWorkspace.name}. Try again.`);
-                  });
-                }}
-              >
-                See a demo run
-              </Button>
-            ) : null
-          ) : (
+          !onboarding && (
             <Button variant="cta" asChild>
               <Link to="/upload">
                 <IconUpload aria-hidden="true" className="size-4" />
@@ -578,15 +573,21 @@ function RunsViewContent() {
       {firstLoad ? (
         <RunsSkeleton />
       ) : onboarding ? (
-        <RunsOnboarding />
+        <div className="min-h-0 overflow-y-auto">
+          <RunsOnboarding />
+        </div>
       ) : (
         <>
           <div className="shrink-0 space-y-3">
+            {lookupFailed && (
+              <LoadError error={allSources.error} onRetry={() => void allSources.refetch()} />
+            )}
             <FilterChipBar
               filters={filters}
               onFiltersChange={updateFilters}
               onClearAll={clearFilters}
               facets={facets}
+              seedSourceLabel={sourceName ?? missingLabel}
               experimentName={
                 filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
               }
@@ -658,6 +659,7 @@ function RunsViewContent() {
           <SelectionToolbar
             ref={barRef}
             selectedCount={selectionCount}
+            runIds={[...selectedRunIds]}
             compareLimit={MAX_COMPARISON_RUNS}
             docked={dockedBar}
             onClearSelection={clearSelection}

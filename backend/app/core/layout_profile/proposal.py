@@ -161,7 +161,7 @@ def _applied(question: Question, given: Answer) -> Mapping[str, Any]:
         if not option.sets:
             raise LayoutRefusal(
                 LAYOUT_ANSWER_UNREADABLE,
-                f"No grammar 1 profile reads the file as {echo(option.label)!r}",
+                f"Cannot use {echo(option.label)!r}. Choose another option or edit the file.",
                 {"question": question.id, "option": option.id},
             )
         return option.sets
@@ -178,7 +178,8 @@ def _applied(question: Question, given: Answer) -> Mapping[str, Any]:
         if path not in option.sets:
             raise LayoutRefusal(
                 LAYOUT_ANSWER_UNREADABLE,
-                f"No grammar 1 profile reads column {column} as {echo(option.label)!r}",
+                f"Cannot read column {column + 1} as {echo(option.label)!r}. "
+                "Choose another option or edit the file.",
                 {"question": question.id, "option": option.id, "column_position": column},
             )
         sets[path] = option.sets[path]

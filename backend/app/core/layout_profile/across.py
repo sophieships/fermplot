@@ -14,7 +14,7 @@ from app.core.layout_profile.container import (
     split_lines,
 )
 from app.core.layout_profile.delimited_rows import data_rows
-from app.core.layout_profile.grammar import MAX_COLUMNS, LayoutProfile, WorkbookContainer
+from app.core.layout_profile.grammar import MAX_COLUMNS, TableLayout, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_DISPLAY_SCALED,
@@ -152,7 +152,7 @@ class AcrossTable(Table):
                     )
 
 
-def read_across(data: bytes, profile: LayoutProfile) -> AcrossTable:
+def read_across(data: bytes, profile: TableLayout) -> AcrossTable:
     top = profile.header.across
     assert top is not None
     container = profile.container

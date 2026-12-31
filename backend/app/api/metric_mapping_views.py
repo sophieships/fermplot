@@ -51,7 +51,7 @@ def _metric_summary(metric: MeasurementType) -> MetricMappingMetricSummary:
     return MetricMappingMetricSummary(
         id=metric.id,
         code=metric.code,
-        display_name=metric.name,
+        display_name=metric.display_name,
         version=metric.current_version,
         is_reviewed=metric.is_reviewed,
     )
@@ -94,7 +94,7 @@ def _candidate_summaries(
             measurement_type_id=metric.id
             if (metric := metrics_by_code.get(code)) is not None
             else None,
-            display_name=metric.name if metric is not None else None,
+            display_name=metric.display_name if metric is not None else None,
             is_reviewed=metric.is_reviewed if metric is not None else None,
         )
         for code in candidate_codes(mapping)
