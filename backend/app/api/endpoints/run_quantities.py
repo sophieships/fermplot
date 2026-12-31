@@ -14,6 +14,7 @@ from app.auth import (
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
+from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.response_preview import PREVIEW_REQUEST_BYTES
 from app.schemas.run_quantities import (
     QuantityCommand,
@@ -23,7 +24,6 @@ from app.schemas.run_quantities import (
     QuantityReadings,
 )
 from app.schemas.runs import RunCommandReceiptRead
-from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.command_receipts import command_body
 from app.services.quantity_inputs import quantity_inputs
 from app.services.quantity_readings import read_quantity_observations
@@ -64,7 +64,7 @@ def list_run_quantities(
 def preview_run_quantity(
     request: Request,
     run_id: UUID,
-    spec: ScientificSpecV1,
+    spec: ResponseSpec,
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_scientific_db, scope="function"),
 ) -> QuantityPreview:
