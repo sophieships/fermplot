@@ -294,8 +294,15 @@ def propose_workbook(
     chosen = _sheet(survey, sheet, header_row)
     candidate, table, groups = _drafted(data, chosen, header_row)
     proposal = _group_units(groups, candidate, propose_sheet(table))
-    if header_row is None and not table.sections:
+    if header_row is None:
         others = _others(survey, chosen, candidate, sheet is not None)
+        if table.sections:
+            covered = {part.header for part in table.sections}
+            others = [
+                (name, other)
+                for name, other in others
+                if name != chosen.name or other.header_row not in covered
+            ]
         if others:
             options = [_option(1, chosen.name, candidate, drafted=True)]
             for number, (name, other) in enumerate(others, start=2):

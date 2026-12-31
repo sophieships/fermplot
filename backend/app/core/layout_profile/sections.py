@@ -1,5 +1,6 @@
 """Repeated one-row headers, optionally preceded by a vessel or sample name."""
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -10,11 +11,28 @@ from app.core.layout_profile.refusal import (
     LAYOUT_BLOCK_ABSENT,
     LAYOUT_BLOCK_REPEATED,
     LAYOUT_BLOCK_UNDECLARED,
+    LAYOUT_NOT_TABULAR,
     LayoutRefusal,
     echo,
     repeated_header,
 )
 from app.core.numeric_cells import CellReading, read_cell
+
+TIME_NAME = re.compile(
+    r"(?<![a-z])(?:time|zeit|elapsed|duration|dauer|age|hours?|timepoint|stunden?)(?![a-z])",
+    re.IGNORECASE,
+)
+STAMP_NAME = re.compile(r"stamp|date|datum|clock|uhrzeit", re.IGNORECASE)
+
+
+def title_key(label: str) -> str:
+    return re.sub(r"[\s_#-]", "", label).casefold()
+
+
+def named_header(cells: Sequence[str]) -> bool:
+    return sum(bool(c.strip()) for c in cells) >= 2 and any(
+        TIME_NAME.search(c) or STAMP_NAME.search(c) for c in cells
+    )
 
 
 @dataclass(frozen=True)
@@ -36,6 +54,17 @@ def sections(
         return ()
     if len(headers) > MAX_BLOCKS:
         raise repeated_header(headers)
+    earlier = None
+    for row in range(headers[0]):
+        above = cells(row)
+        if named_header(above):
+            earlier = row
+        elif earlier is not None and any(read_cell(c)[0] is CellReading.FINITE for c in above):
+            raise LayoutRefusal(
+                LAYOUT_NOT_TABULAR,
+                f"Row {earlier + 1} has different columns. Split the tables or align headers.",
+                {"reason": "different_headers", "rows": [earlier + 1, headers[0] + 1]},
+            )
     titles: dict[int, str] = {}
     for row in headers:
         if not row:
@@ -56,17 +85,18 @@ def sections(
         part = Section(row, end, titles.get(row), count)
         if not count or len(part.label) > MARKER_CHARS:
             raise repeated_header(headers)
-        if part.label in seen:
+        key = title_key(part.label)
+        if key in seen:
             raise LayoutRefusal(
                 LAYOUT_BLOCK_REPEATED,
                 f"Row {row} repeats the title {echo(part.label)!r}. Use distinct titles.",
                 {
                     "marker": echo(part.label),
-                    "rows": [r for r, t in titles.items() if t == part.label],
+                    "rows": [r for r, t in titles.items() if title_key(t) == key],
                     "row": row,
                 },
             )
-        seen.add(part.label)
+        seen.add(key)
         found.append(part)
     return tuple(found)
 

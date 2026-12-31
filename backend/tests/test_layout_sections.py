@@ -71,3 +71,25 @@ def test_ambiguous_duplicate_titles_require_distinct_names(xlsx):
     with pytest.raises(LayoutRefusal) as caught:
         _draft(_tables(xlsx, ("Vessel A", "Vessel A")), xlsx)
     assert caught.value.context["rows"] == [1, 5]
+
+
+@pytest.mark.parametrize("separator", [",,", ",Calibration,"])
+def test_repeated_separators_are_not_headers(separator):
+    data = f"Time (h),pH,Event\n0,7,\n1,6,\n{separator}\n2,5,\n{separator}\n3,4,\n"
+    draft = propose(data.encode())
+    assert draft.fields["header.find"] == ["Time (h)", "pH", "Event"]
+
+
+@pytest.mark.parametrize("xlsx", [False, True])
+def test_different_first_header_cannot_be_dropped(xlsx):
+    rows = [["pH", "Time (h)"], [7, 0], [6, 1]] + [["Time (h)", "pH"], [0, 5], [1, 4]] * 2
+    data = one_sheet(rows) if xlsx else "\n".join(",".join(map(str, row)) for row in rows).encode()
+    with pytest.raises(LayoutRefusal) as caught:
+        _draft(data, xlsx)
+    assert caught.value.context["rows"] == [1, 4]
+
+
+def test_equivalent_titles_require_distinct_names():
+    with pytest.raises(LayoutRefusal) as caught:
+        propose(_tables(False, ("Vessel #1", "vessel1")))
+    assert caught.value.context["rows"] == [1, 5]

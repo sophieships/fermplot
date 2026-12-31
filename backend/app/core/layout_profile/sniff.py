@@ -28,7 +28,7 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
-from app.core.layout_profile.sections import Section, sections
+from app.core.layout_profile.sections import Section, named_header, sections
 from app.core.layout_profile.units import marks_units_row
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
@@ -152,7 +152,7 @@ def _header(lines: list[str], char: str, width: int) -> int:
     names = Counter(
         tuple(cell.strip() for cell in cells)
         for (_, cells), reading in zip(rows, data, strict=True)
-        if len(cells) == width and not reading
+        if len(cells) == width and not reading and named_header(cells)
     )
     for n, (index, cells) in enumerate(rows[:-1]):
         if not data[n] and data[n + 1] and names[tuple(c.strip() for c in cells)] > 1:
