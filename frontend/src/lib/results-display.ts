@@ -232,9 +232,7 @@ export type CellDisplay = {
 
 export const SAMPLE_EXCLUSION = 'Analytical samples excluded because draw records are incomplete';
 
-function excludesAnalyticalSamples(
-  result: Pick<DisplayedBalance, 'method' | 'withdrawal_source'>
-) {
+function excludesAnalyticalSamples(result: Pick<DisplayedBalance, 'method' | 'withdrawal_source'>) {
   return (
     result.method !== 'viable_cell_integrals:v1' && result.withdrawal_source === 'not_supplied'
   );
