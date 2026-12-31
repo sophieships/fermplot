@@ -2,11 +2,11 @@ import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { downloadFile } from '@/lib/download';
 import { sanitizeCsvCell } from '@/lib/run-export';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
+import type { TreatmentExclusion } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortRunSeries } from './compare-cohort';
 import type { LiveComparisonSnapshot } from './comparison-provenance';
-import type { TreatmentExclusion } from './treatment-exclusions';
 import {
   type TreatmentQuantiles,
   type TreatmentSpread,

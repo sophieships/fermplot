@@ -20,17 +20,14 @@ import type { CompareColumn } from '../lib/compare-summary';
 import {
   type CohortTreatment,
   cohortTreatments,
+  treatmentEventBands,
   treatmentExperimentId,
   treatmentPanels,
 } from '../lib/compare-treatments';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
-import {
-  type ComparisonExclusionGroup,
-  type ComparisonExclusionReason,
-  comparisonExclusions,
-} from '../lib/comparison-exclusions';
+import { type ComparisonExclusionGroup, comparisonExclusions } from '../lib/comparison-exclusions';
 import type { ComparisonSnapshot } from '../lib/comparison-provenance';
-import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
+import { type ComparisonWarningGroup, comparisonDiagnostics } from '../lib/comparison-warnings';
 import type { TreatmentSpread } from '../lib/treatment-statistics';
 import { useCohortMetrics } from './use-cohort-metrics';
 import { useComparisonData, usePinnedSnapshot } from './use-comparison-data';
@@ -237,10 +234,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   const eventBands = useMemo(() => {
     if (!comparison) return [];
-    if (group === 'treatment') {
-      const label = panels.find(({ anchorLabel }) => anchorLabel !== undefined)?.anchorLabel;
-      return label ? bandsInDomain([{ label, from: 0, to: 0, everyRun: true }], xDomain) : [];
-    }
+    if (group === 'treatment') return treatmentEventBands(panels, xDomain);
     const descriptorByRun = new Map<string, SeriesDescriptor>();
     for (const series of comparisonPlotSeries(comparison)) {
       if (!descriptorByRun.has(series.run_id)) {
@@ -260,20 +254,10 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     return axisMode === 'clock' ? bandsNarrowerThanHalf(bands, xDomain) : bands;
   }, [comparison, cohortRunEvents, runIds, axisMode, xDomain, group, panels]);
 
-  /** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
-  const diagnostics = useMemo(() => {
-    if (!comparison) return [];
-    // By group, not by code: a run can warn without being excluded -- an anchorless run
-    // whose metric has no numeric rows, or `missing_absolute_timestamps` on an absolute
-    // read that keeps its points -- and nothing else on the page would report those.
-    const spokenFor = new Set(exclusions.map((group) => group.reason));
-    return groupComparisonWarnings(comparison, runNames).filter(
-      (group) =>
-        group.code !== 'series_downsampled' &&
-        group.code !== 'unit_mismatch' &&
-        !spokenFor.has(group.code as ComparisonExclusionReason)
-    );
-  }, [comparison, runNames, exclusions]);
+  const diagnostics = useMemo(
+    () => (comparison ? comparisonDiagnostics(comparison, runNames, exclusions) : []),
+    [comparison, runNames, exclusions]
+  );
 
   const emptyResult = useMemo(
     () => (comparison ? comparisonEmptyState(comparison, runNames) : null),

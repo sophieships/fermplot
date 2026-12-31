@@ -1,3 +1,4 @@
+import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
@@ -5,6 +6,7 @@ import { numericExtent } from '@/lib/numeric-extent';
 import { assignRunStyles, type RunStyle } from '@/lib/run-styles';
 import { frameAxisName, withSuffix } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
+import { comparisonRunNames } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import { comparisonPlotSeries, comparisonSeriesSamples } from './compare-assay-series';
 import {
@@ -14,7 +16,7 @@ import {
   cohortLine,
   panelUnit,
 } from './compare-cohort';
-import { comparisonRunNames } from './treatment-exclusions';
+import { bandsInDomain } from './compare-events';
 import {
   type TreatmentGrid,
   type TreatmentLine,
@@ -239,4 +241,13 @@ export function treatmentPanels(
       };
     });
   });
+}
+
+/** A grouped chart marks only the event its hours count from. */
+export function treatmentEventBands(
+  panels: readonly CohortPanel[],
+  xDomain: readonly [number, number] | null
+): MetricPanelEventBand[] {
+  const label = panels.find(({ anchorLabel }) => anchorLabel !== undefined)?.anchorLabel;
+  return label ? bandsInDomain([{ label, from: 0, to: 0, everyRun: true }], xDomain) : [];
 }

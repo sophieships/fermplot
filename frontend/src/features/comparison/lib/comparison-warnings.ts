@@ -5,6 +5,7 @@ import type {
 } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
+import type { ComparisonExclusionGroup, ComparisonExclusionReason } from './comparison-exclusions';
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
@@ -129,4 +130,22 @@ export function groupComparisonWarnings(
         ? []
         : warnings.map((warning) => withRunNames(warning.message, runNames)),
   }));
+}
+
+/** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
+export function comparisonDiagnostics(
+  comparison: RunComparisonResponse,
+  runNames: ReadonlyMap<string, string>,
+  exclusions: readonly ComparisonExclusionGroup[]
+): ComparisonWarningGroup[] {
+  // By group, not by code: a run can warn without being excluded -- an anchorless run
+  // whose metric has no numeric rows, or `missing_absolute_timestamps` on an absolute
+  // read that keeps its points -- and nothing else on the page would report those.
+  const spokenFor = new Set(exclusions.map((group) => group.reason));
+  return groupComparisonWarnings(comparison, runNames).filter(
+    (group) =>
+      group.code !== 'series_downsampled' &&
+      group.code !== 'unit_mismatch' &&
+      !spokenFor.has(group.code as ComparisonExclusionReason)
+  );
 }

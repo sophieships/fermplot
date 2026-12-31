@@ -5,11 +5,11 @@ import { Button } from '@/components/ui/button';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { decimalPlaces, NO_VALUE } from '@/lib/format-measurement';
+import { exclusionReasonLabels } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol } from '@/lib/units';
 import { anchorEventName } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { type CompareColumn, columnKey } from '../lib/compare-summary';
-import { exclusionReasonLabels } from '../lib/treatment-exclusions';
 import {
   type TreatmentSpread,
   type TreatmentStatistics,

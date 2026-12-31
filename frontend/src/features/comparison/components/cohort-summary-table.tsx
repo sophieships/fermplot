@@ -36,8 +36,8 @@ import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs
 import { formatColumnValue, formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatDuration } from '@/lib/run-utils';
+import { exclusionReasonLabels } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol } from '@/lib/units';
-import { exclusionReasonLabels } from '../lib/treatment-exclusions';
 import { AddColumnPopover } from './add-column-popover';
 import type { CohortRun } from './cohort-strip';
 

@@ -1,15 +1,15 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { frameAxisName } from '@/lib/series-identity';
-import { formatUnitSymbol } from '@/lib/units';
-import { anchorEventName } from './compare-alignment';
-import type { CohortPanel } from './compare-cohort';
-import { type CompareColumn, columnHeaderText, columnKey } from './compare-summary';
 import {
   comparisonRunNames,
   type TreatmentExclusion,
   treatmentExclusions,
-} from './treatment-exclusions';
+} from '@/lib/treatment-exclusions';
+import { formatUnitSymbol } from '@/lib/units';
+import { anchorEventName } from './compare-alignment';
+import type { CohortPanel } from './compare-cohort';
+import { type CompareColumn, columnHeaderText, columnKey } from './compare-summary';
 import type { TreatmentStatistics } from './treatment-statistics';
 
 export type TreatmentSummaryMetric = Pick<PlottableMetric, 'code' | 'name' | 'unit'>;
