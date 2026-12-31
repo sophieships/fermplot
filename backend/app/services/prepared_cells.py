@@ -115,7 +115,7 @@ def prepared_cell(
                 rate_interval=rate_interval(balance),
                 non_default_choices=retained.non_default_choices,
             )
-        scalar = RetainedScalarResult.model_validate_json(payload)
+        scalar = RetainedScalarResult.model_validate_json(payload).for_matrix()
         evidence = PreparedEvidence.model_validate_json(
             json.dumps(retained.evidence)  # noqa: TID251
         )

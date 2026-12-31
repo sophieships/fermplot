@@ -42,9 +42,9 @@ describe('run detail tab addressing', () => {
 
     expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
     await waitFor(() => {
-      const { pathParams, query } = api.lastRequest('get', '/api/runs/{run_id}/growth-suggestion');
+      const { pathParams } = api.lastRequest('get', '/api/runs/{run_id}/quantities');
       expect(pathParams).toEqual({ run_id: 'run-1' });
-      expect(Object.fromEntries(query)).toEqual({ quality: 'good' });
+      expect(screen.getByRole('button', { name: 'Add growth rate' })).toBeVisible();
     });
   });
 

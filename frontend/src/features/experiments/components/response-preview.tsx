@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { CalculationDetails } from '@/components/calculation-details';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +31,7 @@ import {
 } from '../lib/preview-display';
 import { buildSpec, rateAuthoringError, type SpecDraft } from '../lib/response-spec-drafts';
 import { BalancePreviewFacts } from './balance-preview-facts';
+import { MetricApprovalLink } from './metric-approval-link';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
 
@@ -45,7 +47,7 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
     <div className="space-y-3">
       <p className="text-lg font-medium">
         {display.text}
-        {display.detail && (
+        {display.detail && display.detail !== 'Calculated' && (
           <span className="text-muted-foreground ml-2 text-sm font-normal">{display.detail}</span>
         )}
       </p>
@@ -63,6 +65,7 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
           <dd className="font-mono tabular-nums">{snapshot.selected_count}</dd>
         </div>
       </dl>
+      <CalculationDetails evidence={snapshot.result.calculated} />
       <RateEvidence
         scalar={snapshot.result}
         rate={snapshot.rate}
@@ -267,6 +270,9 @@ export function ResponsePreviewControl(
       {rateError && (
         <p role="status" className="text-sm text-muted-foreground">
           {rateError}
+          {metrics.data.map((metric) => (
+            <MetricApprovalLink key={metric.id} code={metric.code} />
+          ))}
         </p>
       )}
       {!built.ok && (!balance || run) && (
@@ -312,6 +318,9 @@ export function ResponsePreviewControl(
       {shown.result?.refusal && (
         <p role="alert" className="flex flex-wrap items-center gap-3 text-sm">
           {shown.result.refusal.text}
+          {shown.result.refusal.metricCode && (
+            <MetricApprovalLink code={shown.result.refusal.metricCode} />
+          )}
           {shown.result.refusal.reload && (
             <Button type="button" size="sm" variant="outline" onClick={onReload}>
               Reload responses

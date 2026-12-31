@@ -199,7 +199,7 @@ describe('empty workspace', () => {
 });
 
 describe('CSV export', () => {
-  const FILTER = 'status=completed';
+  const FILTER = 'status=completed&strain=MG1655&medium=Demo-Y&strain_medium_match=or';
   const EXPORT_LIMIT = 200;
   // The screen gets three rows of the matching total, so a case pays for the export walk
   // rather than for rendering a full page of the table.
@@ -216,7 +216,15 @@ describe('CSV export', () => {
   });
 
   function serveMatching(count: number, exportPage?: (offset: number) => unknown) {
-    const matching = Array.from({ length: count }, (_, index) => runNamed(`Filtered Run ${index}`));
+    const matching = Array.from({ length: count }, (_, index) =>
+      runNamed(`Filtered Run ${index}`, {
+        strain: 'MG1655',
+        medium: 'Rich',
+        experiment_name: 'Autumn screen',
+        timezone: 'Europe/Zurich',
+        run_start_ts_utc: '2026-10-02T15:00:00Z',
+      })
+    );
     const pageAt = (limit: number, offset: number) => ({
       ...listPage(matching.slice(offset, offset + limit), { total: count, offset }),
       limit,
@@ -269,14 +277,25 @@ describe('CSV export', () => {
 
     await waitFor(() => expect(exportQueries()).toHaveLength(3));
     expect(screen.getByRole('button', { name: 'Exporting CSV…' })).toBeDisabled();
-    const filter = { status: 'completed', sort: 'start_time', order: 'desc' };
+    const filter = {
+      status: 'completed',
+      strain: 'MG1655',
+      medium: 'Demo-Y',
+      strain_medium_match: 'or',
+      sort: 'start_time',
+      order: 'desc',
+    };
     expect(exportQueries()).toEqual(
       ['0', '200', '400'].map((offset) => expect.objectContaining({ ...filter, offset }))
     );
 
     lastPage.resolve(pageAt(EXPORT_LIMIT, 400));
 
-    expect(await savedLines()).toHaveLength(402);
+    const lines = await savedLines();
+    expect(lines).toHaveLength(402);
+    expect(lines[401]).toContain('Filtered Run 400,completed,2026-10-02T15:00:00.000Z');
+    expect(lines[401]).toContain('Autumn screen,MG1655,Rich,Europe/Zurich,');
+    expect(lines[401]).toContain('""strain_medium_match"":""or""');
     expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
   });
 

@@ -21,6 +21,7 @@ from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.env import env_int
 from app.core.job_status import JobRefusal, JobState
 from app.core.response_job_status import (
+    QUANTITY_JOB_KIND,
     RESPONSE_JOB_KIND,
     RESPONSE_TRANSIENT_FAILURES,
     ResponseFailureCode,
@@ -35,6 +36,7 @@ from app.models.domain import (
     Job,
     ResponseJob,
     Run,
+    RunQuantity,
     TargetType,
 )
 from app.schemas.auth import Principal
@@ -106,7 +108,11 @@ def _resolve(
             raise _refuse(JobRefusal.LEASE_LOST)
         if job.cancel_requested_at is not None:
             raise _refuse(JobRefusal.CANCELLED)
-        subject = db.get_one(ResponseJob, claim.job_id)
+        subject = (
+            db.get_one(RunQuantity, claim.job_id)
+            if claim.kind == QUANTITY_JOB_KIND
+            else db.get_one(ResponseJob, claim.job_id)
+        )
         actor = initiating_actor(job)
         assert_live_response_authority(db, actor)
         evaluator, resolver = response_implementation_digests(subject.method)
@@ -129,16 +135,22 @@ def _resolve(
         plan = active_plan(db)
         if plan is None or plan.registration.id != subject.plan_registration_id:
             raise _refuse(ResponseFailureCode.PLAN_CHANGED)
-        version = db.get(ExperimentResponseSpecVersion, subject.spec_version_id)
-        if version is None or latest_spec_version(db, subject.response_id).id != version.id:
-            raise _refuse(ResponseFailureCode.SPEC_VERSION_STALE)
-        spec = RESPONSE_SPEC.validate_json(canonical_bytes(version.spec, ASCII_COMPACT_FINITE))
-        request = ResponseRequest(
-            experiment_id=subject.experiment_id,
-            run_id=subject.run_id,
-            response_id=subject.response_id,
-            spec_version_id=subject.spec_version_id,
-        )
+        if isinstance(subject, RunQuantity):
+            if subject.closed_at is not None:
+                raise _refuse(ResponseFailureCode.SPEC_VERSION_STALE)
+            spec_data = subject.spec
+            request = ResponseRequest(
+                None, subject.run_id, subject.quantity_id, subject.spec_version_id
+            )
+        else:
+            version = db.get(ExperimentResponseSpecVersion, subject.spec_version_id)
+            if version is None or latest_spec_version(db, subject.response_id).id != version.id:
+                raise _refuse(ResponseFailureCode.SPEC_VERSION_STALE)
+            spec_data = version.spec
+            request = ResponseRequest(
+                subject.experiment_id, subject.run_id, subject.response_id, subject.spec_version_id
+            )
+        spec = RESPONSE_SPEC.validate_json(canonical_bytes(spec_data, ASCII_COMPACT_FINITE))
         dependencies = (
             subject.run_data_revision,
             subject.catalogue_epoch,
@@ -179,6 +191,7 @@ def _compute(
                     guard,
                     catalogue_plan=registration_id,
                     spec_version_id=request.spec_version_id,
+                    run_quantity=request.experiment_id is None,
                     storage_root=storage_root,
                 )
                 if isinstance(spec, ScientificSpecV1)
@@ -189,6 +202,7 @@ def _compute(
                     request.spec_version_id,
                     reservation,
                     guard,
+                    run_declaration=spec if request.experiment_id is None else None,
                     catalogue_plan=registration_id,
                     storage_root=storage_root,
                 )
@@ -214,14 +228,15 @@ def _compute(
                 publication = begin_retained_publication(
                     db, actor, prepared, storage_root=storage_root
                 )
-                db.execute(
-                    select(Experiment.id)
-                    .where(
-                        Experiment.id == request.experiment_id,
-                        Experiment.workspace_id == claim.workspace_id,
-                    )
-                    .with_for_update(read=True)
-                ).scalar_one()
+                if request.experiment_id is not None:
+                    db.execute(
+                        select(Experiment.id)
+                        .where(
+                            Experiment.id == request.experiment_id,
+                            Experiment.workspace_id == claim.workspace_id,
+                        )
+                        .with_for_update(read=True)
+                    ).scalar_one()
                 published = publish_retained_execution(db, publication, guard, audit=audit)
                 publish_job_outcome(db, guard, published, actor, audit)
                 db.commit()
@@ -351,4 +366,8 @@ RESPONSE_KIND = register_kind(
         poll_setting="RESPONSE_JOB_POLL_SECONDS",
         configure=_configure,
     )
+)
+
+QUANTITY_KIND = register_kind(
+    replace(RESPONSE_KIND, name=QUANTITY_JOB_KIND, slot_pool=RESPONSE_JOB_KIND)
 )

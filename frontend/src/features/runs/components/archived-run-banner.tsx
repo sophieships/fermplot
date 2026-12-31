@@ -1,6 +1,5 @@
 import { IconArchive } from '@tabler/icons-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -19,6 +18,7 @@ import {
   validateChangeReason,
 } from '@/lib/change-reason';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useRunCommand } from '../hooks/use-run-command';
 import { RESTORE_DENIED } from '../lib/run-write';

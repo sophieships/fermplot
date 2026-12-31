@@ -18,6 +18,9 @@ class Outcome(StrEnum):
 class ReasonCode(StrEnum):
     """Closed stable codes explaining every non-value outcome."""
 
+    SERIES_LIMIT = "series_limit"
+    CALCULATION_CENSORED = "calculation_censored"
+    ZERO_DIVISOR = "zero_divisor"
     INSUFFICIENT_RATE_OBSERVATIONS = "insufficient_rate_observations"
     DEGENERATE_RATE_TIME = "degenerate_rate_time"
     OUTPUT_UNIT_INCOMPATIBLE = "output_unit_incompatible"
@@ -39,6 +42,7 @@ class ReasonCode(StrEnum):
     EVENT_SPAN_REVERSED = "event_span_reversed"
     NATIVE_TIME_FRAME_INCOMPATIBLE = "native_time_frame_incompatible"
     NO_ELIGIBLE_OBSERVATIONS = "no_eligible_observations"
+    RESULT_CENSORED = "result_censored"
     NO_CANDIDATE_WITHIN_TOLERANCE = "no_candidate_within_tolerance"
     NON_FINITE_VALUE = "non_finite_value"
     UNTIMED_OBSERVATION = "untimed_observation"
@@ -76,6 +80,9 @@ class ReasonCode(StrEnum):
 
 
 REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
+    ReasonCode.SERIES_LIMIT: Outcome.INCOMPATIBLE,
+    ReasonCode.CALCULATION_CENSORED: Outcome.MISSING,
+    ReasonCode.ZERO_DIVISOR: Outcome.INCOMPATIBLE,
     ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS: Outcome.MISSING,
     ReasonCode.DEGENERATE_RATE_TIME: Outcome.INCOMPATIBLE,
     ReasonCode.OUTPUT_UNIT_INCOMPATIBLE: Outcome.INCOMPATIBLE,
@@ -97,6 +104,7 @@ REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
     ReasonCode.EVENT_SPAN_REVERSED: Outcome.INCOMPATIBLE,
     ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE: Outcome.INCOMPATIBLE,
     ReasonCode.NO_ELIGIBLE_OBSERVATIONS: Outcome.MISSING,
+    ReasonCode.RESULT_CENSORED: Outcome.MISSING,
     ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE: Outcome.MISSING,
     ReasonCode.NON_FINITE_VALUE: Outcome.INCOMPATIBLE,
     ReasonCode.UNTIMED_OBSERVATION: Outcome.INCOMPATIBLE,

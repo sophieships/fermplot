@@ -267,7 +267,7 @@ it.each([
     expect(screen.getByTestId(`hover-row-value-${hover[0].code}`)).toHaveTextContent(
       new RegExp(`^${shown} g/L$`)
     );
-    expect(hover[0].pointNote).toBe(`${interval} · ${label}, n = 2 runs`);
+    expect(hover[0].pointNote).toBe(`${interval} · ${label}, n = 2 of 2`);
 
     render(
       <CohortTableSheet

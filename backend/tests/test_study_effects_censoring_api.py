@@ -134,7 +134,11 @@ def _prepare_response(
     matrix = study.client.get(study.root + "/matrix").json()
     cell = next(row for row in matrix["rows"] if row["id"] == str(censored_run))["cells"][0]
     assert cell["freshness"] == "current"
-    assert cell["evidence"]["resolver_exclusions"] == {"result_censored": len(limits)}
+    if method == "event_value:v1":
+        assert cell["evidence"]["resolver_exclusions"] == {}
+        assert cell["scalar"]["accounting"]["included"] == 1
+    else:
+        assert cell["evidence"]["resolver_exclusions"] == {"result_censored": len(limits)}
     assert cell["scalar"]["value"] == measured
     return cell["evidence"], censored_assays
 
