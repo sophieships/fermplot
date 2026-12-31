@@ -23,6 +23,7 @@ from app.services.channel_series import ChannelSeries, read_channel_series
 from app.services.run_calibrations import do_calibration
 from app.services.run_gas_series import working_volume_reader
 from app.services.run_scale_descriptors import airflow_basis, volume_inputs
+from app.services.scientific_catalog import run_data_catalog_fingerprint
 from app.services.unit_conversion import ColumnConversion
 
 type Vector = NDArray[np.float64]
@@ -57,14 +58,13 @@ def _mean(
     row = rows[key]
     if key in incompatible:
         row.reason = "Input clocks differ · align the data sources"
-        row.skipped = len(times)
         return None
     row.reason, row.repair = reason, repair
     available = np.isfinite(values)
     row.readings = int(available.sum())
-    row.skipped = len(times) - row.readings
     if not row.readings:
         return None
+    row.skipped = len(times) - row.readings
     start, end = window.start_hours, window.end_hours
     t, v = times[available], values[available]
     if t[0] > start or t[-1] < end:
@@ -230,7 +230,9 @@ def _channels(
     return series
 
 
-def read_scale_window(db: Session, actor: Principal, run: Run) -> RunScaleRead:
+def read_scale_window(
+    db: Session, actor: Principal, run: Run, *, catalog_fingerprint: str | None = None
+) -> RunScaleRead:
     """Read a visible run's full-resolution window for Analysis, Compare and Excel."""
     fixed, source, codes = volume_inputs(db, run, db.get(RunGasSource, run.id))
     window = ScaleWindow.model_validate(run.scale_window) if run.scale_window is not None else None
@@ -252,6 +254,8 @@ def read_scale_window(db: Session, actor: Principal, run: Run) -> RunScaleRead:
     elif not stir and flow:
         active = flow.points.time_hours[flow.points.plottable]
     result = RunScaleRead(
+        data_revision=run.data_revision,
+        catalog_fingerprint=catalog_fingerprint or run_data_catalog_fingerprint(db),
         vessel_id=run.vessel_id,
         vessel_name=vessel.name if vessel is not None else None,
         has_channels=bool(present & {"agitation", "airflow_lpm"}),

@@ -2,31 +2,15 @@
 
 import pytest
 
-from app.models.domain import Vessel
 from app.services.scale_windows import read_scale_window
+from tests.run_export_fixtures import bench_vessel as bench_vessel
 from tests.run_export_fixtures import export_run as export_run
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def equipment(export_run):
-    vessel = Vessel(
-        workspace_id=export_run.run.workspace_id,
-        name="Bench vessel",
-        total_volume_l=3,
-        tank_diameter_m=0.13,
-        impeller_type="rushton_turbine",
-        impeller_count=1,
-        impeller_diameter_m=0.06,
-        power_number=5,
-        power_number_origin="vendor_sheet",
-        power_number_reference="Vendor sheet, p. 2",
-        baffle_count=4,
-        sparger_type="ring",
-    )
-    export_run.add(vessel)
-    export_run.run.vessel_id = vessel.id
+def equipment(export_run, bench_vessel):
     export_run.run.scale_window = {"start_hours": 0, "end_hours": 6, "volume_l": 2}
     return export_run
 
@@ -83,4 +67,5 @@ def test_separate_elapsed_sources_need_alignment_for_supporting_readings(equipme
     rows = _read(equipment)
     assert rows["reynolds_number"].value is None
     assert "align" in rows["reynolds_number"].reason
+    assert rows["reynolds_number"].skipped == 0
     assert rows["tip_speed"].value == pytest.approx(1.88495559)

@@ -3,18 +3,16 @@ import { EligibilityExclusionNotice } from '@/components/charts/eligibility-excl
 import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { LoadError } from '@/components/load-error';
+import { ScaleScope } from '@/components/scale-columns';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
-import { logError } from '@/lib/error-utils';
 import { parseMetricPreset, presetForSelection } from '@/lib/metric-presets';
-import { toast } from '@/lib/toast';
 import { comparisonRunLimit } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
-import { CohortSummaryTable } from './components/cohort-summary-table';
 import { CompareAxisNote } from './components/compare-axis-note';
 import { CompareCohortStrip } from './components/compare-cohort-strip';
 import { CompareControls } from './components/compare-controls';
@@ -29,12 +27,13 @@ import { TreatmentAssignments } from './components/treatment-assignments';
 import { useCohortPanels } from './hooks/use-cohort-panels';
 import { useCompareExports } from './hooks/use-compare-exports';
 import { useComparisonParams } from './hooks/use-comparison-params';
+import { useComparisonShare } from './hooks/use-comparison-share';
 import { useRunColorSlots } from './hooks/use-run-color-slots';
 import { useRunHighlight } from './hooks/use-run-highlight';
 import { useRunLibrary } from './hooks/use-run-library';
 import { anchorEventName, eventAlignmentId } from './lib/compare-alignment';
+import type { MeetingSheet } from './lib/compare-summary';
 import { comparisonSeriesCounts, defaultSummaryColumns } from './lib/compare-summary';
-import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
 import { withRunNames } from './lib/comparison-warnings';
 import {
   cohortLabel,
@@ -44,7 +43,6 @@ import {
   rememberCohort,
 } from './lib/recent-cohorts';
 
-// Loaded on demand: ECharts is the largest thing on this route and Overlay is the exception mode.
 const CompareOverlay = dynamic(
   () => import('./components/compare-overlay').then((m) => m.CompareOverlay),
   { loading: () => <Skeleton className="h-[340px] w-full" /> }
@@ -65,6 +63,10 @@ const CohortTableSheet = dynamic(
   { loading: () => <></> }
 );
 
+const CohortSummaryTable = dynamic(
+  () => import('./components/cohort-summary-table').then((module) => module.CohortSummaryTable),
+  { loading: () => <></> }
+);
 const TreatmentSummaryTable = dynamic(
   () =>
     import('./components/treatment-summary-table').then((module) => module.TreatmentSummaryTable),
@@ -77,6 +79,7 @@ const ComparePca = dynamic(() => import('./components/compare-pca'), {
 
 export default function CompareView() {
   const params = useComparisonParams();
+  const meeting = useRef<() => MeetingSheet>(null);
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
   const {
     selectedRunIds,
@@ -184,7 +187,6 @@ export default function CompareView() {
     [selectedRunIds, runNames]
   );
 
-  // Read on the client only: browser storage is not available during the server render.
   useEffect(() => setRecent(readRecentCohorts(scopeKey)), [scopeKey]);
 
   const recentEntry = useMemo(() => {
@@ -195,14 +197,12 @@ export default function CompareView() {
     return { label: recentCohortLabel(runs), runNames: runs.map((run) => run.name) };
   }, [selectedRunIds, runNames, runsById]);
 
-  // The label is held in a ref, synced in its own effect declared first, so a name arriving
-  // later from the run library does not re-run the remember effect and reorder the list.
+  // Late run names must not reorder remembered cohorts.
   const recentEntryRef = useRef(recentEntry);
   useEffect(() => {
     recentEntryRef.current = recentEntry;
   }, [recentEntry]);
 
-  // Remembered once something has drawn, not on every URL change; both arrays are memoised on the raw query strings.
   useEffect(() => {
     if (!comparison || selectedRunIds.length < 2) return;
     setRecent(
@@ -219,22 +219,7 @@ export default function CompareView() {
     );
   }, [comparison, selectedRunIds, selectedMetrics, preset, alignment, occurrence, scopeKey]);
 
-  const [shareError, setShareError] = useState<string | null>(null);
-  const provenance = useMemo(
-    () => (comparison ? comparisonSnapshot(comparison) : undefined),
-    [comparison]
-  );
-  const share = useCallback(() => {
-    if (!comparison) return;
-    (async () => {
-      await navigator.clipboard.writeText(comparisonShareUrl(window.location.href, comparison));
-      setShareError(null);
-      toast.success('Comparison link copied');
-    })().catch((error: unknown) => {
-      logError(error);
-      setShareError('The comparison link could not be copied. Try again.');
-    });
-  }, [comparison]);
+  const { provenance, share, shareError } = useComparisonShare(comparison);
 
   const { figure, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError } =
     useCompareExports({
@@ -253,7 +238,6 @@ export default function CompareView() {
       params.restore({
         selectedRunIds: cohortEntry.runIds,
         selectedMetrics: cohortEntry.metrics,
-        // A stored preset the presets no longer recognise falls back to the default.
         preset: parseMetricPreset(cohortEntry.preset),
         alignment: cohortEntry.alignment,
         group: cohortEntry.group,
@@ -262,7 +246,6 @@ export default function CompareView() {
     [params]
   );
 
-  // Checked once per visit, so a cohort emptied on the page stays empty.
   const reopenChecked = useRef(false);
   useEffect(() => {
     if (reopenChecked.current || !isWorkspaceReady) return;
@@ -289,6 +272,7 @@ export default function CompareView() {
       exportDisabled={panels.length === 0}
       saveEvidence={
         <CompareSaveSelection
+          meeting={() => meeting.current?.()}
           runIds={selectedRunIds}
           comparison={comparison}
           panels={panels}
@@ -352,7 +336,7 @@ export default function CompareView() {
     );
   }
 
-  return (
+  const view = (
     <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
       {header}
 
@@ -429,6 +413,7 @@ export default function CompareView() {
       )}
       {group === 'run' && comparison && !params.snapshot && (
         <CompareQuantities
+          reload={reload}
           runs={selectedRunIds.flatMap((id) => runsById.get(id) ?? [])}
           catalog={comparison.catalog_fingerprint}
         />
@@ -562,6 +547,15 @@ export default function CompareView() {
       {showSummary && (
         <div className="mt-4">
           <CohortSummaryTable
+            key={JSON.stringify([
+              scopeKey,
+              comparison?.catalog_fingerprint,
+              comparison?.input_revisions,
+            ])}
+            meetingRef={meeting}
+            catalog={comparison?.catalog_fingerprint}
+            comparisonRuns={comparison?.runs}
+            missing={comparison?.missing_series}
             cohort={cohort}
             runsById={runsById}
             panels={panels}
@@ -591,4 +585,6 @@ export default function CompareView() {
       )}
     </div>
   );
+  const scaleKey = JSON.stringify([scopeKey, group, params.snapshot?.fingerprint]);
+  return <ScaleScope key={scaleKey}>{view}</ScaleScope>;
 }

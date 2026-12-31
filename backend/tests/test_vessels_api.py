@@ -18,6 +18,7 @@ from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
     ingest,
+    ingest_session,
     keyed,
     session_user,
 )
@@ -322,6 +323,8 @@ def test_vessel_list_and_assignment_respect_the_selected_workspace(client, heade
     )
     assert refused_owner.status_code == 422
     run = create_run("Scoped assignment")
+    hidden = client.get(f"/api/runs/{run}/scale", headers=other)
+    assert hidden.status_code == 404 and hidden.json() == {"detail": {"code": "not_found"}}
     assert _set(client, headers, run, foreign).json() == {"detail": {"code": "not_found"}}
     with SessionLocal() as db, pytest.raises(IntegrityError) as failure:
         db.execute(
@@ -439,6 +442,9 @@ def test_scale_window_weights_derived_power_by_time_and_excludes_stopped_endpoin
     base = f"/api/runs/{run}"
     assert _set(client, headers, run, vessel).status_code == 200
     draft = client.get(base + "/scale", headers=headers).json()
+    detail = client.get(base, headers=headers).json()
+    assert draft["data_revision"] == detail["data_revision"]
+    assert draft["catalog_fingerprint"] == detail["catalog_fingerprint"]
     assert draft["suggested"] == [0, 4]
     assert draft["means"] == []
     window = {"start_hours": 0, "end_hours": 4, "volume_l": 2, "viscosity_cp": 3}
@@ -451,9 +457,13 @@ def test_scale_window_weights_derived_power_by_time_and_excludes_stopped_endpoin
         )
         assert response.status_code == 200, response.text
         result = client.get(base + "/scale", headers=headers).json()
+        assert result["data_revision"] == response.json()["result"]["data_revision"]
         return result, {r["metric"]: r for r in result["means"]}
 
     result, means = calculate()
+    viewer = {**headers, "Authorization": ingest_session("viewer")}
+    assert client.get(base + "/scale", headers=viewer).json() == result
+    assert _set(client, viewer, run, None).status_code == 403
     # 576 and 4608 W/m³ for one hour, then 4608 for three hours.
     assert means["power_per_volume"]["value"] == pytest.approx(4104)
     assert means["vvm"]["value"] == pytest.approx(0.9375)

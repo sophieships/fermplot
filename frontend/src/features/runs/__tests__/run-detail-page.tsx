@@ -66,6 +66,8 @@ export function serveRunPage(run = runDetailFixture()) {
   api.on('get', '/api/runs/{run_id}/quantities', []);
   api.on('get', '/api/runs/{run_id}/scale', {
     vessel_id: null,
+    data_revision: run.data_revision,
+    catalog_fingerprint: run.catalog_fingerprint,
     vessel_name: null,
     has_channels: false,
     window: null,

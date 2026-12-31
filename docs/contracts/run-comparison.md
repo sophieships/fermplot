@@ -34,3 +34,28 @@ The saved inputs suffice to recompute the summary and requested-time tables.
 The saved `n`, mean, SD and t quantile suffice to verify the drawn intervals.
 Recomputing the grid statistics requires the original readings because the saved
 comparison contains no interpolated line per run.
+
+## Compare meeting table
+
+`competition:v1` sorts one chosen column using full values before display rounding.
+An exact tie shares its first position. Values 9, 9 and 3 rank 1, 1 and 3
+highest first or 2, 2 and 1 lowest first. Withheld numbers get no position.
+Mixed units prevent ranking. Source labels identify assays, probes and
+calculated results. Different methods or bases also trigger the mixed source
+warning even when the units match.
+
+The last reading and its time come from the full eligible series before
+chart reduction. Minimum and maximum use the earliest matching hour.
+Mean shows the observed span. An anchored column retains the requested
+time, actual nearest reading and distance. A final value need not be a
+harvest measurement. For both summary and requested-time readings, the file
+clock label identifies unanchored source-relative hours without a declared
+run origin. No value is inferred from another acquisition.
+
+Run and response columns read current publications. Equipment columns use
+the saved window, means, assumptions, skipped counts and warning from the
+existing scale read. Compare does no second averaging. The Excel meeting
+sheet is a snapshot of displayed columns in sorted order. Its cells are
+client-supplied, independently of the scientific sheets read by the server.
+Data cells allow 2,048 characters to include the equipment reference with
+its assumptions and warning. Column headings allow 512 characters.

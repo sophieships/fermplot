@@ -197,6 +197,10 @@ def test_compare_assays_match_the_data_tab_population(client, assay_auth, subtes
                 "min": 2.0,
                 "max": 4.0,
                 "mean": 3.0,
+                "first_hours": 1,
+                "last_hours": 2,
+                "min_hours": 1,
+                "max_hours": 2,
                 "last_tie_count": 1,
             }
             [missing] = payload["missing_series"]
@@ -431,6 +435,10 @@ def test_phase_filter_and_point_budget_apply_to_assay_series(client, assay_auth)
         "min": 3.0,
         "max": 15.0,
         "mean": 9.0,
+        "first_hours": 3,
+        "last_hours": 15,
+        "min_hours": 3,
+        "max_hours": 15,
         "last_tie_count": 1,
     }
     [warning] = [

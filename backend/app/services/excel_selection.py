@@ -21,6 +21,7 @@ from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.schemas.run_series import RunComparisonAssaySeries
 from app.schemas.runs import RunComparisonRequest, RunComparisonResponse, RunComparisonTimeResult
+from app.schemas.vessels import ScaleMetric
 from app.services.assay_reads import assay_projection
 from app.services.channel_fetch import EPOCH, MICROSECOND
 from app.services.excel import ExcelData, ExcelSeries
@@ -29,6 +30,7 @@ from app.services.excel_study import add_study, label_with_unit
 from app.services.prepared_study import prepare_cohort
 from app.services.run_comparison import build_run_comparison, run_summary_from_model
 from app.services.run_export import _event_rows
+from app.services.scale_windows import read_scale_window
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.series_queries import resolve_series_scope
 
@@ -245,6 +247,8 @@ def collect_excel(
     db: Session,
     actor: Principal,
     selection: list[UUID] | RunComparisonRequest | PreparedStudy,
+    *,
+    omit_scale: list[ScaleMetric] | None = None,
 ) -> list[str]:
     workspace = active_workspace(actor).id
     comparison = None
@@ -287,6 +291,23 @@ def collect_excel(
             "Revision": run.data_revision,
             "Experiment ID": run.experiment_id,
         }
+        if run.scale_window is not None and not isinstance(selection, PreparedStudy):
+            scale = read_scale_window(db, actor, run, catalog_fingerprint=scope.catalog_fingerprint)
+            means = [m for m in scale.means if m.metric not in (omit_scale or ())]
+            if scale.window is not None and means:
+                row = rows[run.id]
+                row["Vessel"] = scale.vessel_name
+                row["Equipment start (h)"] = scale.window.start_hours
+                row["Equipment end (h)"] = scale.window.end_hours
+                for mean in means:
+                    key = label_with_unit(mean.label, None if mean.unit == "1" else mean.unit)
+                    row[key] = mean.value if mean.value is not None else mean.reason
+                row["Equipment skipped readings"] = (
+                    " · ".join(f"{m.label} {m.skipped}" for m in means if m.skipped) or None
+                )
+                row["Equipment method"] = "Time-weighted means of derived readings (trapezoids)"
+                row["Equipment assumptions"] = " · ".join(scale.assumptions)
+                row["Equipment warning"] = scale.warning
         if run.experiment_id:
             experiments[run.experiment_id].append(run.id)
         for event in _event_rows(db, run):
