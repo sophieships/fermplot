@@ -410,7 +410,7 @@ def collect_excel(
                 row["Equipment start (h)"] = scale.window.start_hours
                 row["Equipment end (h)"] = scale.window.end_hours
                 for mean in means:
-                    key = label_with_unit(mean.label, mean.unit)
+                    key = label_with_unit(mean.label, None if mean.unit == "1" else mean.unit)
                     row[key] = mean.value if mean.value is not None else mean.reason
                 row["Equipment skipped readings"] = (
                     " · ".join(f"{m.label} {m.skipped}" for m in means if m.skipped) or None

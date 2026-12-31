@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';
-import { ScaleColumns, useVisibleScale } from '@/components/scale-columns';
+import { formatScaleMean, ScaleColumns, useVisibleScale } from '@/components/scale-columns';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { scaleQuery } from '@/lib/api/endpoints/run-scale';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
-import { formatMeasurementValue } from '@/lib/format-measurement';
+import { NO_VALUE } from '@/lib/format-measurement';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function ScaleRow({ run, catalog }: { run: RunSummary; catalog: string }) {
@@ -46,7 +46,7 @@ function ScaleRow({ run, catalog }: { run: RunSummary; catalog: string }) {
               const row = scale.means.find((m) => m.metric === metric);
               return (
                 <td className="px-3 py-2" key={metric}>
-                  {row?.reason ?? formatMeasurementValue(row?.value)}
+                  {row ? (row.reason ?? formatScaleMean(row, false)) : NO_VALUE}
                   {row && row.skipped > 0 && (
                     <div className="text-xs text-muted-foreground">{row.skipped} skipped</div>
                   )}

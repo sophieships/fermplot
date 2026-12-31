@@ -17,7 +17,7 @@ it('compares saved equipment windows and sends the visible columns to Excel', as
   api.on('get', '/api/runs/{run_id}/scale', ({ pathParams }): RunScale => {
     const bench = pathParams.run_id === RUN_A;
     return {
-      vessel_id: 'vessel',
+      vessel_id: bench ? 'bench' : 'pilot',
       vessel_name: bench ? 'Bench vessel' : 'Pilot vessel',
       has_channels: true,
       window: { start_hours: 0, end_hours: bench ? 4 : 6 },
@@ -25,10 +25,19 @@ it('compares saved equipment windows and sends the visible columns to Excel', as
       points: [],
       reading_count: 0,
       assumptions: bench
-        ? ['Stated viscosity 3 cP', 'Fixed working volume 2 L', 'Flow reference · NL/min 0°C 1 atm']
+        ? [
+            'Water density 1,000 kg/m³',
+            'Stated viscosity 3 cP',
+            'Fixed working volume 2 L',
+            'Turbulent · Independent impellers × 1 · Np 5 · Vendor sheet, p. 2',
+            'Flow reference · NL/min 0°C 1 atm',
+          ]
         : [
+            'Measured density',
             'Water viscosity 1 cP',
+            'Absolute pressure 1 atm',
             'Fixed working volume 200 L',
+            'Turbulent · Independent impellers × 2 · Np 1.3 · Vendor sheet, p. 5',
             'Flow reference · NL/min 0°C 1 atm',
           ],
       warning: bench ? 'Minimum Re 8,000 · turbulent power assumes Re above 10,000' : null,
@@ -100,6 +109,11 @@ it('compares saved equipment windows and sends the visible columns to Excel', as
   expect(await screen.findByText('4104')).toBeVisible();
   expect(await screen.findByText('0–6')).toBeVisible();
   expect(screen.getByText('Absolute vessel pressure missing')).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Reynolds number' })).toBeChecked();
+  expect(screen.getByRole('columnheader', { name: 'Reynolds number' })).toBeVisible();
+  expect(screen.getByText('15,000')).toBeVisible();
+  expect(screen.getByText(/Water density.*impellers × 1 · Np 5/)).toBeVisible();
+  expect(screen.getByText(/Measured density.*impellers × 2 · Np 1.3/)).toBeVisible();
   await user.click(screen.getByRole('checkbox', { name: /Tip speed/ }));
   expect(screen.queryByRole('columnheader', { name: /Tip speed/ })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Download Excel' }));

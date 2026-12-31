@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { lazy, Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
-import { ScaleColumns } from '@/components/scale-columns';
+import { formatScaleMean, ScaleColumns } from '@/components/scale-columns';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { commandSignature } from '@/hooks/use-command-replay';
@@ -13,7 +13,6 @@ import {
   scaleAPI,
   scaleQuery,
 } from '@/lib/api/endpoints/run-scale';
-import { formatMeasurement } from '@/lib/format-measurement';
 import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal } from '../lib/run-write';
@@ -182,12 +181,7 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
                     <dd className="tabular-nums">
                       {m.value != null ? (
                         <>
-                          <strong>
-                            {formatMeasurement(
-                              m.value,
-                              m.unit === '1' ? '(dimensionless)' : m.unit
-                            )}
-                          </strong>{' '}
+                          <strong>{formatScaleMean(m, true)}</strong>{' '}
                           <span className="ml-2 text-xs text-muted-foreground">
                             {m.readings} readings{m.skipped > 0 && ` · ${m.skipped} skipped`}
                           </span>

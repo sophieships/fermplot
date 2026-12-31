@@ -124,6 +124,7 @@ it('suggests the active window, saves edits and links a withheld value to its in
     },
   });
   expect(screen.getAllByText(/1 skipped/)[0]).toBeVisible();
+  expect(screen.getByText('14,670')).toBeVisible();
   expect(screen.getByText(/Minimum Re 8,000/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Edit window and conditions' }));
   expect(screen.getByLabelText('Absolute pressure (atm)')).toBeVisible();

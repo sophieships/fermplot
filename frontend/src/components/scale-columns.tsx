@@ -7,12 +7,23 @@ import {
   useState,
 } from 'react';
 import type { RunScale } from '@/lib/api/endpoints/run-scale';
+import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { formatCount } from '@/lib/format-number';
 
-type Metric = RunScale['means'][number]['metric'];
+type Mean = RunScale['means'][number];
+type Metric = Mean['metric'];
+
+export function formatScaleMean(mean: Mean, showUnit: boolean) {
+  if (mean.metric !== 'reynolds_number')
+    return formatMeasurement(mean.value, showUnit ? mean.unit : null);
+  const text = formatMeasurementValue(mean.value);
+  return !text.includes('e') && Number(text) >= 1000 ? formatCount(Number(text)) : text;
+}
+
 const labels = {
   tip_speed: 'Tip speed (m/s)',
   power_per_volume: 'Ungassed power per volume (W/m³)',
-  reynolds_number: 'Reynolds number (1)',
+  reynolds_number: 'Reynolds number',
   vvm: 'Gas flow per volume (vvm)',
   superficial_gas_velocity: 'Superficial gas velocity (m/s)',
 } satisfies Record<Metric, string>;

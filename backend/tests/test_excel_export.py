@@ -125,6 +125,11 @@ def test_excel_equipment_columns_use_the_saved_run_window_in_both_downloads(expo
         row = dict(zip(header, values, strict=True))
         assert "Tip speed (m/s)" not in row
         assert row["Equipment end (h)"] == 4
+        assert row["Reynolds number"] == pytest.approx(15000)
+        assert "Water density 1,000 kg/m³" in row["Equipment assumptions"]
+        assert (
+            "Independent impellers × 2 · Np 5 · Vendor sheet, p. 2" in row["Equipment assumptions"]
+        )
         assert row["Ungassed power per volume (W/m³)"] == pytest.approx(8208)
         assert row["Gas flow per volume (vvm)"] == "Airflow missing"
         assert "8,000" in row["Equipment warning"]
