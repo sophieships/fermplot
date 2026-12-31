@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import {
   type RunFacets,
   type RunListItem,
@@ -9,6 +8,7 @@ import {
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { DEFAULT_RUNS_SORT } from '@/lib/run-sort';
 import type { RunView } from '@/lib/run-types';
+import { toast } from '@/lib/toast';
 import type { useRunsFilters } from './use-runs-filters';
 
 export const RUNS_PAGE_SIZE = 50;
