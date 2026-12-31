@@ -1,12 +1,15 @@
-"""Database enforcement of credential and grant immutability."""
+"""Database enforcement of credential, grant and stored authority rules."""
 
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.digests import short_fingerprint
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
+from app.models.domain import DelegatedScope
 from tests.migration_fixtures import (
     _refusal,
     _refused,
@@ -52,7 +55,7 @@ def _seed_credential(connection):
     return workspace_id, user_id, _mint(connection, workspace_id, user_id)
 
 
-def _mint(connection, workspace_id, user_id, *, credential_id=None):
+def _mint(connection, workspace_id, user_id, *, credential_id=None, scope="data:read"):
     credential_id = credential_id or uuid4()
     digest = uuid4().hex + uuid4().hex
     connection.execute(
@@ -69,9 +72,9 @@ def _mint(connection, workspace_id, user_id, *, credential_id=None):
     connection.execute(
         text(
             "INSERT INTO delegated_credential_scopes (credential_id, scope)"
-            " VALUES (:credential_id, 'data:read')"
+            " VALUES (:credential_id, :scope)"
         ),
-        {"credential_id": credential_id},
+        {"credential_id": credential_id, "scope": scope},
     )
     return credential_id
 
@@ -399,3 +402,61 @@ def test_a_receipt_names_only_a_user_credential_of_its_own_workspace(migrated_en
         _INSERT_RECEIPT,
         _receipt(workspace_id, user_id, credential_id, principal_type="service"),
     ) == ("23514", "chk_command_receipts_delegated_principal")
+
+
+def test_a_grant_stores_every_known_scope_and_no_other(minted):
+    engine, workspace_id, user_id, _ = minted
+    for scope in DelegatedScope:
+        with engine.begin() as connection:
+            credential_id = _mint(connection, workspace_id, user_id, scope=scope.value)
+        assert _grant_values(engine, credential_id) == [scope.value]
+
+    with pytest.raises(IntegrityError) as unknown, engine.begin() as connection:
+        _mint(connection, workspace_id, user_id, scope="runs:write")
+    assert postgres_error(unknown.value).diag.constraint_name == (
+        "chk_delegated_credential_scopes_scope"
+    )
+
+
+def _stores(connection, table: str, accepted: str, kind: str, principal_type: str) -> bool:
+    row = {
+        "principal_id": str(uuid4()),
+        "principal_type": principal_type,
+        "credential_kind": kind,
+    }
+    query = f"SELECT {accepted} FROM jsonb_populate_record(NULL::{table}, :row)"
+    return connection.scalar(text(query).bindparams(bindparam("row", row, type_=JSONB)))
+
+
+def test_no_table_stores_a_shared_key_as_the_authority_of_a_record(migrated_engine):
+    """Evaluates each stored constraint, so a new authority table is covered when it is added."""
+    with migrated_engine.connect() as connection:
+        tables = connection.scalars(
+            text(
+                "SELECT table_name FROM information_schema.columns"
+                " WHERE table_schema = 'public' AND column_name = 'credential_kind'"
+            )
+        ).all()
+        assert {"artifacts", "boards", "jobs", "report_publications"} <= set(tables)
+        for table in tables:
+            rules = connection.scalars(
+                text(
+                    "SELECT pg_get_expr(conbin, conrelid) FROM pg_constraint"
+                    " WHERE contype = 'c' AND conrelid = to_regclass(:table)"
+                    " AND pg_get_expr(conbin, conrelid) LIKE '%credential_kind%'"
+                ),
+                {"table": table},
+            ).all()
+            accepted = " AND ".join(f"({rule}) IS NOT FALSE" for rule in rules) or "true"
+
+            assert _stores(connection, table, accepted, "development", "user"), table
+            assert not _stores(connection, table, accepted, "api_key", "service"), table
+            assert not _stores(connection, table, accepted, "api_key", "user"), table
+
+
+def test_only_the_system_identity_is_a_system_principal(migrated_engine):
+    kind = "chk_service_principals_kind"
+    insert = "INSERT INTO service_principals (name, kind) VALUES ('Bench', 'system')"
+    assert _refused(migrated_engine, insert) == ("23514", kind)
+    demote = "UPDATE service_principals SET kind = 'integration' WHERE id = :id"
+    assert _refused(migrated_engine, demote, {"id": SYSTEM_PRINCIPAL_ID}) == ("23514", kind)

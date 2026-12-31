@@ -7,10 +7,9 @@ import pytest
 from pydantic import Field, ValidationError
 from sqlalchemy import select
 
-from app.api.admission import get_scientific_db
-from app.api.endpoints import experiment_response_history
 from app.core.listing import CursorInvalid, OffsetPage, decode_cursor, encode_cursor, escape_like
 from app.db.database import SessionLocal
+from app.main import app
 from app.models.domain import Run
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership, commit_user, session_authorization
@@ -63,65 +62,23 @@ def test_an_offset_page_keeps_the_bounds_its_subclass_states():
         _Rows(rows=[], total=0, limit=11, offset=0, has_more=False)
 
 
-@pytest.mark.parametrize(
-    "path,parameter",
-    [
-        ("/api/analysis-runs", "offset"),
-        ("/api/audit-logs", "offset"),
-        ("/api/workspace-audit-logs", "offset"),
-        ("/api/experiments", "offset"),
-        ("/api/experiments/facets", "offset"),
-        ("/api/experiments/owners", "offset"),
-        ("/api/experiments/{id}/activity", "offset"),
-        ("/api/experiments/{id}/conditions", "offset"),
-        ("/api/experiments/{id}/design-units", "offset"),
-        ("/api/experiments/{id}/factors", "offset"),
-        ("/api/experiments/{id}/export", "offset"),
-        ("/api/experiments/{id}/completion-snapshots", "offset"),
-        ("/api/experiments/{id}/completion-snapshots/{id}", "pin_offset"),
-        ("/api/experiments/{id}/reference-runs", "offset"),
-        ("/api/experiments/{id}/responses", "offset"),
-        ("/api/experiments/{id}/response-jobs", "offset"),
-        ("/api/experiments/{id}/matrix", "offset"),
-        ("/api/experiments/{id}/summary", "offset"),
-        ("/api/experiments/{id}/responses/{id}/history", "offset"),
-        ("/api/experiments/{id}/response-input-runs", "offset"),
-        ("/api/experiments/{id}/response-input-runs/{id}/acquisitions", "offset"),
-        ("/api/experiments/{id}/response-input-runs/{id}/events", "offset"),
-        ("/api/experiments/{id}/response-input-runs/{id}/phases", "offset"),
-        ("/api/runs", "offset"),
-        ("/api/runs/{id}/acquisitions", "offset"),
-        ("/api/runs/{id}/curation-actions", "offset"),
-        ("/api/runs/{id}/metric-mappings", "offset"),
-        ("/api/data-sources/{id}/metric-mappings", "offset"),
-        ("/api/ingestions", "offset"),
-        ("/api/metrics", "offset"),
-        ("/api/runs/{id}/samples", "offset"),
-        ("/api/runs/{id}/assay-results", "offset"),
-        ("/api/samples/{id}/assay-results", "offset"),
-    ],
-)
-@pytest.mark.parametrize("offset", [-1, 2147483648, 9223372036854775808])
-def test_list_routes_refuse_out_of_range_offsets(
-    path, parameter, offset, api_client, principal_factory
-):
-    actor = principal_factory("admin", workspace_id=IDENTITY, platform_roles=["admin"])
-    client = api_client(
-        principal=actor,
-        authorization=actor,
-        lifespan=False,
-        overrides={
-            experiment_response_history._history_visibility: lambda: None,
-            get_scientific_db: lambda: None,
-        },
-    )
-    response = client.get(
-        path.format(id=IDENTITY),
-        params={parameter: offset, "run_id": str(IDENTITY)},
-    )
+# This route pages an array in memory, so its offset never reaches PostgreSQL.
+UNBOUNDED_OFFSETS = {"/api/runs/{run_id}/flagged-points"}
 
-    assert response.status_code == 422, response.text
-    assert response.json()["detail"][0]["loc"] == ["query", parameter]
+
+def test_every_offset_is_bounded_by_what_postgres_accepts():
+    offsets = {
+        (path, parameter["name"]): parameter["schema"]
+        for path, operations in app.openapi()["paths"].items()
+        for parameter in operations.get("get", {}).get("parameters", [])
+        if parameter["in"] == "query" and parameter["name"].endswith("offset")
+    }
+
+    assert len(offsets) > 30
+    assert all(schema["minimum"] == 0 for schema in offsets.values())
+    assert {
+        path for (path, _), schema in offsets.items() if schema.get("maximum", 2**63) > 2**31 - 1
+    } == UNBOUNDED_OFFSETS
 
 
 @pytest.mark.parametrize("page", [0, 21474837, 461168601842738792])

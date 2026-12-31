@@ -11,8 +11,10 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from passlib.hash import argon2
 from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.orm import Session
 
 from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.auth import JWT_ACCESS_COOKIE
@@ -194,7 +196,7 @@ def sign_in(client: TestClient, email: str = "ada@example.com", password: str = 
     return client.post(LOGIN, json={"email": email, "password": password})
 
 
-def prepared_request(client: TestClient, route: str, user_id: UUID) -> Callable[[], object]:
+def prepared_request(client: TestClient, route: str, user_id: UUID) -> Callable[[], Response]:
     """Do whatever ``route`` needs first and return the request that writes."""
     if route == "login":
         return lambda: sign_in(client)
@@ -236,7 +238,7 @@ def lock_family_row(db, family_id: UUID) -> None:
 
 
 @contextmanager
-def held(lock: Callable[[object], None]) -> Iterator[None]:
+def held(lock: Callable[[Session], object]) -> Iterator[None]:
     """Hold a lock in another session for the duration of the block."""
     with SessionLocal() as db:
         lock(db)
@@ -247,7 +249,7 @@ def held(lock: Callable[[object], None]) -> Iterator[None]:
 
 
 @contextmanager
-def held_until_released(lock: Callable[[object], None]) -> Iterator[Event]:
+def held_until_released(lock: Callable[[Session], object]) -> Iterator[Event]:
     """Hold a lock from another thread until the yielded event is set."""
     taken, release = Event(), Event()
 

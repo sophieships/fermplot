@@ -104,22 +104,21 @@ def _hidden(engine) -> dict[str, str]:
         }
 
 
-@pytest.mark.parametrize("command", sorted(STUDY_COMMANDS))
-def test_a_viewer_naming_a_hidden_study_is_refused_as_not_found(planning, command):
+def test_a_viewer_naming_a_hidden_study_is_refused_as_not_found(planning):
     client, engine, actor = planning
     hidden = _hidden(engine)
     _planning_role(engine, actor, "viewer")
-    method, path, body = STUDY_COMMANDS[command]
 
-    response = client.request(
-        method,
-        path.format(**hidden),
-        json=body(hidden["run"]),
-        headers={"Idempotency-Key": str(uuid4())},
-    )
+    for command, (method, path, body) in STUDY_COMMANDS.items():
+        response = client.request(
+            method,
+            path.format(**hidden),
+            json=body(hidden["run"]),
+            headers={"Idempotency-Key": str(uuid4())},
+        )
 
-    assert response.status_code == 404, response.text
-    assert response.json() == NOT_FOUND
+        assert response.status_code == 404, (command, response.text)
+        assert response.json() == NOT_FOUND, command
 
 
 def test_a_response_history_of_a_hidden_study_is_refused_privately(planning):
@@ -136,31 +135,30 @@ def test_a_response_history_of_a_hidden_study_is_refused_privately(planning):
     assert response.headers["Cache-Control"] == "private, no-store"
 
 
-@pytest.mark.parametrize("operation", sorted(TARGETED_COMMANDS))
-def test_a_key_reused_on_a_hidden_target_is_refused_as_not_found(planning, operation):
+def test_a_key_reused_on_a_hidden_target_is_refused_as_not_found(planning):
     client, engine, _ = planning
     hidden = _hidden(engine)
-    key = f"reused-{uuid4()}"
-    with Session(engine) as db:
-        db.add(
-            CommandReceipt(
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                principal_id=DEVELOPER_USER_ID,
-                principal_type="user",
-                operation=operation,
-                idempotency_key=key,
-                request_hash="0" * 64,
-                status_code=200,
-                result_kind="run",
-                result_id=uuid4(),
+    for operation, (method, path, body) in TARGETED_COMMANDS.items():
+        key = f"reused-{uuid4()}"
+        with Session(engine) as db:
+            db.add(
+                CommandReceipt(
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    principal_id=DEVELOPER_USER_ID,
+                    principal_type="user",
+                    operation=operation,
+                    idempotency_key=key,
+                    request_hash="0" * 64,
+                    status_code=200,
+                    result_kind="run",
+                    result_id=uuid4(),
+                )
             )
+            db.commit()
+
+        response = client.request(
+            method, path.format(**hidden), json=body, headers={"Idempotency-Key": key}
         )
-        db.commit()
-    method, path, body = TARGETED_COMMANDS[operation]
 
-    response = client.request(
-        method, path.format(**hidden), json=body, headers={"Idempotency-Key": key}
-    )
-
-    assert response.status_code == 404, response.text
-    assert response.json() == NOT_FOUND
+        assert response.status_code == 404, (operation, response.text)
+        assert response.json() == NOT_FOUND, operation

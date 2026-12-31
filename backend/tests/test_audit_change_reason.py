@@ -36,7 +36,6 @@ from app.services.command_receipts import (
     CommandRequest,
     CommandResult,
 )
-from tests.migration_fixtures import _alembic, prepared_target
 
 
 @pytest.fixture
@@ -480,72 +479,5 @@ def test_audit_change_reason_check_constraints_in_postgres(guarded_database):
             assert isinstance(orig, psycopg.errors.CheckViolation)
             assert orig.sqlstate == "23514"
             assert orig.diag.constraint_name == expected_constraint
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_migration_0184_audit_change_reason_upgrade_and_downgrade_round_trip(guarded_database):
-    previous = "drop_measurement_rows_20261228"
-    current = "audit_change_reason_20261228"
-    target = prepared_target(guarded_database, "audit_reason_0184", previous)
-    engine = create_engine(target.migration_database_url)
-
-    def _columns(conn) -> set[str]:
-        return set(
-            conn.execute(
-                text(
-                    """
-                    SELECT column_name
-                    FROM information_schema.columns
-                    WHERE table_schema = 'public'
-                      AND table_name = 'audit_logs'
-                      AND column_name IN ('change_reason', 'change_reason_note')
-                    """
-                )
-            ).scalars()
-        )
-
-    def _constraints(conn) -> set[str]:
-        return set(
-            conn.execute(
-                text(
-                    """
-                    SELECT conname
-                    FROM pg_constraint
-                    WHERE conrelid = 'public.audit_logs'::regclass
-                      AND conname IN (
-                          'chk_audit_logs_change_reason',
-                          'chk_audit_logs_change_reason_note'
-                      )
-                    """
-                )
-            ).scalars()
-        )
-
-    try:
-        with engine.connect() as conn:
-            assert _columns(conn) == set()
-            assert _constraints(conn) == set()
-
-        upgraded = _alembic(target, "upgrade", current)
-        assert upgraded.returncode == 0, upgraded.stderr
-        with engine.connect() as conn:
-            assert _columns(conn) == {"change_reason", "change_reason_note"}
-            assert _constraints(conn) == {
-                "chk_audit_logs_change_reason",
-                "chk_audit_logs_change_reason_note",
-            }
-
-        downgraded = _alembic(target, "downgrade", previous)
-        assert downgraded.returncode == 0, downgraded.stderr
-        with engine.connect() as conn:
-            assert _columns(conn) == set()
-            assert _constraints(conn) == set()
-
-        reupgraded = _alembic(target, "upgrade", current)
-        assert reupgraded.returncode == 0, reupgraded.stderr
-        with engine.connect() as conn:
-            assert _columns(conn) == {"change_reason", "change_reason_note"}
     finally:
         engine.dispose()

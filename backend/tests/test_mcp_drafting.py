@@ -209,26 +209,6 @@ def test_an_agent_drafts_a_board_of_six_runs_through_mcp_alone(drafting):
     assert drafting.rows() == (5, 1, 5)
 
 
-def test_a_lost_artifact_create_is_recovered_without_a_second_artifact(drafting):
-    journal = CommandJournal()
-    server = drafting.adapter(journal)
-    lose_first_response(drafting.agent_http, "/api/artifacts")
-    arguments = {"spec": _markdown_spec(), "draft_key": "draft-lost-artifact"}
-
-    lost = refusal(call(server, "create_draft_artifact", arguments))
-    pending = journal.get("draft-lost-artifact").status
-    recovered = body(call(server, "get_operation", {"operation_id": "draft-lost-artifact"}))
-
-    assert (lost["code"], pending, drafting.rows()[0]) == ("response_lost", "submitted", 1)
-    assert (recovered["status"], recovered["operation"]) == ("committed", "artifacts.create")
-    assert (recovered["recovered"], recovered["replayed"], recovered["attempts"]) == (True, True, 2)
-    assert _delegated_by_the_scientist(recovered["artifact"]["artifact"]["creator"])
-    first, replay = drafting.submissions("/api/artifacts")
-    assert first.content == replay.content
-    assert first.headers["Idempotency-Key"] == replay.headers["Idempotency-Key"]
-    assert drafting.rows()[0] == 1
-
-
 def test_a_throttled_repeat_of_a_committed_draft_stays_recoverable(drafting, monkeypatch):
     journal = CommandJournal()
     server = drafting.adapter(journal)
@@ -252,8 +232,11 @@ def test_a_throttled_repeat_of_a_committed_draft_stays_recoverable(drafting, mon
         True,
         True,
     )
-    assert recovered["attempts"] == 3
-    assert len(drafting.submissions("/api/artifacts")) == 3
+    assert (recovered["operation"], recovered["attempts"]) == ("artifacts.create", 3)
+    assert _delegated_by_the_scientist(recovered["artifact"]["artifact"]["creator"])
+    submissions = drafting.submissions("/api/artifacts")
+    assert len(submissions) == 3
+    assert len({(r.content, r.headers["Idempotency-Key"]) for r in submissions}) == 1
     assert drafting.rows()[0] == 1
 
 

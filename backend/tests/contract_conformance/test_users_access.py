@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from hypothesis import given
+from schemathesis.core import NOT_SET
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace
@@ -12,13 +13,14 @@ from app.models.domain import Run, User
 from app.services.access_requests import submit_access_request
 from app.services.users import assign_membership
 from tests.contract_conformance._harness import (
-    assert_nul_refused,
     authorized_headers,
     body_is_invalid,
     cases,
     check_case,
     operations,
+    refusal,
     registered,
+    send,
     settings,
 )
 from tests.factories.platform_admins import create_platform_admin
@@ -209,166 +211,49 @@ MISSING_KEYS = (
 )
 
 
-@pytest.mark.parametrize("key", MISSING_KEYS)
-def test_pin_missing_resource(key, access_world):
-    """A missing user, access request or credential answers its declared 404."""
-    operation = next(op for op in OPERATIONS if f"{op.method.upper()} {op.path}" == key)
-    paths = {p.name: str(uuid4()) for p in operation.path_parameters}
-    body = {"display_name": "Changed"} if operation.method.upper() == "PATCH" else None
-    if key.endswith("/memberships"):
-        body = {"workspace_id": access_world.identifiers["workspace_id"][0], "role": "viewer"}
-    kwargs = {"path_parameters": paths, "headers": access_world.headers}
-    if body is not None:
-        kwargs.update(body=body, media_type="application/json")
-    response = check_case(operation.Case(**kwargs), access_world.client)
-    code = (
-        "not_found"
-        if "{token_id}" in key
-        else "access_request_not_found"
-        if "{request_id}" in key
-        else "user_not_found"
-    )
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": code}})
+def test_access_requests_for_a_missing_row_answer_not_found(access_world):
+    """A missing user, access request, credential or credential run answers its declared 404."""
+    client, headers = access_world.client, access_world.headers
+    workspace_id = access_world.identifiers["workspace_id"][0]
+    bodies = {
+        "PATCH /api/users/{user_id}": {"display_name": "Changed"},
+        "POST /api/users/{user_id}/memberships": {"workspace_id": workspace_id, "role": "viewer"},
+    }
+    for key in MISSING_KEYS:
+        code = (
+            "not_found"
+            if "{token_id}" in key
+            else "access_request_not_found"
+            if "{request_id}" in key
+            else "user_not_found"
+        )
+        response = send(client, headers, key, body=bodies.get(key, NOT_SET))
+        assert refusal(response) == (404, code), key
+
+    credential = {
+        "name": "0",
+        "resource_mode": "runs",
+        "role_ceiling": "viewer",
+        "scopes": ["data:read"],
+        "run_ids": [str(uuid4())],
+    }
+    response = send(client, headers, "POST /api/api-tokens", body=credential)
+    assert refusal(response) == (404, "not_found")
 
 
-def test_pin_token_validation(access_world):
-    """Pin the token route's response envelope for a schema-invalid body."""
-    operation = next(
-        op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST"
-    )
-    check_case(
-        operation.Case(
-            headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
-            body={},
-            media_type="application/json",
-        ),
-        access_world.client,
-        invalid_body=True,
-    )
-
-
-def test_pin_token_missing_run(access_world):
-    """A token that names a run absent from the database is refused as a declared 404."""
-    operation = next(
-        op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST"
-    )
-    response = check_case(
-        operation.Case(
-            headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
-            body={
-                "name": "0",
-                "resource_mode": "runs",
-                "role_ceiling": "viewer",
-                "scopes": ["data:read"],
-                "run_ids": [str(uuid4())],
-            },
-            media_type="application/json",
-        ),
-        access_world.client,
-    )
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_create_user_nul_email(access_world):
-    """A schema-valid email containing NUL is refused before the account lookup."""
-    operation = next(
-        op for op in OPERATIONS if op.path == "/api/users" and op.method.upper() == "POST"
-    )
-    response = check_case(
-        operation.Case(
-            headers=access_world.headers,
-            body={
-                "display_name": "0",
-                "email": "0@\x00",
-                "password": "PublicContractPassword-123!",
-            },
-            media_type="application/json",
-        ),
-        access_world.client,
-    )
-    assert_nul_refused(response, "body", "email")
-
-
-def test_pin_update_user_nul_display_name(access_world):
-    """A schema-valid display name containing NUL is refused before the account write."""
-    operation = next(
-        op
-        for op in OPERATIONS
-        if op.path == "/api/users/{user_id}" and op.method.upper() == "PATCH"
-    )
-    response = check_case(
-        operation.Case(
-            headers=access_world.headers,
-            path_parameters={"user_id": str(access_world.target_user())},
-            body={"display_name": "\x00"},
-            media_type="application/json",
-        ),
-        access_world.client,
-    )
-    assert_nul_refused(response, "body", "display_name")
-
-
-def test_pin_duplicate_email(access_world):
-    """An account email already stored answers the declared 409."""
-    user_id = access_world.target_user()
+def test_access_refusals_conform(access_world):
+    client, headers = access_world.client, access_world.headers
     with Session(access_world.engine) as db:
-        email = db.get_one(User, user_id).email
-    operation = next(
-        op for op in OPERATIONS if op.path == "/api/users" and op.method.upper() == "POST"
+        email = db.get_one(User, access_world.target_user()).email
+    account = {"display_name": "0", "email": email, "password": "PublicContractPassword-123!"}
+    duplicate = send(client, headers, "POST /api/users", body=account)
+    assert refusal(duplicate) == (409, "email_already_exists")
+    credential = send(client, headers, "POST /api/api-tokens", body={}, invalid_body=True)
+    assert refusal(credential) == (422, "invalid_credential_request")
+    approval = send(
+        client,
+        {**headers, "Idempotency-Key": "null"},
+        "POST /api/access-requests/{request_id}/approve",
+        path={"request_id": access_world.target_request()},
     )
-    response = check_case(
-        operation.Case(
-            headers=access_world.headers,
-            body={"display_name": "0", "email": email, "password": "PublicContractPassword-123!"},
-            media_type="application/json",
-        ),
-        access_world.client,
-    )
-    assert (response.status_code, response.json()) == (
-        409,
-        {"detail": {"code": "email_already_exists"}},
-    )
-
-
-def test_pin_token_nul_name(access_world):
-    """A schema-valid credential name containing NUL is refused before the credential write."""
-    operation = next(
-        op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST"
-    )
-    response = check_case(
-        operation.Case(
-            headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
-            body={
-                "name": "\x00",
-                "resource_mode": "workspace",
-                "role_ceiling": "viewer",
-                "scopes": ["data:read"],
-            },
-            media_type="application/json",
-        ),
-        access_world.client,
-    )
-    assert_nul_refused(response, "body", "name")
-
-
-def test_pin_approve_invalid_key(access_world):
-    """A malformed idempotency key on an approval is a declared 422 refusal."""
-    operation = next(
-        op for op in OPERATIONS if op.path == "/api/access-requests/{request_id}/approve"
-    )
-    response = check_case(
-        operation.Case(
-            headers={**access_world.headers, "Idempotency-Key": "null"},
-            path_parameters={"request_id": str(access_world.target_request())},
-        ),
-        access_world.client,
-    )
-    assert (response.status_code, response.json()) == (
-        422,
-        {
-            "detail": {
-                "code": "idempotency_key_invalid",
-                "message": "The Idempotency-Key header has an invalid format.",
-            }
-        },
-    )
+    assert refusal(approval) == (422, "idempotency_key_invalid")

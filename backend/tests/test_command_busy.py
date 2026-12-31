@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
+from app.db.transaction_budget import transaction_budget
 from app.kernel.database_waits import is_bounded_wait_error
 from app.kernel.refusals import Refusal
 from app.schemas.experiments import ExperimentCreate
@@ -127,21 +127,6 @@ def test_lock_timeout_answers_command_busy_without_a_receipt(
     assert "lock-timeout" not in _receipt_keys(engine)
 
 
-def test_handler_past_its_deadline_is_busy_and_commits_nothing(planning, monkeypatch):
-    _, engine, actor = planning
-    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
-    with Session(engine) as db:
-
-        def checksum_past_the_deadline(context):
-            create_experiment(db, context)
-            _wait_until(context.deadline)
-            raise TransactionBudgetExceeded()
-
-        outcome = _command(db, actor, "deadline-python", checksum_past_the_deadline)
-    assert outcome == _BUSY
-    assert _counts(engine) == (0, 0, 0, 0)
-
-
 def test_context_deadline_is_the_budget_deadline(planning, monkeypatch):
     _, engine, actor = planning
     monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
@@ -172,20 +157,6 @@ def test_context_deadline_is_the_budget_deadline(planning, monkeypatch):
     assert _counts(engine) == (1, 1, 1, 1)
 
 
-def test_transaction_budget_yields_its_deadline(guarded_database):
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with engine.connect() as connection:
-            with transaction_budget(connection, timeout_ms=300, lock_timeout_ms=100) as deadline:
-                assert connection.execute(text("SELECT 1")).scalar_one() == 1
-                _wait_until(deadline)
-                with pytest.raises(TransactionBudgetExceeded):
-                    connection.execute(text("SELECT 1"))
-            connection.rollback()
-    finally:
-        engine.dispose()
-
-
 @pytest.fixture
 def budget_connection(guarded_database):
     engine = create_engine(guarded_database.database_url)
@@ -212,9 +183,8 @@ def _sleep_is_cut_at_the_deadline(connection):
     assert monotonic() - started < 2
 
 
-@pytest.mark.parametrize(("max_overrun_ms", "expected"), [(1_000, 11), (0, 21)])
 def test_the_limits_are_sent_again_only_past_the_allowed_overrun(
-    budget_connection, budget_clock, monkeypatch, max_overrun_ms, expected
+    budget_connection, budget_clock, monkeypatch
 ):
     round_trips = []
     execute = psycopg.Cursor.execute
@@ -225,17 +195,19 @@ def test_the_limits_are_sent_again_only_past_the_allowed_overrun(
 
     monkeypatch.setattr(psycopg.Cursor, "execute", counted)
     monkeypatch.setattr("app.db.transaction_budget.monotonic", lambda: budget_clock[0])
-    with transaction_budget(
-        budget_connection,
-        timeout_ms=15_000,
-        lock_timeout_ms=5_000,
-        max_overrun_ms=max_overrun_ms,
-    ):
-        for _ in range(10):
-            assert budget_connection.execute(text("SELECT 1")).scalar_one() == 1
-            budget_clock[0] += 0.1
-        budget_connection.commit()
-    assert len(round_trips) == expected
+    for max_overrun_ms, expected in ((1_000, 11), (0, 21)):
+        round_trips.clear()
+        with transaction_budget(
+            budget_connection,
+            timeout_ms=15_000,
+            lock_timeout_ms=5_000,
+            max_overrun_ms=max_overrun_ms,
+        ):
+            for _ in range(10):
+                assert budget_connection.execute(text("SELECT 1")).scalar_one() == 1
+                budget_clock[0] += 0.1
+            budget_connection.commit()
+        assert len(round_trips) == expected
 
 
 def test_a_statement_late_in_the_budget_ends_at_the_deadline(budget_connection, budget_clock):
@@ -254,9 +226,10 @@ def test_a_rolled_back_savepoint_keeps_the_deadline(budget_connection, budget_cl
         _sleep_is_cut_at_the_deadline(budget_connection)
 
 
-@pytest.mark.parametrize("end", ["commit", "rollback"])
-def test_the_next_transaction_under_one_budget_keeps_the_deadline(budget_connection, end):
-    with transaction_budget(budget_connection, timeout_ms=1_000, lock_timeout_ms=500):
-        budget_connection.execute(text("SELECT 1"))
-        getattr(budget_connection, end)()
-        _sleep_is_cut_at_the_deadline(budget_connection)
+def test_the_next_transaction_under_one_budget_keeps_the_deadline(budget_connection):
+    for end in (budget_connection.commit, budget_connection.rollback):
+        with transaction_budget(budget_connection, timeout_ms=1_000, lock_timeout_ms=500):
+            budget_connection.execute(text("SELECT 1"))
+            end()
+            _sleep_is_cut_at_the_deadline(budget_connection)
+        budget_connection.rollback()

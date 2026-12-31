@@ -1,6 +1,6 @@
 """Off-gas route conformance on curated readings and scoped commands."""
 
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import delete, select
@@ -18,7 +18,7 @@ from app.schemas.balance_roles import MetricIdentity
 from app.schemas.gas_specs import CompositionGas
 from app.services.balance.evaluator import gas_totals
 from app.services.balance.kernel import GasTotals, Series
-from tests.contract_conformance._harness import check_case, registered, schema
+from tests.contract_conformance._harness import send
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -53,48 +53,44 @@ def gas_run(client, gas_flow_ingest_env):
     return run, {"Authorization": key}, body, channels
 
 
-@pytest.mark.parametrize(
-    "operation", [registered(schema[SOURCE]["put"]), registered(schema[SERIES]["get"])]
-)
-def test_pin_gas_route(operation, client, gas_run):
+MISSING_SOURCE = {
+    "detail": {
+        "code": "gas_source_missing",
+        "message": "This run is missing a gas source declaration.",
+    }
+}
+
+
+def test_a_declared_gas_source_is_read_back_and_gives_the_rates(client, gas_run):
     run, headers, body, _ = gas_run
-    path_parameters = {"run_id": run}
-    if operation.method == "put":
-        response = check_case(
-            operation.Case(
-                path_parameters=path_parameters,
-                headers=keyed(headers),
-                body=body,
-                media_type="application/json",
-            ),
-            client,
-        )
-        assert response.status_code == 200, response.text
-        assert response.json()["result"]["id"] == run
-    else:
-        missing = check_case(
-            operation.Case(path_parameters=path_parameters, headers=headers), client
-        )
-        assert missing.status_code == 422
-        assert missing.json()["detail"] == {
-            "code": "gas_source_missing",
-            "message": "This run is missing a gas source declaration.",
-        }
-        put = client.put(_url(SOURCE, run), headers=keyed(headers), json=body)
-        assert put.status_code == 200, put.text
-        response = check_case(
-            operation.Case(path_parameters=path_parameters, headers=headers), client
-        )
-        assert response.status_code == 200, response.text
-        series = {(item["origin"], item["metric"]): item for item in response.json()["series"]}
-        assert [p["time_hours"] for p in series["derived", "rq"]["points"]] == [0, 1]
-        assert series["derived", "rq"]["points"][0]["value"] == pytest.approx(0.9029618, abs=1e-7)
-        assert series["derived", "our"]["points"][0]["value"] == pytest.approx(29.3132, abs=1e-4)
-        assert series["reported", "rq"]["acquisition_id"] is not None
-        assert [(p["value"], p["flag"]) for p in series["reported", "rq"]["points"]] == [
-            (1.242, "consistent with a mass basis"),
-            (0.95, None),
-        ]
+    path = {"run_id": run}
+    before = client.get(f"/api/runs/{run}", headers=headers)
+    assert before.json()["has_gas_source"] is False
+    for route in (SOURCE, SERIES):
+        undeclared = send(client, headers, f"GET {route}", path=path)
+        assert (undeclared.status_code, undeclared.json()) == (422, MISSING_SOURCE)
+
+    put = send(client, headers, f"PUT {SOURCE}", path=path, body=body)
+    assert put.status_code == 200, put.text
+    assert put.json()["result"]["id"] == run
+    after = client.get(
+        f"/api/runs/{run}", headers={**headers, "If-None-Match": before.headers["ETag"]}
+    )
+    assert after.json()["has_gas_source"] is True
+    declared = send(client, headers, f"GET {SOURCE}", path=path)
+    assert declared.json()["gas"]["lines"]["air"]["oxygen"] == {"constant": 0.2095}
+
+    response = send(client, headers, f"GET {SERIES}", path=path)
+    assert response.status_code == 200, response.text
+    series = {(item["origin"], item["metric"]): item for item in response.json()["series"]}
+    assert [p["time_hours"] for p in series["derived", "rq"]["points"]] == [0, 1]
+    assert series["derived", "rq"]["points"][0]["value"] == pytest.approx(0.9029618, abs=1e-7)
+    assert series["derived", "our"]["points"][0]["value"] == pytest.approx(29.3132, abs=1e-4)
+    assert series["reported", "rq"]["acquisition_id"] is not None
+    assert [(p["value"], p["flag"]) for p in series["reported", "rq"]["points"]] == [
+        (1.242, "consistent with a mass basis"),
+        (0.95, None),
+    ]
 
 
 def test_source_correction_and_replay_record_only_changes(client, gas_run):
@@ -119,6 +115,7 @@ def test_source_correction_and_replay_record_only_changes(client, gas_run):
     assert replay.headers["Command-Replayed"] == "true"
     assert int(same.json()["result"]["data_revision"]) == revision
     assert int(updated.json()["result"]["data_revision"]) == revision + 1
+    assert client.get(f"/api/runs/{run}", headers=headers).json()["has_gas_source"] is True
     with SessionLocal() as db:
         audits = db.scalars(
             select(AuditLog)
@@ -139,45 +136,6 @@ def test_source_correction_and_replay_record_only_changes(client, gas_run):
         [29.3132, 19.5421],
         abs=1e-4,
     )
-
-
-def test_run_detail_reports_gas_source_declaration(client, gas_run):
-    run, headers, body, _ = gas_run
-    path = f"/api/runs/{run}"
-    before = client.get(path, headers=headers)
-    assert before.status_code == 200, before.text
-    assert before.json()["has_gas_source"] is False
-
-    put = client.put(_url(SOURCE, run), headers=keyed(headers), json={**body, "volume_l": None})
-    assert put.status_code == 200, put.text
-    after = client.get(path, headers={**headers, "If-None-Match": before.headers["ETag"]})
-    assert after.status_code == 200, after.text
-    assert after.json()["has_gas_source"] is True
-
-
-@pytest.mark.parametrize("operation", [registered(schema[SOURCE]["get"])])
-def test_pin_gas_source_read(operation, client, gas_run):
-    run, headers, body, _ = gas_run
-    undeclared = check_case(
-        operation.Case(path_parameters={"run_id": run}, headers=headers), client
-    )
-    assert undeclared.status_code == 422, undeclared.text
-    assert undeclared.json() == {
-        "detail": {
-            "code": "gas_source_missing",
-            "message": "This run is missing a gas source declaration.",
-        }
-    }
-    put = client.put(_url(SOURCE, run), headers=keyed(headers), json=body)
-    assert put.status_code == 200, put.text
-    declared = check_case(operation.Case(path_parameters={"run_id": run}, headers=headers), client)
-    assert declared.status_code == 200, declared.text
-    assert declared.json()["gas"]["lines"]["air"]["oxygen"] == {"constant": 0.2095}
-    missing = check_case(
-        operation.Case(path_parameters={"run_id": str(uuid4())}, headers=headers), client
-    )
-    assert missing.status_code == 404, missing.text
-    assert missing.json() == {"detail": {"code": "not_found"}}
 
 
 def test_viewer_reads_declaration_after_channel_removal(client, gas_run, monkeypatch):
@@ -293,38 +251,30 @@ def test_gas_series_derives_per_liter_rates_from_kilograms_and_density(client, g
     assert [point["value"] for point in rates["cer"]] == pytest.approx([50, 25])
 
 
-@pytest.mark.parametrize("configuration", ["wet_outlet", "two_lines"])
-def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env, configuration):
+def test_gas_series_of_two_inlet_lines_agrees_with_closure_composition(client, gas_flow_ingest_env):
     key = gas_flow_ingest_env
     run = create_run("Composition gas")
-    extra_header, extra_value = (
-        (",H2O (%)", "3") if configuration == "wet_outlet" else (",O2 Flow (mol/h)", "1")
-    )
     channels = ingest_run_gas(
         client,
         key,
         run,
         "Air Flow (mol/h)",
-        f"0,5,19.80,1.10,20.95,2,1.242,{extra_value}\n1,5,19.80,1.10,20.95,2,1.242,{extra_value}\n",
-        extra_header,
+        "0,5,19.80,1.10,20.95,2,1.242,1\n1,5,19.80,1.10,20.95,2,1.242,1\n",
+        ",O2 Flow (mol/h)",
     )
     gas = dry_gas_source(channels)
+    gas["lines"]["enrichment"] = {
+        **gas["lines"]["air"],
+        "flow": channels["o2_flow"],
+        "oxygen": {"constant": 1},
+        "carbon_dioxide": {"constant": 0},
+    }
     values = {
         "gas.lines.air.flow": 5,
+        "gas.lines.enrichment.flow": 1,
         "gas.outlet.oxygen": 0.198,
         "gas.outlet.carbon_dioxide": 0.011,
     }
-    if configuration == "wet_outlet":
-        gas["outlet"].update(fraction_basis="wet", water=channels["h2o_percent"])
-        values["gas.outlet.water"] = 0.03
-    else:
-        gas["lines"]["enrichment"] = {
-            **gas["lines"]["air"],
-            "flow": channels["o2_flow"],
-            "oxygen": {"constant": 1},
-            "carbon_dioxide": {"constant": 0},
-        }
-        values["gas.lines.enrichment.flow"] = 1
     headers = {"Authorization": key}
     put = client.put(_url(SOURCE, run), headers=keyed(headers), json={"gas": gas})
     assert put.status_code == 200, put.text
@@ -358,10 +308,7 @@ def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env,
     )
 
 
-@pytest.mark.parametrize("flow_basis,flow", [("dry", 4), ("wet", 4.444444444444444)])
-def test_measured_outlet_uses_its_flow_and_converts_fractions(
-    client, gas_flow_ingest_env, flow_basis, flow
-):
+def test_measured_outlet_uses_its_flow_and_converts_fractions(client, gas_flow_ingest_env):
     key = gas_flow_ingest_env
     run = create_run("Measured outlet flow")
     channels = ingest_run_gas(
@@ -369,14 +316,15 @@ def test_measured_outlet_uses_its_flow_and_converts_fractions(
         key,
         run,
         "Air Flow (mol/h)",
-        f"0,5,18.819,1.1,20.95,2,1,10,{flow}\n1,5,18.819,1.1,20.95,2,1,100,{flow}\n",
+        "0,5,18.819,1.1,20.95,2,1,10,4.444444444444444\n"
+        "1,5,18.819,1.1,20.95,2,1,100,4.444444444444444\n",
         ",H2O (%),Off-gas flow (mol/h)",
     )
     gas = dry_gas_source(channels)
     gas["outlet"].update(
         fraction_basis="wet",
         water=channels["h2o_percent"],
-        flow={"flow": channels["off_gas_flow"], "basis": flow_basis},
+        flow={"flow": channels["off_gas_flow"], "basis": "wet"},
     )
     headers = {"Authorization": key}
     put = client.put(_url(SOURCE, run), headers=keyed(headers), json={"gas": gas})

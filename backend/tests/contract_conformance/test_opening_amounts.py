@@ -1,11 +1,15 @@
 """Opening declaration removals against the golden response schemas."""
 
-from uuid import uuid4
-
 import pytest
 
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
-from tests.contract_conformance._harness import authorized_headers, check_case, registered, schema
+from tests.contract_conformance._harness import (
+    authorized_headers,
+    operation_key,
+    refusal,
+    registered,
+    schema,
+    send,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -16,39 +20,26 @@ EXPERIMENT = "/api/experiments/{experiment_id}/opening-amounts/{species}"
 @pytest.mark.parametrize(
     "operation", [registered(schema[path]["delete"]) for path in (RUN, EXPERIMENT)]
 )
-@pytest.mark.parametrize("missing", [None, "parent", "species"])
-def test_remove_opening_amount(operation, missing, series_study, authed_client, principal_factory):
-    actor = principal_factory(
-        "admin",
-        id=WORKSPACE_ADMIN_USER_ID,
-        principal_type="user",
-        workspace_id=DEVELOPMENT_SANDBOX_ID,
+def test_remove_opening_amount(operation, series_study, authed_client):
+    client = authed_client(series_study)
+    headers = authorized_headers(series_study.actor)
+    parent, target = (
+        ("run_id", series_study.run_ids[0])
+        if operation.path == RUN
+        else ("experiment_id", series_study.experiment_id)
     )
-    client = authed_client(series_study, actor)
-    headers = authorized_headers(actor)
-    if operation.path == RUN:
-        parent = "run_id"
-        target = series_study.run_ids[0]
-    else:
-        parent = "experiment_id"
-        target = series_study.experiment_id
-    collection = operation.path.removesuffix("/{species}").format(**{parent: target})
-    seed = client.put(
-        collection,
-        json={"species": "product", "reason": "Absent from the starting medium."},
-        headers={**headers, "Idempotency-Key": str(uuid4())},
+    seed = send(
+        client,
+        headers,
+        "PUT " + operation.path.removesuffix("/{species}"),
+        path={parent: target},
+        body={"species": "product", "reason": "Absent from the starting medium."},
     )
     assert seed.status_code == 200, seed.text
-    case = operation.Case(
-        path_parameters={
-            parent: str(uuid4() if missing == "parent" else target),
-            "species": "glucose" if missing == "species" else "product",
-        },
-        headers={**headers, "Idempotency-Key": str(uuid4())},
-    )
-    response = check_case(case, client)
-    if missing:
-        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-    else:
-        assert response.status_code == 200, response.text
-        assert response.json()["result"]["id"] == str(target)
+
+    key = operation_key(operation)
+    for path in ({"species": "product"}, {parent: target, "species": "glucose"}):
+        assert refusal(send(client, headers, key, path=path)) == (404, "not_found"), path
+    removed = send(client, headers, key, path={parent: target, "species": "product"})
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["result"]["id"] == str(target)

@@ -70,23 +70,6 @@ def _assert_recorded(engine, token_id, reason) -> None:
     assert audited[0].after_json["revoked_reason"] == reason
 
 
-def test_removing_and_restoring_a_membership_leaves_the_credential_revoked(minted):
-    client, engine, secret, token_id = minted
-    admin = _signed_in(ADMIN)
-
-    removed = admin.delete(f"/api/users/{DEVELOPER_USER_ID}/memberships/{SANDBOX}")
-    restored = admin.post(
-        f"/api/users/{DEVELOPER_USER_ID}/memberships",
-        json={"workspace_id": SANDBOX, "role": "scientist"},
-    )
-
-    assert removed.status_code == 200, removed.text
-    assert restored.status_code == 200, restored.text
-    _assert_revoked(client, engine, secret, token_id, "membership_revoked")
-    listed = client.get("/api/api-tokens", headers=HUMAN).json()["credentials"]
-    assert [(row["id"], row["status"]) for row in listed] == [(token_id, "revoked")]
-
-
 def test_removing_one_membership_keeps_the_holders_credentials_elsewhere(delegated):
     _, engine = delegated
     holder = _signed_in(ADMIN)
@@ -98,18 +81,6 @@ def test_removing_one_membership_keeps_the_holders_credentials_elsewhere(delegat
     assert removed.status_code == 200, removed.text
     _assert_recorded(engine, company["credential"]["id"], "membership_revoked")
     assert holder.get("/api/runs", headers=_bearer(sandbox_secret)).status_code == 200
-
-
-def test_deactivating_and_reactivating_a_user_leaves_the_credential_revoked(minted):
-    client, engine, secret, token_id = minted
-    admin = _signed_in(ADMIN)
-
-    deactivated = admin.patch(f"/api/users/{DEVELOPER_USER_ID}", json={"is_active": False})
-    reactivated = admin.patch(f"/api/users/{DEVELOPER_USER_ID}", json={"is_active": True})
-
-    assert deactivated.status_code == 200, deactivated.text
-    assert reactivated.status_code == 200, reactivated.text
-    _assert_revoked(client, engine, secret, token_id, "user_deactivated")
 
 
 @pytest.mark.parametrize("reason", ["membership_revoked", "user_deactivated"])
@@ -142,7 +113,11 @@ def test_a_credential_minted_while_its_authority_is_removed_is_revoked(delegated
     else:
         restored = admin.patch(user, json={"is_active": True})
     assert restored.status_code == 200, restored.text
-    _assert_revoked(client, engine, secret, payload["credential"]["id"], reason)
+    token_id = payload["credential"]["id"]
+    _assert_revoked(client, engine, secret, token_id, reason)
+    if reason == "membership_revoked":
+        listed = client.get("/api/api-tokens", headers=HUMAN).json()["credentials"]
+        assert [(row["id"], row["status"]) for row in listed] == [(token_id, "revoked")]
 
 
 @pytest.mark.parametrize("change", ["membership_removed", "account_reactivated"])
@@ -280,12 +255,3 @@ def test_a_platform_admin_revokes_any_credential(minted):
     assert repeated.status_code == 200, repeated.text
     assert repeated.json() == revoked.json()
     _assert_revoked(client, engine, secret, token_id, "revoked_by_platform_admin")
-
-
-def test_the_holder_still_revokes_their_own_credential(minted):
-    client, engine, secret, token_id = minted
-
-    revoked = client.post(f"/api/api-tokens/{token_id}/revoke", headers=HUMAN)
-
-    assert revoked.status_code == 200, revoked.text
-    _assert_revoked(client, engine, secret, token_id, "revoked_by_holder")

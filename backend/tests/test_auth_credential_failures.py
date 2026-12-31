@@ -11,7 +11,7 @@ from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL
 from app.db.database import SessionLocal, engine
 from tests.factories.credentials import (
     AUTH_BUSY,
-    EACH_RECOVERY,
+    RECOVERY,
     account,
     assert_session_cookies,
     audit_appends_held,
@@ -40,17 +40,11 @@ from tests.platform_route_support import budget_spent_at_commit, wait_for_a_lock
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
-WRITES = ["login", "refresh", "demo", "invite", "password_reset", "request_access"]
-
 
 @pytest.fixture(autouse=True)
 def _budget_beyond_host_speed(monkeypatch):
     # A loaded runner spent the 15 s default on a few statements; no test here pins it.
     monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "180000")
-
-
-def _subject(request, route: str):
-    return request.getfixturevalue("demo_account") if route == "demo" else account()
 
 
 def _assert_unavailable(response) -> None:
@@ -59,74 +53,45 @@ def _assert_unavailable(response) -> None:
     assert cookie_headers(response) == {}
 
 
-def _redeem_under(failure, client, kind: str):
-    """Redeem a recovery link while ``failure`` holds; return the answer and the link."""
-    user_id = account()
-    assert_session_cookies(sign_in(client))
-    token = recovery_token(kind, user_id)
-    before = credential_state()
-    with failure:
-        response = redeem(client, kind, token)
-    assert credential_state() == before
-    assert audit_events(user_id) == []
-    return response, token
-
-
-@EACH_RECOVERY
-def test_recovery_audit_failure_rolls_back(credential_client, guarded_database, monkeypatch, kind):
+def test_a_failed_insert_answers_unavailable_and_writes_nothing(
+    credential_client, guarded_database, monkeypatch
+):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
+    user_id = account()
+    for route, table in (
+        ("login", "user_sessions"),
+        *((kind, table) for kind in RECOVERY for table in ("user_sessions", "audit_logs")),
+    ):
+        send = prepared_request(credential_client, route, user_id)
+        before = credential_state()
 
-    response, token = _redeem_under(
-        rejecting_inserts(guarded_database, "audit_logs"), credential_client, kind
-    )
+        with rejecting_inserts(guarded_database, table):
+            response = send()
 
-    _assert_unavailable(response)
-    assert redeem(credential_client, kind, token).status_code == 200
+        _assert_unavailable(response)
+        assert credential_state() == before, (route, table)
+        assert audit_events(user_id) == [], (route, table)
 
 
-@EACH_RECOVERY
-def test_recovery_audit_appends_held_answers_busy_and_rolls_back(
-    credential_client, guarded_database, monkeypatch, kind
+def test_recovery_waiting_on_its_audit_append_is_busy_and_keeps_the_link(
+    credential_client, guarded_database, monkeypatch
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
+    user_id = account()
+    for kind in RECOVERY:
+        token = recovery_token(kind, user_id)
+        before = credential_state()
 
-    response, token = _redeem_under(audit_appends_held(guarded_database), credential_client, kind)
+        with audit_appends_held(guarded_database):
+            response = redeem(credential_client, kind, token)
 
-    assert coded(response) == AUTH_BUSY
-    assert response.headers["Retry-After"] == "1"
-    assert redeem(credential_client, kind, token).status_code == 200
-
-
-@pytest.mark.parametrize("route", ["login", "invite", "password_reset"])
-def test_credential_database_failure_returns_503_and_writes_nothing(
-    credential_client, guarded_database, route
-):
-    send = prepared_request(credential_client, route, account())
-    before = credential_state()
-
-    with rejecting_inserts(guarded_database, "user_sessions"):
-        response = send()
-
-    _assert_unavailable(response)
-    assert credential_state() == before
-
-
-@pytest.mark.parametrize("route", WRITES)
-def test_credential_total_budget_exhaustion_returns_busy_and_writes_nothing(
-    credential_client, request, route
-):
-    send = prepared_request(credential_client, route, _subject(request, route))
-    before = credential_state()
-
-    with budget_spent_at_commit():
-        response = send()
-
-    assert coded(response) == AUTH_BUSY
-    assert response.headers["Retry-After"] == "1"
-    assert credential_state() == before
+        assert coded(response) == AUTH_BUSY
+        assert response.headers["Retry-After"] == "1"
+        assert credential_state() == before
+        assert redeem(credential_client, kind, token).status_code == 200
 
 
 def test_credential_deadlock_answers_busy_and_writes_nothing(credential_client, monkeypatch):
@@ -158,9 +123,10 @@ def test_credential_deadlock_answers_busy_and_writes_nothing(credential_client, 
     assert credential_state() == before
 
 
-@pytest.mark.parametrize("route", [*WRITES, "logout"])
-def test_credential_commands_issue_no_statement_after_commit(credential_client, request, route):
-    send = prepared_request(credential_client, route, _subject(request, route))
+def test_a_credential_command_commits_nothing_out_of_budget_and_ends_at_its_commit(
+    credential_client, demo_account
+):
+    user_id = account()
     committed: set[int] = set()
     after_commit: list[str] = []
 
@@ -171,14 +137,25 @@ def test_credential_commands_issue_no_statement_after_commit(credential_client, 
         if id(conn.connection.dbapi_connection) in committed:
             after_commit.append(statement)
 
-    event.listen(engine, "commit", on_commit)
-    event.listen(engine, "before_cursor_execute", on_statement)
-    try:
-        response = send()
-    finally:
-        event.remove(engine, "commit", on_commit)
-        event.remove(engine, "before_cursor_execute", on_statement)
+    # Each recovery replaces the password, so the routes that sign in with it come first.
+    for route in ("request_access", "demo", "login", "refresh", "logout", *RECOVERY):
+        send = prepared_request(credential_client, route, user_id)
+        if route != "logout":
+            before = credential_state()
+            with budget_spent_at_commit():
+                response = send()
+            assert coded(response) == AUTH_BUSY, route
+            assert response.headers["Retry-After"] == "1", route
+            assert credential_state() == before, route
 
-    assert response.status_code in {200, 202, 204}, response.text
-    assert committed
-    assert after_commit == []
+        event.listen(engine, "commit", on_commit)
+        event.listen(engine, "before_cursor_execute", on_statement)
+        try:
+            response = send()
+        finally:
+            event.remove(engine, "commit", on_commit)
+            event.remove(engine, "before_cursor_execute", on_statement)
+        assert response.status_code in {200, 202, 204}, (route, response.text)
+        assert committed, route
+        assert after_commit == [], route
+        committed.clear()

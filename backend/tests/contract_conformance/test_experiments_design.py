@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from hypothesis import given
+from schemathesis.core import NOT_SET
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,8 +14,11 @@ from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
+    missing_refusals,
     operations,
+    refusal,
     registered,
+    send,
     settings,
 )
 from tests.planning_fixtures import _design_edit, _design_seed, _transition
@@ -196,192 +200,76 @@ def _missing_matrix_reference(case, response, reference_ids, response_ids, home_
     )
 
 
-def _pin_case(operation, series_study, design_world, *, query=None, body=None, missing=False):
+MISSING = str(uuid4())
+DESIGN = "/api/experiments/{experiment_id}"
+
+
+@pytest.fixture
+def design_requests(series_study, design_world):
+    """Return the client, its headers with a current ETag, and the design's rows."""
     client, experiment_id, snapshot_id = design_world
-    parent = (
-        series_study.experiment_id if "/completion-snapshots" in operation.path else experiment_id
-    )
-    paths = {"experiment_id": str(uuid4()) if missing else str(parent)}
-    if "{snapshot_id}" in operation.path:
-        paths["snapshot_id"] = str(snapshot_id)
-    if "{run_id}" in operation.path:
-        paths["run_id"] = str(series_study.run_ids[0])
-    headers = authorized_headers(series_study.actor)
-    headers.update(
-        {
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": client.get(f"/api/experiments/{parent}").headers["ETag"],
-        }
-    )
-    values = dict(path_parameters=paths, headers=headers, query=query)
-    if operation.body:
-        values.update(body=body, media_type="application/json")
-    return operation.Case(**values), client
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    rows = {
+        "experiment_id": experiment_id,
+        "run_id": series_study.run_ids[0],
+        "snapshot_id": snapshot_id,
+    }
+    return client, {**authorized_headers(series_study.actor), "If-Match": etag}, rows
 
 
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
-def test_pin_design_missing_resource(operation, series_study, design_world):
-    body = None
-    if operation.method == "put":
-        if operation.path.endswith("/conditions"):
-            body = {
-                "assignments": [
-                    {
-                        "unit_id": str(uuid4()),
-                        "factor_id": str(uuid4()),
-                        "kind": "planned",
-                        "clear": True,
-                    }
-                ]
-            }
-        else:
-            key = "factors" if operation.path.endswith("/factors") else "units"
-            body = {key: [{"id": str(uuid4()), "retire": True}]}
-    elif operation.path.endswith("/reference-runs") and operation.method == "post":
-        body = {"run_id": str(series_study.run_ids[0]), "label": "Reference", "position": 1}
-    elif operation.method == "post":
-        body = {}
-    case, client = _pin_case(operation, series_study, design_world, body=body, missing=True)
-    response = check_case(case, client)
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+def test_design_requests_for_a_missing_row_answer_not_found(design_requests):
+    client, headers, rows = design_requests
+    retire = {"id": MISSING, "retire": True}
+    clear = {"unit_id": MISSING, "factor_id": MISSING, "kind": "planned", "clear": True}
+    bodies = {
+        f"PUT {DESIGN}/conditions": {"assignments": [clear]},
+        f"PUT {DESIGN}/factors": {"factors": [retire]},
+        f"PUT {DESIGN}/design-units": {"units": [retire]},
+        f"POST {DESIGN}/reference-runs": {"run_id": MISSING, "label": "Reference", "position": 1},
+        f"POST {DESIGN}/reference-runs/{{run_id}}/remove": {},
+    }
+    answers = missing_refusals(client, headers, OPERATIONS, rows, bodies)
+    for key in list(bodies)[:-1]:
+        answers[key] = refusal(send(client, headers, key, path=rows, body=bodies[key]))
+    for name in ("reference_run_ids", "response_ids", "run_ids"):
+        response = send(client, headers, f"GET {DESIGN}/matrix", path=rows, query={name: [MISSING]})
+        answers[name] = refusal(response)
+
+    assert answers == dict.fromkeys(answers, (404, "not_found"))
 
 
-OFFSET_PATHS = {
-    "/api/experiments/{experiment_id}/completion-snapshots",
-    "/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}",
-    "/api/experiments/{experiment_id}/conditions",
-    "/api/experiments/{experiment_id}/design-units",
-    "/api/experiments/{experiment_id}/factors",
-    "/api/experiments/{experiment_id}/reference-runs",
-    "/api/experiments/{experiment_id}/treatments",
-}
+def test_design_refusals_conform(design_requests):
+    client, headers, rows = design_requests
+    reference = {"run_id": str(rows["run_id"]), "label": "Reference", "position": 1.0}
+    invalid = (422, "design_validation_failed")
+    for key, query, body, expected in (
+        (f"PUT {DESIGN}/conditions", None, {"assignments": [{}]}, invalid),
+        (f"PUT {DESIGN}/factors", None, {"factors": [{}]}, invalid),
+        (f"PUT {DESIGN}/design-units", None, {"units": [{}]}, invalid),
+        (f"POST {DESIGN}/reference-runs", None, reference, invalid),
+        (f"POST {DESIGN}/reference-runs/{{run_id}}/remove", None, {"unknown": True}, invalid),
+        (
+            f"GET {DESIGN}/design-units",
+            {"unit_id": MISSING, "unit_ids": [MISSING]},
+            NOT_SET,
+            (422, "unit_filter_conflict"),
+        ),
+        (
+            f"GET {DESIGN}/matrix",
+            {"factor_version_ids": ""},
+            NOT_SET,
+            (422, "invalid_matrix_selection"),
+        ),
+        (
+            f"GET {DESIGN}/matrix",
+            {"sort_response_id": MISSING},
+            NOT_SET,
+            (422, "matrix_sort_response_not_selected"),
+        ),
+    ):
+        response = send(client, headers, key, path=rows, query=query, body=body)
+        assert refusal(response) == expected, (key, query)
 
-
-@pytest.mark.parametrize(
-    "operation",
-    [registered(op) for op in OPERATIONS if op.method == "get" and op.path in OFFSET_PATHS],
-)
-def test_pin_design_offset_overflow(operation, series_study, design_world):
-    name = "pin_offset" if "{snapshot_id}" in operation.path else "offset"
-    case, client = _pin_case(
-        operation, series_study, design_world, query={name: 9223372036854775808}
-    )
-    response = check_case(case, client)
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["query", name]
-
-
-def test_pin_treatments_visible_experiment(series_study, design_world):
-    operation = next(op for op in OPERATIONS if op.path.endswith("/treatments"))
-    case, client = _pin_case(operation, series_study, design_world)
-    response = check_case(case, client)
-    assert response.status_code == 200
-    [entry] = response.json()["treatments"]
-    assert entry["kind"] == "reference_run"
-    assert entry["run_ids"] == [str(series_study.run_ids[0])]
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [
-        registered(op)
-        for op in OPERATIONS
-        if op.method == "put" or (op.method == "post" and op.path.endswith("/reference-runs"))
-    ],
-)
-def test_pin_design_batch_validation(operation, series_study, design_world):
-    if operation.method == "put":
-        key = (
-            "assignments"
-            if operation.path.endswith("/conditions")
-            else "factors"
-            if operation.path.endswith("/factors")
-            else "units"
-        )
-        body = {key: [{}]}
-    else:
-        body = {"run_id": str(series_study.run_ids[0]), "label": "Reference", "position": 1.0}
-    case, client = _pin_case(operation, series_study, design_world, body=body)
-    check_case(case, client)
-
-
-def test_pin_design_unit_filter_conflict(series_study, design_world):
-    operation = next(
-        op for op in OPERATIONS if op.method == "get" and op.path.endswith("/design-units")
-    )
-    case, client = _pin_case(
-        operation,
-        series_study,
-        design_world,
-        query={"unit_id": str(uuid4()), "unit_ids": [str(uuid4())]},
-    )
-    check_case(case, client)
-
-
-def test_pin_design_matrix_selection(series_study, design_world):
-    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
-    case, client = _pin_case(
-        operation, series_study, design_world, query={"factor_version_ids": ""}
-    )
-    check_case(case, client)
-
-
-def test_pin_design_reference_remove_validation(series_study, design_world):
-    operation = next(op for op in OPERATIONS if op.path.endswith("/{run_id}/remove"))
-    case, client = _pin_case(operation, series_study, design_world, body={"unknown": True})
-    check_case(case, client)
-
-
-def test_pin_design_matrix_sort_response(series_study, design_world):
-    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
-    case, client = _pin_case(
-        operation,
-        series_study,
-        design_world,
-        query={
-            "sort_response_id": "00000000-0000-0000-0000-000000000001",
-        },
-    )
-    check_case(case, client)
-
-
-def test_pin_design_matrix_missing_reference(series_study, design_world):
-    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
-    case, client = _pin_case(
-        operation,
-        series_study,
-        design_world,
-        query={
-            "reference_run_ids": ["00000000-0000-0000-0000-000000000001"],
-        },
-    )
-    response = check_case(case, client)
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_design_matrix_missing_response(series_study, design_world):
-    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
-    case, client = _pin_case(
-        operation,
-        series_study,
-        design_world,
-        query={
-            "response_ids": [str(uuid4())],
-        },
-    )
-    response = check_case(case, client)
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
-def test_pin_design_matrix_missing_run(series_study, design_world):
-    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
-    case, client = _pin_case(
-        operation,
-        series_study,
-        design_world,
-        query={
-            "run_ids": [str(uuid4())],
-        },
-    )
-    response = check_case(case, client)
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+    treatments = send(client, headers, f"GET {DESIGN}/treatments", path=rows)
+    [entry] = treatments.json()["treatments"]
+    assert (entry["kind"], entry["run_ids"]) == ("reference_run", [str(rows["run_id"])])

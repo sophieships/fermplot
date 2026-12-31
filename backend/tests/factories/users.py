@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from sqlalchemy import select, text
 
 from app.auth import ROTATION_GRACE
@@ -264,7 +265,7 @@ def commit_targets() -> Targets:
     )
 
 
-WRITES: dict[str, Callable[[TestClient, Targets], object]] = {
+WRITES: dict[str, Callable[[TestClient, Targets], Response]] = {
     "create": lambda client, _: client.post(USERS, json=new_account()),
     "update": lambda client, t: client.patch(user_path(t.user), json={"display_name": "Renamed"}),
     "invite": lambda client, t: client.post(user_path(t.invitee, "/invite")),
@@ -273,7 +274,6 @@ WRITES: dict[str, Callable[[TestClient, Targets], object]] = {
     ),
     "revoke": lambda client, t: client.delete(user_path(t.user, f"/memberships/{t.member_of}")),
 }
-EACH_WRITE = pytest.mark.parametrize("write", list(WRITES))
 
 
 @dataclass(frozen=True)

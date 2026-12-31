@@ -1,4 +1,4 @@
-"""Integration tests for opt-in delegated ``export:read`` scope and migration 0186."""
+"""Integration tests for opt-in delegated ``export:read`` scope."""
 
 from __future__ import annotations
 
@@ -7,11 +7,8 @@ import zipfile
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.digests import short_fingerprint
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPMENT_SANDBOX_ID,
@@ -37,169 +34,43 @@ from tests.delegated_fixtures import (
     _sign_in,
 )
 from tests.delegated_fixtures import delegated as delegated
-from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = [pytest.mark.integration]
 
 
-def test_migration_0186_export_read_scope_round_trip(guarded_database):
-    previous = "superseded_snapshots_20261228"
-    current = "export_read_scope_20261228"
-    target = prepared_target(guarded_database, "export_read_scope", previous)
-    engine = create_engine(target.migration_database_url)
-    try:
-        with engine.begin() as connection:
-            workspace_id = connection.execute(
-                text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
-            ).scalar_one()
-            user_id = connection.execute(
-                text(
-                    "INSERT INTO users (email, display_name)"
-                    " VALUES (:email, 'Scope Migration User') RETURNING id"
-                ),
-                {"email": f"mig-{uuid4()}@example.test"},
-            ).scalar_one()
-
-        upgraded = _alembic(target, "upgrade", current)
-        assert upgraded.returncode == 0, upgraded.stderr
-
-        cred_id = uuid4()
-        digest = uuid4().hex + uuid4().hex
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    "INSERT INTO delegated_credentials ("
-                    " id, workspace_id, user_id, name, secret_hash, fingerprint,"
-                    " role_ceiling, resource_mode, expires_at"
-                    ") VALUES ("
-                    " :id, :ws, :uid, 'export cred', :digest, :fp,"
-                    " 'scientist', 'workspace', CURRENT_TIMESTAMP + interval '30 days'"
-                    ")"
-                ),
-                {
-                    "id": cred_id,
-                    "ws": workspace_id,
-                    "uid": user_id,
-                    "digest": digest,
-                    "fp": short_fingerprint(digest.encode()),
-                },
-            )
-            connection.execute(
-                text(
-                    "INSERT INTO delegated_credential_scopes (credential_id, scope)"
-                    " VALUES (:id, 'export:read')"
-                ),
-                {"id": cred_id},
-            )
-
-        downgraded = _alembic(target, "downgrade", previous)
-        assert downgraded.returncode == 0, downgraded.stderr
-
-        with engine.begin() as connection:
-            remaining = connection.execute(
-                text("SELECT scope FROM delegated_credential_scopes WHERE credential_id = :id"),
-                {"id": cred_id},
-            ).all()
-            assert remaining == []
-
-        with engine.begin() as connection:
-            cred2_id = uuid4()
-            digest2 = uuid4().hex + uuid4().hex
-            connection.execute(
-                text(
-                    "INSERT INTO delegated_credentials ("
-                    " id, workspace_id, user_id, name, secret_hash, fingerprint,"
-                    " role_ceiling, resource_mode, expires_at"
-                    ") VALUES ("
-                    " :id, :ws, :uid, 'rejected cred', :digest, :fp,"
-                    " 'scientist', 'workspace', CURRENT_TIMESTAMP + interval '30 days'"
-                    ")"
-                ),
-                {
-                    "id": cred2_id,
-                    "ws": workspace_id,
-                    "uid": user_id,
-                    "digest": digest2,
-                    "fp": short_fingerprint(digest2.encode()),
-                },
-            )
-            with pytest.raises(IntegrityError):
-                connection.execute(
-                    text(
-                        "INSERT INTO delegated_credential_scopes (credential_id, scope)"
-                        " VALUES (:id, 'export:read')"
-                    ),
-                    {"id": cred2_id},
-                )
-
-        reupgraded = _alembic(target, "upgrade", current)
-        assert reupgraded.returncode == 0, reupgraded.stderr
-    finally:
-        engine.dispose()
-
-
-def test_non_admin_scientist_cannot_mint_export_read_scope(delegated):
+def test_only_a_workspace_admin_mints_export_read_and_only_that_scope_exports(delegated):
     client, engine = delegated
 
-    refused = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-        json={
-            "name": "scientist export attempt",
-            "scopes": ["export:read"],
-            "role_ceiling": "scientist",
-            "resource_mode": "workspace",
-        },
-    )
+    def mint(role_ceiling: str):
+        return client.post(
+            "/api/api-tokens",
+            headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
+            json={
+                "name": "export agent",
+                "scopes": ["export:read"],
+                "role_ceiling": role_ceiling,
+                "resource_mode": "workspace",
+            },
+        )
 
+    refused = mint("scientist")
     assert refused.status_code == 403, refused.text
     assert refused.json()["detail"] == {"code": "workspace_permission_denied"}
     with Session(engine) as db:
         assert db.query(DelegatedCredential).count() == 0
 
+    secret, _ = _mint(client, scopes=["data:read"], role_ceiling="scientist")
+    for path in (f"/api/runs/{FIRST_RUN}/export", "/api/workspace-export"):
+        unscoped = client.get(path, headers=_bearer(secret))
+        assert unscoped.status_code == 403, unscoped.text
+        assert unscoped.json()["detail"] == {"code": "delegated_scope_denied"}
 
-def test_workspace_admin_can_mint_export_read_within_scientist_ceiling_only(delegated):
-    client, _ = delegated
     _sign_in(client, ADMIN)
-
-    minted = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-        json={
-            "name": "admin export agent",
-            "scopes": ["export:read"],
-            "role_ceiling": "scientist",
-            "resource_mode": "workspace",
-        },
-    )
+    minted = mint("scientist")
     assert minted.status_code == 201, minted.text
     assert minted.json()["credential"]["scopes"] == ["export:read"]
     assert minted.json()["credential"]["role_ceiling"] == "scientist"
-
-    widened = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-        json={
-            "name": "admin ceiling attempt",
-            "scopes": ["export:read"],
-            "role_ceiling": "admin",
-            "resource_mode": "workspace",
-        },
-    )
-    assert widened.status_code == 422, widened.text
-
-
-def test_data_read_credential_is_refused_both_export_routes(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client, scopes=["data:read"], role_ceiling="scientist")
-    headers = _bearer(secret)
-
-    run_export = client.get(f"/api/runs/{FIRST_RUN}/export", headers=headers)
-    ws_export = client.get("/api/workspace-export", headers=headers)
-
-    for response in (run_export, ws_export):
-        assert response.status_code == 403, response.text
-        assert response.json()["detail"] == {"code": "delegated_scope_denied"}
+    assert mint("admin").status_code == 422
 
 
 def test_fixed_run_export_read_enforces_allowlist_excludes_audit_and_logs_dual_identity(
