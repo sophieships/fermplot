@@ -19,6 +19,7 @@ export {
   readAsLabel,
   SELECT_CLASS,
 } from './components/upload-read-options';
+export { RecentJobs } from './hooks/use-ingestion-jobs';
 export { isAssayReader, readChoices } from './hooks/use-read-choices';
 export { useStageFiles } from './hooks/use-stage-files';
 export { asRecord } from './lib/layout-answers';

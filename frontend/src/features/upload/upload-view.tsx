@@ -21,7 +21,7 @@ import { JobOutput } from './components/job-output';
 import { OpenUploads } from './components/open-uploads';
 import type { DestinationSelection } from './components/upload-destination-picker';
 import { readAsLabel } from './components/upload-read-options';
-import { useIngestionJobs } from './hooks/use-ingestion-jobs';
+import { RecentJobs, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
 const uploadRoute = getRouteApi('/_dashboard/upload');
 
@@ -59,16 +59,13 @@ function AcceptedFormats(): React.ReactElement | null {
 }
 
 function RecentUploads({
-  refreshKey,
+  recent,
   suppressUnavailable,
 }: {
-  refreshKey: number;
+  recent: ReturnType<typeof useIngestionJobs>;
   suppressUnavailable: boolean;
 }): React.ReactElement {
-  const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({
-    limit: RECENT_UPLOAD_COUNT,
-    refreshKey,
-  });
+  const { data, isPending, isError, error, retry, isFetching } = recent;
   const warning =
     isError && !suppressUnavailable ? (
       <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
@@ -134,6 +131,7 @@ export default function UploadView() {
   const [initialDestination] = useState(() => initialDestinationFromUrl(search));
   // Bumped when queue state or a terminal outcome changes so this durable list stays live.
   const [uploadChanges, setUploadChanges] = useState(0);
+  const recent = useIngestionJobs({ limit: RECENT_UPLOAD_COUNT, refreshKey: uploadChanges });
   const [statusUnavailable, setStatusUnavailable] = useState(false);
 
   function refreshRecentUploads(): void {
@@ -170,16 +168,18 @@ export default function UploadView() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4">
-          <FileUpload
-            scopeKey={scopeKey}
-            onUploadQueued={refreshRecentUploads}
-            onUploadComplete={refreshRecentUploads}
-            onStatusUnavailableChange={setStatusUnavailable}
-            destinationAccess={destinationAccess}
-            initialDestination={initialDestination}
-            onDestinationBound={destinationBound}
-            readOnlyReason={canUpload ? null : VIEWER_REASON}
-          />
+          <RecentJobs.Provider value={recent.data?.jobs ?? []}>
+            <FileUpload
+              scopeKey={scopeKey}
+              onUploadQueued={refreshRecentUploads}
+              onUploadComplete={refreshRecentUploads}
+              onStatusUnavailableChange={setStatusUnavailable}
+              destinationAccess={destinationAccess}
+              initialDestination={initialDestination}
+              onDestinationBound={destinationBound}
+              readOnlyReason={canUpload ? null : VIEWER_REASON}
+            />
+          </RecentJobs.Provider>
           <OpenUploads
             scopeKey={scopeKey}
             onUploadComplete={refreshRecentUploads}
@@ -192,7 +192,7 @@ export default function UploadView() {
             <CardTitle>Recent uploads</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <RecentUploads refreshKey={uploadChanges} suppressUnavailable={statusUnavailable} />
+            <RecentUploads recent={recent} suppressUnavailable={statusUnavailable} />
             <Button asChild variant="outline" size="sm">
               <Link to="/data-library">See all data sources</Link>
             </Button>

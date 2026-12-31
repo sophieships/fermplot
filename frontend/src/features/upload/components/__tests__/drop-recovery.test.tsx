@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { archive } from '@/__tests__/archive-fixtures';
 import { type ApiFetchStub, inTurn } from '@/__tests__/fetch-stub';
@@ -24,7 +24,9 @@ import {
   STAGE,
   stagedFile,
   stubUploadApi,
+  uploads,
 } from '../../__tests__/upload-api';
+import { plainUploadAccepted } from '../../__tests__/upload-fixtures';
 import { press, renderUpload, selectFiles } from './file-upload-harness';
 import { semicolon } from './layout-review-fixtures';
 
@@ -82,6 +84,20 @@ it('restages a worker failure on the same page and keeps its destination', async
   expect(screen.getByLabelText('Run for drop.zip/R1.csv')).toHaveValue('R1');
   expect(api.requestsTo('post', STAGE)).toHaveLength(2);
   expect(api.lastRequest('get', INSPECTION).pathParams.source_file_id).toBe(second);
+});
+
+it('assigns differently named exports to one new run', async () => {
+  await renderUpload();
+  await selectFiles('online.csv', 'bench.csv');
+  await screen.findByText('2 of 2 staged');
+  for (const name of ['online.csv', 'bench.csv'])
+    fireEvent.click(screen.getByLabelText('Select ' + name));
+  fireEvent.change(screen.getByLabelText('Run for selected files'), { target: { value: 'Pilot' } });
+  await press('Assign selected to new run');
+  await press('Confirm runs and import 2 files');
+  await waitFor(() => expect(uploads(api)).toHaveLength(2));
+  expect(uploads(api)[0].get('new_run_name')).toBe('Pilot');
+  expect(uploads(api)[1].get('run_id')).toBe(plainUploadAccepted.run_id);
 });
 
 it('lists only unread vessels when splitting a copy of a partly imported file', async () => {

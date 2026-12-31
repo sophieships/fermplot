@@ -45,7 +45,11 @@ use the run IDs from that folder and drop. Check each destination before submitt
 For layouts that cannot split, export separate files.
 
 Confirm the ready files together. An unreadable or unresolved row stays out of the import.
-An imported duplicate links to the existing run. You can submit a failed file again.
+Select files and assign them together when their names differ but they belong to one run.
+A duplicate names the earlier file. For a partly imported file, choose Review unread
+series to split the remaining vessels under the original layout. If a job fails,
+choose Review again to restage the original file on this page. A new, empty run with
+only failed imports leaves the default list until you retry it.
 Remove deletes the staged copy. If you leave early, Upload lists the files still staged
 from your last drop in this browser.
 

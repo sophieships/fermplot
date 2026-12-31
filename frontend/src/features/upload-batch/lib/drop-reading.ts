@@ -11,6 +11,7 @@ import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { importText } from '@/lib/import-message';
 import { type LayoutFields, LayoutFieldsSchema } from '@/lib/validation/source-files.schema';
+import type { DropItem } from './drop';
 
 export type Method = {
   kind: FileKind;
@@ -34,6 +35,8 @@ export interface Reading {
   slot?: string;
   answered?: boolean;
   seriesConfirmed?: string;
+  sharedRun?: number;
+  selected?: boolean;
   duplicateName?: string;
   partial?: { layout: LayoutFields; labels: string[] };
   name?: string;
@@ -76,21 +79,24 @@ export function fileProblem(error: unknown) {
   return getApiErrorMessage(error);
 }
 
-export function duplicateFiles(files: File[], readings: Map<File, Reading>) {
+export function duplicateFiles(items: DropItem[], readings: Map<File, Reading>) {
   const retries = new Set(
     [...readings.values()]
       .filter((read) => read.failedRun && !read.queued)
       .map((read) => read.digest)
   );
-  const seen = new Map<string, File>();
-  const duplicates = new Map<File, File>();
-  for (const file of files) {
+  const seen = new Map<string, DropItem>();
+  const duplicates = new Map<File, string>();
+  for (const item of items) {
+    if (!('file' in item)) continue;
+    const { file } = item;
     const read = readings.get(file);
     if (!read?.digest || read.error) continue;
     if (read.rejected || (read.queued && retries.has(read.digest))) continue;
     const original = seen.get(read.digest);
-    if (original) duplicates.set(file, original);
-    else seen.set(read.digest, file);
+    if (original && (!read.partial || item.dropId === original.dropId))
+      duplicates.set(file, original.path);
+    else seen.set(read.digest, item);
   }
   return duplicates;
 }

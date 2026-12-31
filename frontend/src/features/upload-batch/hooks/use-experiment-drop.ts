@@ -111,7 +111,7 @@ export function useExperimentDrop(
     await staging.restage(file);
   }
   const proposals = proposalsFor(items, readings, limits.data?.reactor_terms ?? []);
-  const duplicates = duplicateFiles(files, readings);
+  const duplicates = duplicateFiles(items, readings);
   const ready: Assignment[] = [];
   const rows = items.map((item, index) => {
     const file = 'file' in item ? item.file : null;
@@ -120,16 +120,14 @@ export function useExperimentDrop(
     const name = read?.name ?? proposal.name;
     const trimmed = name.trim();
     const existing = runs.data?.get(trimmed) ?? [];
-    const key = JSON.stringify([proposal.key, trimmed]);
+    const key = JSON.stringify([read?.sharedRun ?? proposal.key, trimmed]);
     const runId = read?.runId ?? created.current.get(key);
     const unconfirmed = read?.name === undefined && proposal.ask;
     const needsRun = !limits.data || !trimmed || (!runId && (existing.length > 0 || unconfirmed));
     const multiple = (read?.inspection?.vessels?.length ?? 0) > 1;
     const destination = JSON.stringify([trimmed, runId]);
     const needsSeries = !!read?.method?.series && read.seriesConfirmed !== destination;
-    const original = file && duplicates.get(file);
-    const duplicateOf =
-      original && items.find((entry) => 'file' in entry && entry.file === original)?.path;
+    const duplicateOf = file && duplicates.get(file);
     const problem =
       'error' in item
         ? item.error
@@ -233,6 +231,13 @@ export function useExperimentDrop(
     onQueued?.(file.name);
     setEditing(null);
     void client.invalidateQueries({ queryKey: ['drop-runs', scopeKey] });
+  }
+  const assignment = useRef(0);
+  const selected = rows.filter((row) => row.editable && row.read?.selected && !row.multiple);
+  function assignSelected(name: string, runId?: string) {
+    const sharedRun = ++assignment.current;
+    for (const row of selected)
+      if (row.file) update(row.file, { name, runId, selected: false, sharedRun });
   }
   async function change(file: File, read: Reading, kind: ReadAs) {
     setEditing(null);
@@ -423,6 +428,8 @@ export function useExperimentDrop(
     splitRuns,
     splitDone,
     chooseRun,
+    selected,
+    assignSelected,
     reviewFailed,
     discard,
     mapAnalyzer,

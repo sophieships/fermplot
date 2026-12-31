@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
+import { useContext } from 'react';
 import { IngestionStatus } from '@/components/ingestion-status';
 import { Button } from '@/components/ui/button';
+import { RecentJobs } from '@/features/upload';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { importText } from '@/lib/import-message';
 import { OPEN_JOB_STATUSES, pollingFailureMessage } from '@/lib/ingestion-polling';
@@ -17,15 +19,17 @@ export function DropJob({
   locked: boolean;
   onReview: () => void;
 }) {
+  const recent = useContext(RecentJobs).find((job) => job.id === id);
+  const failed = rejected || recent?.status === 'failed' || recent?.status === 'dead_letter';
   const { scopeKey } = useCurrentUser();
   const job = useQuery({
     queryKey: ['drop-job', scopeKey, id],
-    enabled: !!id,
+    enabled: !!id && (!recent || failed),
     queryFn: ({ signal }) => ingestionsAPI.get(id ?? '', { signal }),
     refetchInterval: ({ state }) =>
-      !rejected && state.data && OPEN_JOB_STATUSES.has(state.data.status) ? 5000 : false,
+      !recent && !rejected && state.data && OPEN_JOB_STATUSES.has(state.data.status) ? 5000 : false,
   });
-  const status = rejected ? 'failed' : job.data?.status;
+  const status = recent?.status ?? (rejected ? 'failed' : job.data?.status);
   const review = status === 'failed' || status === 'dead_letter';
   if (!status) return <span>{job.error ? pollingFailureMessage(job.error) : 'Queued'}</span>;
   return (

@@ -215,3 +215,22 @@ it('shows an unrecognized ingestion job status without labeling it queued', asyn
   expect(screen.getByText('Step unavailable')).toBeVisible();
   expect(screen.queryByText('Waiting for a worker')).toBeNull();
 });
+
+it('uses the same job status for a drop row and its recent upload', async () => {
+  api.on('get', JOBS, ({ query }) =>
+    query.has('origin')
+      ? jobPage()
+      : jobPage(
+          ingestionListItem({
+            id: plainUploadAccepted.job_id ?? '',
+            status: 'completed',
+            filename: 'R1.csv',
+          })
+        )
+  );
+  await renderView('technician');
+  await selectFiles('R1.csv', 'copy.csv');
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm runs and import 1 file' }));
+  await waitFor(() => expect(screen.getAllByText('Completed')).toHaveLength(2));
+  expect(api.requestsTo('get', JOB)).toHaveLength(0);
+});

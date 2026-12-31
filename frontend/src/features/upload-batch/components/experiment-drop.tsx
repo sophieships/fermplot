@@ -22,6 +22,7 @@ import { fileStem } from '../lib/batch-rows';
 import type { DropItem } from '../lib/drop';
 import { readingLabel } from '../lib/drop-reading';
 import { freshName } from '../lib/experiment-runs';
+import { AssignRun } from './assign-run';
 import { DropJob } from './drop-job';
 
 export function ExperimentDrop({
@@ -48,6 +49,9 @@ export function ExperimentDrop({
     ...rows.map((row) => row.name.trim()).filter(Boolean),
   ]);
   const locked = busy || staging.busy;
+  async function discard(item: DropItem, file: File | null) {
+    if (!file || (await plan.discard(file))) remove(item);
+  }
   function answer(text: string, action: () => void, blocked = false) {
     return (
       <Button key={text} variant="outline" size="sm" disabled={locked || blocked} onClick={action}>
@@ -102,6 +106,15 @@ export function ExperimentDrop({
           </Button>
         </div>
       ))}
+      {!!plan.selected.length && (
+        <AssignRun
+          names={names}
+          index={runs.data}
+          disabled={locked}
+          count={plan.selected.length}
+          assign={plan.assignSelected}
+        />
+      )}
       <datalist id={names}>
         {[...runNames].map((name) => (
           <option key={name} value={name} />
@@ -189,15 +202,25 @@ export function ExperimentDrop({
                   size="sm"
                   disabled={locked}
                   aria-label={'Remove ' + item.path}
-                  onClick={async () => {
-                    if (!file || (await plan.discard(file))) remove(item);
-                  }}
+                  onClick={() => void discard(item, file)}
                 >
                   Remove
                 </Button>
               </div>
               {file && read && !target && !problem && !read.splitId && (
                 <>
+                  {!multiple && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        disabled={locked || !!editing}
+                        checked={!!read.selected}
+                        aria-label={'Select ' + item.path}
+                        onChange={(event) => plan.update(file, { selected: event.target.checked })}
+                      />
+                      Assign together
+                    </label>
+                  )}
                   <div className="grid gap-2 sm:grid-cols-2">
                     <label className="min-w-0">
                       Reader

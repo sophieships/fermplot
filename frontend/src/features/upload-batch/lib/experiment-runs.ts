@@ -8,6 +8,7 @@ import {
 } from '@/lib/api/endpoints/source-files';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
+import { logError } from '@/lib/error-utils';
 import { readStored, readStoredJson, signedInStorageKey } from '@/lib/storage';
 import { type RunIndex } from './batch-rows';
 import { acceptsCsv, dropRetry, fileProblem, type Method, type Reading } from './drop-reading';
@@ -128,6 +129,7 @@ export async function profileMethod({ profile, sheet }: SourceProfileMatch, time
       );
       return preview.refusal?.message;
     } catch (error) {
+      logError(error, { operation: 'previewDropLayout' });
       return fileProblem(error);
     }
   }

@@ -111,6 +111,7 @@ it('uses the sheet vessel and skips imported files', async () => {
     inTurn<typeof stagedFile>(stagedFile, {
       ...stagedFile,
       duplicate: 'ingested',
+      sha256: 'b'.repeat(64),
       ingested_source: { id: first, name: 'Old run', run_id: second },
     })
   );
@@ -304,6 +305,9 @@ it('asks before using a saved series selection across matching files', async () 
   expect(screen.getAllByText('Ready')).toHaveLength(1);
   await press('Use only R1 for R2');
   expect(screen.getAllByText('Ready')).toHaveLength(2);
+  fireEvent.change(screen.getByLabelText('Run for R2.csv'), { target: { value: 'Pilot' } });
+  expect(screen.getByRole('button', { name: 'Use only R1 for Pilot' })).toBeEnabled();
+  expect(screen.getAllByText('Ready')).toHaveLength(1);
 });
 
 it('keeps A’s layout when B changes', async () => {
