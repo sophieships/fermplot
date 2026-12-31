@@ -41,6 +41,8 @@ export default defineConfig(({ isPreview }) => ({
         codeSplitting: {
           groups: [
             { name: 'zod', test: /[\\/](node_modules[\\/]zod[\\/]|src[\\/]zod-config\.ts$)/ },
+            // Compress the shell dependencies together without pulling in route-only modules.
+            { name: 'vendor', tags: ['$initial'], test: /node_modules.*\.m?js$/ },
           ],
         },
       },

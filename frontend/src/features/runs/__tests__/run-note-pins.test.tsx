@@ -131,7 +131,7 @@ it('opens an elapsed-hour pin on a single CSV clock without a run origin', async
   await user.type(screen.getByRole('textbox', { name: 'New note' }), note.text ?? '');
   await user.click(screen.getByRole('combobox', { name: 'Pin note' }));
   await user.click(await screen.findByRole('option', { name: 'Pin to time' }));
-  await user.type(screen.getByRole('spinbutton'), '14');
+  await user.type(screen.getByLabelText('Elapsed hours'), '14');
   await user.click(screen.getByText('Post note'));
   expect(await screen.findByText('Foam')).toBeVisible();
   expect(api.lastRequest('post', path).body).toEqual({ text: 'Foam', time_hours: 14 });
@@ -180,7 +180,7 @@ it('pins the keyboard-selected reading to its exact source cell', async () => {
   fireEvent.change(slider, { target: { value: '1' } });
   expect(slider).toHaveAttribute('aria-valuetext', '14 h · 7');
   await user.click(screen.getByRole('button', { name: 'Add note' }));
-  expect(await screen.findByRole('spinbutton', { name: 'Elapsed hours' })).toHaveValue(14);
+  expect(await screen.findByRole('textbox', { name: 'Elapsed hours' })).toHaveValue('14');
   expect(screen.getByText(/Acidity .*pH · row 1/)).toBeVisible();
   await user.type(screen.getByRole('textbox', { name: 'New note' }), 'Foam');
   await user.click(screen.getByText('Post note'));

@@ -1,11 +1,14 @@
-import { Toaster as Sonner, type ToasterProps } from 'sonner';
+import type { ToasterProps } from 'sonner';
 import { useTheme } from '@/components/theme-provider';
+import { useSonner } from '@/lib/toast';
 
-function Toaster({ ...props }: ToasterProps): React.ReactElement {
+function Toaster({ ...props }: ToasterProps): React.ReactElement | null {
   const { theme } = useTheme();
+  const sonner = useSonner();
+  if (!sonner) return null;
 
   return (
-    <Sonner
+    <sonner.Toaster
       theme={theme}
       className="toaster group"
       style={{

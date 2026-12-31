@@ -9,7 +9,7 @@ from app.schemas.common import FiniteFloat, ResponseModel
 
 RunSummaryAggregation = Literal["last", "mean", "min", "max"]
 RunSummaryUnavailableReason = Literal[
-    "multiple_series", "no_eligible_series", "no_numeric_measurements"
+    "multiple_series", "no_eligible_series", "no_numeric_measurements", "import_gap"
 ]
 
 # Equal to the run list's page size, so a page needs exactly one request.

@@ -94,6 +94,7 @@ RunComparisonWarningCode = Literal[
     "missing_absolute_timestamps",
     "metadata_incomplete",
     "missing_relative_time",
+    "import_gap",
     "non_numeric_skipped",
     "no_curated_measurements",
 ]
@@ -493,7 +494,7 @@ class RunDataMixedUnits(BaseModel):
 class RunDataWarning(ResponseModel):
     """Run-level quality warning about the curated rows behind the response."""
 
-    code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch"]
+    code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch", "import_gap"]
     message: str
     count: int = Field(gt=0)
     detail: list[RunDataDuplicateTime | RunDataUnresolvedUnit | RunDataMixedUnits] = Field(

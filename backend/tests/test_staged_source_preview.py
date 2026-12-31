@@ -2,7 +2,9 @@
 
 import json
 from datetime import timedelta
+from io import BytesIO
 from uuid import UUID
+from zipfile import ZipFile
 
 import pytest
 from sqlalchemy import func, select
@@ -49,12 +51,11 @@ CASES = {
     "csv": ("export.csv", stress_bytes("controller_semicolon_german.csv"), GERMAN, "Europe/Berlin"),
     "xlsx": ("Run 7.xlsx", one_sheet([VESSEL, *VESSEL_ROWS]), VESSEL_PROFILE, "UTC"),
 }
-REFUSED = (
+PARTIAL = (
     "Run 7.xlsx",
     one_sheet([VESSEL, *VESSEL_ROWS[:35], [35, 38.25, "seven"], *VESSEL_ROWS[36:]]),
     VESSEL_PROFILE,
     "UTC",
-    "Cell 'Vessel 1'!C37, column 'pH': 'seven' is not a number.",
 )
 UNMATCHED = ["Time (h)", "Qzx widget", "Vrk gauge"]
 BLANK = ["Time (h)", "Temp (°C)"]
@@ -196,23 +197,53 @@ def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previe
     assert suggested[fuzzy_glucose][0] == "glucose"
 
 
-def test_a_file_the_worker_refuses_is_refused_by_the_preview_at_the_same_cell(previewing, client):
-    filename, content, profile, timezone, message = REFUSED
+def test_partial_preview_is_published_with_the_run_and_export(previewing, client):
+    filename, content, profile, timezone = PARTIAL
     staged_id = _staged(client, previewing, filename, content)
-
     preview = _previewed(client, previewing, staged_id, profile, timezone)
-    run_id = create_run("refused")
-    job_id = _promoted(client, previewing, staged_id, profile, timezone, run_id)
-    _ingest(refusal="is not a number")
+    (group,) = preview["accounting"]["omissions"]
+    assert (group["sheet"], group["code"], group["count"]) == ("Vessel 1", "value_not_numeric", 1)
+    (item,) = group["items"]
+    assert (item["cell"], item["text"]) == ("'Vessel 1'!C37", "seven")
+    run_id = create_run("partial")
+    _promoted(client, previewing, staged_id, profile, timezone, run_id)
+    _ingest()
+    counts, _ = _stored(client, previewing, run_id)
+    assert counts == {"temperature": 40, "ph": 39}
+    params = {"series_representation": "acquisition-v2"}
+    data = client.get(f"/api/runs/{run_id}/data", headers=previewing, params=params).json()
+    assert ("import_gap", 1) in [(w["code"], w["count"]) for w in data["warnings"]]
+    compare = client.post(
+        "/api/runs/compare", headers=previewing, json={**params, "run_ids": [run_id]}
+    )
+    assert compare.status_code == 200, compare.text
+    assert [entry["variable_name"] for entry in compare.json()["series"]] == ["temperature"]
+    gap = next(w for w in compare.json()["warnings"] if w["code"] == "import_gap")
+    assert (gap["detail"]["run_id"], gap["detail"]["variable_name"]) == (run_id, "ph")
+    sources = client.get(f"/api/runs/{run_id}/data-sources", headers=previewing).json()
+    assert sources["data_sources"][0]["omissions"] == [group]
+    bundle = client.get(f"/api/runs/{run_id}/export?include=timeseries", headers=previewing)
+    assert bundle.status_code == 200, bundle.text
+    with ZipFile(BytesIO(bundle.content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    assert manifest["import_omissions"][0]["omissions"] == [group]
 
-    with Session(engine) as db:
-        detail = dict(db.get_one(IngestionJob, UUID(job_id)).error_detail)
-    job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
-    code = detail.pop("code")
-    del detail["step"], detail["message"], detail["worker_failure"]
-    assert (preview["series"], preview["accounting"]) == ([], None)
-    assert preview["refusal"] == {"code": code, "message": message, "context": detail}
-    assert (job["error_code"], job["safe_error_message"]) == ("value_not_numeric", message)
+
+@pytest.mark.reference
+def test_a_missing_time_cannot_silently_lower_a_maximum(previewing, client):
+    data = one_sheet([VESSEL, [0, 36, 7], [None, 45, 8], [2, 37, 7]])
+    staged = _staged(client, previewing, "gap.xlsx", data)
+    run_id = create_run("missing peak")
+    _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run_id)
+    _ingest()
+    response = client.get(
+        "/api/runs/summary",
+        headers=previewing,
+        params={"ids": run_id, "columns": "metric:temperature:max"},
+    )
+    assert response.status_code == 200, response.text
+    (metric,) = response.json()["runs"][0]["metrics"]
+    assert (metric["value"], metric["unavailable_reason"]) == (None, "import_gap")
 
 
 @pytest.mark.parametrize("case", sorted(EMPTY))
@@ -315,12 +346,12 @@ def test_an_inspection_of_a_file_over_its_byte_bound_is_refused(previewing, clie
 def test_inspecting_and_previewing_write_no_row(previewing, client):
     filename, content, profile, timezone = CASES["csv"]
     staged_id = _staged(client, previewing, filename, content)
-    refused = _staged(client, previewing, *REFUSED[:2])
+    refused = _staged(client, previewing, *PARTIAL[:2])
     before = _row_counts()
 
     inspection = client.get(f"/api/source-files/{staged_id}/inspection", headers=previewing)
     _previewed(client, previewing, staged_id, profile, timezone)
-    _previewed(client, previewing, refused, *REFUSED[2:4])
+    _previewed(client, previewing, refused, *PARTIAL[2:4])
 
     assert inspection.status_code == 200, inspection.text
     assert _row_counts() == before
@@ -443,3 +474,27 @@ def test_a_preview_counts_readings_across_batches_and_keeps_the_last_cell(previe
     assert (series["first"]["row"], series["last"]["row"]) == (2, 5001)
     assert series["last"]["time_hours"] == 4999
     assert [cell["row"] for cell in shown["accounting"]["selected_sample"]] == [2, 2, 3, 3, 4, 4]
+
+
+@pytest.mark.parametrize("second", [6.1, "n.d."])
+def test_a_gap_in_another_source_prevents_a_misleading_nearest_value(previewing, client, second):
+    run = create_run("competing pH")
+    for name, values in [("one", [7, 7.1, 7.2]), ("two", ["n.d.", "n.d.", second])]:
+        data = one_sheet(
+            [VESSEL, *[[hour, 37, value] for hour, value in zip((0, 5, 10), values, strict=True)]]
+        )
+        staged = _staged(client, previewing, name + ".xlsx", data)
+        _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run)
+        _ingest()
+    response = client.post(
+        "/api/runs/compare",
+        headers=previewing,
+        json={
+            "series_representation": "acquisition-v2",
+            "run_ids": [run],
+            "at_times": [{"metric_code": "ph", "requested_hours": 10}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["at_time_results"][0]["value"] is None
+    assert any(w["code"] == "import_gap" for w in response.json()["warnings"])

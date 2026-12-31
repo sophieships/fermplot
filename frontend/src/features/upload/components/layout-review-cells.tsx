@@ -46,7 +46,7 @@ export function LayoutReviewCells({
   const past = unreadSample.filter((line) => !sampled.has(line.row));
   return (
     <div className="max-h-96 overflow-auto rounded-md border">
-      <table className="w-full border-collapse font-mono text-xs">
+      <table aria-label="Source rows" className="w-full border-collapse font-mono text-xs">
         <tbody>
           {preamble > 0 && (
             <tr className="text-muted-foreground/60">

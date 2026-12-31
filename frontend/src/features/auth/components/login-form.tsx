@@ -1,6 +1,5 @@
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useState } from 'react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -10,6 +9,7 @@ import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
 import { oidcMode } from '@/lib/auth-mode';
 import { logError } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const loginRoute = getRouteApi('/_auth/login');
@@ -92,6 +92,12 @@ export function LoginForm(): React.ReactElement {
     <Card>
       <CardHeader>
         <CardTitle>Sign in</CardTitle>
+        {search.expired === '1' && (
+          <p role="alert" className="text-sm text-destructive">
+            Your session ended. Unsaved edits were lost. Sign in and check your last changes before
+            retrying.
+          </p>
+        )}
       </CardHeader>
       {institution && (
         <CardContent>
