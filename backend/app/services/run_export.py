@@ -640,6 +640,11 @@ def _assay_projection() -> ColumnElement[bool]:
 
 
 def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
+    for _, _, row in assay_export_rows(db, run):
+        yield row
+
+
+def assay_export_rows(db: Session, run: Run) -> Iterator[tuple[UUID, int | None, tuple[Any, ...]]]:
     catalog = scientific_catalog_fingerprint(db)
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
@@ -686,7 +691,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
                 catalog_fingerprint=catalog,
                 view=view,
             )
-        yield (
+        row = (
             sample.sample_code,
             sample.sample_time_hours,
             sample.sample_ts_utc,
@@ -712,6 +717,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             if result.value_json is not None
             else None,
         )
+        yield sample.id, result.repeat_ordinal, row
 
 
 def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:

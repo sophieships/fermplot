@@ -1,5 +1,6 @@
 import * as ToolbarPrimitive from '@radix-ui/react-toolbar';
 import { IconArchive, IconArrowsLeftRight, IconDownload } from '@tabler/icons-react';
+import { DownloadExcel } from '@/components/download-excel';
 import { buttonVariants } from '@/components/ui/button';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { cn } from '@/lib/utils';
@@ -7,6 +8,7 @@ import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 
 interface SelectionToolbarProps {
   selectedCount: number;
+  runIds?: readonly string[];
   compareLimit?: number;
   onClearSelection: () => void;
   onExport: () => void;
@@ -23,6 +25,7 @@ interface SelectionToolbarProps {
 // wrap into, and the transform never gives it back.
 export function SelectionToolbar({
   selectedCount,
+  runIds,
   compareLimit = MAX_COMPARISON_RUNS,
   onClearSelection,
   onExport,
@@ -81,6 +84,7 @@ export function SelectionToolbar({
         <span className="hidden sm:inline">{'Export '}</span>CSV
       </ToolbarPrimitive.Button>
 
+      {runIds && <DownloadExcel selection={runIds} />}
       {onArchive ? (
         <ToolbarPrimitive.Button
           onClick={onArchive}

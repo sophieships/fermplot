@@ -325,7 +325,14 @@ app.add_middleware(
         "If-Match",
         IDEMPOTENCY_KEY_HEADER,
     ],
-    expose_headers=["ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"],
+    expose_headers=[
+        "ETag",
+        RECEIPT_ID_HEADER,
+        REPLAYED_HEADER,
+        "Location",
+        "Retry-After",
+        "X-Export-Notice",
+    ],
 )
 if development:
     app.add_middleware(
