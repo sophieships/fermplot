@@ -29,6 +29,7 @@ import { useExampleFile } from '../hooks/use-example-file';
 import { useProfileDecision } from '../hooks/use-profile-approval';
 import { boundRefusal, CommandError, ReasonedButton } from './layout-review-approve';
 import { RevisionEvidence, useRevisionPreview } from './revision-evidence';
+import { SourceReviewProgress } from './source-review-progress';
 
 function display(value: unknown): string {
   if (value == null) return '—';
@@ -191,6 +192,7 @@ export default function RevisionReview({
         </div>
       </div>
       <ProposedSettings revision={revision} previous={previous} />
+      {example.stagedId && <SourceReviewProgress id={example.stagedId} />}
       {example.stagedId && <RevisionEvidence revision={revision} evidence={original} />}
       <div className="flex flex-wrap items-end gap-3">
         {example.input('Restage example', working)}
@@ -210,6 +212,7 @@ export default function RevisionReview({
       {reason === null && (
         <section className="space-y-3 border-t pt-4" aria-label="Second export">
           {second.input('Check a second export before batch use', working)}
+          {second.stagedId && <SourceReviewProgress id={second.stagedId} />}
           {second.stagedId && (
             <RevisionEvidence evidence={validation} original={original} revision={revision} />
           )}

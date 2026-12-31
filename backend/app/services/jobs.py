@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,12 @@ from app.services.initiating_authority import initiating_authority_fields
 
 _ROWS_PER_INSERT = 1_000
 REQUEST_ID_PAYLOAD_KEY = "request_id"
+JOB_WAKE_CHANNEL = "fermplot_job_wake"
+
+
+def wake_on_commit(db: Session, kind: str) -> None:
+    """Wake the loops of ``kind`` once the transaction of ``db`` commits."""
+    db.execute(select(func.pg_notify(JOB_WAKE_CHANNEL, kind)))
 
 
 @dataclass(frozen=True)

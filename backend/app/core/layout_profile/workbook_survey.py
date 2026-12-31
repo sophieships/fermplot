@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import CancelledError
 from dataclasses import dataclass
+from threading import Event
 from typing import Literal
 
 from app.core.layout_profile.across import grid_matrix, time_row
@@ -412,7 +414,7 @@ def _surveyed(grids: Grids, name: str, hidden: bool) -> SheetSurvey:
     return SheetSurvey(name, "worksheet", hidden, cells.height, cells.width, unlikely, candidates)
 
 
-def survey_workbook(data: bytes, first: str | None = None) -> Survey:
+def survey_workbook(data: bytes, first: str | None = None, *, stop: Event | None = None) -> Survey:
     """Return every sheet of a workbook with the tables it may hold.
 
     A worksheet that cannot be read is reported with its refusal, not read. The sheet
@@ -426,6 +428,8 @@ def survey_workbook(data: bytes, first: str | None = None) -> Survey:
     grids = Grids(data, first)
     sheets = []
     for entry in grids.sheets:
+        if stop and stop.is_set():
+            raise CancelledError
         if entry.kind == "worksheet":
             sheets.append(_surveyed(grids, entry.name, entry.hidden))
         else:
