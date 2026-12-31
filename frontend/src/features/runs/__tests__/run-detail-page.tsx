@@ -63,6 +63,7 @@ export function serveRunPage(run = runDetailFixture()) {
   api.on('get', RUN_EVENTS, forRun({ [run.id]: { run_id: run.id, events: [], total: 0 } }));
   api.on('get', ANALYSIS_RUNS, analysisPage());
   api.on('get', '/api/runs/{run_id}/data', () => new Promise(() => {}));
+  api.on('get', '/api/runs/{run_id}/quantities', []);
   api.on('get', '/api/runs/{run_id}/growth-suggestion', () => new Promise(() => {}));
   api.on('get', '/api/runs/{run_id}/assay-results', {
     assay_results: [],

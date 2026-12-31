@@ -1,6 +1,7 @@
 """Admission, nested visibility, outcome and fenced release of response preview jobs."""
 
 import json
+from collections.abc import Callable
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -119,22 +120,30 @@ def check_preview_visibility(
     """
     visible_experiment(db, workspace_id, experiment_id)
     _visible_run(db, workspace_id, experiment_id, run_id)
+    check_bound_instances(
+        db, spec, lambda bound: _visible_run(db, workspace_id, experiment_id, bound)
+    )
+
+
+def check_bound_instances(
+    db: Session, spec: ResponseSpec, check_run: Callable[[UUID], None]
+) -> None:
     inputs = (spec.input,) if spec.schema_version == 1 else spec_inputs(spec).values()
     for given in inputs:
         acquisitions = given.acquisition_selection
         if acquisitions.policy == "explicit_per_run:v1":
             for binding in acquisitions.bindings:
-                _visible_run(db, workspace_id, experiment_id, binding.run_id)
+                check_run(binding.run_id)
                 _visible_instance(db, Acquisition, binding.acquisition_id, binding.run_id)
     window = spec.selection.window
     if window.kind == "phase" and window.phase.policy == "explicit_per_run:v1":
         for binding in window.phase.bindings:
-            _visible_run(db, workspace_id, experiment_id, binding.run_id)
+            check_run(binding.run_id)
             _visible_instance(db, ProcessPhase, binding.phase_id, binding.run_id)
     for _, selector in event_selectors(window):
         if selector.policy == "explicit_per_run:v1":
             for binding in selector.bindings:
-                _visible_run(db, workspace_id, experiment_id, binding.run_id)
+                check_run(binding.run_id)
                 _visible_instance(db, RunEvent, binding.event_id, binding.run_id)
 
 

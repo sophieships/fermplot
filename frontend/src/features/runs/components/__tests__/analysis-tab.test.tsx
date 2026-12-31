@@ -13,6 +13,7 @@ type Page = ReturnType<typeof analysisPage>;
 function serve(reply: Reply<Page> = analysisPage()) {
   const api = stubApiFetch();
   api.on('get', ANALYSIS_RUNS, reply);
+  api.on('get', '/api/runs/{run_id}/quantities', []);
   api.on('get', '/api/runs/{run_id}/growth-suggestion', fixtureSuggestedGrowth());
   return api;
 }
@@ -26,6 +27,15 @@ function renderTab(reply?: Reply<Page>) {
 }
 
 describe('AnalysisTab', () => {
+  it('shows the storage refusal for a failed quantity job', async () => {
+    const api = serve();
+    api.on('get', /\/quantities$/, [
+      { id: 'job', name: 'Mean', state: 'failed', failure: 'storage_refused', published: null },
+    ]);
+    await renderAnalysis();
+    expect(await screen.findByText(/storage allowance left for results/)).toBeVisible();
+  });
+
   it('shows the suggested growth window above the analysis runs', async () => {
     await renderTab();
 

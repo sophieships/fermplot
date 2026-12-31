@@ -82,6 +82,8 @@ export const runKeys = {
     runId: string,
     page: Page
   ) => ['analysis', scopeKey, runId, 'runs', page] as const,
+  quantities: (scopeKey: string, runId: string, revision: DataRevision, catalog: string) =>
+    ['run-quantities', scopeKey, runId, revision, catalog] as const,
   growthSuggestion: (
     scopeKey: string,
     runId: string,

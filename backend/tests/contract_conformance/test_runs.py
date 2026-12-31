@@ -46,6 +46,12 @@ REASON = {"change_reason": "correction"}
 EVENT_FILE = {"filename": "events.csv", "content": "VGltZSxFdmVudAowLFN0YXJ0Cg=="}
 BODIES = {
     "PUT /api/reference-sets/{set_id}": {"name": "Seed train", "run_ids": [str(uuid4())]},
+    "POST /api/runs/{run_id}/quantities": {"action": "recompute", "current_job_id": str(uuid4())},
+    "POST /api/runs/{run_id}/quantities/preview": {
+        "input": {"source_kind": "measurements", "metric_id": str(uuid4())},
+        "output": {"unit_id": str(uuid4())},
+        "calculation": {"method": "last:v1"},
+    },
     "POST /api/runs/{run_id}/event-import/preview": EVENT_FILE,
     "POST /api/runs/{run_id}/event-import": {
         **EVENT_FILE,

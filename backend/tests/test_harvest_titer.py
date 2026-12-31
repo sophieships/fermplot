@@ -83,12 +83,16 @@ def test_mass_fraction_plan_stales_when_its_output_conversion_changes(
         new_output = micro.id
 
     def assert_unreviewed():
-        unreviewed = client.post(
-            f"/api/experiments/{experiment}/responses/preview",
-            json={"run_id": str(runs[0]), "spec": {**spec, "output": {"unit_id": str(new_output)}}},
-        )
-        assert unreviewed.status_code == 409, unreviewed.text
-        assert unreviewed.json()["detail"]["code"] == "output_conversion_not_approved"
+        unreviewed = {**spec, "output": {"unit_id": str(new_output)}}
+        for response in (
+            client.post(
+                f"/api/experiments/{experiment}/responses/preview",
+                json={"run_id": str(runs[0]), "spec": unreviewed},
+            ),
+            client.post(f"/api/runs/{runs[0]}/quantities/preview", json=unreviewed),
+        ):
+            assert response.status_code == 409, response.text
+            assert response.json()["detail"]["code"] == "output_conversion_not_approved"
 
     assert_unreviewed()
     approve_copper(api_client, new_output if copper_uses_new_unit else kg)
@@ -451,6 +455,7 @@ def test_partner_approval_protects_the_published_titer(
     assert cell()["analysis_result_id"] == prior["analysis_result_id"]
     for refusal in (
         _recompute(client, experiment, selection),
+        client.post(f"/api/runs/{fixture.run_id}/quantities/preview", json=spec),
         client.post(
             f"/api/experiments/{experiment}/responses/preview",
             json={"run_id": str(fixture.run_id), "spec": spec},
