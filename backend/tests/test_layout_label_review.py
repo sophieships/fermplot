@@ -263,3 +263,24 @@ def test_competing_reactor_and_batch_labels_still_need_review():
     data = b"Time (h),Reactor,Batch,Tag,Value\n0,R1,A,X,2\n0,R1,B,Y,3\n0,R2,A,X,4"
     (question,) = propose(data).questions
     assert (question.kind, question.columns) == ("series", (1, 2))
+
+
+@pytest.mark.parametrize("times", [(0, 2), (3, 4)])
+def test_sample_ids_do_not_hide_the_equipment_column(times):
+    data = (
+        f"Sample,Age (h),Unit,pH\nS1,0,Bench,7\nS2,2,Bench,6\n"
+        f"S3,{times[0]},Pilot,8\nS4,{times[1]},Pilot,5"
+    ).encode()
+    draft = propose(data)
+    (question,) = draft.questions
+    layout = answer(draft, {question.id: "2:Pilot"})
+    result = execute(data, layout, timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [8, 5]
+
+
+def test_sample_ids_leave_phase_editable_on_a_continuous_clock():
+    data = b"Time (h),Sample ID,Phase,pH\n0,S1,Batch,7\n1,S2,Feed,6"
+    draft = propose(data)
+    assert not draft.questions
+    result = execute(data, answer(draft, {"series": "2:Feed"}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [6]
