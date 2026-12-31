@@ -11,8 +11,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, undefer
 
+from app.core.ambr.producer import Ambr250Producer
 from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
+from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
@@ -25,7 +27,7 @@ from app.core.ingestion_status import (
     IngestionActor,
     IngestionJobStatus,
 )
-from app.core.layout_profile import LayoutRefusal, fingerprint_layout
+from app.core.layout_profile import LayoutRefusal, RecordingClock, fingerprint_layout
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.profiled_table import ProfiledTableProducer
@@ -45,6 +47,7 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 from app.core.state_machine import transition
+from app.core.strict_timestamp import ParsedTimestamp
 from app.kernel.refusals import CodedError
 from app.models.domain import (
     AssayResult,
@@ -917,6 +920,13 @@ class IngestionPipeline:
         profile = interpretation or current_interpretation("timeseries", None)
         if is_current(profile):
             producer = record_producer(profile, run.origin_ts_utc, run.origin_kind)
+            if isinstance(producer, (CSVProcessor, ProfiledTableProducer, Ambr250Producer)):
+                upload = (
+                    self._db.get(UploadedFile, data_source.uploaded_file_id)
+                    if data_source.uploaded_file_id is not None
+                    else None
+                )
+                producer.uploaded_at = upload.created_at if upload is not None else job.created_at
             result = producer.parse_to_raw(file_path, expected_checksum=data_source.checksum)
         else:
             result = unsupported_interpretation_result(profile)
@@ -1013,7 +1023,7 @@ class IngestionPipeline:
                 ),
                 **{
                     k: accounting[k]
-                    for k in ("excel_time_rows", "omissions", "source_marks")
+                    for k in ("excel_time_rows", "omissions", "source_marks", "clock_review")
                     if k in accounting
                 },
                 "total_rows": result["metadata"].get("total_rows", 0),
@@ -1579,7 +1589,24 @@ class IngestionPipeline:
                 profile,
                 expected_checksum=expected_checksum,
             )
-        except (AssayCSVError, SourceFileError) as exc:
+            source, _ = self._source_and_run(data_source_id)
+            upload = (
+                self._db.get(UploadedFile, source.uploaded_file_id)
+                if source.uploaded_file_id is not None
+                else None
+            )
+            clock = RecordingClock(
+                b"", None, upload.created_at if upload is not None else job.created_at
+            )
+            for result in parsed.rows:
+                if result.sample_ts_utc is not None:
+                    clock.place(
+                        ParsedTimestamp(
+                            result.sample_ts_utc, result.timestamp_timezone, result.source_offset
+                        ),
+                        result.row_number,
+                    )
+        except (AssayCSVError, SourceFileError, LayoutRefusal) as exc:
             context = _naming_source(exc.code, exc.context, data_source_id)
             self._fail_step(job, step, str(exc), code=exc.code, context=context)
             raise CodedIngestionInputError(
@@ -1612,9 +1639,6 @@ class IngestionPipeline:
 
         origin = frame.origin_ts_utc
         origin_declared = frame.origin_kind == RunOriginKind.DECLARED
-        source = self._db.get(DataSource, data_source_id)
-        if source is None:
-            raise ValueError("Assay ingestion requires its recorded data source")
         segment = ensure_source_segment(
             self._db,
             source,

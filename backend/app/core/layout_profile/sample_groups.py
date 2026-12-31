@@ -11,7 +11,7 @@ from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.column_names import SAMPLE_NAME
 from app.core.layout_profile.columns import TimeColumn, Timestamp
 from app.core.layout_profile.container import Table
-from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.grammar import LayoutProfile, Selection
 from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LayoutRefusal, echo
@@ -126,13 +126,16 @@ class ReviewedRows:
 
 
 def review_rows(
-    profile: LayoutProfile, table: Table | SheetTable, omissions: Omissions
+    profile: LayoutProfile,
+    table: Table | SheetTable,
+    omissions: Omissions,
+    selected: Selection | None = None,
 ) -> ReviewedRows:
     names = profile.read_header()
     samples = profile.positions("sample_code") or _sample_columns(names)
     if not samples:
         return ReviewedRows({}, [])
-    selected = profile.outside_selection()
+    selected = selected or profile.outside_selection()
     times = [p for p in profile.positions("time") if p not in selected.unread]
     for p in times.copy():
         column = profile.columns[p]

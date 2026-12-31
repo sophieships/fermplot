@@ -65,7 +65,9 @@ with the reason they are excluded from calculations and comparisons.
 
 Reviewed layouts read decimal commas, grouped digits, percentages, elapsed days and clocks
 longer than 24 hours. They can combine date and time columns and ask which date comes
-first when the file supports both day-first and month-first dates.
+first when the file supports both day-first and month-first dates. If a controller clock
+appears to have reset, confirm its dates, supply the actual start in the upload time zone, or leave the file
+out. A reset partway through a file moves only the affected segment.
 Naive timestamps use the upload timezone and refuse nonexistent or ambiguous local times
 without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upload modes.
 

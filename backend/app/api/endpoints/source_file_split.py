@@ -138,7 +138,11 @@ def _interpretations(
         return {}
     row = visible_staged_file(db, active_workspace(actor).id, staged.id)
     selected = sorted({item.series for item in body.rows})
-    request = {"series": profile.model_dump(mode="json"), "read": selected}
+    request = {
+        "series": profile.model_dump(mode="json"),
+        "read": selected,
+        "timezone": body.timezone,
+    }
     result = verified_result(db, actor, row, request)
     assert result.result is not None
     labels = SourceFileSeriesRead.model_validate_json(result.result).series

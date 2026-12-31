@@ -4,6 +4,7 @@ from app.core.layout_profile.adaptation import Adaptation, kept_rules
 from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, WORKBOOK_EXTENSIONS, admit_name
 from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.cells import CellRejected, read_result, read_value, trailing_unit
+from app.core.layout_profile.clock_review import RecordingClock, outside_window
 from app.core.layout_profile.columns import (
     METRIC_CODE_CHARS,
     UNIT_CHARS,
@@ -69,7 +70,7 @@ from app.core.layout_profile.refusal import (
     listed_rows,
 )
 from app.core.layout_profile.review_sample import needs_layout_review
-from app.core.layout_profile.sample_groups import unique_assay_rows
+from app.core.layout_profile.sample_groups import row_questions, unique_assay_rows
 from app.core.layout_profile.samples import SAMPLE_CODE_CHARS, preview_samples, read_samples
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -127,6 +128,7 @@ __all__ = [
     "Proposal",
     "QuestionKind",
     "ReadBlock",
+    "RecordingClock",
     "RecordBatch",
     "SAMPLE_CODE_CHARS",
     "Series",
@@ -166,6 +168,7 @@ __all__ = [
     "listed_rows",
     "match",
     "nul_refusal",
+    "outside_window",
     "parse_profile",
     "preview_samples",
     "profile_digest",
@@ -187,5 +190,6 @@ __all__ = [
     "split_lines",
     "survey_workbook",
     "trailing_unit",
+    "row_questions",
     "unique_assay_rows",
 ]

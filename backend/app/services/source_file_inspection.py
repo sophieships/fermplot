@@ -357,9 +357,10 @@ def staged_matches(
             survey = survey_workbook(data, None)
             inspected.data, inspected.survey = data, survey
             draft = propose_workbook(data, survey, None, None).table
-        elif not large and name.endswith(DELIMITED_EXTENSIONS):
-            inspected.data = data
-            draft = read_sheet(data, draft=True)
+        elif name.endswith(DELIMITED_EXTENSIONS) and (not large or origin is None):
+            # Match manual uploads on complete sample lines. The worker checks the full file.
+            inspected.data = data.rpartition(b"\n")[0] if large else data
+            draft = read_sheet(inspected.data, draft=True)
     except LayoutRefusal:
         draft = None
     found = inspected.matched(db, draft, staging=origin is None)
@@ -384,7 +385,12 @@ def staged_matches(
 
 
 def series_listing(
-    row: StagedSourceFile, path: Path, profile: LayoutProfile, read: list[str] | None, stop: Event
+    row: StagedSourceFile,
+    path: Path,
+    profile: LayoutProfile,
+    read: list[str] | None,
+    stop: Event,
+    timezone: str | None = None,
 ) -> SourceFileSeriesRead:
     """Return a staged file's series in file order, or the refusal ingestion would record.
 
@@ -394,7 +400,14 @@ def series_listing(
     """
     try:
         admit_size(row, profile.container.kind)
-        found = list_series(path.read_bytes(), profile, read or (), stop=stop)
+        found = list_series(
+            path.read_bytes(),
+            profile,
+            read or (),
+            stop=stop,
+            uploaded_at=row.created_at if read is not None else None,
+            timezone=timezone,
+        )
     except LayoutRefusal as exc:
         if read is not None:
             raise

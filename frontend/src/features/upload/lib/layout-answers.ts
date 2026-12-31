@@ -62,7 +62,9 @@ export function asRecord(value: FieldValue | undefined): LayoutFields | null {
 }
 
 function columnRole(fields: LayoutFields, position: number): LayoutFields | null {
-  return asRecord(fields[`columns.${position}`]);
+  return asRecord(
+    Array.isArray(fields.columns) ? fields.columns[position] : fields[`columns.${position}`]
+  );
 }
 
 export function answerSlots(question: LayoutQuestion): (number | null)[] {

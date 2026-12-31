@@ -21,6 +21,7 @@ from app.api.upload_files import (
     promote_upload,
     publish_uploaded_file,
 )
+from app.api.upload_options import check_questions
 from app.api.upload_sources import (
     attach_to_existing_run,
     create_run_and_datasource,
@@ -302,6 +303,11 @@ def _ingest_file(
         )
 
         def queue(streamed: StreamedUpload) -> tuple[None, Path | None]:
+            if staged_source.reservation_id is not None:
+                try:
+                    check_questions(streamed.sample, layout, file.timezone)
+                except Refusal as exc:
+                    return None, _run_file_command(request, db, actor, file, None, _code(exc))
             staged = StagedUpload(
                 file_id=str(staged_source.id),
                 safe_name=Path(staged_source.name).name,

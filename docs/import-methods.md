@@ -80,3 +80,24 @@ A repeated row is listed separately from a measurement gap because its replaceme
 is known. Replicates with distinct labels and samples with distinct IDs retain their
 own readings. Different anonymous readings at one time also remain separate. Excel
 dates so close that they round to the same instant still require a more precise export.
+
+## Reset controller clocks
+
+A controller date before 1 January 2005 on the instrument or an instant more than
+24 hours after upload requires review. The scientist can confirm the original dates,
+leave the file out or supply a start in the upload time zone for the first affected row. The last reading
+of a selected run is a reference only. A daylight-saving change within these bounds
+does not trigger this review.
+
+Subtracting the recorded instant from the supplied start gives one offset in seconds.
+It applies to each affected clock column until its recorded dates are plausible
+again, separately for each tag or vessel. The review uses the same upload cutoff
+even if the import runs later. Split the file at a second reset. For elapsed times
+that restart or ordinary dates that go backward, split at the indicated row or
+use a column that names the run.
+For samples and ambr files, correct the export before importing. Earlier readings,
+the source text and intervals within the shifted segment are preserved. The corrected
+clock must still be chronological. A changed interval across the reset can change
+which readings enter a calculation window by the full range of the data. The decision
+belongs to the original file checksum. Run sources and the export manifest show the
+anchor, corrected start and shift, including a zero shift for confirmed dates.

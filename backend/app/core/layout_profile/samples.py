@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from math import isfinite
 from typing import Any, TypeVar
 
@@ -16,6 +17,7 @@ from app.core.assay_rows import (
     read_repeat_ordinal,
 )
 from app.core.layout_profile.cells import CellRejected, When, clock_zone, is_missing
+from app.core.layout_profile.clock_review import RecordingClock
 from app.core.layout_profile.columns import (
     AnalyteColumn,
     SampleStorageColumn,
@@ -165,6 +167,8 @@ class _SampleExecution(_Execution):
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         code = self._sample_code(index, cells)
         when = self._sample_time(index, cells)
+        if self.recording is not None and isinstance(when, ParsedTimestamp):
+            self.recording.place(when, index + 1, self.time_position)
         volume = self._sample_volume(index, cells)
         kind = self._withdrawal_kind(index, cells)
         storage = self._storage_condition(index, cells)
@@ -463,8 +467,10 @@ def preview_samples(
     *,
     limit: int,
     batch: RecordBatch | None = None,
+    uploaded_at: datetime | None = None,
 ) -> ParseResult:
     """Read assay channels for a bounded preview, validating the sample fields as well."""
     execution = _SampleExecution(profile, read_file(data, profile), timezone, preview_limit=limit)
+    execution.recording = RecordingClock(data, None, uploaded_at)
     execution.run(batch)
     return execution.result(None, None)

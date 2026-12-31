@@ -17,6 +17,7 @@ from app.core.layout_profile.cells import (
     join_clock,
     moment,
 )
+from app.core.layout_profile.clock_review import RecordingClock
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
@@ -63,11 +64,13 @@ class _Execution:
         table: Table | SheetTable,
         timezone: str | None,
         max_records: int = MAX_RECORDS,
+        recording: RecordingClock | None = None,
     ) -> None:
         self.profile = profile
         self.table = table
         self.timezone = timezone
         self.max_records = max_records
+        self.recording = recording
         self.find = profile.read_header()
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
@@ -247,6 +250,8 @@ class _Execution:
                     raise error from exc
                 times[position] = error
                 continue
+            if self.recording is not None and isinstance(when, ParsedTimestamp):
+                when = self.recording.place(when, index + 1, position, tag)
             times[position] = when
             if tag is None:
                 self._advance(position, index, position, text, when)
@@ -432,6 +437,7 @@ class _Execution:
                     **header_rows(self.table),
                     **self.counts,
                     **self.omissions.accounting(),
+                    **(self.recording.report if self.recording is not None else {}),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,
                     "records_per_channel": self.buffer.counts or per_channel,
@@ -462,11 +468,13 @@ def execute(
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
+    uploaded_at: datetime | None = None,
     batch: RecordBatch | None = None,
 ) -> ParseResult:
     """Read the selection and account for lost readings."""
     try:
-        execution = _Execution(profile, read_file(data, profile), timezone, max_records)
+        recording = RecordingClock(data, profile.clock_review, uploaded_at, timezone)
+        execution = _Execution(profile, read_file(data, profile), timezone, max_records, recording)
         execution.run(batch)
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:

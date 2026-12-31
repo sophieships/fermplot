@@ -59,7 +59,9 @@ def _read(db: Session, claim: JobClaim, stop: Event) -> tuple[str, str | None]:
         ).decode()
     if "series" in body:
         layout = parse_profile(canonical_bytes(body["series"], ASCII_COMPACT_FINITE))
-        return series_listing(row, path, layout, body.get("read"), stop).model_dump_json(), None
+        return series_listing(
+            row, path, layout, body.get("read"), stop, body.get("timezone")
+        ).model_dump_json(), None
     if "corrections" in body:
         review = review_schema(
             db, row, path, SpecifiedSchemaRequest.model_validate(body), stop=stop
