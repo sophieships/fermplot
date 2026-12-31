@@ -13,9 +13,9 @@ from app.services.effects.fit import Refusal, Scale, StudyEffects, StudyUnit, fi
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.least_squares import compute
+from tests.effects_reference_fixtures import _fixture
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
-from tests.test_study_effects_reference import _fixture
 from tests.test_study_effects_units import A, B, _fitted, _square
 
 

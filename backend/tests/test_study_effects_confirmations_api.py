@@ -13,11 +13,11 @@ from tests.analysis_plan_fixtures import (
 )
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
+from tests.analysis_plan_support import EMPTY, _revise
 from tests.artifact_fixtures import _created_artifact
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_analysis_plans_api import EMPTY, _revise
 from tests.test_effects_artifact_api import _head, _invalidate
 
 pytestmark = pytest.mark.integration

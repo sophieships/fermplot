@@ -13,8 +13,8 @@ from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel
 from app.services import measurement_channels
 from app.services.acquisitions import source_cell_origin
 from app.services.channel_series import read_channel_series
+from tests.curation_fixtures import _point, _upload_and_ingest
 from tests.retained_execution_fixtures import shifted_column
-from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,

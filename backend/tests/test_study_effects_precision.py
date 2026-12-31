@@ -11,8 +11,8 @@ from app.services.effects.fit.design import EffectsDesign, coded_value
 from app.services.effects.fit.ols import unsupported_term
 from app.services.effects.fit.predictions import SettingEvaluation
 from scripts.effects_reference.designs import Design, factorial, monomial_columns
+from tests.effects_reference_fixtures import FIXTURES, _fit, _fixture
 from tests.high_precision_ols import fit_high_precision_ols
-from tests.test_study_effects_reference import FIXTURES, _fit, _fixture
 
 pytestmark = pytest.mark.reference
 

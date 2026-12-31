@@ -9,6 +9,7 @@ from app.models.analysis_plans import ExperimentAnalysisPlanRevision
 from app.models.domain import ExperimentChange
 from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
+from tests.analysis_plan_support import DIFFERENCE, FACTORS, _new_experiment, _read, _revise
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import (
     _binding_command,
@@ -22,7 +23,6 @@ from tests.planning_fixtures import planning as planning
 from tests.response_fixtures import _etag
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plan_equivalence_api import _target
-from tests.test_analysis_plans_api import DIFFERENCE, FACTORS, _new_experiment, _read, _revise
 
 pytestmark = pytest.mark.integration
 

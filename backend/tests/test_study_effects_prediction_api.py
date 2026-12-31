@@ -13,10 +13,10 @@ from app.db.seeds.workspaces import (
 from app.services.effects.fit.predictions import EffectsPredictor
 from tests.analysis_plan_fixtures import add_other_response
 from tests.analysis_plan_fixtures import study as study
+from tests.analysis_plan_support import EMPTY, _revise
 from tests.delegated_fixtures import VIEWER_USER_ID
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_analysis_plans_api import EMPTY, _revise
 
 pytestmark = pytest.mark.integration
 

@@ -14,8 +14,8 @@ from app.services.effects.fit.model import (
     fit_study_effects,
 )
 from app.services.effects.fit.result import Scale, StudyEffects
+from tests.effects_reference_fixtures import _fixture
 from tests.test_study_effects import _one_way_units, _unit
-from tests.test_study_effects_reference import _fixture
 
 
 @pytest.mark.parametrize(("df", "one_sided", "two_sided"), [(12, 2.11, 2.50), (40, 1.97, 2.29)])

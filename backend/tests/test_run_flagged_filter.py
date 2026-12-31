@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import Run
-from tests.test_curation_reprocess import _point, _upload_and_ingest
+from tests.curation_fixtures import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import ingest_session
 

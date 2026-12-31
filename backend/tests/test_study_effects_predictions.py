@@ -5,7 +5,7 @@ from itertools import product
 import pytest
 
 from app.services.effects.fit.predictions import EffectsPredictor, block_spread, limit_verdict
-from tests.test_study_effects_reference import _fit, _fixture
+from tests.effects_reference_fixtures import _fit, _fixture
 
 
 def predict_setting(design, fit, fitted_settings, setting, *, block=None, runs=1):

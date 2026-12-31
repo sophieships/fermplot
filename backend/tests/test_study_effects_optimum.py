@@ -16,11 +16,11 @@ from app.services.effects.fit.predictions import EffectsPredictor
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.designs import ordered_labels
+from tests.effects_reference_fixtures import FIXTURES, _fixture
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_effects_reference import _compare
 from tests.test_effects_reference_optima import _plant
-from tests.test_study_effects_reference import FIXTURES, _fixture
 
 REFERENCE_OPTIMA = [
     (path.stem, model)

@@ -6,12 +6,12 @@ import pytest
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from tests.analysis_plan_fixtures import study as study
+from tests.analysis_plan_support import EMPTY, _read, _revise
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _design_edit, _design_seed, _duplicate_command
 from tests.planning_fixtures import planning as planning
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plan_factor_codings_api import _foreign_factor_ids
-from tests.test_analysis_plans_api import EMPTY, _read, _revise
 from tests.test_effects_captures_api import _assert_payload, _capture_path
 
 pytestmark = pytest.mark.integration

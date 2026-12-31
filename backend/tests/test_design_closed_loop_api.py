@@ -21,12 +21,12 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from scripts.study_calibration.closed_loop import paired_start, quadratic_mean, score
 from scripts.study_calibration.selection import POINTS, Forecast, confirmation, quadratic, training
 from tests.analysis_plan_fixtures import define_peak, set_retained_peak, study_api
+from tests.analysis_plan_support import _read
 from tests.high_precision_ols import fit_high_precision_ols
 from tests.planning_fixtures import _planner_experiment, _planner_preview, _sizing_request
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_analysis_plans_api import _read
 from tests.test_design_planner_repair_api import _lose_value
 from tests.test_experiment_confirmations import _bind, _commit, _draft, _history, _publish, _review
 from tests.test_study_effects_equipment_api import _body, _post

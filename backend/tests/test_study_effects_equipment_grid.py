@@ -8,8 +8,8 @@ from app.core.response_objective import ResponseObjective
 from app.schemas.study_effects_equipment import EquipmentInputError
 from app.services.effects.fit.equipment import EquipmentAxis, search_equipment_grid
 from app.services.effects.fit.predictions import EffectsPredictor
+from tests.effects_reference_fixtures import _fit, _fixture
 from tests.test_study_effects_equipment import _curve, _limit, _noisy_curve
-from tests.test_study_effects_reference import _fit, _fixture
 
 pytestmark = pytest.mark.reference
 MAX = ResponseObjective.MAXIMIZE

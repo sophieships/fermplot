@@ -2075,18 +2075,6 @@
     ],
     "tests/test_curation_reprocess.py": [
       {
-        "rule": "invalid-return-type",
-        "startColumn": 15,
-        "endColumn": 93,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 43,
-        "endColumn": 69,
-        "lineCount": 1
-      },
-      {
         "rule": "not-subscriptable",
         "startColumn": 34,
         "endColumn": 75,
