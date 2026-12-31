@@ -120,9 +120,8 @@ def delete_run_template(
             body={"digest": digest},
         ),
         handler=lambda ctx: run_setups.delete_template(db, ctx, template_id, digest),
-        check_visibility=lambda: run_setups.visible_source(
-            db, active_workspace(actor).id, "run_template", template_id
-        ),
+        # The handler checks visibility on first use. A replay has only the scoped receipt.
+        check_visibility=lambda: None,
         minimum_role="scientist",
         capability=None,
     )
