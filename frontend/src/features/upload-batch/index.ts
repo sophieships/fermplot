@@ -3,6 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
 
+export { FolderInbox } from './components/folder-inbox';
 export { LastDrop } from './components/last-drop';
 export { type DropItem, dropped } from './lib/drop';
 
