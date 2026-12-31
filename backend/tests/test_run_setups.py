@@ -46,7 +46,11 @@ def test_copy_rebuilds_recipes_without_deliveries_or_samples(client, scientist):
         run = db.get(Run, UUID(original))
         assert run is not None
         run.run_metadata = {
-            "tags": ["repeat"],
+            "tags": ["repeat", "", None],
+            "planned_metrics": None,
+            "design_conditions": None,
+            "medium": "   ",
+            "ph": "",
             "notes": "Do not copy",
             "source_file": "results.csv",
         }
@@ -62,6 +66,8 @@ def test_copy_rebuilds_recipes_without_deliveries_or_samples(client, scientist):
     assert detail["status"] == "draft"
     assert detail["description"] is detail["run_start_ts_utc"] is detail["experiment_id"] is None
     assert detail["metadata"]["tags"] == ["repeat"]
+    assert detail["metadata"]["medium"] is detail["metadata"]["ph"] is None
+    assert detail["metadata"]["design_conditions"] == []
     assert not {"notes", "source_file"} & detail["metadata"].keys()
     assert not detail["has_curated_generation"]
     recipes = client.get(f"/api/runs/{new}/solutions", headers=scientist).json()["solutions"]
