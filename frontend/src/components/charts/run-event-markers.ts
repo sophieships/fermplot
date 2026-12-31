@@ -284,6 +284,15 @@ export function eventAnnotationSeries({
   };
 }
 
+export function visibleMarkerPixel(
+  hours: number,
+  toPx: (hours: number) => number,
+  inPlot: (x: number) => boolean
+) {
+  const x = toPx(hours);
+  return inPlot(x) ? x : null;
+}
+
 // A rule is one pixel wide; the reach is a steady hand either side of it.
 const EVENT_HOVER_REACH_PX = 4;
 
@@ -299,13 +308,10 @@ export function eventHoursNear(
 ): number | null {
   let nearest: { hours: number; distance: number } | null = null;
   for (const { hours } of markers) {
-    const px = toPx(hours);
+    const px = visibleMarkerPixel(hours, toPx, inPlot);
+    if (px === null) continue;
     const distance = Math.abs(px - pointerPx);
-    if (
-      distance <= EVENT_HOVER_REACH_PX &&
-      inPlot(px) &&
-      (!nearest || distance < nearest.distance)
-    ) {
+    if (distance <= EVENT_HOVER_REACH_PX && (!nearest || distance < nearest.distance)) {
       nearest = { hours, distance };
     }
   }

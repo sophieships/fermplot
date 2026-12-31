@@ -8,7 +8,9 @@ from starlette.types import Scope
 from app.core.request_logging import RequestLogFields, json_logging_enabled
 
 logger = logging.getLogger(__name__)
-_TOKEN_PATHS = frozenset({"/api/auth/invite", "/api/auth/password-reset"})
+_TOKEN_PATHS = frozenset(
+    {"/api/auth/invite", "/api/auth/password-reset", "/api/auth/oidc/callback"}
+)
 
 
 def _without_token_query(arg: object) -> object:

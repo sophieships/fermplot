@@ -14,6 +14,7 @@ export function invalidateRunListings(client: QueryClient, scopeKey: string): vo
     ['artifact-form-run-search', scopeKey],
     ['palette', scopeKey],
     ['run-facets', scopeKey],
+    ['seed-train', scopeKey],
     ['agent-credential-runs', scopeKey],
   ];
   for (const queryKey of keys) void client.invalidateQueries({ queryKey });

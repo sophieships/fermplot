@@ -33,10 +33,14 @@ export function ResetPasswordForm(): React.ReactElement {
       invalidActions={
         <>
           <Button asChild className="w-full">
-            <Link to="/forgot-password">Request a new link</Link>
+            <Link reloadDocument to="/forgot-password">
+              Request a new link
+            </Link>
           </Button>
           <Button asChild variant="outline" className="w-full">
-            <Link to="/login">Back to sign in</Link>
+            <Link reloadDocument to="/login">
+              Back to sign in
+            </Link>
           </Button>
         </>
       }

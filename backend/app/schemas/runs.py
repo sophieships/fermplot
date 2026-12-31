@@ -272,11 +272,12 @@ class RunFacetBucket(BaseModel):
     """One run-discovery facet value and its filtered run count."""
 
     value: str | float | int
+    label: str | None = Field(default=None, exclude_if=lambda value: value is None)
     count: int = Field(ge=1)
 
 
 class RunFacetField(BaseModel):
-    """Bounded facet buckets plus a separate count for absent values."""
+    """Facet buckets and a separate count for runs without a value."""
 
     buckets: list[RunFacetBucket]
     missing_count: int = Field(ge=0)
@@ -293,6 +294,7 @@ class RunFacets(BaseModel):
     model_key: RunFacetField
     operation_mode: RunFacetField
     campaign: RunFacetField
+    seed_source: RunFacetField | None = None
     seed: RunFacetField
     tags: RunFacetField
 

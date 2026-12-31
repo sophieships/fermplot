@@ -62,7 +62,8 @@ export function ArchiveRunsDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Archive {countLabel(count, 'run')}?</AlertDialogTitle>
           <AlertDialogDescription>
-            Nothing is deleted — filter by the archived status to find and restore them.
+            Nothing is deleted. Seed links remain visible. Filter by archived status to restore
+            runs.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
