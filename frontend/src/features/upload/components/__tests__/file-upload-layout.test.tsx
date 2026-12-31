@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
-import { sessionStore } from '@/__tests__/session-storage';
+import { fakeStorage, sessionStore } from '@/__tests__/session-storage';
 import { ingestionJob, ingestionResult } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import {
   inspectionOf,
@@ -59,7 +59,8 @@ async function openLayout(file: File, scopeKey = SCOPE) {
   api.on('post', FILE_KIND, { file_kind: null });
   const view = await renderUpload({ scopeKey }, { scopeKey });
   await selectFiles(file);
-  await press('Review layout');
+  fireEvent.click(await vi.waitFor(() => screen.getByRole('button', { name: 'Review layout' })));
+  await settle();
   return view;
 }
 
@@ -68,6 +69,42 @@ beforeEach(() => {
   tab = sessionStore();
   api = stubUploadApi();
 });
+
+it.each([true, false])(
+  'requires a choice before previewing a near match (exact %s)',
+  async (exact) => {
+    api.on('get', INSPECTION, {
+      ...inspectionReply(inspectionOf()),
+      library: [
+        {
+          name: 'Chi.Bio',
+          id: 'chibio',
+          exact,
+          choose_series: false,
+          changes: [],
+          draft: {
+            layout: { target: 'timeseries' },
+            channels: {},
+            sample_order: null,
+            timezone: null,
+            source_file_id: STAGED_ID,
+          },
+        },
+      ],
+    });
+    await openLayout(PLATE_FILE);
+    const builtIn = await screen.findByRole('combobox', { name: 'Built-in layout' });
+    if (!exact) {
+      expect(builtIn).toHaveValue('');
+      expect(api.requestsTo('post', PREVIEW)).toHaveLength(0);
+      fireEvent.change(builtIn, { target: { value: 'chibio' } });
+    }
+    expect(builtIn).toHaveValue('chibio');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+    await press('Approve');
+    expect(uploads(api)[0].get('source_profile_revision_id')).toBe(REVISION_ID);
+  }
+);
 
 describe('a profile revision', () => {
   function inspection(overrides: Partial<SourceFileInspection>) {
@@ -221,27 +258,66 @@ describe('a profile revision', () => {
   });
 });
 
-it('stages several selected files at once and keeps the single-file upload', async () => {
+it('switches to batch staging when more files are added', async () => {
   await renderUpload();
   const one = await selectFiles('one.csv');
   expect(await screen.findByRole('button', { name: 'Upload' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Stage / })).toBeNull();
   const others = await selectFiles('two.csv', 'three.csv');
-  fireEvent.click(await screen.findByRole('button', { name: 'Stage 3 files' }));
 
   await waitFor(() => expect(screen.getByText('3 of 3 staged')).toBeInTheDocument());
   expectStaged(api, [...one, ...others]);
-  expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Files to import' })).toBeVisible();
+});
+
+it('allows failed imports to be read again and lists remaining staged copies on return', async () => {
+  const store = fakeStorage(new Map());
+  vi.mocked(window.localStorage.setItem).mockImplementation(store.setItem);
+  vi.mocked(window.localStorage.getItem).mockImplementation(store.getItem);
+  api.on('get', SOURCE_FILE, {
+    ...stagedFile,
+    duplicate: 'ingested',
+    ingested_source: { id: STAGED_ID, name: 'failed', run_id: STAGED_ID, status: 'failed' },
+  });
+  api.on('get', INSPECTION, inspectionReply(inspectionOf()));
+  const view = await renderUpload();
+  await selectFiles('plate.csv', 'other.csv');
+  await screen.findByText('2 of 2 staged');
+  expect(screen.queryByText(/Already imported/)).toBeNull();
+  expect(screen.getByText('Duplicate of plate.csv')).toBeVisible();
+  view.unmount();
+  api.on('get', STAGE, {
+    schema_version: 1,
+    items: [stagedFile, { ...stagedFile, id: 'another', original_name: 'unrelated.csv' }],
+    next_cursor: null,
+  });
+  await renderUpload();
+  expect(await screen.findByText('Still staged from the last drop (1)')).toBeVisible();
+  expect(screen.getByText('plate.csv')).toBeVisible();
+  expect(screen.queryByText('unrelated.csv')).toBeNull();
+});
+
+it('makes the other identical file available when the first is removed', async () => {
+  api.on('get', INSPECTION, inspectionReply(inspectionOf()));
+  await renderUpload();
+  await selectFiles('R1.csv', 'R2.csv');
+  await screen.findByText('2 of 2 staged');
+  expect(screen.getByText('Duplicate of R1.csv')).toBeVisible();
+  await press('Remove R1.csv');
+  await screen.findByText('1 of 1 staged');
+  expect(screen.queryByText('Duplicate of R1.csv')).toBeNull();
+  expect(screen.getByText('Ready')).toBeVisible();
 });
 
 it('keeps a staged file staged when the selection goes down to one file and back', async () => {
   await renderUpload();
   const first = await selectFiles('a.csv', 'b.csv');
-  fireEvent.click(await screen.findByRole('button', { name: 'Stage 2 files' }));
+
   await screen.findByText('2 of 2 staged');
   fireEvent.click(screen.getByRole('button', { name: 'Remove a.csv' }));
+  await screen.findByText('1 of 1 staged');
+  expect(api.requestsTo('delete', SOURCE_FILE)).toHaveLength(1);
   const added = await selectFiles('c.csv');
-  fireEvent.click(await screen.findByRole('button', { name: 'Stage 2 files' }));
 
   await screen.findByText('2 of 2 staged');
   expectStaged(api, [...first, ...added]);
@@ -386,4 +462,23 @@ it('shows the source and its run link when the server refuses a split from a sta
     'href',
     `/runs/${STAGED}?tab=mappings#data-source-${original.id}`
   );
+});
+
+it('keeps folder paths and continues after an unreadable file', async () => {
+  api.on('get', INSPECTION, inspectionReply(inspectionOf()));
+  api.on('post', STAGE, inTurn(refusal(413, { code: 'upload_too_large' }), stagedReceipt()));
+  await renderUpload();
+  const files = ['A', 'B'].map((folder) => {
+    const file = textFile('offline.csv');
+    Object.defineProperty(file, 'webkitRelativePath', { value: folder + '/offline.csv' });
+    return file;
+  });
+  fireEvent.change(screen.getByLabelText('Browse for folder'), { target: { files } });
+  const useName = await screen.findByRole('button', { name: 'Use offline as the new run name' });
+  expect(screen.queryByText('Ready')).toBeNull();
+  fireEvent.click(useName);
+  expect(await screen.findByText('Ready')).toBeVisible();
+  expect(screen.getByText('A/offline.csv')).toBeVisible();
+  expect(screen.getByText('B/offline.csv')).toBeVisible();
+  expect(screen.getByText(/Not readable · This file exceeds/)).toBeVisible();
 });

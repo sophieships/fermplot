@@ -21,9 +21,7 @@ describe('formatComparisonError', () => {
           },
         })
       )
-    ).toBe(
-      "Comparison compatibility check failed: unit_mismatch: Metric 'titer' has multiple units"
-    );
+    ).toBe("Comparison compatibility check failed: Metric 'titer' has multiple units");
   });
 
   it('names a validation array as a bad request, not a compatibility failure', () => {
@@ -42,7 +40,7 @@ describe('formatComparisonError', () => {
       )
     ).toBe(
       'Invalid comparison request: List should have at least 2 items; ' +
-        'max_points_per_series: Input should be less than 20000'
+        'Input should be less than 20000'
     );
   });
 
@@ -66,6 +64,8 @@ describe('formatComparisonError', () => {
 
   it('falls back to the exception’s own words when there is no detail to read', () => {
     expect(formatComparisonError(new Error('Network error'))).toBe('Network error');
-    expect(formatComparisonError(apiError(404, { detail: null }))).toBe('API Error: 404 Not Found');
+    expect(formatComparisonError(apiError(404, { detail: null }))).toBe(
+      'This item is unavailable. Check your workspace and reload.'
+    );
   });
 });

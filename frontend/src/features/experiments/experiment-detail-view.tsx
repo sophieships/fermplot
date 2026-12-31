@@ -3,6 +3,7 @@ import { getRouteApi, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
+import { Notes } from '@/components/notes/notes';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -63,14 +64,14 @@ function ExperimentDetailContent({
   captureId,
 }: {
   experimentId: string;
-  initialTab: 'results' | 'overview';
+  initialTab: 'results' | 'overview' | 'runs' | 'conditions';
   captureId?: string;
 }) {
   // A malformed id is a 422 server-side; it can name nothing, so it reads as not found
   // without a request.
   const validId = UuidSchema.safeParse(experimentId).success ? experimentId : null;
   const query = useExperiment(validId);
-  const [tab, setTab] = useState<string>(initialTab);
+  const [tab, setTab] = useState<string>(initialTab === 'conditions' ? 'design' : initialTab);
   const [bindingRequest, setBindingRequest] = useState(0);
   const experiment = isAccessRefusal(query.error) ? undefined : query.data;
 
@@ -119,6 +120,7 @@ function ExperimentDetailContent({
         titleAside={<ExperimentStatusBadge status={experiment.status} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Notes subject="experiment" id={experiment.id} />
             <ExperimentAuthoring experiment={experiment} />
             <ExperimentLifecycle experiment={experiment} />
             <ExperimentDuplicate experiment={experiment} />
@@ -218,6 +220,7 @@ function ExperimentDetailContent({
         <TabsContent value="design" forceMount hidden={tab !== 'design'} className="min-w-0">
           <ExperimentDesign
             experiment={experiment}
+            initialConditions={initialTab === 'conditions'}
             active={tab === 'design'}
             onAssignRuns={() => {
               setTab('runs');
@@ -245,7 +248,8 @@ function ExperimentDetailContent({
 export default function ExperimentDetailView({ experimentId }: { experimentId: string }) {
   const search = experimentRoute.useSearch({ shouldThrow: false });
   const captureId = UuidSchema.safeParse(search?.effectsCapture).data;
-  const initialTab = search?.tab === 'results' ? 'results' : 'overview';
+  const tab = search?.tab;
+  const initialTab = tab === 'runs' || tab === 'conditions' || tab === 'results' ? tab : 'overview';
   return (
     <PageContainer className="min-w-0">
       <ExperimentDetailContent

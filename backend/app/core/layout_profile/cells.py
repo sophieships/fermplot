@@ -39,7 +39,14 @@ _YEAR = r"(?P<year>\d{4})"
 _CLOCK = r" +(?P<hour>\d{1,2}):(?P<minute>\d{2})"
 _SECONDS = r":(?P<second>\d{2})(?P<fraction>\.\d{1,6})?"
 _MERIDIEM = r" (?P<meridiem>[AaPp][Mm])"
+_LOCAL_YEAR = r"(?P<year>\d{4}|\d{2})"
+_SEP = r"(?P<separator>[./-])"
+_TIME = (
+    rf"(?:[ T]+(?P<hour>\d{{1,2}}):(?P<minute>\d{{2}})(?:{_SECONDS})? *(?P<meridiem>[AaPp][Mm])?)?"
+)
 TIMESTAMP_PATTERNS: dict[TimestampFormat, re.Pattern[str]] = {
+    "day_first": re.compile(rf"{_DAY}{_SEP}{_MONTH}(?P=separator){_LOCAL_YEAR}{_TIME}", re.ASCII),
+    "month_first": re.compile(rf"{_MONTH}{_SEP}{_DAY}(?P=separator){_LOCAL_YEAR}{_TIME}", re.ASCII),
     "dd.mm.yyyy hh:mm:ss": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
     "mm/dd/yyyy hh:mm:ss am/pm": re.compile(
         rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}{_SECONDS}{_MERIDIEM}", re.ASCII
@@ -162,25 +169,33 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
     if match is None:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, f"does not match the declared format {form!r}")
     parts = match.groupdict()
-    hour = int(parts["hour"])
+    year = int(parts["year"])
+    if len(parts["year"]) == 2:
+        year += 2000 if year < 30 else 1900
+    hour = int(parts["hour"] or 0)
     meridiem = parts.get("meridiem")
     if meridiem is not None:
         if not 1 <= hour <= 12:
             raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has an hour outside 1 to 12 with AM/PM")
         hour = hour % 12 + (12 if meridiem.casefold() == "pm" else 0)
+    if hour > 23 or int(parts["minute"] or 0) > 59 or int(parts.get("second") or 0) > 59:
+        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside the clock range")
     fraction = parts.get("fraction") or ""
     try:
         stamp = datetime(  # noqa: DTZ001 - a wall time the declared timezone places later
-            int(parts["year"]),
+            year,
             int(parts["month"]),
             int(parts["day"]),
             hour,
-            int(parts["minute"]),
+            int(parts["minute"] or 0),
             int(parts.get("second") or 0),
             int(fraction[1:].ljust(6, "0")) if fraction else 0,
         )
     except ValueError:
-        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "names no real date and time") from None
+        raise CellRejected(
+            "timestamp_calendar_invalid",
+            "is not a calendar date and time in this order. Check the date order",
+        ) from None
     return stamp
 
 

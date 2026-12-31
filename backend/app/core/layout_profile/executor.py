@@ -1,4 +1,4 @@
-"""Executing a layout profile over an export: every cell read, or the file refused."""
+"""Execute a reviewed layout and account for readings that cannot be placed."""
 
 from __future__ import annotations
 
@@ -18,8 +18,12 @@ from app.core.layout_profile.cells import (
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
-from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
+from app.core.layout_profile.grammar import LayoutProfile, TableLayout, WorkbookContainer
+from app.core.layout_profile.record_batch import RecordBatch, RecordBuffer
+from app.core.layout_profile.records import raw_record
 from app.core.layout_profile.refusal import (
+    LAYOUT_CELL_ERROR,
+    LAYOUT_FORMULA_UNCACHED,
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
     LAYOUT_SEVERAL_SERIES,
@@ -30,7 +34,7 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.units import check_time_units, wide_units
-from app.core.layout_profile.unread_rows import Unread
+from app.core.layout_profile.unread_rows import Omissions, Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
 from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, cell_value
 from app.core.parse_refusal_codes import (
@@ -39,16 +43,13 @@ from app.core.parse_refusal_codes import (
     TIME_MISSING,
     TIME_NOT_NUMERIC,
 )
-from app.core.record_producers import OriginKind, ParseResult, RawRecord, stated_unit
-from app.core.strict_timestamp import ParsedTimestamp
+from app.core.record_producers import OriginKind, ParseResult, RawRecord
+from app.core.strict_timestamp import TIMESTAMP_FORMAT_INVALID, ParsedTimestamp
 
 MAX_RECORDS = 2_000_000
-FINITE_CONDITION = "finite"
 
 
 class _Execution:
-    """One pass over one file: its clocks, first values, row counts and records."""
-
     def __init__(
         self,
         profile: LayoutProfile,
@@ -72,12 +73,13 @@ class _Execution:
         self.tag_position = next(iter(profile.positions("tag")), None)
         self.unit_position = next(iter(profile.positions("unit")), None)
         self.units = wide_units(profile, table, self.missing)
-        self.records: list[RawRecord] = []
+        self.buffer = RecordBuffer(table.header_index + 1)
         self.clocks: dict[object, tuple[int, str, float]] = {}
-        self.first_at_instant: dict[tuple[str, datetime], int] = {}
+        self.first_at_instant: dict[str, tuple[datetime, int]] = {}
         self.identifiers: dict[int, tuple[int, str]] = {}
         self.first_key: tuple[int, str] | None = None
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
+        self.omissions = Omissions()
         self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
 
     def _value_column(self, position: int) -> ValueColumn:
@@ -112,8 +114,10 @@ class _Execution:
             **extra,
         )
 
-    def run(self) -> None:
-        """Account for every data row, or raise the refusal of the first one that does not fit."""
+    def run(self, batch: RecordBatch | None = None) -> None:
+        self.buffer.batch = batch
+        if batch is not None:
+            self.omissions.offset = batch.omission_offset
         check_time_units(self.profile, self.table, self.times, self.missing)
         if self.profile.series is None:
             require_one_series(self.table.series_rows)
@@ -138,14 +142,22 @@ class _Execution:
             elif self.unread.holds(index, cells):
                 self.counts["rows_unread"] += 1
             elif self._selected(index, cells):
-                self.counts["rows_read"] += 1
+                before, lost = self.buffer.count, self.omissions.count
                 self._read_row(index, cells)
+                if self.buffer.count > before:
+                    self.omissions.kept_rows += 1
+                elif self.omissions.count > lost:
+                    self.omissions.lost_rows += 1
+                    continue
+                self.counts["rows_read"] += 1
             else:
                 self.counts["rows_excluded"] += 1
         self.unread.require_texts()
+        self.omissions.require_majority()
+
+        self.buffer.finish()
 
     def series_key(self, index: int, cells: Sequence[Cell]) -> str | None:
-        """Return the row's series key, None without one, checking its identifier columns."""
         for position in self.identifier_positions:
             text = cell_text(cells[position])
             if is_missing(text, self.missing):
@@ -199,12 +211,27 @@ class _Execution:
             )
         return True
 
+    def _fault(self, index: int, position: int, text: str, field: str) -> LayoutRefusal:
+        if text.startswith("="):
+            return self._refuse(
+                LAYOUT_FORMULA_UNCACHED,
+                "is a formula with no cached value",
+                index,
+                position,
+                text,
+                field,
+            )
+        return self._refuse(LAYOUT_CELL_ERROR, "is an Excel error", index, position, text, field)
+
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         tag = self._tag(index, cells) if self.long else None
-        times: dict[int, When | None] = {}
+        times: dict[int, When | LayoutRefusal | None] = {}
         for position in self.times:
             cell = cells[position]
             text = cell_text(cell)
+            if self.table.flagged(index, position):
+                times[position] = self._fault(index, position, text, self._time_field(position))
+                continue
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 times[position] = None
                 continue
@@ -218,9 +245,13 @@ class _Execution:
                     column_name=self.find[position],
                 )
             except CellRejected as exc:
-                raise self._refuse(
+                error = self._refuse(
                     exc.code, exc.rule, index, position, text, self._time_field(position)
-                ) from exc
+                )
+                if exc.code.startswith("timestamp_") and exc.code != TIMESTAMP_FORMAT_INVALID:
+                    raise error from exc
+                times[position] = error
+                continue
             times[position] = when
             if tag is None:
                 self._advance(position, index, position, text, when)
@@ -268,35 +299,49 @@ class _Execution:
         index: int,
         cells: Sequence[Cell],
         position: int,
-        times: dict[int, When | None],
+        times: dict[int, When | LayoutRefusal | None],
         tag: str | None,
     ) -> None:
         cell = cells[position]
         text = cell_text(cell)
+        if not text.strip():
+            return
+        name = self.find[position] if tag is None else tag
+        time_position = self._value_column(position).time_column
+        when = times[time_position]
+        time_text = cell_text(cells[time_position])
+        if when is None:
+            when = self._refuse(
+                TIME_MISSING,
+                "is missing a time",
+                index,
+                time_position,
+                time_text,
+                self._time_field(time_position),
+                value_column=echo(self.find[position]),
+            )
+        if self.table.flagged(index, position):
+            when = self._fault(index, position, text, "value")
+        if isinstance(when, LayoutRefusal):
+            self.omissions.add(
+                when, name, text, position, self.table.where(index, position), time_text
+            )
+            return
         if isinstance(cell, str) and is_missing(cell, self.missing):
-            if not cell.strip():
-                return
             value = None
         else:
             try:
                 value = cell_value(cell, self.profile.number.decimal)
             except CellRejected as exc:
-                raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
-        time_position = self._value_column(position).time_column
-        when = times[time_position]
-        if when is None:
-            raise self._refuse(
-                TIME_MISSING,
-                f"is missing for the reading in column {echo(self.find[position])!r}",
-                index,
-                time_position,
-                cell_text(cells[time_position]),
-                self._time_field(time_position),
-                value_column=echo(self.find[position]),
-            )
-        name = self.find[position] if tag is None else tag
+                error = self._refuse(exc.code, exc.rule, index, position, text, "value")
+                self.omissions.add(
+                    error, name, text, position, self.table.where(index, position), time_text
+                )
+                return
         if isinstance(when, ParsedTimestamp):
-            first = self.first_at_instant.setdefault((name, when.utc), index)
+            previous = self.first_at_instant.get(name)
+            first = previous[1] if previous is not None and previous[0] == when.utc else index
+            self.first_at_instant[name] = (when.utc, first)
             context = {}
             if isinstance(self.table, SheetTable):
                 context = self.table.timestamp_context(index, time_position, first)
@@ -314,63 +359,26 @@ class _Execution:
                     previous_row=first + 1,
                     **context,
                 )
-        if len(self.records) >= self.max_records:
-            raise bound_refusal("records", self.max_records, len(self.records) + 1, row=index + 1)
+        count = self.buffer.count
+        if count >= self.max_records:
+            raise bound_refusal("records", self.max_records, count + 1, row=index + 1)
         unit = self.units[position]
         if tag is not None and self.unit_position is not None:
             unit = self._unit(cell_text(cells[self.unit_position]))
-        self.records.append(
-            self._record(index, cells, position, time_position, when, name, unit, value)
+        self.buffer.append(
+            raw_record(
+                self.profile,
+                self.table,
+                index,
+                cells,
+                position,
+                time_position,
+                when,
+                name,
+                unit,
+                value,
+            )
         )
-
-    def _record(
-        self,
-        index: int,
-        cells: Sequence[Cell],
-        position: int,
-        time_position: int,
-        when: When,
-        name: str,
-        unit: str | None,
-        value: float | None,
-    ) -> RawRecord:
-        text = cell_text(cells[position])
-        condition = FINITE_CONDITION
-        if value is None:
-            condition = "nan" if text.strip().casefold() in {"nan", "-nan"} else "invalid_lexical"
-        record: RawRecord = {
-            "row_index": index,
-            "column_name": name,
-            "column_position": position,
-            "time_column_position": time_position,
-            "coordinate_frame": "source_relative",
-            "time_raw": cell_text(cells[time_position]),
-            "time_hours": 0.0,
-            "ts_utc": None,
-            "value_raw": text,
-            "value_numeric": value,
-            "value_condition": condition,
-            "unit_raw": stated_unit(unit),
-            "raw_metadata": None,
-            "channel_descriptor": {
-                "header": self.find[position],
-                "tag": name if self.long else None,
-                "unit": unit,
-                **self.table.descriptor(position),
-            },
-        }
-        if isinstance(when, ParsedTimestamp):
-            record["coordinate_frame"] = "absolute_utc"
-            record["ts_utc"] = when.utc
-            record["timestamp_timezone"] = when.timezone
-            record["source_offset"] = when.source_offset
-            record["raw_metadata"] = {
-                "timestamp_timezone": when.timezone,
-                "source_offset": when.source_offset,
-            }
-        else:
-            record["time_hours"] = when
-        return record
 
     def _projected(self, record: RawRecord, origin: datetime) -> datetime:
         try:
@@ -389,13 +397,15 @@ class _Execution:
     def result(self, origin_ts_utc: datetime | None, origin_kind: OriginKind | None) -> ParseResult:
         """Place every record on the run's elapsed axis and report the file's accounting."""
         declared = origin_kind == "declared"
-        instants = [record["ts_utc"] for record in self.records if record["ts_utc"] is not None]
+        instants = [
+            record["ts_utc"] for record in self.buffer.records if record["ts_utc"] is not None
+        ]
         origin = elapsed_origin(origin_ts_utc, instants, declared=declared)
         relative = not any(
             isinstance(self._time_column(position).time, Timestamp) for position in self.times
         )
         per_channel: dict[str, int] = {}
-        for record in self.records:
+        for record in self.buffer.records:
             per_channel[record["column_name"]] = per_channel.get(record["column_name"], 0) + 1
             ts_utc = record["ts_utc"]
             if ts_utc is not None:
@@ -412,7 +422,7 @@ class _Execution:
         )
         return {
             "success": True,
-            "raw_records": self.records,
+            "raw_records": self.buffer.records,
             "metadata": {
                 "total_rows": self.table.total_rows,
                 "preamble_sample": list(islice(preamble, 20)),
@@ -433,16 +443,17 @@ class _Execution:
                         else header_index + self.table.header_rows + 1
                     ),
                     **self.counts,
+                    **self.omissions.accounting(),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,
-                    "records_per_channel": per_channel,
+                    "records_per_channel": self.buffer.counts or per_channel,
                     **self.table.accounting(),
                 },
             },
         }
 
 
-def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
+def read_file(data: bytes, profile: TableLayout) -> Table | SheetTable:
     """Return the table the profile's container finds in the file.
 
     Raises:
@@ -462,20 +473,12 @@ def execute(
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
+    batch: RecordBatch | None = None,
 ) -> ParseResult:
-    """Read all raw records or refuse the file, naming the rule and the cell.
-
-    Args:
-        data: File bytes.
-        profile: Validated layout.
-        timezone: IANA zone for naive timestamps.
-        origin_ts_utc: Run origin, if known.
-        origin_kind: Whether the origin was declared or derived.
-        max_records: Maximum readings before refusal.
-    """
+    """Read the full selection, retaining only the requested evidence during preview."""
     try:
         execution = _Execution(profile, read_file(data, profile), timezone, max_records)
-        execution.run()
+        execution.run(batch)
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:
         return {

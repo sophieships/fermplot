@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
 from app.models.core import Acquisition
-from app.models.domain import DataSource, IngestionJob, MeasurementChannel, Run, Species
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    MeasurementChannel,
+    Run,
+    RunTemplate,
+    Species,
+)
 from app.services.superseded_snapshots import write_channel_snapshot_file
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -36,13 +43,22 @@ OPERATIONS = [
 OPENING = {"species": "product", "reason": "Absent at inoculation"}
 SOLUTION = {"name": "Feed", "lines": []}
 REASON = {"change_reason": "correction"}
+EVENT_FILE = {"filename": "events.csv", "content": "VGltZSxFdmVudAowLFN0YXJ0Cg=="}
 BODIES = {
+    "PUT /api/reference-sets/{set_id}": {"name": "Seed train", "run_ids": [str(uuid4())]},
+    "POST /api/runs/{run_id}/event-import/preview": EVENT_FILE,
+    "POST /api/runs/{run_id}/event-import": {
+        **EVENT_FILE,
+        "columns": {"time": 0, "label": 1, "clock": {"kind": "elapsed", "unit": "h"}},
+        "digest": "0" * 64,
+    },
     "PATCH /api/runs/{run_id}": {"description": None, **REASON},
     "PUT /api/runs/{run_id}/operation-mode": {"operation_mode": None, **REASON},
     "POST /api/runs/{run_id}/events": {"event_type": ""},
     "PATCH /api/runs/{run_id}/events/{event_id}": {"event_kind": "harvest", **REASON},
     "POST /api/runs/{run_id}/phases": {"phase_type": "production", "start_time_hours": 0},
     "PUT /api/runs/{run_id}/phases/{phase_id}": {"description": None, **REASON},
+    "POST /api/runs/{run_id}/seed-links": {"remove": str(uuid4()), **REASON},
     "PUT /api/runs/{run_id}/opening-amounts": OPENING,
     "PUT /api/experiments/{experiment_id}/opening-amounts": OPENING,
     "POST /api/runs/{run_id}/solutions": SOLUTION,
@@ -63,6 +79,7 @@ BODIES = {
 }
 V2 = {"series_representation": "acquisition-v2"}
 QUERIES = {
+    "DELETE /api/run-templates/{template_id}": {"digest": "0" * 64},
     "GET /api/runs/{run_id}/data": V2,
     "DELETE /api/runs/{run_id}": {"change_reason": "cleanup"},
 }
@@ -129,7 +146,32 @@ def _seed_superseded_snapshot(study):
     return str(job_id)
 
 
+def _seed_reference(client, headers, study):
+    response = send(
+        client,
+        headers,
+        "POST /api/reference-sets",
+        body={"name": "Seed train", "run_ids": [str(study.run_ids[1])]},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["result"]["id"]
+
+
 def _run_identifiers(path, study, ids, client, headers):
+    if "{set_id}" in path:
+        return ids(study, set_id=_seed_reference(client, headers, study))
+    if "{template_id}" in path:
+        preview = client.get(f"/api/runs/{study.run_ids[0]}/setup", headers=headers).json()
+        created = client.post(
+            "/api/run-templates",
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json={
+                "source": preview["source"],
+                "name": "Test",
+                "fields": preview["setup"]["fields"],
+            },
+        )
+        return ids(study, template_id=created.json()["result"]["id"])
     if "{event_id}" not in path:
         return ids(study)
     created = client.post(
@@ -200,7 +242,7 @@ def test_runs(
             )
         elif case.method == "DELETE" and case.operation.path == CALIBRATION:
             seed_calibration(client, case.path_parameters, headers)
-        elif case.method == "DELETE":
+        elif case.method == "DELETE" and "{run_id}" in case.operation.path:
             with Session(series_study.engine) as db:
                 target = Run(
                     id=uuid4(),
@@ -237,6 +279,10 @@ def test_runs(
 
 
 def _names_missing_target(case, response, identifiers, acquisition_ids, study):
+    if case.operation.path == "/api/runs/compare/pca":
+        return response.json() == {"detail": {"code": "comparison_runs_not_found"}} and any(
+            key not in {str(run) for run in study.run_ids} for key in case.body["run_ids"]
+        )
     query = case.query or {}
     if response.json() == {"detail": {"code": "metric_not_found"}}:
         return case.operation.path.endswith("/growth-suggestion") and "metric_id" in query
@@ -244,6 +290,22 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
         return True
+    runs = set(map(str, study.run_ids))
+    named_runs = ("/api/reference-sets", "/api/runs/export.xlsx")
+    if case.operation.path.startswith(named_runs) and case.method in {"POST", "PUT"}:
+        return not runs.issuperset(
+            case.body if isinstance(case.body, list) else case.body["run_ids"]
+        )
+    if case.operation.path.endswith("/seed-links"):
+        links = case.body.get("add") or [{}]
+        named = {link.get(key) for link in links for key in ("run_id", "source_run_id")} - {None}
+        return case.path_parameters["run_id"] not in named or not named <= runs
+    if case.method == "POST" and case.operation.path in ("/api/runs", "/api/run-templates"):
+        source = case.body["source"]
+        model = Run if source["kind"] == "run" else RunTemplate
+        with Session(study.engine) as db:
+            row = db.get(model, source["id"])
+            return row is None or row.workspace_id != DEVELOPMENT_SANDBOX_ID
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]
@@ -303,6 +365,7 @@ def run_requests(series_study, authed_client, principal_factory):
     solution_id = _seed_solution(client, run_id, headers)
     rows = {
         "run_id": run_id,
+        "set_id": _seed_reference(client, headers, series_study),
         "experiment_id": str(series_study.experiment_id),
         "event_id": created("events", {"event_type": "Harvest"}),
         "phase_id": created("phases", {"phase_type": "production", "start_time_hours": 0}),
@@ -312,6 +375,24 @@ def run_requests(series_study, authed_client, principal_factory):
         "job_id": str(uuid4()),
     }
     return client, headers, rows
+
+
+def test_seed_transfer_appears_in_workspace_links(series_study, authed_client):
+    client = authed_client(series_study)
+    headers = authorized_headers(series_study.actor)
+    path = {"run_id": str(series_study.run_ids[0])}
+    added = send(
+        client,
+        headers,
+        "POST /api/runs/{run_id}/seed-links",
+        path=path,
+        body={"add": [{**path, "bank": "Vial A"}], **REASON},
+    )
+    assert added.status_code == 200, added.text
+    read = send(client, headers, "GET /api/seed-links")
+    assert read.status_code == 200, read.text
+    (link,) = read.json()["links"]
+    assert (link["run_id"], link["bank"]) == (path["run_id"], "Vial A")
 
 
 def test_run_requests_for_a_missing_row_answer_not_found(run_requests):

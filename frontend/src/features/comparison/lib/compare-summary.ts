@@ -82,7 +82,12 @@ export function summaryColumnFormat(
     return { name, unit: null, mixed: true, digits };
   }
   const [unit = metric.unit] = units;
-  return { name: panelName ?? metric.name, unit, mixed: false, digits };
+  return {
+    name: panelName ?? metricNameWithoutUnit(metric.name, unit),
+    unit,
+    mixed: false,
+    digits,
+  };
 }
 
 export function columnKey(column: CompareColumn): string {

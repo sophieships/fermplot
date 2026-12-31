@@ -1,8 +1,5 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { AnalysisTab } from '@/features/runs/components/analysis-tab';
-import { AssaysTab } from '@/features/runs/components/assays-tab';
-import { CurationPanel } from '@/features/runs/components/curation-panel';
-import { DataSourcesPanel } from '@/features/runs/components/data-sources-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { EventsTab } from '@/features/runs/components/events-tab';
 import { FlaggedPointsPanel } from '@/features/runs/components/flagged-points-panel';
@@ -12,8 +9,20 @@ import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
 import type { KindedRunEventSummary, RunDetail } from '@/lib/api/endpoints/runs';
+import { dynamic } from '@/lib/dynamic';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
+
+const loading = () => <Skeleton className="h-40 w-full" />;
+const AnalysisTab = dynamic(() => import('./analysis-tab').then((m) => m.AnalysisTab), { loading });
+const AssaysTab = dynamic(() => import('./assays-tab').then((m) => m.AssaysTab), { loading });
+const CurationPanel = dynamic(() => import('./curation-panel').then((m) => m.CurationPanel), {
+  loading,
+});
+const DataSourcesPanel = dynamic(
+  () => import('./data-sources-panel').then((m) => m.DataSourcesPanel),
+  { loading }
+);
 
 interface RunTabsProps {
   run: RunDetail;
@@ -85,6 +94,7 @@ export function RunTabs({
           <FlaggedPointsPanel runId={run.id} dataRevision={run.data_revision} cell={pointCell} />
         )}
         <DataTab
+          draft={run.status === 'draft'}
           runId={run.id}
           dataRevision={run.data_revision}
           hasGasSource={run.has_gas_source}

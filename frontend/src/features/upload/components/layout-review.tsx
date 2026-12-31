@@ -25,6 +25,7 @@ import { ruleControls } from './layout-review-rules';
 import { LayoutReviewTable } from './layout-review-table';
 import { LazyLayoutReviewExtend } from './lazy-layout-review-extend';
 
+const LibraryReview = lazy(() => import('./library-review'));
 const LayoutReviewSplit = lazy(() =>
   import('./layout-review-split').then((module) => ({ default: module.LayoutReviewSplit }))
 );
@@ -49,18 +50,24 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
  */
 export function LayoutReview({
   file,
+  existingId,
+  dropRuns,
+  onSplit,
   timezone,
   busy,
   blockedReason,
   onUpload,
 }: {
   file: File;
+  existingId?: string;
+  dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
+  onSplit?: (id: string) => void;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
   onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
 }) {
-  const review = useLayoutReview(file, timezone);
+  const review = useLayoutReview(file, timezone, existingId);
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
@@ -94,6 +101,8 @@ export function LayoutReview({
           timezone={timezone || null}
           recovery={{
             recovering: review.splitting.recovering,
+            dropRuns,
+            onSplit,
             retainStage: review.retainStage,
             releaseStage: review.releaseStage,
           }}
@@ -122,6 +131,21 @@ export function LayoutReview({
   const table = (
     <LayoutReviewTable review={review} inspection={inspection.data} requireSheet={requireSheet} />
   );
+  if (review.library?.length) {
+    return (
+      <Suspense fallback={<Skeleton className="h-40" />}>
+        <LibraryReview
+          items={review.library}
+          stagedId={stagedId}
+          timezone={timezone}
+          busy={busy}
+          blockedReason={blockedReason}
+          onUpload={onUpload}
+          onReview={() => review.route('new')}
+        />
+      </Suspense>
+    );
+  }
   if (extending) {
     const { match, extend } = opened;
     const next = match?.next_revision;
@@ -169,6 +193,7 @@ export function LayoutReview({
     return (
       <LayoutReviewMatch
         matches={opened.offer}
+        action={existingId ? 'Use layout' : 'Upload'}
         busy={working}
         blockedReason={blockedReason}
         stagedId={stagedId}
@@ -256,6 +281,7 @@ export function LayoutReview({
       {draft.profile && preview.data && (
         <LayoutReviewPreview
           preview={preview.data.preview}
+          loadOmissions={preview.data.loadOmissions}
           zone={timezone}
           stale={stale}
           rule={ruleControls(review.rules, channels, working)}

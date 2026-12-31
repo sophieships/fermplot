@@ -224,14 +224,6 @@ it('requires a fresh preview when the reviewed bindings have changed', async () 
   expect(stagedFiles(api)).toHaveLength(1);
 });
 
-it('requires one source file before staging', async () => {
-  await select('run.csv', 'second.csv');
-  const upload = await screen.findByRole('button', { name: 'Upload' });
-  expect(upload).toHaveAccessibleDescription('Select one file for a specified schema.');
-  expect(upload).toBeDisabled();
-  expect(stagedFiles(api)).toEqual([]);
-});
-
 it('shows a catalog header without changing the file or accepting a correction', async () => {
   api.on('get', '/api/metrics', {
     metrics: [metricFixture('lactate_conc', 'Lactate concentration', { default_unit_id: 'grams' })],

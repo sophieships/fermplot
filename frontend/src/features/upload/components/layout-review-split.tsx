@@ -219,7 +219,9 @@ export function LayoutReviewSplit({
   const duplicateReasonId = useId();
   const duplicate =
     split.splitId === null &&
-    (split.duplicateRefusal !== null || detail.data?.duplicate === 'ingested');
+    (split.duplicateRefusal !== null ||
+      (detail.data?.duplicate === 'ingested' &&
+        (!detail.data.imported_series || !split.rows.length)));
   const source = split.duplicateRefusal ?? detail.data?.ingested_source;
   return (
     <section aria-labelledby="layout-split-heading" className="mt-6 space-y-5">

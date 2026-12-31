@@ -59,6 +59,7 @@ const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms))
 async function openWithFile(name = 'data.csv') {
   const view = await renderUpload();
   await selectFiles(name);
+  await act(() => vi.dynamicImportSettled());
   return view;
 }
 
@@ -97,7 +98,9 @@ describe('FileUpload durable ingestion progress', () => {
     await openWithFile();
     await press('Upload');
     expect(
-      screen.getByText('Failed to upload data.csv: The server is out of storage for uploads.')
+      screen.getByText(
+        'Failed to upload data.csv: The server is out of storage for uploads. Ask an administrator to free space.'
+      )
     ).toBeInTheDocument();
   });
 
@@ -125,7 +128,9 @@ describe('FileUpload durable ingestion progress', () => {
 
     const kind = readAs();
     expect(kind).toHaveDisplayValue('Another layout, reviewed');
-    expect(screen.getByRole('button', { name: 'Review layout' })).toBeEnabled();
+    expect(
+      await vi.waitFor(() => screen.getByRole('button', { name: 'Review layout' }))
+    ).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
 
     fireEvent.change(kind, { target: { value: 'assay' } });
@@ -149,9 +154,14 @@ describe('FileUpload durable ingestion progress', () => {
       refusal(422, { extension, code: 'layout_workbook_format_unsupported', message })
     );
     await openWithFile(`export${extension}`);
-    await press('Review layout');
+    fireEvent.click(await vi.waitFor(() => screen.getByRole('button', { name: 'Review layout' })));
+    await settle();
 
-    expect(screen.getByText(message)).toBeVisible();
+    expect(
+      screen.getByText(
+        'The workbook format is unsupported. Save a copy as .xlsx and select it again.'
+      )
+    ).toBeVisible();
     expect(api.requestsTo('get', INSPECTION)).toEqual([]);
   });
 
@@ -277,6 +287,15 @@ describe('FileUpload durable ingestion progress', () => {
     expect(uploads(api)).toHaveLength(1);
   });
 
+  it('shows a local timestamp format for a plain CSV without forcing UTC', async () => {
+    api.on('get', JOB, job('dead_letter', { error_code: 'timestamp_format_invalid' }));
+    await submitUpload();
+    await advance(1000);
+    expect(
+      screen.getByText(/time zone selected above, in the format 2026-06-01 14:00\./)
+    ).toBeVisible();
+  });
+
   it('renders a safe terminal failure and resumes polling after retry', async () => {
     api.on(
       'get',
@@ -290,7 +309,7 @@ describe('FileUpload durable ingestion progress', () => {
     await submitUpload();
     await advance(1000);
 
-    expect(screen.getByText('Ingestion could not be completed')).toBeInTheDocument();
+    expect(screen.getByText(/^Could not import /)).toBeInTheDocument();
     await press('Retry ingestion');
 
     const retries = api.requestsTo('post', RETRY_JOB);
@@ -319,7 +338,9 @@ describe('FileUpload durable ingestion progress', () => {
     const [first, second] = api.requestsTo('post', RETRY_JOB).map(replayKey);
     expect(second).toBe(first);
     expect(
-      screen.getByText('Retry could not be queued: This ingestion job can no longer be retried.')
+      screen.getByText(
+        'Retry could not be queued: This import cannot be retried. Check the file and upload a corrected copy.'
+      )
     ).toBeInTheDocument();
   });
 

@@ -240,7 +240,7 @@ def test_a_split_checks_the_studys_etag_and_refuses_a_bound_unit(splitting):
 def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(splitting):
     client, engine = splitting
     wells = ["A01", "A02", "A03", "A04"]
-    staged_id = _staged(client, _plate(wells, bad=("A02", 1)))
+    staged_id = _staged(client, _plate(wells, hours=2, bad=("A02", 1)))
     rows = [{"series": well, "new_run_name": f"Plate {well}"} for well in wells]
 
     split = _split(client, staged_id, rows)
@@ -259,7 +259,7 @@ def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(split
 
     again = _plain_upload(
         client,
-        content=_plate(wells, bad=("A02", 1)),
+        content=_plate(wells, hours=2, bad=("A02", 1)),
         filename="plate.csv",
         run_id=outcome["series"][1]["run"]["id"],
         layout_profile=json.dumps({**PROFILE, "series": {"select": "A02"}}),
@@ -270,9 +270,7 @@ def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(split
 
 
 @pytest.mark.parametrize(("read_under", "shape"), [("inline", "labels"), ("revision", "key")])
-def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
-    splitting, read_under, shape
-):
+def test_an_error_that_loses_half_one_series_refuses_only_that_series(splitting, read_under, shape):
     client, engine = splitting
     profile, sheet, example_sheet, cell = SHAPES[shape]
     staged_id = _staged(client, one_sheet(sheet), filename="vessels.xlsx")
@@ -283,23 +281,14 @@ def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
         _, revision_id = _approved_revision(client, {}, example, reviewed)
         layout = {"source_profile_revision_id": revision_id}
     rows = [{"series": well, "new_run_name": f"Vessel {well}"} for well in ("A01", "A02")]
-    before = _counts(engine)
-
-    refused = _split(client, staged_id, rows, layout=layout)
-    assert refused.status_code == 422, refused.text
-    assert (refused.json()["detail"]["code"], refused.json()["detail"]["cell"]) == (
-        "layout_cell_error",
-        cell,
-    )
-    assert _counts(engine) == before
-
-    split = _split(client, staged_id, rows[:1], layout=layout)
+    split = _split(client, staged_id, rows, layout=layout)
     assert split.status_code == 202, split.text
-    _drain(engine, 1)
+    _drain(engine, 2, refused=1)
     outcome = _outcome(client, split.json()["result"]["id"])
-    assert [(entry["series"], entry["status"]) for entry in outcome["series"]] == [
-        ("A01", "completed")
-    ]
+    kept, lost = outcome["series"]
+    assert (kept["series"], kept["status"]) == ("A01", "completed")
+    assert (lost["series"], lost["failure"]["code"]) == ("A02", "layout_cell_error")
+    assert cell in lost["failure"]["message"]
     with Session(engine) as db:
         channels = db.scalars(
             select(MeasurementChannel).where(
@@ -412,3 +401,16 @@ def test_the_database_keeps_a_split_series_immutable_and_tied_to_its_split_recei
         )
         == "23505"
     )
+
+
+def test_one_missing_reading_is_counted_only_in_its_split_series(splitting):
+    client, engine = splitting
+    wells = ["A01", "A02"]
+    staged_id = _staged(client, _plate(wells, bad=("A02", 1)))
+    split = _split(client, staged_id, [{"series": well, "new_run_name": well} for well in wells])
+    assert split.status_code == 202, split.text
+    _drain(engine, 2)
+    outcome = _outcome(client, split.json()["result"]["id"])
+    assert [
+        (s["series"], s["status"], s.get("omitted_readings", 0)) for s in outcome["series"]
+    ] == [("A01", "completed", 0), ("A02", "completed", 1)]

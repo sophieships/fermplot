@@ -84,6 +84,11 @@ export const sourceFilesAPI = {
     );
   },
 
+  remove: (id: string, key: string) =>
+    openapiRequest('delete', '/api/source-files/{source_file_id}', {
+      params: { path: { source_file_id: id }, header: { 'Idempotency-Key': key } },
+    }),
+
   get: (id: string, config: RequestConfig = {}) =>
     openapiRequest(
       'get',
@@ -128,7 +133,12 @@ export const sourceFilesAPI = {
 
   preview: (
     id: string,
-    body: { layout_profile: LayoutFields; channels: ChannelRules; timezone: string | null },
+    body: {
+      layout_profile: LayoutFields;
+      channels: ChannelRules;
+      timezone: string | null;
+      omission_offset?: number;
+    },
     config: RequestConfig = {}
   ) =>
     openapiRequest(
@@ -203,7 +213,7 @@ export const sourceFilesAPI = {
     ),
 
   list: (
-    params: { source_profile_revision_id: string; limit: number; cursor?: string },
+    params: { source_profile_revision_id?: string; limit: number; cursor?: string },
     config: RequestConfig = {}
   ) =>
     openapiRequest(

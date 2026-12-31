@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,7 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.core import AccessRequestStatus
 from app.models.domain import (
     AccessRequest,
+    OidcIdentity,
     Role,
     User,
     UserRole,
@@ -387,13 +389,17 @@ def approval_invite(request: AccessRequest) -> IssuedInvite:
     return IssuedInvite(token=token, expires_at=expires_at)
 
 
-def reissue_invite(db: Session, user: User) -> IssuedInvite:
+def reissue_invite(db: Session, user: User, *, password_allowed: bool) -> IssuedInvite:
     """Retire the locked account's earlier links and mint a fresh invite.
 
     Raises:
-        Refusal: ``409 user_has_password``; an account with a password resets it instead.
+        Refusal: ``409 user_has_password`` if the account already has a usable credential.
     """
-    if user.password_hash is not None:
+    linked = select(OidcIdentity.user_id).where(OidcIdentity.user_id == user.id)
+    has_login = (
+        user.password_hash is not None if password_allowed else db.scalar(linked) is not None
+    )
+    if has_login:
         raise Refusal(RefusalKind.CONFLICT, "user_has_password")
     retire_links(db, user)
     return issue_invite(user)

@@ -76,7 +76,9 @@ def _public_step_details(job: IngestionJob) -> dict[str, object]:
         if step in {"worker", "result"} or not isinstance(raw_details, dict):
             continue
         public[step] = {
-            key: value for key, value in raw_details.items() if key not in PRIVATE_CONTEXT_KEYS
+            key: value
+            for key, value in raw_details.items()
+            if key not in PRIVATE_CONTEXT_KEYS and key not in {"omissions", "omitted_channels"}
         }
     return public
 

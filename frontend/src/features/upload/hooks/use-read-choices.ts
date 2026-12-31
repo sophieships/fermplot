@@ -29,7 +29,7 @@ export function isAssayReader(value: string | null): value is AssayReaderName {
   return value !== null && ASSAY_READERS.includes(value);
 }
 
-function readChoices(file: File, limits: ReadLimits): ReadAs[] {
+export function readChoices(file: File, limits: ReadLimits): ReadAs[] {
   const dot = file.name.lastIndexOf('.');
   const extension = dot < 0 ? '' : file.name.slice(dot).toLowerCase();
   if (limits.station_extensions.includes(extension)) return ['ambr250_station'];
@@ -56,18 +56,24 @@ export function useReadChoices(file: File | null) {
     [file, data]
   );
   const [picked, setPicked] = useState<{ file: File; readAs: ReadAs } | null>(null);
-  const [inferred, setInferred] = useState<{ file: File; readAs: ReadAs | null } | null>(null);
-  const infers = choices.includes('timeseries');
+  const [inferred, setInferred] = useState<{
+    file: File;
+    readAs: ReadAs | null;
+    suggestion?: AssayReaderName | null;
+  } | null>(null);
+  const infers = choices.includes('timeseries') || choices.some(isAssayReader);
 
   useEffect(() => {
     if (!file || !infers) return;
     const controller = new AbortController();
     uploadAPI
       .inferFileKind(file, { signal: controller.signal })
-      .then(({ file_kind }) => {
+      .then(({ file_kind, reader, suggestion }) => {
         let readAs: ReadAs | null = file_kind === null ? 'layout' : null;
         if (file_kind === 'timeseries' || file_kind === 'assay') readAs = file_kind;
-        setInferred({ file, readAs });
+        if (reader && choices.includes(reader)) readAs = reader;
+        if (readAs && !choices.includes(readAs)) readAs = null;
+        setInferred({ file, readAs: suggestion ? null : readAs, suggestion });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -75,7 +81,7 @@ export function useReadChoices(file: File | null) {
         setInferred({ file, readAs: null });
       });
     return () => controller.abort();
-  }, [file, infers]);
+  }, [file, infers, choices]);
 
   const setReadAs = useCallback(
     (readAs: ReadAs) => {
@@ -91,5 +97,11 @@ export function useReadChoices(file: File | null) {
     (inferred?.file === file ? inferred.readAs : null);
   const inferring = file !== null && infers && inferred?.file !== file;
 
-  return { choices, readAs, setReadAs, inferring };
+  return {
+    choices,
+    readAs,
+    setReadAs,
+    inferring,
+    suggestion: inferred?.file === file ? inferred.suggestion : null,
+  };
 }

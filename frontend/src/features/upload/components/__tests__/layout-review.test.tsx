@@ -120,7 +120,7 @@ it('names the answer no profile reads and previews nothing', async () => {
 
 it.each([
   [{ row: 5, column: 'pH', value: '7,0x' }, ['Row', '5', 'Column', 'pH', 'Cell', '7,0x']],
-  [{ bound: 'rows', limit: 200000, found: 250000 }, ['Too large to preview', 'rows', '200,000']],
+  [{ bound: 'rows', limit: 200000, found: 250000 }, ['Too large to preview', 'Rows', '200,000']],
 ])('shows a preview refusal by what it names: %o', async (context, shown) => {
   api.on('post', PREVIEW, refused(context));
   openReview();
@@ -145,7 +145,7 @@ it('names the bound a file is over when its preview is refused as too large', as
   await chooseDayFirst();
 
   const alert = await screen.findByRole('alert');
-  for (const text of ['Too large to preview', 'Too big.', 'records', '200,000', '250,000']) {
+  for (const text of ['Too large to preview', 'Too big.', 'Records', '200,000', '250,000']) {
     expect(within(alert).getByText(text)).toBeVisible();
   }
   expect(approveButton()).toHaveAccessibleDescription('The file is too large to preview.');

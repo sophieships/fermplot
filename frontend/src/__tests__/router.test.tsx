@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseSearch } from '@/router';
 import { stubAppApi } from './app-api';
 import { type ApiFetchStub, deferredReply, refusal } from './fetch-stub';
+import { emptyRunFacets } from './fixtures/run';
 import { renderAppAt } from './memory-router';
 
 let api: ApiFetchStub;
@@ -48,8 +49,12 @@ describe('app routes', () => {
   });
 
   it('renders the / dashboard inside the workspace shell', async () => {
+    api.on('get', '/api/runs/facets', { total: 0, facets: emptyRunFacets });
     renderAppAt('/');
-
+    expect(await screen.findByRole('link', { name: 'Upload a file' })).toHaveAttribute(
+      'href',
+      '/upload'
+    );
     expect(await pageTitle('Dashboard')).toBeInTheDocument();
     expect(sidebarLink()).toBeInTheDocument();
   });

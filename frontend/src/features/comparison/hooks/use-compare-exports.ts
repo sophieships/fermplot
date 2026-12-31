@@ -1,21 +1,26 @@
 import { useCallback, useState } from 'react';
-import type { ExportMetricPanelInput } from '@/components/charts/export-run-chart';
+import { excludedNotes, type PanelContext } from '@/components/charts/figure-menu';
 import { logError } from '@/lib/error-utils';
+import { comparisonRunNames } from '@/lib/treatment-exclusions';
 import type { CompareAlignment } from '../lib/compare-alignment';
-import type { CohortPanel } from '../lib/compare-cohort';
+import { type CohortPanel, cohortPanelFootnote } from '../lib/compare-cohort';
 import {
   downloadCohortBundleCsv,
   downloadCohortLongCsv,
   downloadCohortPanelCsv,
-  downloadTreatmentCsv,
+  downloadComparisonCsv,
   treatmentSeriesCsv,
   treatmentSummaryCsv,
 } from '../lib/compare-export';
 import type { CompareColumn } from '../lib/compare-summary';
+import { matchesTreatmentPanel, treatmentMembers } from '../lib/compare-treatments';
 
 import type { ComparisonProvenance } from '../lib/comparison-provenance';
-import { treatmentPanelLayers } from '../lib/treatment-chart';
-import type { TreatmentComparison, TreatmentSpread } from '../lib/treatment-statistics';
+import {
+  type TreatmentComparison,
+  type TreatmentSpread,
+  treatmentBandLabels,
+} from '../lib/treatment-statistics';
 import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/treatment-summary';
 
 export interface CompareExportsInput {
@@ -23,14 +28,22 @@ export interface CompareExportsInput {
   alignment: CompareAlignment;
   cohortName: string;
   provenance?: ComparisonProvenance;
-  comparison?: TreatmentComparison | null;
+  comparison?:
+    | (TreatmentComparison & {
+        quality_exclusions?: PanelContext['exclusions'];
+        eligibility_exclusions?: PanelContext['exclusions'];
+      })
+    | null;
   columns: readonly CompareColumn[];
   metrics: readonly TreatmentSummaryMetric[];
   spread: TreatmentSpread;
 }
 
 export interface CompareExports {
-  exportPanel: (panel: CohortPanel, chart: ExportMetricPanelInput['chart']) => void;
+  figure: PanelContext & {
+    panelNotes: (panel: CohortPanel) => string[];
+    overlayNotes: (code: string) => string[];
+  };
   exportCsv: (code: string) => void;
   exportBundle: () => void;
   exportLongCsv: () => void;
@@ -50,41 +63,6 @@ export function useCompareExports({
 }: CompareExportsInput): CompareExports {
   const [exportError, setExportError] = useState<string | null>(null);
 
-  const exportPanel = useCallback(
-    (panel: CohortPanel, chart: ExportMetricPanelInput['chart']) => {
-      void (async () => {
-        try {
-          setExportError(null);
-          // Imported on demand: a static import would put the export module's ECharts instance in the page chunk.
-          const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
-          const pngProvenance = provenance && {
-            series_representation: provenance.series_representation,
-            input_revisions: provenance.input_revisions,
-            calculation_version: provenance.calculation_version,
-            catalog_fingerprint: provenance.catalog_fingerprint,
-            fingerprint: provenance.fingerprint,
-            series_descriptors: panel.series.flatMap(({ descriptor }) =>
-              descriptor ? [descriptor] : []
-            ),
-          };
-          exportMetricPanelChart({
-            // Just `cohort`: the builder appends the metric, and passing it here filed the PNG as `cohort-x-x`.
-            runName: 'cohort',
-            provenance: pngProvenance,
-            extraSeries: treatmentPanelLayers(panel),
-            chart,
-          });
-        } catch (err) {
-          logError(err, { metric: panel.code, operation: 'exportCohortPanel' });
-          setExportError(
-            'The panel could not be exported. Try again; if it keeps failing, reload the page.'
-          );
-        }
-      })();
-    },
-    [provenance]
-  );
-
   const exportCsv = useCallback(
     (code: string) => {
       const panel = panels.find((entry) => entry.code === code);
@@ -92,7 +70,7 @@ export function useCompareExports({
       try {
         setExportError(null);
         if (panel.treatment)
-          downloadTreatmentCsv(treatmentSeriesCsv([panel], spread, provenance), panel.name);
+          downloadComparisonCsv(treatmentSeriesCsv([panel], spread, provenance), panel.name);
         else downloadCohortPanelCsv(panel, alignment, provenance);
       } catch (err) {
         logError(err, { metric: code, operation: 'exportCohortCsv' });
@@ -107,7 +85,7 @@ export function useCompareExports({
     try {
       setExportError(null);
       if (panels[0].treatment) {
-        downloadTreatmentCsv(treatmentSeriesCsv(panels, spread, provenance), cohortName);
+        downloadComparisonCsv(treatmentSeriesCsv(panels, spread, provenance), cohortName);
       } else downloadCohortBundleCsv(panels, alignment, cohortName, provenance);
     } catch (err) {
       logError(err, { operation: 'exportCohortBundle' });
@@ -131,7 +109,7 @@ export function useCompareExports({
     try {
       setExportError(null);
       const summary = treatmentSummaryColumns(comparison, panels, columns, metrics);
-      downloadTreatmentCsv(
+      downloadComparisonCsv(
         treatmentSummaryCsv(
           comparison.treatments,
           summary,
@@ -147,5 +125,54 @@ export function useCompareExports({
     }
   }, [comparison, panels, columns, metrics, cohortName, provenance, spread]);
 
-  return { exportPanel, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError };
+  const exclusions = [
+    ...(comparison?.quality_exclusions ?? []),
+    ...(comparison?.eligibility_exclusions ?? []),
+  ];
+  const runNames = comparison ? comparisonRunNames(comparison) : new Map<string, string>();
+  const panelNotes = (panel: CohortPanel) => {
+    const treatment = panel.treatment;
+    const descriptors = panel.series.flatMap((entry) =>
+      entry.descriptor ? [entry.descriptor] : []
+    );
+    if (treatment && comparison) {
+      descriptors.push(
+        ...treatmentMembers(comparison, treatment.grid).map((entry) => entry.descriptor)
+      );
+      // A treatment can be returned without its individual curves.
+      const members = new Set(treatment.lines.flatMap((line) => line.run_ids));
+      for (const entry of exclusions) {
+        if (
+          'descriptor' in entry &&
+          members.has(entry.run_id) &&
+          matchesTreatmentPanel(entry.descriptor, treatment.grid.panel)
+        )
+          descriptors.push(entry.descriptor);
+      }
+    }
+    return [
+      ...(panel.treatment ? [treatmentBandLabels[spread]] : []),
+      ...excludedNotes(exclusions, panel.metricCode, descriptors, runNames),
+    ];
+  };
+  return {
+    figure: {
+      name: cohortName,
+      provenance,
+      panelNotes,
+      overlayNotes: (code) => {
+        const panel = panels.find((p) => p.code === code);
+        if (!panel) return [];
+        const footnote = cohortPanelFootnote(panel);
+        return [...(footnote ? [footnote] : []), ...panelNotes(panel)].map(
+          (note) => panel.name + ' · ' + note
+        );
+      },
+    },
+    exportCsv,
+    exportBundle,
+    exportLongCsv,
+    exportSummaryCsv,
+    exportError,
+  };
 }
