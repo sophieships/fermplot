@@ -168,6 +168,8 @@ class Installation:
         target = self.units.get(point.metric)
         if not target or point.unit == target.symbol or point.value is None:
             return point
+        if point.unit is None and target.symbol == "pH":
+            return point.model_copy(update={"unit": target.symbol})
         source = self.resolver.resolve(point.unit).unit
         if not source or not units_share_dimension(source, target):
             return point

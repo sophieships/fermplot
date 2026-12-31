@@ -89,16 +89,42 @@ def test_converted_readings_must_keep_unit_value_elapsed_time_and_run(flask, cli
         db.flush()
         assert check().status == "withheld"
 
-    extra = "Time (h),Glucose (g/L)\n0,2\n"
+    extra = "Time (h),Glucose (g/L)\n3,2\n"
     (files / "later.csv").write_text(extra)
     ingest(client, auth, "later.csv", extra, create_run("Another flask"))
     truth.readings["later.csv"] = [
-        Point(row=2, column=2, vessel="V01", metric="Glucose", unit="g/L", value=2, time=0)
+        Point(row=2, column=2, vessel="V01", metric="Glucose", unit="g/L", value=2, time=3)
     ]
     with SessionLocal() as db:
         checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
         assert checks["later.csv"].status == "silently wrong import"
-        assert checks["later.csv"].problems
+        assert checks["later.csv"].problems == ["Wrong run for V01 in Another flask"]
+
+
+def test_missing_unit_means_ph_only_for_a_metric_configured_in_ph(flask, client, tmp_path):
+    auth, run, truth = flask
+    adopt_default_units({"ph": "pH"})
+    data = "Time (h),pH (pH)\n0,6.8\n"
+    (tmp_path / "files" / "later.csv").write_text(data)
+    ingest(client, auth, "later.csv", data, run)
+    ph = Point(row=2, column=2, vessel="V01", metric="pH", unit=None, value=6.8, time=0)
+    truth.readings["later.csv"] = [ph]
+    with SessionLocal() as db:
+        checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
+        assert all(c.status == "read" for c in checks.values()), checks
+        truth.readings["later.csv"] = [ph.model_copy(update={"unit": "kg"})]
+        checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
+        assert checks["later.csv"].status == "silently wrong import"
+
+
+def test_missing_reading_cannot_be_hidden_by_other_correct_readings(flask, tmp_path):
+    _, _, truth = flask
+    points = truth.readings["data.csv"]
+    points.append(points[-1].model_copy(update={"time": 3, "row": 5}))
+    with SessionLocal() as db:
+        check = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["data.csv"]
+        assert check.status == "silently wrong import"
+        assert check.missing == 1 and check.unexpected == 0
 
 
 def test_a_context_file_cannot_contribute_readings(flask, client, tmp_path):

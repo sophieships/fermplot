@@ -50,8 +50,12 @@ def _unit(symbol):
 
 def _rounded(shown, value):
     number = Decimal(str(value))
-    half_digit = Decimal("0.5").scaleb(number.adjusted() - 3) if number else 0
-    return abs(shown - number) <= half_digit
+    if shown == number:
+        return True
+    # The table drops trailing zeros, including those before an exponent.
+    digits = shown.normalize() if shown == shown.to_integral() else shown
+    precision = max(3, len(digits.as_tuple().digits))
+    return shown == round(number, precision - 1 - number.adjusted())
 
 
 def _shown(screens, run, label, submitted, value):

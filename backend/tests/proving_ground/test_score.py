@@ -38,6 +38,27 @@ def test_display_precision_does_not_relax_stored_tolerance(trial):
     assert grade(*trial)["outcome"] == "wrong number"
 
 
+@pytest.mark.parametrize(
+    ("display", "outcome"),
+    [
+        ("86.74", "finished"),
+        ("86.7", "finished"),
+        ("87", "wrong number"),
+        ("86.73", "wrong number"),
+        ("86.740", "wrong number"),
+    ],
+)
+def test_table_rounding_uses_the_displayed_precision(trial, display, outcome):
+    truth, attempt, imports, _ = trial
+    truth.answers[0].value = 86.736379
+    check = imports["data.csv"]
+    check.selected[0] = check.selected[0].model_copy(update={"value": 86.7364})
+    table = attempt.screens[0].table
+    assert table
+    table.value = attempt.answers[0].value = Decimal(display)
+    assert grade(*trial)["outcome"] == outcome
+
+
 def test_only_the_requested_run_table_can_substantiate_an_answer(trial):
     trial[1].screens[0].url = "/runs/first"
     assert grade(*trial)["outcome"] == "wrong number"
