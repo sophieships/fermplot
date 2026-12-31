@@ -33,13 +33,13 @@ from app.services.balance.kernel import Refusal, RefusalReason, Series
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     UNIT_REASONS,
-    NonDetect,
     Observation,
     Outcome,
     ReasonCode,
     ResolvedAcquisition,
     ResolvedInterval,
     RunEvaluationInput,
+    Unread,
     Unresolved,
     input_context_reason,
 )
@@ -47,13 +47,43 @@ from app.services.scientific_methods import (
 _logger = logging.getLogger(__name__)
 
 
-def is_product_input(spec: ScientificSpecV2, key: str, *, substrate: bool) -> bool:
-    """Identify formation roles whose reporting limits can decide a balance endpoint."""
-    return (
-        key in {"formed_concentration", "concentration", "species"}
-        and not substrate
-        and spec.calculation.method != "growth_rate_on_amounts:v1"
+@dataclass(frozen=True, slots=True)
+class BalanceWindow:
+    bounds: tuple[float, float]
+    production_phase: bool
+    opening: float | None
+    unassayed: frozenset[str]
+
+    def for_role(self, key: str) -> tuple[float, float]:
+        if key in self.unassayed:
+            return -math.inf, self.bounds[1]
+        if self.production_phase and key == "sampled_volume" and self.opening is not None:
+            return self.opening, self.bounds[1]
+        return self.bounds
+
+
+def balance_window(
+    spec: ScientificSpecV2,
+    bounds: tuple[float, float],
+    opening: float | None,
+    closing: float | None,
+    final_harvest: float | None,
+) -> BalanceWindow:
+    """Use the same physical interval for admission and for checking missing timestamps."""
+    production = closing is not None and spec.selection.window.kind == "event_span"
+    low, high = bounds
+    if closing is not None:
+        high = closing
+    if final_harvest is not None:
+        high = min(high, final_harvest)
+    if opening is not None and not production:
+        low = min(opening, high)
+    unassayed = frozenset(
+        entry_key(index, "delivered")
+        for index, entry in enumerate(spec.species)
+        if entry.sort == "unassayed" and "delivered" in entry.inputs
     )
+    return BalanceWindow((low, high), production, opening, unassayed)
 
 
 def _boundary_limit(
@@ -93,7 +123,7 @@ def classify_balance_observations(
     logged: bool,
     allow_left_censored: bool,
     bracket_start: bool = False,
-    product_limits: list[Observation] | None = None,
+    endpoint_limits: list[Observation] | None = None,
 ) -> tuple[BalanceInputAccounting, list[AdmittedReading], tuple[CensoredAssay, ...]]:
     """Bucket one input's observations and keep the provenance of admitted readings.
 
@@ -115,15 +145,16 @@ def classify_balance_observations(
         if observation.quality not in quality:
             counts["quality_excluded"] += 1
         elif (
-            isinstance(observation, NonDetect)
+            isinstance(observation, Unread)
             or observation.censoring is not None
             and (not allow_left_censored or observation.censoring != "left")
         ):
-            if product_limits is not None and time is not None:
+            if time is not None:
                 if time > bounds[1] or (time < bounds[0] and not bracket_start):
                     counts["outside_window"] += 1
                     continue
-                product_limits.append(observation)
+                if endpoint_limits is not None:
+                    endpoint_limits.append(observation)
             counts["missing_value"] += 1
         elif value is None or classify_reading(value) == "missing":
             outside = time is not None and not bounds[0] <= time <= bounds[1]
@@ -331,14 +362,14 @@ def admit_inputs(
                 else None,
             )
 
-    bounds = _bounds(spec, [inputs[key] for key in active], run_window)
-    production_phase = closing_hours is not None and spec.selection.window.kind == "event_span"
-    if closing_hours is not None:
-        bounds = (bounds[0], closing_hours)
-    if final_harvest_hours is not None:
-        bounds = (bounds[0], min(bounds[1], final_harvest_hours))
-    if opening_hours is not None and not production_phase:
-        bounds = (min(opening_hours, bounds[1]), bounds[1])
+    window = balance_window(
+        spec,
+        _bounds(spec, [inputs[key] for key in active], run_window),
+        opening_hours,
+        closing_hours,
+        final_harvest_hours,
+    )
+    bounds = window.bounds
     if bounds[0] > bounds[1]:
         return refused(result, Refusal(RefusalReason.NO_SHARED_INTERVAL), None)
     quality = frozenset(spec.selection.quality)
@@ -349,29 +380,20 @@ def admit_inputs(
     repeat_groups: dict[str, tuple[RepeatGroup, ...]] = {}
     disagreements: dict[str, tuple[RepeatDisagreement, ...]] = {}
     censored_assays: tuple[CensoredAssay, ...] = ()
-    unassayed_delivery = {
-        entry_key(index, "delivered")
-        for index, entry in enumerate(spec.species)
-        if entry.sort == "unassayed" and "delivered" in entry.inputs
-    }
     for key in active:
         run_input = inputs[key]
         if key in unused and isinstance(run_input.acquisition, Unresolved):
             continue
-        observation_bounds = (-math.inf, bounds[1]) if key in unassayed_delivery else bounds
-        if production_phase and key == "sampled_volume" and opening_hours is not None:
-            observation_bounds = (opening_hours, bounds[1])
-        product_limits: list[Observation] = []
-        bracket_start = production_phase and key == "concentration"
-        product = is_product_input(spec, key, substrate=key == censored_role)
+        endpoint_limits: list[Observation] = []
+        bracket_start = window.production_phase and key == "concentration"
         accounting[key], readings, censored = classify_balance_observations(
             run_input,
             quality,
-            observation_bounds,
+            window.for_role(key),
             online=key not in offline,
             bracket_start=bracket_start,
-            product_limits=product_limits
-            if product or (key == censored_role and active[key].source_kind == "assay_results")
+            endpoint_limits=endpoint_limits
+            if key in offline or active[key].source_kind == "assay_results"
             else None,
             logged=key == logged,
             allow_left_censored=key == censored_role and active[key].source_kind == "assay_results",
@@ -379,18 +401,16 @@ def admit_inputs(
         unread.remove(key)
         if key in unused:
             continue
-        if limit := _boundary_limit(readings, product_limits, bounds[0], bracket_start):
+        if limit := _boundary_limit(readings, endpoint_limits, bounds[0], bracket_start):
             sign = "<" if limit.censoring == "left" else ">"
             return replace(
                 result,
-                reason=ReasonCode.ASSAY_NOT_DETECTED
-                if isinstance(limit, NonDetect)
-                else ReasonCode.RESULT_CENSORED,
+                reason=limit.reason if isinstance(limit, Unread) else ReasonCode.RESULT_CENSORED,
                 role=key,
                 time_hours=limit.time_hours,
                 message=f"No measured value at {limit.time_hours} h. Supply a measured endpoint."
-                if isinstance(limit, NonDetect)
-                else f"Product reading {sign}{limit.value} g/L at {limit.time_hours} h",
+                if isinstance(limit, Unread)
+                else f"Reading {sign}{limit.value} g/L at {limit.time_hours} h",
                 accounting=accounting,
                 unread_inputs=tuple(k for k in specified if k in unread),
             )

@@ -236,7 +236,7 @@ def read_run_assay_observations(
         )
         .outerjoin(
             effective_unit,
-            effective_unit.id == _assay_effective_unit(),
+            effective_unit.id == assay_effective_unit(),
         )
         .with_entities(
             Acquisition,
@@ -287,7 +287,7 @@ def read_run_assay_observations(
         )
 
 
-def _assay_effective_unit() -> ColumnElement[UUID | None]:
+def assay_effective_unit() -> ColumnElement[UUID | None]:
     return cast(
         ColumnElement[UUID | None],
         func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id),
@@ -304,7 +304,7 @@ def assay_eligibility_rows(
         AssayResult.acquisition_id,
         AssayResult.measurement_type_id,
         MeasurementType.code.label("variable_name"),
-        _assay_effective_unit().label("unit_id"),
+        assay_effective_unit().label("unit_id"),
         reason.label("ineligibility_reason"),
     )
     return (
@@ -321,7 +321,7 @@ def assay_quality_rows(
     qualities: Sequence[str],
 ) -> list[Row[Acquisition, MeasurementType, UUID | None, str | None, int | None, str, int, UUID]]:
     """Count eligible independent assays outside the selected qualities by run and series."""
-    effective_unit = _assay_effective_unit()
+    effective_unit = assay_effective_unit()
     method = cast(
         ColumnElement[str | None], func.coalesce(AssayResult.method, MeasurementType.method)
     )

@@ -639,3 +639,19 @@ def test_compare_with_a_run_of_another_workspace_is_not_found(
     assert hidden.status_code == unknown.status_code == 404
     assert hidden.json()["detail"] == {"code": "comparison_runs_not_found"}
     assert hidden.content == unknown.content
+
+
+def test_a_bad_reading_cannot_restore_the_previous_number_after_a_missing_sample(
+    client, assay_auth
+):
+    run = create_run("off scale")
+    _upload_assays(
+        client,
+        assay_auth,
+        run,
+        "A,,24,glucose,5,g/L,good\nB,,48,glucose,n.d.,g/L,good\nC,,72,glucose,9,g/L,bad\n",
+    )
+    response = _compare(client, assay_auth, [run], quality=["good", "bad"])
+    assert response.status_code == 200, response.text
+    (series,) = response.json()["assay_series"]
+    assert series["summary"]["last"] is None

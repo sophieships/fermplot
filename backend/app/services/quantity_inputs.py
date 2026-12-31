@@ -120,6 +120,7 @@ def quantity_inputs(
                         and any(
                             gaps.overlaps(
                                 run_id,
+                                source.ingestion_job_id,
                                 source.column_name,
                                 metric.code,
                                 window.start_hours,

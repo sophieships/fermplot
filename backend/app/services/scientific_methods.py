@@ -104,8 +104,21 @@ class Observation:
 
 
 @dataclass(frozen=True, slots=True)
-class NonDetect(Observation):
+class Unread(Observation):
+    """A recorded reading without a usable value, distinct from an absent sample."""
+
+    @property
+    def reason(self) -> ReasonCode:
+        return ReasonCode.ENDPOINT_UNREADABLE
+
+
+@dataclass(frozen=True, slots=True)
+class NonDetect(Unread):
     """A sample explicitly marked below detection with no numeric limit."""
+
+    @property
+    def reason(self) -> ReasonCode:
+        return ReasonCode.ASSAY_NOT_DETECTED
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,14 +436,13 @@ class _Endpoint:
 
     def finish(self) -> _Reduced:
         winner = self.best.winner()
+        reason = ReasonCode.RESULT_CENSORED if winner.censoring else None
+        if isinstance(winner, Unread):
+            reason = winner.reason
         return _Reduced(
-            Outcome.MISSING if winner.censoring or isinstance(winner, NonDetect) else Outcome.VALUE,
-            value=None if winner.censoring else winner.value,
-            reason=ReasonCode.ASSAY_NOT_DETECTED
-            if isinstance(winner, NonDetect)
-            else ReasonCode.RESULT_CENSORED
-            if winner.censoring
-            else None,
+            Outcome.MISSING if reason is not None else Outcome.VALUE,
+            value=None if reason is not None else winner.value,
+            reason=reason,
             censoring=winner.censoring,
             reporting_limit=winner.value if winner.censoring else None,
             origin_ids=tuple(self.best.origin_ids),
@@ -737,7 +749,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         elif (
             isinstance(reducer, _Endpoint)
             and time is not None
-            and (observation.censoring or isinstance(observation, NonDetect))
+            and (observation.censoring or isinstance(observation, Unread))
         ):
             # Match on time even when the sample lacks the partner to convert its limit.
             reducer.observe(observation, value, time)

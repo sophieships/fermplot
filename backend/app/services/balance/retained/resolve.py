@@ -5,6 +5,7 @@ from __future__ import annotations
 import platform
 from collections.abc import Callable, Collection
 from dataclasses import replace
+from math import inf
 from pathlib import Path
 from typing import cast
 from uuid import UUID
@@ -44,9 +45,9 @@ from app.services.balance.evaluator import (
     REPORTED_IVCD_INPUT,
     RUN_FACT_METRIC_UNAPPROVED,
     BalanceResult,
+    balance_window,
     effective_spec,
     gas_source_conflict,
-    is_product_input,
     retain_balance_result,
 )
 from app.services.balance.retained.observations import (
@@ -209,19 +210,7 @@ def stream_balance(
         basis, factor = balance_basis(
             db, metric, approval, units, cell_basis=key in (count_role, REPORTED_IVCD_INPUT)
         )
-        allow_censored = (
-            definition.censored_role is not None
-            and definition.censored_role(spec, facts.opening, {key: metric.species}) == key
-        )
-        view = RetainedInputView(
-            key,
-            given,
-            spec.selection,
-            basis,
-            factor,
-            allow_censored,
-            review_product_limits=is_product_input(spec, key, substrate=allow_censored),
-        )
+        view = RetainedInputView(key, given, spec.selection, basis, factor)
         reader = (
             ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
             if given.source_kind == "measurements"
@@ -336,7 +325,7 @@ def stream_balance(
         window = resolve_window(db, run, acquisition, spec.selection.window)
         harvest = (
             resolve_window(db, run, acquisition, HARVEST_TITER.window)
-            if spec.calculation.method == "volumetric_productivity:v1" and key == "concentration"
+            if spec.calculation.method == "volumetric_productivity:v1"
             else None
         )
         unit_reason = output_reason(view, approval, units, metric=metric)
@@ -363,16 +352,32 @@ def stream_balance(
             eligible_acquisition_count=eligible,
             output_unit_reason=unit_reason,
             window=window,
-            harvest=harvest,
+            harvest=harvest if key == "concentration" else None,
             selected_count=0,
             resolver_exclusions={},
             clock_alignment=alignment_evidence(alignment) if alignment is not None else None,
             reason=reason,
         )
         if isinstance(reader, ChannelInputs):
-            reader.apply_clock_gaps(
-                window.start_hours, harvest.event_hours if harvest else window.end_hours
+            selected = (
+                window.start_hours if window.start_hours is not None else -inf,
+                window.end_hours if window.end_hours is not None else inf,
             )
+            last = (
+                facts.withdrawals_for(None).final_harvest_hours
+                if spec.calculation.method
+                not in {
+                    "volumetric_productivity:v1",
+                    "viable_cell_integrals:v1",
+                    "closure:v1",
+                    "mass_closure:v1",
+                }
+                else None
+            )
+            admission = balance_window(
+                spec, selected, opening_hours, harvest.event_hours if harvest else None, last
+            )
+            reader.apply_clock_gaps(*admission.for_role(key))
         records = reader.records(
             RecordContext(acquisition, reason is not None, view, units, run, checkpoint)
         )

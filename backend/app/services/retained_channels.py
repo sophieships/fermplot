@@ -154,7 +154,7 @@ class ChannelInputs:
         return {
             self._cells.channels[index].channel.acquisition_id
             for index in np.unique(self._cells.channel[self._admitted()]).tolist()
-        } | {row.channel.acquisition_id for row in self._cells.channels if row.import_gap}
+        }
 
     def eligible_spans(
         self, origin: datetime | None, absolute: Set[UUID]
@@ -196,7 +196,14 @@ class ChannelInputs:
             row.channel.acquisition_id
             for row in self._cells.channels
             if row.import_gap
-            and gaps.overlaps(self._run_id, row.channel.column_name, self._metric_code, start, end)
+            and gaps.overlaps(
+                self._run_id,
+                row.channel.ingestion_job_id,
+                row.channel.column_name,
+                self._metric_code,
+                start,
+                end,
+            )
         }
         for index, row in enumerate(self._cells.channels):
             if row.channel.acquisition_id in blocked:

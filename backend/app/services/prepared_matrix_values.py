@@ -85,6 +85,12 @@ def current_censoring(cell: PreparedCell) -> bool:
         return cell.scalar.bounds is not None
     if cell.evidence is None:
         return False
+    if (
+        cell.scalar is not None
+        and cell.scalar.evaluator_version >= 7
+        and cell.scalar.method in {"last:v1", "event_value:v1"}
+    ):
+        return cell.scalar.censoring is not None or cell.scalar.reason == "assay_not_detected"
     bounds = cell.evidence.censoring_bounds
     if bounds is None:
         return bool(cell.evidence.resolver_exclusions.get(RESULT_CENSORED))

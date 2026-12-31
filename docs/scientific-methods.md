@@ -10,6 +10,10 @@ services and their `@pytest.mark.reference` tests.
 
 [Unread values](import-methods.md) act like declared missing markers inside a window
 and have zero effect outside it. Error against complete data is unbounded.
+An unreadable endpoint can change a reported result into a refusal. For example,
+substrate `>10, 6, 2` and product `1, 2, 4` at hours 0, 5 and 10 previously gave
+0.5 g/g over the last interval. The whole-run yield is below 0.375 g/g at constant
+volume with no additions or withdrawals. The right limit now withholds the yield.
 
 ## Calculation approvals
 

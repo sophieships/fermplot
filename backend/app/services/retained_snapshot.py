@@ -81,8 +81,6 @@ class RetainedInputView:
     selection: SpecSelection
     basis: SpecOutput
     root_factor: Fraction | None = None
-    allow_left_censored: bool = False
-    review_product_limits: bool = False
 
 
 type InputView = ScientificSpecV1 | RetainedInputView
@@ -413,11 +411,7 @@ class RecordContext:
         if exclusion is None and self.context_unresolved:
             exclusion = "context_unconsumed"
         balance = isinstance(self.spec, RetainedInputView)
-        balance_censoring = balance and (
-            self.spec.review_product_limits
-            or (self.spec.allow_left_censored and censoring == "left")
-        )
-        if exclusion is None and censoring is not None and not balance_censoring:
+        if exclusion is None and censoring is not None and not balance:
             exclusion = RESULT_CENSORED
         scalar_censoring = not balance and exclusion == RESULT_CENSORED
         basis = self.spec.basis if balance else evaluator_input_basis(self.spec)

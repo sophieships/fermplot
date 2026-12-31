@@ -67,7 +67,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "growth_rate_on_amounts:v1": BalanceMethodDefinition(
-        6,
+        7,
         evaluate_amount,
         _growth,
         logged_role="concentration",
@@ -88,13 +88,13 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "viable_cell_integrals:v1": BalanceMethodDefinition(
-        4, evaluate_amount, reduce_viable_cell_integrals
+        5, evaluate_amount, reduce_viable_cell_integrals
     ),
     "closure:v1": BalanceMethodDefinition(
-        5, evaluate_element_closure, interval_withheld="not_propagated_through_balance"
+        6, evaluate_element_closure, interval_withheld="not_propagated_through_balance"
     ),
     "mass_closure:v1": BalanceMethodDefinition(
-        8, evaluate_mass, interval_withheld="not_propagated_through_balance"
+        9, evaluate_mass, interval_withheld="not_propagated_through_balance"
     ),
 }
 

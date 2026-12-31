@@ -21,21 +21,27 @@ def summary_usable_points(points: ChannelPoints) -> NDArray[np.bool_]:
 def summarize_channel_points(points: ChannelPoints) -> SeriesSummary | None:
     """Aggregate the selected readings before the chart's point reduction."""
     usable = summary_usable_points(points)
-    return summarize_readings(points.time_hours[usable], points.value[usable])
+    unread = points.unavailable & np.isin(points.quality, _SUMMARY_QUALITY_CODES)
+    return summarize_readings(
+        points.time_hours[usable],
+        points.value[usable],
+        last_unread=float(points.time_hours[unread].max(initial=-np.inf)),
+    )
 
 
 def summarize_readings(
-    times: NDArray[np.float64], values: NDArray[np.float64]
+    times: NDArray[np.float64], values: NDArray[np.float64], *, last_unread: float = -math.inf
 ) -> SeriesSummary | None:
     """Summarize the eligible readings and count ties at the latest time."""
     if not values.size:
         return None
-    final = times == times.max()
+    latest = times.max()
+    final = times == latest
     tie_count = int(final.sum())
     return SeriesSummary(
-        last=float(values[final][0]) if tie_count == 1 else None,
+        last=float(values[final][0]) if tie_count == 1 and latest >= last_unread else None,
         min=float(values.min()),
         max=float(values.max()),
         mean=math.fsum(values.tolist()) / values.size,
-        last_tie_count=tie_count,
+        last_tie_count=tie_count if latest >= last_unread else 1,
     )

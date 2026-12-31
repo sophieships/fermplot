@@ -35,7 +35,7 @@ from app.services.retained_records import _observation, resolved_window_instance
 from app.services.retained_snapshot import titer_unit
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_catalog import gas_fraction_factor
-from app.services.scientific_methods import NonDetect, Observation, ResolvedAcquisition, Unresolved
+from app.services.scientific_methods import Observation, ResolvedAcquisition, Unread, Unresolved
 from app.services.scientific_outcomes import ReasonCode
 from app.services.species_conversion import load_species_rows, root_pair, species_basis
 from app.services.species_rules import composition
@@ -83,7 +83,7 @@ def balance_basis(
 def balance_observation(record: RetainedObservation) -> Observation:
     """Recover the evaluator observation and its repeat identity from a retained record."""
     observation = _observation(record)
-    if record.assay_result_id is None or isinstance(observation, NonDetect):
+    if record.assay_result_id is None or isinstance(observation, Unread):
         return observation
     if record.sample_id is None or record.sample_code is None:
         error = RetainedStorageError("retained_balance_sample_identity")

@@ -47,6 +47,7 @@ from app.services.scientific_methods import (
     ResolvedEventInstant,
     ResolvedInterval,
     RunEvaluationInput,
+    Unread,
     Unresolved,
     selection_bounds,
 )
@@ -316,11 +317,15 @@ def _observation(record: RetainedObservation) -> Observation:
     if acquisition_id is None:
         raise ValueError("an admitted observation needs its acquisition_id")
     native = record.evaluation_time_hours.decode()
-    observation = (
-        NonDetect
-        if record.value_text is not None and record.value_text.strip().casefold() in NONDETECTS
-        else Observation
-    )
+    observation: type[Observation] = Observation
+    if record.value_text is not None and record.value_text.strip().casefold() in NONDETECTS:
+        observation = NonDetect
+    elif (
+        output.kind in {"null", "nan"}
+        and not record.censoring
+        and (record.assay_result_id is None or record.value_text is not None)
+    ):
+        observation = Unread
     return observation(
         origin_id=canonical_bytes(origin.model_dump(mode="json"), ASCII_COMPACT_FINITE).decode(),
         acquisition_id=acquisition_id,
@@ -351,7 +356,7 @@ class ScalarObservationStream:
     def __init__(self, spec: ScientificSpecV1, window: RetainedWindow) -> None:
         self.selected_count = 0
         self.exclusions: Counter[ResolverReason] = Counter()
-        self._endpoint = spec.calculation.method in {"last:v1", "event_value:v1"}
+        self._evaluate_limits = spec.calculation.method in {"last:v1", "event_value:v1", "rate:v1"}
         self._assays = spec.input.source_kind == "assay_results"
         self._quality = spec.selection.quality
         self.bounds = selection_bounds(spec, resolved_window_instance(window))
@@ -374,21 +379,27 @@ class ScalarObservationStream:
                 writer.append(record)
             if record.exclusion == RESULT_CENSORED:
                 self._add_censored(record)
-                if self._endpoint:
+                if self._evaluate_limits:
                     yield _observation(record)
                     continue
             if record.exclusion is None:
-                yield _observation(record)
+                observation = _observation(record)
+                if isinstance(observation, NonDetect) and self._assays:
+                    self._add_censored(record, unknown=True)
+                yield observation
             else:
                 self.exclusions[record.exclusion] += 1
 
-    def _add_censored(self, record: RetainedObservation) -> None:
+    def _add_censored(self, record: RetainedObservation, *, unknown: bool = False) -> None:
         if record.quality not in self._quality:
             return
         time = record.evaluation_time_hours.decode()
         if self.bounds is not None and (
             time is None or not math.isfinite(time) or not self.bounds[0] <= time <= self.bounds[1]
         ):
+            return
+        if unknown:
+            self._left.add(None, max)
             return
         if record.censoring is None or record.censoring_limit is None:
             raise RetainedStorageError("retained_censoring_missing")

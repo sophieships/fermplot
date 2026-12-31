@@ -404,3 +404,17 @@ def test_a_missing_endpoint_cannot_shorten_a_balance(method, inputs, role, time)
         role,
         time,
     )
+
+
+def test_unknown_last_biomass_cannot_shorten_a_specific_rate():
+    result = _evaluate(
+        "mean_specific_rate:v1",
+        {
+            "volume": [(0, 1), (3, 1)],
+            "biomass": [(0, 3), (1.5, 3.75), NonDetect("end", ACQUISITION, "good", None, 3)],
+            "species": [(0, 0), (1.5, 0.3), (3, 0.90)],
+        },
+        gap=3,
+        direction="formation",
+    )
+    assert (result.reason, result.role, result.time_hours) == ("assay_not_detected", "biomass", 3)

@@ -260,11 +260,23 @@ def read_channel_series(
     for stored in channels:
         channel = stored.channel
         gap = stored.import_gap and gaps.overlaps(
-            channel.run_id, channel.column_name, stored.metric_code, start_hours, end_hours
+            channel.run_id,
+            channel.ingestion_job_id,
+            channel.column_name,
+            stored.metric_code,
+            start_hours,
+            end_hours,
         )
         if gap and windows is not None:
             gap = any(
-                gaps.overlaps(channel.run_id, channel.column_name, stored.metric_code, start, end)
+                gaps.overlaps(
+                    channel.run_id,
+                    channel.ingestion_job_id,
+                    channel.column_name,
+                    stored.metric_code,
+                    start,
+                    end,
+                )
                 for start, end, _, _ in windows.get(channel.run_id, [])
             )
         if require_complete and gap:

@@ -5,7 +5,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
-from math import inf
+from math import inf, isfinite
 from typing import Literal, NamedTuple
 from uuid import UUID
 
@@ -35,10 +35,10 @@ from app.services.channel_series import (
     ChannelSeriesIdentity,
     ChannelSeriesRead,
 )
-from app.services.run_companions import sample_in_phase
+from app.services.run_companions import assay_effective_unit, sample_in_phase
 from app.services.run_frame_hours import place_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import run_assay_ineligibility_reason
+from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
 
 
 def _offset_hours(offset: np.int64) -> float:
@@ -123,6 +123,8 @@ class _TimedSeries:
             result.reason = "tie"
         elif distance > self.tolerance_hours:
             result.reason = "out_of_tolerance"
+        elif not isfinite(value):
+            result.reason = "no_value"
         else:
             result.value = value
 
@@ -209,12 +211,8 @@ class ComparisonAtTimes:
         self, series: ChannelSeries, anchor_ts: datetime | None
     ) -> _Readings | None:
         points = series.points
-        selected = (
-            ~points.unavailable
-            & np.isfinite(points.value)
-            & (points.quality != CHANNEL_QUALITY_CODES.index("bad"))
-        )
-        values = points.value[selected]
+        selected = points.quality != CHANNEL_QUALITY_CODES.index("bad")
+        values = np.where(points.unavailable[selected], np.nan, points.value[selected])
         if not values.size:
             return None
         if anchor_ts is None:
@@ -279,7 +277,10 @@ class ComparisonAtTimes:
                 series[key].plotted = True
                 if row.quality != "bad":
                     series[key].assay_readings.append(
-                        placement.view_hours, row.canonical_value_numeric
+                        placement.view_hours,
+                        row.canonical_value_numeric
+                        if row.canonical_value_numeric is not None and row.censoring is None
+                        else np.nan,
                     )
 
     def results(self, run_ids: list[str]) -> list[TimeCell]:
@@ -325,12 +326,15 @@ def _eligible_assays(
     str,
     *tuple[object, ...],
 ]:
+    reason = run_assay_ineligibility_reason(
+        AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
+    )
     return (
         select(
             AssayResult.run_id,
             AssayResult.acquisition_id,
             AssayResult.measurement_type_version,
-            AssayResult.canonical_unit_id,
+            assay_effective_unit().label("canonical_unit_id"),
             AssayResult.canonical_value_numeric,
             AssayResult.quality,
             func.coalesce(AssayResult.method, MeasurementType.method).label("effective_method"),
@@ -339,19 +343,21 @@ def _eligible_assays(
             Unit.symbol,
             Sample.sample_time_hours,
             Sample.sample_ts_utc,
+            AssayResult.censoring,
         )
         .select_from(AssayResult)
         .join(MeasurementType, AssayResult.measurement_type_id == MeasurementType.id)
-        .join(Unit, AssayResult.canonical_unit_id == Unit.id)
+        .join(Unit, assay_effective_unit() == Unit.id)
         .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
         .join(Sample, Sample.id == AssayResult.sample_id)
         .where(
             AssayResult.run_id.in_(run_ids),
             ~assay_projection(),
-            run_assay_ineligibility_reason(
-                AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
-            ).is_(None),
-            AssayResult.canonical_value_numeric > -inf,
-            AssayResult.canonical_value_numeric < inf,
+            reason.is_(None) | (reason == RESULT_CENSORED),
+            AssayResult.value_text.is_not(None)
+            | (
+                (AssayResult.canonical_value_numeric > -inf)
+                & (AssayResult.canonical_value_numeric < inf)
+            ),
         )
     )

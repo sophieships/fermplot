@@ -141,6 +141,13 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
           );
         }
         const value = entry ? valueFor(entry, column) : undefined;
+        if (value === null && column.aggregation === 'last' && metric?.skipped_readings) {
+          return (
+            <span className="text-muted-foreground text-xs">
+              Last reading missing · {metric.skipped_readings} skipped
+            </span>
+          );
+        }
         if (typeof value !== 'number') {
           return (
             <span

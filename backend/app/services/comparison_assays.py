@@ -115,7 +115,7 @@ class _AssayGroup:
         sample_at = (
             time if time is not None else instant.timestamp() if instant is not None else None
         )
-        if available and sample_at is not None:
+        if available and sample_at is not None and result.quality in DEFAULT_QUALITY_FILTER:
             if numeric:
                 self.last_measured = max(self.last_measured, sample_at)
             else:

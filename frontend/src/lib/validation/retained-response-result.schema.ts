@@ -24,6 +24,7 @@ export const ReasonCodeSchema = z.enum([
   'native_time_frame_incompatible',
   'no_eligible_observations',
   'no_candidate_within_tolerance',
+  'endpoint_unreadable',
   'assay_not_detected',
   'result_censored',
   'non_finite_value',

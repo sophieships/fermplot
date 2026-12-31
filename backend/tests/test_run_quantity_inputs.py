@@ -173,6 +173,8 @@ def test_picker_keeps_channels_and_assays_with_timed_missing_readings(lab):
         ("", "", 0),
         ("3,#VALUE!\n", "", 0),
         ("2,10\n,9\n4,5\n", "", 0),
+        ("3,10\n,9\n", "", 0),
+        ("after", "", 0),
         ("", "6.5,err\n", 1),
         ("", "6.5,n.d.\n", 1),
         ("", "6.5,<0.05\n", 1),
@@ -190,7 +192,10 @@ def test_ingested_growth_windows_use_only_local_gaps(lab, prefix, middle, skippe
             reviewed_at=datetime(2026, 10, 14, tzinfo=UTC),
         )
     layout = profile(["Time (h)", "OD 600 (AU)"], [HOURS, value()])
-    data = f"Time (h),OD 600 (AU)\n{prefix}5,1\n6,2\n{middle}7,4\n8,8\n9,16\n"
+    after = prefix == "after"
+    data = f"Time (h),OD 600 (AU)\n{'' if after else prefix}5,1\n6,2\n{middle}7,4\n8,8\n9,16\n"
+    if after:
+        data += ",22\n11,4\n"
     _upload(lab, "od.csv", data, file_kind="timeseries", layout=layout)
     path = lab.url + "/quantities"
     reply = lab.client.get(path + "/inputs")
@@ -218,7 +223,7 @@ def test_ingested_growth_windows_use_only_local_gaps(lab, prefix, middle, skippe
     else:
         assert result["value"] == pytest.approx(0.6931471805599453)
         assert result["accounting"]["missing_value"] == skipped
-    if prefix.startswith("3,"):
+    if prefix.startswith("3,#VALUE!"):
         summary = lab.client.get(
             "/api/runs/summary", params={"ids": str(lab.run), "columns": "metric:od_600:max"}
         )
@@ -280,3 +285,117 @@ def test_a_clock_gap_follows_its_own_time_frame_when_the_origin_changes(lab, abs
         assert preview["resolver_exclusions"]["import_gap"] == 6
     else:
         assert preview["result"]["value"] == 11
+
+
+@pytest.mark.parametrize("token", ["n.d.", "<0.05", "#N/A", "probe off", ""])
+def test_unread_channel_endpoint_never_rolls_back_to_an_earlier_number(lab, token):
+    _review_metrics(lab, od_600="AU")
+    _activate(lab)
+    layout = profile(["Time (h)", "OD 600 (AU)"], [HOURS, value()])
+    _upload(
+        lab,
+        "end.csv",
+        f"Time (h),OD 600 (AU)\n0,1\n70,7.4\n72,{token}\n",
+        file_kind="timeseries",
+        layout=layout,
+    )
+    metric, unit = lab.metrics["od_600"]
+    spec = {
+        "input": {"metric_id": str(metric), "source_kind": "measurements"},
+        "output": {"unit_id": str(unit)},
+        "calculation": {"method": "last:v1"},
+    }
+    expected = None if token else 7.4
+    response = lab.client.post(lab.url + "/quantities/preview", json=spec)
+    assert response.status_code == 200, response.text
+    result = response.json()["value"]["result"]
+    assert result["value"] == expected
+    if token:
+        assert (result["time_hours"], result["reason"]) == (72, "endpoint_unreadable")
+    summary = lab.client.get(
+        "/api/runs/summary", params={"ids": str(lab.run), "columns": "metric:od_600:last"}
+    )
+    (reported,) = summary.json()["runs"][0]["metrics"]
+    assert reported["value"] == expected
+    comparison = lab.client.post(
+        "/api/runs/compare",
+        json={
+            "run_ids": [str(lab.run)],
+            "series_representation": "acquisition-v2",
+            "event_anchor_kind": None,
+            "metrics": ["od_600"],
+            "at_times": [{"metric_code": "od_600", "requested_hours": 72}],
+        },
+    )
+    assert comparison.status_code == 200, comparison.text
+    body = comparison.json()
+    assert body["series"][0]["summary"]["last"] == expected
+    if token:
+        assert body["at_time_results"][0]["value"] is None
+        assert body["at_time_results"][0]["observation_hours"] == 72
+
+
+@pytest.mark.parametrize("last", ["n.d.", "#N/A", "<0.05"])
+def test_an_unread_sample_wins_over_an_earlier_measurement_in_tolerance(lab, last):
+    _assays(lab, f"A,69,5\nB,72,{last}\n", "glucose")
+    reply = lab.client.post(
+        "/api/runs/compare",
+        json={
+            "run_ids": [str(lab.run)],
+            "series_representation": "acquisition-v2",
+            "at_times": [{"metric_code": "glucose", "requested_hours": 72}],
+        },
+    )
+    assert reply.status_code == 200, reply.text
+    (found,) = reply.json()["at_time_results"]
+    assert (found["value"], found["reason"], found["observation_hours"]) == (None, "no_value", 72)
+
+
+def test_only_limits_inside_an_assay_rate_window_count_as_skipped(lab):
+    _review_metrics(lab, dry_cell_weight="g/L")
+    _assays(lab, "A,3,n.d.\nB,5,1\nC,6,2\nD,6.5,<0.05\nE,7,4\nF,8,8\nG,9,16\n", "dry_cell_weight")
+    _activate(lab)
+    with Session(lab.fixture.engine) as db, db.begin():
+        activate_rates(
+            db,
+            actor="Operator",
+            reviewer="Reviewer",
+            reviewed_at=datetime(2026, 10, 14, tzinfo=UTC),
+        )
+    path = lab.url + "/quantities"
+    (item,) = lab.client.get(path + "/inputs").json()["series"]
+    rate = item["log_rate"]
+    spec = {
+        "input": {"metric_id": item["metric_id"], "source_kind": "assay_results"},
+        "selection": {"window": {"kind": "interval", "start_hours": 5, "end_hours": 9}},
+        "calculation": {
+            "method": "rate:v1",
+            "parameters": {"fit": "log_linear", "input_basis": rate["input_basis"]},
+        },
+        "output": {"unit_id": rate["output_unit_id"]},
+    }
+    response = lab.client.post(path + "/preview", json=spec)
+    assert response.status_code == 200, response.text
+    counts = response.json()["value"]["result"]["accounting"]
+    assert (counts["missing_value"], counts["outside_window"], counts["included"]) == (1, 1, 5)
+
+
+def test_gap_on_an_unapproved_source_cannot_make_a_clean_acquisition_ambiguous(lab):
+    _review_metrics(lab, dry_cell_weight="g/L")
+    _online(lab, "clean.csv", "0,1\n1,2\n2,3\n", {"Biomass (g/L)": ("dry_cell_weight", "g/L")})
+    _online(
+        lab,
+        "bad clock.csv",
+        "0,1000\n,2000\n2,4000\n",
+        {"Biomass (mg/L)": ("dry_cell_weight", "mg/L")},
+    )
+    _activate(lab)
+    metric, unit = lab.metrics["dry_cell_weight"]
+    spec = {
+        "input": {"source_kind": "measurements", "metric_id": str(metric)},
+        "output": {"unit_id": str(unit)},
+        "calculation": {"method": "last:v1"},
+    }
+    reply = lab.client.post(lab.url + "/quantities/preview", json=spec)
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["value"]["result"]["value"] == 3

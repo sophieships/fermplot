@@ -17,7 +17,12 @@ counts against the readable majority.
 If the clock is unreadable, the preceding and following times on the same clock
 bound the gap when they are known and increasing. A calculation overlapping that
 gap is withheld. With no such bounds, the affected channel is withheld for the
-whole run. The other channels are evaluated separately.
+whole source channel. Absolute bounds stay on the instrument clock when the run
+origin moves. Elapsed bounds remain in hours. A gap that only touches a window
+edge does not overlap it because both neighbors are measured. A duplicate timestamp
+could place one more reading exactly at the edge. Without a bound on that value
+there is no finite bound on the effect. A channel with no placed readings is
+matched by metric, as are earlier imports without source-specific intervals.
 
 ## Numbers and limits
 
@@ -33,9 +38,14 @@ percentage points in unit `%`. Text such as `29%` already states percentage poin
 Plain cells among percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
-numeric censoring bounds and record non-detects as text on their sample. Compare
+numeric censoring bounds. A non-detect or explicit missing marker such as `#N/A`
+keeps its text and time. An empty cell supplies no endpoint candidate. Compare
 reports the count of skipped results. A missing final sample leaves the final
-value empty even if an earlier sample has a number.
+value empty even if an earlier sample has a number. The nearest-time comparison
+also checks unread readings before selecting a value. A non-detect with no numeric
+limit counts as an unknown left limit for a study. A measured endpoint supersedes
+an earlier limit for last-value and event methods evaluated from version 7 onward.
+Earlier stored results keep the stricter censoring check.
 
 ## Dates and elapsed time
 
@@ -66,7 +76,7 @@ Two results compete only when the sample, time and every other label match
 and both rows hold a number for the same analyte. Complementary columns contribute
 their own results. Different detectors or methods retain separate readings.
 Assays without repeat labels use source order to distinguish these results.
-The reader keeps the first copy of an identical result. A conflict
+The reader keeps the first copy of an identical row, including rows with missing or censored results. A conflict
 requires a choice among the source rows. The choice is tied to the recorded rows and
 their contents. A changed result needs a new decision.
 

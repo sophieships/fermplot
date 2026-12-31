@@ -213,11 +213,7 @@ class Omissions:
         position: int,
         where: dict[str, str],
         time_text: str,
-        *,
-        label: bool = False,
     ) -> None:
-        if key[0] == "source_excluded" and not label:
-            self.channels.add(channel)
         group = self._group(*key, where)
         group["count"] += 1
         if self.offset is not None:

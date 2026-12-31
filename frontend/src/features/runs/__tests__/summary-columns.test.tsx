@@ -96,6 +96,14 @@ describe('summary columns', () => {
     expect(result).toHaveTextContent('2 skipped');
   });
 
+  it('explains a missing final reading without substituting an earlier result', async () => {
+    await renderTable(
+      [run(1)],
+      [entry(1, { metrics: [summaryMetric({ value: null, skipped_readings: 1 })] })]
+    );
+    expect(metricCell(dataRows()[0])).toHaveTextContent('Last reading missing · 1 skipped');
+  });
+
   it('names the metric, its unit and its aggregation in the header', async () => {
     await renderTable([run(1)], [entry(1)]);
 

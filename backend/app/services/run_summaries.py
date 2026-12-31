@@ -245,6 +245,7 @@ def _point_summary(
 ) -> MetricSummary:
     excluded = 0
     skipped = 0
+    last_unread = -np.inf
     series: set[ChannelSeriesKey[UUID]] = set()
     parts = []
     for part in chunks:
@@ -252,14 +253,18 @@ def _point_summary(
             excluded += part.channel.point_count
             continue
         item = stored[part.channel.id]
-        skipped += int(np.isnan(item.value).sum())
-        mask = ~item.unavailable & ~np.isnan(item.value) & (item.quality != _BAD)
+        mask = item.quality != _BAD
         if part.eligibility.reviewed:
             admitted = point_reasons(item, fingerprints) == None  # noqa: E711 - elementwise
             excluded += int((~admitted).sum())
             if not admitted.any():
                 continue
             mask &= admitted
+        unread = mask & np.isnan(item.value)
+        if unread.any():
+            skipped += int(unread.sum())
+            last_unread = max(last_unread, float(item.time_hours[unread].max()))
+        mask &= ~item.unavailable & ~unread
         series.add(_series_key(part))
         if mask.any():
             parts.append((item, mask))
@@ -285,7 +290,7 @@ def _point_summary(
         rows = np.concatenate([item.row_index[mask] for item, mask in parts])
         order = np.lexsort((column, rows, source, times))
         times, values = times[order], values[order]
-    result = summarize_readings(times, values)
+    result = summarize_readings(times, values, last_unread=last_unread)
     assert result is not None
     sparkline = None
     if trend:
