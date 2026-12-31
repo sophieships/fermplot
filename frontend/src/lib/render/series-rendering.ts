@@ -281,7 +281,8 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
 /** Where one reading came from, without the stored identities: a row of a table is not
  *  the place to read a UUID out of. */
 function originLabel(origin: SeriesEvidence['observation_origins'][number]): string {
-  if (origin.kind === 'source_cell') return `${origin.column_name} row ${origin.row_index}`;
+  if (origin.kind === 'source_cell')
+    return `${origin.column_name} ${origin.cell ?? `row ${origin.row_index}`}`;
   if (origin.kind === 'assay_result') return 'Assay sample';
   return 'Manual entry';
 }

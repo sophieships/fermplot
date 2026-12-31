@@ -60,6 +60,26 @@ async function renderPanel(
 }
 
 describe('DataSourcesPanel', () => {
+  it('shows where a corrected clock begins and the recorded and corrected dates', async () => {
+    await renderPanel([
+      source(stampedId, 'restart.csv', {
+        clock_review: {
+          column: 0,
+          row: 5,
+          sha256: 'a'.repeat(64),
+          recorded_at: '2000-01-01T00:00:10Z',
+          start_at: '2026-01-01T00:02:00Z',
+          shift_seconds: 820540910,
+        },
+      }),
+    ]);
+    expect(
+      await screen.findByText(
+        'Clock corrected from row 5. 1 Jan 2000, 00:00:10 UTC → 1 Jan 2026, 00:02:00 UTC (820540910 s).'
+      )
+    ).toBeVisible();
+  });
+
   it('shows the original cell and time in the source omission report', async () => {
     await renderPanel([
       source(elapsedId, 'vessel.xlsx', {

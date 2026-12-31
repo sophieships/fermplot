@@ -1,6 +1,5 @@
 """Check all selected cells before interpreting decimal groups or percent units."""
 
-import re
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
@@ -10,6 +9,7 @@ from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell
 from app.core.layout_profile.refusal import cell_refusal
+from app.core.layout_profile.sections import names_clock
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import Cells, elapsed_parts
 from app.core.layout_profile.workbook import SheetTable
@@ -54,7 +54,7 @@ def percent_fields(
         if (
             row is None
             or profile.unread_rows
-            and profile.unread_rows.holds(str(row[profile.unread_rows.column]))
+            and any(r.holds(str(row[r.column])) for r in profile.unread_rows.rules())
         ):
             continue
         if (
@@ -111,10 +111,7 @@ def unread_values(find: tuple[str, ...], filled: list[Cells]) -> dict[int, dict[
             if p
             and not header
             and not filled[p]
-            and not any(
-                re.search("time|hour|elapsed|zeit|timestamp|date", name, re.I)
-                for name in find[p + 1 :]
-            )
+            and not any(names_clock(name) for name in find[p + 1 :])
         ),
         len(find),
     )

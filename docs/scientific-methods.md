@@ -10,7 +10,7 @@ services and their `@pytest.mark.reference` tests.
 
 Calculations withhold channels with missing readings identified during layout import.
 See [import methods](import-methods.md) for coverage, number formats, date order,
-elapsed time and how omissions affect reported results.
+elapsed time, corrected controller clocks and how omissions affect reported results.
 
 ## Calculation approvals
 
@@ -36,6 +36,11 @@ from one acquisition per run over a closed time window (`all`, finite interval, 
 acquisitions. Responses select `good` observations (optionally `suspect`, never `bad`),
 withhold censored assays from numeric aggregates (`result_censored`), and accumulate sums
 and moments in exact rationals before a single final binary64 rounding.
+
+A reviewed sensor quality column excludes bad readings before normalization and
+marks questionable readings as `suspect`. A missing-value code confirmed during
+layout review excludes only the selected measurement cells. Other channels at
+the same time retain their readings.
 
 | Method | Definition |
 | --- | --- |

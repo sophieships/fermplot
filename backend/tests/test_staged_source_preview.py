@@ -210,7 +210,7 @@ def test_partial_preview_is_published_with_the_run_and_export(previewing, client
     _promoted(client, previewing, staged_id, profile, timezone, run_id)
     _ingest()
     counts, _ = _stored(client, previewing, run_id)
-    assert counts == {"temperature": 40, "ph": 39}
+    assert counts == {"temperature": 40, "ph": 40}
     params = {"series_representation": "acquisition-v2"}
     data = client.get(f"/api/runs/{run_id}/data", headers=previewing, params=params).json()
     assert ("import_gap", 1) in [(w["code"], w["count"]) for w in data["warnings"]]

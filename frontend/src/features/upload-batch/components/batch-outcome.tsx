@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { EXCEL_TIME_GUIDANCE, ExcelTimeNote } from '@/components/excel-time-note';
 import { LoadError } from '@/components/load-error';
@@ -71,15 +72,31 @@ function ReasonLine({ reason, files }: { reason: BatchReason; files: readonly Ba
       </Button>
       {open && (
         <ul className="space-y-1 px-4 pb-2 text-sm">
-          {files.slice(0, FILES_SHOWN).map(({ position, filename, reason: why }) => (
-            <li key={position} className="[overflow-wrap:anywhere]">
-              <span className="font-mono">{filename}</span>
-              {why?.row != null && `, row ${why.row}`}
-              {why?.column != null && `, column ${why.column}`}
-              {why?.cell != null && `, cell "${why.cell}"`}
-              {why?.message && <span className="text-muted-foreground block">{why.message}</span>}
-            </li>
-          ))}
+          {files
+            .slice(0, FILES_SHOWN)
+            .map(({ position, filename, reason: why, source_file_id, timezone, run_id }) => (
+              <li key={position} className="[overflow-wrap:anywhere]">
+                <span className="font-mono">{filename}</span>
+                {(why?.code === 'clock_review_required' ||
+                  why?.code === 'sample_results_conflict') && (
+                  <Link
+                    className="ml-2 underline"
+                    to="/upload"
+                    search={{
+                      review: source_file_id,
+                      zone: timezone ?? undefined,
+                      run_id: run_id ?? undefined,
+                    }}
+                  >
+                    Review file
+                  </Link>
+                )}
+                {why?.row != null && `, row ${why.row}`}
+                {why?.column != null && `, column ${why.column}`}
+                {why?.cell != null && `, cell "${why.cell}"`}
+                {why?.message && <span className="text-muted-foreground block">{why.message}</span>}
+              </li>
+            ))}
           {files.length > FILES_SHOWN && <li>{files.length - FILES_SHOWN} more in the CSV</li>}
         </ul>
       )}

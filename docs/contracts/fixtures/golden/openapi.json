@@ -323,6 +323,16 @@
             "title": "Block Sample",
             "type": "array"
           },
+          "clock_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClockReviewRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "date_epoch": {
             "anyOf": [
               {
@@ -478,6 +488,13 @@
             ],
             "title": "Sheet Hidden"
           },
+          "source_marks": {
+            "items": {
+              "$ref": "#/components/schemas/SourceMarkRead"
+            },
+            "title": "Source Marks",
+            "type": "array"
+          },
           "total_rows": {
             "title": "Total Rows",
             "type": "integer"
@@ -522,6 +539,7 @@
           "blank_rows",
           "unread_row_numbers",
           "unread_sample",
+          "source_marks",
           "rows_outside_block",
           "block_sample",
           "sheet",
@@ -8137,6 +8155,54 @@
           "declared_at"
         ],
         "title": "ClockAlignmentRead",
+        "type": "object"
+      },
+      "ClockReviewRead": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "shift_seconds": {
+            "title": "Shift Seconds",
+            "type": "number"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          }
+        },
+        "required": [
+          "sha256",
+          "column",
+          "row",
+          "recorded_at",
+          "start_at",
+          "shift_seconds"
+        ],
+        "title": "ClockReviewRead",
         "type": "object"
       },
       "ClosureCalculation": {
@@ -25918,6 +25984,17 @@
             "title": "Channel",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "row": {
             "title": "Row",
             "type": "integer"
@@ -32485,6 +32562,7 @@
               "identifier",
               "series",
               "shape",
+              "sample_result",
               "unread_rows"
             ],
             "title": "Kind",
@@ -41983,6 +42061,16 @@
               }
             ]
           },
+          "clock_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClockReviewRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -49741,6 +49829,17 @@
         "additionalProperties": false,
         "description": "A parser row and channel within one retained source.",
         "properties": {
+          "cell": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cell"
+          },
           "column_name": {
             "minLength": 1,
             "title": "Column Name",
@@ -50980,6 +51079,43 @@
           "fingerprint"
         ],
         "title": "SourceInterpretationResponse",
+        "type": "object"
+      },
+      "SourceMarkRead": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "bad",
+              "questionable",
+              "placeholder"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "column",
+          "reason",
+          "count",
+          "rows"
+        ],
+        "title": "SourceMarkRead",
         "type": "object"
       },
       "SourcePreviewPending": {

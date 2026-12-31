@@ -1,17 +1,46 @@
-"""Drafting a grammar 1 layout profile from a delimited export, with questions for the rest."""
+"""Draft a profile for a delimited export."""
 
 from __future__ import annotations
 
-import re
-from dataclasses import replace
 from itertools import islice
-from typing import Any, get_args
+from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
+from app.core.layout_profile.clock_questions import (
+    clocks_for,
+    identifier_question,
+    process_time,
+    resolve_temps,
+)
+from app.core.layout_profile.column_names import (
+    COMMENT_NAME,
+    SAMPLE_NAME,
+    TAG_NAME,
+    UNIT_NAME,
+    VALUE_NAME,
+    VESSEL_NAME,
+    check_raw,
+    metadata,
+    possible_key,
+)
 from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.draft_rows import Filled
+from app.core.layout_profile.headerless import unnamed_proposal
+from app.core.layout_profile.label_review import Labels
 from app.core.layout_profile.numbers import decimal_evidence, looks_measured
-from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
+from app.core.layout_profile.proposal import (
+    Cell,
+    Option,
+    Proposal,
+    Question,
+    QuestionKind,
+    Table,
+    across_question,
+    numbered,
+)
+from app.core.layout_profile.quality_proposal import QualityReview
+from app.core.layout_profile.sample_groups import row_questions
+from app.core.layout_profile.sections import section_question
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.time_typing import (
@@ -28,21 +57,13 @@ from app.core.layout_profile.time_typing import (
 )
 from app.core.layout_profile.unread_question import unread_question
 from app.core.layout_profile.value_formats import draft_units, unread_values
+from app.core.layout_profile.vessels import vessel_choices
 
 _NO_MARKERS: frozenset[str] = frozenset()
-_VALUE_NAME = re.compile(
-    r"(?:values?|werte?|val|reading|result|messwert)(?:\s*[(\[].*[)\]])?", re.IGNORECASE
-)
-_TAG_NAME = re.compile(r"tag|variable|parameter|channel|signal|analyte|kanal", re.IGNORECASE)
-_UNIT_NAME = re.compile(r"^(?:units?|einheit|uom)$", re.IGNORECASE)
-_ROLE_NAME = re.compile(f"{_TAG_NAME.pattern}|{_UNIT_NAME.pattern}", re.IGNORECASE)
-_COMMENT_NAME = re.compile(r"comment|note|remark|bemerkung|kommentar", re.IGNORECASE)
-_ORDER = get_args(QuestionKind)
 _FRAMES = (
     ("elapsed", "Each elapsed time column, for the columns after it", False),
     ("timestamp", "Each timestamp column, for the columns after it", True),
 )
-_IDENTIFIER = {"role": "identifier"}
 _TAG = {"role": "tag"}
 _UNREAD_TEXT = {"role": "unread", "reason": "text"}
 _UNREAD_COMMENT = {"role": "unread", "reason": "comment"}
@@ -52,19 +73,7 @@ def _value(time_column: int) -> dict[str, Any]:
     return {"role": "value", "time_column": time_column}
 
 
-def _clocks_for(position: int, clocks: list[int]) -> list[int]:
-    left = [clock for clock in clocks if clock < position]
-    if not left:
-        return clocks
-    run = [left[-1]]
-    while run[-1] - 1 in clocks:
-        run.append(run[-1] - 1)
-    return sorted(run)
-
-
 class _Draft:
-    """One file's draft profile: settled fields, the cells behind them and the open questions."""
-
     def __init__(self, sheet: Sheet) -> None:
         self.sheet = sheet
         self.find = sheet.header
@@ -94,6 +103,7 @@ class _Draft:
                 for p in range(len(self.find))
             ]
         )
+        self.quality = QualityReview(sheet, self.filled)
         self.decimal = self._decimal()
 
     def _set(self, position: int, role: dict[str, Any]) -> None:
@@ -171,7 +181,7 @@ class _Draft:
         other = "," if self.decimal == "." else "."
         sets: dict[str, Any] = {"number.decimal": other}
         for p in texts:
-            fitting = _clocks_for(p, clocks)
+            fitting = clocks_for(p, clocks)
             if len(fitting) == 1 and all(is_number(t, other) for _, t in self.filled[p]):
                 sets[f"columns.{p}"] = _value(fitting[0])
         for p in numbers:
@@ -197,7 +207,7 @@ class _Draft:
     ) -> Option | None:
         sets = {f"columns.{other}": UNREAD_OTHER for other in clocks if other not in chosen}
         for v in values:
-            fitting = _clocks_for(v, chosen)
+            fitting = clocks_for(v, chosen)
             if len(fitting) != 1:
                 return None
             sets[f"columns.{v}"] = _value(fitting[0])
@@ -219,7 +229,7 @@ class _Draft:
             return
         unplaced = {}
         for v in values:
-            fitting = _clocks_for(v, clocks)
+            fitting = clocks_for(v, clocks)
             if len(fitting) == 1:
                 self._set(v, _value(fitting[0]))
             elif fitting:
@@ -239,31 +249,14 @@ class _Draft:
             none = Option("none", "No recognized time column. Label elapsed hours as Time (h).", {})
             self._ask("time_column", (), [none], evidence)
 
-    def _identifiers(self, constants: list[int], clocks: list[int], long: bool) -> None:
-        numeric = [p for p in constants if is_number(next(iter(self.filled[p]))[1], self.decimal)]
-        named = {f"columns.{p}": _IDENTIFIER for p in constants}
-        options = [Option("identifier", "Identifier", named)]
-        placed = {}
-        for p in [] if long else numeric:
-            fitting = _clocks_for(p, clocks)
-            if len(fitting) == 1:
-                placed[f"columns.{p}"] = _value(fitting[0])
-        unread = {f"columns.{p}": _UNREAD_TEXT for p in constants if p not in numeric}
-        if long:
-            unread.update({f"columns.{p}": UNREAD_OTHER for p in numeric})
-        roles = (("value", placed), ("unread", unread))
-        options += [Option(i, i.title(), sets) for i, sets in roles if sets]
-        evidence = tuple(cell for p in constants for cell in self._first(p)[:1])
-        self._ask("identifier", tuple(constants), options, evidence, per_column=True)
-
     def _shape(
         self, numbers: list[int], texts: list[int], empty: list[int], clocks: list[int]
     ) -> tuple[int | None, list[int]]:
         find = self.find
-        named = [p for p in numbers if _VALUE_NAME.fullmatch(find[p])]
-        tags = [p for p in texts if _TAG_NAME.search(find[p])]
-        loose = [p for p in numbers if _TAG_NAME.search(find[p]) and trailing_unit(find[p]) is None]
-        unit = next((p for p in texts if _UNIT_NAME.fullmatch(find[p])), None)
+        named = [p for p in numbers if VALUE_NAME.fullmatch(find[p])]
+        tags = [p for p in texts if TAG_NAME.search(find[p])]
+        loose = [p for p in numbers if TAG_NAME.search(find[p]) and trailing_unit(find[p]) is None]
+        unit = next((p for p in texts if UNIT_NAME.fullmatch(find[p])), None)
         if not tags and not loose and len(named) == 1:
             loose = [p for p in texts if p != unit]
         unit_in_header = any(trailing_unit(find[p]) for p in named)
@@ -273,13 +266,13 @@ class _Draft:
             self.evidence["shape"] = self._first(tags[0])
             return tags[0], named
         self.fields["shape"] = "wide"
-        values = [*numbers, *(p for p in empty if not _COMMENT_NAME.search(find[p]))]
+        values = [*numbers, *(p for p in empty if not COMMENT_NAME.search(find[p]))]
         tags += loose
         if tags:
             measured = named if len(named) == 1 else [p for p in numbers if p not in tags]
             options = [Option("wide", "Wide", {"shape": "wide"})]
             for t, v in ((t, v) for t in tags for v in measured if v != t):
-                fitting = _clocks_for(v, clocks)
+                fitting = clocks_for(v, clocks)
                 if len(fitting) == 1:
                     sets: dict[str, Any] = {
                         f"columns.{o}": UNREAD_OTHER for o in values if o not in (t, v)
@@ -296,7 +289,7 @@ class _Draft:
         return None, values
 
     def proposal(self) -> Proposal:
-        """Return the draft: every field the cells settle and a question for each they do not."""
+        """Ask about fields the cells cannot settle."""
         units = self.sheet.units
         typings: dict[int, TimeTyping] = {}
         constants: list[int] = []
@@ -313,10 +306,10 @@ class _Draft:
             if p in pairs:
                 self.filled[p] = paired_values(self.sheet, p, pairs[p])
             cells = self.filled[p]
-            if self.sheet.labview and _COMMENT_NAME.search(header):
+            if self.sheet.labview and COMMENT_NAME.search(header):
                 self._set(p, {"role": "unread", "reason": "labview_comment"})
                 continue
-            if p in extra:
+            if p in extra and p not in self.quality.columns:
                 self._set(p, extra[p])
                 continue
             stored = self.sheet.times.get(p)
@@ -334,15 +327,32 @@ class _Draft:
                     pairs.get(p),
                 )
             )
-            if self.sheet.records and p == self.sheet.records.column:
+            if p in self.quality.columns or (self.sheet.records and p == self.sheet.records.column):
+                self._set(p, _UNREAD_TEXT)
+            elif VESSEL_NAME.fullmatch(header.split(" / ")[-1]):
+                self._set(p, {"role": "identifier"} if self._constant(p) else _UNREAD_TEXT)
+            elif (
+                SAMPLE_NAME.fullmatch(header)
+                or metadata(header)
+                or (
+                    header.casefold() == "unit"
+                    and not self._constant(p)
+                    and cells
+                    and possible_key(header, cells)
+                )
+            ):
                 self._set(p, _UNREAD_TEXT)
             elif not header:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
                 typings[p] = typing
-            elif self._constant(p) and (
-                is_number(next(iter(cells))[1], self.decimal) or not _ROLE_NAME.search(header)
+            elif (
+                self.quality.columns
+                and any(t.casefold() == "bad input" for _, t in cells)
+                and all(is_number(t, self.decimal) or t.casefold() == "bad input" for _, t in cells)
             ):
+                numbers.append(p)
+            elif self._constant(p) and is_number(next(iter(cells))[1], self.decimal):
                 constants.append(p)
             elif not cells:
                 empty.append(p)
@@ -350,6 +360,8 @@ class _Draft:
                 numbers.append(p)
             else:
                 texts.append(p)
+        process_time(self.sheet, self.filled, self.decimal, typings, self.questions)
+        resolve_temps(typings, numbers, self.sheet, self.decimal)
         still = [p for p in typings if self._constant(p)]
         if len(still) < len(typings):
             constants = sorted([*constants, *still])
@@ -361,12 +373,13 @@ class _Draft:
         self.questions.extend(time_questions(typings))
         clocks = {p: typing.clock for p, typing in typings.items() if typing.clock is not None}
         stamped = {p for p, clock in clocks.items() if isinstance(clock, Timestamp)}
+        check_raw(self.find, self.filled)
         tag, values = self._shape(numbers, texts, empty, sorted(clocks))
         long = tag is not None
         keyed = set()
         if tag is not None:
             self._set(tag, _TAG)
-            unit_columns = [p for p in texts + empty if _UNIT_NAME.fullmatch(self.find[p])]
+            unit_columns = [p for p in texts + empty if UNIT_NAME.fullmatch(self.find[p])]
             for p in unit_columns[:1]:
                 self._set(p, {"role": "unit"})
             keyed = {tag, *values, *unit_columns[:1]}
@@ -374,60 +387,87 @@ class _Draft:
                 if p not in keyed:
                     self._set(p, UNREAD_OTHER)
         asked = keyed | {p for question in self.questions for p in question.columns}
-        unasked = [p for p in texts if self._constant(p) and p not in asked]
-        constants = sorted([*constants, *unasked])
-        texts = [p for p in texts if p not in unasked]
-        for p in [*texts, *(p for p in empty if _COMMENT_NAME.search(self.find[p]))]:
+        for p in [*texts, *(p for p in empty if COMMENT_NAME.search(self.find[p]))]:
             if p not in keyed:
-                comment = _COMMENT_NAME.search(self.find[p])
+                comment = COMMENT_NAME.search(self.find[p])
                 self._set(p, _UNREAD_COMMENT if comment else _UNREAD_TEXT)
         self._assign(values, sorted(clocks), stamped, long)
         if constants:
-            self._identifiers(constants, sorted(clocks), long)
+            self.questions.append(
+                identifier_question(
+                    constants,
+                    sorted(clocks),
+                    long,
+                    self.filled,
+                    self.decimal,
+                    self.find,
+                )
+            )
         if self.mixed:
             self._mixed_decimal(numbers, texts, sorted(clocks))
+        asked.update(
+            int(k[8:])
+            for q in self.questions
+            if q.kind == "decimal"
+            for o in q.options
+            for k in o.sets
+            if k.startswith("columns.")
+        )
         complete = len(self.sheet.packed.indices) if self.sheet.packed else len(self.sheet.rows)
-        candidates = [
+        labels = Labels(
+            self.sheet, self.fields, self.filled, asked | set(self.quality.columns), tag, clocks
+        )
+        candidates = labels.columns + [
             p
-            for p in [*(p for p in numbers if self._whole(p)), *texts]
-            if p not in keyed and len(self.filled[p]) == complete
+            for p in numbers
+            if p not in keyed
+            and p not in asked
+            and self._whole(p)
+            and len(self.filled[p]) == complete
+            and possible_key(self.find[p], self.filled[p])
         ]
-        labels = [p for p in candidates if p in texts]
-        question = series_question(self.sheet, clocks, self.decimal, tag, candidates, labels)
+        question = (
+            section_question(self.sheet.sections, units is not None)
+            if self.sheet.sections
+            else series_question(self.sheet, clocks, self.decimal, tag, candidates, labels)
+        )
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
-        unread = (
-            unread_question(self.sheet, drafted, clocks, self.decimal)
-            if self.sheet.records
-            or self.sheet.trailing
-            or any(len(self.filled[c]) < complete for c in clocks)
-            else None
-        )
+        unread = labels.question or unread_question(self.sheet, drafted, clocks, self.decimal)
         if unread is not None:
             self.questions.append(unread)
+        self.questions.extend(row_questions(self.sheet, [*sorted(clocks), *pairs.values()], values))
         draft_units(self.sheet, self.find, long, self.fields, self.evidence)
-        ordered = sorted(self.questions, key=lambda question: _ORDER.index(question.kind))
-        numbered = tuple(replace(q, id=f"q{n}") for n, q in enumerate(ordered, start=1))
-        return Proposal(dict(self.fields), numbered, dict(self.evidence))
+        return Proposal(dict(self.fields), numbered(self.questions), dict(self.evidence))
 
 
 def propose(data: bytes, header_row: int | None = None) -> Proposal:
-    """Return a draft grammar 1 profile for a delimited export, with what it leaves open.
-
-    Ask when more than one reading fits the decimal separator, time columns, shape,
-    constant columns or series key.
-
-    The one-based ``header_row``, when given, is the header in place of the row found.
-
-    Raises:
-        LayoutRefusal: ``layout_not_tabular`` when the bytes hold no table,
-            ``layout_header_row_out_of_range`` for a blank or missing ``header_row``, or
-            the executor's container refusal when they do not decode or tokenize.
-    """
+    """Draft a table using a one-based header row."""
     return propose_sheet(read_sheet(data, header_row))
 
 
 def propose_sheet(sheet: Sheet) -> Proposal:
-    """Return the draft ``propose`` gives for a table already read from a file's bytes."""
-    return _Draft(sheet).proposal()
+    """Draft a table from parsed cells."""
+    builder = _Draft(sheet)
+    if sheet.header_index < 0:
+        return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)
+    if sheet.end_row is not None:
+        builder.fields["header.end_row"] = sheet.end_row
+    if sheet.tables:
+        choices = [
+            Option(
+                f"rows{first}",
+                f"Rows {first + 1}–{end}",
+                {"header.end_row": end} if first == sheet.header_index else {},
+                table=Table(None, first + 1),
+            )
+            for first, end in sheet.tables
+        ]
+        builder._ask("shape", (), choices, ())
+    draft = builder.proposal()
+    if sheet.across is not None:
+        return across_question(
+            draft, sheet.across, sheet.leading, getattr(sheet.container, "sheet", None)
+        )
+    return builder.quality.apply(vessel_choices(draft, sheet))
