@@ -62,37 +62,47 @@ function readContent(file: File) {
 
 function eventText(value: Change['after']) {
   if (!value) return '—';
-  return [
-    value.label,
-    humanizeCode(value.kind),
-    value.source.hours == null ? value.instant : `${value.source.hours} h`,
-  ].join(' · ');
+  const kind = humanizeCode(value.kind);
+  const time = value.source.hours == null ? value.instant : `${value.source.hours} h`;
+  return [value.label, value.label === kind ? null : kind, time].filter(Boolean).join(' · ');
 }
 
 function ReviewTable({ changes }: { changes: Change[] }) {
   return (
-    <Table>
-      <TableHeader>
+    <Table className="max-sm:block">
+      <TableHeader className="max-sm:sr-only">
         <TableRow>
           {['Run', 'Row', 'Change', 'Current event', 'From file'].map((name) => (
             <TableHead key={name}>{name}</TableHead>
           ))}
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody className="max-sm:block">
         {changes.map((change) => (
-          <TableRow key={change.event_id ?? `new-${change.after?.source.row}`}>
-            <TableCell>{change.run_name}</TableCell>
-            <TableCell>{change.after?.source.row ?? change.before?.source.row}</TableCell>
+          <TableRow
+            className="max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:py-2 max-sm:[&>td]:py-1"
+            key={change.event_id ?? `new-${change.after?.source.row}`}
+          >
+            <TableCell className="break-all whitespace-normal">{change.run_name}</TableCell>
             <TableCell>
+              <span className="sm:hidden">Row </span>
+              {change.after?.source.row ?? change.before?.source.row}
+            </TableCell>
+            <TableCell className="max-sm:col-span-2 max-sm:whitespace-normal">
               <span className="font-medium capitalize">{change.action}</span>
               {change.keep && <div>{change.keep}</div>}
               {change.affects_calculations && (
                 <div className="font-medium text-destructive">May affect calculations</div>
               )}
             </TableCell>
-            <TableCell className="whitespace-normal">{eventText(change.before)}</TableCell>
-            <TableCell className="whitespace-normal">{eventText(change.after)}</TableCell>
+            <TableCell className="break-words whitespace-normal max-sm:col-span-2">
+              <span className="sm:hidden">Current event · </span>
+              {eventText(change.before)}
+            </TableCell>
+            <TableCell className="break-words whitespace-normal max-sm:col-span-2">
+              <span className="sm:hidden">From file · </span>
+              {eventText(change.after)}
+            </TableCell>
           </TableRow>
         ))}
       </TableBody>

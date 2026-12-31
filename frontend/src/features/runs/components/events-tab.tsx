@@ -65,7 +65,7 @@ export function EventsTab({
             <TableRow>
               <TableHead>Source label</TableHead>
               <TableHead>Kind</TableHead>
-              <TableHead>Timestamp</TableHead>
+              <TableHead>Time</TableHead>
               <TableHead>Source</TableHead>
               <TableHead>Description</TableHead>
               <TableHead>Created by</TableHead>
