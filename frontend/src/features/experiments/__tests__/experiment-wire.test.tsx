@@ -205,6 +205,25 @@ it('loads all chosen units in bounded pages without accepting a mixed-revision s
   ]);
 });
 
+it('downloads the current design even when responses are unavailable', async () => {
+  const current = {
+    ...manifest,
+    source: { ...manifest.source, kind: 'current' as const, completion_snapshot_id: null },
+    response_manifest: { schema_version: 1, availability: 'responses_unavailable', responses: [] },
+    completion: null,
+  };
+  api.on('get', EXPORT, () => jsonResponse(current));
+  const { blobs } = recordDownloads();
+  await renderStudy(<ExperimentDesignExport experimentId={id} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Export design' }));
+  await user.click(screen.getByRole('button', { name: 'Download JSON' }));
+  await waitFor(() => expect(blobs).toHaveLength(1));
+  const [blob] = blobs;
+  assert(blob instanceof Blob);
+  expect(JSON.parse(await blob.text())).toEqual(current);
+});
+
 it('exports an explicit historical source and exposes bounded selection metadata', async () => {
   api.on('get', EXPORT, () => manifest);
   const { names } = recordDownloads();
