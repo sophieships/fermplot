@@ -110,7 +110,9 @@ function balanceMethod(value: Balance) {
       return 'Slope of net ' + calc.parameters.direction + ' against cumulative biomass exposure';
     case 'mean_specific_rate:v1':
       return 'Net ' + calc.parameters.direction + ' divided by cumulative biomass exposure';
-    default:
+    case 'closure:v1':
+    case 'mass_closure:v1':
+    case 'viable_cell_integrals:v1':
       return METHOD_LABELS[calc.method];
   }
 }
