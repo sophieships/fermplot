@@ -8,12 +8,12 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { quantityReviewAPI } from '@/lib/api/endpoints/quantity-review';
 import {
   type QuantityCommand,
   type QuantityRead,
   type QuantitySeries,
   type QuantitySpec,
-  runsAPI,
 } from '@/lib/api/endpoints/runs';
 import type { components } from '@/lib/api/generated/openapi';
 import { type ChangeReason, toRequiredChangeReasonPayload } from '@/lib/change-reason';
@@ -132,7 +132,7 @@ export function QuantityEditor(props: EditorProps) {
   );
   const query = useQuery({
     queryKey: runKeys.quantityInputs(scopeKey, runId, dataRevision, catalogFingerprint, suspect),
-    queryFn: ({ signal }) => runsAPI.quantityInputs(runId, suspect, { signal }),
+    queryFn: ({ signal }) => quantityReviewAPI.quantityInputs(runId, suspect, { signal }),
   });
   if (query.isError) return <LoadError error={query.error} onRetry={() => void query.refetch()} />;
   if (query.isPending) return <Skeleton className="h-24" />;
@@ -301,7 +301,7 @@ function QuantityForm({
   );
   const reason = useReason();
   const preview = useMutation({
-    mutationFn: (spec: QuantitySpec) => runsAPI.previewQuantity(runId, spec),
+    mutationFn: (spec: QuantitySpec) => quantityReviewAPI.previewQuantity(runId, spec),
   });
   const [start, end] = bounds.map(Number);
   const valid =

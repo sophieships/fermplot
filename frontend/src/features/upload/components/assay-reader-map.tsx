@@ -17,6 +17,7 @@ const SELECT_CLASS =
 type Choice = { id: string; code: string; label: string } | null | undefined;
 
 export function AssayReaderMap({
+  fixedRun,
   file,
   reader,
   ready,
@@ -24,6 +25,7 @@ export function AssayReaderMap({
   blocked,
   onUpload,
 }: {
+  fixedRun?: boolean;
   file: File;
   reader: AssayReaderName;
   ready: boolean;
@@ -114,22 +116,24 @@ export function AssayReaderMap({
           </tbody>
         </table>
       )}
-      <div className="space-y-1">
-        <Label htmlFor="assay-reader-run">Add to run</Label>
-        <select
-          id="assay-reader-run"
-          value={runId}
-          onChange={(event) => setRunId(event.target.value)}
-          className={SELECT_CLASS}
-        >
-          <option value="">New run</option>
-          {read.runs.map((run) => (
-            <option key={run.id} value={run.id}>
-              {run.name}
-            </option>
-          ))}
-        </select>
-      </div>
+      {!fixedRun && (
+        <div className="space-y-1">
+          <Label htmlFor="assay-reader-run">Add to run</Label>
+          <select
+            id="assay-reader-run"
+            value={runId}
+            onChange={(event) => setRunId(event.target.value)}
+            className={SELECT_CLASS}
+          >
+            <option value="">New run</option>
+            {read.runs.map((run) => (
+              <option key={run.id} value={run.id}>
+                {run.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
       <div className="text-center">
         <Button

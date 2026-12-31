@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "run_quantities_20261231"
-down_revision = "event_import_20261231"
+down_revision = "run_templates_20261231"
 branch_labels = None
 depends_on = None
 

@@ -9,6 +9,7 @@ import pytest
 
 from app.services import measurement_channels, run_export, run_export_timeseries
 from app.services.csv_safety import SafeCsvWriter
+from tests.database_synchronization import _count_statements
 from tests.run_export_fixtures import export_run as export_run
 
 
@@ -115,13 +116,19 @@ def test_a_reading_is_small_enough_for_two_hundred_thousand_to_fit_the_budget(ex
     per_channel = readings // channels_count
     times = (np.arange(per_channel, dtype=np.float64) * 0.01).tolist()
     values = np.linspace(0.1, 99.9, per_channel, dtype=np.float64).tolist()
-    for index in range(channels_count):
+    export_run.channel(times, values, code="metric_00")
+    with _count_statements(export_run.db.get_bind()) as one_metric:
+        export_run.bundle({"timeseries"})
+
+    for index in range(1, channels_count):
         export_run.channel(times, values, code=f"metric_{index:02d}")
 
-    chunks, archive = export_run.bundle({"timeseries"})
+    with _count_statements(export_run.db.get_bind()) as ten_metrics:
+        chunks, archive = export_run.bundle({"timeseries"})
+    assert len(ten_metrics) == len(one_metric)
     ts_info = archive.getinfo("timeseries.csv")
 
     assert ts_info.file_size / readings < 80
     assert ts_info.file_size / readings * 200_000 < run_export.BUNDLE_MAX_BYTES
-    assert sum(len(chunk) for chunk in chunks) < ts_info.file_size
+    assert sum(len(chunk) for chunk in chunks) < ts_info.file_size / 3
     assert len(_rows(archive, "series.csv")) == channels_count

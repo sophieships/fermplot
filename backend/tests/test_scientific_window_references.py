@@ -51,7 +51,7 @@ def test_phase_growth_recovers_a_two_hour_doubling_time_on_irregular_readings():
     assert (result.accounting.outside_window, result.accounting.nonpositive) == (2, 1)
 
 
-def test_prior_event_uses_the_tolerance_boundary_when_closer_assays_are_censored():
+def test_prior_event_preserves_the_upper_range_exceedance_at_the_event():
     spec = _spec(
         "event_value:v1",
         source_kind="assay_results",
@@ -68,6 +68,11 @@ def test_prior_event_uses_the_tolerance_boundary_when_closer_assays_are_censored
             _obs("later", 4, 6.25),
         ),
     )
-    assert (result.value, result.time_hours, result.distance_hours) == (3.5, 4, 2)
-    assert result.origin_ids == ("measured",)
+    assert (result.value, result.time_hours, result.distance_hours) == (None, 6, 0)
+    assert (result.reason, result.censoring, result.reporting_limit) == (
+        "result_censored",
+        "right",
+        10,
+    )
+    assert result.origin_ids == ("above",)
     assert (result.accounting.missing_value, result.accounting.outside_window) == (2, 1)

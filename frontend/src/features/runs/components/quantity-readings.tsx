@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
-import { type QuantityRead, runsAPI } from '@/lib/api/endpoints/runs';
+import { quantityReviewAPI } from '@/lib/api/endpoints/quantity-review';
+import { type QuantityRead } from '@/lib/api/endpoints/runs';
 import { balanceRoleLabel } from '@/lib/balance-role-labels';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
@@ -23,7 +24,7 @@ export default function QuantityReadings({
   const page = (start: number) => ({
     queryKey: runKeys.quantityReadings(scopeKey, runId, id, start),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      runsAPI.quantityReadings(runId, id, start, { signal }),
+      quantityReviewAPI.quantityReadings(runId, id, start, { signal }),
     staleTime: Infinity,
   });
   const first = useQuery(page(0));

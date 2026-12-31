@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { LoadError } from '@/components/load-error';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { quantityReviewAPI } from '@/lib/api/endpoints/quantity-review';
 import { runKeys } from '@/lib/run-query-keys';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -20,7 +20,7 @@ export function QuantityPhase({
   const { scopeKey } = useCurrentUser();
   const phases = useQuery({
     queryKey: runKeys.quantityPhases(scopeKey, runId, revision),
-    queryFn: ({ signal }) => runsAPI.quantityPhases(runId, { signal }),
+    queryFn: ({ signal }) => quantityReviewAPI.quantityPhases(runId, { signal }),
   });
   if (phases.isError)
     return <LoadError error={phases.error} onRetry={() => void phases.refetch()} />;
