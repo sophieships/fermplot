@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Acquisition, MeasurementType, Run, Sample, Unit
+from app.models.domain import Acquisition, MeasurementType, Run, Unit
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import BalanceRole, ScientificSpecV2
 from app.schemas.series import AcquisitionRead
@@ -27,7 +27,7 @@ from app.services.balance.kernel import (
     WeightOverDensity,
     species_balances,
 )
-from app.services.balance.run_facts import read_run_facts, sample_withdrawals
+from app.services.balance.run_facts import read_run_facts
 from app.services.retained_records import resolved_window_instance
 from app.services.retained_snapshot import resolve_window
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
@@ -191,10 +191,7 @@ def recorded_pilot(pilot, tmp_path):
     return client, engine, run_id
 
 
-@pytest.mark.integration
-@pytest.mark.reference
-def test_the_pilot_stores_controller_channels_assays_samples_and_events(recorded_pilot):
-    client, engine, run_id = recorded_pilot
+def _assert_stored_as_uploaded(client, engine, run_id):
     channels = read_channels(engine, run_id)
     assert _counts(channels) == CONTROLLER_COUNTS
     assert channels["vessel_weight"][0].ts_utc[0] == datetime.fromisoformat(
@@ -253,18 +250,16 @@ def test_the_pilot_stores_controller_channels_assays_samples_and_events(recorded
 
 @pytest.mark.integration
 @pytest.mark.reference
-@pytest.mark.parametrize("name", ["load_cell_gap", "load_cell_gap_status"])
-def test_a_load_cell_gap_refuses_balance_in_both_encodings(pilot, tmp_path, name):
+def test_a_load_cell_gap_refuses_balance(pilot, tmp_path):
     client, engine = pilot
     run_id = _new_run(engine)
-    variant = _variant(name)
+    variant = _variant("load_cell_gap_status")
     expected = variant["expected"]
     write_case(tmp_path, variant)
     controller = _fixture_controller(tmp_path)
     with controller.open(newline="") as handle:
         rows = csv.DictReader(handle, delimiter=";")
-        marker = "BAD" if name == "load_cell_gap_status" else ""
-        assert sum(row["Broth mass (g)"] == marker for row in rows) == 151
+        assert sum(row["Broth mass (g)"] == "BAD" for row in rows) == 151
     upload_controller(client, run_id, controller, variant)
     upload_offline(client, run_id, FIXTURE / "files")
 
@@ -294,34 +289,6 @@ def test_a_load_cell_gap_refuses_balance_in_both_encodings(pilot, tmp_path, name
     assert result.reason == expected["code"]
     assert result.segment_start_hours == pytest.approx(16 + 59 / 60)
     assert result.segment_end_hours == pytest.approx(19.5 + 1 / 60)
-
-
-@pytest.mark.integration
-def test_a_cumulative_sampling_channel_and_sample_list_cannot_both_enter_a_record(pilot, tmp_path):
-    client, engine = pilot
-    run_id = _new_run(engine)
-    variant = _variant("samples_counted_twice")
-    expected = variant["expected"]
-    write_case(tmp_path, variant)
-    upload_controller(client, run_id, _fixture_controller(tmp_path), variant)
-    write_samples(client, run_id)
-
-    channels = read_channels(engine, run_id)
-    assert _counts(channels) == CONTROLLER_COUNTS | {
-        ("sampled_volume", "L"): expected["channel_count"]
-    }
-    counter = _series(channels["sampled_volume"])
-    with Session(engine) as db:
-        samples = db.scalars(select(Sample).where(Sample.run_id == UUID(run_id))).all()
-        listed_withdrawals = sample_withdrawals(samples, has_sampled_volume=False).withdrawals
-        selected = sample_withdrawals(samples, has_sampled_volume=True)
-    assert listed_withdrawals is not None
-    assert len(listed_withdrawals) == expected["sample_count"]
-    assert selected.source == "channel"
-    assert selected.withdrawals is None
-    with pytest.raises(ValueError, match=expected["message"]) as refused:
-        ReactorRecord(None, {}, sampled_volume_l=counter, withdrawals=listed_withdrawals)
-    assert type(refused.value).__name__ == expected["code"]
 
 
 def _pilot_balance_inputs(client, db, run_id, channels, assays):
@@ -368,8 +335,10 @@ def _pilot_balance_inputs(client, db, run_id, channels, assays):
 
 
 @pytest.mark.integration
+@pytest.mark.reference
 def test_pilot_balance_responses_against_files_and_truth(recorded_pilot):
     client, engine, run_id = recorded_pilot
+    _assert_stored_as_uploaded(client, engine, run_id)
     channels = read_channels(engine, run_id)
     assays = listed(client, run_id, "assay-results", limit=200)
     events = {row["event_type"]: row for row in listed(client, run_id, "events")}

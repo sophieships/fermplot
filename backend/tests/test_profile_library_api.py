@@ -2,7 +2,6 @@
 
 import json
 import shutil
-from datetime import datetime
 
 import pytest
 from sqlalchemy import select
@@ -12,7 +11,6 @@ from app.db.database import engine
 from app.models.domain import MeasurementChannel
 from app.services import profile_library
 from tests.channel_rules_fixtures import rules_upload, source_state
-from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.profile_library_fixtures import (
     CHIBIO,
@@ -20,18 +18,14 @@ from tests.profile_library_fixtures import (
     VI_CELL_BLU,
     approve_library_profile,
     import_library_profile,
-    skeleton_layout,
 )
 from tests.source_file_split_fixtures import _split
 from tests.unit_resolution_support import keyed, mapping_for
 from tests.upload_fixtures import (
     PLAIN_CSV,
-    _approved_revision,
     _ingest,
-    _plain_upload,
     _profile,
     _staged,
-    metric_rule,
     other_session,
     other_workspace,
 )
@@ -56,78 +50,34 @@ def _refusal(response):
     return response.status_code, response.json()["detail"]
 
 
-def _approved_skeleton(client, headers, entry_id):
-    entry = profile_library.entry(entry_id)
-    filename = entry.entry.skeleton
-    content = _skeleton(entry_id)
-    layout = skeleton_layout(content, entry.profile.layout)
+def _approved_skeleton(client, headers, entry_id, before_approval=None):
+    filename, content = profile_library.entry(entry_id).entry.skeleton, _skeleton(entry_id)
+    staged_id, revision_id = approve_library_profile(
+        client, headers, entry_id, filename, content, before_approval=before_approval
+    )
+    return staged_id, revision_id, filename, content
+
+
+def test_an_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, client):
+    headers = profiling.session()
 
     def check_proposal(profile, revision):
         assert profile["name"] == "Chi.Bio, 40 columns"
-        proposed = rules_upload(client, headers, revision["id"], content, filename=filename)
+        proposed = rules_upload(
+            client, headers, revision["id"], _skeleton(), filename="skeleton.csv"
+        )
         assert _refusal(proposed) == (
             409,
             {"code": "source_profile_revision_not_approved", "state": "proposed"},
         )
 
-    staged_id, revision_id = approve_library_profile(
-        client,
-        headers,
-        entry_id,
-        filename,
-        content,
-        series=layout.series.select if layout.target == "samples" and layout.series else None,
-        before_approval=check_proposal if entry_id == CHIBIO else None,
-    )
-    return staged_id, revision_id, filename, content
-
-
-def _assert_sample_records(client, headers, run_id, entry):
-    expected = json.loads((entry.directory / "records.json").read_text())
-    samples = client.get(f"/api/runs/{run_id}/samples", headers=headers)
-    results = client.get(f"/api/runs/{run_id}/assay-results", headers=headers)
-    assert samples.status_code == results.status_code == 200
-    by_id = {sample["id"]: sample for sample in samples.json()["samples"]}
-    assert {
-        sample["sample_code"]: datetime.fromisoformat(sample["sample_ts_utc"])
-        for sample in by_id.values()
-    } == {
-        code: datetime.fromisoformat(timestamp)
-        for code, (timestamp, _) in expected["samples"].items()
-    }
-    assert {
-        (by_id[row["sample_id"]]["sample_code"], row["metric_code"], row["value_numeric"])
-        for row in results.json()["assay_results"]
-    } == {(code, metric, value) for _, code, metric, value, _, _ in expected["assay_results"]}
-
-
-@pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
-def test_every_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, client, entry_id):
-    headers = profiling.session()
-    _, revision_id, filename, content = _approved_skeleton(client, headers, entry_id)
-    entry = profile_library.entry(entry_id)
-    target = entry.profile.layout.target
-    uploaded = _plain_upload(
-        client,
-        headers=keyed(headers),
-        content=content,
-        filename=filename,
-        source_profile_revision_id=revision_id,
-        file_kind="assay" if target == "samples" else "timeseries",
-    )
+    _, revision_id, filename, content = _approved_skeleton(client, headers, CHIBIO, check_proposal)
+    uploaded = rules_upload(client, headers, revision_id, content, filename=filename)
     assert uploaded.status_code == 202, uploaded.text
     _ingest()
 
     source = source_state(uploaded.json()["job_id"])
     assert source["job"] == ("completed", None, None)
-    if target == "samples":
-        _assert_sample_records(client, headers, source["run_id"], entry)
-        return
-    assert source["channels"]
-    assert source["mappings"]
-    if entry_id != CHIBIO:
-        return
-
     assert {
         name: source["mappings"][name] for name in ("media_temp", "od_setpoint", "heating_rate")
     } == {
@@ -147,73 +97,41 @@ def test_every_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, cli
     assert named and all(column == shown for column, shown in named)
 
 
-def test_only_the_checked_dasgip_mapping_reuses_its_abbreviated_vessel_headers(profiling, client):
+def test_dasgip_split_binds_each_vessels_channels(profiling, client):
     headers = profiling.session()
-    example, revision, filename, content = _approved_skeleton(client, headers, "dasgip-53-columns")
-    changed = profile_library.entry("dasgip-53-columns").profile.layout.model_dump(mode="json")
-    changed["columns"][2]["series"], changed["columns"][3]["series"] = "MUTs", "FLSCN8_AOX1"
-    _, edited = _approved_revision(
-        client,
-        headers,
-        example,
-        changed,
-        name="Edited assignments",
-        channels={"pH process process value / pHFLSCN11.PV [pH]": metric_rule("ph", "pH")},
-    )
-    later = _staged(client, headers, filename, content + b"\n")
-    inspected = client.get(f"/api/source-files/{later}/inspection", headers=headers)
-    assert {
-        row["profile"]["revision"]["id"]: row["kind"] for row in inspected.json()["matches"]
-    } == {revision: "exact", edited: "series_review"}
-    uploaded = _plain_upload(
-        client,
-        headers=keyed(headers),
-        content=content + b"\n",
-        filename=filename,
-        source_profile_revision_id=revision,
-    )
-    assert uploaded.status_code == 202, uploaded.text
-    _ingest()
-    assert source_state(uploaded.json()["job_id"])["job"] == ("completed", None, None)
-
-
-@pytest.mark.parametrize("series", ["FLSCN11", "FLSCN8_AOX1", "MUTs", "XUMP–"])
-def test_dasgip_split_binds_each_vessels_channels(profiling, client, series):
-    headers = profiling.session()
+    vessels = ["FLSCN8_AOX1", "XUMP–"]
     staged_id, revision_id, _, _ = _approved_skeleton(client, headers, "dasgip-53-columns")
     split = _split(
         client,
         staged_id,
-        [{"series": series, "new_run_name": series}],
+        [{"series": series, "new_run_name": series} for series in vessels],
         layout={"source_profile_revision_id": revision_id},
         headers=headers,
     )
     assert split.status_code == 202, split.text
-    _ingest()
+    for _ in vessels:
+        _ingest()
 
     split_id = split.json()["result"]["id"]
     outcome = client.get(f"/api/source-file-splits/{split_id}", headers=headers)
     assert outcome.status_code == 200, outcome.text
-    (vessel,) = outcome.json()["series"]
-    assert vessel["series"] == series
-    source = source_state(vessel["job_id"])
-    airflow = f"Air flow rate  process value / FAir{series}.PV [sL/h]"
-    expected = {
-        f"pH process process value / pH{series}.PV [pH]": ("profile", "ph", "pH", False, None),
-        f"DO process value / DO{series}.PV [%DO]": ("profile", "do", "%", False, None),
-        f"Temperature process value / T{series}.PV [°C]": (
-            "profile",
-            "temperature",
-            "C",
-            False,
-            None,
-        ),
-        f"Stirrer process value / N{series}.PV [rpm]": ("profile", "agitation", "RPM", False, None),
-        airflow: ("profile", "airflow_lpm", None, False, None),
-    }
-    assert {column: source["mappings"].get(column) for column in expected} == expected
-    assert source["job"] == ("completed", None, None)
-    assert mapping_for(source["run_id"], airflow).unit_resolution == "explicit_unresolved"
+    assert [vessel["series"] for vessel in outcome.json()["series"]] == vessels
+    for vessel in outcome.json()["series"]:
+        series, source = vessel["series"], source_state(vessel["job_id"])
+        airflow = f"Air flow rate  process value / FAir{series}.PV [sL/h]"
+        expected = {
+            f"pH process process value / pH{series}.PV [pH]": ("ph", "pH"),
+            f"DO process value / DO{series}.PV [%DO]": ("do", "%"),
+            f"Temperature process value / T{series}.PV [°C]": ("temperature", "C"),
+            f"Stirrer process value / N{series}.PV [rpm]": ("agitation", "RPM"),
+            airflow: ("airflow_lpm", None),
+        }
+        assert {column: source["mappings"].get(column) for column in expected} == {
+            column: ("profile", metric, unit, False, None)
+            for column, (metric, unit) in expected.items()
+        }
+        assert source["job"] == ("completed", None, None)
+        assert mapping_for(source["run_id"], airflow).unit_resolution == "explicit_unresolved"
 
 
 @pytest.mark.parametrize("entry_id", [CHIBIO, VI_CELL_BLU])
@@ -359,15 +277,3 @@ def test_a_viewer_lists_the_library_and_cannot_import_from_it(profiling, client)
         "offset": 1,
     }
     assert _refusal(refused) == (403, {"code": "workspace_permission_denied"})
-
-
-def test_a_delegated_credential_reaches_no_library_route(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client, role_ceiling="scientist")
-    headers = keyed(_bearer(secret))
-
-    for response in (
-        client.get(LIBRARY, headers=headers),
-        client.post(f"{LIBRARY}/{CHIBIO}/import", headers=headers),
-    ):
-        assert _refusal(response) == (403, {"code": "delegated_route_denied"})

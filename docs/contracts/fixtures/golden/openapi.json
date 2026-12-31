@@ -537,10 +537,7 @@
             "type": "string"
           },
           "identity_status": {
-            "enum": [
-              "recorded",
-              "legacy_proven"
-            ],
+            "const": "recorded",
             "title": "Identity Status",
             "type": "string"
           },
@@ -1520,14 +1517,7 @@
             "type": "array"
           },
           "control": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AnalysisPlanControl"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/AnalysisPlanControl"
           },
           "convention_version": {
             "title": "Convention Version",
@@ -2142,11 +2132,6 @@
             "title": "Choices",
             "type": "array"
           },
-          "choices_not_recorded": {
-            "minimum": 0.0,
-            "title": "Choices Not Recorded",
-            "type": "integer"
-          },
           "values": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ArtifactValueChoices"
@@ -2160,8 +2145,7 @@
         },
         "required": [
           "choices",
-          "values",
-          "choices_not_recorded"
+          "values"
         ],
         "title": "ArtifactChoiceEvidence",
         "type": "object"
@@ -2177,13 +2161,13 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TimeseriesSpec"
+                "$ref": "#/components/schemas/TimeseriesSpec-Input"
               },
               {
                 "$ref": "#/components/schemas/ResponseTableSpec-Input"
@@ -2997,13 +2981,13 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TimeseriesSpec"
+                "$ref": "#/components/schemas/TimeseriesSpec-Input"
               },
               {
                 "$ref": "#/components/schemas/ResponseTableSpec-Input"
@@ -3488,13 +3472,13 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TimeseriesSpec"
+                "$ref": "#/components/schemas/TimeseriesSpec-Input"
               },
               {
                 "$ref": "#/components/schemas/ResponseTableSpec-Input"
@@ -3600,13 +3584,13 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Output",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Output",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Output",
-                "timeseries:v1": "#/components/schemas/StoredTimeseriesSpec"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Output"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/StoredTimeseriesSpec"
+                "$ref": "#/components/schemas/TimeseriesSpec-Output"
               },
               {
                 "$ref": "#/components/schemas/ResponseTableSpec-Output"
@@ -8785,22 +8769,7 @@
             "type": "string"
           },
           "response_manifest": {
-            "discriminator": {
-              "mapping": {
-                "1": "#/components/schemas/CompletionUnavailableManifest",
-                "3": "#/components/schemas/CompletionPreparedManifest"
-              },
-              "propertyName": "schema_version"
-            },
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CompletionUnavailableManifest"
-              },
-              {
-                "$ref": "#/components/schemas/CompletionPreparedManifest"
-              }
-            ],
-            "title": "Response Manifest"
+            "$ref": "#/components/schemas/CompletionPreparedManifest"
           },
           "scalar_pins": {
             "$ref": "#/components/schemas/CompletionScalarPinPage"
@@ -8941,39 +8910,6 @@
           "created_at"
         ],
         "title": "CompletionSnapshotRead",
-        "type": "object"
-      },
-      "CompletionUnavailableManifest": {
-        "additionalProperties": false,
-        "description": "The original unavailable response manifest retained by R1 milestones.",
-        "properties": {
-          "availability": {
-            "const": "responses_unavailable",
-            "default": "responses_unavailable",
-            "title": "Availability",
-            "type": "string"
-          },
-          "responses": {
-            "items": {
-              "type": "null"
-            },
-            "maxItems": 0,
-            "title": "Responses",
-            "type": "array"
-          },
-          "schema_version": {
-            "const": 1,
-            "default": 1,
-            "title": "Schema Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "schema_version",
-          "availability",
-          "responses"
-        ],
-        "title": "CompletionUnavailableManifest",
         "type": "object"
       },
       "CompositionGas-Input": {
@@ -28308,7 +28244,7 @@
       },
       "PreparedUnit": {
         "additionalProperties": false,
-        "description": "Planned-unit declarations, including the spellings retained in frozen matrices.",
+        "description": "Planned-unit declarations.",
         "properties": {
           "block_label": {
             "anyOf": [
@@ -28381,24 +28317,13 @@
             "title": "Replicate Group"
           },
           "replicate_kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "independent",
-                  "grouped",
-                  "unspecified"
-                ],
-                "type": "string"
-              },
-              {
-                "enum": [
-                  "biological",
-                  "technical"
-                ],
-                "type": "string"
-              }
+            "enum": [
+              "independent",
+              "grouped",
+              "unspecified"
             ],
-            "title": "Replicate Kind"
+            "title": "Replicate Kind",
+            "type": "string"
           },
           "sample_role": {
             "enum": [
@@ -31509,10 +31434,7 @@
             "type": "string"
           },
           "identity_status": {
-            "enum": [
-              "recorded",
-              "legacy_proven"
-            ],
+            "const": "recorded",
             "title": "Identity Status",
             "type": "string"
           },
@@ -38605,7 +38527,6 @@
               "missing_anchor",
               "missing_phase",
               "unsafe_conversion",
-              "legacy_metric_identity",
               "series_downsampled",
               "missing_absolute_timestamps",
               "metadata_incomplete",
@@ -48570,18 +48491,11 @@
         "description": "A scalar definition with one metric and a declared output identity.",
         "properties": {
           "choices": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ChoiceRecord"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Choices"
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRecord"
+            },
+            "title": "Choices",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -48642,6 +48556,7 @@
           "id",
           "version",
           "spec",
+          "choices",
           "spec_digest",
           "method",
           "metric_id",
@@ -48656,18 +48571,11 @@
         "description": "A balance definition with per-input metric pins and a method-defined output.",
         "properties": {
           "choices": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ChoiceRecord"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Choices"
+            "items": {
+              "$ref": "#/components/schemas/ChoiceRecord"
+            },
+            "title": "Choices",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -48775,6 +48683,7 @@
           "id",
           "version",
           "spec",
+          "choices",
           "spec_digest",
           "method",
           "output_unit_id",
@@ -50664,260 +50573,6 @@
         "title": "StoredPointsResponse",
         "type": "object"
       },
-      "StoredSeriesQuery": {
-        "additionalProperties": false,
-        "description": "Stored series query preserving legacy empty metric_ids lists on read.",
-        "properties": {
-          "acquisition_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "maxItems": 512,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acquisition Ids"
-          },
-          "alignment": {
-            "default": "relative",
-            "enum": [
-              "relative",
-              "absolute"
-            ],
-            "title": "Alignment",
-            "type": "string"
-          },
-          "end_hours": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "End Hours"
-          },
-          "event_anchor": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Anchor"
-          },
-          "event_anchor_kind": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Anchor Kind"
-          },
-          "include_events": {
-            "default": false,
-            "title": "Include Events",
-            "type": "boolean"
-          },
-          "include_phases": {
-            "default": false,
-            "title": "Include Phases",
-            "type": "boolean"
-          },
-          "kind": {
-            "const": "series",
-            "title": "Kind",
-            "type": "string"
-          },
-          "metric_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "maxItems": 64,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metric Ids"
-          },
-          "occurrence": {
-            "anyOf": [
-              {
-                "enum": [
-                  "first",
-                  "second",
-                  "third",
-                  "fourth",
-                  "fifth",
-                  "sixth",
-                  "seventh",
-                  "eighth",
-                  "ninth",
-                  "tenth",
-                  "last"
-                ],
-                "type": "string"
-              },
-              {
-                "maximum": 999999999.0,
-                "minimum": 11.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Occurrence"
-          },
-          "phase_filter": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase Filter"
-          },
-          "point_budget": {
-            "default": 1000,
-            "title": "Point Budget",
-            "type": "integer"
-          },
-          "quality": {
-            "anyOf": [
-              {
-                "items": {
-                  "enum": [
-                    "good",
-                    "suspect",
-                    "bad"
-                  ],
-                  "type": "string"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quality"
-          },
-          "run_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 512,
-            "minItems": 1,
-            "title": "Run Ids",
-            "type": "array"
-          },
-          "series_representation": {
-            "const": "acquisition-v1",
-            "title": "Series Representation",
-            "type": "string"
-          },
-          "start_hours": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Hours"
-          }
-        },
-        "required": [
-          "kind",
-          "series_representation",
-          "run_ids",
-          "metric_ids",
-          "acquisition_ids",
-          "alignment",
-          "event_anchor",
-          "phase_filter",
-          "start_hours",
-          "end_hours",
-          "quality",
-          "point_budget",
-          "include_events",
-          "include_phases"
-        ],
-        "title": "StoredSeriesQuery",
-        "type": "object"
-      },
-      "StoredTimeseriesSpec": {
-        "additionalProperties": false,
-        "description": "Stored timeseries artifact definition allowing legacy empty metric selections.",
-        "properties": {
-          "compare_capture": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CompareCapture"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "kind": {
-            "const": "timeseries:v1",
-            "title": "Kind",
-            "type": "string"
-          },
-          "query": {
-            "$ref": "#/components/schemas/StoredSeriesQuery"
-          },
-          "schema_version": {
-            "const": 1,
-            "default": 1,
-            "title": "Schema Version",
-            "type": "integer"
-          },
-          "title": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "schema_version",
-          "title",
-          "query"
-        ],
-        "title": "StoredTimeseriesSpec",
-        "type": "object"
-      },
       "StudyEffectsRead": {
         "additionalProperties": false,
         "description": "The effects model of each selected active response of one study, at its revisions.",
@@ -52748,7 +52403,7 @@
         "title": "TimeTrigger",
         "type": "object"
       },
-      "TimeseriesSpec": {
+      "TimeseriesSpec-Input": {
         "additionalProperties": false,
         "description": "A saved bounded series selection and the presentation it is captured under.",
         "properties": {
@@ -52785,6 +52440,50 @@
         },
         "required": [
           "kind",
+          "title",
+          "query"
+        ],
+        "title": "TimeseriesSpec",
+        "type": "object"
+      },
+      "TimeseriesSpec-Output": {
+        "additionalProperties": false,
+        "description": "A saved bounded series selection and the presentation it is captured under.",
+        "properties": {
+          "compare_capture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompareCapture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "const": "timeseries:v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "query": {
+            "$ref": "#/components/schemas/SeriesQuery-Output"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "schema_version",
           "title",
           "query"
         ],

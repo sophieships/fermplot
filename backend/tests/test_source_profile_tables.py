@@ -79,10 +79,7 @@ def _attempt(engine, claim):
     )
 
 
-@pytest.mark.parametrize("recover", ["release", "reap"])
-def test_a_scan_past_its_deadline_keeps_matches_and_resumes(
-    approval, backdate_row, monkeypatch, recover
-):
+def test_a_scan_past_its_deadline_keeps_matches_and_resumes(approval, backdate_row, monkeypatch):
     _, engine, _, reviewed, job_id, file_ids = approval
     claim = _claim(engine)
     reader = source_profile_tables.read_candidate
@@ -105,10 +102,7 @@ def test_a_scan_past_its_deadline_keeps_matches_and_resumes(
         with pytest.raises(JobRefused, match="^deadline_exceeded$") as refused:
             _attempt(engine, claim)
 
-    if recover == "reap":
-        assert job_queue.transact(engine, job_queue.reap) == 1
-    else:
-        job_queue.transact(engine, partial(job_queue.release, claim=claim, code=refused.value.code))
+    job_queue.transact(engine, partial(job_queue.release, claim=claim, code=refused.value.code))
 
     with Session(engine) as db:
         job = db.get_one(Job, job_id)

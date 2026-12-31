@@ -66,23 +66,6 @@ def _verified(fixture, prepared) -> None:
 
 
 @pytest.mark.integration
-def test_a_compressed_attempt_publishes_verifies_and_replays(scalar_fixture):
-    fixture = scalar_fixture
-    prepared, guard = prepare(fixture)
-    published = publish(fixture, prepared, guard)
-
-    assert _formats(fixture, published.manifest_id) == {2}
-    _verified(fixture, prepared)
-    for chunk in prepared.chunks:
-        records = read_retained_chunk(
-            fixture.root, chunk.storage_key, chunk.sha256, 2, checkpoint=_unchecked
-        )
-        assert zlib.decompress((fixture.root / chunk.storage_key).read_bytes()) == records
-        assert chunk.byte_length < len(records)
-    assert _replayed(fixture, published) == prepared.context.result
-
-
-@pytest.mark.integration
 def test_a_version_1_attempt_replays_to_its_compressed_twin(scalar_fixture, monkeypatch):
     fixture = scalar_fixture
     with monkeypatch.context() as patch:

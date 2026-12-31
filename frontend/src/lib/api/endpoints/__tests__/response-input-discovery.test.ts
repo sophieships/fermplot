@@ -70,7 +70,7 @@ describe('response input metadata contract', () => {
           id,
           run_id: id,
           source_kind: 'assay',
-          identity_status: 'legacy_proven',
+          identity_status: 'recorded',
           native_origin: { schema_version: 1, kind: 'sample_collection' },
           instrument_label: null,
           channel_label: null,
@@ -112,7 +112,7 @@ describe('response input metadata contract', () => {
       .mockResolvedValueOnce(jsonResponse(events))
       .mockResolvedValueOnce(jsonResponse(phases));
     expect((await responseInputAPI.acquisitions(id, second, {})).acquisitions[0]).toMatchObject({
-      identity_status: 'legacy_proven',
+      identity_status: 'recorded',
       native_origin: { kind: 'sample_collection' },
     });
     expect((await responseInputAPI.events(id, second, {})).events[0].event_ts_utc).toBeNull();

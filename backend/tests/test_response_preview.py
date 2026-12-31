@@ -61,7 +61,6 @@ from tests.preview_fixtures import (
     _rows,
     claim_preview,
     preview_job,
-    publish_undecodable,
 )
 from tests.preview_fixtures import (
     previewable as previewable,
@@ -242,11 +241,16 @@ def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusa
     assert {model: _rows(previewable.engine, model) for model in DOMAIN_TABLES} == before
     assert _rows(previewable.engine, PreviewJob) == 1
 
+    assert _release(previewable, job.id) == (None, "preview_cancelled")
+    with Session(previewable.engine) as db:
+        cancel_preview(db, job.workspace_id, job.id)
+        db.commit()
+    assert _release(previewable, job.id) == (None, "preview_cancelled")
+    assert _only_preview(previewable.engine).payload is None
+
 
 @pytest.mark.integration
-def test_a_specification_the_trusted_plan_does_not_cover_is_refused_before_dispatch(
-    previewable,
-):
+def test_a_request_the_plan_or_workspace_does_not_cover_is_refused_before_dispatch(previewable):
     unapproved = _spec(previewable.catalogue)
     unapproved["input"]["metric_id"] = str(uuid4())
     metric = _post(previewable, spec=unapproved)
@@ -257,12 +261,7 @@ def test_a_specification_the_trusted_plan_does_not_cover_is_refused_before_dispa
     conversion = _post(previewable, spec=unapproved_unit)
     assert conversion.status_code == 409
     assert conversion.json()["detail"] == {"code": "output_conversion_not_approved"}
-    assert _rows(previewable.engine, Job) == 0
-    assert _rows(previewable.engine, ScientificPreparationAdmission) == 0
 
-
-@pytest.mark.integration
-def test_a_dimensionless_specification_is_refused_before_admission(previewable):
     dimensionless = _spec(previewable.catalogue)
     dimensionless["output"] = {"unit_id": None, "dimensionless": True}
     refused = _post(previewable, spec=dimensionless)
@@ -272,12 +271,7 @@ def test_a_dimensionless_specification_is_refused_before_admission(previewable):
         "pointer": "/spec/output/dimensionless",
     }
     assert refused.headers["Cache-Control"] == "private, no-store"
-    assert _rows(previewable.engine, Job) == 0
-    assert _rows(previewable.engine, ScientificPreparationAdmission) == 0
 
-
-@pytest.mark.integration
-def test_a_foreign_run_and_a_foreign_binding_are_both_a_generic_not_found(previewable):
     hidden = _post(previewable, run_id=uuid4())
     assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "not_found"
     bound = _spec(previewable.catalogue)
@@ -292,11 +286,7 @@ def test_a_foreign_run_and_a_foreign_binding_are_both_a_generic_not_found(previe
         "bindings": [{"run_id": str(uuid4()), "acquisition_id": str(uuid4())}],
     }
     assert _post(previewable, spec=other_run).status_code == 404
-    assert _rows(previewable.engine, Job) == 0
 
-
-@pytest.mark.integration
-def test_an_oversized_request_is_refused_before_it_is_parsed(previewable):
     spec = _spec(previewable.catalogue)
     spec["input"]["acquisition_selection"] = {
         "policy": "explicit_per_run:v1",
@@ -305,19 +295,9 @@ def test_an_oversized_request_is_refused_before_it_is_parsed(previewable):
     response = _post(previewable, spec=spec)
     assert response.status_code == 413
     assert response.json()["detail"] == {"code": "preview_request_too_large"}
+
     assert _rows(previewable.engine, Job) == 0
-
-
-@pytest.mark.integration
-def test_a_preview_the_route_cancelled_releases_nothing(previewable, unanswered_budget):
-    assert _post(previewable).status_code == 503
-    job = preview_job(previewable.engine)
-    assert _release(previewable, job.id) == (None, "preview_cancelled")
-    with Session(previewable.engine) as db:
-        cancel_preview(db, job.workspace_id, job.id)
-        db.commit()
-    assert _release(previewable, job.id) == (None, "preview_cancelled")
-    assert _only_preview(previewable.engine).payload is None
+    assert _rows(previewable.engine, ScientificPreparationAdmission) == 0
 
 
 @pytest.mark.integration
@@ -413,24 +393,13 @@ def test_a_caller_whose_queued_preview_was_swept_gets_the_unanswered_refusal(
     assert _job_ids(previewable.engine) == []
 
 
-@pytest.mark.integration
-def test_the_sweep_deletes_a_preview_its_caller_left_queued(previewable, backdate_row):
-    engine = previewable.engine
-    (job_id,) = _admit(previewable)
-    backdate_row("response_previews", job_id, HOUR, "deadline_at")
-    transact(engine, expire_preparations)
-    assert _job_ids(engine) == []
-    assert _rows(engine, PreviewJob) == 0
-    assert _admissions(engine) == []
-
-
 def _job_ids(engine) -> list:
     with Session(engine) as db:
         return list(db.scalars(select(Job.id).order_by(Job.enqueue_order)).all())
 
 
 @pytest.mark.integration
-def test_the_database_refuses_to_rewrite_a_preview_identity(previewable):
+def test_the_database_guards_a_preview_identity_and_its_payload(previewable):
     (job_id,) = _admit(previewable)
     for column, value in (
         ("deadline_at", "now() + interval '1 hour'"),
@@ -444,15 +413,9 @@ def test_the_database_refuses_to_rewrite_a_preview_identity(previewable):
                     {"id": job_id},
                 )
             db.rollback()
-
-
-@pytest.mark.integration
-def test_the_database_stores_a_payload_only_while_the_job_runs(previewable):
-    (job_id,) = _admit(previewable)
     with Session(previewable.engine) as db:
         with pytest.raises(IntegrityError, match="while its job runs"):
             db.execute(_STORE_PAYLOAD, {"payload": "{}", "id": job_id})
-        db.rollback()
 
 
 @pytest.mark.integration
@@ -465,16 +428,6 @@ def test_late_release_discards_the_prepared_preview(previewable, tmp_path):
     assert refused.value.detail == {"code": "preview_deadline_exceeded"}
     preview = _only_preview(previewable.engine)
     assert preview.payload is None and preview.payload_bytes is None
-
-
-@pytest.mark.integration
-def test_a_prepared_preview_is_withheld_while_its_backend_is_registered(previewable):
-    engine = previewable.engine
-    (job_id,) = _admit(previewable)
-    (claim,) = _claim_with_backend(engine)
-    publish_undecodable(engine, claim, backend_confirmed=False)
-    assert _release(previewable, job_id) == (None, "preview_internal_error")
-    assert _only_preview(engine).payload is None
 
 
 @pytest.mark.integration

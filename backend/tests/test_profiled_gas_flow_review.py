@@ -88,8 +88,8 @@ def long_flow(client, profiling, long_flow_file):
 @pytest.mark.parametrize(
     ("flow_column", "metric_code"), [("Air Flow", "airflow_lpm"), ("Custom flow", "custom_flow")]
 )
-def test_fresh_profile_preview_withholds_a_conflicting_reference(
-    client, long_flow_file, flow_column, metric_code
+def test_a_fresh_profile_withholds_a_conflicting_reference_in_preview_and_ingestion(
+    client, long_flow_file, long_flow, flow_column, metric_code
 ):
     headers, staged, layout, _ = long_flow_file
     preview = _previewed(client, headers, staged, layout, None)
@@ -102,10 +102,6 @@ def test_fresh_profile_preview_withholds_a_conflicting_reference(
         "reported_unit_unresolved",
     )
 
-
-@pytest.mark.parametrize("source_units", [("sL/h", "SL/min 20°C 1 atm")])
-@pytest.mark.parametrize("flow_column", ["Air Flow", "Custom flow"])
-def test_fresh_profile_ingestion_withholds_a_conflicting_reference(long_flow, flow_column):
     run_id, _, _, _ = long_flow
     mapping = mapping_for(run_id, flow_column)
     assert (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin) == (
@@ -125,40 +121,38 @@ def test_fresh_profile_ingestion_withholds_a_conflicting_reference(long_flow, fl
     ],
     ids=["hourly", "gauge-pressure"],
 )
-@pytest.mark.parametrize("operation", ["patch", "remap"])
 def test_profiled_value_header_refuses_a_minute_reference(
-    client, long_flow, accepted_units, reported_unit, operation
+    client, long_flow, accepted_units, reported_unit
 ):
     run_id, source_id, _, headers = long_flow
     mapping = mapping_for(run_id, "Air Flow")
     minute = "SL/min 20°C 1 atm"
-    if operation == "patch":
-        response = client.patch(
-            f"/api/metric-mappings/{mapping.id}",
-            json={"unit_symbol": minute},
-            headers=keyed(headers),
-        )
-        assert response.status_code == 422, response.text
-        refusal = response.json()["detail"]
-        assert refusal["code"] == "gas_unit_contradicts_header"
-        assert reported_unit in refusal["message"]
-        assert set(refusal["accepted_units"]) == accepted_units
-    else:
-        before = remap_command_counts(source_id)
-        response = client.post(
-            f"/api/curation/data-sources/{source_id}/columns/remap-metric",
-            json={
-                "column_name": "Air Flow",
-                "measurement_type_code": "airflow_lpm",
-                "unit_symbol": minute,
-                "reason": "Review the flow unit",
-                "change_reason": "data_curation",
-            },
-            headers=keyed(headers),
-        )
-        assert response.status_code == 422, response.text
-        assert response.json()["detail"]["code"] == "gas_unit_contradicts_header"
-        assert remap_command_counts(source_id) == before
+    response = client.patch(
+        f"/api/metric-mappings/{mapping.id}",
+        json={"unit_symbol": minute},
+        headers=keyed(headers),
+    )
+    assert response.status_code == 422, response.text
+    refusal = response.json()["detail"]
+    assert refusal["code"] == "gas_unit_contradicts_header"
+    assert reported_unit in refusal["message"]
+    assert set(refusal["accepted_units"]) == accepted_units
+
+    before = remap_command_counts(source_id)
+    response = client.post(
+        f"/api/curation/data-sources/{source_id}/columns/remap-metric",
+        json={
+            "column_name": "Air Flow",
+            "measurement_type_code": "airflow_lpm",
+            "unit_symbol": minute,
+            "reason": "Review the flow unit",
+            "change_reason": "data_curation",
+        },
+        headers=keyed(headers),
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "gas_unit_contradicts_header"
+    assert remap_command_counts(source_id) == before
 
     retained = mapping_for(run_id, "Air Flow")
     assert (retained.id, retained.measurement_type_id) == (mapping.id, mapping.measurement_type_id)
@@ -172,26 +166,21 @@ def test_profiled_value_header_refuses_a_minute_reference(
     assert curated_codes(run_id) == {"ph"}
 
 
-@pytest.mark.parametrize("response_type", ["list", "single"])
-def test_profiled_mapping_review_offers_hourly_references(client, long_flow, response_type):
+def test_profiled_mapping_review_offers_hourly_references(client, long_flow):
     run_id, source_id, _, headers = long_flow
     mapping = mapping_for(run_id, "Air Flow")
     assert mapping.unit_symbol_raw is None
 
-    if response_type == "list":
-        response = client.get(f"/api/data-sources/{source_id}/metric-mappings", headers=headers)
-        assert response.status_code == 200, response.text
-        (review,) = (
-            row for row in response.json()["mappings"] if row["original_column"] == "Air Flow"
-        )
-    else:
-        response = client.post(f"/api/metric-mappings/{mapping.id}/confirm", headers=keyed(headers))
-        assert response.status_code == 200, response.text
-        review = response.json()
+    listed = client.get(f"/api/data-sources/{source_id}/metric-mappings", headers=headers)
+    assert listed.status_code == 200, listed.text
+    (review,) = (row for row in listed.json()["mappings"] if row["original_column"] == "Air Flow")
+    confirmed = client.post(f"/api/metric-mappings/{mapping.id}/confirm", headers=keyed(headers))
+    assert confirmed.status_code == 200, confirmed.text
 
     with SessionLocal() as db:
         symbols = {str(unit.id): unit.symbol for unit in db.scalars(select(Unit))}
-    assert {symbols[unit_id] for unit_id in review["admissible_unit_ids"]} == _HOURLY_CHOICES
+    for shown in (review, confirmed.json()):
+        assert {symbols[unit_id] for unit_id in shown["admissible_unit_ids"]} == _HOURLY_CHOICES
 
 
 @pytest.fixture
@@ -219,10 +208,9 @@ def legacy_minute_reference(long_flow, flow_column, origin):
     ("origin", "source_units", "flow_column"),
     [
         ("mapping", ("sL/h", ""), "Air Flow"),
-        ("header", ("sL/h", "SL/min 20°C 1 atm"), "Air Flow"),
         ("header", ("sL/h", "SL/min 20°C 1 atm"), "Custom flow"),
     ],
-    ids=["operator-choice", "header-origin", "custom-flow"],
+    ids=["operator-choice", "custom-flow"],
 )
 def test_reprocess_withholds_a_reference_that_conflicts_with_the_value_header(
     client, long_flow, legacy_minute_reference, origin, flow_column

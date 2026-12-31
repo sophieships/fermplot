@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 from datetime import datetime, timezone
+from itertools import product
 from uuid import UUID
 
 import pytest
@@ -141,30 +142,38 @@ def test_a_profile_supplies_the_reference_for_an_unqualified_flow(profile_sessio
     )
 
 
-@pytest.mark.parametrize(
-    ("units", "channel", "stated", "wrong", "right"),
-    [
-        ("in_header", "Air Flow [sL/h]", "sL/h", "NL/min 0°C 1 atm", "SL/h 20°C 1 atm"),
-        ("none", "Air Flow [sL/h]", "sL/h", "NL/min 0°C 1 atm", "SL/h 20°C 1 atm"),
-        ("none", "Air Flow (Nl/min)", "Nl/min", "SL/h 20°C 1 atm", "NL/min 0°C 1 atm"),
-        ("none", "Air Flow [mol/h]", "mol/h", "NL/min 0°C 1 atm", "mol/h"),
-    ],
-)
 def test_a_profile_reference_that_disagrees_with_the_header_refuses_approval(
-    profile_session, client, units, channel, stated, wrong, right
+    profile_session, client
 ):
-    staged_id, layout, _ = _flow_example(client, profile_session, channel, units=units)
-    rules = {channel: metric_rule("airflow_lpm", wrong)}
-    preview = _refused_preview(
-        _preview(client, profile_session, staged_id, layout, "UTC", channels=rules),
-        channel,
-        "layout_unit_conflict",
-    )
-    assert preview["refusal"]["context"]["value"] == stated
-    assert preview["refusal"]["context"]["declared_unit"] == wrong
-    assert preview["series"][0]["binding"]["unit"]["symbol"] == wrong
+    normal, standard = "NL/min 0°C 1 atm", "SL/h 20°C 1 atm"
+
+    def shown(staged_id, layout, channel, unit):
+        rules = {channel: metric_rule("airflow_lpm", unit)}
+        return _preview(client, profile_session, staged_id, layout, "UTC", channels=rules)
+
+    for units, channel, stated, wrong, right in (
+        ("in_header", "Air Flow [sL/h]", "sL/h", normal, standard),
+        ("none", "Air Flow [sL/h]", "sL/h", normal, standard),
+        ("none", "Air Flow (Nl/min)", "Nl/min", standard, normal),
+        ("none", "Air Flow [mol/h]", "mol/h", normal, "mol/h"),
+    ):
+        staged_id, layout, _ = _flow_example(client, profile_session, channel, units=units)
+        preview = _refused_preview(
+            shown(staged_id, layout, channel, wrong), channel, "layout_unit_conflict"
+        )
+        assert preview["refusal"]["context"]["value"] == stated
+        assert preview["refusal"]["context"]["declared_unit"] == wrong
+        assert preview["series"][0]["binding"]["unit"]["symbol"] == wrong
+        corrected = shown(staged_id, layout, channel, right)
+        assert corrected.status_code == 200, corrected.text
+        assert corrected.json()["refusal"] is None
+
     profile_id, revision_id = _proposed_id(
-        client, profile_session, staged_id, layout, channels=rules
+        client,
+        profile_session,
+        staged_id,
+        layout,
+        channels={channel: metric_rule("airflow_lpm", wrong)},
     )
     approval = _decide(
         client,
@@ -176,35 +185,22 @@ def test_a_profile_reference_that_disagrees_with_the_header_refuses_approval(
     )
     _refused_approval(approval, channel, "layout_unit_conflict")
 
-    corrected = _preview(
-        client,
-        profile_session,
-        staged_id,
-        layout,
-        "UTC",
-        channels={channel: metric_rule("airflow_lpm", right)},
-    )
-    assert corrected.status_code == 200, corrected.text
-    assert corrected.json()["refusal"] is None
+    for channel in ("Air Flow sL/h", "Air Flow [sL/h] output", "Air Flow (feed)"):
+        staged_id, layout, _ = _flow_example(client, profile_session, channel, units="none")
+        accepted = shown(staged_id, layout, channel, normal)
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["refusal"] is None
+        assert accepted.json()["series"][0]["binding"]["unit"]["symbol"] == normal
 
-
-@pytest.mark.parametrize("channel", ["Air Flow sL/h", "Air Flow [sL/h] output", "Air Flow (feed)"])
-def test_a_profile_uses_its_unit_when_the_header_has_no_gas_unit_suffix(
-    profile_session, client, channel
-):
-    staged_id, layout, _ = _flow_example(client, profile_session, channel, units="none")
-    preview = _preview(
-        client,
-        profile_session,
-        staged_id,
-        layout,
-        "UTC",
-        channels={channel: metric_rule("airflow_lpm", "NL/min 0°C 1 atm")},
+    staged_id, layout, _ = _flow_example(client, profile_session, "Air Flow")
+    refusal = _refused_preview(
+        shown(staged_id, layout, "Air Flow", "%"), "Air Flow", "layout_unit_conflict"
+    )["refusal"]
+    assert "value" not in refusal["context"]
+    assert refusal["context"]["declared_unit"] == "%"
+    assert refusal["message"] == (
+        "Column 'Air Flow': the rule unit '%' for airflow_lpm is outside the molar-flow catalog."
     )
-    assert preview.status_code == 200, preview.text
-    shown = preview.json()
-    assert shown["refusal"] is None
-    assert shown["series"][0]["binding"]["unit"]["symbol"] == "NL/min 0°C 1 atm"
 
 
 def test_a_long_profile_checks_the_value_header_in_preview_and_ingestion(profile_session, client):
@@ -313,52 +309,49 @@ def test_a_legacy_setpoint_rule_fails_ingestion_without_retry(profile_session, c
     )
 
 
-@pytest.mark.parametrize("revise", [False, True], ids=["create", "revise"])
-@pytest.mark.parametrize(
-    ("channel", "unit", "field", "reason"),
-    [
+def test_profile_proposals_refuse_an_invalid_flow_rule(profile_session, client):
+    cases = (
         ("Air Flow SP [sL/h]", "SL/h 20°C 1 atm", "metric_id", "setpoint_needs_setpoint_metric"),
         ("Air Flow [%]", "%", "unit_id", "gas_unit_not_molar_flow"),
-    ],
-)
-def test_profile_proposals_refuse_an_invalid_flow_rule(
-    profile_session, client, channel, unit, field, reason, revise
-):
-    staged_id, layout, _ = _flow_example(client, profile_session, channel)
-    rules = {channel: metric_rule("airflow_lpm", unit)}
-    headers = profile_session
-    profile_id = None
-    path, path_parameters = "/api/source-profiles", None
-    if revise:
-        created = _propose(client, headers, staged_id, layout)
-        assert created.status_code == 201, created.text
-        profile_id = created.json()["result"]["id"]
-        headers = {**headers, "If-Match": created.headers["ETag"]}
-        path = "/api/source-profiles/{profile_id}/revisions"
-        path_parameters = {"profile_id": profile_id}
-    refused = _propose(client, headers, staged_id, layout, profile_id=profile_id, channels=rules)
+    )
+    for (channel, unit, field, reason), revise in product(cases, (False, True)):
+        staged_id, layout, _ = _flow_example(client, profile_session, channel)
+        rules = {channel: metric_rule("airflow_lpm", unit)}
+        headers = profile_session
+        profile_id = None
+        path, path_parameters = "/api/source-profiles", None
+        if revise:
+            created = _propose(client, headers, staged_id, layout, name=channel)
+            assert created.status_code == 201, created.text
+            profile_id = created.json()["result"]["id"]
+            headers = {**headers, "If-Match": created.headers["ETag"]}
+            path = "/api/source-profiles/{profile_id}/revisions"
+            path_parameters = {"profile_id": profile_id}
+        refused = _propose(
+            client, headers, staged_id, layout, profile_id=profile_id, channels=rules
+        )
 
-    assert refused.status_code == 422, refused.text
-    detail = {
-        "code": "channel_rule_invalid",
-        "channel": channel,
-        "field": field,
-    }
-    assert refused.json()["detail"] == {**detail, "reason": reason}
-    case = schema[path]["post"].Case(path_parameters=path_parameters)
-    case.validate_response(refused, checks=[checks.response_schema_conformance])
-    missing = {channel: {**rules[channel], field: "00000000-0000-4000-8000-000000000001"}}
-    unresolved = _propose(
-        client, headers, staged_id, layout, profile_id=profile_id, channels=missing
-    )
-    assert (unresolved.status_code, unresolved.json()["detail"]) == (422, detail)
-    case.validate_response(unresolved, checks=[checks.response_schema_conformance])
-    invalid_reason = Response(
-        422, json={"detail": {**detail, "reason": "unknown"}}, request=refused.request
-    )
-    invalid_reason.elapsed = refused.elapsed
-    with pytest.raises(FailureGroup, match="violates schema"):
-        case.validate_response(invalid_reason, checks=[checks.response_schema_conformance])
+        assert refused.status_code == 422, refused.text
+        detail = {
+            "code": "channel_rule_invalid",
+            "channel": channel,
+            "field": field,
+        }
+        assert refused.json()["detail"] == {**detail, "reason": reason}
+        case = schema[path]["post"].Case(path_parameters=path_parameters)
+        case.validate_response(refused, checks=[checks.response_schema_conformance])
+        missing = {channel: {**rules[channel], field: "00000000-0000-4000-8000-000000000001"}}
+        unresolved = _propose(
+            client, headers, staged_id, layout, profile_id=profile_id, channels=missing
+        )
+        assert (unresolved.status_code, unresolved.json()["detail"]) == (422, detail)
+        case.validate_response(unresolved, checks=[checks.response_schema_conformance])
+        invalid_reason = Response(
+            422, json={"detail": {**detail, "reason": "unknown"}}, request=refused.request
+        )
+        invalid_reason.elapsed = refused.elapsed
+        with pytest.raises(FailureGroup, match="violates schema"):
+            case.validate_response(invalid_reason, checks=[checks.response_schema_conformance])
 
 
 def test_a_standalone_volumetric_unit_refuses_profile_approval_and_stores_no_mapping(
@@ -398,22 +391,6 @@ def test_a_standalone_volumetric_unit_refuses_profile_approval_and_stores_no_map
         detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
         assert detail is not None
         assert (detail["code"], detail["column"]) == ("layout_unit_conflict", "Air Flow (Nl/min)")
-
-
-def test_a_unitless_column_refusal_attributes_the_unit_to_the_rule(profile_session, client):
-    staged_id, layout, _ = _flow_example(client, profile_session, "Air Flow")
-    rules = {"Air Flow": metric_rule("airflow_lpm", "%")}
-    preview = _refused_preview(
-        _preview(client, profile_session, staged_id, layout, "UTC", channels=rules),
-        "Air Flow",
-        "layout_unit_conflict",
-    )
-    refusal = preview["refusal"]
-    assert "value" not in refusal["context"]
-    assert refusal["context"]["declared_unit"] == "%"
-    assert refusal["message"] == (
-        "Column 'Air Flow': the rule unit '%' for airflow_lpm is outside the molar-flow catalog."
-    )
 
 
 def test_library_import_reports_invalid_flow_rules(profile_session, client, monkeypatch):

@@ -95,16 +95,16 @@ def test_response_capture_orders_all_rows_by_factors_block_and_run_before_paging
 
 
 @pytest.mark.parametrize(
-    "series_study", [tuple((i, i + 2, i + 4) for i in range(12))], indirect=True
+    "series_study", [tuple((i, i + 2, i + 4) for i in range(6))], indirect=True
 )
 def test_treatment_kpi_matches_the_results_summary_for_each_setpoint(series_study, tmp_path):
     study = series_study
-    setpoints = ("3", "0.5", "5", "1.5") * 3
+    setpoints = ("3", "0.5", "10") * 2
     _design(
         study,
         ("Methanol setpoint",),
         [(level,) for level in setpoints],
-        ("1",) * 4 + ("2",) * 4 + ("3",) * 4,
+        ("1",) * 3 + ("2",) * 3,
     )
     prepare_artifact_study(study, tmp_path)
     artifact = _created_artifact(

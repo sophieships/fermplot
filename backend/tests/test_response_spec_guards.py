@@ -61,6 +61,7 @@ def _new_version(db, source, **changes):
             "version": source.version + 1,
             "spec": source.spec,
             "spec_digest": source.spec_digest,
+            "choices": source.choices,
             "method": source.method,
             "metric_id": source.metric_id,
             "output_unit_id": source.output_unit_id,

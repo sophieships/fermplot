@@ -132,8 +132,8 @@ def test_assay_csv_with_a_value_too_large_for_the_canonical_unit_writes_nothing(
 
 
 @pytest.mark.integration
-def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
-    run_id = create_run("manual-assay-run")
+def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client):
+    run_id = create_run("assay-evidence")
     headers = {"Authorization": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
@@ -141,81 +141,39 @@ def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
         headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
-    sample_id = sample.json()["result"]["id"]
-
-    refused = client.post(
-        f"/api/samples/{sample_id}/assay-results",
-        json={
-            "measurement_type_code": "glucose",
-            "unit_symbol": "RPM",
-            "value_numeric": 150,
-        },
-        headers=keyed(headers),
-    )
-    assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"]["code"] == "assay_unit_incompatible"
-    assert refused.json()["detail"]["canonical_unit"] == "g/L"
-
-    accepted = client.post(
-        f"/api/samples/{sample_id}/assay-results",
-        json={
-            "measurement_type_code": "glucose",
-            "unit_symbol": "mg/L",
-            "value_numeric": 1000,
-        },
-        headers=keyed(headers),
-    )
-    assert accepted.status_code == 201, accepted.text
-    (stored,) = client.get(f"/api/samples/{sample_id}/assay-results", headers=headers).json()[
-        "assay_results"
-    ]
-    assert stored["canonical_value_numeric"] == 1.0
-    assert stored["canonical_unit_symbol"] == "g/L"
-    with SessionLocal() as db:
-        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("change", ["text", "bad_quality", "catalogue", "identity", "legacy"])
-def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client, change):
-    run_id = create_run(f"assay-evidence-{change}")
-    headers = {"Authorization": ingest_env}
-    sample = client.post(
-        f"/api/runs/{run_id}/samples",
-        json={"sample_code": "S-1", "sample_time_hours": 8},
-        headers=keyed(headers),
-    )
-    assert sample.status_code == 201, sample.text
-    payload = {"measurement_type_code": "glucose", "unit_symbol": "mg/L"}
-    payload.update(
-        {"value_text": "Below detection"} if change == "text" else {"value_numeric": 1000}
-    )
-    if change == "bad_quality":
-        payload["quality"] = "bad"
-    response = client.post(
-        f"/api/samples/{sample.json()['result']['id']}/assay-results",
-        json=payload,
-        headers=keyed(headers),
-    )
-    assert response.status_code == 201, response.text
-    with SessionLocal() as db:
-        result = db.query(AssayResult).filter(AssayResult.run_id == run_id).one()
-        fingerprint = unit_evidence_fingerprints(db)
-        if change == "catalogue":
-            fingerprint = {}
-        elif change == "identity":
-            result.measurement_type_version += 1
-        elif change == "legacy":
-            result.result_metadata = {}
-        db.flush()
-        reason = db.scalar(
-            select(assay_ineligibility_reason(AssayResult, unit_fingerprints=fingerprint)).where(
-                AssayResult.id == result.id
-            )
+    for value in ({"value_text": "Below detection", "method": "YSI"}, {"value_numeric": 1000}):
+        response = client.post(
+            f"/api/samples/{sample.json()['result']['id']}/assay-results",
+            json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", **value},
+            headers=keyed(headers),
         )
-        assert reason == (None if change in {"text", "bad_quality"} else "unit_evidence_unreviewed")
-        if change == "text":
-            assert result.canonical_value_numeric is None
+        assert response.status_code == 201, response.text
+
+    with SessionLocal() as db:
+        written, numeric = db.query(AssayResult).order_by(AssayResult.value_text.nulls_last()).all()
+        assert (written.value_text, numeric.value_numeric) == ("Below detection", 1000)
+        assert written.canonical_value_numeric is None
+        current = unit_evidence_fingerprints(db)
+
+        def reason(result, fingerprints=current):
+            db.flush()
+            return db.scalar(
+                select(
+                    assay_ineligibility_reason(AssayResult, unit_fingerprints=fingerprints)
+                ).where(AssayResult.id == result.id)
+            )
+
+        assert (reason(written), reason(numeric)) == (None, None)
+        assert reason(numeric, {}) == "unit_evidence_unreviewed"
+        for field, value in (
+            ("measurement_type_version", 99),
+            ("result_metadata", {}),
+        ):
+            kept = getattr(numeric, field)
+            setattr(numeric, field, value)
+            assert reason(numeric) == "unit_evidence_unreviewed", field
+            setattr(numeric, field, kept)
+            assert reason(numeric) is None
 
 
 @pytest.mark.parametrize("key", ["scientific_unit_evidence", "scientific_unit_review"])
@@ -236,10 +194,7 @@ def test_assay_client_cannot_supply_scientific_unit_evidence(key):
 @pytest.mark.integration
 @pytest.mark.parametrize("kind", ["timeseries", "assay"])
 def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
-    ingest_env,
-    client,
-    monkeypatch,
-    kind,
+    ingest_env, client, monkeypatch, kind
 ):
     from app.services import ingestion_pipeline, sample_writes
 

@@ -170,7 +170,7 @@ def result_choices(
 ) -> list[ChoiceRecord]:
     """Combine authored choices, resolved facts, and guarantees for this execution."""
     version = db.get_one(ExperimentResponseSpecVersion, spec_version_id)
-    choices = version_choices(db, version)
+    choices = version_choices(version)
     for index, record in enumerate(choices):
         if record.key == "response_acquisition" and isinstance(record.origin, DefaultOrigin):
             fact = ChoiceFact(
@@ -218,7 +218,7 @@ def balance_result_choices(
     result: BalanceResult,
 ) -> list[ChoiceRecord]:
     """Freeze authored balance choices and the per-input acquisition evidence."""
-    choices = version_choices(db, version)
+    choices = version_choices(version)
     eligibility: dict[str, JsonValue] = {
         role: {
             "eligible_count": item.eligible_acquisition_count,

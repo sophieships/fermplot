@@ -32,6 +32,21 @@ def test_selected_setting_can_move_to_a_zero_product():
     assert summarize([paired[0]])["regret"] == {"tested": 1, "mean": 0.75, "mc_se": None}
 
 
+@pytest.mark.parametrize(
+    ("start", "interval"),
+    [
+        (1, (26.94791309455, 32.88820708124)),
+        (27, (26.27991234003, 33.28535181122)),
+    ],
+)
+def test_selected_forecast_matches_an_independent_r_enumeration(start, interval):
+    result = paired_start(start)[22]
+    assert result is not None
+    assert result.setting == (0.5, -0.5, 0.5)
+    assert result.forecast.interval == pytest.approx(interval, abs=1e-9)
+    assert result.regret == 2.5
+
+
 def test_failed_confirmation_can_fall_below_both_prediction_bounds():
     result = paired_start(4)[22]
     assert result is not None

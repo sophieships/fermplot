@@ -18,32 +18,32 @@ def _create_sample(client, headers, run_id, code, time):
     return response.json()["result"]["id"]
 
 
-@pytest.mark.parametrize(
-    ("columns", "first", "second", "expected"),
-    [
-        ("aliquot,injection", "A,I1", "A,I2", [("A", "I1", None), ("A", "I2", None)]),
-        ("repeat", "1", "2", [(None, None, 1), (None, None, 2)]),
-    ],
-)
+REPEAT_LABELS = [
+    ("aliquot,injection", "A,I1", "A,I2", [("A", "I1", None), ("A", "I2", None)]),
+    ("repeat", "1", "2", [(None, None, 1), (None, None, 2)]),
+]
+
+
 def test_assay_upload_stores_repeats_in_one_sample_and_acquisition(
-    requires_postgres, client, monkeypatch, tmp_path, columns, first, second, expected
+    requires_postgres, client, monkeypatch, tmp_path
 ):
     auth = prepare_ingest_env(monkeypatch, tmp_path)
-    run_id = create_run("assay repeat upload")
-    content = (
-        f"sample_code,sample_time_hours,analyte,value,unit,method,{columns}\n"
-        f"S10,10,glucose,5.0,g/L,HPLC,{first}\nS10,10,glucose,5.4,g/L,HPLC,{second}\n"
-    )
-    job = ingest(client, auth, "repeat.csv", content, run_id, file_kind="assay")
-    assert job["status"] == "completed", job
-    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"Authorization": auth})
-    assert response.status_code == 200, response.text
-    rows = sorted(response.json()["assay_results"], key=lambda row: row["value_numeric"])
-    assert [r["value_numeric"] for r in rows] == [5.0, 5.4]
-    assert [(r["aliquot"], r["injection"], r["repeat_ordinal"]) for r in rows] == expected
-    assert rows[0]["sample_id"] == rows[1]["sample_id"]
-    assert rows[0]["acquisition_id"] == rows[1]["acquisition_id"] is not None
-    assert rows[0]["observation_origin"] != rows[1]["observation_origin"]
+    for columns, first, second, expected in REPEAT_LABELS:
+        run_id = create_run("assay repeat upload")
+        content = (
+            f"sample_code,sample_time_hours,analyte,value,unit,method,{columns}\n"
+            f"S10,10,glucose,5.0,g/L,HPLC,{first}\nS10,10,glucose,5.4,g/L,HPLC,{second}\n"
+        )
+        job = ingest(client, auth, "repeat.csv", content, run_id, file_kind="assay")
+        assert job["status"] == "completed", job
+        response = client.get(f"/api/runs/{run_id}/assay-results", headers={"Authorization": auth})
+        assert response.status_code == 200, response.text
+        rows = sorted(response.json()["assay_results"], key=lambda row: row["value_numeric"])
+        assert [r["value_numeric"] for r in rows] == [5.0, 5.4]
+        assert [(r["aliquot"], r["injection"], r["repeat_ordinal"]) for r in rows] == expected
+        assert rows[0]["sample_id"] == rows[1]["sample_id"]
+        assert rows[0]["acquisition_id"] == rows[1]["acquisition_id"] is not None
+        assert rows[0]["observation_origin"] != rows[1]["observation_origin"]
 
 
 def test_assay_upload_refuses_a_byte_identical_row(

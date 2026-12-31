@@ -216,16 +216,8 @@ def test_a_report_becomes_one_untimed_sample_whose_results_keep_unit_and_measure
     assert (source.source_kind, source.parser_version) == ("assay", parser_version)
     assert json.loads(source.interpretation_options) == {"reader": reader, "analytes": MAPS[reader]}
 
-
-@pytest.mark.parametrize("reader", list(READS))
-def test_reprocess_reads_the_stored_reader_into_the_same_results(ingest_env, client, reader):
-    name = READS[reader][0]
-    run_id = create_run(f"{reader}-reprocess")
-    first = _ingest(client, ingest_env, run_id, name, reader)
-    before = _read_back(client, ingest_env, run_id)
-
     response = client.post(
-        f"/api/ingestions/{first['data_source_id']}/reprocess",
+        f"/api/ingestions/{detail['data_source_id']}/reprocess",
         json={"change_reason": "recalibration"},
         headers=keyed({"Authorization": ingest_env}),
     )
@@ -234,7 +226,7 @@ def test_reprocess_reads_the_stored_reader_into_the_same_results(ingest_env, cli
 
     again = _job(client, ingest_env, response.json()["id"])
     assert again["status"] == "completed", again
-    assert _read_back(client, ingest_env, run_id) == before
+    assert _read_back(client, ingest_env, run_id) == (times, [(*row, measured) for row in rows])
 
 
 def test_a_nucleoview_report_places_its_time_by_its_own_offset_with_no_declared_zone(

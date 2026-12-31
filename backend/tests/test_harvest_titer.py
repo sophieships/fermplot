@@ -1,9 +1,10 @@
 """Harvest and titer basis behaviour through response authoring and retained execution."""
 
 from datetime import timedelta
+from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import DataSource, MeasurementType, Run, RunEvent, Unit, UnitAlias
@@ -74,7 +75,7 @@ def test_mass_fraction_plan_stales_when_its_output_conversion_changes(responses)
     }
 
 
-def _titer_run(fixture, basis, observations, *, partner=None, continuous=False, density=None):
+def _titer_run(fixture, basis, observations, *, partner=None, density=None):
     primary_code, primary_symbol = {
         "concentration": ("product_concentration", "g/L"),
         "cell_content": ("product_cell_content", "g/g"),
@@ -159,17 +160,14 @@ def _titer_run(fixture, basis, observations, *, partner=None, continuous=False, 
                         acquisition_source_segment=segment,
                         result_metadata={"analysis_time_hours": 35},
                     )
-        if continuous:
-            run.operation_mode = "continuous"
-        else:
-            db.add(
-                RunEvent(
-                    run_id=run.id,
-                    event_type="harvest",
-                    event_kind="final_harvest",
-                    event_ts_utc=run.origin_ts_utc + timedelta(hours=30),
-                )
+        db.add(
+            RunEvent(
+                run_id=run.id,
+                event_type="harvest",
+                event_kind="final_harvest",
+                event_ts_utc=run.origin_ts_utc + timedelta(hours=30),
             )
+        )
         output_unit = (
             primary_unit
             if basis == "active_titer"
@@ -209,7 +207,7 @@ def _titer_run(fixture, basis, observations, *, partner=None, continuous=False, 
 
 @pytest.mark.reference
 @pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
-def test_harvest_uses_draw_time_and_includes_the_four_hour_boundary(scalar_fixture):
+def test_harvest_uses_draw_time_within_four_hours_and_never_on_a_continuous_run(scalar_fixture):
     _titer_run(scalar_fixture, "concentration", [(26.0, 3.1), (30.5, 9.0)])
     prepared, _ = prepare(scalar_fixture)
     result = prepared.context.result
@@ -220,13 +218,12 @@ def test_harvest_uses_draw_time_and_includes_the_four_hour_boundary(scalar_fixtu
         4.0,
     )
     assert result.titer_basis == "concentration"
-
-
-@pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
-def test_continuous_run_refuses_harvest(scalar_fixture):
-    _titer_run(scalar_fixture, "concentration", [], continuous=True)
-    prepared, _ = prepare(scalar_fixture)
-    assert prepared.context.result.reason == "harvest_continuous_run"
+    with Session(scalar_fixture.engine) as db:
+        db.get_one(Run, scalar_fixture.run_id).operation_mode = "continuous"
+        db.execute(delete(RunEvent).where(RunEvent.run_id == scalar_fixture.run_id))
+        db.commit()
+    continuous, _ = prepare(scalar_fixture)
+    assert continuous.context.result.reason == "harvest_continuous_run"
 
 
 @pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
@@ -292,70 +289,73 @@ def test_active_titer_keeps_activity_units_and_refuses_mass_conversion(scalar_fi
     assert refused.context.result.reason == "output_unit_incompatible"
 
 
-@pytest.mark.parametrize(
-    ("code", "source", "hours"),
-    [
+def test_harvest_tolerance_choices(responses):
+    client, engine, _, catalogue = responses
+    experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
+    rules = [
         ("temperature", "measurements", 1 / 6),
         ("do", "measurements", 1 / 6),
         ("ph", "measurements", 1 / 6),
         ("product_concentration", "measurements", 1),
         ("product_concentration", "assay_results", 4),
-    ],
-)
-def test_harvest_tolerance_choices(responses, code, source, hours):
-    client, engine, _, catalogue = responses
-    experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
+    ]
     with Session(engine) as db:
-        metric_id = db.scalar(select(MeasurementType.id).where(MeasurementType.code == code))
-    spec = {
-        "input": {"metric_id": str(metric_id), "source_kind": source},
-        "output": {"unit_id": str(catalogue["unit_id"])},
-        "selection": {
-            "window": {
-                "kind": "event",
-                "event": {
-                    "policy": "unique_event_kind:v1",
-                    "event_kind": "final_harvest",
-                },
-            }
-        },
-        "calculation": {
-            "method": "event_value:v1",
-            "parameters": {
-                "selection": "prior",
-                "tolerance_hours": hours,
-                "tolerance_rule": "event_value_tolerance_by_source:v1",
+        metrics = {metric.code: metric.id for metric in db.scalars(select(MeasurementType))}
+    specs: dict[str, Any] = {
+        f"{code} from {source}": {
+            "input": {"metric_id": str(metrics[code]), "source_kind": source},
+            "output": {"unit_id": str(catalogue["unit_id"])},
+            "selection": {
+                "window": {
+                    "kind": "event",
+                    "event": {
+                        "policy": "unique_event_kind:v1",
+                        "event_kind": "final_harvest",
+                    },
+                }
             },
-        },
+            "calculation": {
+                "method": "event_value:v1",
+                "parameters": {
+                    "selection": "prior",
+                    "tolerance_hours": hours,
+                    "tolerance_rule": "event_value_tolerance_by_source:v1",
+                },
+            },
+        }
+        for code, source, hours in rules
     }
     response = _put_responses(
         client,
         experiment,
         {
             "responses": [
-                {"label": "Value at harvest", "position": 1, "is_primary": True, "spec": spec},
+                {"label": label, "position": index, "is_primary": index == 1, "spec": spec}
+                for index, (label, spec) in enumerate(specs.items(), 1)
             ]
         },
     )
     assert response.status_code == 200, response.text
 
-    def choice():
-        active = _versions(client, experiment)["Value at harvest"]["active_spec"]
-        return next(row for row in active["choices"] if row["key"] == "event_value_tolerance")
+    def choice(definition):
+        choices = definition["active_spec"]["choices"]
+        return next(row for row in choices if row["key"] == "event_value_tolerance")
 
-    assert choice()["origin"]["rule_id"] == "event_value_tolerance_by_source"
-    assert choice()["value"] == hours
-    definition = _versions(client, experiment)["Value at harvest"]
+    definitions = _versions(client, experiment)
+    for (code, source, hours), label in zip(rules, specs, strict=True):
+        stored = choice(definitions[label])
+        assert stored["origin"]["rule_id"] == "event_value_tolerance_by_source", (code, source)
+        assert stored["value"] == hours, (code, source)
+
+    label = "product_concentration from assay_results"
+    definition, spec = definitions[label], specs[label]
     params = spec["calculation"]["parameters"]
-    params["tolerance_hours"] = hours + 1
-    refused = _put_responses(
-        client, experiment, {"responses": [{"id": definition["id"], "spec": spec}]}
-    )
+    params["tolerance_hours"] = 5
+    revision = {"responses": [{"id": definition["id"], "spec": spec}]}
+    refused = _put_responses(client, experiment, revision)
     assert refused.status_code == 422, refused.text
     del params["tolerance_rule"]
-    edited = _put_responses(
-        client, experiment, {"responses": [{"id": definition["id"], "spec": spec}]}
-    )
+    edited = _put_responses(client, experiment, revision)
     assert edited.status_code == 200, edited.text
-    assert choice()["origin"]["kind"] == "person"
-    assert choice()["value"] == hours + 1
+    stored = choice(_versions(client, experiment)[label])
+    assert (stored["origin"]["kind"], stored["value"]) == ("person", 5)

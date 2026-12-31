@@ -265,64 +265,35 @@ def test_a_file_only_its_revision_s_layout_reads_is_listed_under_that_revision(b
     assert set(_listed(client, revision_id)) == {"first.csv", "second.csv"}
 
 
-def test_a_file_refused_at_ingest_is_recorded_and_the_others_go_on(batching):
+def _codes(outcome: dict) -> list[tuple[str, str | None]]:
+    return [(entry["status"], (entry["reason"] or {}).get("code")) for entry in outcome["files"]]
+
+
+def test_files_refused_at_ingest_are_recorded_and_the_others_go_on(batching):
     client, engine = batching
     revision_id = _revision(client)
-    gone, renamed, kept = (
-        _staged(client, _readings(0.1 * index), f"R{index}.csv") for index in (1, 2, 3)
+    run_id = _run(engine, "Deleted later")
+    experiment_id, _, units = _design_seed(client)
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    gone, renamed, to_run, to_unit, kept = (
+        _staged(client, _readings(0.1 * index), f"R{index}.csv") for index in range(1, 6)
     )
+    unit = {"experiment_id": experiment_id, "unit_id": units[0]["id"]}
     plan = _plan(
         client,
         revision_id,
         [
             {"source_file_id": gone, "new_run_name": "Gone"},
             {"source_file_id": renamed, "new_run_name": "Claimed later"},
-            {"source_file_id": kept, "new_run_name": "Kept"},
-        ],
-    )
-    assert plan.status_code == 201, plan.text
-    assert client.delete(f"/api/source-files/{gone}", headers=keyed({})).status_code == 200
-    _run(engine, "Claimed later")
-
-    outcome = _ingest(client, plan.json()["result"]["id"])
-
-    assert [
-        (entry["status"], (entry["reason"] or {}).get("code")) for entry in outcome["files"]
-    ] == [
-        ("failed", "staged_file_missing"),
-        ("failed", "run_name_taken"),
-        ("ingesting", None),
-    ]
-    assert _upload_receipts(engine) == 3
-
-
-def _codes(outcome: dict) -> list[tuple[str, str | None]]:
-    return [(entry["status"], (entry["reason"] or {}).get("code")) for entry in outcome["files"]]
-
-
-def test_a_file_whose_run_or_unit_was_deleted_is_refused_and_the_others_go_on(batching):
-    client, engine = batching
-    revision_id = _revision(client)
-    run_id = _run(engine, "Deleted later")
-    experiment_id, _, units = _design_seed(client)
-    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
-    to_run, to_unit, kept = (
-        _staged(client, _readings(0.1 * index), f"R{index}.csv") for index in (1, 2, 3)
-    )
-    plan = _plan(
-        client,
-        revision_id,
-        [
             {"source_file_id": to_run, "run_id": run_id},
-            {
-                "source_file_id": to_unit,
-                "destination": {"experiment_id": experiment_id, "unit_id": units[0]["id"]},
-            },
+            {"source_file_id": to_unit, "destination": unit},
             {"source_file_id": kept, "new_run_name": "Kept"},
         ],
         etags={experiment_id: etag},
     )
     assert plan.status_code == 201, plan.text
+    assert client.delete(f"/api/source-files/{gone}", headers=keyed({})).status_code == 200
+    _run(engine, "Claimed later")
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM runs WHERE id = :id"), {"id": run_id})
         connection.execute(
@@ -331,9 +302,14 @@ def test_a_file_whose_run_or_unit_was_deleted_is_refused_and_the_others_go_on(ba
 
     outcome = _ingest(client, plan.json()["result"]["id"])
 
-    assert [entry["position"] for entry in outcome["files"]] == [0, 1, 2]
-    refused = ("failed", "not_found")
-    assert _codes(outcome) == [refused, refused, ("ingesting", None)]
+    assert [entry["position"] for entry in outcome["files"]] == [0, 1, 2, 3, 4]
+    assert _codes(outcome) == [
+        ("failed", "staged_file_missing"),
+        ("failed", "run_name_taken"),
+        ("failed", "not_found"),
+        ("failed", "not_found"),
+        ("ingesting", None),
+    ]
 
 
 def test_a_file_whose_bytes_were_ingested_after_planning_is_skipped(batching):

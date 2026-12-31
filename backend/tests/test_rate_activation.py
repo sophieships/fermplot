@@ -262,6 +262,7 @@ def test_an_active_plan_of_an_earlier_schema_counts_as_no_active_plan(engine):
             plan_digest="0" * 64,
             catalogue_digest=current.catalogue_digest,
             catalogue_epoch=current.catalogue_epoch,
+            approved_catalogue=current.approved_catalogue,
             reviewer=current.reviewer,
             reviewed_at=current.reviewed_at,
             operator_actor=current.operator_actor,

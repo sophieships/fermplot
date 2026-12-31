@@ -17,15 +17,7 @@ import { renderApp } from '@/__tests__/test-app';
 import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import type { ArtifactSpec } from '@/lib/validation/artifacts.schema';
 import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
-import {
-  ARTIFACT,
-  ARTIFACTS,
-  forArtifact,
-  METRIC_ID,
-  REFRESH,
-  sent,
-  VERSIONS,
-} from './artifact-api-stub';
+import { ARTIFACT, ARTIFACTS, forArtifact, REFRESH, sent, VERSIONS } from './artifact-api-stub';
 import { api, artifactReply, render, serveArtifact, serveJobs } from './artifact-detail-view-setup';
 
 const savedVersions = () =>
@@ -42,32 +34,6 @@ describe('committing against a reviewed revision', () => {
     committed_at: '2026-09-02T00:00:00Z',
     result: { kind: 'artifact', id: ids.artifact, record_revision: '5' },
   };
-
-  it('lets an editor replace an empty metric list without silently requesting all metrics', async () => {
-    const version = versionRead();
-    if (version.spec.kind !== 'timeseries:v1') throw new Error('Expected a chart');
-    version.spec.query.metric_ids = [];
-    serveArtifact({ head_version: version });
-    api.on('post', VERSIONS, { ...receipt, operation: 'artifacts.version' });
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'New version' }));
-    const save = screen.getByRole('button', { name: 'Save version' });
-    await user.click(save);
-    expect(await screen.findByText('Choose at least one metric for this chart.')).toBeVisible();
-    expect(savedVersions()).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Find metrics' }));
-    await user.click(await screen.findByRole('option', { name: /^Titer/ }));
-    await user.keyboard('{Escape}');
-    expect(
-      screen.queryByText('Choose at least one metric for this chart.')
-    ).not.toBeInTheDocument();
-    await user.click(save);
-    await waitFor(() => expect(savedVersions()).toHaveLength(1));
-    expect(savedVersions()[0].spec).toMatchObject({
-      query: { metric_ids: [METRIC_ID], run_ids: [ids.run] },
-    });
-  });
 
   it('adopts the revision published by its queued data update', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });

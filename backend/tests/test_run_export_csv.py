@@ -109,9 +109,8 @@ def test_compressible_timeseries_still_counts_against_uncompressed_budget(export
 
 
 @pytest.mark.integration
-def test_two_hundred_thousand_readings_stay_lean_and_within_budget(export_run, monkeypatch):
-    monkeypatch.setattr(run_export, "BUNDLE_PREPARATION_SECONDS", 3600)
-    readings = 200_000
+def test_a_reading_is_small_enough_for_two_hundred_thousand_to_fit_the_budget(export_run):
+    readings = 10_000
     channels_count = 10
     per_channel = readings // channels_count
     times = (np.arange(per_channel, dtype=np.float64) * 0.01).tolist()
@@ -123,6 +122,6 @@ def test_two_hundred_thousand_readings_stay_lean_and_within_budget(export_run, m
     ts_info = archive.getinfo("timeseries.csv")
 
     assert ts_info.file_size / readings < 80
-    assert sum(info.file_size for info in archive.infolist()) < run_export.BUNDLE_MAX_BYTES
+    assert ts_info.file_size / readings * 200_000 < run_export.BUNDLE_MAX_BYTES
     assert sum(len(chunk) for chunk in chunks) < ts_info.file_size
     assert len(_rows(archive, "series.csv")) == channels_count

@@ -152,7 +152,7 @@ def _run(row: PreparedRun, source: _Source, included: set[UUID]) -> ReviewRun:
     previous = None
     if pin := source.pins.get(row.id):
         if pin.declaration and (
-            pin.declaration.kind != (unit.current_replicate_kind if unit else "unplanned")
+            pin.declaration.kind != (unit.replicate_kind if unit else "unplanned")
             or pin.declaration.group != (unit.replicate_group if unit else None)
         ):
             previous = pin.declaration
@@ -168,7 +168,7 @@ def _run(row: PreparedRun, source: _Source, included: set[UUID]) -> ReviewRun:
     return ReviewRun(
         run_id=row.id,
         name=row.name,
-        replicate=unit.current_replicate_kind if unit else None,
+        replicate=unit.replicate_kind if unit else None,
         group=unit.replicate_group if unit else None,
         role=role,
         draft_declaration=previous,

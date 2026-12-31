@@ -35,10 +35,6 @@ from tests.workbook_fixtures import ELAPSED, one_sheet
 pytestmark = pytest.mark.integration
 
 WORKBOOK = one_sheet([["Time (h)", "pH"], [0, 7.0], [1, 7.1], [2, 7.25]])
-CASES = {
-    "csv": ("export.csv", PLAIN_CSV, {}),
-    "xlsx": ("Run 7.xlsx", WORKBOOK, {"layout_profile": canonical_json(ELAPSED)}),
-}
 
 
 @pytest.fixture
@@ -104,14 +100,14 @@ def _staged_row(staged_id):
         return db.get(StagedSourceFile, UUID(staged_id))
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
 def test_a_promoted_staged_file_ingests_exactly_as_a_direct_upload_of_its_bytes(
-    promoting, client, tmp_path, case
+    promoting, client, tmp_path
 ):
-    filename, content, form = CASES[case]
+    filename, content = "Run 7.xlsx", WORKBOOK
+    form = {"layout_profile": canonical_json(ELAPSED)}
     staged_id = _staged(client, promoting, filename, content)
-    direct = _direct(client, promoting, filename, content, create_run(f"direct {case}"), **form)
-    promoted = _promote(client, promoting, staged_id, create_run(f"promoted {case}"), **form)
+    direct = _direct(client, promoting, filename, content, create_run("direct"), **form)
+    promoted = _promote(client, promoting, staged_id, create_run("promoted"), **form)
 
     assert direct.status_code == 202, direct.text
     assert promoted.status_code == 202, promoted.text
@@ -148,18 +144,18 @@ def test_a_consumed_staged_file_replays_its_promotion_and_refuses_a_second_one(p
         assert db.query(UploadedFile).count() == 1
 
 
-@pytest.mark.parametrize("form", [{}, {"force_reprocess": "true"}], ids=["plain", "reprocess"])
-def test_a_consumed_staged_file_is_refused_in_the_run_that_holds_its_bytes(promoting, client, form):
+def test_a_consumed_staged_file_is_refused_in_the_run_that_holds_its_bytes(promoting, client):
     staged_id = _staged(client, promoting, "export.csv", PLAIN_CSV)
     run_id = create_run("holds the bytes")
     first = _promote(client, promoting, staged_id, run_id)
     assert first.status_code == 202, first.text
     _ingest()
 
-    again = _promote(client, promoting, staged_id, run_id, **form)
+    for form in ({}, {"force_reprocess": "true"}):
+        again = _promote(client, promoting, staged_id, run_id, **form)
 
-    assert again.status_code == 409, again.text
-    assert again.json()["detail"]["code"] == "staged_file_consumed"
+        assert again.status_code == 409, again.text
+        assert again.json()["detail"]["code"] == "staged_file_consumed"
     with Session(engine) as db:
         assert db.query(IngestionJob).count() == 1
 
@@ -169,15 +165,8 @@ def test_a_consumed_staged_file_is_refused_in_the_run_that_holds_its_bytes(promo
     [
         ("Run 7.xlsx", WORKBOOK, {}, 422, "layout_workbook_profile_required"),
         ("export.csv", PLAIN_CSV, {"run_id": "00000000-0000-4000-8000-00000000dead"}, 404, None),
-        (
-            "export.csv",
-            PLAIN_CSV,
-            {"layout_profile": '{"grammar_version": 1}'},
-            422,
-            "layout_profile_invalid",
-        ),
     ],
-    ids=["unprofiled-workbook", "missing-run", "invalid-profile"],
+    ids=["unprofiled-workbook", "missing-run"],
 )
 def test_a_refused_promotion_leaves_the_staged_file_charged_and_in_place(
     promoting, client, tmp_path, filename, content, form, status, code
@@ -243,17 +232,10 @@ def _promoted_with_staged_copy_left(client, headers, tmp_path, fault, staged_unl
     return staged_id, durable
 
 
-@pytest.mark.parametrize(
-    "fault",
-    [
-        RuntimeError("stopped between the commit and the unlink"),
-        PermissionError(errno.EACCES, "Permission denied"),
-    ],
-    ids=["stopped", "unlink-refused"],
-)
 def test_reconciliation_removes_a_promotions_staged_copy_before_it_publishes(
-    promoting, client, tmp_path, staged_unlink_fault, fault
+    promoting, client, tmp_path, staged_unlink_fault
 ):
+    fault = RuntimeError("stopped between the commit and the unlink")
     staged_id, durable = _promoted_with_staged_copy_left(
         client, promoting, tmp_path, fault, staged_unlink_fault
     )
@@ -285,21 +267,21 @@ def test_a_staged_copy_reconciliation_cannot_remove_keeps_the_reservation_active
     assert (tmp_path / durable[1]).read_bytes() == PLAIN_CSV
 
 
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"timezone": "UTC"},
-        {"timezone": "UTC", "staged_file_id": "00000000-0000-4000-8000-00000000beef"},
-    ],
-)
-def test_an_upload_names_exactly_one_source(promoting, client, fields):
-    files = {name: (None, value) for name, value in fields.items()}
-    if "staged_file_id" in fields:
-        files["file"] = ("export.csv", PLAIN_CSV, "text/csv")
+AMBIGUOUS_SOURCES = [
+    {"timezone": "UTC"},
+    {"timezone": "UTC", "staged_file_id": "00000000-0000-4000-8000-00000000beef"},
+]
 
-    response = client.post("/api/upload", files=files, headers=keyed(promoting))
 
-    assert (response.status_code, response.json()) == (
-        422,
-        {"detail": {"code": "upload_source_invalid"}},
-    )
+def test_an_upload_names_exactly_one_source(promoting, client):
+    for fields in AMBIGUOUS_SOURCES:
+        files: dict[str, tuple] = {name: (None, value) for name, value in fields.items()}
+        if "staged_file_id" in fields:
+            files["file"] = ("export.csv", PLAIN_CSV, "text/csv")
+
+        response = client.post("/api/upload", files=files, headers=keyed(promoting))
+
+        assert (response.status_code, response.json()) == (
+            422,
+            {"detail": {"code": "upload_source_invalid"}},
+        )

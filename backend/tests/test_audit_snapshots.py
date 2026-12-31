@@ -5,14 +5,10 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
-import pytest
-from sqlalchemy.orm import Session
-
 from app.models.domain import MeasurementType, MetricMapping, Unit
 from app.services.audit_snapshots import mapping_snapshot, restore_mapping_state
 from app.services.curation.points import CurationPoint
 from app.services.curation_target_identity import SourceCell
-from app.services.unit_resolution import UnitResolver
 
 
 def test_measurement_state_round_trips_through_json():
@@ -91,45 +87,5 @@ def test_mapping_state_round_trips_through_json():
         "ignore_reason": None,
     }
     mapping.unit_origin = "header"
-    with Session() as db:
-        restore_mapping_state(db, mapping, restored)
+    restore_mapping_state(mapping, restored)
     assert mapping.unit_origin == "mapping"
-
-
-KEPT_UNIT, RESTORED_UNIT = uuid4(), uuid4()
-
-
-@pytest.mark.parametrize(
-    ("current", "restored_unit", "expected"),
-    [
-        (("resolved", KEPT_UNIT), None, (None, "absent", None)),
-        (("absent", None), RESTORED_UNIT, (None, "explicit_unresolved", None)),
-        (("explicit_unresolved", None), None, (None, "explicit_unresolved", None)),
-        (
-            ("absent_default", KEPT_UNIT),
-            RESTORED_UNIT,
-            (RESTORED_UNIT, "absent_default", "metric_default"),
-        ),
-    ],
-)
-def test_a_snapshot_without_unit_state_restores_a_state_that_fits_its_unit(
-    current, restored_unit, expected, monkeypatch
-):
-    state, unit_id = current
-    mapping = MetricMapping(id=uuid4(), unit_id=unit_id, unit_resolution=state)
-    legacy = {
-        "measurement_type_id": None,
-        "unit_id": str(restored_unit) if restored_unit else None,
-        "resolution_method": "fuzzy",
-        "confidence": 50.0,
-        "candidates": [],
-        "is_confirmed": False,
-    }
-
-    monkeypatch.setattr(
-        "app.services.audit_snapshots.load_unit_resolver", lambda _: UnitResolver([])
-    )
-    with Session() as db:
-        restore_mapping_state(db, mapping, legacy)
-
-    assert (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin) == expected

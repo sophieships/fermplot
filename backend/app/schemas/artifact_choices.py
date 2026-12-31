@@ -38,6 +38,3 @@ class ArtifactChoiceEvidence(Closed):
     values: Annotated[
         dict[UUID, ArtifactValueChoices], NotAChoice("Identifies scalars by retained result ID.")
     ]
-    choices_not_recorded: Annotated[
-        int, NotAChoice("Counts values without retained choice records."), Field(ge=0)
-    ]

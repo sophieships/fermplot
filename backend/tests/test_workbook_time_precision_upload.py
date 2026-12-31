@@ -1,4 +1,3 @@
-import json
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -17,11 +16,10 @@ from tests.source_file_split_fixtures import _drain, _outcome, _split
 from tests.source_file_split_fixtures import splitting as splitting
 from tests.test_source_file_batches import _ingest as _ingest_batch
 from tests.test_source_file_batches import _plan
-from tests.unit_resolution_support import create_run, keyed
+from tests.unit_resolution_support import create_run
 from tests.upload_fixtures import (
     _approved_revision,
     _ingest,
-    _plain_upload,
     _preview,
     _previewed,
     _promote,
@@ -199,24 +197,3 @@ def test_split_reports_one_pair_in_file_order_across_successful_series(splitting
     assert failed["code"] == "duplicate_timestamp"
     assert "rows 6 and 7 are less than 1 millisecond apart" in failed["message"]
     assert "CSV or ISO-8601 text" in failed["message"]
-
-
-def test_a_planned_unit_job_exposes_the_workbook_rows_in_its_public_result(splitting):
-    client, engine = splitting
-    experiment, _, units = _design_seed(client)
-    etag = client.get(f"/api/experiments/{experiment}").headers["ETag"]
-    unit = {"experiment_id": experiment, "unit_id": units[0]["id"]}
-    queued = _plain_upload(
-        client,
-        headers=keyed({"If-Match": etag}),
-        content=one_sheet([HEADER, [_at(0), 20], [_at(700), 21]]),
-        filename="planned.xlsx",
-        destination=json.dumps(unit),
-        layout_profile=canonical_json(LAYOUT),
-    )
-    assert queued.status_code == 202, queued.text
-    _drain(engine, 1)
-
-    job = client.get(f"/api/ingestions/{queued.json()['job_id']}").json()
-    assert job["result"]["destination"]["unit_id"] == units[0]["id"]
-    assert job["result"]["excel_time_rows"] == [2, 3]

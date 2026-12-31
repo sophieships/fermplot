@@ -1,8 +1,5 @@
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
-import {
-  PreparedReplicateKindSchema,
-  type SortDirection,
-} from '@/lib/validation/prepared-study.schema';
+import type { SortDirection } from '@/lib/validation/prepared-study.schema';
 import { apiClient } from '../client';
 import type { components, operations } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';
@@ -78,8 +75,8 @@ function selectionQuery<T extends SummaryParams | MatrixParams>(params: T) {
 }
 
 export const studyResultsAPI = {
-  matrix: async (experimentId: string, params: MatrixParams, config: RequestConfig = {}) => {
-    const matrix = await openapiRequest(
+  matrix: (experimentId: string, params: MatrixParams, config: RequestConfig = {}) =>
+    openapiRequest(
       'get',
       '/api/experiments/{experiment_id}/matrix',
       {
@@ -87,20 +84,7 @@ export const studyResultsAPI = {
         params: { path: { experiment_id: experimentId }, query: selectionQuery(params) },
       },
       { ...config, params: undefined, schema: undefined }
-    );
-    return {
-      ...matrix,
-      rows: matrix.rows.map((row) => {
-        const unit = row.unit;
-        if (!unit) return row;
-        const kind = PreparedReplicateKindSchema.safeParse(unit.replicate_kind);
-        if (kind.success && kind.data !== unit.replicate_kind) {
-          return { ...row, unit: { ...unit, replicate_kind: kind.data } };
-        }
-        return row;
-      }),
-    };
-  },
+    ),
   summary: (experimentId: string, params: SummaryParams, config: RequestConfig = {}) =>
     openapiRequest(
       'get',

@@ -36,11 +36,7 @@ def response_read(
         id=version.id,
         version=version.version,
         spec=spec,
-        choices=(
-            CHOICE_RECORDS.validate_json(json.dumps(version.choices))  # noqa: TID251
-            if version.choices is not None
-            else None
-        ),
+        choices=CHOICE_RECORDS.validate_json(json.dumps(version.choices)),  # noqa: TID251
         spec_digest=version.spec_digest,
         method=version.method,
         metric_id=version.metric_id,

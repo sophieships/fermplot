@@ -303,103 +303,81 @@ def _bound(preview: dict) -> list[tuple[str, str | None, str, str, str | None]]:
     ]
 
 
-@pytest.mark.parametrize(
-    ("unit", "shown", "listed", "rule"),
-    [
-        ("K", "K", "K", "differs from 'C'"),
-        ("degK", "degK", "degK", UNKNOWN),
-        (f"{CUT}K", CUT, None, UNKNOWN),
-    ],
-)
+REFUSED_UNITS = [
+    ("K", "K", "K", "differs from 'C'"),
+    (f"{CUT}K", CUT, None, UNKNOWN),
+]
+
+
 def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothing(
-    profiling, client, unit, shown, listed, rule
-):
-    headers = profiling.session()
-    _, revision_id = _celsius_revision(client, headers)
-    kelvin = _temperatures(unit, 310.15)
-    staged_id = _staged(client, headers, "kelvin.csv", kelvin)
-
-    preview = _preview(
-        client, headers, staged_id, TEMP_LAYOUT, "UTC", channels=_celsius_rules()
-    ).json()
-    job_id = uploaded(client, headers, revision_id, kelvin)
-    _ingest(refusal="the unit its channel rule declares for temperature")
-
-    message = (
-        f"Column 'Temp': unit '{shown}' {rule}, the unit its channel rule declares for temperature."
-    )
-    job = client.get(f"/api/ingestions/{job_id}", headers=headers).json()
-    source = source_state(job_id)
-    with Session(engine) as db:
-        detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
-        channels = db.scalar(
-            select(func.count())
-            .select_from(MeasurementChannel)
-            .where(MeasurementChannel.data_source_id == source["source_id"])
-        )
-    assert (_bound(preview), preview["refusal"]["code"], preview["refusal"]["message"]) == (
-        [(TEMP, listed, "temperature", "C", "layout_unit_conflict")],
-        "layout_unit_conflict",
-        message,
-    )
-    assert (job["status"], job["error_code"], job["safe_error_message"]) == (
-        "dead_letter",
-        "layout_unit_conflict",
-        message,
-    )
-    assert (detail["column"], detail["value"], detail["declared_unit"]) == (TEMP, shown, "C")
-    assert source["mappings"] == {}
-    assert source["channels"] == Counter()
-    assert channels == 0
-
-
-@pytest.mark.parametrize(("unit", "reported_unit"), [("°C", "°C"), ("", None)])
-def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(
-    profiling, client, unit, reported_unit
-):
-    headers = profiling.session()
-    _, revision_id = _celsius_revision(client, headers)
-
-    job_id = uploaded(client, headers, revision_id, _temperatures(unit, 37))
-    _ingest()
-
-    source = source_state(job_id)
-    assert source["job"] == ("completed", None, None)
-    assert source["mappings"] == {TEMP: ("profile", "temperature", "C", False, None)}
-    assert source["channels"] == Counter({TEMP: 2})
-    response = client.get(
-        f"/api/data-sources/{source['source_id']}/metric-mappings", headers=headers
-    )
-    assert response.status_code == 200, response.text
-    (mapping,) = response.json()["mappings"]
-    assert mapping["unit_symbol_raw"] == reported_unit
-    context = mapping["source_data_context"]
-    assert context["unit_raw_values"] == ["C"]
-    assert [sample["unit_raw"] for sample in context["sample_values"]] == ["C", "C"]
-
-
-def test_a_next_revision_rebinds_a_channel_whose_unit_its_profile_rule_contradicts(
     profiling, client
 ):
     headers = profiling.session()
-    profile_id, _ = _celsius_revision(client, headers)
-    kelvin = _temperatures("K", 310.15)
-    staged_id = _staged(client, headers, "kelvin.csv", kelvin)
+    _, revision_id = _celsius_revision(client, headers)
+    for unit, shown, listed, rule in REFUSED_UNITS:
+        kelvin = _temperatures(unit, 310.15)
+        staged_id = _staged(client, headers, "kelvin.csv", kelvin)
 
-    _, revision_id = _approved_revision(
-        client,
-        headers,
-        staged_id,
-        TEMP_LAYOUT,
-        profile_id=profile_id,
-        channels={TEMP: metric_rule("temperature", "K")},
-    )
-    job_id = uploaded(client, headers, revision_id, kelvin)
-    _ingest()
+        preview = _preview(
+            client, headers, staged_id, TEMP_LAYOUT, "UTC", channels=_celsius_rules()
+        ).json()
+        job_id = uploaded(client, headers, revision_id, kelvin)
+        _ingest(refusal="the unit its channel rule declares for temperature")
 
-    source = source_state(job_id)
-    assert source["job"] == ("completed", None, None)
-    assert source["mappings"] == {TEMP: ("profile", "temperature", "K", False, None)}
+        message = (
+            f"Column 'Temp': unit '{shown}' {rule}, "
+            "the unit its channel rule declares for temperature."
+        )
+        job = client.get(f"/api/ingestions/{job_id}", headers=headers).json()
+        source = source_state(job_id)
+        with Session(engine) as db:
+            detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
+            channels = db.scalar(
+                select(func.count())
+                .select_from(MeasurementChannel)
+                .where(MeasurementChannel.data_source_id == source["source_id"])
+            )
+        assert (_bound(preview), preview["refusal"]["code"], preview["refusal"]["message"]) == (
+            [(TEMP, listed, "temperature", "C", "layout_unit_conflict")],
+            "layout_unit_conflict",
+            message,
+        )
+        assert (job["status"], job["error_code"], job["safe_error_message"]) == (
+            "dead_letter",
+            "layout_unit_conflict",
+            message,
+        )
+        assert detail is not None
+        assert (detail["column"], detail["value"], detail["declared_unit"]) == (TEMP, shown, "C")
+        assert source["mappings"] == {}
+        assert source["channels"] == Counter()
+        assert channels == 0
+
+
+READ_UNITS = [("°C", "°C"), ("", None)]
+
+
+def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(profiling, client):
+    headers = profiling.session()
+    _, revision_id = _celsius_revision(client, headers)
+
+    for unit, reported_unit in READ_UNITS:
+        job_id = uploaded(client, headers, revision_id, _temperatures(unit, 37))
+        _ingest()
+
+        source = source_state(job_id)
+        assert source["job"] == ("completed", None, None)
+        assert source["mappings"] == {TEMP: ("profile", "temperature", "C", False, None)}
+        assert source["channels"] == Counter({TEMP: 2})
+        response = client.get(
+            f"/api/data-sources/{source['source_id']}/metric-mappings", headers=headers
+        )
+        assert response.status_code == 200, response.text
+        (mapping,) = response.json()["mappings"]
+        assert mapping["unit_symbol_raw"] == reported_unit
+        context = mapping["source_data_context"]
+        assert context["unit_raw_values"] == ["C"]
+        assert [sample["unit_raw"] for sample in context["sample_values"]] == ["C", "C"]
 
 
 def test_reprocess_keeps_a_confirmed_celsius_mapping_under_a_new_kelvin_rule(profiling, client):

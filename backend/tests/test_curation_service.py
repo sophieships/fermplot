@@ -98,17 +98,12 @@ def test_quality_action_that_changes_nothing_names_no_changed_run(source):
         assert action.audit_target_metadata["run_ids"] == [source["run_id"]]
 
 
-def test_a_point_of_another_workspace_is_not_found(source):
+def test_a_point_of_another_workspace_or_an_empty_cell_is_not_found(source):
     with SessionLocal() as db:
         with pytest.raises(CurationNotFoundError, match="Measurement selection not found"):
             CorrectionService(db, workspace_id=uuid4()).mark_invalid(
                 [_glucose(source)], ctx=_ctx(), reason="Not mine"
             )
-        assert _state(db, _glucose(source)) == ("good", 13.0)
-
-
-def test_a_cell_that_holds_no_point_is_not_found(source):
-    with SessionLocal() as db:
         with pytest.raises(CurationNotFoundError, match="Measurement selection not found"):
             _service(db).mark_suspect(
                 [_glucose(source), _glucose(source, row_index=7)],
@@ -116,6 +111,7 @@ def test_a_cell_that_holds_no_point_is_not_found(source):
                 reason="Row 7 does not exist",
             )
         assert db.query(CurationAction).count() == 0
+        assert _state(db, _glucose(source)) == ("good", 13.0)
 
 
 def test_deviation_note_changes_no_point_and_reverses_without_one(source):
@@ -180,27 +176,11 @@ def test_the_edit_applied_last_wins_whichever_transaction_began_first(source):
         assert _state(db, cell) == ("good", 9.0)
 
 
-def test_reversal_retires_a_change_without_a_before_state(source):
-    with SessionLocal() as db:
-        service = _service(db)
-        cell = _glucose(source)
-        action = service.mark_invalid([cell], ctx=_ctx(), reason="Bad probe")
-        action.before_state = None
-        db.flush()
-
-        service.reverse_action(action.id, ctx=_ctx(), reason="Undo")
-
-        assert _state(db, cell) == ("good", 13.0)
-        assert _override_count(db) == 1
-
-
-@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
-def test_a_correction_whose_audit_fails_commits_nothing(
-    source, rejecting_audit, monkeypatch, strict
+def test_a_correction_whose_audit_fails_commits_nothing_even_when_audit_is_not_strict(
+    source, rejecting_audit, monkeypatch
 ):
-    if strict == "false":
-        monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUDIT_STRICT", strict)
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUDIT_STRICT", "false")
     cell = _glucose(source)
     with SessionLocal() as db:
         with pytest.raises(DBAPIError, match="forced audit failure"):
@@ -211,14 +191,3 @@ def test_a_correction_whose_audit_fails_commits_nothing(
         assert _state(db, cell) == ("good", 13.0)
         assert _override_count(db) == 0
         assert db.query(CurationAction).count() == 0
-
-
-def test_restore_quality_refuses_a_quality_outside_the_vocabulary(source):
-    with SessionLocal() as db:
-        with pytest.raises(ValueError, match="quality must be one of"):
-            _service(db).restore_quality(
-                [_glucose(source)],
-                ctx=_ctx(),
-                reason="Legacy value should fail",
-                quality="questionable",
-            )

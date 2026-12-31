@@ -49,7 +49,6 @@ from tests.factories.users import lapse_family, revoke_family
 from tests.planning_fixtures import (
     _counts,
     _create,
-    _design_edit,
     _destination_fixture,
     _destination_upload,
 )
@@ -62,8 +61,10 @@ from tests.upload_fixtures import uploads as uploads
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("route", ["destination", "plain"])
-@pytest.mark.parametrize("sync", ["file", "destination_dir", "root"])
+@pytest.mark.parametrize(
+    ("route", "sync"),
+    [("plain", "file"), ("plain", "destination_dir"), ("destination", "root")],
+)
 def test_upload_sync_failure_removes_uncommitted_files(
     planning, monkeypatch, tmp_path, sync, route
 ):
@@ -260,12 +261,9 @@ def test_destination_upload_failures_leave_no_binding(
             == 200
         )
     elif failure == "retired":
-        assert (
-            _design_edit(
-                client, experiment_id, "design-units", {"units": [{"id": unit_id, "retire": True}]}
-            ).status_code
-            == 200
-        )
+        with Session(engine) as db:
+            db.get_one(ExperimentDesignUnit, unit_id).retired_at = datetime.now(timezone.utc)
+            db.commit()
     elif failure == "revoked":
         with Session(engine) as db:
             db.get_one(

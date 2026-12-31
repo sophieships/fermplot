@@ -42,7 +42,7 @@ from app.schemas.artifacts import (
     ArtifactVersionCreate,
     ArtifactVersionPage,
     TimeseriesSpec,
-    read_stored_artifact_spec,
+    read_artifact_spec,
 )
 from app.schemas.auth import Principal
 from app.schemas.result_review import DraftReview, ResultReview, SavedReview
@@ -430,7 +430,7 @@ def post_artifact_refresh(
     if artifact.head_version_id is None:
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
     version = db.get_one(ArtifactVersion, artifact.head_version_id)
-    spec = read_stored_artifact_spec(version.spec)
+    spec = read_artifact_spec(version.spec)
     command = CommandRequest(
         operation="artifacts.refresh",
         idempotency_key=idempotency_key,

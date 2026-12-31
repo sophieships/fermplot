@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MetricMapping
+from app.models.domain import CHANNEL_QUALITY_CODES, IngestionJob, MeasurementChannel, MetricMapping
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
@@ -108,7 +108,7 @@ def test_reversing_a_unit_remap_restores_a_confirmed_unitless_mapping_and_its_ro
     )
     assert _state(source_id, run_id)["mapping"]["unit_resolution"] == "resolved"
 
-    _completed(
+    reversal = _completed(
         client,
         headers,
         client.post(
@@ -119,3 +119,6 @@ def test_reversing_a_unit_remap_restores_a_confirmed_unitless_mapping_and_its_ro
     )
 
     assert _state(source_id, run_id) == before
+    with SessionLocal() as db:
+        steps = db.get_one(IngestionJob, UUID(reversal["id"])).step_details
+        assert steps is not None and steps["curation_replay"]["replayed_action_ids"] == []

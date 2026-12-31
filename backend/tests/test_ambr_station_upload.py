@@ -10,7 +10,7 @@ from uuid import UUID
 
 import pytest
 
-from app.core.ambr.options import channel_token, plan_interpretation
+from app.core.ambr.options import channel_token
 from app.db.database import SessionLocal
 from app.models.channels import CHANNEL_VALUE_CONDITION_CODES, MeasurementChannel
 from app.models.domain import (
@@ -157,12 +157,6 @@ def test_the_default_channels_import_and_temperature_plots_under_its_metric_name
     assert math.isnan(ph_channel.value[0])
     assert _value_conditions(ph_channel)[0] == "nan"
 
-
-def test_every_segment_carries_the_descriptor_of_its_member(ingest_env, client, ambr_station_zip):
-    run_id = create_run("ambr-segments")
-
-    detail = _import(client, ingest_env, ambr_station_zip(), run_id)
-
     with SessionLocal() as db:
         source = db.get_one(DataSource, UUID(detail["data_source_id"]))
         members = json.loads(source.interpretation_options)["members"]
@@ -258,7 +252,9 @@ def test_an_interval_keeps_its_start_row_drops_its_end_row_and_counts_each_row_o
     ]
 
 
-def test_the_same_zip_and_options_on_the_same_run_is_a_no_op(ingest_env, client, ambr_station_zip):
+def test_the_same_zip_on_the_same_run_is_a_no_op_and_other_channels_conflict(
+    ingest_env, client, ambr_station_zip
+):
     run_id = create_run("ambr-duplicate")
     station = ambr_station_zip()
     options = {"channels": [TEMPERATURE_KEY]}
@@ -278,24 +274,10 @@ def test_the_same_zip_and_options_on_the_same_run_is_a_no_op(ingest_env, client,
             == 1
         )
 
-
-def test_other_channels_for_the_same_zip_on_the_same_run_conflict(
-    ingest_env, client, ambr_station_zip
-):
-    run_id = create_run("ambr-reinterpret")
-    station = ambr_station_zip()
-    detail = _import(client, ingest_env, station, run_id)
-
-    response = _upload(client, ingest_env, station, run_id, options={"channels": [TEMPERATURE_KEY]})
-
-    assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "source_interpretation_conflict"
-    assert response.json()["detail"]["data_source_id"] == detail["data_source_id"]
-    (source,) = _sources(run_id)
-    assert (
-        source.interpretation_fingerprint
-        != plan_interpretation(station, "UTC", [TEMPERATURE_KEY]).fingerprint
-    )
+    other = _upload(client, ingest_env, station, run_id)
+    assert other.status_code == 409, other.text
+    assert other.json()["detail"]["code"] == "source_interpretation_conflict"
+    assert other.json()["detail"]["data_source_id"] == detail["data_source_id"]
 
 
 def test_total_o2_flow_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
@@ -379,18 +361,16 @@ def test_a_nan_between_readings_breaks_the_plotted_line(ingest_env, client, ambr
     assert variable["terminal_gap_reason"] is None
 
 
-def test_a_station_upload_without_a_timezone_is_refused(ingest_env, client, ambr_station_zip):
-    run_id = create_run("ambr-no-timezone")
+def test_a_station_upload_without_a_timezone_or_that_is_not_a_zip_is_refused(
+    ingest_env, client, ambr_station_zip, tmp_path
+):
+    run_id = create_run("ambr-refused")
 
     response = _upload(client, ingest_env, ambr_station_zip(), run_id, timezone=None)
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "ambr_timezone_required"
-    assert _sources(run_id) == []
 
-
-def test_a_station_upload_that_is_not_a_zip_is_refused(ingest_env, client, tmp_path):
-    run_id = create_run("ambr-not-a-zip")
     not_a_zip = tmp_path / "station.zip"
     not_a_zip.write_text("Time (h),OD 600\n0,0.10\n")
 

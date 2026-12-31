@@ -26,9 +26,7 @@ COMPARISON = "run-comparison:v2"
 DOCUMENT = "study-review-document:v2"
 
 
-def test_one_aggregate_budget_covers_every_item_and_refuses_the_whole_preview(
-    artifact_study, monkeypatch
-):
+def test_one_budget_and_one_deadline_cover_every_item_of_a_template(artifact_study, monkeypatch):
     bindings = {
         **_comparison_bindings(artifact_study),
         "experiment_id": str(artifact_study.experiment_id),
@@ -55,6 +53,24 @@ def test_one_aggregate_budget_covers_every_item_and_refuses_the_whole_preview(
     single = _preview(artifact_study, COMPARISON, _comparison_bindings(artifact_study))
     assert single.status_code == 200, single.text
     assert single.json()["items"][0]["payload_bytes"] == first
+
+    monkeypatch.setattr(templates, "AGGREGATE_SECONDS", 0)
+    prepared = _counted_preparation(monkeypatch)
+    before = _counts(artifact_study.engine)
+    refused = _preview(
+        artifact_study,
+        DOCUMENT,
+        {
+            **_comparison_bindings(artifact_study),
+            "experiment_id": str(artifact_study.experiment_id),
+        },
+    )
+    assert refused.status_code == 503, refused.text
+    assert refused.json()["detail"] == {"code": "template_deadline_exceeded"}
+    assert refused.headers["Retry-After"] == "1"
+    assert refused.headers["Cache-Control"] == "private, no-store"
+    assert prepared == []
+    assert _counts(artifact_study.engine) == before
 
 
 def _twin_comparison(monkeypatch):
@@ -85,7 +101,7 @@ def _twin_comparison(monkeypatch):
     return synthetic.key
 
 
-def test_a_later_item_over_the_allowance_prepares_none_of_the_template(series_study, monkeypatch):
+def test_a_later_item_or_a_bounded_read_refuses_the_whole_template(series_study, monkeypatch):
     estimate = series_study.client.post(
         "/api/scientific-queries/estimate", json=_timeseries_spec(series_study)["query"]
     )
@@ -117,30 +133,6 @@ def test_a_later_item_over_the_allowance_prepares_none_of_the_template(series_st
     }
     assert _counts(series_study.engine) == before
 
-
-def test_the_shared_deadline_refuses_the_whole_template(artifact_study, monkeypatch):
-    monkeypatch.setattr(templates, "AGGREGATE_SECONDS", 0)
-    prepared = _counted_preparation(monkeypatch)
-    before = _counts(artifact_study.engine)
-    refused = _preview(
-        artifact_study,
-        DOCUMENT,
-        {
-            **_comparison_bindings(artifact_study),
-            "experiment_id": str(artifact_study.experiment_id),
-        },
-    )
-    assert refused.status_code == 503, refused.text
-    assert refused.json()["detail"] == {"code": "template_deadline_exceeded"}
-    assert refused.headers["Retry-After"] == "1"
-    assert refused.headers["Cache-Control"] == "private, no-store"
-    assert prepared == []
-    assert _counts(artifact_study.engine) == before
-
-
-def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(
-    series_study, monkeypatch
-):
     """A template prepares through the bounded services and refuses the way they do."""
 
     def refuse(*_args, **_kwargs):

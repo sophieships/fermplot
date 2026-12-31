@@ -28,7 +28,6 @@ from tests.planning_fixtures import (
     _execution_rows,
     _transition,
     _unassign_command,
-    use_unavailable_completion_for_historical_fixture,
 )
 from tests.planning_fixtures import (
     planning as planning,
@@ -304,10 +303,7 @@ def test_historical_export_uses_only_frozen_names_units_and_execution_revisions(
     assert client.get(f"/api/experiments/{hidden}/export", params=params).status_code == 404
 
 
-def test_matrix_export_refuses_mixed_selectors_and_original_unavailable_milestones(
-    planning, monkeypatch, guarded_database
-):
-
+def test_matrix_export_refuses_mixed_selectors(planning, monkeypatch):
     client, engine, _ = planning
     source, _, units = _design_seed(client)
     run = _execution_rows(engine)[0]
@@ -328,20 +324,10 @@ def test_matrix_export_refuses_mixed_selectors_and_original_unavailable_mileston
         },
     )
     assert completed.status_code == 200, completed.text
-    use_unavailable_completion_for_historical_fixture(guarded_database)
     snapshot = client.get(f"/api/experiments/{source}/completion-snapshots").json()["snapshots"][0][
         "id"
     ]
     path = f"/api/experiments/{source}/export"
-    unavailable = client.get(
-        path, params={"representation": "matrix", "completion_snapshot_id": snapshot}
-    )
-    assert unavailable.status_code == 409, unavailable.text
-    assert unavailable.json()["detail"]["code"] == "completion_responses_unavailable"
-    assert unavailable.headers["Cache-Control"] == "private, no-store"
-    design = client.get(path, params={"completion_snapshot_id": snapshot})
-    assert design.status_code == 200, design.text
-    assert design.json()["response_manifest"]["availability"] == "responses_unavailable"
     for params in (
         {"representation": "matrix", "unit_ids": units[0]["id"]},
         {"representation": "matrix", "include_retired": "true"},

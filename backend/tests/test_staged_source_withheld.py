@@ -32,24 +32,16 @@ from tests.upload_fixtures import (
 
 pytestmark = pytest.mark.integration
 
-CASES = {
-    "a resolved unit": ("Temp (°C)", None, None, True),
-    "no unit and no plan": ("pH", None, "reported_unit_missing", True),
-    "no unit and a plan withholding it": ("pH", "withhold", "reported_unit_missing", True),
-    "no unit and a plan adopting the canonical unit": ("pH", "adopt_canonical", None, True),
-    "an unresolved unit symbol": ("Temp (zorp)", None, "reported_unit_unresolved", False),
-    "a unit of another dimension": ("Temp (g/L)", None, "reported_unit_incompatible", False),
-    "a metric with no canonical unit": ("CO2 (%)", None, "unit_evidence_unreviewed", True),
-    "a fuzzy match": ("Glucosee (mg/L)", None, "mapping_unconfirmed", True),
+SERIES = {
+    "pH": ("ph", None),
+    "Temp (g/L)": ("temperature", "reported_unit_incompatible"),
+    "DO (zorp)": ("do", "reported_unit_unresolved"),
+    "CO2 (%)": ("co2_percent", "unit_evidence_unreviewed"),
+    "Glucosee (mg/L)": ("glucose", "mapping_unconfirmed"),
 }
 RULED = {
-    "a fuzzy header its rule binds": ("Glucosee (mg/L)", ("glucose", "mg/L"), None, True),
-    "a rule naming a unit of another dimension": (
-        "Reactor temp",
-        ("temperature", "g/L"),
-        "reported_unit_incompatible",
-        False,
-    ),
+    "Glucosee (mg/L)": (("glucose", "mg/L"), None),
+    "Reactor temp": (("temperature", "g/L"), "reported_unit_incompatible"),
 }
 
 
@@ -60,105 +52,94 @@ def _review_ph() -> None:
         db.commit()
 
 
-def _stored_reasons(run_id: str) -> set[str | None]:
+def _stored_reasons(run_id: str) -> dict[str, set[str | None]]:
+    """Return the stored reasons of each channel the run holds, by column."""
     with Session(engine) as db:
-        return set(channel_point_reasons(db, UUID(run_id), unit_evidence_fingerprints(db)).values())
-
-
-def _has_channels(job_id: str) -> bool:
-    with Session(engine) as db:
-        return (
-            db.scalar(
-                select(MeasurementChannel.id)
-                .where(MeasurementChannel.ingestion_job_id == UUID(job_id))
-                .limit(1)
+        columns = {
+            channel.acquisition_source_segment_id: channel.column_name
+            for channel in db.scalars(
+                select(MeasurementChannel).where(MeasurementChannel.run_id == UUID(run_id))
             )
-            is not None
-        )
+        }
+        reasons: dict[str, set[str | None]] = {}
+        points = channel_point_reasons(db, UUID(run_id), unit_evidence_fingerprints(db))
+        for (segment, _row), reason in points.items():
+            reasons.setdefault(columns[segment], set()).add(reason)
+        return reasons
 
 
-def _previewed_ph(client, headers, staged_id) -> dict:
-    return _previewed(
-        client, headers, staged_id, profile(["Time (h)", "pH"], [HOURS, value()]), "UTC"
-    )
+def _csv(headers) -> bytes:
+    columns = list(headers)
+    rows = [f"{hour}," + ",".join([str(7 + hour)] * len(columns)) for hour in (0, 1)]
+    return "\n".join([",".join(["Time (h)", *columns]), *rows, ""]).encode()
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_a_preview_withholds_each_series_as_run_data_withholds_its_readings(
-    previewing, client, case
-):
-    header, plan, reason, curated = CASES[case]
-    if plan is not None:
-        _review_ph()
-        activate_ph_plan(plan)
-    staged_id = _staged(
-        client, previewing, "withheld.csv", f"Time (h),{header}\n0,7\n1,8\n".encode()
-    )
-    layout = profile(["Time (h)", header], [HOURS, value()])
+def _assert_withheld_alike(client, auth, run_id, series, expected) -> None:
+    """The preview, the stored channels and run data withhold the same series.
 
-    (series,) = _previewed(client, previewing, staged_id, layout, "UTC")["series"]
-    run_id = create_run(f"withheld {case}")
-    job_id = _promoted(client, previewing, staged_id, layout, "UTC", run_id)
+    An unknown unit or one of another dimension stores no channel, so run data does not name it.
+    """
+    values, exclusions = run_data_admission(client, auth, run_id)
+    reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
+    shown = {
+        row["channel"]: (row["binding"]["metric"]["code"], row["withheld"], row["record_count"])
+        for row in series
+    }
+    assert {column: row[1] for column, row in shown.items()} == expected
+    stored = {
+        column: reason
+        for column, reason in expected.items()
+        if reason not in ("reported_unit_incompatible", "reported_unit_unresolved")
+    }
+    assert _stored_reasons(run_id) == {column: {reason} for column, reason in stored.items()}
+    assert sorted(reported, key=str) == sorted((shown[column] for column in stored), key=str)
+
+
+def test_a_preview_withholds_each_series_as_run_data_withholds_its_readings(previewing, client):
+    _review_ph()
+    activate_ph_plan("withhold")
+    staged_id = _staged(client, previewing, "withheld.csv", _csv(SERIES))
+    layout = profile(["Time (h)", *SERIES], [HOURS, *[value()] * len(SERIES)])
+    withholding = _previewed(client, previewing, staged_id, layout, "UTC")
+    activate_ph_plan("adopt_canonical")
+
+    preview = _previewed(client, previewing, staged_id, layout, "UTC")
+    series = preview["series"]
+    run_id = create_run("withheld")
+    _promoted(client, previewing, staged_id, layout, "UTC", run_id)
     _ingest()
 
-    values, exclusions = run_data_admission(client, previewing["Authorization"], run_id)
-    reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
-    shown = (series["binding"]["metric"]["code"], series["withheld"], series["record_count"])
-    assert series["withheld"] == reason
-    if curated:
-        assert _stored_reasons(run_id) == {reason}
-    else:
-        assert not _has_channels(job_id)
-    assert reported == ([shown] if curated else [])
+    assert {row["channel"]: row["binding"]["metric"]["code"] for row in series} == {
+        column: code for column, (code, _reason) in SERIES.items()
+    }
+    expected = {column: reason for column, (_code, reason) in SERIES.items()}
+    assert {row["channel"]: row["withheld"] for row in withholding["series"]} == {
+        **expected,
+        "pH": "reported_unit_missing",
+    }
+    assert withholding["preview_digest"] != preview["preview_digest"]
+    _assert_withheld_alike(client, previewing["Authorization"], run_id, series, expected)
 
 
-def test_the_preview_digest_follows_whether_a_series_would_be_withheld(previewing, client):
-    _review_ph()
-    staged_id = _staged(client, previewing, "ph.csv", b"Time (h),pH\n0,7\n1,8\n")
-
-    first = _previewed_ph(client, previewing, staged_id)
-    activate_ph_plan("withhold")
-    withholding = _previewed_ph(client, previewing, staged_id)
-    activate_ph_plan("adopt_canonical")
-    adopting = _previewed_ph(client, previewing, staged_id)
-
-    assert [preview["series"][0]["withheld"] for preview in (first, withholding, adopting)] == [
-        "reported_unit_missing",
-        "reported_unit_missing",
-        None,
-    ]
-    assert first["preview_digest"] == withholding["preview_digest"]
-    assert withholding["preview_digest"] != adopting["preview_digest"]
-
-
-@pytest.mark.parametrize("case", sorted(RULED))
-def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(profiling, client, case):
-    header, (code, symbol), reason, curated = RULED[case]
+def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(profiling, client):
     headers = profiling.session()
-    staged_id = _staged(client, headers, "ruled.csv", f"Time (h),{header}\n0,7\n1,8\n".encode())
-    layout = json.loads(canonical_json(profile(["Time (h)", header], [HOURS, value()])))
-    channels = {header: metric_rule(code, symbol)}
+    staged_id = _staged(client, headers, "ruled.csv", _csv(RULED))
+    columns = [HOURS, *[value()] * len(RULED)]
+    layout = json.loads(canonical_json(profile(["Time (h)", *RULED], columns)))
+    channels = {column: metric_rule(*rule) for column, (rule, _reason) in RULED.items()}
 
     preview = client.post(
         f"/api/source-files/{staged_id}/preview",
         json={"layout_profile": layout, "timezone": "UTC", "channels": channels},
         headers=headers,
     )
-    (series,) = preview.json()["series"]
+    series = preview.json()["series"]
     _, revision_id = _approved_revision(client, headers, staged_id, layout, channels=channels)
-    run_id = create_run(f"ruled {case}")
+    run_id = create_run("ruled")
     promoted = _promote(client, headers, staged_id, run_id, source_profile_revision_id=revision_id)
     assert promoted.status_code == 202, promoted.text
     _ingest()
 
-    key = profiling.admin["Authorization"]
-    values, exclusions = run_data_admission(client, key, run_id)
-    reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
-    shown = (series["binding"]["metric"]["code"], series["withheld"], series["record_count"])
-    assert series["binding"]["method"] == "profile"
-    assert series["withheld"] == reason
-    if curated:
-        assert _stored_reasons(run_id) == {reason}
-    else:
-        assert not _has_channels(promoted.json()["job_id"])
-    assert reported == ([shown] if curated else [])
+    assert {row["binding"]["method"] for row in series} == {"profile"}
+    expected = {column: reason for column, (_rule, reason) in RULED.items()}
+    _assert_withheld_alike(client, profiling.admin["Authorization"], run_id, series, expected)

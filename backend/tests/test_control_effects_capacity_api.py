@@ -7,7 +7,7 @@ from app.db import transaction_budget
 from app.services import prepared_study
 from app.services.effects.retained import captures as effects_captures
 from app.services.effects.retained import read as effects_read
-from tests.analysis_plan_fixtures import refresh_effects_values
+from tests.analysis_plan_fixtures import StudyCase, refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -31,8 +31,8 @@ def _change_control(study):
 
 
 @pytest.mark.parametrize("stage", ["load", "fit", "cohort"])
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_control_revision_records_a_verified_capacity_refusal(study, monkeypatch, stage):
-    study.refresh(study.run_ids)
     if stage == "cohort":
         monkeypatch.setitem(prepared_study.PLANNING_LIMITS, "home_runs", 3)
     else:
@@ -55,14 +55,8 @@ def test_control_revision_records_a_verified_capacity_refusal(study, monkeypatch
     assert evidence["effects_refusal"] == code
 
 
-@pytest.mark.parametrize("mixed", [False, True])
-def test_one_locked_read_verifies_available_captures_and_oversized_responses(
-    study, monkeypatch, mixed
-):
-    other = "Yield with a longer label"
-    _add_responses(study, other)
-    study.refresh(study.run_ids)
-    study.refresh(study.run_ids, other)
+@pytest.mark.parametrize("study", [StudyCase(values="seeded", other=True)], indirect=True)
+def test_one_locked_read_verifies_available_captures_and_oversized_responses(study, monkeypatch):
     before = _effects(study)
     path = study.root + "/effects"
     sizes = {
@@ -70,7 +64,7 @@ def test_one_locked_read_verifies_available_captures_and_oversized_responses(
     }
     small, large = sorted(sizes, key=lambda key: sizes[key])
     assert sizes[small] < sizes[large]
-    monkeypatch.setattr(effects_read, "PREPARED_BYTES", sizes[small if mixed else large])
+    monkeypatch.setattr(effects_read, "PREPARED_BYTES", sizes[small])
     assert study.client.get(path).status_code == 413
     elapsed = 0
     load = effects_captures.load_effects_inputs
@@ -87,18 +81,14 @@ def test_one_locked_read_verifies_available_captures_and_oversized_responses(
     assert answer.status_code == 200, answer.text
     current = study.client.get(study.root + "/analysis-plan").json()["current"]
     captures = current["effects_captures"]
-    assert set(captures) == ({small} if mixed else set(before))
-    if mixed:
-        assert current["results_evidence"][large]["effects_refusal"] == "prepared_payload_too_large"
-    for key, capture in captures.items():
-        kept = study.client.get(_capture_path(study, capture))
-        _assert_payload(kept.json()["response"], before[key])
+    assert set(captures) == {small}
+    assert current["results_evidence"][large]["effects_refusal"] == "prepared_payload_too_large"
+    kept = study.client.get(_capture_path(study, captures[small]))
+    _assert_payload(kept.json()["response"], before[small])
 
 
+@pytest.mark.parametrize("study", [StudyCase(values="seeded", other=True)], indirect=True)
 def test_control_revision_splits_oversized_inputs_without_losing_results(study, monkeypatch):
-    _add_responses(study, "Yield")
-    study.refresh(study.run_ids)
-    study.refresh(study.run_ids, "Yield")
     before = _effects(study)
     matrix = study.root + "/matrix"
     largest = max(
@@ -151,11 +141,9 @@ def test_individual_capture_checks_a_limit_on_another_response(study, monkeypatc
     _assert_payload(stored.json()["response"], expected)
 
 
+@pytest.mark.parametrize("study", [StudyCase(values="seeded", other=True)], indirect=True)
 def test_control_revision_conflicts_if_a_response_retires_during_preparation(study, monkeypatch):
-    _add_responses(study, "Yield")
-    study.refresh(study.run_ids)
-    study.refresh(study.run_ids, "Yield")
-    other = _versions(study.client, study.experiment_id)["Yield"]["id"]
+    other = _versions(study.client, study.experiment_id)["Other response"]["id"]
     fit = effects_captures.fit_effects
     retired = False
 
@@ -176,8 +164,8 @@ def test_control_revision_conflicts_if_a_response_retires_during_preparation(stu
     )
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_control_change_aborts_if_oversized_fit_inputs_change(study, monkeypatch):
-    study.refresh(study.run_ids)
     path = study.root + "/analysis-plan"
     before = study.client.get(path).json()
     load = effects_captures.load_effects_inputs
@@ -198,8 +186,8 @@ def test_control_change_aborts_if_oversized_fit_inputs_change(study, monkeypatch
     assert study.client.get(path).json() == before
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_control_change_aborts_if_a_refused_load_recovers_under_lock(study, monkeypatch):
-    study.refresh(study.run_ids)
     path = study.root + "/analysis-plan"
     before = study.client.get(path).json()
     load = effects_captures.load_effects_inputs
