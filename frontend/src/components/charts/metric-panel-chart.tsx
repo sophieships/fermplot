@@ -60,6 +60,7 @@ echarts.use([
 ]);
 
 export interface MetricPanelProps {
+  inspect?: (instance: EChartsInstance) => React.ReactNode;
   chart: Omit<MetricPanelInput, 'theme'>;
   pins?: Pick<React.ComponentProps<typeof NotePins>, 'origins' | 'runClock'>;
   extraSeries?: MetricPanelExtraSeries;
@@ -103,6 +104,7 @@ export function MetricPanel({
   cursorHours,
   cursorStops,
   onCursorChange,
+  inspect,
   onZoomChange,
   figure,
   figureIndex = 0,
@@ -355,7 +357,10 @@ export function MetricPanel({
         )}
       </div>
       {logNote && <p className="mt-1.5 text-xs text-muted-foreground">{logNote}</p>}
-      {footnote ? <p className="mt-1.5 text-xs text-muted-foreground">{footnote}</p> : null}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
+        {footnote && <p>{footnote}</p>}
+        {instance && inspect?.(instance)}
+      </div>
     </section>
   );
 }

@@ -24,6 +24,7 @@ import { CompareSaveSelection } from './components/compare-save-selection';
 import { CompareEmptyState, CompareSkeleton } from './components/compare-states';
 import { ComparisonEmptyResult } from './components/comparison-empty-result';
 import { FailedRunBanner } from './components/failed-run-banner';
+import { TreatmentAssignments } from './components/treatment-assignments';
 import { useCohortPanels } from './hooks/use-cohort-panels';
 import { useCompareExports } from './hooks/use-compare-exports';
 import { useComparisonParams } from './hooks/use-comparison-params';
@@ -362,6 +363,8 @@ export default function CompareView() {
         highlight={highlight}
         onAddRuns={() => setAddRunsOpen(true)}
       />
+
+      {group === 'treatment' && comparison && <TreatmentAssignments comparison={comparison} />}
 
       {failedRunIds.size > 0 && (
         <FailedRunBanner
