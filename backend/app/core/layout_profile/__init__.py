@@ -68,7 +68,7 @@ from app.core.layout_profile.refusal import (
     echo,
     listed_rows,
 )
-from app.core.layout_profile.review_sample import needs_layout_review
+from app.core.layout_profile.review_sample import needs_layout_review, possible_sample_clock
 from app.core.layout_profile.samples import SAMPLE_CODE_CHARS, preview_samples, read_samples
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -164,6 +164,7 @@ __all__ = [
     "match",
     "nul_refusal",
     "parse_profile",
+    "possible_sample_clock",
     "preview_samples",
     "profile_digest",
     "propose",

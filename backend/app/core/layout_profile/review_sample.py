@@ -12,9 +12,19 @@ from app.core.layout_profile.column_names import (
     metadata,
 )
 from app.core.layout_profile.quality_proposal import quality_signal
-from app.core.layout_profile.sections import looks_valued, title_key
-from app.core.layout_profile.units import marks_units_row
+from app.core.layout_profile.sections import looks_valued, names_clock, title_key
+from app.core.layout_profile.units import header_unit, marks_units_row
 from app.core.layout_profile.vessels import vessel_label
+
+
+def possible_sample_clock(header: str) -> bool:
+    """Keep possible collection times out of untimed sample measurements."""
+    return (
+        names_clock(header)
+        or header_unit(header) is not None
+        or title_key(header) in {"eft", "collectedat", "sampledat"}
+        or header.casefold().startswith(("time", "date", "sample time"))
+    )
 
 
 def needs_layout_review(header: list[str], text: str) -> bool:

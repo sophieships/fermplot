@@ -3,6 +3,7 @@
 from collections.abc import Collection
 
 from app.core.assay_rows import AssayCSVError
+from app.core.layout_profile import possible_sample_clock
 
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
@@ -38,7 +39,7 @@ def endpoint_key(columns: Collection[str]) -> str | None:
         keys = {"sample_name", "sample name"}.intersection(columns)
     if len(keys) != 1 or len(columns) < 2 or _has_time_anchor(columns):
         return None
-    if any(name.startswith(("time", "timestamp", "date", "sample time")) for name in columns):
+    if any(possible_sample_clock(name) for name in columns):
         return None
     return keys.pop()
 
