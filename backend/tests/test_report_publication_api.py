@@ -171,6 +171,33 @@ def test_publication_freezes_the_layout_of_each_board_item(study):
     assert _detail(study, publication_id) == edition
 
 
+def test_a_report_may_fill_each_size_budget_but_not_exceed_it(study, items, monkeypatch, subtests):
+    _place(study, items)
+    first = _published(study, items).json()["result"]["id"]
+    counts = _detail(study, first)["manifest"]["counts"]
+    limits = {
+        "chart_panels": "REPORT_CHART_PANEL_LIMIT",
+        "retained_points": "REPORT_RETAINED_POINT_LIMIT",
+        "payload_bytes": "PAYLOAD_BYTES_MAX",
+    }
+    before = _counts(study.engine)
+    for budget, limit in limits.items():
+        with subtests.test(budget=budget), monkeypatch.context() as patched:
+            patched.setattr(report_publication, limit, counts[budget] - 1)
+            refused = _publish(study, items)
+            assert refused.status_code == 413, refused.text
+            assert refused.json()["detail"] == {
+                "code": "publication_too_large",
+                "budget": budget,
+                "used": counts[budget],
+            }
+            assert _counts(study.engine) == before
+
+    for budget, limit in limits.items():
+        monkeypatch.setattr(report_publication, limit, counts[budget])
+    _published(study, items)
+
+
 def test_a_kpi_only_edition_pins_its_contributors_conditions_and_uploads(study, monkeypatch):
     control, treatment = study.run_ids
     kpi, kpi_head = _artifact(study, _kpi_spec(study))
