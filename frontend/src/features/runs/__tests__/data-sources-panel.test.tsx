@@ -258,3 +258,59 @@ it('reviews a removal and puts the same file back within reach', async () => {
   expect(await screen.findByRole('button', { name: 'Put back in run' })).toBeVisible();
   expect(onRunDataChanged).toHaveBeenCalledWith('4');
 });
+
+it('checks changed and missing readings without publishing until the scientist decides', async () => {
+  const { api } = await renderPanel([source(elapsedId, 'daily.csv')], { role: 'scientist' });
+  api.on(
+    'post',
+    '/api/source-files',
+    commandReceipt('source_files.stage', 'staged_source_file', stampedId)
+  );
+  const preview = '/api/data-sources/{data_source_id}/change/preview';
+  api.on('post', preview, {
+    review: 'checked',
+    impact: {
+      run_name: 'Batch 7',
+      revision: '3',
+      readings: 3,
+      samples: 0,
+      results: 0,
+      empty_metrics: [],
+      mappings: 1,
+      alignments: 0,
+      gas_bindings: [],
+      corrections: 1,
+      exclusions: 0,
+      notes: 0,
+      retained_results: 0,
+      reports: [],
+      origin_before: null,
+      origin_after: null,
+    },
+    comparison: {
+      same: 1,
+      added: 2,
+      missing: 1,
+      changed_count: 1,
+      changed: [{ column: 'pH', time: '1 h', old: 6.9, new: 7 }],
+      left_behind: ['edit_value · pH, row 2'],
+    },
+  });
+  await userEvent.upload(
+    await screen.findByLabelText('New export'),
+    new File(['example'], 'second.csv')
+  );
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/1 unchanged · 2 new · 1 changed · 1 missing/)).toBeVisible();
+  await userEvent.click(dialog.getByText('Changed readings'));
+  expect(dialog.getByText(/pH at 1 h — 6.9 → 7/)).toBeVisible();
+  expect(dialog.getByText(/Stay with the earlier file/)).toBeVisible();
+  await userEvent.click(dialog.getByRole('button', { name: 'Keep both instead' }));
+  await waitFor(() =>
+    expect(api.lastRequest('post', preview).body).toMatchObject({
+      action: 'keep_both',
+      staged_file_id: stampedId,
+    })
+  );
+  expect(api.requestsTo('post', '/api/data-sources/{data_source_id}/change')).toHaveLength(0);
+});

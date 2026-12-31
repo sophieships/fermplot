@@ -7330,6 +7330,48 @@
         "title": "ChangeReasonPayload",
         "type": "object"
       },
+      "ChangedReading": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "old": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "time",
+          "old",
+          "new"
+        ],
+        "title": "ChangedReading",
+        "type": "object"
+      },
       "ChannelBindingRead": {
         "additionalProperties": false,
         "description": "The metric and unit normalisation binds a channel to.",
@@ -9315,7 +9357,9 @@
           "action": {
             "enum": [
               "remove",
-              "restore"
+              "restore",
+              "replace",
+              "keep_both"
             ],
             "title": "Action",
             "type": "string"
@@ -9339,6 +9383,18 @@
           "review": {
             "title": "Review",
             "type": "string"
+          },
+          "staged_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staged File Id"
           }
         },
         "required": [
@@ -46136,10 +46192,24 @@
           "action": {
             "enum": [
               "remove",
-              "restore"
+              "restore",
+              "replace",
+              "keep_both"
             ],
             "title": "Action",
             "type": "string"
+          },
+          "staged_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staged File Id"
           }
         },
         "required": [
@@ -47208,6 +47278,17 @@
           "exclusions": {
             "title": "Exclusions",
             "type": "integer"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
           },
           "gas_bindings": {
             "items": {
@@ -48371,6 +48452,24 @@
       },
       "SourceReview": {
         "properties": {
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VersionComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displaced": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SourceImpact"
+            },
+            "title": "Displaced",
+            "type": "array"
+          },
           "impact": {
             "$ref": "#/components/schemas/SourceImpact"
           },
@@ -55098,6 +55197,50 @@
           "params"
         ],
         "title": "ValidationFlagResponse",
+        "type": "object"
+      },
+      "VersionComparison": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/ChangedReading"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "changed_count": {
+            "title": "Changed Count",
+            "type": "integer"
+          },
+          "left_behind": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Behind",
+            "type": "array"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "same": {
+            "title": "Same",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "same",
+          "added",
+          "missing",
+          "changed_count",
+          "changed",
+          "left_behind"
+        ],
+        "title": "VersionComparison",
         "type": "object"
       },
       "VesselFields": {

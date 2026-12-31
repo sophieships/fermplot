@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
@@ -10,7 +11,8 @@ from app.schemas.audit import ChangeReasonPayload
 
 class SourceChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["remove", "restore"]
+    action: Literal["remove", "restore", "replace", "keep_both"]
+    staged_file_id: UUID | None = None
 
 
 class ConfirmSourceChange(SourceChange, ChangeReasonPayload):
@@ -25,6 +27,7 @@ class SourceImpact(BaseModel):
     results: int
     empty_metrics: list[str]
     notes: int
+    filename: str | None = None
     mappings: int
     alignments: int
     gas_bindings: list[str]
@@ -36,6 +39,24 @@ class SourceImpact(BaseModel):
     origin_after: datetime | None
 
 
+class ChangedReading(BaseModel):
+    column: str
+    time: str
+    old: float | None
+    new: float | None
+
+
+class VersionComparison(BaseModel):
+    same: int
+    added: int
+    missing: int
+    changed_count: int
+    changed: list[ChangedReading]
+    left_behind: list[str]
+
+
 class SourceReview(BaseModel):
+    displaced: list[SourceImpact] = []
+    comparison: VersionComparison | None = None
     impact: SourceImpact
     review: str

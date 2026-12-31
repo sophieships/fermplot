@@ -6,13 +6,22 @@ from uuid import uuid4
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import AssayResult, AuditLog, MeasurementChannel, Run, Sample
+from app.models.domain import (
+    AssayResult,
+    AuditLog,
+    CurationAction,
+    MeasurementChannel,
+    MeasurementPointOverride,
+    Run,
+    Sample,
+)
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import commit_membership
 from tests.run_export_fixtures import _archive
 from tests.unit_resolution_support import (
+    choose_mapping_and_reprocess,
     create_run,
     ingest,
     ingest_session,
@@ -177,3 +186,102 @@ def test_delegated_credential_cannot_change_a_source(delegated):
             ).status_code
             == 403
         )
+
+
+def _remap(client, scientist, run_id, path):
+    choose_mapping_and_reprocess(
+        client,
+        scientist["Authorization"],
+        run_id,
+        "pH",
+        path.split("/")[3],
+        {"measurement_type_code": "od_600"},
+    )
+    with SessionLocal() as db:
+        return db.query(MeasurementChannel).one().measurement_type_id
+
+
+@pytest.mark.parametrize("action", ["replace", "keep_both"])
+def test_compare_growing_export_before_committing(client, scientist, action):
+    run_id = create_run("Daily")
+    path = _import(client, scientist, run_id)
+    metric = _remap(client, scientist, run_id, path)
+    points = [
+        {"data_source_id": path.split("/")[3], "column_name": "pH", "row_index": row}
+        for row in (0, 1)
+    ]
+    with SessionLocal() as db:
+        channel = db.query(MeasurementChannel).one()
+        seen = {
+            "measurement_type_id": str(channel.measurement_type_id),
+            "unit": channel.unit_symbol,
+        }
+    for route, payload in (
+        ("edit-value", {**seen, "point": points[0], "value_numeric": 6.7, "reason": "Check"}),
+        ("deviation-note", {"points": [points[0]], "note": "Probe changed"}),
+    ):
+        _confirm(
+            client,
+            keyed(scientist),
+            f"/api/curation/measurements/{route}",
+            {**payload, "change_reason": "data_curation"},
+        )
+    corrected = client.post(
+        "/api/curation/measurements/mark-invalid",
+        headers=keyed(scientist),
+        json={"points": points, "reason": "Drift", "change_reason": "data_curation"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    updated = CSV.replace("6.9", "7.0") + "2026-07-01T09:00:00Z,7.1\n"
+    staged = client.post(
+        "/api/source-files",
+        headers=keyed(scientist),
+        files={"file": ("new.csv", updated.encode(), "text/csv")},
+    )
+    assert staged.is_success, staged.text
+    body = {"action": action, "staged_file_id": staged.json()["result"]["id"]}
+    preview = client.post(path + "/preview", headers=scientist, json=body)
+    assert preview.status_code == 200, preview.text
+    diff = preview.json()["comparison"]
+    assert (diff["same"], diff["added"], diff["missing"]) == (1, 1, 0)
+    assert diff["changed_count"] == 1
+    assert [(point["old"], point["new"]) for point in diff["changed"]] == [(6.9, 7)]
+    with SessionLocal() as db:
+        assert db.query(MeasurementChannel).one().point_count == 2
+    assert len(diff["left_behind"]) == 1
+    confirm = {**body, "review": preview.json()["review"], "change_reason": "correction"}
+    headers = keyed(scientist)
+    result = _confirm(client, headers, path, confirm)
+    assert _confirm(client, headers, path, confirm).json() == result.json()
+    with SessionLocal() as db:
+        assert sorted(c.point_count for c in db.query(MeasurementChannel)) == (
+            [3] if action == "replace" else [2, 3]
+        )
+        current = db.query(MeasurementChannel).filter(MeasurementChannel.point_count == 3).one()
+        assert current.measurement_type_id == metric
+        overrides = db.query(MeasurementPointOverride).filter_by(
+            data_source_id=current.data_source_id
+        )
+        if action == "replace":
+            assert {(point.row_index, point.value, point.quality) for point in overrides} == {
+                (0, 6.7, None),
+                (0, None, "bad"),
+            }
+            note = (
+                db.query(CurationAction)
+                .filter(
+                    CurationAction.target_identity.contains(
+                        [{"primary": {"data_source_id": str(current.data_source_id)}}]
+                    ),
+                    CurationAction.action_type == "add_deviation_note",
+                )
+                .one()
+            )
+            assert note.note == "Probe changed"
+        else:
+            assert overrides.count() == 0
+    if action == "replace":
+        restore, _ = _review(client, scientist, path, "restore")
+        _confirm(client, keyed(scientist), path, restore)
+        with SessionLocal() as db:
+            assert str(db.query(MeasurementChannel).one().data_source_id) == path.split("/")[3]

@@ -146,6 +146,7 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                           id={source.id}
                           filename={source.filename}
                           removed={source.removed}
+                          timeseries={source.source_kind === 'timeseries'}
                           onChanged={onRunDataChanged}
                         />
                       )}
