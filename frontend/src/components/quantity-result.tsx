@@ -1,7 +1,8 @@
 import type { components } from '@/lib/api/generated/openapi';
+import { balanceRoleLabel } from '@/lib/balance-role-labels';
 import { formatMeasurement, formatMeasurementBounds } from '@/lib/format-measurement';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
-import { scalarDisplay } from '@/lib/results-display';
+import { balanceDisplay, scalarDisplay } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 
 type Value = components['schemas']['QuantityValue'];
@@ -38,7 +39,16 @@ function windowLabel(window: Value['window']) {
   return `${window.start_hours} to ${window.end_hours} h`;
 }
 
-export function QuantityResult({ value }: { value: Value }) {
+export function QuantityResult({
+  value,
+}: {
+  value: components['schemas']['QuantityPreview']['value'];
+}) {
+  if ('inputs' in value) return <BalanceResult value={value} />;
+  return <ScalarResult value={value} />;
+}
+
+function ScalarResult({ value }: { value: Value }) {
   const { result, spec, unit, interval, window } = value;
   const display = scalarDisplay(result, { symbol: unit, dimensionless: spec.output.dimensionless });
   const method =
@@ -108,6 +118,123 @@ export function QuantityResult({ value }: { value: Value }) {
         {result.origin_ids.map((id) => (
           <div className="break-all" key={id}>
             {id}
+          </div>
+        ))}
+      </details>
+    </div>
+  );
+}
+
+type Balance = components['schemas']['BalanceValue'];
+
+function balanceMethod(value: Balance) {
+  const calc = value.spec.calculation;
+  switch (calc.method) {
+    case 'growth_rate_on_amounts:v1':
+      return 'Log-linear biomass growth corrected for volume and sampling';
+    case 'yield:v1':
+      return 'Net amount formed divided by substrate consumed';
+    case 'net_formation:v1':
+      return 'Change in vessel amount minus feed plus withdrawals';
+    case 'volumetric_productivity:v1': {
+      const matrix = calc.product_matrix === 'supernatant' ? 'Supernatant' : 'Broth';
+      const method = {
+        culture_average: 'Net product formed per liter-hour of culture',
+        final_pre_harvest: 'Product formed per final liter per hour to harvest',
+        whole_cycle: `Product formed per final liter per cycle hour, including ${calc.parameters.turnaround_hours} h turnaround`,
+        production_phase: 'Product formed per final liter per hour of the production phase',
+      }[calc.parameters.variant];
+      return `${matrix} · ${method}`;
+    }
+    case 'specific_rate:v1':
+      return 'Slope of net ' + calc.parameters.direction + ' against cumulative biomass exposure';
+    case 'mean_specific_rate:v1':
+      return 'Net ' + calc.parameters.direction + ' divided by cumulative biomass exposure';
+    case 'closure:v1':
+    case 'mass_closure:v1':
+    case 'viable_cell_integrals:v1':
+      return METHOD_LABELS[calc.method];
+  }
+}
+
+function BalanceResult({ value }: { value: Balance }) {
+  const { result, interval, inputs } = value;
+  const display = balanceDisplay(result);
+  const usesWithdrawals = result.method !== 'viable_cell_integrals:v1';
+  const counters =
+    result.method === 'yield:v1'
+      ? [
+          ['formed_concentration', 'formed_delivered'],
+          ['consumed_concentration', 'consumed_delivered'],
+        ]
+      : result.method === 'growth_rate_on_amounts:v1'
+        ? []
+        : [['concentration' in inputs ? 'concentration' : 'species', 'delivered']];
+  const withoutCounters = counters.flatMap(([source, counter]) =>
+    inputs[source] && !inputs[counter] ? [inputs[source].metric] : []
+  );
+  const start = result.actual_start_hours ?? result.fit?.actual_start_hours;
+  const end = result.actual_end_hours ?? result.fit?.actual_end_hours;
+  return (
+    <div className="space-y-1 text-sm tabular-nums">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <strong className="text-base">{display.text}</strong>
+        {display.detail && <span>{display.detail}</span>}
+        {interval?.interval_low != null && interval.interval_high != null && (
+          <span>
+            95% CI{' '}
+            {formatMeasurementBounds(interval.interval_low, interval.interval_high).join(' to ')}{' '}
+            {result.basis ?? result.unit}
+          </span>
+        )}
+      </div>
+      <div>
+        {balanceMethod(value)} · Analysis convention v{value.convention_version}
+      </div>
+      {withoutCounters.length > 0 && (
+        <div>
+          No delivery counter for {withoutCounters.join(', ')}. Only recorded feeds and additions
+          count.
+        </div>
+      )}
+      {usesWithdrawals && result.withdrawal_source === 'samples' && (
+        <div>Withdrawals use run samples only.</div>
+      )}
+      {start != null && end != null && (
+        <div>
+          {start} to {end} h
+        </div>
+      )}
+      {value.doubling_time_hours !== null && (
+        <div>Biomass doubling time · {formatMeasurement(value.doubling_time_hours, 'h')}</div>
+      )}
+      {result.volume_warning && <div>{humanizeCode(result.volume_warning)}</div>}
+      <details className="text-muted-foreground">
+        <summary className="cursor-pointer">Reading details</summary>
+        {result.fit && <FitDetails fit={result.fit} unit={result.basis ?? result.unit} />}
+        <div>Maximum gap · {value.spec.calculation.parameters.max_bracket_gap_hours} h</div>
+        <div>Quality · {value.spec.selection.quality.join(', ')}</div>
+        {result.volume_source && <div>Volume · {humanizeCode(result.volume_source)}</div>}
+        {usesWithdrawals && result.withdrawal_source && (
+          <div>Withdrawals · {humanizeCode(result.withdrawal_source)}</div>
+        )}
+        {Object.entries(inputs).map(([role, input]) => (
+          <div key={role} className="mt-1">
+            {balanceRoleLabel(role)} · {input.metric}
+            {result.method !== 'net_formation:v1' && ` · ${windowLabel(input.window)}`}
+            <div>
+              {input.acquisition?.channel_label ??
+                input.acquisition?.instrument_label ??
+                input.acquisition?.id}
+            </div>
+            {Object.entries({ ...input.resolver_exclusions, ...result.accounting[role] }).map(
+              ([key, n]) =>
+                n ? (
+                  <span className="me-3" key={key}>
+                    {humanizeCode(key)} {n}
+                  </span>
+                ) : null
+            )}
           </div>
         ))}
       </details>

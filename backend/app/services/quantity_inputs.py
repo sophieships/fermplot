@@ -20,6 +20,7 @@ from app.services.growth_window import growth_window
 from app.services.pilot_plan_selection import active_plan, current_plan
 from app.services.quantity_series import BIOMASS_SPECIES, numeric_series
 from app.services.run_commands import visible_run
+from app.services.run_opening_amounts import run_opening_context
 from app.services.scientific_catalog import harvest_titer_metric, read_catalog_epoch
 
 
@@ -148,5 +149,8 @@ def quantity_inputs(
                 )
             )
     return QuantityInputs(
-        harvest_titer=HARVEST_TITER, data_revision=str(run.data_revision), series=series
+        inoculation_hours=run_opening_context(db, run.id).inoculation_hours,
+        harvest_titer=HARVEST_TITER,
+        data_revision=str(run.data_revision),
+        series=series,
     )

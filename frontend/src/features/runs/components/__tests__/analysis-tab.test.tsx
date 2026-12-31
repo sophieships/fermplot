@@ -28,7 +28,14 @@ describe('AnalysisTab', () => {
   it('shows the storage refusal for a failed quantity job', async () => {
     const api = serve();
     api.on('get', /\/quantities$/, [
-      { id: 'job', name: 'Mean', state: 'failed', failure: 'storage_refused', published: null },
+      {
+        id: 'job',
+        name: 'Mean',
+        state: 'failed',
+        failure: 'storage_refused',
+        published: null,
+        spec: { calculation: { method: 'sample_mean:v1' } },
+      },
     ]);
     await renderAnalysis();
     expect(await screen.findByText(/storage allowance left for results/)).toBeVisible();
