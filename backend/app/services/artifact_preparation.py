@@ -81,5 +81,10 @@ def checked_payload(payload: dict[str, object]) -> tuple[dict[str, Any], int]:
     frozen = canonical_object(payload, ARTIFACT_V1)
     size = len(canonical_bytes(frozen, ARTIFACT_V1))
     if size > PAYLOAD_BYTES:
-        raise ArtifactPreparationError("artifact_payload_too_large", status=413)
+        raise ArtifactPreparationError(
+            "artifact_payload_too_large",
+            status=413,
+            payload_bytes=size,
+            max_payload_bytes=PAYLOAD_BYTES,
+        )
     return frozen, size

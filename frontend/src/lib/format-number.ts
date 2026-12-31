@@ -20,3 +20,11 @@ export function formatFileSize(bytes: number): string {
   const shown = tenths < 10 ? tenths.toFixed(1) : formatCount(Math.round(value));
   return `${shown} ${BYTE_UNITS[unit]}`;
 }
+
+/** Two sizes in words, or in bytes when rounding would print them the same. */
+export function distinctFileSizes(left: number, right: number): [string, string] {
+  const sizes: [string, string] = [formatFileSize(left), formatFileSize(right)];
+  return sizes[0] === sizes[1]
+    ? [`${formatCount(left)} bytes`, `${formatCount(right)} bytes`]
+    : sizes;
+}

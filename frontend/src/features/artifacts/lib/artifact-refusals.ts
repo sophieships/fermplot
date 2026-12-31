@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
+import { distinctFileSizes } from '@/lib/format-number';
 import { humanizeCode } from '@/lib/status';
 
 /**
@@ -63,6 +64,8 @@ const RefusalDetailSchema = z.object({
   refusals: z
     .array(z.object({ limit: z.string(), requested: z.number(), allowed: z.number() }))
     .optional(),
+  payload_bytes: z.number().optional(),
+  max_payload_bytes: z.number().optional(),
 });
 
 function ceilings(refusals: { limit: string; requested: number; allowed: number }[]): string {
@@ -81,9 +84,13 @@ export function refusalMessage(failure: unknown, fallback: string): string | nul
   if (!isAPIError(failure)) return null;
   const detail = problemDetail(failure.body, RefusalDetailSchema);
   if (detail === null) return failure.status < 500 ? fallback : null;
-  const { code, refusals } = detail;
+  const { code, refusals, payload_bytes, max_payload_bytes } = detail;
   if (code === 'scientific_query_refused' && refusals && refusals.length > 0) {
     return ceilings(refusals);
+  }
+  if (code === 'artifact_payload_too_large' && payload_bytes && max_payload_bytes) {
+    const [size, allowed] = distinctFileSizes(payload_bytes, max_payload_bytes);
+    return `The prepared evidence is ${size}. The limit is ${allowed}. Narrow the selection and try again.`;
   }
   const named = REFUSAL_MESSAGES[code];
   if (named) return named;

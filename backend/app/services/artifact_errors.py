@@ -9,8 +9,8 @@ from app.kernel.wire import NO_STORE
 class ArtifactPreparationError(HTTPException):
     """One preparation refused for a reason the caller can act on."""
 
-    def __init__(self, code: str, status: int) -> None:
-        super().__init__(status, detail={"code": code}, headers=NO_STORE)
+    def __init__(self, code: str, status: int, **detail: object) -> None:
+        super().__init__(status, detail={"code": code, **detail}, headers=NO_STORE)
 
 
 class CompareCaptureChanged(Refusal):
