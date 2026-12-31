@@ -22,6 +22,8 @@ function imageHeaders(): Record<string, string> {
 
 export default defineConfig(({ isPreview }) => ({
   plugins: [react()],
+  // Discovering the writer on the first export makes Vite reload before the download starts.
+  optimizeDeps: { include: ['write-excel-file/universal-single-thread'] },
   resolve: {
     alias: { '@': path.resolve(__dirname, './src') },
   },

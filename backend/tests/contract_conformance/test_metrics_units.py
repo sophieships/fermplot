@@ -92,6 +92,7 @@ def test_catalogue_requests_for_a_missing_row_answer_not_found(catalogue_request
     addressed = [operation for operation in OPERATIONS if operation.path_parameters]
     bodies = {
         METRIC: {},
+        "POST /api/metrics/{code}/review": {"review_digest": "a" * 64, "absent_unit": "withhold"},
         UNIT: {"conversion_offset": 0},
         "PUT /api/metric-types/{metric_id}/quality-rules": {"quality_rules": []},
     }
