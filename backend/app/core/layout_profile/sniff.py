@@ -33,11 +33,10 @@ from app.core.layout_profile.refusal import (
     LayoutRefusal,
 )
 from app.core.layout_profile.sections import (
-    STAMP_NAME,
-    TIME_NAME,
     Section,
     looks_valued,
     named_header,
+    names_clock,
     sections,
 )
 from app.core.layout_profile.units import marks_units_row
@@ -135,15 +134,9 @@ def _decoded(data: bytes) -> tuple[Encoding, str]:
 
 def _delimiter(lines: list[str]) -> tuple[Delimiter, int]:
     sample = [line for line in lines[:SAMPLE_LINES] if line.strip()]
-    if len(lines) > SAMPLE_LINES and not any(
-        TIME_NAME.search(s) or STAMP_NAME.search(s) for s in sample
-    ):
+    if len(lines) > SAMPLE_LINES and not any(names_clock(s) for s in sample):
         start = next(
-            (
-                i
-                for i in range(SAMPLE_LINES, len(lines))
-                if TIME_NAME.search(lines[i]) or STAMP_NAME.search(lines[i])
-            ),
+            (i for i in range(SAMPLE_LINES, len(lines)) if names_clock(lines[i])),
             None,
         )
         if start is not None:

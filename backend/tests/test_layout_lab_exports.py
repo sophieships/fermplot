@@ -144,7 +144,7 @@ def test_summary_requires_raw_readings():
 
 
 def test_a_bare_scale_in_the_first_column_must_be_monotone():
-    raw = b"Post inoculation h corrected,pH\n0,7\n1,6"
+    raw = b"Post inoculation corrected h,pH\n0,7\n1,6"
     result = execute(raw, answer(propose(raw), {}), timezone=None)
     assert [r["time_hours"] for r in result["raw_records"]] == [0, 1]
     assert [q.kind for q in propose(raw + b"\n0,8").questions] == ["time_column"]

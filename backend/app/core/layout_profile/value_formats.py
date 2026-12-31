@@ -9,7 +9,7 @@ from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell
 from app.core.layout_profile.refusal import cell_refusal
-from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME
+from app.core.layout_profile.sections import names_clock
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import Cells, elapsed_parts
 from app.core.layout_profile.workbook import SheetTable
@@ -111,7 +111,7 @@ def unread_values(find: tuple[str, ...], filled: list[Cells]) -> dict[int, dict[
             if p
             and not header
             and not filled[p]
-            and not any(TIME_NAME.search(name) or STAMP_NAME.search(name) for name in find[p + 1 :])
+            and not any(names_clock(name) for name in find[p + 1 :])
         ),
         len(find),
     )

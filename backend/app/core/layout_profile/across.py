@@ -24,6 +24,7 @@ from app.core.layout_profile.refusal import (
     LayoutRefusal,
     cell_refusal,
 )
+from app.core.layout_profile.sections import names_clock
 from app.core.layout_profile.workbook_cells import Cell, shown, typed
 from app.core.layout_profile.xlsx_grid import Grid, Value, read_grid
 from app.core.layout_profile.xlsx_sheet import SheetFacts, column_letters, reference
@@ -50,7 +51,11 @@ def time_row(first: Sequence[Value]) -> int | None:
     if not first:
         return None
     left = int(not shown(first[0]) or shown(first[0]).casefold() in {"well", "well #", "well id"})
-    if len(first) < left + 3 or not _TIME.match(shown(first[left])):
+    if (
+        len(first) < left + 3
+        or not _TIME.match(shown(first[left]))
+        or not names_clock(shown(first[left]))
+    ):
         return None
     return left
 
