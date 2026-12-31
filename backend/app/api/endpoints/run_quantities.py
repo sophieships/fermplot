@@ -15,10 +15,16 @@ from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
 from app.schemas.response_preview import PREVIEW_REQUEST_BYTES
-from app.schemas.run_quantities import QuantityCommand, QuantityPreview, QuantityRead
+from app.schemas.run_quantities import (
+    QuantityCommand,
+    QuantityInputs,
+    QuantityPreview,
+    QuantityRead,
+)
 from app.schemas.runs import RunCommandReceiptRead
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.command_receipts import command_body
+from app.services.quantity_inputs import quantity_inputs
 from app.services.run_commands import visible_run
 from app.services.run_quantities import preview_quantity, read_quantities, write_quantity
 
@@ -92,3 +98,20 @@ def write_run_quantity(
         body=command_body(body),
         handler=lambda context, scoped_id: write_quantity(db, context, scoped_id, body),
     )
+
+
+@router.get(
+    "/runs/{run_id}/quantities/inputs",
+    response_model=QuantityInputs,
+    operation_id="run_quantity_inputs",
+    dependencies=[Depends(require_workspace_scientist), Depends(admitted_preparation)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_quantity_inputs(
+    request: Request,
+    run_id: UUID,
+    include_suspect: bool = False,
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_scientific_db, scope="function"),
+) -> QuantityInputs:
+    return quantity_inputs(db, actor, run_id, include_suspect)

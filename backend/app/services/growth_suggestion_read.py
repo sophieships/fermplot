@@ -44,6 +44,7 @@ class _SuggestionSeries:
     unit_id: UUID | None
     unit: str | None
     points: ChannelPoints | list[SuggestionPoint]
+    assay_method: str | None = None
 
     def holds_numbers(self, qualities: tuple[SelectableQuality, ...] | None = None) -> bool:
         if isinstance(self.points, ChannelPoints):
@@ -87,14 +88,17 @@ def _assay_series(
             points: list[SuggestionPoint] = []
             groups[key] = points
             series.append(
-                (row.metric_id, _SuggestionSeries(row.acquisition, row.unit_id, row.unit, points))
+                (
+                    row.metric_id,
+                    _SuggestionSeries(row.acquisition, row.unit_id, row.unit, points, row.method),
+                )
             )
         groups[key].append(SuggestionPoint(row.time_hours, row.value, row.quality))
     return series
 
 
-def _numeric_series(
-    db: Session, actor: Principal, run_id: UUID, origin: datetime | None
+def numeric_series(
+    db: Session, actor: Principal, run_id: UUID, origin: datetime | None, *, prefer_channels: bool
 ) -> dict[UUID, list[_SuggestionSeries]]:
     numeric: dict[UUID, list[_SuggestionSeries]] = {}
     for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
@@ -108,7 +112,7 @@ def _numeric_series(
     channel_metrics = set(numeric)
     assays = read_run_assay_observations(db, run_id, origin=origin)
     for metric_id, series in _assay_series(
-        row for row in assays if row.metric_id not in channel_metrics
+        row for row in assays if not prefer_channels or row.metric_id not in channel_metrics
     ):
         if series.holds_numbers():
             numeric.setdefault(metric_id, []).append(series)
@@ -154,7 +158,7 @@ def read_growth_suggestion(
     ).one_or_none()
     if run is None:
         raise NotVisible()
-    numeric = _numeric_series(db, actor, run_id, run.origin_ts_utc)
+    numeric = numeric_series(db, actor, run_id, run.origin_ts_utc, prefer_channels=True)
     run_metrics = db.scalars(
         select(MeasurementType)
         .where(MeasurementType.id.in_(numeric))

@@ -39,6 +39,7 @@ from app.services.audit import stage_required_audit
 from app.services.balance.retained import ResponsePlanAdmission
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_responses import event_window_authoring_issue
+from app.services.growth_suggestion import doubling_time
 from app.services.jobs import NewJob, enqueue
 from app.services.pilot_catalogue_plans import require_current_plan_catalogue
 from app.services.pilot_plan_selection import active_plan
@@ -121,6 +122,12 @@ def _pins(
 def _value(snapshot: ScalarSnapshotContext) -> QuantityValue:
     return QuantityValue(
         spec=snapshot.spec,
+        metric=str(snapshot.metric["name"]),
+        acquisition=snapshot.acquisition,
+        doubling_time_hours=doubling_time(snapshot.result.value)
+        if snapshot.spec.calculation.method == "rate:v1"
+        and snapshot.spec.calculation.parameters.fit == "log_linear"
+        else None,
         window=snapshot.window,
         result=snapshot.result,
         interval=rate_interval(snapshot.result),
@@ -194,9 +201,13 @@ def write_quantity(
     if not isinstance(body, RemoveQuantity):
         if isinstance(body, (DeclareQuantity, EditQuantity)):
             name, spec = body.name, body.spec
+            selection = (
+                body.selection.model_dump(mode="json") if body.selection is not None else None
+            )
         else:
             assert previous is not None
             name, spec = previous.name, ScientificSpecV1.model_validate(previous.spec)
+            selection = db.get_one(Job, previous.id).payload.get("selection")
         if db.scalar(live.where(func.lower(RunQuantity.name) == func.lower(name))) is not None:
             raise Refusal(
                 RefusalKind.CONFLICT, "quantity_name_taken", message="Choose another quantity name."
@@ -218,7 +229,11 @@ def write_quantity(
         job_id = enqueue(
             db,
             ctx,
-            NewJob(kind=QUANTITY_JOB_KIND, max_attempts=FAMILY_POLICIES["response"].max_attempts),
+            NewJob(
+                kind=QUANTITY_JOB_KIND,
+                payload={"selection": selection},
+                max_attempts=FAMILY_POLICIES["response"].max_attempts,
+            ),
         )
         db.add(
             RunQuantity(
@@ -338,6 +353,7 @@ def read_quantities(db: Session, workspace_id: UUID, run_id: UUID) -> list[Quant
             name=item.name,
             spec=ScientificSpecV1.model_validate(item.spec),
             job_id=job.id,
+            selection=job.payload.get("selection"),
             state=job.state,
             failure=(job.error_detail or {}).get("refusal", job.error_code),
             published=_publication(db, run, item, digests),

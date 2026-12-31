@@ -1,84 +1,48 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { components } from '@/lib/api/generated/openapi';
-import { formatMeasurementBounds } from '@/lib/format-measurement';
+import { commandSignature } from '@/hooks/use-command-replay';
+import { useReceiptCommand } from '@/hooks/use-receipt-command';
+import { type QuantityCommand, type QuantityRead, runsAPI } from '@/lib/api/endpoints/runs';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { METHOD_LABELS } from '@/lib/response-method-labels';
-import { FRESHNESS_REASON_LABELS, reasonLabel, scalarDisplay } from '@/lib/results-display';
+import { FRESHNESS_REASON_LABELS, reasonLabel } from '@/lib/results-display';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-
-type Value = components['schemas']['QuantityValue'];
-
-function windowLabel(window: Value['window']) {
-  if (window.kind === 'all') return 'All readings';
-  if (window.kind === 'event') return `Event at ${window.event_hours} h`;
-  if (window.kind === 'unresolved') return 'Window unavailable';
-  return `${window.start_hours} to ${window.end_hours} h`;
-}
-
-function QuantityResult({ value }: { value: Value }) {
-  const { result, spec, unit, interval, window } = value;
-  const display = scalarDisplay(result, { symbol: unit, dimensionless: spec.output.dimensionless });
-  const method =
-    spec.calculation.method === 'rate:v1'
-      ? spec.calculation.parameters.fit === 'log_linear'
-        ? 'Slope of the natural log over time'
-        : 'Slope over time'
-      : METHOD_LABELS[spec.calculation.method];
-  return (
-    <div className="space-y-1 text-sm tabular-nums">
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <strong className="text-base">{display.text}</strong>
-        {display.detail && <span>{display.detail}</span>}
-        {interval?.interval_low != null && interval.interval_high != null && (
-          <span>
-            95% CI{' '}
-            {formatMeasurementBounds(interval.interval_low, interval.interval_high).join(' to ')}{' '}
-            {unit}
-          </span>
-        )}
-      </div>
-      <div>
-        {method} · {windowLabel(window)} · {result.accounting.included} readings
-      </div>
-      {result.time_hours != null && <div>Reading at {result.time_hours} h</div>}
-      <details className="text-muted-foreground">
-        <summary className="cursor-pointer">Reading details</summary>
-        <div>Quality · {spec.selection.quality.join(', ')}</div>
-        {Object.entries({ ...value.resolver_exclusions, ...result.accounting }).map(
-          ([key, count]) =>
-            count ? (
-              <div key={key}>
-                {humanizeCode(key)} · {count}
-              </div>
-            ) : null
-        )}
-        {result.origin_ids.map((id) => (
-          <div className="break-all" key={id}>
-            {id}
-          </div>
-        ))}
-      </details>
-    </div>
-  );
-}
+import { commandRefusal } from '../lib/run-write';
+import { QuantityEditor, QuantityRemoval } from './quantity-editor';
+import { QuantityResult } from './quantity-result';
 
 export function RunQuantities({
+  canEdit,
   runId,
   dataRevision,
   catalogFingerprint,
 }: {
+  canEdit: boolean;
   runId: string;
   dataRevision: DataRevision;
   catalogFingerprint: string;
 }) {
   const { scopeKey } = useCurrentUser();
+  const [editor, setEditor] = useState<{
+    action: 'declare' | 'remove' | 'edit';
+    row?: QuantityRead;
+  } | null>(null);
+  const command = useReceiptCommand({
+    invalidate: [runKeys.quantities(scopeKey, runId, dataRevision, catalogFingerprint)],
+    refusal: commandRefusal('Saving run quantities requires the scientist role.'),
+    onReceipt: () => setEditor(null),
+  });
+  function save(body: QuantityCommand) {
+    void command.run(commandSignature('run.quantity.write', [runId, body]), (key) =>
+      runsAPI.writeQuantity(runId, body, key)
+    );
+  }
   const quantities = useQuery({
     queryKey: runKeys.quantities(scopeKey, runId, dataRevision, catalogFingerprint),
     queryFn: ({ signal }) => runsAPI.quantities(runId, { signal }),
@@ -90,40 +54,109 @@ export function RunQuantities({
   if (quantities.isError)
     return <LoadError error={quantities.error} onRetry={() => void quantities.refetch()} />;
   if (quantities.isPending) return <Skeleton className="h-16" />;
-  if (!quantities.data.length) return null;
+  if (!canEdit && !quantities.data.length) return null;
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-wrap items-center justify-between">
         <CardTitle>Run quantities</CardTitle>
+        {canEdit && !editor && (
+          <Button size="sm" onClick={() => setEditor({ action: 'declare' })}>
+            Add growth rate
+          </Button>
+        )}
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
+        {command.error && <div role="alert">{command.error}</div>}
+        {canEdit && editor && (
+          <>
+            {editor.action === 'remove' && editor.row ? (
+              <QuantityRemoval row={editor.row} save={save} busy={command.busy} />
+            ) : (
+              <QuantityEditor
+                runId={runId}
+                dataRevision={dataRevision}
+                catalogFingerprint={catalogFingerprint}
+                row={editor.row}
+                save={save}
+                busy={command.busy}
+              />
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={command.busy}
+              onClick={() => {
+                setEditor(null);
+                command.reset();
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        )}
         <ul className="divide-y">
-          {quantities.data.map(({ id, name, published, state, failure }) => (
-            <li key={id} className="space-y-1 py-3 first:pt-0 last:pb-0">
-              <h3 className="font-medium">{name}</h3>
-              {state !== 'succeeded' && (
-                <div role="status">
-                  {humanizeCode(state)} {failure && reasonLabel(failure)}
-                </div>
-              )}
-              {published && (
-                <>
-                  {!!published.stale_reasons.length && (
-                    <div className="text-sm font-medium">
-                      Stale ·{' '}
-                      {published.stale_reasons
-                        .map((reason) => FRESHNESS_REASON_LABELS[reason])
-                        .join(', ')}
+          {quantities.data.map((row) => {
+            const { id, name, published, state, failure } = row;
+            return (
+              <li key={id} className="space-y-1 py-3 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-medium">{name}</h3>
+                  {canEdit && !editor && (
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={command.busy || state === 'running' || state === 'queued'}
+                        onClick={() => save({ action: 'recompute', current_job_id: row.job_id })}
+                      >
+                        Recompute
+                      </Button>
+                      {row.spec.calculation.method === 'rate:v1' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setEditor({ action: 'edit', row })}
+                        >
+                          Edit
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setEditor({ action: 'remove', row })}
+                      >
+                        Remove
+                      </Button>
                     </div>
                   )}
-                  <QuantityResult value={published.value} />
-                  <time dateTime={published.computed_at} className="text-xs text-muted-foreground">
-                    Computed {formatTimestamp(published.computed_at)}
-                  </time>
-                </>
-              )}
-            </li>
-          ))}
+                </div>
+                {state !== 'succeeded' && (
+                  <div role="status">
+                    {humanizeCode(state)} {failure && reasonLabel(failure)}
+                  </div>
+                )}
+                {published && (
+                  <>
+                    {!!published.stale_reasons.length && (
+                      <div className="text-sm font-medium">
+                        Stale ·{' '}
+                        {published.stale_reasons
+                          .map((reason) => FRESHNESS_REASON_LABELS[reason])
+                          .join(', ')}
+                      </div>
+                    )}
+                    <QuantityResult value={published.value} />
+                    <time
+                      dateTime={published.computed_at}
+                      className="text-xs text-muted-foreground"
+                    >
+                      Computed {formatTimestamp(published.computed_at)}
+                    </time>
+                  </>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </CardContent>
     </Card>

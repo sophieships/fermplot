@@ -59,9 +59,12 @@ class GrowthSuggestion:
     @property
     def doubling_time_hours(self) -> float | None:
         """Hours in which the fitted biomass doubles, None without a positive rate."""
-        if self.rate is None or self.rate.value is None or self.rate.value <= 0:
-            return None
-        return LN_2 / self.rate.value
+        return doubling_time(self.rate.value if self.rate is not None else None)
+
+
+def doubling_time(rate: float | None) -> float | None:
+    """Return the fitted doubling time in hours for a positive log-linear rate."""
+    return LN_2 / rate if rate is not None and rate > 0 else None
 
 
 def suggest_growth(

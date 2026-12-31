@@ -25,3 +25,17 @@ keeps the declaration version and requests a fresh snapshot. A superseded or
 removed job cannot publish. The response worker shares its workspace slots,
 storage reservations, evaluator and publication transaction with experiment jobs.
 Published analysis runs, results and input manifests survive removal.
+
+## Growth review
+
+Opening the editor requests `GET /inputs`. It lists distinct approved acquisitions
+and proposes an interval with the [growth search](../scientific-methods.md#scalar-methods)
+on the selected qualities. No fit is reported at this step. The scatter plot keeps
+up to 400 points per series. The evaluator always reads the full series.
+
+A reviewed growth declaration pins one acquisition, metric, assay method where
+applicable, unit, quality and closed interval. The job retains the original suggested
+interval alongside the accepted spec. Equal bounds mean the suggestion was accepted,
+different bounds mean it was edited and a null suggestion means manual entry.
+Doubling time is ln(2) divided by a positive fitted log-linear rate. Concentration
+slopes do not correct for dilution or sampling.

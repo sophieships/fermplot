@@ -1,0 +1,77 @@
+import type { components } from '@/lib/api/generated/openapi';
+import { formatMeasurement, formatMeasurementBounds } from '@/lib/format-measurement';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
+import { scalarDisplay } from '@/lib/results-display';
+import { humanizeCode } from '@/lib/status';
+
+type Value = components['schemas']['QuantityValue'];
+
+function windowLabel(window: Value['window']) {
+  if (window.kind === 'all') return 'All readings';
+  if (window.kind === 'event') return `Event at ${window.event_hours} h`;
+  if (window.kind === 'unresolved') return 'Window unavailable';
+  return `${window.start_hours} to ${window.end_hours} h`;
+}
+
+export function QuantityResult({ value }: { value: Value }) {
+  const { result, spec, unit, interval, window } = value;
+  const display = scalarDisplay(result, { symbol: unit, dimensionless: spec.output.dimensionless });
+  const method =
+    spec.calculation.method === 'rate:v1'
+      ? spec.calculation.parameters.fit === 'log_linear'
+        ? 'Slope of the natural log over time'
+        : 'Slope over time'
+      : METHOD_LABELS[spec.calculation.method];
+  return (
+    <div className="space-y-1 text-sm tabular-nums">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <strong className="text-base">{display.text}</strong>
+        {display.detail && <span>{display.detail}</span>}
+        {interval?.interval_low != null && interval.interval_high != null && (
+          <span>
+            95% CI{' '}
+            {formatMeasurementBounds(interval.interval_low, interval.interval_high).join(' to ')}{' '}
+            {unit}
+          </span>
+        )}
+      </div>
+      <div>
+        {value.metric} · {method} · {windowLabel(window)} · {result.accounting.included} readings
+      </div>
+      {value.doubling_time_hours !== null && (
+        <div>
+          Doubling time of {value.metric} · {formatMeasurement(value.doubling_time_hours, 'h')}
+        </div>
+      )}
+      {spec.calculation.method === 'rate:v1' &&
+        spec.calculation.parameters.fit === 'log_linear' && (
+          <div className="text-muted-foreground">
+            This signal rate excludes dilution and sampling corrections.
+          </div>
+        )}
+      {result.time_hours != null && <div>Reading at {result.time_hours} h</div>}
+      <details className="text-muted-foreground">
+        <summary className="cursor-pointer">Reading details</summary>
+        <div>
+          {value.acquisition?.channel_label ??
+            value.acquisition?.instrument_label ??
+            value.acquisition?.id}
+        </div>
+        <div>Quality · {spec.selection.quality.join(', ')}</div>
+        {Object.entries({ ...value.resolver_exclusions, ...result.accounting }).map(
+          ([key, count]) =>
+            count ? (
+              <div key={key}>
+                {humanizeCode(key)} · {count}
+              </div>
+            ) : null
+        )}
+        {result.origin_ids.map((id) => (
+          <div className="break-all" key={id}>
+            {id}
+          </div>
+        ))}
+      </details>
+    </div>
+  );
+}
