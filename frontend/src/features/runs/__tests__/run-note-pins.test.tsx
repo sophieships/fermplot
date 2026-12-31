@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { GridComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
@@ -87,12 +87,18 @@ const note: Note = {
   text: 'Foam',
 };
 
-async function openPlot(sources: string[], initial: Note[], search = '') {
+async function openPlot(
+  sources: string[],
+  initial: Note[],
+  search = '',
+  role: 'scientist' | 'viewer' = 'scientist'
+) {
   const api = serveRunPage();
   const rows = [...initial];
   api.on('get', path, () => [...rows]);
-  api.on('post', path, () => {
-    rows.push(note);
+  api.on('post', path, ({ body }) => {
+    const { point } = body as components['schemas']['NoteCreate'];
+    rows.push({ ...note, ...point });
     return {
       receipt_id: 'receipt',
       committed_at: note.created_at,
@@ -113,7 +119,7 @@ async function openPlot(sources: string[], initial: Note[], search = '') {
       metric_definitions: [{ code: 'ph', measurement_category: 'process_variable' }],
     })
   );
-  await renderPage(`/runs/run-1?tab=data${search}`, { auth: { role: 'scientist' } });
+  await renderPage(`/runs/run-1?tab=data${search}`, { auth: { role } });
   await screen.findAllByTestId('plot');
   return api;
 }
@@ -162,4 +168,70 @@ it('shows an existing time pin on the relative overlay before the discussion ope
   const api = await openPlot(['probe'], [note], '&layout=overlay&invalidated=1');
   expect(await screen.findByRole('button', { name: 'Open note at 14 h' })).toBeVisible();
   expect(api.requestsTo('get', '/api/runs/{run_id}/data')).toHaveLength(1);
+});
+
+it('pins the keyboard-selected reading to its exact source cell', async () => {
+  const user = userEvent.setup();
+  const api = await openPlot(['probe'], []);
+  const inspect = await screen.findByRole('button', { name: /Inspect Acidity/ });
+  inspect.focus();
+  await user.keyboard('{Enter}');
+  const slider = await screen.findByRole('slider', { name: 'Reading' });
+  fireEvent.change(slider, { target: { value: '1' } });
+  expect(slider).toHaveAttribute('aria-valuetext', '14 h · 7');
+  await user.click(screen.getByRole('button', { name: 'Add note' }));
+  expect(await screen.findByRole('textbox', { name: 'Elapsed hours' })).toHaveValue('14');
+  expect(screen.getByText(/Acidity .*pH · row 1/)).toBeVisible();
+  await user.type(screen.getByRole('textbox', { name: 'New note' }), 'Foam');
+  await user.click(screen.getByText('Post note'));
+  expect(await screen.findByText('Foam')).toBeVisible();
+  expect(api.lastRequest('post', path).body).toEqual({
+    text: 'Foam',
+    point: { data_source_id: 'probe', column_name: 'pH', row_index: 1 },
+  });
+  await user.keyboard('{Escape}');
+  expect(await screen.findByRole('button', { name: 'Open note at 14 h' })).toBeVisible();
+});
+
+it('shows a viewer only the nearby notes on the inspected source clock', async () => {
+  const user = userEvent.setup();
+  await openPlot(
+    ['probe', 'pump'],
+    [
+      {
+        ...note,
+        id: 'a',
+        time_hours: 0.2,
+        data_source_id: 'probe',
+        column_name: 'pH',
+        row_index: 2,
+      },
+      {
+        ...note,
+        id: 'b',
+        time_hours: 0,
+        data_source_id: 'pump',
+        column_name: 'pH',
+        row_index: 0,
+        text: 'Other clock',
+      },
+      {
+        ...note,
+        id: 'c',
+        time_hours: 15,
+        data_source_id: 'probe',
+        column_name: 'pH',
+        row_index: 1,
+        text: 'Later shift',
+      },
+    ],
+    '',
+    'viewer'
+  );
+  await user.click((await screen.findAllByRole('button', { name: /Inspect Acidity/ }))[0]);
+  expect(await screen.findByText('Foam')).toBeVisible();
+  expect(screen.getByText(/12 min later/)).toBeVisible();
+  expect(screen.queryByText('Other clock')).toBeNull();
+  expect(screen.queryByText('Later shift')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add note' })).toBeNull();
 });

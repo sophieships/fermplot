@@ -61,6 +61,7 @@ echarts.use([
 ]);
 
 export interface MetricPanelProps {
+  inspect?: (instance: EChartsInstance) => React.ReactNode;
   chart: Omit<MetricPanelInput, 'theme'>;
   pins?: Pick<React.ComponentProps<typeof NotePins>, 'origins' | 'runClock'>;
   extraSeries?: MetricPanelExtraSeries;
@@ -106,6 +107,7 @@ export function MetricPanel({
   cursorStops,
   onCursorChange,
   onInspect,
+  inspect,
   onZoomChange,
   figure,
   figureIndex = 0,
@@ -258,7 +260,7 @@ export function MetricPanel({
     return () => window.removeEventListener('scroll', clear, true);
   }, [inspecting]);
 
-  function inspect(event: React.KeyboardEvent<HTMLDivElement>) {
+  function readKey(event: React.KeyboardEvent<HTMLDivElement>) {
     if (!instance || !onInspect || event.altKey || event.ctrlKey || event.metaKey) return;
     const { key, currentTarget } = event;
     if (key === 'Escape') {
@@ -412,7 +414,7 @@ export function MetricPanel({
           role="img"
           tabIndex={onInspect ? 0 : undefined}
           aria-describedby={onInspect ? controlsId : undefined}
-          onKeyDown={inspect}
+          onKeyDown={readKey}
           onBlur={() => cursorRef.current?.(null)}
           aria-label={plotLabelWithRange(
             plotLabel ?? `${chart.metricName} against elapsed hours`,
@@ -451,7 +453,10 @@ export function MetricPanel({
         )}
       </div>
       {logNote && <p className="mt-1.5 text-xs text-muted-foreground">{logNote}</p>}
-      {footnote ? <p className="mt-1.5 text-xs text-muted-foreground">{footnote}</p> : null}
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
+        {footnote && <p>{footnote}</p>}
+        {instance && inspect?.(instance)}
+      </div>
     </section>
   );
 }

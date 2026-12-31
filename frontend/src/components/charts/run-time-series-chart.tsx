@@ -49,6 +49,7 @@ echarts.use([
 const WIDTH_STEP_PX = 50;
 
 interface RunTimeSeriesChartProps {
+  inspect?: (instance: EChartsInstance) => React.ReactNode;
   notes?: readonly string[];
   figureTitle?: string;
   data: RunDataResponse;
@@ -77,6 +78,7 @@ export function RunTimeSeriesChart({
   samples,
   runClock,
   events,
+  inspect,
   onZoomChange,
   axisScales,
   showLegend,
@@ -176,6 +178,7 @@ export function RunTimeSeriesChart({
           No data points available for this run.
         </div>
       )}
+      {option && instance && inspect?.(instance)}
     </div>
   );
 }
