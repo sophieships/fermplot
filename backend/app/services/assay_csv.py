@@ -389,11 +389,18 @@ def _rows_from_records(
     """Validate read records into typed rows using their physical line numbers."""
     column_set = set(columns)
     _require_columns(column_set)
-    return [
+    rows = [
         _parse_row(record, column_set, row_number=line_number, interpretation=interpretation)
         for line_number, record in records
         if record["value"].strip()
     ]
+    if records and not rows:
+        line, first = records[0]
+        raise AssayCSVError(
+            f"Row {line}: value is empty. The file has no assay results.",
+            context={"row": line, "field": "value", "value": first["value"], "reason": "missing"},
+        )
+    return rows
 
 
 def _validate_results(rows: Sequence[ParsedAssayRow], repeat_fields: Collection[str]) -> None:
