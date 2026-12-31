@@ -169,7 +169,7 @@ def _balance_preview(
         check_preview_visibility(db, workspace_id, experiment_id, body.run_id, body.spec)
         plan = active_plan(db)
         if plan is None:
-            raise preview_refusal("preview_plan_changed")
+            raise preview_refusal("pilot_plan_inactive")
         require_current_plan_catalogue(db, plan.registration, read_catalog_epoch(db))
         try:
             preview = preview_balance(

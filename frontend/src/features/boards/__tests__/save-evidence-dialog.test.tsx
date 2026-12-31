@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { stubApiFetch } from '@/__tests__/fetch-stub';
-import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { sessionCapabilities, writableArtifacts } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
 
@@ -17,7 +17,11 @@ it.each([
   'focuses the first control of the $form form on first use and on reopening',
   async ({ summary, role, name }) => {
     const api = stubApiFetch();
-    api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+    api.on(
+      'get',
+      '/api/capabilities',
+      sessionCapabilities({ workspaceId: 'w', capabilities: { artifacts: writableArtifacts } })
+    );
     const user = userEvent.setup();
     await renderWithProviders(
       <SaveEvidenceDialog build={() => ({ draft, summary, refusals: [] })} />,
@@ -25,7 +29,7 @@ it.each([
         auth: { role: 'technician' },
       }
     );
-    const trigger = screen.getByRole('button', { name: 'Save as artifact' });
+    const trigger = await screen.findByRole('button', { name: 'Save as artifact' });
 
     for (const title of ['First use', 'Reopened']) {
       await user.click(trigger);
