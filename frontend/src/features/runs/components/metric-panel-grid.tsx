@@ -243,6 +243,7 @@ export function MetricPanelGrid({
                   }
                   cursorHours={cursorHours}
                   cursorStops={panel.cursorStops}
+                  onInspect={setPointer}
                   onCursorChange={setCursorHours}
                   onZoomChange={onZoomChange}
                   figureIndex={slot}
