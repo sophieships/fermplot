@@ -237,15 +237,25 @@ def _elapsed(
     return TimeTyping(None, "elapsed_unit", choices, shown, Elapsed(kind="elapsed", unit="h"))
 
 
+def elapsed_parts(text: str) -> int:
+    """Zero in a two-part cell carries no evidence about the scale."""
+    text = text.strip()
+    if _HMS.fullmatch(text) is None or text.count(":") == 1 and not text.strip("0:"):
+        return 0
+    return text.count(":") + 1
+
+
 def _hms(header: str, cells: Cells, shown: _Shown) -> TimeTyping:
     encoding = ElapsedHms(kind="elapsed_hms")
     two = all(t.count(":") == 1 for _, t in cells)
-    if two:
+    if two or any(elapsed_parts(t) == 2 for _, t in cells):
         minutes = ElapsedHms(kind="elapsed_hms", minutes_first=True)
-        if re.search(r"\bm{1,2}:ss\b", header, re.I) or header_unit(header) == "min":
+        if two and (re.search(r"\bm{1,2}:ss\b", header, re.I) or header_unit(header) == "min"):
             return TimeTyping(minutes, evidence=shown)
-        if re.search(r"\bh{1,2}:mm\b", header, re.I) or header_unit(header) == "h":
+        if two and (re.search(r"\bh{1,2}:mm\b", header, re.I) or header_unit(header) == "h"):
             return TimeTyping(encoding, evidence=shown)
+        if not two:
+            encoding = ElapsedHms(kind="elapsed_hms", minutes_first=False)
         choices = (
             Choice("elapsed_hms", "Hours and minutes", time_role(encoding)),
             Choice("elapsed_ms", "Minutes and seconds", time_role(minutes)),
@@ -307,7 +317,26 @@ def type_time(
         return None
     if numbers == len(cells):
         if named or stamped:
-            return _elapsed(header, unit_cell, cells, decimal, shown)
+            second = Timestamp(kind="timestamp", format="unix_s")
+            millisecond = Timestamp(kind="timestamp", format="unix_ms")
+            for clock_time in (second, millisecond):
+                if _fits(clock_time, list(islice(cells, 1)), decimal) and _fits(
+                    clock_time, cells, decimal
+                ) == len(cells):
+                    return TimeTyping(clock_time, evidence=shown)
+            elapsed = _elapsed(header, unit_cell, cells, decimal, shown)
+            if stamped and all(
+                36526 <= read_value(ungroup(t, decimal), decimal) < 100000 for _, t in cells
+            ):
+                excel = Timestamp(kind="timestamp", format="excel_1900")
+                choices = (
+                    Choice("excel_1900", "Excel date number", time_role(excel)),
+                    *elapsed.choices,
+                )
+                if elapsed.time is not None:
+                    choices += (Choice("elapsed", "Elapsed time", time_role(elapsed.time)),)
+                return TimeTyping(None, "time_encoding", choices, shown, excel)
+            return elapsed
         return None
     if named and not stamped and 2 * numbers > len(cells) and not matched:
         return _elapsed(header, unit_cell, cells, decimal, shown)

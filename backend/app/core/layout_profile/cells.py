@@ -259,16 +259,19 @@ def read_time(
     if isinstance(encoding, Elapsed):
         return _elapsed_hours(text, encoding, decimal)
     if isinstance(encoding, ElapsedHms):
-        if encoding.minutes_first:
-            if text.count(":") != 1:
-                raise CellRejected(LAYOUT_ELAPSED_HMS_INVALID, "is not elapsed m:ss")
+        if encoding.minutes_first is True and text.count(":") == 1:
             return _hms_hours(text) / 60
         return _hms_hours(text)
     raw = text.strip()
     try:
         if isinstance(encoding, Timestamp) and encoding.clock_column is not None and ":" not in raw:
             raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has no time of day")
-        if encoding.format in {"excel_1900", "excel_1904"}:
+        if encoding.format in {"unix_s", "unix_ms"}:
+            seconds = read_value(raw, decimal) / (1000 if encoding.format == "unix_ms" else 1)
+            if not 946684800 <= seconds < 4133980800:
+                raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside 2000–2100 in Unix time")
+            stamp = datetime.fromtimestamp(seconds, UTC)
+        elif encoding.format in {"excel_1900", "excel_1904"}:
             stamp = _serial_date(raw, decimal, date1904=encoding.format == "excel_1904")
         elif encoding.format == "iso8601":
             stamp = parse_iso(raw, row_number=row_number, column_name=column_name)

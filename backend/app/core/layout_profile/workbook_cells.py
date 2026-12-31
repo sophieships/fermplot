@@ -253,7 +253,12 @@ def cell_time(
         CellRejected: ``layout_cell_type_mismatch`` for a typed cell the encoding does not
             take, or the codes of :func:`read_time`.
     """
-    if isinstance(encoding, Timestamp) and encoding.format in {"excel_1900", "excel_1904"}:
+    if isinstance(encoding, Timestamp) and encoding.format in {
+        "excel_1900",
+        "excel_1904",
+        "unix_s",
+        "unix_ms",
+    }:
         if isinstance(cell, Typed) and _number(cell.value) is not None:
             cell, decimal = cell.raw, "."
     if isinstance(cell, str):

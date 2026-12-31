@@ -180,3 +180,37 @@ def test_local_day_counts_are_in_days(header):
         execute(data, answer(propose(data), {}), timezone=None)["raw_records"][1]["time_hours"]
         == 36
     )
+
+
+@pytest.mark.parametrize(("choice", "second"), [("elapsed_hms", 0.5), ("elapsed_ms", 1 / 120)])
+def test_mixed_clock_widths_require_review_before_reusing_a_layout(choice, second):
+    data = b"Time,pH\n0:00,7\n0:30,7.1\n1:00:00,7.2\n1:30:00,7.3\n"
+    draft = propose(data)
+    (q,) = draft.questions
+    rows = execute(data, answer(draft, {q.id: choice}), timezone=None)["raw_records"]
+    assert [r["time_hours"] for r in rows] == pytest.approx([0, second, 1, 1.5])
+    old = propose(data.replace(b"0:30,", b"0:30:00,"))
+    layout = answer(old, {old.questions[0].id: "elapsed_hms"})
+    assert execute(data, layout, timezone=None)["error_code"] == "layout_elapsed_hms_invalid"
+
+
+@pytest.mark.parametrize(
+    ("heading", "scale"), [("Timestamp (s)", 1), ("Time (s)", 1), ("time", 1000)]
+)
+def test_magnitude_identifies_unix_time_in_seconds_or_milliseconds(heading, scale):
+    data = f"{heading},pH\n{1767139200 * scale},7\n{1767139260 * scale},7.1\n".encode()
+    rows = execute(data, answer(propose(data), {}), timezone="Europe/Berlin")["raw_records"]
+    assert [r["ts_utc"] for r in rows] == [
+        datetime.fromisoformat("2025-12-31T00:00:00Z"),
+        datetime.fromisoformat("2025-12-31T00:01:00Z"),
+    ]
+
+
+def test_csv_serial_dates_offer_the_excel_epoch_before_elapsed_units():
+    data = b"Date,pH\n45000.5,7\n45001,7.1\n45002,7.2\n"
+    draft = propose(data)
+    (q,) = draft.questions
+    assert q.options[0].label == "Excel date number"
+    layout = answer(draft, {q.id: q.options[0].id})
+    rows = execute(data, layout, timezone="UTC")["raw_records"]
+    assert rows[0]["ts_utc"] == datetime.fromisoformat("2023-03-15T12:00:00Z")
