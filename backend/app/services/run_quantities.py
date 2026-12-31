@@ -54,7 +54,7 @@ from app.services.balance.retained import (
 )
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_responses import event_window_authoring_issue
-from app.services.growth_suggestion import doubling_time
+from app.services.growth_window import doubling_time
 from app.services.jobs import NewJob, enqueue
 from app.services.pilot_catalogue_plans import require_current_plan_catalogue
 from app.services.pilot_plan_selection import active_plan

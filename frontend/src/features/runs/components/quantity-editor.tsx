@@ -105,6 +105,9 @@ function GrowthSuggestion({ item }: { item: QuantitySeries }) {
           Enter a window or drag across the plot.
         </>
       )}
+      {item.nonpositive_excluded > 0 && (
+        <div>Nonpositive readings excluded from the search · {item.nonpositive_excluded}</div>
+      )}
       {item.od_valid_max != null && (
         <div>
           Optical density exceeds the declared maximum of {item.od_valid_max} {item.unit}.
