@@ -79,6 +79,7 @@ class StagedBytes:
     size: int
     file_path: str
     reservation_id: UUID | None
+    consumed: bool
 
 
 def check_inbox_capacity(db: Session, workspace_id: UUID, size: int) -> None:
@@ -419,9 +420,16 @@ def staged_bytes(db: Session, workspace_id: UUID, staged_file_id: UUID) -> Stage
         if uploaded is None or uploaded.file_path is None:
             raise
         return StagedBytes(
-            uploaded.id, uploaded.filename, uploaded.file_size, uploaded.file_path, None
+            uploaded.id,
+            uploaded.filename,
+            uploaded.file_size,
+            uploaded.file_path,
+            None,
+            consumed=True,
         )
-    return StagedBytes(row.id, row.original_name, row.size_bytes, row.file_path, row.reservation_id)
+    return StagedBytes(
+        row.id, row.original_name, row.size_bytes, row.file_path, row.reservation_id, consumed=False
+    )
 
 
 def claim_staged_file(

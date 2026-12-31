@@ -14,7 +14,11 @@ const SearchValuesSchema = RawSearchSchema.transform((value) => [value].flat()).
 
 export const TokenSearchSchema = z.object({ token: SearchValueSchema });
 
-export const LoginSearchSchema = z.object({ next: SearchValueSchema, oidc: SearchValueSchema });
+export const LoginSearchSchema = z.object({
+  next: SearchValueSchema,
+  oidc: SearchValueSchema,
+  expired: SearchValueSchema,
+});
 
 const PageSearchSchema = z.object({ page: SearchValueSchema });
 

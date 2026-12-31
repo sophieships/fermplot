@@ -2,14 +2,16 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { inTurn, refusal } from '@/__tests__/fetch-stub';
+import { inTurn, refusal, typedResponse } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { SetupPreview } from '@/lib/api/endpoints/run-setups';
 import { renderPage, serveRunPage } from './run-detail-page';
 import { preloadRunsTable } from './runs-table-preload';
 import { renderRuns, runNamed, serveRuns } from './runs-view-fixtures';
 
+vi.mock('lean-qr', () => ({ generate: () => ({ toCanvas: vi.fn() }) }));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 preloadRunsTable();
 
@@ -42,6 +44,74 @@ const template: SetupPreview = {
     },
   },
 };
+
+it('prints the assigned run, plan, settings and incoming seed on one vessel sheet', async () => {
+  const study = experimentFixture({ name: 'Feed trial' });
+  const api = serveRunPage(
+    runDetailFixture({
+      name: 'F3',
+      data_revision: '2',
+      experiment_id: study.id,
+      metadata: { planned_sampling_times: '2 h, 6 h' },
+    })
+  );
+  api.on('get', '/api/runs/{run_id}/setup', {
+    ...template,
+    name: 'F3',
+    source: { ...template.source, id: 'run-1', kind: 'run' },
+    setup: { ...template.setup, design_conditions: ['Glucose = 8 g/L', 'pH = 7.2'] },
+  });
+  api.on('get', '/api/experiments/{experiment_id}', study);
+  api.on(
+    'get',
+    '/api/experiments/{experiment_id}/design-units',
+    typedResponse(
+      {
+        total: 1,
+        limit: 200,
+        offset: 0,
+        units: [
+          {
+            id: 'unit',
+            label: 'Trial 04',
+            position: 4,
+            current_run_id: 'run-1',
+            sample_role: 'treatment',
+            design_role: 'unspecified',
+            replicate_kind: 'unspecified',
+            block_label: null,
+            replicate_group: null,
+            placement: null,
+            note: null,
+            retired_at: null,
+          },
+        ],
+      },
+      { headers: { ETag: '"experiment:' + study.id + ':1"' } }
+    )
+  );
+  api.on('get', '/api/seed-links', {
+    runs: [{ id: 'seed', name: 'Flask 6', strain: null, status: 'completed' }],
+    links: [{ id: 'transfer', run_id: 'run-1', source_run_id: 'seed', volume_ml: 25 }],
+  });
+  await renderPage('/runs/run-1');
+  await userEvent.click(await screen.findByRole('button', { name: 'Print vessel sheets' }));
+  const sheet = within(await screen.findByRole('article'));
+  expect(sheet.getByRole('heading', { name: 'F3' })).toBeVisible();
+  for (const [label, value] of [
+    ['Vessel', 'Bench 3'],
+    ['Experiment', 'Feed trial'],
+    ['Planned unit', 'Trial 04'],
+    ['Planned factors', 'Glucose = 8 g/L / pH = 7.2'],
+    ['Temperature (°C)', '32'],
+    ['pH', '7'],
+    ['Agitation (rpm)', '250'],
+    ['Seed', 'Flask 6 · 25 mL'],
+    ['Sampling times', '2 h, 6 h'],
+    ['Planned feeds', 'Glucose at 4 h'],
+  ])
+    expect(sheet.getByText(label).nextElementSibling).toHaveTextContent(value);
+});
 
 it('previews the reusable settings and saves a named template without sending execution data', async () => {
   const user = userEvent.setup();
@@ -105,7 +175,10 @@ it('grows a batch from Excel, marks the invalid cell and sends the visible run n
   const user = userEvent.setup();
   const api = serveRuns(runNamed('Earlier'));
   api.on('get', '/api/run-templates', [template]);
-  api.on('post', '/api/runs', commandReceipt('run.start', 'run', 'new'));
+  api.on('post', '/api/runs', {
+    ...commandReceipt('run.start', 'run', 'new'),
+    run_ids: ['new', 'second', 'third'],
+  });
   await renderRuns();
   await user.click(await screen.findByRole('button', { name: 'Run templates' }));
   await user.click(await screen.findByText('Many runs'));
@@ -143,7 +216,10 @@ it('keeps quoted Excel cells together and asks about ambiguous numbers before cr
   const user = userEvent.setup();
   const api = serveRuns(runNamed('Earlier'));
   api.on('get', '/api/run-templates', [template]);
-  api.on('post', '/api/runs', commandReceipt('run.start', 'run', 'new'));
+  api.on('post', '/api/runs', {
+    ...commandReceipt('run.start', 'run', 'new'),
+    run_ids: ['new', 'second', 'third'],
+  });
   await renderRuns();
   await user.click(await screen.findByRole('button', { name: 'Run templates' }));
   await user.click(await screen.findByText('Many runs'));
@@ -267,4 +343,118 @@ it('explains which factors apply on a setup run assigned to an experiment', asyn
   expect(
     await screen.findByText('Experiment factors take precedence over setup targets in analysis.')
   ).toBeVisible();
+});
+
+it('shows the planned pH beside the copied setting and creates the reviewed draft only once after a lost reply', async () => {
+  const user = userEvent.setup();
+  const api = serveRunPage();
+  const exp = experimentFixture({ planned_unit_count: 1 });
+  const page = { limit: 200, offset: 0, total: 1 };
+  const headers = { ETag: '"experiment:' + exp.id + ':1"' };
+  const factor = { id: 'ph', kind: 'numeric' as const, name: 'pH', position: 1, retired_at: null };
+  const version = {
+    ...factor,
+    id: 'v1',
+    version: 1,
+    unit_id: null,
+    dimensionless: true,
+    levels: null,
+  };
+  const unit = {
+    id: 'unit',
+    label: 'Bench',
+    position: 1,
+    sample_role: 'treatment',
+    design_role: 'unspecified',
+    replicate_kind: 'unspecified',
+    block_label: null,
+    replicate_group: null,
+    placement: null,
+    note: null,
+    retired_at: null,
+    current_run_id: null,
+  };
+  const source = { ...template.source, kind: 'run' as const, id: 'run-1' };
+  api.on('get', '/api/runs/{run_id}/setup', { ...template, source });
+  api.on('get', '/api/seed-links', {
+    runs: [{ id: 'run-1', name: 'Trial', strain: 'K-12', status: 'completed' }],
+    links: [],
+  });
+  api.on('get', '/api/vessels', { items: [], next_cursor: null });
+  api.on('get', '/api/run-templates', []);
+  api.on('get', '/api/experiments', { ...page, experiments: [exp] });
+  api.on('get', '/api/experiments/{experiment_id}', exp);
+  api.on('get', '/api/units', []);
+  api.on('get', '/api/metrics/{code}', ({ pathParams: { code } }) => metricFixture(code, code));
+  api.on(
+    'get',
+    '/api/experiments/{experiment_id}/design-units',
+    typedResponse({ ...page, units: [unit] }, { headers })
+  );
+  api.on(
+    'get',
+    '/api/experiments/{experiment_id}/factors',
+    typedResponse({ ...page, factors: [{ ...factor, active_version: version }] }, { headers })
+  );
+  api.on(
+    'get',
+    '/api/experiments/{experiment_id}/conditions',
+    typedResponse(
+      {
+        ...page,
+        assignments: [
+          {
+            id: 'cell',
+            unit_id: 'unit',
+            factor_id: 'ph',
+            factor_version: version,
+            kind: 'planned' as const,
+            value_numeric: '7.2',
+            value_categorical: null,
+            actor: 'Scientist',
+            actor_principal_id: null,
+            created_at: exp.created_at,
+            reason: null,
+            provenance: null,
+          },
+        ],
+      },
+      { headers }
+    )
+  );
+  api.on(
+    'post',
+    '/api/runs',
+    inTurn(refusal(503, 'Unavailable'), {
+      ...commandReceipt('run.start', 'run', 'new'),
+      run_ids: ['new'],
+    })
+  );
+  await renderPage('/runs/run-1', { auth: { role: 'scientist' } });
+  await user.click(await screen.findByRole('button', { name: 'New run like this one' }));
+  await user.click(await screen.findByText('Plan follow-ups'));
+  await user.selectOptions(await screen.findByRole('combobox', { name: 'Experiment' }), exp.id);
+  expect(await screen.findByText('The first assignment starts this experiment.')).toBeVisible();
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText('7')).toBeVisible();
+  const copy = dialog.getByRole('checkbox', { name: 'Copy as a new treatment unit' });
+  await user.click(copy);
+  const ph = dialog.getByLabelText('Planned pH');
+  await user.clear(ph);
+  await user.type(ph, '7.4');
+  expect(ph).toHaveValue('7.4');
+  await user.click(copy);
+  expect(dialog.getByText('7.2')).toBeVisible();
+  expect(dialog.getByText('glucose (g/L)')).toBeVisible();
+  await user.type(dialog.getByLabelText('Tags · one per line'), '{end}{enter}reviewed');
+  await user.click(dialog.getByRole('button', { name: 'Create 1 draft' }));
+  await user.click(await dialog.findByRole('button', { name: 'Retry' }));
+  expect(await dialog.findByText('Print vessel sheets')).toBeVisible();
+  const requests = api.requestsTo('post', '/api/runs');
+  expect(requests[0].body).toMatchObject({
+    runs: [{ ph: 7.2, tags: ['pilot', 'reviewed'], assignment: { unit_id: 'unit', source } }],
+  });
+  expect(requests[1].headers.get('Idempotency-Key')).toBe(
+    requests[0].headers.get('Idempotency-Key')
+  );
 });

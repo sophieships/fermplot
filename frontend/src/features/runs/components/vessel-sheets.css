@@ -1,0 +1,35 @@
+[data-vessel-sheet] {
+  width: 188mm;
+  margin: 0 auto;
+  background: white;
+  color: black;
+  font: 11pt/1.25 Arial, sans-serif;
+  overflow-wrap: anywhere;
+  break-inside: avoid;
+  & header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2pt solid; padding-bottom: 3mm; font-size: 9pt; }
+  & canvas { width: 25mm; height: 25mm; flex: none; image-rendering: pixelated; }
+  & h1 { font-size: 20pt; font-weight: bold; margin: 1.5mm 0; }
+  & dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3mm 5mm; margin-top: 4mm; }
+  & dt, & h2, & header strong { font-size: 9pt; font-weight: bold; letter-spacing: 0.07em; }
+  & dd { min-height: 7mm; padding: 1mm 0; border-bottom: 0.6pt solid; white-space: pre-wrap; }
+  & [data-plans] { display: block; }
+  & [data-plans] > div { display: grid; grid-template-columns: 39mm 1fr; margin-top: 2mm; align-items: baseline; }
+  & h2 { margin: 5mm 0 2mm; }
+  & table { width: 100%; border-collapse: collapse; text-align: left; }
+  & td, & th { border: 0.8pt solid; padding: 1.5mm 2mm; height: 9mm; }
+  & th:nth-child(3) { width: 50%; }
+  & hr { border: 0; border-bottom: 0.6pt solid; height: 8mm; }
+}
+[data-vessel-sheet] + [data-vessel-sheet] { break-before: page; }
+@media screen {
+  [data-vessel-sheet] {box-sizing: content-box; padding: 6mm; margin-bottom: 4mm;}
+}
+@media print {
+  @page {margin: 10mm;}
+  html:has([data-sheet-pages]), body:has([data-sheet-pages]) {overflow: visible !important; height: auto !important; margin: 0 !important;}
+  body:has([data-sheet-pages]) > :not([data-sheet-dialog]), [data-sheet-dialog] > :not([data-sheet-pages]) {display: none !important;}
+  [data-sheet-dialog]:has([data-sheet-pages]), [data-sheet-pages] {
+    all: unset !important;
+    display: block !important;
+  }
+}

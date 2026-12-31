@@ -6,9 +6,12 @@ import type { Note } from '@/lib/api/endpoints/notes';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
+import type { ChartPin } from './note-composer';
+
 export const NotePinContext = createContext<{
   notes: Note[];
   source?: string;
+  add?: (pin: ChartPin) => void;
   show: (ids: string[]) => void;
 } | null>(null);
 

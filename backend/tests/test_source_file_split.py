@@ -414,3 +414,20 @@ def test_one_missing_reading_is_counted_only_in_its_split_series(splitting):
     assert [
         (s["series"], s["status"], s.get("omitted_readings", 0)) for s in outcome["series"]
     ] == [("A01", "completed", 0), ("A02", "completed", 1)]
+
+
+def test_split_without_a_retained_storage_limit(
+    source_preview_worker, planning, monkeypatch, tmp_path
+):
+    client, engine, _ = planning
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    staged = _staged(client, _plate(["Bench", "Pilot"]))
+    rows = [{"series": name, "new_run_name": name} for name in ("Bench", "Pilot")]
+    response = _split(client, staged, rows)
+    assert response.status_code == 202, response.text
+    _drain(engine, 2)
+    series = _outcome(client, response.json()["result"]["id"])["series"]
+    assert [(row["run"]["name"], row["status"]) for row in series] == [
+        ("Bench", "completed"),
+        ("Pilot", "completed"),
+    ]
