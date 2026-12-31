@@ -94,7 +94,10 @@ describe('destination upload failure classification', () => {
       classifyDestinationUploadFailure(
         new APIError(409, 'Conflict', { detail: { code: 'retained_capacity_exhausted' } })
       )
-    ).toEqual({ kind: 'rejected', message: 'The server is out of storage for uploads.' });
+    ).toEqual({
+      kind: 'rejected',
+      message: 'The server is out of storage for uploads. Ask an administrator to free space.',
+    });
   });
 
   it('explains a full experiment', () => {
@@ -104,7 +107,7 @@ describe('destination upload failure classification', () => {
       )
     ).toEqual({
       kind: 'rejected',
-      message: 'This experiment already holds as many runs as it can take.',
+      message: 'This experiment is full. Choose another experiment.',
     });
   });
 
@@ -155,7 +158,7 @@ describe('destination upload failure classification', () => {
       classifyDestinationUploadFailure(
         new APIError(409, 'Conflict', { detail: { code: 'idempotency_key_mismatch' } })
       )
-    ).toMatchObject({ kind: 'rejected', message: expect.stringContaining('new command') });
+    ).toMatchObject({ kind: 'rejected', message: expect.stringContaining('Check Recent uploads') });
     expect(
       classifyDestinationUploadFailure(
         new APIError(400, 'Bad Request', { detail: 'There was an error parsing the body' })
@@ -163,13 +166,16 @@ describe('destination upload failure classification', () => {
     ).toEqual({ kind: 'rejected', message: 'There was an error parsing the body' });
   });
 
-  it('shows the server message of a code it has no copy for', () => {
+  it('explains how to choose a valid time zone', () => {
     expect(
       classifyDestinationUploadFailure(
         new APIError(422, 'Unprocessable Content', {
           detail: { code: 'upload_timezone_invalid', message: "Invalid timezone 'Mars/Base'" },
         })
       )
-    ).toEqual({ kind: 'rejected', message: "Invalid timezone 'Mars/Base'" });
+    ).toEqual({
+      kind: 'rejected',
+      message: 'The time zone is unknown. Choose the zone used by the instrument.',
+    });
   });
 });
