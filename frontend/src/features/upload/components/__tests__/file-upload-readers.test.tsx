@@ -365,7 +365,7 @@ describe('an analyser report', () => {
     expect(readAs()).toHaveDisplayValue('Cedex Bio HT export');
     expect(await screen.findByText('GLU2B')).toBeVisible();
     fireEvent.change(readAs(), { target: { value: 'layout' } });
-    expect(screen.getByRole('button', { name: 'Review layout' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Review layout' })).toBeEnabled();
   });
 
   it('adds NucleoView for a .csv and keeps the header inference', async () => {
