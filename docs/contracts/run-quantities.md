@@ -39,3 +39,16 @@ interval alongside the accepted spec. Equal bounds mean the suggestion was accep
 different bounds mean it was edited and a null suggestion means manual entry.
 Doubling time is ln(2) divided by a positive fitted log-linear rate. Concentration
 slopes do not correct for dilution or sampling.
+
+## Titer, comparison and export
+
+Final titer uses the experiment harvest template. It requires one final harvest
+event and the last eligible product concentration at or before that event within
+the source tolerance. Last observation, minimum, maximum and sample mean are
+separate scalar choices.
+
+The live run comparison displays declarations separately for each run. The run and
+workspace ZIP archives include the same array under `quantities` in each
+`run.json` for human exports. Its `published` field is null until publication
+and its `stale_reasons` belong to that published value. Delegated exports omit
+these declarations.

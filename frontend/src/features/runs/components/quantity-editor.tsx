@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
+import { QuantityResult } from '@/components/quantity-result';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -14,16 +15,21 @@ import {
   type QuantitySpec,
   runsAPI,
 } from '@/lib/api/endpoints/runs';
+import type { components } from '@/lib/api/generated/openapi';
 import { type ChangeReason, toRequiredChangeReasonPayload } from '@/lib/change-reason';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
 import { runKeys } from '@/lib/run-query-keys';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type Bounds, QuantityPlot } from './quantity-plot';
-import { QuantityResult } from './quantity-result';
 
 type Actions = { save: (command: QuantityCommand) => void; busy: boolean };
+type ScalarMethod = QuantitySpec['calculation']['method'];
+type Harvest = components['schemas']['HarvestTiterTemplate'];
+
 type EditorProps = Actions & {
+  initialMethod?: ScalarMethod;
   runId: string;
   row?: QuantityRead;
   dataRevision: DataRevision;
@@ -117,6 +123,11 @@ export function QuantityEditor(props: EditorProps) {
   const { scopeKey } = useCurrentUser();
   const [suspect, setSuspect] = useState(row?.spec.selection.quality.includes('suspect') ?? false);
   const [selection, setSelection] = useState<string>();
+  const [method, setMethod] = useState<ScalarMethod>(
+    row?.spec.calculation.method ?? props.initialMethod ?? 'rate:v1'
+  );
+  const growth = method === 'rate:v1';
+  const harvest = method === 'event_value:v1';
   const query = useQuery({
     queryKey: runKeys.quantityInputs(scopeKey, runId, dataRevision, catalogFingerprint, suspect),
     queryFn: ({ signal }) => runsAPI.quantityInputs(runId, suspect, { signal }),
@@ -125,7 +136,12 @@ export function QuantityEditor(props: EditorProps) {
   if (query.isPending) return <Skeleton className="h-24" />;
   if (query.data.data_revision !== dataRevision)
     return <div role="alert">The run changed. Refresh before choosing a window.</div>;
-  const choices = query.data.series.filter(isBiomass);
+  const choices = query.data.series.filter((item) =>
+    growth
+      ? isBiomass(item)
+      : !harvest || (item.quantity_kind === 'concentration' && !isBiomass(item))
+  );
+  const preferred = harvest ? choices.filter((item) => item.species === 'product') : choices;
   const bound = row?.spec.input.acquisition_selection;
   const current = bound?.policy === 'explicit_per_run:v1' ? bound.bindings[0].acquisition_id : null;
   const selected = selection
@@ -134,14 +150,32 @@ export function QuantityEditor(props: EditorProps) {
       ? choices.find(
           (item) => item.acquisition.id === current && item.metric_id === row?.spec.input.metric_id
         )
-      : choices.length === 1
-        ? choices[0]
+      : preferred.length === 1
+        ? preferred[0]
         : undefined;
   return (
     <fieldset disabled={props.busy} className="space-y-3">
       <div className="flex flex-wrap items-center gap-4">
         <label className="grid gap-1 text-sm">
-          Biomass series
+          Quantity
+          <select
+            className="h-9 rounded-md border bg-background px-2"
+            value={method}
+            onChange={(e) => {
+              setMethod(e.target.value as ScalarMethod);
+              setSelection(undefined);
+            }}
+          >
+            <option value="rate:v1">Growth rate</option>
+            <option value="event_value:v1">Final titer at harvest</option>
+            <option value="last:v1">Last observation</option>
+            <option value="max:v1">Maximum</option>
+            <option value="min:v1">Minimum</option>
+            <option value="sample_mean:v1">Mean of observations</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">
+          {growth ? 'Biomass series' : harvest ? 'Product concentration' : 'Series'}
           <select
             className="h-9 rounded-md border bg-background px-2"
             value={selected ? seriesKey(selected) : ''}
@@ -163,11 +197,15 @@ export function QuantityEditor(props: EditorProps) {
         </Label>
       </div>
       {!choices.length && (
-        <div role="alert">No approved biomass series. Check metric mappings and units.</div>
+        <div role="alert">
+          No approved series for this quantity. Check metric mappings and units.
+        </div>
       )}
       {selected && (
         <QuantityForm
-          key={seriesKey(selected) + suspect}
+          key={method + seriesKey(selected) + suspect}
+          method={method}
+          harvest={query.data.harvest_titer}
           {...props}
           item={selected}
           suspect={suspect}
@@ -178,6 +216,8 @@ export function QuantityEditor(props: EditorProps) {
 }
 
 function QuantityForm({
+  method,
+  harvest,
   item,
   suspect,
   row,
@@ -185,9 +225,19 @@ function QuantityForm({
   save,
   busy,
   dataRevision,
-}: EditorProps & { item: QuantitySeries; suspect: boolean }) {
+}: EditorProps & {
+  item: QuantitySeries;
+  suspect: boolean;
+  method: ScalarMethod;
+  harvest: Harvest;
+}) {
+  const growth = method === 'rate:v1';
+  const titer = method === 'event_value:v1';
+  const [all, setAll] = useState(!growth && row?.spec.selection.window.kind !== 'interval');
   const [bounds, setBounds] = useState<Bounds>(() => initialBounds(item, row));
-  const [name, setName] = useState(row?.name ?? 'Growth rate');
+  const [name, setName] = useState(
+    row?.name ?? (growth ? 'Growth rate' : titer ? harvest.label : METHOD_LABELS[method])
+  );
   const reason = useReason();
   const preview = useMutation({
     mutationFn: (spec: QuantitySpec) => runsAPI.previewQuantity(runId, spec),
@@ -195,22 +245,44 @@ function QuantityForm({
   const [start, end] = bounds.map(Number);
   const valid = bounds.every((v) => v.trim() && Number.isFinite(Number(v))) && end > start;
   const rate = item.log_rate;
-  const spec: QuantitySpec | null =
-    rate && valid
-      ? {
-          schema_version: 1,
-          input: inputFor(item, runId),
-          selection: {
-            quality: suspect ? ['good', 'suspect'] : ['good'],
-            window: { kind: 'interval', start_hours: start, end_hours: end },
-          },
-          calculation: {
-            method: 'rate:v1',
-            parameters: { fit: 'log_linear', input_basis: rate.input_basis },
-          },
-          output: { unit_id: rate.output_unit_id },
-        }
-      : null;
+  const quality: ('good' | 'suspect')[] = suspect ? ['good', 'suspect'] : ['good'];
+  const input = inputFor(item, runId);
+  const output = { unit_id: item.unit_id };
+  const window = { kind: 'interval' as const, start_hours: start, end_hours: end };
+  let spec: QuantitySpec | null = null;
+  if (method === 'event_value:v1') {
+    spec = {
+      schema_version: 1,
+      input: { ...input, titer_basis: harvest.titer_basis },
+      selection: { quality, window: harvest.window },
+      calculation: {
+        method: harvest.method,
+        parameters: {
+          selection: harvest.selection,
+          tolerance_hours: item.event_tolerance_hours,
+          tolerance_rule: harvest.tolerance_rule,
+        },
+      },
+      output,
+    };
+  } else if (method === 'rate:v1') {
+    if (rate && valid)
+      spec = {
+        schema_version: 1,
+        input,
+        selection: { quality, window },
+        calculation: { method, parameters: { fit: 'log_linear', input_basis: rate.input_basis } },
+        output: { unit_id: rate.output_unit_id },
+      };
+  } else if (all || valid) {
+    spec = {
+      schema_version: 1,
+      input,
+      selection: { quality, window: all ? { kind: 'all' } : window },
+      calculation: { method },
+      output,
+    };
+  }
   const reviewed =
     preview.data && JSON.stringify(preview.variables) === JSON.stringify(spec)
       ? preview.data
@@ -221,7 +293,7 @@ function QuantityForm({
       spec,
       name,
       review: reviewed.review,
-      selection: { unit_id: item.unit_id, suggested: item.suggested },
+      selection: { unit_id: item.unit_id, suggested: growth ? item.suggested : null },
     };
     if (!row) save({ action: 'declare', ...definition });
     else if (reason.payload)
@@ -229,44 +301,72 @@ function QuantityForm({
   }
   return (
     <>
-      <QuantityPlot series={item} bounds={bounds} onChange={setBounds} />
+      <QuantityPlot
+        series={item}
+        bounds={all ? ['', ''] : bounds}
+        onChange={
+          titer
+            ? undefined
+            : (next) => {
+                setAll(false);
+                setBounds(next);
+              }
+        }
+      />
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">
           Name
           <Input maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        {(['Start (h)', 'End (h)'] as const).map((label, i) => (
-          <label key={label} className="grid gap-1 text-sm">
-            {label}
-            <Input
-              type="number"
-              step="any"
-              className="w-32"
-              value={bounds[i]}
-              onChange={(e) =>
-                setBounds(i === 0 ? [e.target.value, bounds[1]] : [bounds[0], e.target.value])
-              }
-            />
-          </label>
-        ))}
-        <Button
-          variant="outline"
-          disabled={!item.suggested}
-          onClick={() => setBounds(initialBounds(item))}
-        >
-          Suggest window
-        </Button>
+        {!growth && !titer && (
+          <Label>
+            <Checkbox checked={all} onCheckedChange={(v) => setAll(v === true)} />
+            All readings
+          </Label>
+        )}
+        {!titer &&
+          !all &&
+          (['Start (h)', 'End (h)'] as const).map((label, i) => (
+            <label key={label} className="grid gap-1 text-sm">
+              {label}
+              <Input
+                type="number"
+                step="any"
+                className="w-32"
+                value={bounds[i]}
+                onChange={(e) =>
+                  setBounds(i === 0 ? [e.target.value, bounds[1]] : [bounds[0], e.target.value])
+                }
+              />
+            </label>
+          ))}
+        {growth && (
+          <Button
+            variant="outline"
+            disabled={!item.suggested}
+            onClick={() => setBounds(initialBounds(item))}
+          >
+            Suggest window
+          </Button>
+        )}
       </div>
-      {item.suggested ? (
-        <div className="text-sm text-muted-foreground">
-          Steepest qualifying window · {item.suggested.start_hours} to {item.suggested.end_hours} h
-        </div>
-      ) : (
-        <div role="status">
-          No exponential window found. Enter a window or drag across the plot.
+      {titer && (
+        <div className="text-sm">
+          Last reading at or before final harvest, within {item.event_tolerance_hours} h
         </div>
       )}
-      {!rate && (
+      {growth &&
+        (item.suggested ? (
+          <div className="text-sm text-muted-foreground">
+            Steepest qualifying window · {item.suggested.start_hours} to {item.suggested.end_hours}{' '}
+            h
+          </div>
+        ) : (
+          <div role="status">
+            No exponential window found. Enter a window or drag across the plot.
+          </div>
+        ))}
+      {growth && !rate && (
         <div role="alert">
           No log-linear rate is approved for this series and unit. Check the catalog plan.
         </div>

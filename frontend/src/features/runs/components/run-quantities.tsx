@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { QuantityResult } from '@/components/quantity-result';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,7 +16,6 @@ import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal } from '../lib/run-write';
 import { QuantityEditor, QuantityRemoval } from './quantity-editor';
-import { QuantityResult } from './quantity-result';
 
 export function RunQuantities({
   canEdit,
@@ -32,6 +32,7 @@ export function RunQuantities({
   const [editor, setEditor] = useState<{
     action: 'declare' | 'remove' | 'edit';
     row?: QuantityRead;
+    initialMethod?: 'event_value:v1';
   } | null>(null);
   const command = useReceiptCommand({
     invalidate: [runKeys.quantities(scopeKey, runId, dataRevision, catalogFingerprint)],
@@ -60,9 +61,18 @@ export function RunQuantities({
       <CardHeader className="flex flex-wrap items-center justify-between">
         <CardTitle>Run quantities</CardTitle>
         {canEdit && !editor && (
-          <Button size="sm" onClick={() => setEditor({ action: 'declare' })}>
-            Add growth rate
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditor({ action: 'declare', initialMethod: 'event_value:v1' })}
+            >
+              Add quantity
+            </Button>
+            <Button size="sm" onClick={() => setEditor({ action: 'declare' })}>
+              Add growth rate
+            </Button>
+          </div>
         )}
       </CardHeader>
       <CardContent className="space-y-3">
@@ -73,6 +83,7 @@ export function RunQuantities({
               <QuantityRemoval row={editor.row} save={save} busy={command.busy} />
             ) : (
               <QuantityEditor
+                initialMethod={editor.initialMethod}
                 runId={runId}
                 dataRevision={dataRevision}
                 catalogFingerprint={catalogFingerprint}
@@ -111,15 +122,14 @@ export function RunQuantities({
                       >
                         Recompute
                       </Button>
-                      {row.spec.calculation.method === 'rate:v1' && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setEditor({ action: 'edit', row })}
-                        >
-                          Edit
-                        </Button>
-                      )}
+
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEditor({ action: 'edit', row })}
+                      >
+                        Edit
+                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"

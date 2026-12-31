@@ -9,6 +9,7 @@ from app.schemas.catalogue_readiness import RateApproval
 from app.schemas.common import Closed, Digest, Revision
 from app.schemas.prepared_study import FreshnessReason, JobStateName
 from app.schemas.rate_interval import RateInterval
+from app.schemas.response_templates import HarvestTiterTemplate
 from app.schemas.retained_inputs import RetainedScalarResult, RetainedWindow
 from app.schemas.scientific_specs import IntervalWindow, ScientificSpecV1
 from app.schemas.series import AcquisitionRead
@@ -31,9 +32,11 @@ class QuantitySeries(Closed):
     suggested: IntervalWindow | None
     points: list[tuple[float, float]]
     reading_count: int
+    event_tolerance_hours: float
 
 
 class QuantityInputs(Closed):
+    harvest_titer: HarvestTiterTemplate
     data_revision: Revision
     series: list[QuantitySeries]
 

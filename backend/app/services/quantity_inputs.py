@@ -7,9 +7,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace
+from app.core.analysis_event_choices import event_value_tolerance_by_source
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import MeasurementType
 from app.schemas.auth import Principal
+from app.schemas.response_templates import HARVEST_TITER
 from app.schemas.run_quantities import QuantityInputs, QuantitySeries
 from app.schemas.scientific_specs import IntervalWindow
 from app.services.channel_decimation import decimate_series
@@ -100,6 +102,14 @@ def quantity_inputs(
                     suggested=suggested,
                     points=[points[int(i)] for i in kept],
                     reading_count=len(points),
+                    event_tolerance_hours=event_value_tolerance_by_source(
+                        "assay_results"
+                        if item.acquisition.source_kind == "assay"
+                        else "measurements",
+                        metric.code,
+                    ),
                 )
             )
-    return QuantityInputs(data_revision=str(run.data_revision), series=series)
+    return QuantityInputs(
+        harvest_titer=HARVEST_TITER, data_revision=str(run.data_revision), series=series
+    )

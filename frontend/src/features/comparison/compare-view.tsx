@@ -5,19 +5,11 @@ import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
 import { parseMetricPreset, presetForSelection } from '@/lib/metric-presets';
-import { GAS_METRICS } from '@/lib/run-gas';
 import { comparisonRunLimit } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
@@ -26,6 +18,7 @@ import { CompareAxisNote } from './components/compare-axis-note';
 import { CompareCohortStrip } from './components/compare-cohort-strip';
 import { CompareControls } from './components/compare-controls';
 import { CompareHeader } from './components/compare-header';
+import { CompareGasPicker, CompareQuantities } from './components/compare-run-controls';
 import { CompareSaveSelection } from './components/compare-save-selection';
 import { CompareEmptyState, CompareSkeleton } from './components/compare-states';
 import { ComparisonEmptyResult } from './components/comparison-empty-result';
@@ -408,26 +401,14 @@ export default function CompareView() {
 
       {group === 'run' && (
         <div className="mt-3">
-          <Select value={gasMetric} onValueChange={setGasMetric}>
-            <SelectTrigger size="compact" aria-label="Off-gas series">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">Off-gas series</SelectItem>
-              <SelectItem value="vessel_our">OUR (whole vessel)</SelectItem>
-              <SelectItem value="vessel_cer">CER (whole vessel)</SelectItem>
-              <SelectItem value="our">OUR (volume-normalized)</SelectItem>
-              <SelectItem value="cer">CER (volume-normalized)</SelectItem>
-              <SelectItem value="rq">RQ</SelectItem>
-              <SelectItem value="o2_uptake_total">Cumulative O₂ uptake</SelectItem>
-              <SelectItem value="co2_release_total">Cumulative CO₂ release</SelectItem>
-              <SelectItem value="oxygen_transfer_capacity">
-                {GAS_METRICS.oxygen_transfer_capacity}
-              </SelectItem>
-              <SelectItem value="kla">{GAS_METRICS.kla}</SelectItem>
-            </SelectContent>
-          </Select>
+          <CompareGasPicker gasMetric={gasMetric} setGasMetric={setGasMetric} />
         </div>
+      )}
+      {group === 'run' && comparison && !params.snapshot && (
+        <CompareQuantities
+          runs={selectedRunIds.flatMap((id) => runsById.get(id) ?? [])}
+          catalog={comparison.catalog_fingerprint}
+        />
       )}
       {group === 'run' && gasMetric !== 'none' && (
         <CompareGasSeries

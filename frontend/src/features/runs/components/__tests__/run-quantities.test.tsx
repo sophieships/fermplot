@@ -32,12 +32,29 @@ const series: QuantitySeries = {
     [5, 16],
   ],
   reading_count: 5,
+  event_tolerance_hours: 1,
 };
 
 it('reviews a typed window with the plotted acquisition and quality before saving', async () => {
   const api = stubApiFetch();
   api.on('get', '/api/runs/{run_id}/quantities', []);
-  api.on('get', '/api/runs/{run_id}/quantities/inputs', { data_revision: '3', series: [series] });
+  api.on('get', '/api/runs/{run_id}/quantities/inputs', {
+    data_revision: '3',
+    series: [series],
+    harvest_titer: {
+      quantity: 'harvest_titer',
+      label: 'Harvest titer',
+      method: 'event_value:v1',
+      window: {
+        kind: 'event',
+        event: { policy: 'unique_event_kind:v1', event_kind: 'final_harvest' },
+      },
+      selection: 'prior',
+      tolerance_rule: 'event_value_tolerance_by_source:v1',
+      source_kind: 'assay_results',
+      titer_basis: 'concentration',
+    },
+  });
   api.on('post', '/api/runs/{run_id}/quantities/preview', () => new Promise(() => {}));
   await renderApp(
     <RunQuantities runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} canEdit />

@@ -1,3 +1,6 @@
+import io
+import json
+import zipfile
 from uuid import uuid4
 
 import pytest
@@ -34,6 +37,12 @@ def test_same_retained_result_on_run_and_experiment(retained_study, monkeypatch)
     ][0]
     assert result["published"]["value"]["result"]["value"] == cell["scalar"]["value"] == 2
     assert result["published"]["stale_reasons"] == []
+    bundle = study.client.get(f"/api/runs/{study.run_id}/export?include=metadata")
+    assert bundle.status_code == 200, bundle.text
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        (exported,) = json.loads(archive.read("run.json"))["quantities"]
+    assert exported["published"]["analysis_result_id"] == result["published"]["analysis_result_id"]
+    assert exported["published"]["value"]["result"]["value"] == 2
 
 
 def test_removed_declaration_fences_a_claim(retained_study, monkeypatch):

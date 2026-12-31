@@ -21,7 +21,12 @@ export function QuantityResult({ value }: { value: Value }) {
       ? spec.calculation.parameters.fit === 'log_linear'
         ? 'Slope of the natural log over time'
         : 'Slope over time'
-      : METHOD_LABELS[spec.calculation.method];
+      : spec.calculation.method === 'event_value:v1' &&
+          spec.calculation.parameters.selection === 'prior'
+        ? 'Last reading at or before the event within ' +
+          spec.calculation.parameters.tolerance_hours +
+          ' h'
+        : METHOD_LABELS[spec.calculation.method];
   return (
     <div className="space-y-1 text-sm tabular-nums">
       <div className="flex flex-wrap items-baseline gap-x-3">

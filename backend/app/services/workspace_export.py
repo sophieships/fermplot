@@ -44,7 +44,6 @@ from app.portable.fermplot.workspace_bundle_models import (
 from app.portable.fermplot.workspace_bundle_schemas import bundle_json_schemas
 from app.schemas.auth import Principal
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
-from app.services.run_detail import run_detail_read
 from app.services.run_export import (
     BundleTooLarge,
     _assay_rows,
@@ -63,6 +62,7 @@ from app.services.run_export import (
     _write_json_lines,
     _write_source,
     _write_timeseries,
+    run_document,
 )
 from app.services.run_export_sources import resolve_sources
 from app.services.scientific_catalog import (
@@ -370,10 +370,8 @@ def _iter_workspace_members(
 
         for run in runs:
             prefix = f"runs/{run.id}"
-            detail = run_detail_read(db, actor, run, catalog_fingerprint=run_catalog_fp)
-            yield from _write_model_json(
-                archive, buffer, f"{prefix}/run.json", detail, by_alias=True
-            )
+            detail = run_document(db, actor, run, catalog_fingerprint=run_catalog_fp)
+            yield from _write_dict_json(archive, buffer, f"{prefix}/run.json", detail)
             yield from _write_json_array(
                 archive, buffer, f"{prefix}/curation_actions.json", _curation_actions(db, run)
             )

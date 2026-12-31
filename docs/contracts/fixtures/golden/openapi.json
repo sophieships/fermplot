@@ -29484,6 +29484,9 @@
             "title": "Data Revision",
             "type": "string"
           },
+          "harvest_titer": {
+            "$ref": "#/components/schemas/HarvestTiterTemplate"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/QuantitySeries"
@@ -29493,6 +29496,7 @@
           }
         },
         "required": [
+          "harvest_titer",
           "data_revision",
           "series"
         ],
@@ -29696,6 +29700,10 @@
             ],
             "title": "Assay Method"
           },
+          "event_tolerance_hours": {
+            "title": "Event Tolerance Hours",
+            "type": "number"
+          },
           "log_rate": {
             "anyOf": [
               {
@@ -29797,7 +29805,8 @@
           "log_rate",
           "suggested",
           "points",
-          "reading_count"
+          "reading_count",
+          "event_tolerance_hours"
         ],
         "title": "QuantitySeries",
         "type": "object"
