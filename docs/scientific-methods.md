@@ -240,6 +240,11 @@ consumed, and ratios of concentration differences are not yields.
 | Superficial gas velocity `u_s` (m/s) | `Q_vessel / (π · T² / 4)` (`Q_vessel` at `T_vessel`, `1 atm`) | [Garcia-Ochoa and Gomez (2009)][garcia-ochoa] |
 | Impeller Reynolds number `Re` | `ρ · N · D² / μ` | [Oldshue (1966)][oldshue], [Nienow (2006)][nienow] |
 
+[Equipment windows](contracts/equipment-windows.md) average each derived
+trace over elapsed time using trapezoids. Add independent impeller powers.
+Use stated vessel pressure for gas velocity. The window contract specifies
+clock alignment, data coverage and the Reynolds number warning.
+
 ## Reproducibility and version constants
 
 See [scientific versions](contracts/scientific-versions.md) for the rules that

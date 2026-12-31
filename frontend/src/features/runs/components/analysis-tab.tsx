@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { AnalysisRunSummary } from '@/components/analysis-run-summary';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
@@ -19,6 +19,8 @@ import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { RunQuantities } from './run-quantities';
+
+const RunScalePanel = lazy(() => import('./run-scale'));
 
 // Index keys: warnings carry no id and code+message can be byte-identical. The list is
 // never reordered or filtered here.
@@ -172,6 +174,14 @@ export function AnalysisTab({
         catalogFingerprint={catalogFingerprint}
       />
 
+      <Suspense>
+        <RunScalePanel
+          runId={runId}
+          canEdit={canEdit}
+          dataRevision={dataRevision}
+          catalogFingerprint={catalogFingerprint}
+        />
+      </Suspense>
       {!latest.isError &&
         latest.data?.analysis_runs.map((analysis) => (
           <StudyResponseClosureCards key={analysis.id} analysis={analysis} />

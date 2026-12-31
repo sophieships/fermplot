@@ -44936,6 +44936,128 @@
         "title": "RunScaleDescriptors",
         "type": "object"
       },
+      "RunScaleRead": {
+        "properties": {
+          "assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Assumptions",
+            "type": "array"
+          },
+          "has_channels": {
+            "title": "Has Channels",
+            "type": "boolean"
+          },
+          "means": {
+            "items": {
+              "$ref": "#/components/schemas/ScaleMean"
+            },
+            "title": "Means",
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "reading_count": {
+            "title": "Reading Count",
+            "type": "integer"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested"
+          },
+          "vessel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Id"
+          },
+          "vessel_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Name"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScaleWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "vessel_id",
+          "vessel_name",
+          "has_channels",
+          "window",
+          "suggested",
+          "reading_count",
+          "points",
+          "means",
+          "assumptions",
+          "warning"
+        ],
+        "title": "RunScaleRead",
+        "type": "object"
+      },
       "RunSolutionAdditionRead": {
         "description": "A stored addition with who added it and when.",
         "properties": {
@@ -45945,6 +46067,16 @@
         "additionalProperties": false,
         "description": "The vessel to assign, or null to remove the assignment.",
         "properties": {
+          "scale_window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScaleWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "vessel_id": {
             "anyOf": [
               {
@@ -47459,6 +47591,7 @@
                   "no_agitation_channel",
                   "no_gas_flow_channel",
                   "no_temperature_channel",
+                  "no_pressure",
                   "no_power_number",
                   "no_working_volume",
                   "nonfinite_result"
@@ -47555,6 +47688,145 @@
           "reference"
         ],
         "title": "ScaleInput",
+        "type": "object"
+      },
+      "ScaleMean": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/ScaleMetric"
+          },
+          "readings": {
+            "title": "Readings",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "repair": {
+            "anyOf": [
+              {
+                "enum": [
+                  "volume",
+                  "vessel",
+                  "window",
+                  "channels"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "metric",
+          "label",
+          "unit",
+          "value",
+          "reason",
+          "repair",
+          "readings",
+          "skipped"
+        ],
+        "title": "ScaleMean",
+        "type": "object"
+      },
+      "ScaleMetric": {
+        "enum": [
+          "tip_speed",
+          "power_per_volume",
+          "vvm",
+          "superficial_gas_velocity",
+          "reynolds_number"
+        ],
+        "type": "string"
+      },
+      "ScaleWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "pressure_atm": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pressure Atm"
+          },
+          "start_hours": {
+            "title": "Start Hours",
+            "type": "number"
+          },
+          "viscosity_cp": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viscosity Cp"
+          },
+          "volume_l": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume L"
+          }
+        },
+        "required": [
+          "start_hours",
+          "end_hours"
+        ],
+        "title": "ScaleWindow",
         "type": "object"
       },
       "ScientificMetricDefinition": {
@@ -106577,6 +106849,141 @@
         "summary": "Create Run Sample",
         "tags": [
           "samples"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/scale": {
+      "get": {
+        "operationId": "run_scale_api_runs__run_id__scale_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunScaleRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Scale",
+        "tags": [
+          "vessels"
         ]
       }
     },
