@@ -212,7 +212,14 @@ def test_only_a_split_hosted_pull_request_gate_leaves_checks_to_the_metrics_job(
 
     (lanes,) = commands
     left = set(test_changed.PR_CHECKS) - set(lanes)
-    assert left == (test_changed.METRICS_JOB_CHECKS if leaves_them else set())
+    metrics_job_checks = {
+        "lint-session-commits",
+        "lint-http-exceptions",
+        "lint-string-refusals",
+        "lint-review-rules",
+        "ci-scientific-versions",
+    }
+    assert left == (metrics_job_checks if leaves_them else set())
 
 
 @pytest.mark.parametrize(
