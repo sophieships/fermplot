@@ -82,7 +82,9 @@ export function QuantityResult({ value }: { value: Value }) {
       {result.time_hours != null && (
         <div>
           Reading at {result.time_hours} h
-          {window.kind === 'event' && result.distance_hours != null && result.distance_hours > 0 &&
+          {window.kind === 'event' &&
+            result.distance_hours != null &&
+            result.distance_hours > 0 &&
             ` · ${result.distance_hours} h from the event`}
         </div>
       )}
