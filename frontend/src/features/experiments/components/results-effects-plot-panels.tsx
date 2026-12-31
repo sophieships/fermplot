@@ -9,6 +9,7 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useId, useMemo } from 'react';
 import { EChart } from '@/components/charts/echart';
+import { FigureButton } from '@/components/charts/figure-menu';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
 import { useChartTheme } from '@/lib/chart-theme';
@@ -40,6 +41,7 @@ function PlotPanel({ plot }: { plot: EffectsPlot }) {
       <h5 id={headingId} className="text-sm font-medium wrap-anywhere">
         {plot.title}
       </h5>
+      <FigureButton read={() => ({ name: plot.title, panels: [plot] })} />
       {plot.legend.length > 0 && (
         <ul aria-label="Plot legend" className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {plot.legend.map(({ label, color, symbol }) => (
@@ -140,6 +142,12 @@ export function EffectsPlotPanels({ fit, label, unit }: PlotsProps) {
       <p className="text-muted-foreground text-xs">
         Raw response points at the same level are offset horizontally.
       </p>
+      {plots.length > 1 && (
+        <FigureButton
+          label="Export grid"
+          read={() => ({ name: `${label}-effects`, panels: plots })}
+        />
+      )}
       <div className="grid min-w-0 gap-3 xl:grid-cols-2">
         {plots.map((plot) => (
           <PlotPanel key={plot.title} plot={plot} />

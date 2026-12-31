@@ -73,7 +73,7 @@ async function exportPng(metric = 'Product Concentration') {
   await userEvent.click(screen.getByRole('button', { name: `${metric} panel menu` }));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Export PNG' }));
   await waitFor(() => expect(downloads).toHaveLength(1));
-  expect(atob(String(downloads[0].source).split(',')[1])).toContain('"calculation_version":1');
+  expect(await (downloads[0].source as Blob).text()).toContain('"calculation_version":1');
   return rasterizedChart();
 }
 
@@ -118,7 +118,7 @@ it('exports the spread band, individual runs and quality markers a treatment pan
   expect(ofType(range, 'custom')).toMatchObject([{ data: [[0, 3.5, 4.5], expect.anything()] }]);
 });
 
-it('exports a zoomed treatment panel at full range on its own axes', async () => {
+it('exports the visible treatment window on its own axes', async () => {
   const { search } = serveTreatments(api, [3]);
   await openView(search);
   liveChart().dispatchAction({ type: 'dataZoom', start: 25, end: 75 });
@@ -126,7 +126,7 @@ it('exports a zoomed treatment panel at full range on its own axes', async () =>
   const exported = await exportPng();
 
   expect(liveChart().zoomWindow()).toMatchObject({ start: 25, end: 75 });
-  expect(exported.zoomWindow()).toBeUndefined();
+  expect(exported.zoomWindow()).toMatchObject({ start: 25, end: 75 });
   expect(exported.getOption()).toMatchObject({
     xAxis: [{ min: 0, max: 12, name: 'Elapsed hours' }],
     yAxis: [{ name: 'g/L' }],

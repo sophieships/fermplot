@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { ExportMetricPanelInput } from '@/components/charts/export-run-chart';
+import type { PanelContext } from '@/components/charts/figure-menu';
 import { logError } from '@/lib/error-utils';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
@@ -14,7 +14,6 @@ import {
 import type { CompareColumn } from '../lib/compare-summary';
 
 import type { ComparisonProvenance } from '../lib/comparison-provenance';
-import { treatmentPanelLayers } from '../lib/treatment-chart';
 import type { TreatmentComparison, TreatmentSpread } from '../lib/treatment-statistics';
 import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/treatment-summary';
 
@@ -30,7 +29,7 @@ export interface CompareExportsInput {
 }
 
 export interface CompareExports {
-  exportPanel: (panel: CohortPanel, chart: ExportMetricPanelInput['chart']) => void;
+  figure: PanelContext;
   exportCsv: (code: string) => void;
   exportBundle: () => void;
   exportLongCsv: () => void;
@@ -49,41 +48,6 @@ export function useCompareExports({
   spread,
 }: CompareExportsInput): CompareExports {
   const [exportError, setExportError] = useState<string | null>(null);
-
-  const exportPanel = useCallback(
-    (panel: CohortPanel, chart: ExportMetricPanelInput['chart']) => {
-      void (async () => {
-        try {
-          setExportError(null);
-          // Imported on demand: a static import would put the export module's ECharts instance in the page chunk.
-          const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
-          const pngProvenance = provenance && {
-            series_representation: provenance.series_representation,
-            input_revisions: provenance.input_revisions,
-            calculation_version: provenance.calculation_version,
-            catalog_fingerprint: provenance.catalog_fingerprint,
-            fingerprint: provenance.fingerprint,
-            series_descriptors: panel.series.flatMap(({ descriptor }) =>
-              descriptor ? [descriptor] : []
-            ),
-          };
-          exportMetricPanelChart({
-            // Just `cohort`: the builder appends the metric, and passing it here filed the PNG as `cohort-x-x`.
-            runName: 'cohort',
-            provenance: pngProvenance,
-            extraSeries: treatmentPanelLayers(panel),
-            chart,
-          });
-        } catch (err) {
-          logError(err, { metric: panel.code, operation: 'exportCohortPanel' });
-          setExportError(
-            'The panel could not be exported. Try again; if it keeps failing, reload the page.'
-          );
-        }
-      })();
-    },
-    [provenance]
-  );
 
   const exportCsv = useCallback(
     (code: string) => {
@@ -147,5 +111,12 @@ export function useCompareExports({
     }
   }, [comparison, panels, columns, metrics, cohortName, provenance, spread]);
 
-  return { exportPanel, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError };
+  return {
+    figure: { name: cohortName, provenance },
+    exportCsv,
+    exportBundle,
+    exportLongCsv,
+    exportSummaryCsv,
+    exportError,
+  };
 }

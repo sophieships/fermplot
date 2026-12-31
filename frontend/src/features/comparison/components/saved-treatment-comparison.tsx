@@ -95,7 +95,7 @@ export function SavedTreatmentComparison({ payload }: { payload: TreatmentCompar
   const { spread, units, view: viewMode } = payload.display;
   const highlight = useRunHighlight(useMemo(() => treatments.map(({ id }) => id), [treatments]));
   const anchor = payload.event_alignment;
-  const { exportPanel, exportCsv, exportError } = useCompareExports({
+  const { figure, exportCsv, exportError } = useCompareExports({
     panels,
     alignment: anchor?.event_kind ? eventAlignmentId(anchor.event_kind) : 'elapsed',
     cohortName: payload.experiment.name,
@@ -135,7 +135,7 @@ export function SavedTreatmentComparison({ payload }: { payload: TreatmentCompar
             {...chart}
             groupId={groupId}
             units={units}
-            onExportPanel={exportPanel}
+            figure={figure}
             onExportCsv={exportCsv}
             onViewAsTable={setTableCode}
           />

@@ -30,6 +30,7 @@ import { showChartCursor } from './chart-cursor';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import { EChart } from './echart';
 import { PANEL_RIGHT_PX } from './event-label-placement';
+import { FigureItems, type PanelContext, useGridFigure, visibleOption } from './figure-menu';
 import {
   buildMetricPanelOption,
   type MetricPanelExtraSeries,
@@ -69,7 +70,8 @@ export interface MetricPanelProps {
   cursorStops?: readonly number[];
   onCursorChange?: (hours: number | null) => void;
   onZoomChange?: (window: ChartWindow | null) => void;
-  onExportPng?: () => void;
+  figure?: PanelContext;
+  figureIndex?: number;
   onViewAsTable?: () => void;
   onExportCsv?: () => void;
   /** Given, the panel menu offers the y axis scale; omitted, there is no such control. */
@@ -99,7 +101,8 @@ export function MetricPanel({
   cursorStops,
   onCursorChange,
   onZoomChange,
-  onExportPng,
+  figure,
+  figureIndex = 0,
   onViewAsTable,
   onExportCsv,
   onYScaleChange,
@@ -123,6 +126,19 @@ export function MetricPanel({
   );
 
   const [instance, setInstance] = useState<EChartsInstance | null>(null);
+  const readFigure = () => ({
+    name: [figure?.name, chart.metricName].filter(Boolean).join('-'),
+    panels: [
+      {
+        title: [chart.metricName, unit, chart.yScale === 'log' ? 'log scale' : null]
+          .filter(Boolean)
+          .join(' · '),
+        option: visibleOption(option, instance),
+        provenance: figure?.provenance,
+      },
+    ],
+  });
+  useGridFigure(figureIndex, readFigure);
   const fade = useCallback(
     (target: EChartsInstance) => {
       if (!dimmedSeriesKeys) return;
@@ -244,19 +260,13 @@ export function MetricPanel({
             <button
               type="button"
               aria-label={`${chart.metricName} panel menu`}
-              className={
-                onExportPng || onViewAsTable || onExportCsv || onYScaleChange
-                  ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
-                  : 'hidden'
-              }
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <IconDots className="size-4" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={!onExportPng} onSelect={() => onExportPng?.()}>
-              Export PNG
-            </DropdownMenuItem>
+            <FigureItems read={readFigure} />
             {onExportCsv && (
               <DropdownMenuItem onSelect={() => onExportCsv()}>{exportCsvLabel}</DropdownMenuItem>
             )}

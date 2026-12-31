@@ -11,6 +11,7 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef, useState } from 'react';
+import { FigureButton, visibleOption } from '@/components/charts/figure-menu';
 import type {
   KindedRunEventSummary,
   RunAssayResult,
@@ -74,6 +75,7 @@ export function RunTimeSeriesChart({
   xDomain,
   seriesSlots,
 }: RunTimeSeriesChartProps) {
+  const chartRef = useRef<import('echarts-for-react').EChartsInstance | null>(null);
   const theme = useChartTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
@@ -128,6 +130,14 @@ export function RunTimeSeriesChart({
 
   return (
     <div ref={containerRef}>
+      {option && (
+        <FigureButton
+          read={() => ({
+            name: `run-${data.run_id}-overlay`,
+            panels: [{ title: 'Run overlay', option: visibleOption(option, chartRef.current) }],
+          })}
+        />
+      )}
       {option ? (
         // On a wrapper: `echarts-for-react` spreads its own `{ height: 300 }` inline style
         // (`lib/core.js`), which beats a class on the chart element.
@@ -135,6 +145,9 @@ export function RunTimeSeriesChart({
           <EChart
             echarts={echarts}
             option={option}
+            onChartReady={(chart) => {
+              chartRef.current = chart;
+            }}
             notMerge={true}
             onEvents={eventsRef.current}
             style={{ height: '100%', width: '100%' }}

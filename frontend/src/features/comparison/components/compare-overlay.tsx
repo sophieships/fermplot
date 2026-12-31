@@ -12,6 +12,7 @@ import type { EChartsInstance } from 'echarts-for-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { showChartCursor } from '@/components/charts/chart-cursor';
 import { EChart } from '@/components/charts/echart';
+import { FigureButton, visibleOption } from '@/components/charts/figure-menu';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -225,6 +226,17 @@ export function CompareOverlay({
     >
       <header className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
         <span className="text-sm font-medium">Overlay</span>
+        <FigureButton
+          read={() => ({
+            name: 'comparison-overlay-' + plotted.map((p) => p.name).join('-'),
+            panels: [
+              {
+                title: plotted.map((p) => p.name).join(' · '),
+                option: visibleOption(option, instance),
+              },
+            ],
+          })}
+        />
         <span className="text-xs text-muted-foreground">
           ·{' '}
           {runCount !== cohortRunCount && (

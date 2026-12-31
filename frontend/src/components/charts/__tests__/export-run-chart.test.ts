@@ -1,198 +1,103 @@
 // @vitest-environment happy-dom
-import type { EChartsType } from 'echarts/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LineChart, ScatterChart } from 'echarts/charts';
+import {
+  DataZoomComponent,
+  GridComponent,
+  MarkAreaComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { strFromU8, unzipSync } from 'fflate';
+import { afterEach, expect, it, vi } from 'vitest';
 import { captureDownloads } from '@/__tests__/downloads';
-import { LIGHT_CHART_CLASS, UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
-import { fourUnitRun } from './fixtures/synthetic-runs';
+import { UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
+import { exportFigure } from '../export-run-chart';
+import { buildMetricPanelOption } from '../metric-panel-option';
 
-interface InitCall {
-  opts: { renderer?: string; width?: number; height?: number };
-  chart: EChartsType;
-}
-
-const mocks = vi.hoisted(() => ({
-  initCalls: [] as InitCall[],
-  setOptions: [] as Array<Record<string, unknown>>,
-  dataURLCalls: [] as Array<Record<string, unknown> | undefined>,
-  pngDataURL: 'data:image/png;base64,STUB',
-  actualInit: null as typeof import('echarts/core').init | null,
-}));
-
-// happy-dom cannot paint a 2d context: the export renders with the SVG painter, and
-// the recorded init options carry the renderer requested, not the one used.
 vi.mock('echarts/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('echarts/core')>();
-  const { SVGRenderer } = await import('echarts/renderers');
-  actual.use([SVGRenderer]);
-  mocks.actualInit = actual.init;
-
-  return {
-    ...actual,
-    init: (dom: HTMLElement, theme: unknown, opts: InitCall['opts']) => {
-      const chart = actual.init(dom, theme as undefined, { ...opts, renderer: 'svg' });
-      mocks.initCalls.push({ opts, chart });
-
-      const setOption = chart.setOption.bind(chart);
-      chart.setOption = (option: Record<string, unknown>) => {
-        mocks.setOptions.push(option);
-        setOption(option);
-      };
-      chart.getDataURL = (dataURLOpts?: Record<string, unknown>) => {
-        mocks.dataURLCalls.push(dataURLOpts);
-        return mocks.pngDataURL;
-      };
-      return chart;
-    },
-  };
+  return { ...actual, init: vi.fn(actual.init) };
 });
 
-import { pngWithProvenance } from '../chart-export-provenance';
-import { type ExportMetricPanelInput, exportMetricPanelChart } from '../export-run-chart';
+const png =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
 
-const panel: ExportMetricPanelInput['chart'] = {
-  metricName: 'Acidity (pH)',
-  unit: null,
-  points: [
-    [0, 7.05],
-    [12, 6.98],
-    [24, 6.9],
-  ],
-  gapSpans: [],
-  assayPoints: [],
-  flaggedPoints: [
-    { hours: 12, value: 6.98, quality: 'suspect' },
-    { hours: 24, value: 6.9, quality: 'bad' },
-  ],
-  events: [],
-  productionBand: null,
-  xDomain: [0, 24],
-  xMode: 'relative',
-  clockOriginMs: null,
-  slot: 0,
-};
+echarts.use([
+  DataZoomComponent,
+  TooltipComponent,
+  LineChart,
+  ScatterChart,
+  GridComponent,
+  MarkLineComponent,
+  MarkAreaComponent,
+]);
 
-let downloads: ReturnType<typeof captureDownloads>;
-
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date('2026-08-16T09:30:00Z'));
-  downloads = captureDownloads();
-});
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-  mocks.initCalls.length = 0;
-  mocks.setOptions.length = 0;
-  mocks.dataURLCalls.length = 0;
-});
-
-function exportPanel(runName = 'Fed-batch Run 42'): void {
-  exportMetricPanelChart({ runName, chart: panel });
-}
-
-describe('exportMetricPanelChart', () => {
-  it('asks the canvas renderer for a 2x white-backed raster', () => {
-    exportPanel();
-
-    expect(mocks.initCalls.at(-1)?.opts).toMatchObject({ renderer: 'canvas' });
-    expect(mocks.dataURLCalls).toEqual([
-      { type: 'png', pixelRatio: 2, backgroundColor: UNSTYLED_CHART_THEME.card },
-    ]);
-    expect(mocks.setOptions.at(-1)).toMatchObject({ animation: false, dataZoom: [] });
-  });
-
-  it('draws in the light theme whatever the UI is set to', () => {
-    document.documentElement.style.setProperty('--chart-axis', 'rebeccapurple');
-    const original = window.getComputedStyle.bind(window);
-    const readClasses: string[] = [];
-    const spy = vi
-      .spyOn(window, 'getComputedStyle')
-      .mockImplementation((element: Element, pseudo?: string | null) => {
-        readClasses.push((element as HTMLElement).className);
-        return original(element, pseudo);
-      });
-
-    try {
-      exportPanel();
-
-      expect(readClasses).toContain(LIGHT_CHART_CLASS);
-      expect(JSON.stringify(mocks.setOptions.at(-1))).not.toContain('rebeccapurple');
-    } finally {
-      spy.mockRestore();
-      document.documentElement.style.removeProperty('--chart-axis');
-    }
-  });
-
-  // An option built without `flaggedPoints` exports an image that draws suspect and
-  // invalidated points as ordinary ones.
-  it('draws the flag markers the panel was given', () => {
-    exportPanel();
-
-    const series = (mocks.setOptions.at(-1)?.series as Array<Record<string, unknown>>) ?? [];
-    const scatters = series.filter((entry) => entry.type === 'scatter');
-    expect(scatters).toHaveLength(2);
-    expect(scatters.map((entry) => entry.data)).toEqual([[[12, 6.98]], [[24, 6.9]]]);
-    expect(scatters[0].symbol).not.toBe(scatters[1].symbol);
-  });
-
-  it('names the file after the run, the metric and the day', () => {
-    exportPanel();
-
-    expect(downloads).toEqual([
-      { source: mocks.pngDataURL, filename: 'fed-batch-run-42-acidity-ph-2026-08-16.png' },
-    ]);
-  });
-
-  it('names the file after nothing sluggable with a generic stand-in', () => {
-    exportPanel('—');
-
-    expect(downloads).toEqual([
-      { source: mocks.pngDataURL, filename: 'run-acidity-ph-2026-08-16.png' },
-    ]);
-  });
-
-  it('disposes the offscreen instance when the download fails', () => {
-    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementationOnce(() => {
-      throw new Error('download blocked');
-    });
-
-    expect(() => exportPanel()).toThrow('download blocked');
-
-    expect(mocks.initCalls.at(-1)?.chart.isDisposed()).toBe(true);
-  });
-
-  it('disposes the offscreen instance', () => {
-    exportPanel();
-
-    expect(mocks.initCalls.at(-1)?.chart.isDisposed()).toBe(true);
-  });
-
-  // The mock paints with SVG, so nothing above notices a dropped CanvasRenderer.
-  it('registers the canvas renderer the raster needs', () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const chart = mocks.actualInit?.(container, undefined, { width: 100, height: 100 });
-
-    expect(chart?.getZr().painter.type).toBe('canvas');
-
-    chart?.dispose();
-    container.remove();
-  });
-});
-
-it('embeds displayed revision provenance without changing PNG image chunks', () => {
-  const png =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
-  const provenance = {
-    input_revisions: [{ run_id: fourUnitRun.run_id, data_revision: '9007199254740993' }],
+const panel = {
+  title: 'Glucose <feed>',
+  option: buildMetricPanelOption({
+    theme: UNSTYLED_CHART_THEME,
+    metricName: '=Glucose',
+    unit: 'g/L',
+    points: [
+      [0, 4],
+      [3, 6],
+      [6, 8],
+    ],
+    flaggedPoints: [{ hours: 3, value: 6, quality: 'suspect' }],
+    events: [],
+    productionBand: null,
+    xDomain: [0, 6],
+    xMode: 'relative',
+    clockOriginMs: null,
+    yScale: 'log',
+  }),
+  provenance: {
+    input_revisions: [{ run_id: 'run-7', data_revision: '9007199254740993' }],
     catalog_fingerprint: 'a'.repeat(64),
-  };
-  const encoded = pngWithProvenance(png, provenance);
-  const original = atob(png.split(',')[1]);
-  const output = atob(encoded.split(',')[1]);
-  expect(output.slice(0, original.length - 12)).toBe(original.slice(0, -12));
-  expect(output.slice(-12)).toBe(original.slice(-12));
-  expect(output).toContain('iTXt');
-  expect(output).toContain(JSON.stringify(provenance));
+  },
+};
+const source = { name: 'Run 7 / Glucose', panels: [panel] };
+afterEach(() => vi.restoreAllMocks());
+
+it('exports a vector grid with both titles, units, legend and underlying readings', async () => {
+  const downloads = captureDownloads();
+  const svg = await exportFigure(
+    { ...source, panels: [panel, { ...panel, title: 'Second panel' }] },
+    180,
+    300,
+    'svg'
+  );
+  expect(downloads[0].filename).toMatch(/^run-7-glucose-.*\.svg$/);
+  const content = await svg.text();
+  expect(content).toContain('>Second panel</text>');
+  const xml = new DOMParser().parseFromString(content, 'image/svg+xml');
+  expect(xml.documentElement.getAttribute('width')).toBe('180mm');
+  expect(xml.querySelectorAll('path').length).toBeGreaterThan(2);
+  const labels = Array.from(xml.querySelectorAll('text'), (e) => e.textContent);
+  expect(labels).toEqual(expect.arrayContaining(['Glucose <feed>', 'g/L', '=Glucose']));
+  expect(xml.querySelector('metadata')?.textContent).toContain('9007199254740993');
+  expect(xml.querySelector('metadata')?.textContent).toContain('3,6');
+});
+
+it('packages the spreadsheet-safe data with both image formats', async () => {
+  const downloads = captureDownloads();
+  const { init: original } = await vi.importActual<typeof import('echarts/core')>('echarts/core');
+  const charts: echarts.EChartsType[] = [];
+  vi.mocked(echarts.init).mockImplementation((element, theme, opts) => {
+    const instance = original(element, theme, { ...opts, renderer: 'svg' });
+    charts.push(instance);
+    vi.spyOn(instance, 'getDataURL').mockReturnValue(png);
+    return instance;
+  });
+  const zip = await exportFigure(source, 85, 300, 'zip');
+  expect(downloads[0].filename).toMatch(/\.zip$/);
+  const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+  const file = (ext: string) => files[Object.keys(files).find((name) => name.endsWith(ext))!];
+  expect(strFromU8(file('.csv'))).toContain("'=Glucose,line,Elapsed hours,g/L,3,6");
+  expect(strFromU8(file('.svg'))).toContain('85mm');
+  const raster = file('.png');
+  expect(new DataView(raster.buffer, raster.byteOffset).getUint32(41)).toBe(11811);
+  expect(new TextDecoder().decode(raster)).toContain('9007199254740993');
+  expect(charts.every((chart) => chart.isDisposed())).toBe(true);
 });
