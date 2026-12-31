@@ -217,9 +217,9 @@ class Omissions:
         where: dict[str, str],
         time_text: str,
         *,
-        label: bool = False,
+        withhold: bool = True,
     ) -> None:
-        if not label:
+        if withhold:
             self.channels.add(channel)
         group = self._group(*key, where)
         group["count"] += 1

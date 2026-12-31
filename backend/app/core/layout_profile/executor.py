@@ -163,9 +163,7 @@ class _Execution:
                 clock = self.times[0] if len(self.times) == 1 else None
                 time = cell_text(cells[clock]) if clock is not None and clock < len(cells) else ""
                 for p, label in self.unread.matches:
-                    self._exclude(
-                        index, p, label, "excluded by row label", self.find[p], time, field="label"
-                    )
+                    self._exclude(index, p, label, "excluded by row label", self.find[p], time)
                 self.counts["rows_unread"] += 1
             elif (cells := reviewed.remaining(index, cells)) is None:
                 self.counts["rows_unread"] += 1
@@ -211,7 +209,7 @@ class _Execution:
         name: str,
         time: str,
         *,
-        field: str = "value",
+        withhold: bool = False,
     ) -> None:
         self.omissions.record(
             ("source_excluded", reason),
@@ -221,7 +219,7 @@ class _Execution:
             p,
             self.table.where(index, p),
             time,
-            label=field == "label",
+            withhold=withhold,
         )
 
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
@@ -316,7 +314,7 @@ class _Execution:
         time_text = cell_text(cells[time_position])
         if (reason := self.marks.exclusion(index, position, cells)) is not None:
             self.excluded_reading = True
-            self._exclude(index, position, text, reason, name, time_text)
+            self._exclude(index, position, text, reason, name, time_text, withhold=True)
             return
         if when is None:
             when = self._refuse(

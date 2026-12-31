@@ -195,6 +195,9 @@ def test_declared_missing_code_keeps_the_gap_and_names_the_exact_cell():
         for r in result["raw_records"]
         if r["time_hours"] == 1
     ] == [("pH", 6), ("DO (%)", None)]
-    (group,) = result["metadata"]["accounting"]["omissions"]
+    accounting = result["metadata"]["accounting"]
+    assert accounting["omitted_channels"] == []
+    (group,) = accounting["omissions"]
     assert group["reason"] == "declared missing code"
+    assert group["items"][0]["channel"] == "DO (%)"
     assert group["items"][0]["cell"] == "R3C3"
