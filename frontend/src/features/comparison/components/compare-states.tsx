@@ -1,4 +1,5 @@
 import { IconChartLine, IconChevronRight, IconPlus } from '@tabler/icons-react';
+import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
 import { MetricPanelSkeleton } from '@/components/charts/metric-panel-skeleton';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
@@ -7,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { COHORT_GRID_CLASS } from '@/features/comparison/components/cohort-panel-grid';
 import { openedAgo, type RecentCohort } from '@/features/comparison/lib/recent-cohorts';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
+import { useCurrentUser } from '@/providers/auth-provider';
 
 /** Skeleton panel count; the caller passes the resolved count so no block vanishes when the grid arrives. */
 const DEFAULT_SKELETON_PANELS = 4;
@@ -111,5 +114,33 @@ export function CompareEmptyState({
         </section>
       )}
     </div>
+  );
+}
+
+export function EmptyRunLibrary({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
+  const { principal } = useCurrentUser();
+  if (filtered)
+    return (
+      <EmptyState
+        title="No run matches these filters."
+        action={
+          <Button variant="outline" onClick={onClear}>
+            Clear filters
+          </Button>
+        }
+      />
+    );
+  const canUpload = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
+  return (
+    <EmptyState
+      title="Two runs are needed to compare measurements"
+      action={
+        canUpload && (
+          <Button asChild>
+            <Link to="/upload">Upload a file</Link>
+          </Button>
+        )
+      }
+    />
   );
 }

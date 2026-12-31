@@ -17,7 +17,9 @@ TIME_UNITS: dict[str, ElapsedUnit] = {
     ),
     **dict.fromkeys(("min", "mins", "minute", "minutes", "minutter", "minuten"), "min"),
     **dict.fromkeys(("h", "hr", "hrs", "hour", "hours", "heure", "heures", "timer"), "h"),
-    **dict.fromkeys(("d", "day", "days", "jours", "dage", "tage"), "d"),
+    **dict.fromkeys(
+        ("d", "day", "days", "día", "días", "jour", "jours", "dag", "dage", "tag", "tage"), "d"
+    ),
 }
 _BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+(?:\(s\)|\.)?)\s*[)\]]")
 _WORD = re.compile(r"[A-Za-z]{2,}")
@@ -60,6 +62,8 @@ def elapsed_unit_name(text: str) -> str | None:
 
 def header_unit(header: str) -> ElapsedUnit | None:
     """Return the elapsed unit a header names, bracketed or as a word such as ``hours``."""
+    if header.casefold() in {"día", "días"}:
+        return "d"
     words = re.sub(r"\btime[\s_-]+of[\s_-]+day\b", "", header, flags=re.IGNORECASE)
     for token in _BRACKETED.findall(header):
         unit = time_unit(token)

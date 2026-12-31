@@ -9,8 +9,9 @@ import {
 } from '@/lib/api/endpoints/source-files';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
+import { importText } from '@/lib/import-message';
 import { boundedStatusRetry } from '@/lib/ingestion-polling';
-import { humanizeCode } from '@/lib/status';
+
 import {
   type SourceFileSplitBody,
   SourceFileSplitBodySchema,
@@ -23,7 +24,6 @@ import {
   placeProblems,
   SPLIT_DUPLICATE_MESSAGE,
   SPLIT_OPERATION,
-  SPLIT_ROW_MESSAGES,
   type SplitPlace,
   type SplitRow,
   splitRequest,
@@ -44,14 +44,7 @@ export type SplitRecovery = {
 function splitRefusal(failure: unknown, onRows: (refused: Refused) => void): CommandRefusal | null {
   const detail = isAPIError(failure) ? problemDetail(failure.body, SplitRowsRefusalSchema) : null;
   if (detail) {
-    onRows(
-      Object.fromEntries(
-        detail.errors.map((row) => [
-          row.series,
-          SPLIT_ROW_MESSAGES[row.code] ?? humanizeCode(row.code),
-        ])
-      )
-    );
+    onRows(Object.fromEntries(detail.errors.map((row) => [row.series, importText(row.code)])));
     return { error: 'The marked rows were refused. No run was created.' };
   }
   if (isAPIError(failure) && failure.status === 412) {

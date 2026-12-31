@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -86,6 +87,10 @@ class Omissions:
         self.lost_rows = 0
         self.kept_rows = 0
         self.count = 0
+        self.offset: int | None = None
+        self.channels: set[str] = set()
+        self.common: dict[tuple[str, str], Counter[tuple[str, str]]] = {}
+        self.ends: dict[tuple[str, str, str], dict[str, Any]] = {}
 
     def add(
         self,
@@ -100,27 +105,45 @@ class Omissions:
             self.first = error
         self.count += 1
         context = error.context
+        key = error.code, str(context["rule"])
+        self.channels.add(channel)
         group = self.groups.setdefault(
-            (error.code, str(context["rule"])),
-            {
-                "code": error.code,
-                "reason": context["rule"],
-                "sheet": where.get("sheet"),
-                "count": 0,
-                "items": [],
-            },
+            key, dict(code=key[0], reason=key[1], sheet=where.get("sheet"), count=0, items=[])
         )
         row = context["row"]
         group["count"] += 1
-        group["items"].append(
-            {
-                "row": row,
-                "cell": where.get("cell", f"R{row}C{position + 1}"),
-                "channel": channel,
-                "text": text,
-                "time_text": time_text,
-            }
-        )
+        if self.offset is not None:
+            counts = self.common.setdefault(key, Counter())
+            marker = channel, text
+            if marker in counts or len(counts) < 128:
+                counts[marker] += 1
+            if not self.offset < group["count"] <= self.offset + 50:
+                return
+        cell = where.get("cell", f"R{row}C{position + 1}")
+        if self.offset is None:
+            end_key = (*key, channel)
+            last = self.ends.get(end_key)
+            if (
+                last is not None
+                and row == last.get("end_row", last["row"]) + 1
+                and text == last["text"]
+            ):
+                last["end_row"] = row
+                if time_text != last["time_text"] or "times" in last:
+                    if "times" not in last:
+                        last["times"] = [last["time_text"]] * (row - last["row"])
+                    last["times"].append(time_text)
+                return
+        item: dict[str, Any] = {
+            "row": row,
+            "cell": cell,
+            "channel": channel,
+            "text": text,
+            "time_text": time_text,
+        }
+        group["items"].append(item)
+        if self.offset is None:
+            self.ends[(*key, channel)] = item
 
     def require_majority(self) -> None:
         if self.first is not None and self.lost_rows >= self.kept_rows:
@@ -135,4 +158,14 @@ class Omissions:
     def accounting(self) -> dict[str, Any]:
         if not self.groups:
             return {}
-        return {"omissions": list(self.groups.values()), "rows_lost": self.lost_rows}
+        for key, counts in self.common.items():
+            self.groups[key]["common"] = [
+                {"channel": c, "text": t[:100], "count": n}
+                for (c, t), n in counts.most_common(10)
+                if n > 1
+            ]
+        return {
+            "omissions": list(self.groups.values()),
+            "rows_lost": self.lost_rows,
+            "omitted_channels": sorted(self.channels),
+        }

@@ -9,12 +9,12 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.elapsed import elapsed_hours
 from app.core.quality import DEFAULT_QUALITY_FILTER, MeasurementQuality, validate_quality_value
-from app.models.domain import Acquisition, AssayResult, Sample, Unit
+from app.models.domain import Acquisition, AssayResult, DataSource, IngestionJob, Sample, Unit
 from app.schemas.series import SeriesDescriptor, SeriesSummary
 from app.services.audit_snapshots import AnalysisWarningCode
 from app.services.channel_decimation import decimate_series
@@ -332,6 +332,27 @@ def with_comparison_assays(
     compared_methods = {metric.variable_name: set(metric.methods) for metric in prepared.metrics}
     compared_bases = {metric.variable_name: set(metric.bases) for metric in prepared.metrics}
     diagnostics = [item for item in prepared.diagnostics if item.code not in COMPATIBILITY_CODES]
+    omitted = IngestionJob.step_details["assay_ingest"]["omitted_metrics"]
+    for owner, codes in db.execute(
+        select(DataSource.run_id, omitted)
+        .join(IngestionJob, IngestionJob.data_source_id == DataSource.id)
+        .where(
+            DataSource.run_id.in_(list(views)),
+            IngestionJob.status == "completed",
+            omitted.is_not(None),
+        )
+    ):
+        for code in codes:
+            if selection.metric_codes is None or code in selection.metric_codes:
+                diagnostics.append(
+                    series_diagnostic(
+                        AnalysisWarningCode.IMPORT_GAP,
+                        f"Some {code} samples were left out. "
+                        "The last measured value may precede the final sample.",
+                        run_id=str(owner),
+                        variable_name=code,
+                    )
+                )
     run_index = {run_id: index for index, run_id in enumerate(views)}
     for group in sorted(
         groups.values(),

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from itertools import islice
 from typing import Any, get_args
 
-from app.core.layout_profile.cells import is_missing, join_clock, trailing_unit
+from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Timestamp
+from app.core.layout_profile.draft_rows import Filled
 from app.core.layout_profile.numbers import decimal_evidence, looks_measured
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
 from app.core.layout_profile.series import series_question
@@ -15,14 +17,17 @@ from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.time_typing import (
     EVIDENCE_CELLS,
     UNREAD_OTHER,
+    Cells,
     TimeTyping,
     is_number,
     paired_clocks,
+    paired_values,
     time_questions,
     time_role,
     type_time,
 )
 from app.core.layout_profile.unread_question import unread_question
+from app.core.layout_profile.value_formats import draft_units, unread_values
 
 _NO_MARKERS: frozenset[str] = frozenset()
 _VALUE_NAME = re.compile(
@@ -68,7 +73,7 @@ class _Draft:
             "grammar_version": 1,
             **{f"container.{key}": value for key, value in container.items()},
             "header.find": list(self.find),
-            "number.missing": [],
+            "number.missing": ["-9999", "−9999"] if sheet.labview else [],
             "series": None,
             "target": "timeseries",
         }
@@ -77,10 +82,18 @@ class _Draft:
             "header.find": tuple(Cell(line, p, text) for p, text in enumerate(self.find))
         }
         self.questions: list[Question] = []
-        self.filled = [
-            [(i, text.strip()) for i, text in sheet.cells(p) if not is_missing(text, _NO_MARKERS)]
-            for p in range(len(self.find))
-        ]
+        self.filled: list[Cells] = (
+            [Filled(sheet.packed.indices, col) for col in sheet.packed.columns]
+            if sheet.packed
+            else [
+                [
+                    (i, text.strip())
+                    for i, text in sheet.cells(p)
+                    if not is_missing(text, _NO_MARKERS)
+                ]
+                for p in range(len(self.find))
+            ]
+        )
         self.decimal = self._decimal()
 
     def _set(self, position: int, role: dict[str, Any]) -> None:
@@ -99,13 +112,17 @@ class _Draft:
 
     def _constant(self, position: int) -> bool:
         cells = self.filled[position]
-        return len(cells) > 1 and len({text for _, text in cells}) == 1
+        if len(cells) < 2:
+            return False
+        it = iter(cells)
+        first = next(it)[1]
+        return all(text == first for _, text in it)
 
     def _whole(self, position: int) -> bool:
         return all(text.lstrip("+-").isdigit() for _, text in self.filled[position])
 
     def _first(self, position: int) -> tuple[Cell, ...]:
-        cells = self.filled[position][:EVIDENCE_CELLS]
+        cells = islice(self.filled[position], EVIDENCE_CELLS)
         return tuple(Cell(index + 1, position, text) for index, text in cells)
 
     def _decimal(self) -> str:
@@ -223,7 +240,7 @@ class _Draft:
             self._ask("time_column", (), [none], evidence)
 
     def _identifiers(self, constants: list[int], clocks: list[int], long: bool) -> None:
-        numeric = [p for p in constants if is_number(self.filled[p][0][1], self.decimal)]
+        numeric = [p for p in constants if is_number(next(iter(self.filled[p]))[1], self.decimal)]
         named = {f"columns.{p}": _IDENTIFIER for p in constants}
         options = [Option("identifier", "Identifier", named)]
         placed = {}
@@ -278,21 +295,6 @@ class _Draft:
             self._ask("shape", (*tags, *([] if unit is None else [unit])), options, evidence)
         return None, values
 
-    def _units(self, long: bool) -> None:
-        line = self.sheet.header_index + 1
-        if long:
-            self.fields["units"] = "none"
-        elif self.sheet.units is not None:
-            self.fields["units"] = "row_below_header"
-            units = enumerate(self.sheet.units)
-            self.evidence["units"] = tuple(Cell(line + 1, p, t) for p, t in units if t.strip())
-        else:
-            bracketed = [
-                p for p, header in enumerate(self.find) if trailing_unit(header) is not None
-            ]
-            self.fields["units"] = "in_header" if bracketed else "none"
-            self.evidence["units"] = tuple(Cell(line, p, self.find[p]) for p in bracketed)
-
     def proposal(self) -> Proposal:
         """Return the draft: every field the cells settle and a question for each they do not."""
         units = self.sheet.units
@@ -302,36 +304,44 @@ class _Draft:
         texts: list[int] = []
         empty: list[int] = []
         pairs = paired_clocks(self.sheet)
+
+        extra = unread_values(self.find, self.filled)
         for p, header in enumerate(self.find):
             if p in pairs.values():
                 self._set(p, UNREAD_OTHER)
                 continue
             if p in pairs:
-                self.filled[p] = [
-                    (i, join_clock(row[p], row[pairs[p]]))
-                    for i, row in self.sheet.rows
-                    if row[p].strip() and row[pairs[p]].strip()
-                ]
+                self.filled[p] = paired_values(self.sheet, p, pairs[p])
             cells = self.filled[p]
+            if self.sheet.labview and _COMMENT_NAME.search(header):
+                self._set(p, {"role": "unread", "reason": "labview_comment"})
+                continue
+            if p in extra:
+                self._set(p, extra[p])
+                continue
             stored = self.sheet.times.get(p)
             typing = (
                 TimeTyping(stored, evidence=self._first(p))
                 if stored is not None
                 else type_time(
                     p,
-                    "Time" if self.sheet.time_axis == p else header,
+                    ("Time (s)" if self.sheet.labview else "Time")
+                    if self.sheet.time_axis == p
+                    else header,
                     cells,
                     self.decimal,
                     None if units is None else units[p],
                     pairs.get(p),
                 )
             )
-            if not header:
+            if self.sheet.records and p == self.sheet.records.column:
+                self._set(p, _UNREAD_TEXT)
+            elif not header:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
                 typings[p] = typing
             elif self._constant(p) and (
-                is_number(cells[0][1], self.decimal) or not _ROLE_NAME.search(header)
+                is_number(next(iter(cells))[1], self.decimal) or not _ROLE_NAME.search(header)
             ):
                 constants.append(p)
             elif not cells:
@@ -376,22 +386,27 @@ class _Draft:
             self._identifiers(constants, sorted(clocks), long)
         if self.mixed:
             self._mixed_decimal(numbers, texts, sorted(clocks))
-        complete = len(self.sheet.rows)
+        complete = len(self.sheet.packed.indices) if self.sheet.packed else len(self.sheet.rows)
         candidates = [
             p
             for p in [*(p for p in numbers if self._whole(p)), *texts]
             if p not in keyed and len(self.filled[p]) == complete
         ]
-        rows = dict(self.sheet.rows)
         labels = [p for p in candidates if p in texts]
-        question = series_question(rows, clocks, self.decimal, tag, candidates, self.find, labels)
+        question = series_question(self.sheet, clocks, self.decimal, tag, candidates, labels)
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
-        unread = unread_question(self.sheet, drafted, clocks, self.decimal)
+        unread = (
+            unread_question(self.sheet, drafted, clocks, self.decimal)
+            if self.sheet.records
+            or self.sheet.trailing
+            or any(len(self.filled[c]) < complete for c in clocks)
+            else None
+        )
         if unread is not None:
             self.questions.append(unread)
-        self._units(long)
+        draft_units(self.sheet, self.find, long, self.fields, self.evidence)
         ordered = sorted(self.questions, key=lambda question: _ORDER.index(question.kind))
         numbered = tuple(replace(q, id=f"q{n}") for n, q in enumerate(ordered, start=1))
         return Proposal(dict(self.fields), numbered, dict(self.evidence))
@@ -400,11 +415,8 @@ class _Draft:
 def propose(data: bytes, header_row: int | None = None) -> Proposal:
     """Return a draft grammar 1 profile for a delimited export, with what it leaves open.
 
-    The bytes settle the encoding, delimiter, and header and units rows; the cells settle
-    the decimal separator, time columns and shape where only one reading fits them. Where
-    more than one does, a question is asked, never guessed: date order, an elapsed
-    column's unit, a column that never changes, the key a restarting clock needs, a
-    column of mixed time encodings. No model, network or database is used.
+    Ask when more than one reading fits the decimal separator, time columns, shape,
+    constant columns or series key.
 
     The one-based ``header_row``, when given, is the header in place of the row found.
 

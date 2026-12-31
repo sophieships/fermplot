@@ -27,7 +27,7 @@ describe('FeatureErrorBoundary', () => {
     expect(screen.getByText('Normal content')).toBeInTheDocument();
   });
 
-  it('names the feature and shows the error when a child throws', async () => {
+  it('names the feature and offers a way back when a child throws', async () => {
     const { router } = await renderAt(
       '/runs',
       <FeatureErrorBoundary featureName="Runs">
@@ -35,7 +35,7 @@ describe('FeatureErrorBoundary', () => {
       </FeatureErrorBoundary>
     );
     expect(screen.getByText('Runs is temporarily unavailable')).toBeInTheDocument();
-    expect(screen.getByText('Render failed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
 
     await userEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
     await waitFor(() => expect(router.state.location.href).toBe('/'));

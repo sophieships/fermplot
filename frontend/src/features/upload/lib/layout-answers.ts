@@ -156,10 +156,15 @@ export function timeColumns(draft: LayoutDraft, proposal: LayoutProposal): Reado
 export function readDate(text: string, optionId: string): string | null {
   const match = NUMERIC_DATE.exec(text.trim());
   if (!match) return null;
-  const [day, month] = optionId === 'day_first' ? [match[1], match[2]] : [match[2], match[1]];
+  const [day, month, yearPart] =
+    optionId === 'year_first'
+      ? [match[3], match[2], match[1]]
+      : optionId === 'day_first'
+        ? [match[1], match[2], match[3]]
+        : [match[2], match[1], match[3]];
   const name = MONTHS[Number(month) - 1];
   if (!name || Number(day) < 1) return null;
-  const year = match[3].length === 2 ? (Number(match[3]) < 30 ? '20' : '19') + match[3] : match[3];
+  const year = yearPart.length === 2 ? (Number(yearPart) < 30 ? '20' : '19') + yearPart : yearPart;
   return `${Number(day)} ${name} ${year}${match[4] ? `, ${match[4]}` : ''}`;
 }
 

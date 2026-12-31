@@ -8,10 +8,10 @@ import { CommandError } from '@/features/upload/components/layout-review-approve
 import type { BatchFile, BatchReason } from '@/lib/api/endpoints/source-files';
 import { countLabel } from '@/lib/count-label';
 import { downloadFile } from '@/lib/download';
+import { importText } from '@/lib/import-message';
 import { humanizeCode } from '@/lib/status';
 import { useBatchIngest } from '../hooks/use-batch-ingest';
 import { failuresCsv } from '../lib/batch-failures';
-import { BATCH_ROW_MESSAGES } from '../lib/batch-rows';
 
 const STATUSES = ['ingested', 'failed', 'skipped', 'ingesting', 'pending'] as const;
 const FILES_SHOWN = 50;
@@ -55,10 +55,16 @@ function ExcelTimes({ files }: { files: readonly BatchFile[] }) {
 
 function ReasonLine({ reason, files }: { reason: BatchReason; files: readonly BatchFile[] }) {
   const [open, setOpen] = useState(false);
-  const label = BATCH_ROW_MESSAGES[reason.code] ?? humanizeCode(reason.code);
+  const label = importText(reason.code);
   return (
     <li className="p-2">
-      <Button type="button" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-auto max-w-full text-left whitespace-normal"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         <span className="font-mono tabular-nums">{reason.count}</span>
         <span className="text-muted-foreground">{humanizeCode(reason.status)}</span>
         {label}

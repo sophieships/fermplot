@@ -25,6 +25,8 @@ OPERATIONS = [
     (operation, body.media_type)
     for operation in (result.ok() for result in SCHEMA.get_all_operations())
     for body in operation.body
+    # Any bytes parse as a URL-encoded form.
+    if body.media_type != "application/x-www-form-urlencoded"
 ]
 
 

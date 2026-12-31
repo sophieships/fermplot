@@ -103,6 +103,18 @@ class UnreadRows(GrammarModel):
         min_length=1, max_length=UNREAD_TEXTS
     )
 
+    reading: str | None = Field(
+        default=None, min_length=1, max_length=UNREAD_TEXT_CHARS, exclude_if=lambda v: v is None
+    )
+
+    @model_validator(mode="after")
+    def _reading(self) -> Self:
+        if self.reading is not None and (
+            self.reading != self.reading.strip() or self.reading in self.texts
+        ):
+            raise ValueError("the reading type must be trimmed and distinct from unread texts")
+        return self
+
     @field_validator("texts")
     @classmethod
     def _distinct_texts(cls, texts: tuple[str, ...]) -> tuple[str, ...]:
@@ -231,6 +243,12 @@ class LayoutProfile(GrammarModel):
             raise ValueError(
                 f"unread_rows names column {self.unread_rows.column} of {len(find)} header cells"
             )
+        if (
+            self.unread_rows
+            and self.unread_rows.reading is not None
+            and self.container.kind != "delimited"
+        ):
+            raise ValueError("record types require a delimited file")
         times = set(self.positions("time"))
         values = self.positions("value")
         for column in self.columns:

@@ -95,9 +95,13 @@ export function useLayoutReview(file: File, timezone: string) {
     !unknownContainer && !draft?.unknownQuestion && inspection.data
       ? opening(route, inspection.data.matches)
       : null;
+  const library =
+    route === 'matches' && !inspection.data?.matches.some((m) => m.kind === 'exact')
+      ? inspection.data?.library
+      : undefined;
   const rules = useRulePreview(
     splitting?.recovering ? null : stagedId,
-    opened === null ? profile : null,
+    opened === null && !library?.length ? profile : null,
     zone
   );
 
@@ -152,6 +156,7 @@ export function useLayoutReview(file: File, timezone: string) {
       if (stage.receipt && hold.read()?.key === stage.receipt.idempotency_key) hold.clear();
     },
     opened,
+    library,
     route: setRoute,
   };
 }

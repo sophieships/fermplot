@@ -131,11 +131,6 @@ class SheetTable:
             self.units = [self._checked(start, p, "unit") for p in range(len(self.find))]
             start += 1
         self.data_start = start
-        self.percents = {
-            col - self.left
-            for (row, col), (code, _) in self.facts.shown.items()
-            if row >= start and percent_format(code)
-        }
         self._refuse_merged_data()
         self.last_timestamp: dict[int, int] = {}
         self.excel_time_rows: tuple[int, int] | None = None
