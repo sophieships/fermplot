@@ -108,6 +108,7 @@ export function RunTimeSeriesChart({
   domainRef.current = domain;
   const eventsRef = useRef({
     datazoom: (event: DataZoomEvent) => zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
+    restore: () => zoomRef.current?.(null),
   });
 
   // A single axis is never measured: a rebuilt option resets the zoom, and its margins do not
