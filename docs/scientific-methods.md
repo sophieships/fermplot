@@ -151,6 +151,18 @@ consumed, and ratios of concentration differences are not yields.
   above a declared acceptance limit refuses (`repeats_disagree`) per
   [FDA OOS Guidance (May 2022), §§IV.C.1, V.B.2][fda-oos], and without a limit emits an
   advisory above 10%.
+- **Product limits and sample records:** the first timed final harvest bounds
+  the run. A product reporting limit that determines either endpoint withholds
+  formation, yield, a specific formation rate or productivity. If production
+  starts between readings, neither side of its interpolation may be a limit.
+  A measured value at induction takes precedence over neighboring limits.
+  Include measured harvests independently of the analytical sampling channel.
+  Check withdrawals between the actual readings, in the declared sample order.
+  An unplaced withdrawal may affect any interval. Incomplete harvests in the
+  interval withhold the result or leave a partial mass ledger. Mixed measured
+  and incomplete analytical withdrawals require the missing times and volumes
+  or a cumulative sampling channel. Where the method permits omitted sampling,
+  a wholly unrecorded stream remains labeled as excluded.
 - **Left-censored substrate assays (`< LLOQ`):** evaluated across exact `[0, LLOQ]`
   interval endpoints rather than substituting `0` or `LLOQ/2`, following
   [Helsel, *Statistics for Censored Environmental Data*][helsel-2012] and
@@ -183,7 +195,10 @@ consumed, and ratios of concentration differences are not yields.
   `calculated_end_mass = start_mass + solutions_delivered + net_O₂_uptake − net_CO₂_release − samples − partial_harvests − evaporation`,
   `mass_closure = calculated_end_mass / measured_end_mass`. A cumulative solution,
   sampling or evaporation total that decreases within the window refuses
-  (`decreasing_counter`); net gas exchange is signed and may decrease.
+  (`decreasing_counter`). Net gas exchange is signed and may decrease.
+  Undeclared evaporation leaves the ledger arithmetic unchanged but marks
+  coverage as partial. The ledger keeps the calculated ratio and withholds the
+  reported closure until an evaporation record or explicit zero is supplied.
 
 ## Off-gas exchange, oxygen transfer, and scale
 
@@ -225,18 +240,8 @@ consumed, and ratios of concentration differences are not yields.
 
 ## Reproducibility and version constants
 
-- Active analysis guarantees and defaults live in `backend/app/core/analysis_choices.py`
-  (`GET /api/analysis-choices`).
-- Scientific results pin SHA-256 digests of explicit version constants, catalog
-  definitions, and active pilot plan approvals. Changing a scientific regression baseline
-  requires bumping the matching constant (`make ci-scientific-versions`):
-  `EVALUATOR_VERSION` (`services/scientific_methods.py`), `RESOLVER_VERSION`
-  (`services/retained_execution.py`), `BALANCE_METHODS` versions
-  (`services/balance/evaluator/methods.py`), `BALANCE_RESOLVER_VERSION`
-  (`services/balance/retained/resolve.py`), or `INDEPENDENT_MODEL_VERSION` /
-  `STUDY_MODEL_VERSION` (`services/effects/fit/model.py`).
-- Numerical baselines and R cross-checks are pinned in `@pytest.mark.reference` tests
-  under `backend/tests/` and `backend/scripts/effects_reference/`.
+See [scientific versions](contracts/scientific-versions.md) for the rules that
+keep stored results tied to the calculation and input versions they used.
 
 [si-prefixes]: https://www.bipm.org/en/measurement-units/si-prefixes
 [hall-2014]: https://doi.org/10.1093/molbev/mst187

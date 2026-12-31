@@ -19,7 +19,11 @@ from app.services.solution_strengths import Strengths
 RUN, SCALE, DRAW, FEED, EVAPORATION = (UUID(int=index) for index in range(1, 6))
 DENSITY = {"form": "constant", "g_per_l": 1000, "source": "Pycnometer"}
 VOLUME = RunVolumeSourceDeclare(
-    source="weight_over_density", metric_id=SCALE, broth_mass_tared=True, density=DENSITY
+    source="weight_over_density",
+    metric_id=SCALE,
+    broth_mass_tared=True,
+    density=DENSITY,
+    evaporation={"form": "constant", "g_per_h": 0, "source": "Closed vessel"},
 )
 CHANNELS = {SCALE: Series((0, 10), (1000, 950))}
 STRENGTHS = Strengths({}, {}, None, (), {})
@@ -84,6 +88,16 @@ def _evaluate(
 
 
 @pytest.mark.reference
+def test_undeclared_evaporation_is_not_a_declaration_of_zero():
+    samples = (_sample("sample", 5, 50),)
+    result = _evaluate(samples=samples, volume=VOLUME.model_copy(update={"evaporation": None}))
+    assert result.mass_closure.closure == 1.0
+    assert result.mass_closure.missing_terms == ("evaporation",)
+    assert (result.value, result.reason) == (None, "partial_coverage")
+    assert _evaluate(volume=VOLUME, samples=samples).value == 1.0
+
+
+@pytest.mark.reference
 def test_the_sampling_channel_replaces_listed_draws_and_keeps_partial_harvests():
     result = _evaluate(
         sampled=[(0, 0), (10, 0.025)],
@@ -138,10 +152,9 @@ def test_an_uncounted_partial_harvest_keeps_the_other_withdrawals(time, ml):
 
 
 @pytest.mark.parametrize("sample", [_sample("S0", None, 30), _sample("S1", 1, None)])
-def test_an_incomplete_analytical_list_is_not_supplied(sample):
+def test_mixed_draw_records_refuse_a_mass_balance(sample):
     result = _evaluate(samples=(sample, _sample("S2", 2, 80)))
-    assert result.value == pytest.approx(1.052632, abs=5e-7)
-    assert result.mass_closure.withdrawal_source == "not_supplied"
+    assert (result.value, result.reason) == (None, "analytical_withdrawal_missing")
 
 
 def test_a_counted_harvest_keeps_an_incomplete_analytical_list_not_supplied():
@@ -152,8 +165,7 @@ def test_a_counted_harvest_keeps_an_incomplete_analytical_list_not_supplied():
             _sample("H5", 5, 20, WithdrawalKind.PARTIAL_HARVEST),
         )
     )
-    assert result.mass_closure.sampled_g == pytest.approx(20)
-    assert result.mass_closure.withdrawal_source == "not_supplied"
+    assert (result.value, result.reason) == (None, "analytical_withdrawal_missing")
 
 
 @pytest.mark.parametrize(

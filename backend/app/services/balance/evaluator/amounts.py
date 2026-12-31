@@ -239,6 +239,9 @@ def evaluate_amount(
         logged=definition.logged_role,
         opening_hours=opening.inoculation_hours if definition.opens_at_inoculation else None,
         closing_hours=closing if productivity else None,
+        final_harvest_hours=facts.withdrawals_for(None).final_harvest_hours
+        if calculation.method != "viable_cell_integrals:v1" and not productivity
+        else None,
         censored_role=censored_role,
     )
     if isinstance(admitted, BalanceResult):
@@ -259,6 +262,7 @@ def evaluate_amount(
         evaluation.channels,
         max_bracket_gap_hours=parameters.max_bracket_gap_hours,
         assay_origins=assay_origins,
+        sample_share_end=closing if productivity else None,
         species_by_role={
             names.get(role, role): code
             for role, code in role_species.items()
