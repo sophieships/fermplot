@@ -49,10 +49,11 @@ it('shows the server tie count for the final value', () => {
 });
 
 describe.each([
-  ['g/L', 'mg/L'],
-  ['mg/L', 'g/L'],
-  ['g/L', 'g/L'],
-] as const)('summary columns for runs in %s and %s', (...units) => {
+  { source: 'shared panel', units: ['g/L', 'g/L'] },
+  { source: 'assay and channel', units: ['g/L', 'mg/L'] },
+  { source: 'assay and channel', units: ['mg/L', 'g/L'] },
+  { source: 'assay and channel', units: ['g/L', 'g/L'] },
+] as const)('$source summary columns in $units', ({ source, units }) => {
   const VALUES = { 'g/L': 0.5, 'mg/L': 500 };
   const mixed = units[0] !== units[1];
 
@@ -70,6 +71,7 @@ describe.each([
       const summary = { last: value, min: value, max: value, mean: value, last_tie_count: 1 };
       if (index > 0) panel.code = JSON.stringify(['titer', unit]);
       panel.name = metricNameWithoutUnit(metric.name, unit);
+      if (source === 'assay and channel' && index === 0) panel.name += ' · assay';
       panel.series = [{ ...panel.series[0], runId: id, summary }];
       return panel;
     });
@@ -77,7 +79,11 @@ describe.each([
       <CohortSummaryTable
         cohort={runs.map(({ id }) => ({ id, name: id, slot: 0, dash: 0, condition: null }))}
         runsById={new Map()}
-        panels={mixed ? panels : [{ ...panels[0], series: panels.flatMap(({ series }) => series) }]}
+        panels={
+          source === 'shared panel'
+            ? [{ ...panels[0], series: panels.flatMap(({ series }) => series) }]
+            : panels
+        }
         metricOptions={[metric]}
         plottedMetrics={[metric]}
         columns={[{ metricCode: 'titer', aggregation, atHours: 5 }]}

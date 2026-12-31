@@ -19,7 +19,7 @@ from app.schemas.series import SeriesDescriptor, SeriesSummary
 from app.services.audit_snapshots import AnalysisWarningCode
 from app.services.channel_decimation import decimate_series
 from app.services.channel_summaries import summarize_readings
-from app.services.comparison_treatments import ComparisonTreatments, TreatmentAssayReadings
+from app.services.comparison_treatments import ComparisonTraces, TreatmentAssayReadings
 from app.services.run_companions import (
     AssayDescriptors,
     admitted_assays,
@@ -241,7 +241,7 @@ class _AssayGroup:
 
 
 def with_comparison_assays(
-    db: Session, prepared: PreparedSeriesRead, treatments: ComparisonTreatments | None = None
+    db: Session, prepared: PreparedSeriesRead, treatments: ComparisonTraces | None = None
 ) -> tuple[PreparedSeriesRead, tuple[PreparedAssaySeries, ...]]:
     """Read assay series from the comparison's workspace-checked runs and snapshot."""
     selection = prepared.selection

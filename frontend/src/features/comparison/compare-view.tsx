@@ -234,7 +234,7 @@ export default function CompareView() {
     });
   }, [comparison]);
 
-  const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError } =
+  const { figure, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError } =
     useCompareExports({
       panels,
       alignment: appliedKind ? eventAlignmentId(appliedKind) : alignment,
@@ -275,7 +275,7 @@ export default function CompareView() {
 
   const seriesHeader = (
     <CompareHeader
-      runCount={selectedRunIds.length}
+      runs={cohort}
       plottedMetricCount={plottedCodes.length}
       availableMetricCount={metrics.length}
       xDomain={xDomain}
@@ -482,6 +482,7 @@ export default function CompareView() {
           </div>
         ) : viewMode === 'overlay' ? (
           <CompareOverlay
+            overlayNotes={figure.overlayNotes}
             panels={panels}
             cohortRunCount={treatments.length || selectedRunIds.length}
             group={group}
@@ -506,7 +507,7 @@ export default function CompareView() {
             units={units}
             slotColor={slotColor}
             highlightRunId={highlight.runId}
-            onExportPanel={exportPanel}
+            figure={figure}
             onExportCsv={exportCsv}
             onViewAsTable={setTableCode}
           />
