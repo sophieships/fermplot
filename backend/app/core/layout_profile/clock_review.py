@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, Field
 
-from app.core.clock import utc_now
 from app.core.digests import sha256_hex
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LayoutRefusal
@@ -24,6 +23,7 @@ class ClockChoice(GrammarModel):
     row: int = Field(ge=1)
     column: int = Field(ge=0)
     recorded_at: AwareDatetime
+    uploaded_at: AwareDatetime
     start_at: datetime | None
 
 
@@ -55,6 +55,10 @@ class RecordingClock:
     ) -> None:
         self.choice = choice if choice is not None and choice.sha256 == sha256_hex(data) else None
         self.uploaded_at = uploaded_at
+        if self.choice is not None and (
+            uploaded_at is None or self.choice.uploaded_at < uploaded_at
+        ):
+            self.uploaded_at = self.choice.uploaded_at
         self.previous: dict[tuple[int, str | None], datetime] = {}
         self.active: set[tuple[int, str | None]] = set()
         self.finished: set[tuple[int, str | None]] = set()
@@ -81,10 +85,8 @@ class RecordingClock:
         previous = self.previous.get(key)
         self.previous[key] = stamp.utc
         uploaded = self.uploaded_at
-        if uploaded is None and choice is None:
-            return stamp
         if uploaded is None:
-            uploaded = utc_now()
+            return stamp
         suspect = outside_window(stamp, uploaded)
         if not suspect:
             if key in self.active:
@@ -101,6 +103,7 @@ class RecordingClock:
                     "row": row,
                     "column": column,
                     "recorded_at": stamp.utc.isoformat(),
+                    "uploaded_at": uploaded.isoformat(),
                     "instrument_date": _instrument_time(stamp).date().isoformat(),
                     "previous": previous.isoformat() if previous is not None else None,
                 },
@@ -123,7 +126,7 @@ class RecordingClock:
         if not self.report:
             self.report = {
                 "clock_review": {
-                    **choice.model_dump(mode="json"),
+                    **choice.model_dump(mode="json", exclude={"uploaded_at"}),
                     "shift_seconds": shift.total_seconds(),
                 }
             }

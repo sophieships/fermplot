@@ -33,6 +33,7 @@ def _choose(data, prompt, start):
         "row": prompt["row"],
         "column": prompt["column"],
         "recorded_at": prompt["recorded_at"],
+        "uploaded_at": prompt["uploaded_at"],
         "start_at": start,
     }
     return parse_profile(json.dumps(layout))
@@ -157,6 +158,7 @@ def test_two_clocks_only_shift_the_confirmed_column_in_the_upload_zone():
         column=0,
         row=2,
         recorded_at="2000-01-01T00:00Z",
+        uploaded_at=UPLOADED.isoformat(),
         start_at="2026-01-01T01:00",
     )
     rows = execute(
@@ -175,6 +177,7 @@ def test_alternating_vessels_share_the_source_clock_anchor():
         column=0,
         row=2,
         recorded_at="2000-01-01T00:00Z",
+        uploaded_at=UPLOADED.isoformat(),
         start_at="2026-01-01T00:00Z",
     )
     other = select_series(parse_profile(json.dumps(doc)), "B")

@@ -34,10 +34,11 @@ export function ControllerClockQuestion({
   const [runId, setRunId] = useState('');
   const runs = useUploadRuns();
   const last = runs.data?.runs.find((run) => run.id === runId)?.run_end_ts_utc;
-  const { row, column, recorded_at, previous, instrument_date } = context;
+  const { row, column, recorded_at, uploaded_at, previous, instrument_date } = context;
   if (
     typeof row !== 'number' ||
     typeof column !== 'number' ||
+    typeof uploaded_at !== 'string' ||
     typeof recorded_at !== 'string' ||
     typeof instrument_date !== 'string'
   ) {
@@ -47,7 +48,7 @@ export function ControllerClockQuestion({
   const day = date.format(new Date(instrument_date));
   const zone = timezone || 'UTC';
   const choose = (value: string | null) =>
-    onReview({ sha256, row, column, recorded_at, start_at: value }, runId);
+    onReview({ sha256, row, column, recorded_at, uploaded_at, start_at: value }, runId);
   return (
     <fieldset className="mx-auto max-w-lg space-y-3" disabled={busy}>
       <legend className="font-medium">

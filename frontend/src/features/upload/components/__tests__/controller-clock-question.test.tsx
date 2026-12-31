@@ -36,6 +36,7 @@ async function reviewReset(previous: string | null = null) {
             row: previous ? 5 : 4,
             previous,
             recorded_at: '2000-01-01T00:00:10Z',
+            uploaded_at: '2026-11-02T12:00:00Z',
             instrument_date: '2000-01-01',
           },
         },
@@ -76,6 +77,7 @@ it('leaves the start blank, shows the selected run’s last reading and approves
     row: 4,
     column: 0,
     recorded_at: '2000-01-01T00:00:10Z',
+    uploaded_at: '2026-11-02T12:00:00Z',
     start_at: '2026-11-01T13:00:00.000Z',
   });
 });
