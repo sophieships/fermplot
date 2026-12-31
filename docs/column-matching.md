@@ -16,8 +16,10 @@ A trailing F-number or tank number stays part of the name. Only gas fractions
 accept ppm, and values still need a catalogue conversion.
 
 Controller targets such as `pH.SP` and `Temperature SP` have their own metrics.
-A bare `Flow` tag does not specify a feed or a vessel flow. A reactor prefix
-alone does not settle this. Redox in mV still needs confirmation because
+An exact lab metric name takes precedence over new assay and controller terms
+when the reported unit is compatible. Competing lab names still require review.
+Without a lab definition, a bare `Flow` tag does not specify a feed or a vessel flow.
+A reactor prefix alone does not settle this. Redox in mV still needs confirmation because
 that unit can also identify a raw signal.
 
 As with lactate and acetate, acid and anion synonyms share one fixed species

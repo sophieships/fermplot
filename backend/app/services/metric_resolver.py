@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.gas_references import excluded_quantity_kinds, is_gas_volume_rate, is_setpoint_label
 from app.core.layout_profile import trailing_unit
-from app.core.metric_terms import EXPORT_TERMS
+from app.core.metric_terms import EXPORT_TERMS, SUPPLEMENTAL_TERMS
 from app.core.quantity_kinds import CUMULATIVE_KINDS, GAS_FLOW_KINDS
 from app.core.record_producers import (
     NEUTRAL,
@@ -18,11 +18,17 @@ from app.core.record_producers import (
     is_wavelength,
     stated_unit,
 )
+from app.db.seeds.analytes import ANALYTE_METRICS
+from app.db.seeds.process_signals import PROCESS_SIGNALS
 from app.models.domain import MeasurementType, Species, Unit
 from app.services.species_conversion import paired_root
 from app.services.unit_conversion import conversion_root
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
+_PRESET_TERMS = {
+    metric["code"]: {metric["code"], metric["name"], *metric["alternative_names"]}
+    for metric in (*ANALYTE_METRICS, *PROCESS_SIGNALS)
+}
 _SUBSCRIPTS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
 
 
@@ -156,6 +162,7 @@ class MetricResolver:
         metrics = db.query(MeasurementType).filter(MeasurementType.is_active.is_(True)).all()
         self._prefix: dict[str, set[MeasurementType]] = {}
         self._exact: dict[str, set[MeasurementType]] = {}
+        self._explicit: dict[str, set[MeasurementType]] = {}
         self._terms: dict[MeasurementType, set[str]] = {}
         self._dimensions: dict[str, Unit] = {}
         self._conflicts: set[tuple[str, MeasurementType]] = set()
@@ -166,11 +173,14 @@ class MetricResolver:
             terms: set[str] = set()
             self._terms[metric] = terms
             self._prefix.setdefault(_fold(metric.name).split(" ")[0], set()).add(metric)
+            preset = _PRESET_TERMS.get(metric.code, ())
+            supplemental = SUPPLEMENTAL_TERMS.get(metric.code, ())
             for term in (
                 metric.code,
                 metric.name,
                 *(metric.alternative_names or []),
                 *EXPORT_TERMS.get(metric.code, ()),
+                *supplemental,
             ):
                 key = _fold(term)
                 suffix = trailing_unit(term)
@@ -184,6 +194,8 @@ class MetricResolver:
                     continue
                 terms.add(key)
                 self._exact.setdefault(key, set()).add(metric)
+                if term not in preset and term not in supplemental:
+                    self._explicit.setdefault(key, set()).add(metric)
                 if _contradicts(key, metric, self._species):
                     self._conflicts.add((key, metric))
 
@@ -326,6 +338,10 @@ class MetricResolver:
             if len(supplied) != 1 or None in supplied:
                 return self._question(matches)
         valid = [m for m in matches if all(self._compatible(m, name, s) for s in symbols or {""})]
+        if len(matches) > 1 and len(explicit := self._explicit.get(name, set())) == 1:
+            (metric,) = explicit
+            if metric in valid and name == _fold(metric.name):
+                return ResolveResult(metric, 100.0, [(metric, 100.0)])
         if len(valid) == 1 and (len(matches) == 1 or name in {"po2", "feed rate", "feed pump"}):
             return ResolveResult(valid[0], 100.0, [(valid[0], 100.0)])
         return self._question(matches)

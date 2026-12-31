@@ -18,6 +18,7 @@ from app.services.unit_resolution import (
     assay_species_basis,
     load_unit_resolver,
 )
+from tests.factories.catalogue_metrics import create_metric
 from tests.unit_resolution_support import (
     adopt_default_units,
     channel_rows,
@@ -189,3 +190,41 @@ def test_controller_upload_keeps_the_target_apart_from_the_reading(
     flow = mapping_for(run, "Flow (L/h)")
     assert flow.measurement_type_id is None and flow.candidates_json
     assert "reactor_flow" in flow.candidates_json
+
+
+def test_new_presets_and_export_aliases_keep_the_labs_exact_names(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        for metric in db.scalars(
+            select(MeasurementType).where(
+                MeasurementType.code.in_(
+                    ["lysine_conc", "stirrer_torque", "reactor_flow", "conductivity"]
+                )
+            )
+        ):
+            db.delete(metric)
+        db.commit()
+    lysine = create_metric("lysine")
+    torque = create_metric("lab_torque", name="Torque")
+    flow = create_metric("lab_flow", name="Flow")
+    conductivity = create_metric("lab_conductivity", name="Conductivity")
+    adopt_default_units(
+        {"lysine": "g/L", "lab_torque": "N·m", "lab_flow": "L/h", "lab_conductivity": "mS/cm"}
+    )
+    with SessionLocal() as db:
+        seed_metrics(db)
+    run = create_run("After upgrade")
+    data = "Time (h),Lysine (g/L),Torque (N.m),Flow (L/h),Conductivity (mS/cm)\n0,3.2,0.2,4.5,8.4\n"
+    detail = ingest(client, auth, "lab.csv", data, run)
+    assert detail["status"] == "completed", detail
+    for heading, metric_id, value in [
+        ("Lysine (g/L)", lysine, 3.2),
+        ("Torque (N.m)", torque, 0.2),
+        ("Flow (L/h)", flow, 4.5),
+        ("Conductivity (mS/cm)", conductivity, 8.4),
+    ]:
+        (channel,) = channel_rows(run, heading)
+        assert channel.measurement_type_id == metric_id
+        assert channel.value == [value]
