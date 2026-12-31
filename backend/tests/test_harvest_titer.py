@@ -71,6 +71,7 @@ def test_mass_fraction_plan_stales_when_its_output_conversion_changes(responses)
     assert stale.status_code == 409, stale.text
     assert stale.json()["detail"] == {
         "code": "pilot_plan_stale",
+        "metric_code": "product_mass_fraction",
         "changed_rows": [{"table": "units", "key": str(output_id)}],
     }
 

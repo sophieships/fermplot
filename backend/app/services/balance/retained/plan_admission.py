@@ -2,13 +2,12 @@
 
 from collections.abc import Mapping
 from functools import cached_property, lru_cache, partial
-from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType
+from app.models.domain import MeasurementType, PilotCatalogueRegistration
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.experiment_responses import ResponseSpec
@@ -21,7 +20,8 @@ from app.services.balance.retained.run_channels import (
     run_gas_policy,
 )
 from app.services.balance.run_facts import RunFacts, read_run_facts
-from app.services.pilot_catalogue_plans import plan_admission_refusal
+from app.services.pilot_catalogue_plans import approval_refusal, plan_admission_refusal
+from app.services.pilot_plan_selection import plan_changes
 
 
 def _missing_balance_approval(inputs: Mapping[str, SpecInput], approved: set[UUID]) -> str | None:
@@ -56,17 +56,49 @@ class BalanceRunInputs:
 class ResponsePlanAdmission:
     """Check the active plan against authored inputs and the run channels they use."""
 
-    def __init__(self, db: Session, plan: dict[str, Any]) -> None:
-        self.plan = plan
-        self.approved = {UUID(entry["metric_id"]) for entry in plan["metrics"]}
+    def __init__(
+        self,
+        db: Session,
+        registration: PilotCatalogueRegistration,
+        epoch: int,
+        *,
+        strict: bool = False,
+    ) -> None:
+        self.plan = registration.plan
+        self.changes = plan_changes(db, registration, epoch)
+        self.strict = strict
+        self.missing_code: str | None = None
+        self.approved = {
+            UUID(entry["metric_id"]) for entry in self.plan["metrics"]
+        } - self.changes.keys()
         self.balance = BalanceRunInputs(db)
+
+    def _check(self, inputs: Mapping[str, SpecInput]) -> str | None:
+        self.missing_code = None
+        if self.strict:
+            for given in inputs.values():
+                if (rows := self.changes.get(given.metric_id)) is not None:
+                    raise approval_refusal(
+                        self.balance.db, given.metric_id, "pilot_plan_stale", changed_rows=rows
+                    )
+                if given.metric_id not in self.approved:
+                    if (
+                        metric := self.balance.db.get(MeasurementType, given.metric_id)
+                    ) is not None:
+                        self.missing_code = metric.code
+                    break
+        return _missing_balance_approval(inputs, self.approved)
 
     def spec_refusal(self, spec: ResponseSpec) -> tuple[str, str | None] | None:
         """Check approvals that apply to a version across all its selected runs."""
         if isinstance(spec, ScientificSpecV1):
-            code = plan_admission_refusal(self.plan, spec=spec)
+            code = (
+                "metric_not_approved"
+                if self._check({"input": spec.input}) is not None
+                else plan_admission_refusal(self.plan, spec=spec)
+            )
             return (code, None) if code is not None else None
-        key = _missing_balance_approval(spec_inputs(spec), self.approved)
+        key = self._check(spec_inputs(spec))
         return ("metric_not_approved", key) if key is not None else None
 
     def run_refusal(self, workspace_id: UUID, run_id: UUID, spec: ResponseSpec) -> str | None:
@@ -75,7 +107,7 @@ class ResponsePlanAdmission:
             return None
         channels, _, _ = self.balance.inputs(workspace_id, run_id, spec)
         channels.pop(REPORTED_IVCD_INPUT, None)
-        return _missing_balance_approval(channels, self.approved)
+        return self._check(channels)
 
 
 def balance_approvals(

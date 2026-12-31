@@ -1,14 +1,12 @@
 """Trusted registration and activation of reviewed pilot catalogue plans.
 
-Registration is a private operator database operation. The plan's reviewer field is a
-recorded human-review assertion; nothing here treats it as a permission. Admission and
-publication read the active registration under a shared lock and refuse when it is
-absent or superseded. Admission also checks the catalogue rows the plan approves.
+The reviewer field records a review and grants no permission. Admission and publication
+lock the selected registration and refuse superseded plans. Admission checks each
+requested metric against the catalogue rows covered by its approval.
 """
 
-import json
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -19,17 +17,25 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AuditAction,
+    MeasurementType,
     PilotCatalogueRegistration,
     TargetType,
 )
+from app.schemas.balance_specs import spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.catalogue_status import PilotPlanState
+from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import load_bounded_catalogue, validate_pilot_catalogue
 from app.services.catalogue_validation import CatalogueTooLarge
-from app.services.pilot_plan_selection import active_plan_registration, current_schema
+from app.services.pilot_plan_selection import (
+    active_plan_registration,
+    current_plan,
+    current_schema,
+    plan_changes,
+)
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_rate_units import load_rate_units
@@ -50,7 +56,12 @@ def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict[str, Any], str]:
 
 
 def register_pilot_plan(
-    db: Session, *, plan: PilotCataloguePlan, operator: str, activate: bool
+    db: Session,
+    *,
+    plan: PilotCataloguePlan,
+    operator: str,
+    activate: bool,
+    audit: AuditContext | None = None,
 ) -> tuple[PilotCatalogueRegistration, dict[str, Any]]:
     """Validate, register and optionally activate a reviewed plan in the caller's transaction.
 
@@ -86,7 +97,7 @@ def register_pilot_plan(
     registration_key = signed_lock_key(f"pilot-catalogue-registration:{digest}:{epoch}".encode())
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": registration_key})
     fence_catalog_epoch(db, epoch)
-    ctx = AuditContext(actor_name=operator, source="system")
+    ctx = audit or AuditContext(actor_name=operator, source="system")
     registration = db.execute(
         select(PilotCatalogueRegistration).where(
             PilotCatalogueRegistration.plan_digest == digest,
@@ -127,7 +138,7 @@ def register_pilot_plan(
         db.add(registration)
         db.flush()
     if active is not None:
-        activate_registration(db, registration, operator=operator, active=active)
+        activate_registration(db, registration, operator=operator, active=active, audit=ctx)
     return registration, report
 
 
@@ -137,6 +148,7 @@ def activate_registration(
     *,
     operator: str,
     active: ActivePilotCataloguePlan,
+    audit: AuditContext | None = None,
 ) -> ActivePilotCataloguePlan:
     """Point the already-locked singleton control row at ``registration`` and audit it."""
     if active.registration_id == registration.id:
@@ -151,7 +163,7 @@ def activate_registration(
     db.flush()
     stage_required_audit(
         db,
-        ctx=AuditContext(actor_name=operator, source="system"),
+        ctx=audit or AuditContext(actor_name=operator, source="system"),
         action=AuditAction.UPDATE,
         target_type=TargetType.PILOT_CATALOGUE_PLAN,
         target_id=str(registration.id),
@@ -166,11 +178,6 @@ def activate_registration(
     return active
 
 
-def registered_plan(registration: PilotCatalogueRegistration) -> PilotCataloguePlan:
-    """Rebuild the strict plan model from its retained JSON through the JSON path."""
-    return PilotCataloguePlan.model_validate_json(json.dumps(registration.plan))
-
-
 def active_plan_state(db: Session) -> PilotPlanState:
     """Report whether the active registration still admits work under this catalogue."""
     registration = active_plan_registration(db)
@@ -178,45 +185,45 @@ def active_plan_state(db: Session) -> PilotPlanState:
         return "none"
     if not current_schema(registration.plan):
         return "stale"
-    if changed_plan_rows(db, registration, read_catalog_epoch(db)) is not None:
-        return "stale"
-    return "current"
+    return "current" if current_plan(db, registration, read_catalog_epoch(db)).metrics else "stale"
 
 
-def changed_plan_rows(
-    db: Session,
-    registration: PilotCatalogueRegistration,
-    epoch: int,
-    *,
-    catalogue: ResponseCatalogue | None = None,
-) -> list[dict[str, str]] | None:
-    """Return changed row keys, or None if current."""
-    approved = registration.approved_catalogue
-    if registration.catalogue_epoch == epoch:
-        return None
-    current = (catalogue or ResponseCatalogue.load(db)).plan_dependencies(
-        registered_plan(registration)
+def approval_refusal(db: Session, metric_id: UUID, code: str, **fields: object) -> Refusal:
+    """Name the global metric a scientist can open in Metrics."""
+    metric = db.get(MeasurementType, metric_id)
+    if metric is not None:
+        fields["metric_code"] = metric.code
+    return Refusal(RefusalKind.CONFLICT, code, detail_fields=fields)
+
+
+def inactive_plan_refusal(db: Session, spec: ResponseSpec) -> Refusal:
+    """Identify the first required approval for an installation without a plan."""
+    given = (
+        spec.input
+        if isinstance(spec, ScientificSpecV1)
+        else next(iter(spec_inputs(spec).values()), None)
     )
-    if current["digest"] == approved["digest"]:
-        return None
-    changed = []
-    for table, rows in current["rows"].items():
-        before = approved["rows"][table]
-        changed.extend(
-            {"table": table, "key": key}
-            for key in sorted(rows.keys() | before.keys())
-            if rows.get(key) != before.get(key)
-        )
-    return changed
+    if given is None:
+        return Refusal(RefusalKind.CONFLICT, "pilot_plan_inactive")
+    return approval_refusal(db, given.metric_id, "pilot_plan_inactive")
 
 
 def require_current_plan_catalogue(
-    db: Session, registration: PilotCatalogueRegistration, epoch: int
+    db: Session,
+    registration: PilotCatalogueRegistration,
+    epoch: int,
+    metric_ids: set[UUID],
 ) -> None:
-    """Refuse scientific work when its approved catalogue rows no longer match."""
-    changed_rows = changed_plan_rows(db, registration, epoch)
-    if changed_rows is not None:
-        raise Refusal(RefusalKind.CONFLICT, "pilot_plan_stale", changed_rows=changed_rows)
+    """Refuse if a requested input is unapproved or has drifted since approval."""
+    changes = plan_changes(db, registration, epoch)
+    approved = {UUID(item["metric_id"]) for item in registration.plan["metrics"]}
+    for metric_id in sorted(metric_ids):
+        if metric_id in changes:
+            raise approval_refusal(
+                db, metric_id, "pilot_plan_stale", changed_rows=changes[metric_id]
+            )
+        if metric_id not in approved:
+            raise approval_refusal(db, metric_id, "metric_not_approved")
 
 
 def plan_admission_refusal(plan: dict[str, Any], *, spec: ScientificSpecV1) -> str | None:

@@ -105,6 +105,7 @@ def test_release_withholds_a_payload_when_its_plan_becomes_stale(
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == {
         "code": "pilot_plan_stale",
+        "metric_code": "synthetic_titer",
         "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
     }
     assert _only_preview(previewable.engine).payload is None

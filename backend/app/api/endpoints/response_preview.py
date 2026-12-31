@@ -27,6 +27,7 @@ from app.db.transaction_budget import TransactionBudgetExceeded, transaction_bud
 from app.kernel.database_waits import is_bounded_wait_error
 from app.kernel.refusals import Refusal
 from app.schemas.auth import Principal
+from app.schemas.balance_specs import spec_inputs
 from app.schemas.response_preview import (
     PREVIEW_REQUEST_BYTES,
     BalancePreviewRequest,
@@ -35,7 +36,7 @@ from app.schemas.response_preview import (
 )
 from app.schemas.retained_balance import BalanceResponsePreview
 from app.services.balance.retained import preview_balance
-from app.services.pilot_catalogue_plans import require_current_plan_catalogue
+from app.services.pilot_catalogue_plans import inactive_plan_refusal, require_current_plan_catalogue
 from app.services.pilot_plan_selection import active_plan
 from app.services.response_preview import (
     PreviewBusy,
@@ -169,8 +170,13 @@ def _balance_preview(
         check_preview_visibility(db, workspace_id, experiment_id, body.run_id, body.spec)
         plan = active_plan(db)
         if plan is None:
-            raise preview_refusal("pilot_plan_inactive")
-        require_current_plan_catalogue(db, plan.registration, read_catalog_epoch(db))
+            raise inactive_plan_refusal(db, body.spec)
+        require_current_plan_catalogue(
+            db,
+            plan.registration,
+            read_catalog_epoch(db),
+            {item.metric_id for item in spec_inputs(body.spec).values()},
+        )
         try:
             preview = preview_balance(
                 db,

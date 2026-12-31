@@ -6,6 +6,18 @@ design-of-experiments methods live in [`docs/statistical-methods.md`](statistica
 Authoritative input schemas, refusal codes, and edge-case rules live in the backend
 services and their `@pytest.mark.reference` tests.
 
+## Calculation approvals
+
+An approval binds a metric to its canonical unit, permitted source units and missing-unit
+decision. New installations adopt a missing unit only for pH and OD600. A label that
+does not resolve is never a missing unit. Only the reviewed fit, input basis and output
+unit can produce a rate. See [installation and review](ops/scientific-readiness.md#first-install-and-upgrades).
+
+The active plan checks each input against the reviewed metric definition, conversion
+chains, ambiguous symbol claims, species and rate relationships. An unrelated metric or
+an unambiguous new spelling does not suspend an approval. Review never rewrites older
+observations or repairs their evidence.
+
 ## Scalar methods
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric

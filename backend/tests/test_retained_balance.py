@@ -379,6 +379,7 @@ def test_balance_preview_refuses_busy_storage_and_changed_catalogue_states(lab, 
     assert response.status_code == 409, response.text
     assert response.json()["detail"] == {
         "code": "pilot_plan_stale",
+        "metric_code": "glucose",
         "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
     }
     assert response.headers["Cache-Control"] == "private, no-store"

@@ -9,7 +9,14 @@ from pydantic import MISSING, BaseModel, ConfigDict, Field, field_validator, mod
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
 from app.core.quantity_kinds import QuantityKind
-from app.schemas.common import JsonInteger, ResponseModel, StrictNumber
+from app.schemas.common import (
+    Closed,
+    Digest,
+    JsonInteger,
+    ResponseModel,
+    StrictNumber,
+    allow_omitted_response_fields,
+)
 from app.services.quality_rules import validate_rule_configs
 
 Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
@@ -139,11 +146,30 @@ class MetricUpdate(BaseModel):
         return self
 
 
+class MetricApproval(Closed):
+    review_digest: Digest
+    absent_unit: Literal["withhold", "adopt_canonical"]
+
+
+class CalculationReview(ResponseModel):
+    status: Literal["approved", "pending", "needs_unit", "invalid_unit", "operator_review"]
+    unit: str | None = None
+    dimension: str | None = None
+    conversion: str | None = None
+    absent_unit: Literal["withhold", "adopt_canonical"] | None = None
+    review_digest: Digest | None = None
+
+
 class MetricResponse(MetricBase, ResponseModel):
     """Full metric response with all fields."""
 
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(
+        from_attributes=True,
+        populate_by_name=True,
+        json_schema_extra=allow_omitted_response_fields("calculation"),
+    )
 
+    calculation: CalculationReview | None = Field(default=None, exclude_if=lambda v: v is None)
     display_name: str = Field(min_length=1)
     validation_min: Optional[float] = Field(None, validation_alias="valid_range_min")
     validation_max: Optional[float] = Field(None, validation_alias="valid_range_max")
@@ -221,5 +247,6 @@ class MetricListResponse(OffsetPage):
     """Paginated list of metrics."""
 
     paging_after = "metrics"
+    approved_codes: list[str] = Field(default_factory=list)
     metrics: list[MetricListItem]
     total: int = Field(..., ge=0)

@@ -17,6 +17,7 @@ from app.core.quantity_kinds import (
     PAIRED_TITER_SOURCE_UNITS,
     TITER_MASS_CONCENTRATION_UNIT,
 )
+from app.db.scientific_read import read_catalog_epoch
 from app.models.domain import (
     MeasurementType,
     ScientificRateUnit,
@@ -29,7 +30,6 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricAppro
 from app.schemas.retained_balance_results import balance_catalog_symbol, balance_output_identity
 from app.schemas.run_solutions import SpeciesLineDeclaration
 from app.schemas.scientific_specs import BalanceMethod, ScientificSpecV1
-from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_rate_units import matching_rate_approval
 from app.services.unit_resolution import symbol_lookup_key
 
@@ -44,6 +44,7 @@ class CatalogueDependencies(TypedDict):
 
     digest: str
     rows: dict[str, dict[str, str]]
+    owners: dict[str, dict[str, list[str]]]
 
 
 @dataclass(frozen=True)
@@ -226,23 +227,15 @@ class ResponseCatalogue:
             ASCII_COMPACT_FINITE_STR,
         )
 
-    def plan_dependencies(self, plan: PilotCataloguePlan) -> CatalogueDependencies:
+    def plan_dependencies(
+        self, plan: PilotCataloguePlan, *, legacy: bool = False
+    ) -> CatalogueDependencies:
         """Hash the union of the catalogue rows covered by every reviewed approval."""
         metrics = self.db.scalars(
             select(MeasurementType)
             .where(MeasurementType.id.in_([approval.metric_id for approval in plan.metrics]))
             .execution_options(populate_existing=True)
         ).all()
-        paired_symbols = {
-            symbol
-            for metric in metrics
-            if (kind := metric.quantity_kind) is not None and kind in PAIRED_TITER_SOURCE_UNITS
-            for symbol in (
-                TITER_MASS_CONCENTRATION_UNIT,
-                PAIRED_TITER_SOURCE_UNITS[kind],
-                PAIRED_TITER_PARTNER_UNITS[kind],
-            )
-        }
         output_ids = [pin.output_unit_id for pin in plan.rate_units or ()]
         rates = (
             self.db.scalars(
@@ -253,23 +246,75 @@ class ResponseCatalogue:
             if output_ids
             else ()
         )
-        seeds = (
-            *(approval.canonical_unit_id for approval in plan.metrics),
-            *(unit_id for approval in plan.metrics for unit_id in approval.source_unit_ids),
-            *(unit.id for unit in self.units.values() if unit.symbol in paired_symbols),
-            *output_ids,
-            *(rate.numerator_unit_id for rate in rates),
+        by_id = {metric.id: metric for metric in metrics}
+        by_output = {rate.output_unit_id: rate for rate in rates}
+        species, parts = self._species_rows(metrics, ())
+        tables = (
+            "measurement_types",
+            "units",
+            "unit_aliases",
+            "species",
+            "species_parts",
+            "scientific_rate_units",
         )
-        hashes = {
-            table: {
-                ":".join(_row_key(row)): canonical_digest(
-                    _row_content(row), ASCII_COMPACT_FINITE_STR
-                )
-                for row in rows
-            }
-            for table, rows in self._scope_rows(metrics, seeds, rates).items()
+        hashes: dict[str, dict[str, str]] = {table: {} for table in tables}
+        owners: dict[str, dict[str, list[str]]] = {table: {} for table in tables}
+
+        def include(row: CatalogueRow, owner: UUID) -> None:
+            table = row.__tablename__
+            key = ":".join(_row_key(row))
+            if key not in hashes[table]:
+                content = _row_content(row)
+                if isinstance(row, MeasurementType) and not legacy:
+                    # Adding a matching name also advances these two bookkeeping fields.
+                    for field in ("alternative_names", "updated_at", "current_version"):
+                        content.pop(field)
+                hashes[table][key] = canonical_digest(content, ASCII_COMPACT_FINITE_STR)
+            owners[table].setdefault(key, []).append(str(owner))
+
+        for approval in plan.metrics:
+            metric_id = approval.metric_id
+            metric = by_id.get(metric_id)
+            if metric is None:
+                continue
+            include(metric, metric_id)
+            codes = {metric.species, metric.reported_as} - {None}
+            while (
+                extra := {part.gives_species for part in parts if part.species_code in codes}
+                - codes
+            ):
+                codes.update(extra)
+            for species_row in species:
+                if species_row.code in codes:
+                    include(species_row, metric_id)
+            for part in parts:
+                if part.species_code in codes:
+                    include(part, metric_id)
+            seeds: set[UUID | None] = {approval.canonical_unit_id, *approval.source_unit_ids}
+            kind = metric.quantity_kind
+            paired = kind is not None and kind in PAIRED_TITER_SOURCE_UNITS
+            if paired and kind is not None:
+                symbols = {
+                    TITER_MASS_CONCENTRATION_UNIT,
+                    PAIRED_TITER_SOURCE_UNITS[kind],
+                    PAIRED_TITER_PARTNER_UNITS[kind],
+                }
+                seeds.update(unit.id for unit in self.units.values() if unit.symbol in symbols)
+            for rate in approval.rate_approvals or ():
+                seeds.add(rate.output_unit_id)
+                if (relation := by_output.get(rate.output_unit_id)) is not None:
+                    include(relation, metric_id)
+                    seeds.add(relation.numerator_unit_id)
+            unit_ids, aliases = self._unit_rows(seeds, (), tree=legacy or paired)
+            for unit_id in unit_ids:
+                include(self.units[unit_id], metric_id)
+            for alias in aliases:
+                include(alias, metric_id)
+        return {
+            "digest": canonical_digest(hashes, ASCII_COMPACT_FINITE_STR),
+            "rows": hashes,
+            "owners": owners,
         }
-        return {"digest": canonical_digest(hashes, ASCII_COMPACT_FINITE_STR), "rows": hashes}
 
     def _scope_rows(
         self,
@@ -280,6 +325,20 @@ class ResponseCatalogue:
         species_codes: Iterable[str] = (),
         lookup_keys: Collection[str] = (),
     ) -> dict[str, Iterable[CatalogueRow]]:
+        unit_ids, aliases = self._unit_rows(seeds, lookup_keys)
+        species, parts = self._species_rows(metrics, species_codes)
+        return {
+            "measurement_types": metrics,
+            "units": (self.units[unit_id] for unit_id in unit_ids),
+            "unit_aliases": aliases,
+            "species": species,
+            "species_parts": parts,
+            "scientific_rate_units": rates,
+        }
+
+    def _unit_rows(
+        self, seeds: Iterable[UUID | None], lookup_keys: Collection[str], *, tree: bool = True
+    ) -> tuple[set[UUID], list[UnitAlias]]:
         if lookup_keys:
             seeds = (
                 *seeds,
@@ -294,28 +353,20 @@ class ResponseCatalogue:
                     if symbol_lookup_key(alias.alias) in lookup_keys
                 ),
             )
-        tree = self._walk_units(seeds, tree=True)
+        tree_ids = self._walk_units(seeds, tree=tree)
         keys = set(lookup_keys) | {
-            symbol_lookup_key(self.units[unit_id].symbol) for unit_id in tree
+            symbol_lookup_key(self.units[unit_id].symbol) for unit_id in tree_ids
         }
         keys.update(
-            symbol_lookup_key(alias.alias) for alias in self.aliases if alias.unit_id in tree
+            symbol_lookup_key(alias.alias) for alias in self.aliases if alias.unit_id in tree_ids
         )
         aliases = [alias for alias in self.aliases if symbol_lookup_key(alias.alias) in keys]
         claimants = {
             unit.id for unit in self.units.values() if symbol_lookup_key(unit.symbol) in keys
         }
         claimants.update(alias.unit_id for alias in aliases)
-        unit_ids = tree | self._walk_units(claimants - tree, tree=False)
-        species, parts = self._species_rows(metrics, species_codes)
-        return {
-            "measurement_types": metrics,
-            "units": (self.units[unit_id] for unit_id in unit_ids),
-            "unit_aliases": aliases,
-            "species": species,
-            "species_parts": parts,
-            "scientific_rate_units": rates,
-        }
+        unit_ids = tree_ids | self._walk_units(claimants - tree_ids, tree=False)
+        return unit_ids, aliases
 
 
 def _approval_content(approval: PilotMetricApproval) -> dict[str, object]:

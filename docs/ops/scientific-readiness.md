@@ -63,10 +63,28 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
   exec -T backend python -m app.db.seeds.runner stale-count
 ```
 
+## First install and upgrades
+
+New lab and development installs use the reviewed [release decisions](../../backend/app/db/seeds/starter.json)
+on the first metric seed. Unit entries give dimension, root symbol, multiplier and offset.
+The release activates the reviewed rates in the same transaction. Foam proxy has no
+canonical unit and stays outside the plan.
+
+The first lab workspace and seeded development workspaces get a 2 GiB allowance for
+retained results after a volume measurement. Writes must leave 1 GiB free. Existing
+storage plans remain in effect. Use the retained-storage command to review or change
+the limits.
+
+Upgrades keep the selected registration, including an untouched release plan. New or
+changed definitions wait for review. In **Metrics**, an installation administrator can
+approve a metric's default unit and decide how to handle missing file units. The new
+registration retains the other current approvals. Previous registrations remain in the
+audit history. Use a reviewed plan file for additional source units, rates or repeat limits.
+
 ## Pilot plan reactivation
 
-Previews and refresh jobs refuse (`pilot_plan_inactive` / `pilot_plan_stale`) until an
-approved catalog plan is registered and active for the current catalog snapshot. When
+Previews and refresh jobs require an active plan and current approvals for their inputs.
+A changed conversion withholds the metrics that depend on it. When
 `alpha_smoke` exits `3` (`pilot plan current` fails), inspect the live snapshot first
 (using `dcp` from [`deploy-production.md`](deploy-production.md#stack-and-health-checks),
 i.e. `docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml`):

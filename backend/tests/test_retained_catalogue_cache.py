@@ -13,7 +13,8 @@ from app.db.engines import create_utc_engine
 from app.models.domain import MeasurementType, PilotCatalogueRegistration, Unit
 from app.services import retained_catalogue
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
-from app.services.pilot_catalogue_plans import register_pilot_plan, registered_plan
+from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.pilot_plan_selection import registered_plan
 from app.services.retained_catalogue import load_catalogue
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_catalog import read_catalog_epoch, scientific_catalog_fingerprint

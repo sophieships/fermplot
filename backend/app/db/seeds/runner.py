@@ -9,6 +9,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.species import seed_species
+from app.db.seeds.starter import seed_approvals, starter_storage
 from app.db.seeds.workspaces import PERSONAS, WORKSPACES, PersonaSeed, membership_id
 from app.models.domain import (
     MeasurementType,
@@ -28,13 +29,14 @@ def cli() -> None:
 
 @cli.command()
 @click.option("--dry-run", is_flag=True, help="Show what would be created without making changes")
-def metrics(dry_run: bool) -> None:
+@click.option("--starter", is_flag=True, help="Install release approvals on the first seed")
+def metrics(dry_run: bool, starter: bool) -> None:
     """Seed the species catalogue and the common bioprocess metrics."""
     from app.db.database import SessionLocal
 
     db = SessionLocal()
     try:
-        seed_metrics(db, dry_run)
+        seed_metrics(db, dry_run, starter=starter)
     except Exception as e:  # CLI boundary: roll back, report, exit 1
         db.rollback()
         click.echo(f"Error seeding metrics: {e}", err=True)
@@ -195,6 +197,7 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
     _preflight_membership_identities(db)
 
     action_count = 0
+    created_workspaces = []
     for workspace_seed in WORKSPACES:
         workspace = _require_seed_identity(
             db,
@@ -211,6 +214,7 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         if workspace is None:
             workspace = Workspace(id=workspace_seed.id, slug=workspace_seed.slug)
             db.add(workspace)
+            created_workspaces.append(workspace_seed.id)
         workspace.name = workspace_seed.name
         workspace.status = "active"
 
@@ -241,13 +245,14 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         _reconcile_persona_platform_roles(db, persona, roles, dry_run=dry_run)
 
     if not dry_run:
-        db.commit()
+        with starter_storage(db, created_workspaces):
+            db.commit()
     click.echo(f"\nSummary: {action_count} deterministic records processed")
     if dry_run:
         click.echo("(dry-run mode - no changes made)")
 
 
-def seed_metrics(db: Session, dry_run: bool = False) -> None:
+def seed_metrics(db: Session, dry_run: bool = False, *, starter: bool = False) -> None:
     """Insert the seeded species, then the seeded metrics, that are missing.
 
     Every existing species and metric is left unchanged.
@@ -267,6 +272,9 @@ def seed_metrics(db: Session, dry_run: bool = False) -> None:
             db.add(MeasurementType(**metric_data))
 
     if not dry_run:
+        if starter and not kept:
+            db.flush()
+            seed_approvals(db)
         db.commit()
 
     click.echo(f"\nSummary: {created} created, {kept} already present and left unchanged")

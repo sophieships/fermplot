@@ -34,10 +34,55 @@ const answerList = (...replies: Parameters<typeof inTurn<ReturnType<typeof listi
 const lastListQuery = () => Object.fromEntries(api.lastRequest('get', '/api/metrics').query);
 
 const renderPage = (url = '/data-library/metrics', roles: string[] = []) =>
-  renderApp(<MetricsPage />, { url, auth: { principal: { roles } } });
+  renderApp(<MetricsPage />, {
+    url,
+    auth: { principal: { roles: ['admin'], platform_roles: roles } },
+  });
 
 beforeEach(() => {
   api = stubApiFetch();
+  api.on('get', '/api/units', []);
+});
+
+const pigment = {
+  ...metric('pigment', 'Pigment'),
+  calculation: {
+    status: 'pending',
+    unit: 'mg/L',
+    dimension: 'concentration',
+    conversion: null,
+    absent_unit: null,
+    review_digest: 'a'.repeat(64),
+  },
+} satisfies Metric;
+
+it('lets an administrator approve the displayed unit and choose how to treat missing units', async () => {
+  const user = userEvent.setup();
+  answerList(listing([pigment]));
+  api.on('get', '/api/metrics/{code}', pigment);
+  api.on('post', '/api/metrics/{code}/review', pigment);
+  await renderPage('/data-library/metrics?metric=pigment', ['admin']);
+
+  expect(await screen.findByText('Concentration')).toBeVisible();
+  const missing = screen.getByRole('combobox', { name: 'Unit missing in file' });
+  expect(missing).toHaveTextContent('Exclude readings without a unit');
+  await user.click(missing);
+  await user.click(screen.getByRole('option', { name: 'Use mg/L' }));
+  await user.click(screen.getByRole('button', { name: 'Approve mg/L for all workspaces' }));
+  await waitFor(() =>
+    expect(api.lastRequest('post', '/api/metrics/{code}/review').body).toEqual({
+      absent_unit: 'adopt_canonical',
+      review_digest: pigment.calculation.review_digest,
+    })
+  );
+});
+
+it('tells other roles who can approve a calculation', async () => {
+  answerList(listing([pigment]));
+  api.on('get', '/api/metrics/{code}', pigment);
+  await renderPage('/data-library/metrics?metric=pigment');
+  expect(await screen.findByText(/Only an installation administrator/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Approve mg/ })).not.toBeInTheDocument();
 });
 
 it('opens the requested metric from a link while the metrics page is already open', async () => {
@@ -127,6 +172,7 @@ it('keeps the Create metric dialog closed after a save succeeds during a list er
   const titer = metric('titer', 'Titer');
   answerList(listing([metric('ph', 'pH')]), search.promise, listing([titer]));
   api.on('post', '/api/metrics', save.promise);
+  api.on('get', '/api/metrics/{code}', titer);
   await renderPage(undefined, ['admin']);
 
   await user.type(await screen.findByPlaceholderText('Search metrics...'), 'titer');
@@ -146,7 +192,7 @@ it('keeps the Create metric dialog closed after a save succeeds during a list er
   await waitFor(() =>
     expect(toast.success).toHaveBeenCalledExactlyOnceWith('Metric created successfully')
   );
-  expect(await screen.findByText('Titer')).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Titer' })).toBeVisible();
   expect(screen.queryByRole('dialog', { name: 'Create metric' })).not.toBeInTheDocument();
 });
 

@@ -13,6 +13,7 @@ from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.measurement_category import MeasurementCategoryType
 from app.core.quantity_kinds import CELL_DENSITY_ROOT, GAS_FLOW_KINDS
 from app.db.scientific_read import ScientificReadSession
+from app.db.scientific_read import read_catalog_epoch as read_catalog_epoch
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     MeasurementChannel,
@@ -24,7 +25,7 @@ from app.models.domain import (
 )
 from app.schemas.balance_roles import MetricIdentity, UnitCheck
 from app.schemas.scientific_specs import TiterBasis
-from app.services.pilot_plan_selection import active_plan
+from app.services.pilot_plan_selection import active_plan, current_plan
 from app.services.response_spec_versions import count_harvest_titer_responses
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.species_conversion import (
@@ -162,14 +163,6 @@ class CatalogueEpochChanged(Refusal, RuntimeError):
         )
 
 
-def read_catalog_epoch(db: Session) -> int:
-    """Read the catalog epoch without locking; call before resolving catalog inputs."""
-    with db.no_autoflush:
-        return db.execute(
-            select(ScientificCatalogEpoch.revision).where(ScientificCatalogEpoch.id == 1)
-        ).scalar_one()
-
-
 def locked_catalog_epoch(db: Session) -> int:
     """Read the catalog epoch under ``FOR SHARE`` held until transaction end.
 
@@ -230,9 +223,9 @@ def adopted_units(db: Session) -> dict[str, str]:
     if plan is None:
         return {}
     return {
-        approval["metric_id"]: approval["canonical_unit_id"]
-        for approval in plan.registration.plan["metrics"]
-        if approval["absent_unit"] == "adopt_canonical"
+        str(approval.metric_id): str(approval.canonical_unit_id)
+        for approval in current_plan(db, plan.registration, read_catalog_epoch(db)).metrics
+        if approval.absent_unit == "adopt_canonical"
     }
 
 

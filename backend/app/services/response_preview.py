@@ -39,6 +39,7 @@ from app.services.experiment_responses import canonical_spec_digest, event_windo
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel, visible_job
 from app.services.pilot_catalogue_plans import (
+    approval_refusal,
     plan_admission_refusal,
     require_current_plan_catalogue,
 )
@@ -191,9 +192,9 @@ def admit_preview(
         ) from exc
     plan = active_plan(db)
     if plan is None:
-        raise _conflict("pilot_plan_inactive")
+        raise approval_refusal(db, request.spec.input.metric_id, "pilot_plan_inactive")
     epoch = read_catalog_epoch(db)
-    require_current_plan_catalogue(db, plan.registration, epoch)
+    require_current_plan_catalogue(db, plan.registration, epoch, {request.spec.input.metric_id})
     uncovered = plan_admission_refusal(
         plan.registration.plan,
         spec=request.spec,
@@ -310,7 +311,9 @@ def release_preview_payload(
     if plan is None or plan.registration.id != preview.plan_registration_id:
         return None, "preview_plan_changed"
     epoch = read_catalog_epoch(db)
-    require_current_plan_catalogue(db, plan.registration, epoch)
+    require_current_plan_catalogue(
+        db, plan.registration, epoch, {UUID(preview.request["spec"]["input"]["metric_id"])}
+    )
     try:
         # Strict decoding from JSON, not from the driver's dict: JSONB gives back UUIDs and
         # timestamps as strings, which a strict model rejects.
