@@ -47,7 +47,7 @@ function initials(displayName: string): string {
 }
 
 export function NavUser(): React.ReactElement {
-  const { isMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const [linking, setLinking] = useState(false);
   const {
     activeDevPersona,
@@ -248,10 +248,12 @@ export function NavUser(): React.ReactElement {
                 <DropdownMenuRadioGroup
                   value={principal.active_workspace?.id ?? ''}
                   onValueChange={(workspaceId) => {
-                    void selectWorkspace(workspaceId).catch((error) => {
-                      logError(error);
-                      toast.error('Could not switch workspace. Try again.');
-                    });
+                    void selectWorkspace(workspaceId)
+                      .then(() => setOpenMobile(false))
+                      .catch((error) => {
+                        logError(error);
+                        toast.error('Could not switch workspace. Try again.');
+                      });
                   }}
                 >
                   {principal.workspaces.map((workspace) => (

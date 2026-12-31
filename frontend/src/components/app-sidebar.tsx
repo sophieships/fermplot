@@ -17,8 +17,8 @@ import {
   IconUpload,
   IconUserPlus,
 } from '@tabler/icons-react';
-import { Link, useLocation } from '@tanstack/react-router';
-import type * as React from 'react';
+import { Link, useLocation, useRouter } from '@tanstack/react-router';
+import * as React from 'react';
 import { FermplotMark } from '@/components/brand/fermplot-mark';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { NavGroup, type NavItem } from '@/components/nav-group';
@@ -32,6 +32,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import { usePendingAccessRequestCount } from '@/hooks/use-pending-access-request-count';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
@@ -148,6 +149,12 @@ function navGroups(
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): React.ReactElement {
+  const { openMobile, setOpenMobile } = useSidebar();
+  const router = useRouter();
+  React.useEffect(() => {
+    if (!openMobile) return;
+    return router.subscribe('onResolved', () => setOpenMobile(false));
+  }, [openMobile, router, setOpenMobile]);
   const { principal } = useCurrentUser();
   const pathname = useLocation({ select: (location) => location.pathname });
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
