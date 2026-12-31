@@ -1,3 +1,4 @@
+import codecs
 import io
 import json
 import logging
@@ -235,7 +236,7 @@ class CSVProcessor:
             return unsupported_interpretation_result(self.interpretation)
         try:
             data, _ = read_source_bytes(file_path, expected_checksum)
-            if b"\x00" in data:
+            if b"\x00" in data and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
                 raise CsvRefusal(
                     "The file holds a NUL byte",
                     code=CSV_PARSE_INVALID,
@@ -254,6 +255,10 @@ class CSVProcessor:
         except CodedError as e:
             logger.info("CSV parse refused the file: %s", e)
             return _refusal(e.code, e, e.context)
+        except UnicodeDecodeError as e:
+            return _refusal(
+                CSV_PARSE_INVALID, e, {"failure": "decode", "encoding": "UTF-8", "offset": e.start}
+            )
         except pd.errors.ParserError as e:
             logger.info("CSV parse could not tokenize the file: %s", e)
             line = PANDAS_ERROR_LINE.search(str(e))

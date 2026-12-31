@@ -7,7 +7,7 @@ import type { components } from '@/lib/api/generated/openapi';
 import { formatMeasurementBounds } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
-import { FRESHNESS_REASON_LABELS, reasonLabel, scalarDisplay } from '@/lib/results-display';
+import { FRESHNESS_REASON_LABELS, jobFailureText, scalarDisplay } from '@/lib/results-display';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
@@ -103,7 +103,7 @@ export function RunQuantities({
               <h3 className="font-medium">{name}</h3>
               {state !== 'succeeded' && (
                 <div role="status">
-                  {humanizeCode(state)} {failure && reasonLabel(failure)}
+                  {humanizeCode(state)} {failure && jobFailureText(failure)}
                 </div>
               )}
               {published && (

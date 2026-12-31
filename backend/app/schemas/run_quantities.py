@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import StringConstraints
 
+from app.core.response_job_status import ResponseFailureCode
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.common import Closed, Digest, Revision
 from app.schemas.prepared_study import FreshnessReason, JobStateName
@@ -74,5 +75,5 @@ class QuantityRead(Closed):
     spec: ScientificSpecV1
     job_id: UUID
     state: JobStateName
-    failure: str | None
+    failure: ResponseFailureCode | None
     published: QuantityPublication | None

@@ -134,7 +134,7 @@ def _write_valid_bundle(
     drop_member: str | None = None,
     drop_run_member: str | None = None,
     extra_member: tuple[str, bytes] | None = None,
-    override_run_experiment_id: str | None = None,
+    run_fields: dict[str, Any] | None = None,
     override_schema: tuple[str, dict[str, Any]] | None = None,
     drop_schema_declaration: str | None = None,
     manifest_overrides: dict[str, Any] | None = None,
@@ -190,8 +190,9 @@ def _write_valid_bundle(
     run_payload = {
         "id": str(run_id),
         "name": "Batch 1",
-        "experiment_id": override_run_experiment_id or str(exp_id),
+        "experiment_id": str(exp_id),
         "vessel_id": None,
+        **(run_fields or {}),
     }
     files[f"{run_prefix}/run.json"] = json.dumps(run_payload, indent=2).encode()
     files[f"{run_prefix}/curation_actions.json"] = b"[]\n"
@@ -549,14 +550,21 @@ def test_series_and_timeseries_cross_checks_reject_corrupt_rows(tmp_path):
     assert any("invalid series_descriptor JSON" in err for err in desc_report.errors)
 
 
-def test_broken_referential_integrity_fails(tmp_path):
-    bad_ref = _write_valid_bundle(
-        tmp_path / "bad-ref.zip",
-        override_run_experiment_id=str(uuid4()),
-    )
-    ref_report = verify_workspace_bundle(bad_ref)
-    assert ref_report.ok is False
-    assert any("unknown experiment_id" in err for err in ref_report.errors)
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"experiment_id": str(uuid4())}, "unknown experiment_id"),
+        (
+            {"seed_links": [{"run_id": str(uuid4()), "bank": "Bank A"}]},
+            "seed link references unknown run",
+        ),
+    ],
+)
+def test_broken_referential_integrity_fails(tmp_path, fields, message):
+    bundle = _write_valid_bundle(tmp_path / "bad-ref.zip", run_fields=fields)
+    report = verify_workspace_bundle(bundle)
+    assert not report.ok
+    assert any(message in error for error in report.errors)
 
 
 def test_verify_bundle_cli_import_boundary_in_fresh_interpreter(tmp_path):

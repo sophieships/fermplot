@@ -50,6 +50,9 @@ export type RunEligibilityExclusion = Schemas['RunEligibilityExclusion'];
 export type RunEventSummary = Schemas['RunEventSummary'];
 export type KindedRunEventSummary = Schemas['KindedRunEventSummary'];
 export type ClassifiedRunEvent = Schemas['ClassifiedRunEventRead'];
+export type EventFile = Schemas['EventFile'];
+export type EventConfirmation = Schemas['EventConfirmation'];
+export type EventPreview = Schemas['EventPreview'];
 export type RunEventUpdate = Schemas['RunEventUpdate'];
 export type RunOperationModeUpdate = Schemas['RunOperationModeUpdate'];
 export type RunEventsResponse = Schemas['RunEventsResponse'];
@@ -81,6 +84,7 @@ export interface RunsListParams {
   operation_mode?: string;
   campaign?: string;
   seed?: number;
+  seed_source?: string;
   tag?: readonly string[];
   sort?: RunSortField;
   order?: RunSortOrder;
@@ -132,7 +136,19 @@ export interface RunDataParams {
   end_hours?: number;
 }
 
+export type PcaRequest = Schemas['PcaRequest'];
+export type PcaResponse = Schemas['PcaResponse'];
+
 export const runsAPI = {
+  seedTrain: () => openapiRequest('get', '/api/seed-links', {}),
+  editSeedLinks: (runId: string, body: Schemas['SeedLinkChange'], key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/seed-links', {
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+      body,
+    }),
+  pca: (body: PcaRequest, config: RequestConfig = {}) =>
+    openapiRequest('post', '/api/runs/compare/pca', { body }, config),
+
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     openapiRequest(
       'get',
@@ -215,6 +231,18 @@ export const runsAPI = {
       { params: { path: { run_id: runId } } },
       config
     ),
+
+  previewEvents: (runId: string, body: EventFile) =>
+    openapiRequest('post', '/api/runs/{run_id}/event-import/preview', {
+      params: { path: { run_id: runId } },
+      body,
+    }),
+
+  importEvents: (runId: string, body: EventConfirmation, key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/event-import', {
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+      body,
+    }),
 
   eventKinds: (config: RequestConfig = {}) => openapiRequest('get', '/api/event-kinds', {}, config),
 

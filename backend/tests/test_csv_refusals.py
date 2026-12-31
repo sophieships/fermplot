@@ -112,7 +112,7 @@ def test_a_tidy_stress_file_reads_in_full(fixture, readings):
             "csv_time_column_missing",
             {"headers": ["Time (h)\tTemperature (°C)"]},
         ),
-        ("utf16le_bom_tab", "csv_parse_invalid", {}),
+        ("utf16le_bom_tab", "csv_parse_invalid", {"failure": "decode"}),
         ("controller_semicolon_german", "csv_parse_invalid", {}),
         (
             "preamble_units_row",
@@ -129,6 +129,15 @@ def test_a_stress_file_the_parser_cannot_read_in_full_is_refused(fixture, code, 
     assert result["error_code"] == code
     assert result["raw_records"] == []
     assert context.items() <= result.get("error_context", {}).items()
+
+
+def test_windows_csv_explains_the_encoding_error(tmp_path):
+    path = tmp_path / "windows.csv"
+    path.write_bytes("Time (h),Temperature (°C)\n0,25\n".encode("cp1252"))
+    result = _parse(path)
+    assert safe_failure_message(result["error_code"], result["error_context"]) == (
+        "The file does not decode as UTF-8 at byte 22."
+    )
 
 
 def test_every_stress_fixture_has_an_expected_outcome():
@@ -265,6 +274,16 @@ def test_a_repeated_relative_time_is_two_readings(write_csv):
     ("code", "detail", "message"),
     [
         (
+            "csv_parse_invalid",
+            {"failure": "tokenize", "line": 7},
+            "Row 7 could not be split into cells. Check its separators and quotes.",
+        ),
+        (
+            "no_columns_matched_metric_catalog",
+            {"unresolved_columns": ["DO", "Oxygen"]},
+            "No metrics matched these columns: 'DO', 'Oxygen'.",
+        ),
+        (
             "csv_time_column_missing",
             {"headers": ["Time (d)", "pH"], "header_count": 2},
             "The file has no 'Time (h)' or 'Timestamp' column. Its headers are 'Time (d)', 'pH'.",
@@ -285,7 +304,7 @@ def test_a_repeated_relative_time_is_two_readings(write_csv):
         (
             "time_not_numeric",
             {"row": 1, "column": "Time (h)", "value": "00:00:00"},
-            "Row 1, column 'Time (h)': '00:00:00' is not a number of hours.",
+            "Row 1, column 'Time (h)': '00:00:00' is not a number.",
         ),
         (
             "time_missing",

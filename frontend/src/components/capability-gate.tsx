@@ -24,10 +24,7 @@ function CapabilityUnavailable({
           {CAPABILITY_SURFACES[capability]} are not available in this workspace
         </AlertTitle>
         <AlertDescription>
-          <p>
-            An operator must switch the capability on before anything here can be read or saved.
-          </p>
-          <p className="font-mono text-xs">capability_unavailable · {capability}</p>
+          Ask your workspace administrator to enable this feature.
         </AlertDescription>
       </Alert>
     </PageContainer>

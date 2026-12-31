@@ -339,7 +339,7 @@ def read_quantities(db: Session, workspace_id: UUID, run_id: UUID) -> list[Quant
             spec=ScientificSpecV1.model_validate(item.spec),
             job_id=job.id,
             state=job.state,
-            failure=(job.error_detail or {}).get("refusal", job.error_code),
+            failure=job.error_code,
             published=_publication(db, run, item, digests),
         )
         for item, job in rows

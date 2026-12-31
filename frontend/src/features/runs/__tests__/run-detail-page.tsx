@@ -58,6 +58,7 @@ export const forRun =
 /** Serves the run page a run with no event, analysis, assay or mapping. Its charts stay loading. */
 export function serveRunPage(run = runDetailFixture()) {
   const api = stubApiFetch();
+  api.on('get', '/api/notes/{subject}/{subject_id}', []);
   api.on('get', RUN, forRun({ [run.id]: run }));
   api.on('get', RUN_EVENTS, forRun({ [run.id]: { run_id: run.id, events: [], total: 0 } }));
   api.on('get', ANALYSIS_RUNS, analysisPage());

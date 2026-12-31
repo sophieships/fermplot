@@ -95,7 +95,7 @@ it('stages each file as its own command and resends only the ones not staged', a
       .map((item) => item.textContent)
   ).toEqual([
     'b.csv: The result could not be confirmed. Stage again to recover it.',
-    'c.csv: This file exceeds the upload size limit.',
+    'c.csv: This file exceeds the upload size limit. Export a smaller file.',
   ]);
   const [, ...bKeys] = stageKeys();
   const cKey = bKeys.pop();
