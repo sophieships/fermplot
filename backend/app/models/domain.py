@@ -409,6 +409,9 @@ from app.models.metrics import (
 from app.models.metrics import (
     MetricRevision as MetricRevision,
 )
+from app.models.notes import Note as Note
+from app.models.oidc import OidcAttempt as OidcAttempt
+from app.models.oidc import OidcIdentity as OidcIdentity
 from app.models.organisms import Organism as Organism
 from app.models.preparation import (
     ScientificPreparationAdmission as ScientificPreparationAdmission,
@@ -526,6 +529,9 @@ from app.models.runs import (
 )
 from app.models.runs import (
     RunOriginKind as RunOriginKind,
+)
+from app.models.runs import (
+    SeedLink as SeedLink,
 )
 from app.models.source_file_batches import (
     BatchFileOutcome as BatchFileOutcome,

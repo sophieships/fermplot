@@ -43,6 +43,7 @@ export function UploadReadOptions({
   readAs,
   onReadAsChange,
   inferring,
+  suggestion,
   locked,
   timezone,
   onTimezoneChange,
@@ -54,6 +55,7 @@ export function UploadReadOptions({
   readAs: ReadAs | null;
   onReadAsChange: (readAs: ReadAs) => void;
   inferring: boolean;
+  suggestion?: AssayReaderName | null;
   locked: boolean;
   timezone: string;
   onTimezoneChange: (timezone: string) => void;
@@ -85,6 +87,7 @@ export function UploadReadOptions({
           {READ_AS.filter((kind) => kind.always || choices.includes(kind.value)).map((kind) => (
             <option key={kind.value} value={kind.value} disabled={!choices.includes(kind.value)}>
               {kind.label}
+              {suggestion === kind.value ? ' (possible match)' : ''}
             </option>
           ))}
         </select>

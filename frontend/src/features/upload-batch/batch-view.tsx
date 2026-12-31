@@ -9,8 +9,17 @@ import { useSourceProfile } from '@/features/source-profiles/hooks/use-source-pr
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import { useSourceProfileRevision } from '@/hooks/use-source-profile-revision';
 import { batchLink } from '@/lib/batch-link';
-import { BatchOutcome } from './components/batch-outcome';
-import { BatchTable } from './components/batch-table';
+import { dynamic } from '@/lib/dynamic';
+
+const BatchTable = dynamic(
+  () => import('./components/batch-table').then((module) => module.BatchTable),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
+
+const BatchOutcome = dynamic(
+  () => import('./components/batch-outcome').then((module) => module.BatchOutcome),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
 
 /** The batch screen of one approved revision: its staged files to plan, or a planned batch. */
 export default function BatchView({

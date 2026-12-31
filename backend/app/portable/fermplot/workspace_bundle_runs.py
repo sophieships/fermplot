@@ -105,6 +105,23 @@ def verify_run_members(
             if run_doc is not None:
                 if str(run_doc.get("id")) != run_dir_id:
                     errors.append(f"{prefix}/run.json: id does not match directory")
+                links = run_doc.get("seed_links", [])
+                if not isinstance(links, list):
+                    errors.append(f"{prefix}/run.json: expected an array of seed links")
+                else:
+                    for link in links:
+                        if not isinstance(link, dict):
+                            errors.append(f"{prefix}/run.json: invalid seed link")
+                            continue
+                        source, target = link.get("source_run_id"), link.get("run_id")
+                        if str(target) not in runs_members or (
+                            source is not None and str(source) not in runs_members
+                        ):
+                            errors.append(f"{prefix}/run.json: seed link references unknown run")
+                        if run_dir_id not in (source, target) or (
+                            source is None and not link.get("bank")
+                        ):
+                            errors.append(f"{prefix}/run.json: invalid seed link endpoints")
                 exp_id = run_doc.get("experiment_id")
                 if exp_id is not None and str(exp_id) not in experiment_ids:
                     errors.append(f"{prefix}/run.json: references unknown experiment_id {exp_id}")

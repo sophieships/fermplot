@@ -36,13 +36,21 @@ OPERATIONS = [
 OPENING = {"species": "product", "reason": "Absent at inoculation"}
 SOLUTION = {"name": "Feed", "lines": []}
 REASON = {"change_reason": "correction"}
+EVENT_FILE = {"filename": "events.csv", "content": "VGltZSxFdmVudAowLFN0YXJ0Cg=="}
 BODIES = {
+    "POST /api/runs/{run_id}/event-import/preview": EVENT_FILE,
+    "POST /api/runs/{run_id}/event-import": {
+        **EVENT_FILE,
+        "columns": {"time": 0, "label": 1, "clock": {"kind": "elapsed", "unit": "h"}},
+        "digest": "0" * 64,
+    },
     "PATCH /api/runs/{run_id}": {"description": None, **REASON},
     "PUT /api/runs/{run_id}/operation-mode": {"operation_mode": None, **REASON},
     "POST /api/runs/{run_id}/events": {"event_type": ""},
     "PATCH /api/runs/{run_id}/events/{event_id}": {"event_kind": "harvest", **REASON},
     "POST /api/runs/{run_id}/phases": {"phase_type": "production", "start_time_hours": 0},
     "PUT /api/runs/{run_id}/phases/{phase_id}": {"description": None, **REASON},
+    "POST /api/runs/{run_id}/seed-links": {"remove": str(uuid4()), **REASON},
     "PUT /api/runs/{run_id}/opening-amounts": OPENING,
     "PUT /api/experiments/{experiment_id}/opening-amounts": OPENING,
     "POST /api/runs/{run_id}/solutions": SOLUTION,
@@ -250,6 +258,10 @@ def test_runs(
 
 
 def _names_missing_target(case, response, identifiers, acquisition_ids, study):
+    if case.operation.path == "/api/runs/compare/pca":
+        return response.json() == {"detail": {"code": "comparison_runs_not_found"}} and any(
+            key not in {str(run) for run in study.run_ids} for key in case.body["run_ids"]
+        )
     query = case.query or {}
     if response.json() == {"detail": {"code": "metric_not_found"}}:
         return case.operation.path.endswith("/growth-suggestion") and "metric_id" in query
@@ -328,6 +340,24 @@ def run_requests(series_study, authed_client, principal_factory):
         "job_id": str(uuid4()),
     }
     return client, headers, rows
+
+
+def test_seed_transfer_appears_in_workspace_links(series_study, authed_client):
+    client = authed_client(series_study)
+    headers = authorized_headers(series_study.actor)
+    path = {"run_id": str(series_study.run_ids[0])}
+    added = send(
+        client,
+        headers,
+        "POST /api/runs/{run_id}/seed-links",
+        path=path,
+        body={"add": [{**path, "bank": "Vial A"}], **REASON},
+    )
+    assert added.status_code == 200, added.text
+    read = send(client, headers, "GET /api/seed-links")
+    assert read.status_code == 200, read.text
+    (link,) = read.json()["links"]
+    assert (link["run_id"], link["bank"]) == (path["run_id"], "Vial A")
 
 
 def test_run_requests_for_a_missing_row_answer_not_found(run_requests):

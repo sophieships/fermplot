@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import get_args
 from unittest.mock import MagicMock
@@ -30,30 +31,17 @@ from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
 from app.services.run_comparison import run_summary_from_model
-from app.services.run_discovery import RunDiscoveryFilters, apply_run_discovery_filters
+from app.services.run_discovery import (
+    RunDiscoveryFilters,
+    apply_run_discovery_filters,
+    validate_run_discovery_filters,
+)
 from tests.database_synchronization import _count_statements
 from tests.factories.run_discovery import create_run_discovery_fixture
 
 
 def _filters(**overrides) -> RunDiscoveryFilters:
-    values = {
-        "statuses": (),
-        "experiment_id": None,
-        "search": None,
-        "program": None,
-        "site": None,
-        "organism": None,
-        "product": None,
-        "model_key": None,
-        "operation_mode": None,
-        "campaign": None,
-        "seed": None,
-        "scale_l_min": None,
-        "scale_l_max": None,
-        "tags": (),
-    }
-    values.update(overrides)
-    return RunDiscoveryFilters(**values)
+    return replace(validate_run_discovery_filters(), **overrides)
 
 
 def _actor(workspace: Workspace, *, role: str = "scientist") -> Principal:

@@ -1,4 +1,3 @@
-import { IconUpload } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
@@ -10,7 +9,6 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-drop-zone';
 import FileUpload from '@/features/upload/components/file-upload';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
@@ -164,19 +162,7 @@ export default function UploadView() {
 
   return (
     <PageContainer className="space-y-6">
-      <PageHeader
-        title="Upload"
-        actions={
-          canUpload ? (
-            <Button variant="cta" asChild>
-              <label htmlFor={FILE_BROWSE_INPUT_ID}>
-                <IconUpload className="h-4 w-4" />
-                Upload files
-              </label>
-            </Button>
-          ) : undefined
-        }
-      >
+      <PageHeader title="Upload">
         <div className="mt-2">
           <AcceptedFormats />
         </div>

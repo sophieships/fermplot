@@ -21,8 +21,9 @@ import {
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
 import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
 import type { SourceProfileRevision } from '@/lib/api/endpoints/source-profiles';
+import { importText } from '@/lib/import-message';
 import { BATCH_ROWS_MAX, useBatchPlan } from '../hooks/use-batch-plan';
-import { BATCH_ROW_MESSAGES, fileStem } from '../lib/batch-rows';
+import { fileStem } from '../lib/batch-rows';
 import { BatchControls, ZoneOptions } from './batch-controls';
 
 type Picking = SplitPicking & { id: string };
@@ -64,7 +65,9 @@ const FileRow = memo(function FileRow({
         <TableCell colSpan={asked ? 3 : 2}>
           <span className="text-muted-foreground">
             Skipped:{' '}
-            {BATCH_ROW_MESSAGES[`duplicate_${file.duplicate}`] ?? 'Unknown duplicate status'}
+            {file.duplicate === 'ingested' || file.duplicate === 'staged'
+              ? importText(`duplicate_${file.duplicate}`)
+              : 'The match is unclear. Check the data library before retrying.'}
           </span>
         </TableCell>
       </TableRow>
