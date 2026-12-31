@@ -1,5 +1,4 @@
 import { IconPlus, IconX } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
 import { useId, useMemo, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { type PickerItem, PickerList } from '@/components/picker-list';
@@ -8,14 +7,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useWorkspaceExperiments } from '@/hooks/use-workspace-experiments';
-import { type RunFacets, runsAPI } from '@/lib/api/endpoints/runs';
-import { runKeys } from '@/lib/run-query-keys';
+import type { RunFacets } from '@/lib/api/endpoints/runs';
 import type { RunsFilterState } from '@/lib/run-types';
 import { experimentIdLabel } from '@/lib/run-utils';
 import { runStatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { RunStatusSchema } from '@/lib/validation/runs.schema';
-import { useCurrentUser } from '@/providers/auth-provider';
 import {
   FILTER_ATTRIBUTES,
   type FilterAttribute,
@@ -30,6 +27,7 @@ interface FilterChipBarProps {
   onClearAll: () => void;
   facets?: RunFacets;
   experimentName?: string;
+  seedSourceLabel?: string;
 }
 
 type BuilderStep =
@@ -57,29 +55,11 @@ export function FilterChipBar({
   onClearAll,
   facets,
   experimentName,
+  seedSourceLabel,
 }: FilterChipBarProps) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<BuilderStep>(START_STEP);
-  const { scopeKey } = useCurrentUser();
-  const sourceLabel = (items?: RunFacets) =>
-    items?.seed_source?.buckets.find((bucket) => bucket.value === filters.seedSource)?.label;
-  const currentLabel = sourceLabel(facets);
-  const allSources = useQuery({
-    queryKey: runKeys.allStatusFacets(scopeKey),
-    queryFn: () => runsAPI.facets({ status: STATUS_OPTIONS }),
-    enabled: Boolean(filters.seedSource && !currentLabel),
-  });
-  const sourceName = currentLabel ?? sourceLabel(allSources.data?.facets);
-  const lookupFailed = filters.seedSource && !sourceName && allSources.isError;
-  const missingLabel = lookupFailed
-    ? 'Source unavailable'
-    : allSources.isSuccess && allSources.fetchStatus === 'idle'
-      ? 'Unknown source'
-      : undefined;
-  const chips = filterChips(filters, {
-    experimentName,
-    seedSourceLabel: sourceName ?? missingLabel,
-  });
+  const chips = filterChips(filters, { experimentName, seedSourceLabel });
 
   // Only at the experiment step: the list is one request, and a "+ Filter" that never
   // reaches this step must not cost it.
@@ -147,9 +127,6 @@ export function FilterChipBar({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5" data-testid="runs-filter-chips">
-      {lookupFailed && (
-        <LoadError error={allSources.error} onRetry={() => void allSources.refetch()} />
-      )}
       {chips.map((chip, index) => {
         const ChipIcon = chip.icon;
         return (

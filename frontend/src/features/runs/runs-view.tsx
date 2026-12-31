@@ -1,4 +1,5 @@
 import { IconUpload } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -22,6 +23,7 @@ import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils
 import { formatCount } from '@/lib/format-number';
 import { type MetricColumn, metricColumnKey } from '@/lib/metric-columns';
 import { exportRuns } from '@/lib/run-export';
+import { runKeys } from '@/lib/run-query-keys';
 import { DEFAULT_RUNS_SORT } from '@/lib/run-sort';
 import type { GroupingOption, RunsDensity, RunView } from '@/lib/run-types';
 import { readStored, writeStored } from '@/lib/storage';
@@ -44,6 +46,7 @@ import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { useRunsSummary } from './hooks/use-runs-summary';
 import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
+import { STATUS_OPTIONS } from './lib/run-filters';
 import {
   ARCHIVE_DENIED,
   commandRefusal,
@@ -136,6 +139,23 @@ function RunsViewContent() {
     clearFilters,
     hasActiveFilters,
   } = useRunsFilters();
+  const { isSwitching, principal, scopeKey, selectWorkspace } = useCurrentUser();
+  const sourceLabel = (items?: RunFacets) =>
+    items?.seed_source?.buckets.find((bucket) => bucket.value === filters.seedSource)?.label;
+  const currentLabel = sourceLabel(facets);
+  const allSources = useQuery({
+    queryKey: runKeys.allStatusFacets(scopeKey),
+    queryFn: () => runsAPI.facets({ status: STATUS_OPTIONS }),
+    enabled: Boolean(hasLoaded && filters.seedSource && !currentLabel),
+  });
+  const sourceName = currentLabel ?? sourceLabel(allSources.data?.facets);
+  const lookupFailed = filters.seedSource && !sourceName && allSources.isError;
+  const missingLabel = lookupFailed
+    ? 'Source unavailable'
+    : allSources.isSuccess && allSources.fetchStatus === 'idle'
+      ? 'Unknown source'
+      : undefined;
+
   const offset = (page - 1) * RUNS_PAGE_SIZE;
   const scaleL = Number(filters.scaleL);
   const matchesNothing = filters.status.length === 0 && filters.undeclaredStatus.length > 0;
@@ -332,7 +352,6 @@ function RunsViewContent() {
     );
   };
 
-  const { isSwitching, principal, selectWorkspace } = useCurrentUser();
   // Advisory only: a 403 the gate misses still reaches the summary toast.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -576,11 +595,15 @@ function RunsViewContent() {
       ) : (
         <>
           <div className="shrink-0 space-y-3">
+            {lookupFailed && (
+              <LoadError error={allSources.error} onRetry={() => void allSources.refetch()} />
+            )}
             <FilterChipBar
               filters={filters}
               onFiltersChange={updateFilters}
               onClearAll={clearFilters}
               facets={facets}
+              seedSourceLabel={sourceName ?? missingLabel}
               experimentName={
                 filters.experimentId ? experimentNames.get(filters.experimentId) : undefined
               }
