@@ -8,7 +8,7 @@ import statistics
 import numpy as np
 import pytest
 
-from app.services.growth_suggestion import SuggestionPoint, suggest_growth
+from scripts.analysis_scoring.growth_suggestion import SuggestionPoint, suggest_growth
 
 
 def _suggest(time, values, qualities=None, *, selected=("good",)):

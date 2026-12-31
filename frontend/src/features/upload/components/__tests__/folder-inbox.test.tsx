@@ -59,8 +59,8 @@ it('confirms the run and version through folder review without resending the exp
   await press('Versions of Controller / plate.csv');
   expect(api.requestsTo('get', STAGE).at(-1)?.query.get('inbox_path')).toBe(inbox.path_id);
   await press(review);
-  expect(screen.getByRole('link', { name: 'Version 1 already imported' })).toBeVisible();
   expect(await screen.findByText('Choose a run')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Version 1 already imported' })).toBeVisible();
   await press('Use plate as the new run name');
   expect(uploads(api)).toHaveLength(0);
   await press('Confirm runs and import 1 file');
@@ -136,6 +136,7 @@ it('follows a large arrival through worker inspection and preview without upload
     await renderUpload();
     await press('Inbox');
     await press(review);
+    await act(() => vi.dynamicImportSettled());
     await act(async () => vi.advanceTimersByTimeAsync(10));
     expect(screen.getByText('Waiting to read file…')).toBeVisible();
     await act(async () => vi.advanceTimersByTimeAsync(1600));

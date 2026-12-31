@@ -95,12 +95,14 @@ def _sample(sheet: Sheet) -> list[SampleRowRead]:
 
 def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
     """Name each channel the draft reads or offers to read, with the column it is named in."""
+    if proposal.fields.get("header.unnamed"):
+        return [(name, p) for p, name in enumerate(sheet.header[:CANDIDATE_CHANNELS])]
     roles: dict[int, set[str]] = defaultdict(set)
     offered = [proposal.fields, *(o.sets for q in proposal.questions for o in q.options)]
     for sets in offered:
         for path, role in sets.items():
             head, _, position = path.partition(".")
-            if head == "columns" and isinstance(role, Mapping):
+            if head == "columns" and isinstance(role, Mapping) and "role" in role:
                 roles[int(position)].add(role["role"])
     long = proposal.fields.get("shape") == "long"
     channels: dict[str, int] = {}
@@ -232,7 +234,7 @@ class _Inspected:
             id=self.row.id,
             sha256=self.row.sha256,
             container=container,
-            header_row=table.header_index + 2 - rows,
+            header_row=None if table.header_index < 0 else table.header_index + 2 - rows,
             sheets=self.sheets,
             groups=self.groups,
             sample=_sample(table),
@@ -357,7 +359,7 @@ def staged_matches(
             draft = propose_workbook(data, survey, None, None).table
         elif not large and name.endswith(DELIMITED_EXTENSIONS):
             inspected.data = data
-            draft = read_sheet(data, header_only=True)
+            draft = read_sheet(data, draft=True)
     except LayoutRefusal:
         draft = None
     found = inspected.matched(db, draft, staging=origin is None)

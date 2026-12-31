@@ -3,7 +3,7 @@
 Alpha needs no corpus reload. Downgrade refuses while upload grants or inbox files exist.
 
 Revision ID: folder_inbox_20261231
-Revises: source_preview_jobs_20261231
+Revises: run_quantities_20261231
 Create Date: 2026-12-31
 """
 
@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from alembic import op
 
 revision = "folder_inbox_20261231"
-down_revision = "source_preview_jobs_20261231"
+down_revision = "run_quantities_20261231"
 branch_labels = None
 depends_on = None
 

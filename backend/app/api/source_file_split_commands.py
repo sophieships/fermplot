@@ -309,6 +309,7 @@ def queue_split(
                 workspace_id,
                 staged.source_profile_revision_id,
                 staged.checksum,
+                staged.path,
                 split_series={row.series for row in plan.rows},
             )
         locked = lock_places(db, workspace_id, plan.rows, plan.etags)

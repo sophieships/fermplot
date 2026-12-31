@@ -7,11 +7,17 @@ import type { MetricGroup } from '../lib/category-helpers';
 
 interface MetricsListProps {
   groups: MetricGroup[];
+  approvedCodes: string[];
   selectedMetricCode: string | null;
   onSelectMetric: (code: string) => void;
 }
 
-export function MetricsList({ groups, selectedMetricCode, onSelectMetric }: MetricsListProps) {
+export function MetricsList({
+  groups,
+  approvedCodes,
+  selectedMetricCode,
+  onSelectMetric,
+}: MetricsListProps) {
   const [openCategories, setOpenCategories] = useState<Set<string>>(
     () => new Set(groups.map((g) => g.category))
   );
@@ -67,6 +73,15 @@ export function MetricsList({ groups, selectedMetricCode, onSelectMetric }: Metr
                   <div className="truncate">{metric.display_name}</div>
                   <div className="truncate text-xs text-muted-foreground">{metric.code}</div>
                 </div>
+                {metric.is_active &&
+                  metric.is_reviewed &&
+                  (approvedCodes.includes(metric.code) ? (
+                    <Badge variant="outline" tone="success">
+                      Approved
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline">Not approved</Badge>
+                  ))}
                 {!metric.is_active && <Badge variant="outline">Inactive</Badge>}
                 {!metric.is_reviewed && <Badge variant="outline">Unreviewed</Badge>}
               </button>

@@ -1,10 +1,7 @@
 """Measure the retained volume and apply one reviewed capacity floor and workspace allowance.
 
-The measurement reports arithmetic over what the host and database actually hold; it
-invents no policy. Apply re-reads the same state under row locks, refuses when it differs
-from what the operator reviewed or from the ledger it must describe, never releases or
-relabels a reservation, and stages the strict audit last.
-Approval grants a new workspace the deployment's configured default allowance, if any.
+Recheck the reviewed volume and ledger under row locks before changing limits. Existing
+reservations stay intact. New workspaces can inherit a configured default allowance.
 """
 
 from __future__ import annotations
@@ -22,6 +19,7 @@ from sqlalchemy import SQLColumnExpression, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
+from app.core.digests import READINESS_EVIDENCE, canonical_digest
 from app.core.env import env_int
 from app.models.domain import (
     ArtifactMaterialization,
@@ -52,7 +50,6 @@ from app.schemas.retained_storage_configuration import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.retained_storage import RetainedStorageError
-from app.services.scientific_readiness import readiness_digest
 
 CHUNK_TREE = ".scientific-inputs"
 MAX_OTHER_BUDGETS = 1000
@@ -63,7 +60,7 @@ DEFAULT_ALLOWANCE_ENV = "RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES"
 
 def document_digest(document: BaseModel) -> str:
     """Content identity of one measurement, plan or result document."""
-    return readiness_digest(document.model_dump(mode="json"))
+    return canonical_digest(document.model_dump(mode="json"), READINESS_EVIDENCE)
 
 
 def checkpoint(deadline: float, code: str) -> None:
@@ -330,6 +327,10 @@ def plan_template(measurement: RetainedStorageMeasurement) -> dict[str, object]:
     }
 
 
+class InsufficientHeadroom(ValueError):
+    """The measured volume cannot accommodate the requested free space and allowance."""
+
+
 def evaluate_plan(
     plan: RetainedStoragePlan,
     *,
@@ -348,7 +349,7 @@ def evaluate_plan(
     headroom = available_bytes - plan.minimum_free_bytes - total_remaining_reserve_bytes
     committed = workspace_accounted_bytes + workspace_remaining_bytes
     if headroom < 0:
-        raise ValueError(
+        raise InsufficientHeadroom(
             f"floor {plan.minimum_free_bytes} plus outstanding reserve "
             f"{total_remaining_reserve_bytes} exceeds available {available_bytes} bytes"
         )
@@ -359,7 +360,7 @@ def evaluate_plan(
         )
     additional = plan.retained_limit_bytes - committed
     if additional > headroom:
-        raise ValueError(
+        raise InsufficientHeadroom(
             f"additional allowance {additional} exceeds the volume's {headroom} bytes of "
             "headroom for new reservations"
         )
@@ -641,8 +642,8 @@ def grant_default_workspace_budget(
         retained_limit_bytes=limit,
         accounted_bytes=0,
         reserved_bytes=0,
-        measurement_digest=readiness_digest(
-            {"policy": DEFAULT_ALLOWANCE_ENV, "retained_limit_bytes": limit}
+        measurement_digest=canonical_digest(
+            {"policy": DEFAULT_ALLOWANCE_ENV, "retained_limit_bytes": limit}, READINESS_EVIDENCE
         ),
         configured_at=utc_now(),
     )

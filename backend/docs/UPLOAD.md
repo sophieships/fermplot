@@ -143,7 +143,7 @@ on the retained volume.
   quote. A stray quote that a later row closes at the end of a cell is valid CSV and reads
   as multiline text.
 - **Layout and source profiles:** attach a grammar-1 `layout_profile` (≤ 512 KiB) or an
-  approved `source_profile_revision_id` for `.csv`/`.tsv`/`.txt` (`delimited`) or `.xlsx`
+  approved `source_profile_revision_id` for `.csv`/`.tsv`/`.txt`/`.lvm` (`delimited`) or `.xlsx`
   (`workbook`; `.xls`/`.xlsm`/`.xlsb` are refused). Profiles with ambiguous repeated
   headers require per-file series preview approval. `GET /api/upload/limits` reports
   allowed extensions, media types, and size bounds.
@@ -151,6 +151,49 @@ on the retained volume.
   The preview lists K and R rows as unread with their original row numbers. Only these
   declared types may differ in width. Check the named row if another type occurs or
   an M row differs from the header width.
+  For identical headers down a sheet, choose separate tables or confirm one continuous
+  run when no titles or separate units rows intervene. A title in the first cell just
+  above a header names that series. Untitled tables use their header row numbers.
+  Check the proposed ranges, preview the first series, then assign series to runs.
+  If times run across the columns, confirm the time row above the named channels.
+  The selected readings show the original row and column of each cell. Each column
+  of times and measurements counts as one record row in the preview totals.
+  For a numeric table without a header, choose the time column and scale. Row 1 is
+  a measurement. The column numbers identify the channels for mapping. For a table
+  with notes, check the header row, expanded group names, and any units below them.
+  For vessel columns, confirm the groups before selecting **Split into runs**. For
+  a workbook with a matching table on each vessel sheet, choose **Assign matching
+  sheets to runs**. Check the names and row counts, choose a destination for each
+  vessel, and submit once. Hidden tabs stay out of this group.
+  Check **Left out of readings** for comments and identifiers. A time series does
+  not store sample names as assay identities. A long table with a tag, a value and
+  an engineering unit uses each row's unit for that tag.
+  Confirm the time scale on a LabVIEW X axis. Pair a slash-separated date
+  with an explicit UTC clock and choose day or month first when both fit.
+  If acquisition time or run duration is the only clock, confirm that it
+  measures process time. For integration and retention times, supply a
+  separate sample collection time. Use original readings for a table that
+  reports means, standard deviations and replicate counts.
+  Use **Setpoint** to leave out a constant target. Check the rows labeled as
+  blanks, standards, controls or rejected injections in the preview.
+  Choose the table by its source rows or columns. Tables can start below
+  instrument notes. When a well name repeats on different plates, select
+  plate and well together. Confirm whether changing labels name separate
+  series, even when the sample times differ. A return to zero starts one new
+  run per vessel across all channels. Reference rows cannot restart the clock.
+  Review a saved layout again for new control or rejection labels, or if a
+  previously unique sample name repeats.
+  Repeated key-value preambles appear as metadata ranges in table selection.
+  A named quality column applies to its measurement. A single generic quality
+  column applies to the whole row. If each measurement has a separate quality
+  column directly after it, the columns pair in that order. Bad readings are
+  omitted. Questionable readings stay in the series as suspect. Check counts
+  and row numbers in the preview. For OPC quality bytes, 0–63 mean bad,
+  64–127 mean uncertain and 192–255 mean good. Confirm binary codes and
+  check low status codes when the column does not say quality. Review
+  repeated values such as −999 and 9999 even on sensors with quality marks.
+  The preview lists excluded rows and unreadable cells together. A changed
+  file with new quality marks or missing codes needs its own review.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

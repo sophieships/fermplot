@@ -76,10 +76,14 @@ fi
 # reported success. Runs through the owner DSN when one is configured, matching
 # migrations. The seed inserts missing metrics and never changes an existing one.
 echo "Ensuring the global bioprocess metric catalog..."
+starter=
+if [ "${ENV:-production}" = "development" ] || [ "${FERMPLOT_LAB_INSTALL:-0}" = 1 ]; then
+  starter=--starter
+fi
 if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
-  DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics
+  DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics ${starter:+"$starter"}
 else
-  python -m app.db.seeds.runner metrics
+  python -m app.db.seeds.runner metrics ${starter:+"$starter"}
 fi
 
 echo "Validating workspace enforcement schema through DATABASE_URL..."

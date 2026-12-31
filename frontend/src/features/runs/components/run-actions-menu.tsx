@@ -51,12 +51,10 @@ import {
   SOLUTIONS_DENIED,
   VOLUME_DENIED,
 } from '../lib/run-write';
-import { RunCalibrationsDialog } from './run-calibrations-dialog';
+import type { RunEditor } from './run-editors';
 import { RunFactDialog } from './run-fact-dialog';
-import { RunOpeningAmountsDialog } from './run-opening-amounts-dialog';
-import { RunOrganismDialog } from './run-organism-dialog';
-import { RunSolutionsDialog } from './run-solutions-dialog';
-import { RunVolumeDialog } from './run-volume-dialog';
+
+const RunEditors = dynamic(() => import('./run-editors'), { loading: () => <></> });
 
 const RunGasSourceDialog = dynamic(
   () => import('./run-gas-source-dialog').then((module) => module.RunGasSourceDialog),
@@ -78,13 +76,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [archiveNote, setArchiveNote] = useState('');
   const [archiveReasonError, setArchiveReasonError] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [preloadEditors, setPreloadEditors] = useState(false);
+  const [editor, setEditor] = useState<RunEditor | null>(null);
   const [modeOpen, setModeOpen] = useState(false);
-  const [organismOpen, setOrganismOpen] = useState(false);
-  const [solutionsOpen, setSolutionsOpen] = useState(false);
-  const [calibrationsOpen, setCalibrationsOpen] = useState(false);
-  const [openingAmountsOpen, setOpeningAmountsOpen] = useState(false);
   const [gasOpen, setGasOpen] = useState(false);
-  const [volumeOpen, setVolumeOpen] = useState(false);
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -174,6 +169,8 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
             variant="outline"
             size="sm"
             aria-label="More run actions"
+            onMouseEnter={() => setPreloadEditors(true)}
+            onFocus={() => setPreloadEditors(true)}
             className="size-8"
             data-testid="run-actions-menu"
           >
@@ -236,7 +233,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconPencil aria-hidden="true" />
               Rename run
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!canRename} onSelect={() => setOrganismOpen(true)}>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setEditor('organism')}>
               <IconDna aria-hidden="true" />
               Set organism
             </DropdownMenuItem>
@@ -244,7 +241,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconRepeat aria-hidden="true" />
               Set operation mode
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!canRename} onSelect={() => setVolumeOpen(true)}>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setEditor('volume')}>
               <IconFlask aria-hidden="true" />
               Volume source
             </DropdownMenuItem>
@@ -252,15 +249,15 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconWind aria-hidden="true" />
               Gas source
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!canRename} onSelect={() => setSolutionsOpen(true)}>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setEditor('solutions')}>
               <IconTestPipe aria-hidden="true" />
               Solutions
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!canRename} onSelect={() => setCalibrationsOpen(true)}>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setEditor('calibrations')}>
               <IconRulerMeasure aria-hidden="true" />
               Calibrations
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setOpeningAmountsOpen(true)}>
+            <DropdownMenuItem onSelect={() => setEditor('openingAmounts')}>
               <IconListDetails aria-hidden="true" />
               Opening amounts
             </DropdownMenuItem>
@@ -371,16 +368,13 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
           onClose={() => setModeOpen(false)}
         />
       )}
-      <RunOrganismDialog run={run} open={organismOpen} onOpenChange={setOrganismOpen} />
       {gasOpen && <RunGasSourceDialog run={run} onClose={() => setGasOpen(false)} />}
-      <RunVolumeDialog runId={run.id} open={volumeOpen} onOpenChange={setVolumeOpen} />
-      <RunSolutionsDialog runId={run.id} open={solutionsOpen} onOpenChange={setSolutionsOpen} />
-      <RunCalibrationsDialog run={run} open={calibrationsOpen} onOpenChange={setCalibrationsOpen} />
-      {openingAmountsOpen && (
-        <RunOpeningAmountsDialog
-          runId={run.id}
+      {(preloadEditors || editor) && (
+        <RunEditors
+          run={run}
+          editor={editor}
+          onClose={() => setEditor(null)}
           canEdit={canRename && run.status !== RunStatus.ARCHIVED}
-          onClose={() => setOpeningAmountsOpen(false)}
         />
       )}
     </>

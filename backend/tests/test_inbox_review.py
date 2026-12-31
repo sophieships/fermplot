@@ -151,6 +151,6 @@ def test_folder_staging_does_not_spend_the_issuers_budget(inbox, monkeypatch):
 def test_downgrade_explains_revoked_grant(inbox, guarded_database):
     client, _, _, _, credential = inbox
     assert client.post(f"/api/api-tokens/{credential}/revoke", headers=HUMAN).is_success
-    refused = _alembic(guarded_database, "downgrade", "source_preview_jobs_20261231")
+    refused = _alembic(guarded_database, "downgrade", "run_quantities_20261231")
     assert refused.returncode != 0
     assert "including expired or revoked" in refused.stderr
