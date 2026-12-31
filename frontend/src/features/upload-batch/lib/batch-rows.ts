@@ -20,7 +20,8 @@ export interface BatchRow {
 }
 
 /** Each run of the workspace under its exact name. */
-export type RunIndex = ReadonlyMap<string, readonly ChosenRun[]>;
+type DatedRun = ChosenRun & { createdAt?: string };
+export type RunIndex = ReadonlyMap<string, readonly DatedRun[]>;
 
 const RUN_PAGE = 200;
 
@@ -59,11 +60,11 @@ export function asksTimezone(layout: LayoutFields): boolean {
 
 /** Every run of the workspace under its exact name. */
 export async function loadRunIndex(): Promise<RunIndex> {
-  const index = new Map<string, ChosenRun[]>();
+  const index = new Map<string, DatedRun[]>();
   for (let offset = 0; ; offset += RUN_PAGE) {
     const page = await runsAPI.list({ sort: 'name', order: 'asc', limit: RUN_PAGE, offset });
-    for (const { id, name } of page.runs)
-      index.set(name, [...(index.get(name) ?? []), { id, name }]);
+    for (const { id, name, created_at } of page.runs)
+      index.set(name, [...(index.get(name) ?? []), { id, name, createdAt: created_at }]);
     if (page.runs.length < RUN_PAGE || offset + RUN_PAGE >= page.total) return index;
   }
 }

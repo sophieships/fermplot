@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { fileKindOf, isAssayReader } from '@/features/upload';
+import { asRecord, fileKindOf, isAssayReader } from '@/features/upload';
 import {
   type AssayReaderName,
   type SourceFileInspection,
+  type SourceProfileMatch,
   sourceFilesAPI,
 } from '@/lib/api/endpoints/source-files';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
@@ -19,37 +20,34 @@ export interface Assignment {
   method: Method;
 }
 
-export function proposedRun(
-  path: string,
-  inspection: SourceFileInspection | undefined,
-  runs: RunIndex
-) {
+const reactor = /^(?:br|[rvf]|run|vessel|reactor)[ _-]?\d+[a-z]?$/i;
+
+export function proposedRun(path: string, inspection: SourceFileInspection | undefined) {
   const parts = path.split('/');
   const stem = fileStem(parts.pop() ?? '');
-  const folder = parts.at(-1)?.replace(/\.zip$/i, '');
-  const sheet = inspection?.container?.kind === 'workbook' ? inspection.container.sheet : '';
-  const [header, ...rows] = inspection?.sample ?? [];
-  const column =
-    header?.cells.findIndex((cell) =>
-      /^(vessel|run|reactor)([ _-]?(id|name))?$/i.test(cell.trim())
-    ) ?? -1;
-  if (column >= 0) {
-    const values = new Set(rows.map((row) => row.cells[column]?.trim()).filter(Boolean));
-    if (values.size > 1) return '';
-    if (values.size === 1) return [...values][0];
-  }
   const short = stem.replace(
     /[ _.-]+(controller|offline|online|samples?|assay|analy[sz]er|cedex|counts|data|export)([ _.-].*)?$/i,
     ''
   );
-  const known = [stem, short, folder, sheet].filter((value) => value && runs.has(value));
-  if (new Set(known).size > 1) return '';
-  if (known.length) return known[0] ?? '';
-  if (short !== stem) return short;
-  const tag = [stem, folder, sheet].find(
-    (value) => value && /^(?:[rvf]|run|vessel|reactor)[ _-]?\d+[a-z]?$/i.test(value)
-  );
-  return tag || folder || stem;
+  const sheet = inspection?.container?.kind === 'workbook' ? inspection.container.sheet : '';
+  const folders = parts
+    .map((part) => part.replace(/\.zip$/i, ''))
+    .filter((part) => reactor.test(part));
+  const direct = [short, sheet].filter((value) => reactor.test(value));
+  const vessels = inspection?.vessels ?? [];
+  const candidates = new Set([...vessels, ...direct, ...folders]);
+  if (candidates.size > 1) return { name: '', folderOnly: false };
+  if (vessels.length || direct.length) return { name: vessels[0] ?? direct[0], folderOnly: false };
+  if (folders.length) return { name: folders[0], folderOnly: true };
+  return { name: short, folderOnly: false, fromFileName: true };
+}
+
+export function freshName(name: string, runs: RunIndex) {
+  for (let number = 2; ; number++) {
+    const suffix = ' (' + number + ')';
+    const candidate = name.slice(0, 255 - suffix.length) + suffix;
+    if (!runs.has(candidate)) return candidate;
+  }
 }
 
 const storedAnalytes = z.record(z.string(), z.string().min(1).nullable());
@@ -95,11 +93,20 @@ export async function resolveReading(file: File, read: Reading, scope: string): 
     return { ...read, ...(await analyzerChoice(scope, read.id, read.kind)) };
   const matches = read.inspection?.matches.filter((match) => match.kind === 'exact') ?? [];
   if (matches.length !== 1 || read.inspection?.matches_limited) return read;
-  const { profile } = matches[0];
+  return { ...read, method: await profileMethod(matches[0]) };
+}
+
+export async function profileMethod({ profile }: SourceProfileMatch): Promise<Method> {
   const revision = await sourceProfilesAPI.revision(profile.id, profile.revision.id, {
     retry: dropRetry,
   });
-  return { ...read, method: { kind: fileKindOf(revision.layout), revision: revision.id } };
+  const selected = asRecord(revision.layout.series)?.select;
+  return {
+    kind: fileKindOf(revision.layout),
+    revision: revision.id,
+    profileName: profile.name,
+    series: typeof selected === 'string' ? selected : undefined,
+  };
 }
 
 export async function importRow(

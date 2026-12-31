@@ -10,7 +10,13 @@ import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 
-export type Method = { kind: FileKind; revision?: string; reader?: AssayReaderOptions };
+export type Method = {
+  kind: FileKind;
+  revision?: string;
+  profileName?: string;
+  series?: string;
+  reader?: AssayReaderOptions;
+};
 
 export const dropRetry = {
   times: 5,
@@ -23,6 +29,8 @@ export interface Reading {
   digest: string;
   method?: Method;
   slot?: string;
+  answered?: boolean;
+  seriesConfirmed?: boolean;
   name?: string;
   runId?: string;
   failure?: string;
@@ -30,6 +38,7 @@ export interface Reading {
   jobId?: string | null;
   inspection?: SourceFileInspection;
   duplicate?: string;
+  processing?: boolean;
   kind?: ReadAs;
   suggestion?: AssayReaderName;
   error?: string;
@@ -37,6 +46,7 @@ export interface Reading {
 
 export function readingLabel(read: Reading) {
   const { inspection, kind, suggestion } = read;
+  if (read.method?.profileName) return read.method.profileName;
   if (kind && kind !== 'layout') return readAsLabel(kind);
   const exact = inspection?.matches.filter((item) => item.kind === 'exact') ?? [];
   if (exact.length === 1) return exact[0].profile.name;
@@ -62,7 +72,9 @@ export async function readDrop(file: File, id: string, seen: Set<string>): Promi
   const row = { id, digest: detail.sha256 };
   if (/\.zip$/i.test(file.name))
     return { ...row, error: 'Upload this ambr station package separately to confirm its clock.' };
-  if (detail.ingested_source) return { ...row, duplicate: detail.ingested_source.run_id };
+  const previous = detail.ingested_source;
+  if (previous && previous.status !== 'failed')
+    return { ...row, duplicate: previous.run_id, processing: previous.status === 'processing' };
   if (seen.has(detail.sha256)) return { ...row, error: 'Already in this drop.' };
   const header = /\.(txt|csv)$/i.test(file.name)
     ? await uploadAPI.inferFileKind(file, { retry: dropRetry })

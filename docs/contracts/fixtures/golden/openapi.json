@@ -19668,6 +19668,22 @@
             "format": "uuid",
             "title": "Run Id",
             "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "processing",
+                  "completed",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           }
         },
         "required": [
@@ -46576,6 +46592,13 @@
               "$ref": "#/components/schemas/SheetRead"
             },
             "title": "Sheets",
+            "type": "array"
+          },
+          "vessels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Vessels",
             "type": "array"
           }
         },
@@ -106145,6 +106168,22 @@
                                   "format": "uuid",
                                   "title": "Run Id",
                                   "type": "string"
+                                },
+                                "status": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "processing",
+                                        "completed",
+                                        "failed"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "title": "Status"
                                 }
                               },
                               "required": [

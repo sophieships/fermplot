@@ -17,4 +17,5 @@ export {
 } from './components/upload-read-options';
 export { isAssayReader, readChoices } from './hooks/use-read-choices';
 export { useStageFiles } from './hooks/use-stage-files';
+export { asRecord } from './lib/layout-answers';
 export { fileIdentity } from './lib/upload-destination';

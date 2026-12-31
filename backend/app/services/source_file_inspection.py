@@ -1,5 +1,6 @@
 """Inspecting a staged file without writing: its table, a draft profile and metric suggestions."""
 
+import re
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import replace
@@ -60,6 +61,18 @@ CANDIDATES = 5
 CANDIDATE_CHANNELS = 256
 CHOICE_REFUSALS = frozenset({LAYOUT_SHEET_NOT_FOUND, LAYOUT_HEADER_ROW_OUT_OF_RANGE})
 _INSPECTED = (*DELIMITED_EXTENSIONS, *WORKBOOK_EXTENSIONS)
+
+
+def _vessels(sheet: Sheet) -> list[str]:
+    return list(
+        dict.fromkeys(
+            value.strip()
+            for position, header in enumerate(sheet.header)
+            if re.fullmatch(r"(vessel|run|reactor)([ _-]?(id|name))?", header, re.IGNORECASE)
+            for _, value in sheet.cells(position)
+            if value.strip()
+        )
+    )
 
 
 def _sample(sheet: Sheet) -> list[SampleRowRead]:
@@ -203,6 +216,7 @@ class _Inspected:
             sheets=self.sheets,
             groups=self.groups,
             sample=_sample(table),
+            vessels=_vessels(table),
             proposal=ProposalRead.model_validate(proposal, from_attributes=True),
             channels=_candidates(db, _channels(table, proposal)),
             refusal=None,

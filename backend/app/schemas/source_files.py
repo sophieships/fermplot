@@ -45,6 +45,7 @@ class IngestedSourceRead(Closed):
     id: UUID
     name: str
     run_id: UUID
+    status: Literal["processing", "completed", "failed"] | None = None
 
 
 class SourceFileDetailRead(SourceFileRead):
@@ -227,6 +228,7 @@ class SourceFileInspection(Closed, ResponseModel):
     sheets: list[SheetRead]
     groups: list[list[str]]
     sample: list[SampleRowRead]
+    vessels: list[str] = Field(default_factory=list, exclude_if=lambda values: not values)
     proposal: ProposalRead | None
     channels: list[ChannelCandidatesRead]
     refusal: SourceFileRefusalRead | None

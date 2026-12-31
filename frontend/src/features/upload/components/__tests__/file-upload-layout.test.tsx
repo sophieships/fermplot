@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
-import { sessionStore } from '@/__tests__/session-storage';
+import { fakeStorage, sessionStore } from '@/__tests__/session-storage';
 import { ingestionJob, ingestionResult } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import {
   inspectionOf,
@@ -270,12 +270,41 @@ it('switches to batch staging when more files are added', async () => {
   expect(screen.getByRole('heading', { name: 'Files to import' })).toBeVisible();
 });
 
+it('allows failed imports to be read again and lists remaining staged copies on return', async () => {
+  const store = fakeStorage(new Map());
+  vi.mocked(window.localStorage.setItem).mockImplementation(store.setItem);
+  vi.mocked(window.localStorage.getItem).mockImplementation(store.getItem);
+  api.on('get', SOURCE_FILE, {
+    ...stagedFile,
+    duplicate: 'ingested',
+    ingested_source: { id: STAGED_ID, name: 'failed', run_id: STAGED_ID, status: 'failed' },
+  });
+  api.on('get', INSPECTION, inspectionReply(inspectionOf()));
+  const view = await renderUpload();
+  await selectFiles('plate.csv', 'other.csv');
+  await screen.findByText('2 of 2 staged');
+  expect(screen.queryByText(/Already imported/)).toBeNull();
+  expect(api.requestsTo('get', INSPECTION)).toHaveLength(1);
+  view.unmount();
+  api.on('get', STAGE, {
+    schema_version: 1,
+    items: [stagedFile, { ...stagedFile, id: 'another', original_name: 'unrelated.csv' }],
+    next_cursor: null,
+  });
+  await renderUpload();
+  expect(await screen.findByText('Still staged from the last drop (1)')).toBeVisible();
+  expect(screen.getByText('plate.csv')).toBeVisible();
+  expect(screen.queryByText('unrelated.csv')).toBeNull();
+});
+
 it('keeps a staged file staged when the selection goes down to one file and back', async () => {
   await renderUpload();
   const first = await selectFiles('a.csv', 'b.csv');
 
   await screen.findByText('2 of 2 staged');
   fireEvent.click(screen.getByRole('button', { name: 'Remove a.csv' }));
+  await screen.findByText('1 of 1 staged');
+  expect(api.requestsTo('delete', SOURCE_FILE)).toHaveLength(1);
   const added = await selectFiles('c.csv');
 
   await screen.findByText('2 of 2 staged');
@@ -433,6 +462,9 @@ it('keeps folder paths and continues after an unreadable file', async () => {
     return file;
   });
   fireEvent.change(screen.getByLabelText('Browse for folder'), { target: { files } });
+  const useName = await screen.findByRole('button', { name: 'Use offline as the new run name' });
+  expect(screen.queryByText('Ready')).toBeNull();
+  fireEvent.click(useName);
   expect(await screen.findByText('Ready')).toBeVisible();
   expect(screen.getByText('A/offline.csv')).toBeVisible();
   expect(screen.getByText('B/offline.csv')).toBeVisible();

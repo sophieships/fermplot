@@ -297,3 +297,11 @@ def test_changed_columns_only_offer_a_library_draft(profiling, client):
     match = inspection["library"][0]
     assert not match["exact"]
     assert "Missing column media_temp" in match["changes"]
+
+
+def test_vessels_include_the_rows_after_the_inspection_sample(profiling, client):
+    headers = profiling.session()
+    data = b"Time (h),Reactor,pH\n" + b"1,R1,7\n" * 25 + b"2,R2,7\n"
+    staged = _staged(client, headers, "samples.csv", data)
+    inspection = client.get(f"/api/source-files/{staged}/inspection", headers=headers).json()
+    assert inspection["vessels"] == ["R1", "R2"]

@@ -134,7 +134,13 @@ export function stubUploadApi(): ApiFetchStub {
   api.on('post', FILE_KIND, { file_kind: 'timeseries' });
   api.on('post', UPLOAD, plainUploadAccepted);
   api.on('post', STAGE, stagedReceipt());
+  api.on('get', STAGE, { schema_version: 1, items: [], next_cursor: null });
   api.on('get', SOURCE_FILE, stagedFile);
+  api.on('delete', SOURCE_FILE, {
+    ...stagedReceipt(),
+    operation: 'source_files.delete',
+    status_code: 200,
+  });
   api.on('post', PREVIEW, previewOf());
   api.on('get', '/api/units', []);
   api.on('get', '/api/metrics', { metrics: [], total: 0, limit: 100, offset: 0 });

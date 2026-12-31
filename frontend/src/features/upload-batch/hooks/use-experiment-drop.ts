@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { isAssayReader, type ReadAs, useStageFiles } from '@/features/upload';
+import { isAssayReader, type ReadAs } from '@/features/upload';
 import { commandSignature, useCommandReplay } from '@/hooks/use-command-replay';
 import { type AssayReaderOptions, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
-import { type FileKind, uploadAPI } from '@/lib/api/endpoints/upload';
+import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
 import { removeStored, writeStored, writeStoredJson } from '@/lib/storage';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -15,9 +15,11 @@ import {
   analyzerChoice,
   csvSlot,
   importRow,
+  profileMethod,
   proposedRun,
   resolveReading,
 } from '../lib/experiment-runs';
+import { useDropStage } from './use-drop-stage';
 
 export function useExperimentDrop(
   items: DropItem[],
@@ -43,7 +45,7 @@ export function useExperimentDrop(
     queryFn: ({ signal }) => uploadAPI.limits({ signal }),
     staleTime: Infinity,
   });
-  const staging = useStageFiles(async (file, id) => {
+  const staging = useDropStage(async (file, id) => {
     let read: Reading;
     try {
       const source = await readDrop(file, id, seen.current);
@@ -70,7 +72,8 @@ export function useExperimentDrop(
       return row ? new Map(current).set(file, { ...row, failure: undefined, ...patch }) : current;
     });
   }
-  function discard(file: File) {
+  async function discard(file: File) {
+    if (!readings.get(file)?.queued && !(await staging.discard(file))) return false;
     if (editing === file) setEditing(null);
     const row = readings.get(file);
     if (row && !row.error) seen.current.delete(row.digest);
@@ -79,37 +82,90 @@ export function useExperimentDrop(
       kept.delete(file);
       return kept;
     });
+    return true;
   }
-  const rows = items.map((item) => {
+  const proposals = items.map((item) =>
+    proposedRun(item.path, 'file' in item ? readings.get(item.file)?.inspection : undefined)
+  );
+  const folders = new Map<string, number>();
+  for (const { name, folderOnly } of proposals)
+    if (folderOnly) folders.set(name, (folders.get(name) ?? 0) + 1);
+  const rows = items.map((item, index) => {
     const file = 'file' in item ? item.file : null;
     const read = file ? readings.get(file) : undefined;
-    const name =
-      read?.name ?? (runs.data ? proposedRun(item.path, read?.inspection, runs.data) : '');
-    const existing = runs.data?.get(name.trim()) ?? [];
-    const runId = read?.runId ?? (existing.length === 1 ? existing[0].id : undefined);
+    const proposal = proposals[index];
+    const sharedFolder = proposal.folderOnly && (folders.get(proposal.name) ?? 0) > 1;
+    const name = read?.name ?? (sharedFolder ? '' : proposal.name);
+    const key = name.trim();
+    const existing = runs.data?.get(key) ?? [];
+    const runId = read?.runId ?? created.current.get(key);
+    const unconfirmed = read?.name === undefined && proposal.fromFileName;
+    const needsRun = !key || (!runId && (existing.length > 0 || !!unconfirmed));
+    const multiple = (read?.inspection?.vessels?.length ?? 0) > 1;
+    const needsSeries = !!read?.method?.series && !read.seriesConfirmed;
     const problem = 'error' in item ? item.error : (staging.outcomeOf(item.file) ?? read?.error);
-    return { item, file, read, name, existing, runId, problem };
+    return {
+      item,
+      file,
+      read,
+      name,
+      existing,
+      runId,
+      problem,
+      multiple,
+      needsSeries,
+      needsRun,
+      folder: sharedFolder ? proposal.name : '',
+    };
   });
+  function chooseRun(file: File, name: string, runId?: string) {
+    const target = rows.find((row) => row.file === file);
+    if (!target) return;
+    for (const row of rows) {
+      if (!row.file || row.read?.queued || row.read?.duplicate || row.multiple) continue;
+      if (
+        row.file === file ||
+        (row.needsRun &&
+          !row.read?.runId &&
+          (target.name
+            ? row.name.trim() === target.name.trim()
+            : target.folder && row.folder === target.folder && !row.name))
+      )
+        update(row.file, { name, runId });
+    }
+  }
+  function confirmSeries(revision: string) {
+    for (const [file, read] of readings)
+      if (read.method?.revision === revision && read.method.series)
+        update(file, { seriesConfirmed: true });
+  }
   const ready: Assignment[] = [];
-  for (const { file, read, name, runId, existing, problem } of rows) {
+  for (const { file, read, name, runId, needsRun, multiple, needsSeries, problem } of rows) {
     if (
       !file ||
       !read?.method ||
       read.queued ||
       read.duplicate ||
       problem ||
-      !name.trim() ||
-      (!runId && existing.length > 1) ||
+      needsRun ||
+      multiple ||
+      needsSeries ||
       editing === file
     )
       continue;
     ready.push({ file, read, name: name.trim(), runId, method: read.method });
   }
-
   async function change(file: File, read: Reading, kind: ReadAs) {
     setEditing(null);
     const method = kind === 'timeseries' || kind === 'assay' ? { kind } : undefined;
-    update(file, { kind, method, slot: undefined, suggestion: undefined });
+    update(file, {
+      kind,
+      method,
+      answered: true,
+      seriesConfirmed: false,
+      slot: undefined,
+      suggestion: undefined,
+    });
     const slot = csvSlot(scopeKey, file, read);
     if (slot && method) {
       writeStored(slot, kind);
@@ -117,10 +173,11 @@ export function useExperimentDrop(
         if (
           other !== file &&
           !row.queued &&
+          !row.answered &&
           !row.method?.revision &&
           csvSlot(scopeKey, other, row) === slot
         ) {
-          update(other, { kind, method });
+          update(other, { kind, method, answered: true });
         }
       }
     } else if (slot) removeStored(slot);
@@ -139,44 +196,76 @@ export function useExperimentDrop(
   function mapAnalyzer(file: File, read: Reading, reader: AssayReaderOptions) {
     if (read.slot) writeStoredJson(read.slot, reader.analytes);
     for (const [other, value] of readings) {
-      if (!value.queued && (other === file || (read.slot && value.slot === read.slot))) {
-        update(other, { method: { kind: 'assay', reader } });
+      if (
+        !value.queued &&
+        (other === file || (!value.answered && read.slot && value.slot === read.slot))
+      ) {
+        update(other, { answered: true, method: { kind: 'assay', reader } });
       }
     }
     setEditing(null);
   }
 
-  async function approve(file: File, revision: string, kind: FileKind) {
+  async function approve(file: File, revision: string) {
+    const source = readings.get(file);
+    if (!source) return;
     setEditing(null);
     setBusy(true);
     const controller = new AbortController();
     active.current = controller;
-    const source = readings.get(file);
-    const fingerprint = source?.inspection?.layout_fingerprint;
-    const method = { revision, kind };
-    update(file, { method });
+    const inspect = (read: Reading) =>
+      sourceFilesAPI.inspect(
+        read.id,
+        { sheet: null, headerRow: null },
+        { signal: controller.signal, retry: dropRetry }
+      );
     try {
+      const inspection = await inspect(source);
+      const match = inspection.matches.find((m) => m.profile.revision.id === revision);
+      if (!match) {
+        update(file, {
+          inspection,
+          method: undefined,
+          failure: 'Layout changed. Review it again.',
+        });
+        return;
+      }
+      const method = await profileMethod(match);
+      update(file, { inspection, method, answered: true, seriesConfirmed: false });
+      const fingerprint = inspection.layout_fingerprint ?? source.inspection?.layout_fingerprint;
+      if (!fingerprint) return;
       for (const [other, read] of readings) {
         if (controller.signal.aborted) return;
-        if (read.queued || read.error || read.kind !== 'layout' || other === file) continue;
-        if (fingerprint && read.inspection?.layout_fingerprint !== fingerprint) continue;
+        if (
+          read.queued ||
+          read.error ||
+          read.answered ||
+          read.method ||
+          read.kind !== 'layout' ||
+          other === file
+        )
+          continue;
+        if (read.inspection?.layout_fingerprint !== fingerprint) continue;
         try {
-          const inspection = await sourceFilesAPI.inspect(
-            read.id,
-            { sheet: null, headerRow: null },
-            { signal: controller.signal, retry: dropRetry }
-          );
+          const refreshed = await inspect(read);
           if (
-            inspection.matches.some((m) => m.kind === 'exact' && m.profile.revision.id === revision)
-          ) {
-            update(other, { inspection, method });
-          }
+            refreshed.matches.some((m) => m.kind === 'exact' && m.profile.revision.id === revision)
+          )
+            update(other, {
+              inspection: refreshed,
+              method,
+              answered: true,
+              seriesConfirmed: false,
+            });
         } catch (error) {
           logError(error, { operation: 'checkApprovedLayout' });
           update(other, { failure: fileProblem(error) });
         }
       }
       await client.invalidateQueries({ queryKey: ['source-file-inspection', scopeKey] });
+    } catch (error) {
+      logError(error, { operation: 'checkApprovedLayout' });
+      update(file, { method: undefined, failure: fileProblem(error) });
     } finally {
       setBusy(false);
     }
@@ -230,6 +319,8 @@ export function useExperimentDrop(
     runs,
     limits,
     change,
+    chooseRun,
+    confirmSeries,
     discard,
     mapAnalyzer,
     approve,

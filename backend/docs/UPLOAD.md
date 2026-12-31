@@ -31,10 +31,16 @@ it. This browser remembers analyzer choices for your account and workspace when 
 reader, keys and units match. It also remembers manual choices between time series
 and assays for CSVs with the same layout fingerprint.
 
-Check the proposed run for each file. Suggestions come from the file name, folder, sheet
-or vessel names in the preview. Give several files the same new name to create one run.
+Check the proposed run for each file. Suggestions come from the file name, reactor folder,
+sheet or vessel names across the inspected table. If several files share only a reactor
+folder, confirm that they belong together. Choose whether to add to a dated existing run
+or create a new one. Confirm any saved series selection before importing it. A table
+with several vessel names needs a split or separate exports.
+
 Confirm the ready files together. An unreadable or unresolved row stays out of the import.
-A duplicate links to the existing run.
+An imported duplicate links to the existing run. You can submit a failed file again.
+Remove deletes the staged copy. If you leave early, Upload lists the files still staged
+from your last drop in this browser.
 
 The first staged upload for a new run sends `new_run_name` to `POST /api/upload`.
 Subsequent files use the returned `run_id`. Each upload has its own idempotency key.
