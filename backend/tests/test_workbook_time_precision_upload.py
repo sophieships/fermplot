@@ -115,14 +115,23 @@ def test_the_job_reports_close_dates_even_past_the_preview_limit(
     assert preview["accounting"]["excel_time_rows"] == [3, 4]
     monkeypatch.setattr(source_file_preview, "PREVIEW_RECORDS", 2)
     assert _preview(client, previewing, staged, layout, "UTC").status_code == 413
-    response = _promote(
-        client,
-        previewing,
-        staged,
-        create_run("Close timestamps"),
-        layout_profile=canonical_json(layout),
-        file_kind="assay" if samples else "timeseries",
-    )
+    run = create_run("Close timestamps")
+
+    def upload(source):
+        return _promote(
+            client,
+            previewing,
+            source,
+            run,
+            layout_profile=canonical_json(layout),
+            file_kind="assay" if samples else "timeseries",
+        )
+
+    refused = upload(staged)
+    assert refused.status_code == 413
+    assert refused.json()["detail"]["code"] == "preview_bound_exceeded"
+    # A separate direct upload still runs the worker past the preview limit.
+    response = upload(_staged(client, previewing, "unpreviewed.xlsx", one_sheet([header, *rows])))
     assert response.status_code == 202, response.text
     job_id = response.json()["job_id"]
     _ingest()
