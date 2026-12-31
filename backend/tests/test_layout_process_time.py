@@ -8,7 +8,7 @@ from tests.workbook_fixtures import one_sheet
 def test_local_clock_name_keeps_measurements(clock):
     data = f"Sample,{clock},pH\nS1,0,7.2\nS2,1,6.9".encode()
     draft = propose(data)
-    result = execute(data, answer(draft, {draft.questions[0].id: "none"}), timezone=None)
+    result = execute(data, answer(draft, {}), timezone=None)
     assert [(r["time_hours"], r["value_numeric"]) for r in result["raw_records"]] == [
         (0, 7.2),
         (1, 6.9),

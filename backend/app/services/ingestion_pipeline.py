@@ -1203,7 +1203,10 @@ class IngestionPipeline:
             ):
                 instant_key = (raw.acquisition_id, measurement_type.id, raw.ts_utc)
                 previous = first_row_at_instant.get(instant_key)
-                if previous is not None:
+                if previous is not None and (
+                    not isinstance(producer, ProfiledTableProducer)
+                    or previous.acquisition_source_segment_id != raw.acquisition_source_segment_id
+                ):
                     self._fail_duplicate_metric_instant(job, step, previous, raw, measurement_type)
                 first_row_at_instant[instant_key] = raw
 
@@ -1539,7 +1542,7 @@ class IngestionPipeline:
                 )
             )
 
-        write_generation_channels(self._db, job.id, channel_points)
+        write_generation_channels(self._db, job.id, channel_points, instants_validated=True)
         self._record_step(job, step, t0, {"rows_curated": len(channel_points)})
 
     def _step_assay_ingest(
@@ -1773,6 +1776,7 @@ class IngestionPipeline:
                             {
                                 item["channel"]
                                 for group in parsed.omissions
+                                if group["code"] not in {"duplicate_sample", "sample_choice"}
                                 for item in group["items"]
                             }
                         ),

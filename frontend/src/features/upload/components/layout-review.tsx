@@ -11,6 +11,7 @@ import type { SavedLayout } from '../hooks/source-review';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import {
+  applies,
   type LayoutDraft,
   previewSpan,
   questionHeading,
@@ -292,6 +293,7 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
         .filter(
           (question) =>
             question.kind !== 'table' &&
+            applies(question, draft.fields) &&
             (question.options[0]?.id !== 'unplaced' || !!draft.fields.series) &&
             !missingTime(question) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)
