@@ -20,6 +20,8 @@ export function LayoutOmissions({
       ? pairs.flatMap((pair: unknown) => (Array.isArray(pair) ? [pair[1]] : []))
       : []
   );
+  const utc = fields['header.utc_pair'];
+  if (Array.isArray(utc)) used.add(utc[0]);
   const excluded = headers.flatMap((name, position) => {
     if (used.has(position)) return [];
     const column = asRecord(fields[`columns.${position}`]);
@@ -31,11 +33,13 @@ export function LayoutOmissions({
     const reason =
       column.role === 'identifier'
         ? 'identifier check only'
-        : column.reason === 'comment'
-          ? 'comment'
-          : column.reason === 'text'
-            ? 'text or identifier'
-            : 'excluded by layout';
+        : column.reason === 'setpoint'
+          ? 'setpoint'
+          : column.reason === 'comment'
+            ? 'comment'
+            : column.reason === 'text'
+              ? 'text or identifier'
+              : 'excluded by layout';
     return [
       <li key={position}>
         {location} · {String(name) || 'Unnamed'} · {reason}

@@ -112,9 +112,7 @@ it('marks only the series run data would withhold, and still approves', async ()
 
 it('names the answer no profile reads and previews nothing', async () => {
   openReview();
-  fireEvent.click(await screen.findByRole('radio', { name: /^Month first/ }));
-
-  expect(approveButton()).toHaveAccessibleDescription('No layout reads the file as “Month first”.');
+  expect(await screen.findByRole('radio', { name: /^Month first/ })).toBeDisabled();
   expect(previewed(api)).toEqual([]);
 });
 
@@ -332,10 +330,9 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
   openReview();
   const question = await screen.findByRole('group', { name: 'Rows with no time' });
 
-  fireEvent.click(within(question).getByRole('radio', { name: 'Read rows labelled BC12_Feed' }));
-  expect(approveButton()).toHaveAccessibleDescription(
-    'No layout reads the file as “Read rows labelled BC12_Feed”.'
-  );
+  expect(
+    within(question).getByRole('radio', { name: /^Read rows labelled BC12_Feed/ })
+  ).toBeDisabled();
   expect(previewed(api)).toEqual([]);
   fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
 

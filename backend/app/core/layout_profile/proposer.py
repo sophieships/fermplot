@@ -6,7 +6,12 @@ import re
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.clock_questions import resolve_temps, time_questions
+from app.core.layout_profile.clock_questions import (
+    clocks_for,
+    identifier_question,
+    resolve_temps,
+    time_questions,
+)
 from app.core.layout_profile.column_names import (
     COMMENT_NAME,
     ROLE_NAME,
@@ -33,6 +38,7 @@ from app.core.layout_profile.quality_proposal import QualityReview
 from app.core.layout_profile.sections import section_question
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
+from app.core.layout_profile.split_time import paired_clock
 from app.core.layout_profile.time_typing import (
     EVIDENCE_CELLS,
     UNREAD_OTHER,
@@ -52,7 +58,6 @@ _FRAMES = (
     ("elapsed", "Each elapsed time column, for the columns after it", False),
     ("timestamp", "Each timestamp column, for the columns after it", True),
 )
-_IDENTIFIER = {"role": "identifier"}
 _TAG = {"role": "tag"}
 _UNREAD_TEXT = {"role": "unread", "reason": "text"}
 _UNREAD_COMMENT = {"role": "unread", "reason": "comment"}
@@ -60,16 +65,6 @@ _UNREAD_COMMENT = {"role": "unread", "reason": "comment"}
 
 def _value(time_column: int) -> dict[str, Any]:
     return {"role": "value", "time_column": time_column}
-
-
-def _clocks_for(position: int, clocks: list[int]) -> list[int]:
-    left = [clock for clock in clocks if clock < position]
-    if not left:
-        return clocks
-    run = [left[-1]]
-    while run[-1] - 1 in clocks:
-        run.append(run[-1] - 1)
-    return sorted(run)
 
 
 class _Draft:
@@ -166,7 +161,7 @@ class _Draft:
         other = "," if self.decimal == "." else "."
         sets: dict[str, Any] = {"number.decimal": other}
         for p in texts:
-            fitting = _clocks_for(p, clocks)
+            fitting = clocks_for(p, clocks)
             if len(fitting) == 1 and all(is_number(t, other) for _, t in self.filled[p]):
                 sets[f"columns.{p}"] = _value(fitting[0])
         for p in numbers:
@@ -183,7 +178,7 @@ class _Draft:
     ) -> Option | None:
         sets = {f"columns.{other}": UNREAD_OTHER for other in clocks if other not in chosen}
         for v in values:
-            fitting = _clocks_for(v, chosen)
+            fitting = clocks_for(v, chosen)
             if len(fitting) != 1:
                 return None
             sets[f"columns.{v}"] = _value(fitting[0])
@@ -205,7 +200,7 @@ class _Draft:
             return
         unplaced = {}
         for v in values:
-            fitting = _clocks_for(v, clocks)
+            fitting = clocks_for(v, clocks)
             if len(fitting) == 1:
                 self._set(v, _value(fitting[0]))
             elif fitting:
@@ -224,23 +219,6 @@ class _Draft:
             evidence = tuple(Cell(line, p, text) for p, text in enumerate(self.find))
             none = Option("none", "No column holds times grammar 1 reads", {})
             self._ask("time_column", (), [none], evidence)
-
-    def _identifiers(self, constants: list[int], clocks: list[int], long: bool) -> None:
-        numeric = [p for p in constants if is_number(self.filled[p][0][1], self.decimal)]
-        named = {f"columns.{p}": _IDENTIFIER for p in constants}
-        options = [Option("identifier", "Identifier", named)]
-        placed = {}
-        for p in [] if long else numeric:
-            fitting = _clocks_for(p, clocks)
-            if len(fitting) == 1:
-                placed[f"columns.{p}"] = _value(fitting[0])
-        unread = {f"columns.{p}": _UNREAD_TEXT for p in constants if p not in numeric}
-        if long:
-            unread.update({f"columns.{p}": UNREAD_OTHER for p in numeric})
-        roles = (("value", placed), ("unread", unread))
-        options += [Option(i, i.title(), sets) for i, sets in roles if sets]
-        evidence = tuple(cell for p in constants for cell in self._first(p)[:1])
-        self._ask("identifier", tuple(constants), options, evidence, per_column=True)
 
     def _shape(
         self, numbers: list[int], texts: list[int], empty: list[int], clocks: list[int]
@@ -265,7 +243,7 @@ class _Draft:
             measured = named if len(named) == 1 else [p for p in numbers if p not in tags]
             options = [Option("wide", "Wide", {"shape": "wide"})]
             for t, v in ((t, v) for t in tags for v in measured if v != t):
-                fitting = _clocks_for(v, clocks)
+                fitting = clocks_for(v, clocks)
                 if len(fitting) == 1:
                     sets: dict[str, Any] = {
                         f"columns.{o}": UNREAD_OTHER for o in values if o not in (t, v)
@@ -315,7 +293,11 @@ class _Draft:
                 if stored is not None
                 else type_time(p, header, cells, self.decimal, None if units is None else units[p])
             )
-            if p in self.quality.columns or (self.sheet.records and p == self.sheet.records.column):
+            if (
+                p == self.sheet.calendar
+                or p in self.quality.columns
+                or (self.sheet.records and p == self.sheet.records.column)
+            ):
                 self._set(p, _UNREAD_TEXT)
             elif (
                 VESSEL_NAME.fullmatch(header.split(" / ")[-1]) and not self._constant(p)
@@ -378,7 +360,16 @@ class _Draft:
                 self._set(p, _UNREAD_COMMENT if comment else _UNREAD_TEXT)
         self._assign(values, sorted(clocks), stamped, long)
         if constants:
-            self._identifiers(constants, sorted(clocks), long)
+            self.questions.append(
+                identifier_question(
+                    constants,
+                    sorted(clocks),
+                    long,
+                    self.filled,
+                    self.decimal,
+                    self.find,
+                )
+            )
         if self.mixed:
             self._mixed_decimal(numbers, texts, sorted(clocks))
         complete = len(self.sheet.rows)
@@ -427,6 +418,8 @@ def propose(data: bytes, header_row: int | None = None) -> Proposal:
 
 def propose_sheet(sheet: Sheet) -> Proposal:
     """Return the draft ``propose`` gives for a table already read from a file's bytes."""
+    if split := paired_clock(sheet, propose_sheet):
+        return split
     builder = _Draft(sheet)
     if sheet.header_index < 0:
         return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)

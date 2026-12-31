@@ -60,6 +60,7 @@ class Header(GrammarModel):
 
     unnamed: bool = Field(default=False, exclude_if=lambda v: not v)
     across: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    utc_pair: tuple[int, int, bool] | None = Field(default=None, exclude_if=lambda v: v is None)
     repeat: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @field_validator("find")
@@ -200,6 +201,10 @@ class LayoutProfile(GrammarModel):
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
+        if self.header.utc_pair:
+            a, b, _ = self.header.utc_pair
+            if a == b or min(a, b) < 0 or max(a, b) >= len(find) or b not in self.positions("time"):
+                raise ValueError("a date must be paired with a clock in the table")
         if self.quality:
             self.quality.validate_positions(len(find))
         if self.header.unnamed and (

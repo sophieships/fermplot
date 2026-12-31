@@ -76,6 +76,7 @@ class Sheet:
     stray: frozenset[int] = frozenset()
     label: Callable[[int, int], str] | None = None
     leading: tuple[tuple[int, list[str]], ...] = ()
+    calendar: int | None = None
 
     records: UnreadRows | None = None
     omitted: tuple[tuple[int, str], ...] = ()

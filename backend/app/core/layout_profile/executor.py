@@ -32,6 +32,7 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.layout_profile.sections import require_selection
 from app.core.layout_profile.source_quality import SourceMarks
+from app.core.layout_profile.split_time import dated
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
@@ -190,6 +191,8 @@ class _Execution:
         return True
 
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
+        if self.profile.header.utc_pair:
+            cells = dated(cells, self.profile.header.utc_pair)
         tag = self._tag(index, cells) if self.long else None
         times: dict[int, When | None] = {}
         for position in self.times:
