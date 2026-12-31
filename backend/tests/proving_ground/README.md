@@ -39,3 +39,55 @@ for transposed samples. Generation checks the positions against the actual
 layout. Commit only the recipe.
 
 Run focused checks with `make test-unit TEST_PATHS=tests/proving_ground UNIT_PYTEST_ARGS='-n 2'`.
+
+## Run a browser trial
+
+With the Compose test database available, run `make proving-ground` or
+`make proving-ground LAB=screen`. This regenerates the selected labs, resets
+the checkout's guarded test database, migrates, seeds the standard catalog and
+opens a fresh signed-in Chromium context per empty workspace. The worker,
+application and browser run only for this command.
+
+Open `backend/generated-data/proving-ground/scoreboard.html`. The adjacent
+`scoreboard.json` contains the same trials. Each lab keeps its `attempt.json`,
+screen text and PNGs. Rerunning replaces the selected results and the combined
+scoreboard. A blocked experiment is a result. Setup and programming errors
+fail the command.
+
+The scripted driver uses the reviewed layout and Cedex controls, reads final
+values shown in previews and tries to split a vessel series into runs.
+The scorer checks completed imports against PostgreSQL by source file,
+vessel, row, mapped metric, time, source unit and value. It checks assay
+sample IDs too. An unexplained discrepancy takes precedence over a wrong
+answer, then a blocked or incomplete attempt. A finish requires the requested
+values, units, expected omissions and completed imports. Reader results
+stay separate so a refusal in the default proposal does not veto an agent's
+successful correction.
+
+## Plug in another driver
+
+Use `make proving-ground DRIVER=path/to/driver.mjs`. Supply a trusted local ES
+module with the default export below. The runner gives it a signed-in Playwright
+page and copies of the input files in a separate temporary folder. Pass only
+the brief, browser access and those copies to a model. The adapter runs as
+local code with the test process's permissions.
+
+```js
+export default async function drive({ story, files, job, address }, page, capture) {
+  await page.goto(address + '/upload');
+  await capture('Opened Upload');
+  // Return only values observed in the application.
+  return {
+    answers: [{ vessel: 'V01', metric: 'Ethanol', value: 3.25, unit: 'g/L' }],
+    questions: ['Which clock?'],
+    left_out: [{ file: 'data.csv', at: '8', reason: 'missing time' }],
+    stuck: 'The time column has no selectable clock'
+  };
+}
+```
+
+Use the source metric label without the unit or worksheet title, one answer
+per vessel and metric. Record questions as asked and use the omission reasons
+in [the manifest](manifest.py). Set `stuck` to `null` on completion. Capture a
+screen at each obstacle before navigating away. The runner saves the last
+screen automatically.
