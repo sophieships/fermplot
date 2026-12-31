@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Label
 from sqlalchemy.sql.selectable import ScalarSelect
@@ -42,6 +42,7 @@ from app.models.domain import (
     Experiment,
     ExperimentChange,
     ExperimentDesignUnit,
+    Note,
     Role,
     Run,
     User,
@@ -167,6 +168,15 @@ def list_experiments(
                 Experiment.description.ilike(pattern, escape="\\"),
                 Experiment.objective.ilike(pattern, escape="\\"),
                 Experiment.program.ilike(pattern, escape="\\"),
+                select(Note.id)
+                .where(
+                    Note.workspace_id == Experiment.workspace_id,
+                    Note.experiment_id == Experiment.id,
+                    Note.text.ilike(pattern, escape="\\"),
+                )
+                .exists()
+                if actor.delegated is None
+                else false(),
             )
         )
 

@@ -9,7 +9,13 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks, ReadBlock
-from app.core.layout_profile.columns import AnalyteColumn, Column, TimeColumn, ValueColumn
+from app.core.layout_profile.columns import (
+    AnalyteColumn,
+    Column,
+    TimeColumn,
+    Timestamp,
+    ValueColumn,
+)
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
@@ -64,6 +70,7 @@ class Header(GrammarModel):
 
 class NumberFormat(GrammarModel):
     decimal: Literal[".", ","]
+    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
     missing: tuple[str, ...] = ()
 
     @field_validator("missing")
@@ -146,7 +153,7 @@ class Selection:
         return self.unread if key in self.series else self.elsewhere
 
 
-class LayoutProfile(GrammarModel):
+class TableLayout(GrammarModel):
     """A closed, frozen description of one export's layout.
 
     ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
@@ -164,7 +171,6 @@ class LayoutProfile(GrammarModel):
     # Omit when None so profiles without optional fields keep their canonical digest.
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
-    target: Literal["timeseries", "samples"]
 
     def read_block(self) -> ReadBlock | None:
         """Return the block a reading reads: the selected series', else the first by marker."""
@@ -216,6 +222,10 @@ class LayoutProfile(GrammarModel):
         measured = (*self.positions("time"), *labels)
         return Selection(unread=frozenset(index for index in measured if index not in read))
 
+
+class LayoutProfile(TableLayout):
+    target: Literal["timeseries", "samples"]
+
     def _headers(self) -> list[tuple[str, tuple[str, ...]]]:
         own = [] if self.blocks is None else self.blocks.read
         return [
@@ -246,6 +256,11 @@ class LayoutProfile(GrammarModel):
             raise ValueError("record types require a delimited file")
         times = set(self.positions("time"))
         values = self.positions("value")
+        for column in self.columns:
+            if isinstance(column, TimeColumn) and isinstance(column.time, Timestamp):
+                clock = column.time.clock_column
+                if clock is not None and clock not in self.positions("unread"):
+                    raise ValueError("A separate clock must name a companion column")
         if not times:
             raise ValueError("no column has the time role")
         clocks = [

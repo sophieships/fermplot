@@ -2,7 +2,7 @@
 
 The working volume arrives in one of four forms, and the form is its declared source; a
 density arrives in one of three. The balance kernel reads them
-(``docs/contracts/reactor-balance.md``, "Inputs").
+(``docs/scientific-methods.md#reactor-material-balances``).
 """
 
 from __future__ import annotations

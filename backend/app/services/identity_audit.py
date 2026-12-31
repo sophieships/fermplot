@@ -36,7 +36,7 @@ def record_user_created(
     via: str,
     strict: bool | None = None,
 ) -> None:
-    """Record a new account; ``via`` is ``"admin_create"`` or ``"access_request_approval"``."""
+    """Record how a new account was created and which platform roles were granted."""
     log_event(
         db,
         ctx=ctx,

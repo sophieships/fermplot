@@ -57,6 +57,7 @@ class IngestionResult(ResponseModel):
     data_revision: DataRevision
     filename: str
     rows_processed: int = Field(..., ge=0)
+    omitted_readings: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
     columns_detected: list[str] = Field(default_factory=list)
     time_ranges: dict[str, list[float]] = Field(default_factory=dict)
     resolution_status: ResolutionStatus = Field(default_factory=ResolutionStatus)

@@ -33,6 +33,15 @@ export function previewOptions(
               { layout_profile: layout, channels, timezone: zone },
               { signal }
             ),
+            loadOmissions: async (offset: number) =>
+              (
+                await sourceFilesAPI.preview(stagedId, {
+                  layout_profile: layout,
+                  channels,
+                  timezone: zone,
+                  omission_offset: offset,
+                })
+              ).accounting?.omissions,
           }),
     retry: false,
   });
