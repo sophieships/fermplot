@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { OptionSelect } from '@/components/option-select';
@@ -37,11 +37,16 @@ export function NoteComposer({
   const timed = mode !== 'none';
   const reading = mode === 'reading';
   const experiment = target.subject === 'experiment';
-  const runs = useQuery({
+  const runs = useInfiniteQuery({
     queryKey: ['note-runs', scopeKey, target.subject_id],
-    queryFn: () => runsAPI.list({ experiment_id: target.subject_id, limit: 200 }),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      runsAPI.list({ experiment_id: target.subject_id, limit: 100, offset: pageParam }),
+    getNextPageParam: ({ offset, limit, total }) =>
+      offset + limit < total ? offset + limit : undefined,
     enabled: experiment && timed,
   });
+  const availableRuns = runs.data?.pages.flatMap((page) => page.runs);
   const metrics = useQuery({
     queryKey: runKeys.curationMetrics(scopeKey, run),
     queryFn: () => curationAPI.listRunCurationMetrics(run),
@@ -134,9 +139,19 @@ export function NoteComposer({
             setMetric('');
             setCell('');
           }}
-          options={runs.data?.runs.map((r) => ({ value: r.id, label: r.name })) ?? []}
-          placeholder={runs.data?.runs.length === 0 ? 'No runs in this experiment' : 'Choose run'}
+          options={availableRuns?.map((r) => ({ value: r.id, label: r.name })) ?? []}
+          placeholder={availableRuns?.length === 0 ? 'No runs in this experiment' : 'Choose run'}
         />
+      )}
+      {timed && experiment && runs.hasNextPage && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={runs.isFetchingNextPage}
+          onClick={() => void runs.fetchNextPage()}
+        >
+          Load more runs
+        </Button>
       )}
       {reading && run && (
         <OptionSelect

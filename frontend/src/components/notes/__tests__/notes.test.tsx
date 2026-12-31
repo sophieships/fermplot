@@ -5,6 +5,7 @@ import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { expect, it } from 'vitest';
 import { inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderApp } from '@/__tests__/test-app';
 import type { Note } from '@/lib/api/endpoints/notes';
 import { NotePins } from '../note-pins';
@@ -78,11 +79,17 @@ it('opens nearby notes together on the plotted axis and keeps a 200-note discuss
   }
 });
 
-it('posts a time pin, reads it back and lets another author reply', async () => {
+it('pins an experiment discussion to a chosen run and lets a second member reply', async () => {
   const api = stubApiFetch();
   const user = userEvent.setup();
-  const original = { ...note, principal_id: 'other', text: 'Was the pump checked?' };
-  api.on('get', path, inTurn([], [], [original]));
+  const original = { ...note, experiment_id: 'study', text: 'Was the pump checked?' };
+  const other = { ...original, id: 'peer', principal_id: 'other', text: 'Found a spare pump' };
+  api.on('get', path, inTurn([], [original, other]));
+  api.on('get', '/api/runs', ({ query }) => {
+    const offset = Number(query.get('offset'));
+    const run = offset ? runListItemFixture({ id: 'run', name: 'Batch A' }) : runListItemFixture();
+    return { total: 2, offset, limit: 1, runs: [run] };
+  });
   api.on('post', path, {
     receipt_id: 'receipt',
     committed_at: note.created_at,
@@ -91,20 +98,29 @@ it('posts a time pin, reads it back and lets another author reply', async () => 
     status_code: 200,
     result: { id: 'n' },
   });
-  await renderApp(<Notes subject="run" id="run" />, { auth: { role: 'technician' } });
-  await user.click(await screen.findByRole('button', { name: 'Notes (0)' }));
+  await renderApp(<Notes subject="experiment" id="study" />, { auth: { role: 'technician' } });
+  await user.click(screen.getByRole('button', { name: 'Notes' }));
   await user.type(screen.getByRole('textbox', { name: 'New note' }), 'Was the pump checked?');
   await user.click(screen.getByRole('combobox', { name: 'Pin note' }));
   await user.click(await screen.findByRole('option', { name: 'Pin to time' }));
   await user.type(screen.getByRole('spinbutton'), '14');
+  await user.click(await screen.findByText('Load more runs'));
+  await user.click(screen.getByRole('combobox', { name: 'Run' }));
+  await user.click(await screen.findByRole('option', { name: 'Batch A' }));
   await user.click(screen.getByText('Post note'));
   expect(await screen.findByText('Was the pump checked?')).toBeVisible();
-  expect(api.lastRequest('post', path).body).toEqual({ text: original.text, time_hours: 14 });
-  expect(screen.queryByText('Edit')).toBeNull();
-  await user.click(screen.getByText('Reply'));
+  expect(api.lastRequest('post', path).body).toEqual({
+    text: original.text,
+    time_hours: 14,
+    run_id: 'run',
+  });
+  const peer = within(screen.getAllByRole('article')[0]);
+  expect(peer.queryByText('Edit')).toBeNull();
+  expect(peer.getByRole('link', { name: 'Batch A' }).getAttribute('href')).toContain('/runs/run');
+  await user.click(peer.getByText('Reply'));
   await user.type(screen.getByRole('textbox', { name: 'Reply' }), 'Yes');
   await user.click(screen.getByText('Post reply'));
-  expect(api.lastRequest('post', path).body).toEqual({ text: 'Yes', parent_id: 'n' });
+  expect(api.lastRequest('post', path).body).toEqual({ text: 'Yes', parent_id: 'peer' });
 });
 
 it('sends the chosen source row when readings share an hour and shows the edited author entry', async () => {
