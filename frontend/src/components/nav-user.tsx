@@ -1,7 +1,6 @@
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,6 +33,7 @@ import { sessionAuthEnabled } from '@/lib/api/auth-session';
 import { oidcMode } from '@/lib/auth-mode';
 import { devPersonas } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function initials(displayName: string): string {
