@@ -9,7 +9,8 @@
 [![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsophieships%2Ffermplot%2Fmain%2Fbackend%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python)](backend/pyproject.toml)
 
 fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel). Upload
-online bioreactor exports, offline lab assays and event logs. Reviewed layouts keep clear readings
+online bioreactor exports, offline lab assays and event logs, or [watch an instrument folder](docs/folder-watch.md).
+Reviewed layouts keep clear readings
 and list what was left out in the preview, run sources and export. Files with no readable majority
 or an unsafe layout are refused. Retained source files, ingested channels, and
 scientist point overrides stay separate so plots, comparisons, material balances,

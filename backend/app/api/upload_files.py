@@ -20,7 +20,7 @@ from app.core.digests import Sha256Stream
 from app.core.source_interpretation import SourceInterpretation
 from app.db.database import SessionLocal
 from app.kernel.refusals import NotVisible, Refusal
-from app.models.domain import AuditAction, TargetType, UploadedFile
+from app.models.domain import AuditAction, StagedSourceFile, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.retained_storage import (
@@ -97,9 +97,18 @@ def publish_staged_upload(staged: Path, destination: Path, storage_root: Path) -
 
 
 def new_uploaded_file(
-    db: Session, staged: StagedUpload, workspace_id: uuid.UUID, timezone: str | None
+    db: Session,
+    staged: StagedUpload,
+    workspace_id: uuid.UUID,
+    timezone: str | None,
+    claimed: StagedSourceFile | None = None,
 ) -> UploadedFile:
     """Insert the processing upload row that every source of a staged upload names."""
+    metadata = {}
+    if claimed is not None:
+        if claimed.inbox is not None:
+            metadata["inbox"] = {key: claimed.inbox[key] for key in ("path_id", "version")}
+        db.delete(claimed)
     uploaded = UploadedFile(
         id=uuid.UUID(staged.file_id),
         workspace_id=workspace_id,
@@ -107,6 +116,7 @@ def new_uploaded_file(
         file_size=staged.path.stat().st_size,
         status="processing",
         upload_metadata={
+            **metadata,
             "file_kind": staged.file_kind,
             "timezone": timezone,
             "interpretation": staged.interpretation.as_dict(),

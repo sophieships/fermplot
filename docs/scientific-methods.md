@@ -1,11 +1,5 @@
 # fermPlot scientific methods
 
-Taking out or restoring a file recomputes derived time zero from the earliest remaining
-timestamped source. Elapsed-only measurements and declared origins stay fixed. Other
-timestamped readings and sample times shift by the full difference between origins.
-If no timestamped source remains, the derived zero is cleared. Saved results retain
-their original input revision. See [source history](architecture.md#ingestion-layers-channel-rows-and-curation).
-
 Published equations, conventions, and literature references behind fermPlot's scalar,
 reactor-balance, off-gas, and bioreactor-scale calculations. Statistical modeling and
 design-of-experiments methods live in [`docs/statistical-methods.md`](statistical-methods.md).
@@ -17,6 +11,9 @@ services and their `@pytest.mark.reference` tests.
 Calculations withhold channels with missing readings identified during layout import.
 See [import methods](import-methods.md) for coverage, number formats, date order,
 elapsed time and how omissions affect reported results.
+
+See [withdrawing and restoring files](import-methods.md#withdrawing-and-restoring-files)
+for the effect on derived time zero and saved results.
 
 ## Calculation approvals
 

@@ -197,6 +197,7 @@ def test_granted_operations_intersect_scopes_and_resource_mode():
     workspace_export = granted_operations(frozenset({"export:read"}), "workspace")
     fixed_export = granted_operations(frozenset({"export:read"}), "runs")
 
+    assert granted_operations(frozenset({"files:stage"}), "workspace") == ["POST /api/source-files"]
     assert reader == [
         "GET /api/artifact-kinds",
         "GET /api/capabilities",
@@ -297,6 +298,8 @@ def _create_body(**overrides) -> dict:
         ({"resource_mode": "runs", "run_ids": [UUID(int=index) for index in range(13)]}, "run_ids"),
         ({"resource_mode": "runs", "run_ids": [UUID(int=1), UUID(int=1)]}, "distinct run_ids"),
         ({"scopes": ["data:read", "data:read"]}, "scopes must be unique"),
+        ({"scopes": ["files:stage", "data:read"], "role_ceiling": "technician"}, "upload-only"),
+        ({"scopes": ["files:stage"], "role_ceiling": "scientist"}, "upload-only"),
         ({"expires_in_days": 0}, "expires_in_days"),
         ({"expires_in_days": 91}, "expires_in_days"),
         ({"role_ceiling": "admin"}, "role_ceiling"),
@@ -327,8 +330,8 @@ def test_a_scientist_ceiling_can_request_the_study_draft_scope():
     assert granted.scopes == ["experiments:draft"]
 
 
-def test_a_scientist_ceiling_can_request_all_seven_scopes_including_export_read():
-    all_scopes = [scope.value for scope in DelegatedScope]
+def test_a_scientist_ceiling_can_request_all_agent_scopes_including_export_read():
+    all_scopes = [scope.value for scope in DelegatedScope if scope != DelegatedScope.FILES_STAGE]
     granted = DelegatedCredentialCreate(**_create_body(scopes=all_scopes, role_ceiling="scientist"))
     assert set(granted.scopes) == set(all_scopes)
     assert "export:read" in granted.scopes

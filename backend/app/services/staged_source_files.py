@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Subquery
 
 from app.core.clock import statement_time, transaction_time
+from app.core.env import env_int
 from app.core.ingestion_status import INGESTION_FAILED, UploadedFileStatus
 from app.core.layout_profile import LayoutRefusal, WorkbookContainer, parse_profile
 from app.core.listing import keyset_page
@@ -39,7 +40,12 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.source_file_split import RUN_NAME_CHARS
-from app.schemas.source_files import ImportedSeriesRead, IngestedSourceRead
+from app.schemas.source_files import (
+    ImportedSeriesRead,
+    ImportedVersion,
+    IngestedSourceRead,
+    SourceFileRead,
+)
 from app.services.command_receipts import advisory_lock_key
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -75,6 +81,64 @@ class StagedBytes:
     file_path: str
     reservation_id: UUID | None
     consumed: bool
+
+
+def check_inbox_capacity(db: Session, workspace_id: UUID, size: int) -> None:
+    """Serialize the count and publication of unreviewed arrivals within one workspace."""
+    db.execute(select(func.pg_advisory_xact_lock(advisory_lock_key("folder-inbox", workspace_id))))
+    count, used = db.execute(
+        select(func.count(), func.coalesce(func.sum(StagedSourceFile.size_bytes), 0)).where(
+            StagedSourceFile.workspace_id == workspace_id,
+            StagedSourceFile.inbox.is_not(None),
+            StagedSourceFile.expires_at > statement_time(),
+        )
+    ).one()
+    files = env_int("INBOX_MAX_FILES", default=500, minimum=0, blank="default")
+    capacity = env_int("INBOX_MAX_BYTES", default=2 * 1024**3, minimum=0, blank="default")
+    if count >= files or used + size > capacity:
+        raise Refusal(RefusalKind.CONFLICT, "inbox_full")
+
+
+def with_import_history(
+    db: Session, workspace_id: UUID, reads: list[SourceFileRead]
+) -> list[SourceFileRead]:
+    """Link arrivals to existing runs by identical content and by watched path."""
+    paths = {row.inbox.path_id for row in reads if row.inbox}
+    if not paths:
+        return reads
+    origin = UploadedFile.upload_metadata["inbox"]
+    path = origin["path_id"].astext
+    matches = db.execute(
+        select(path, origin["version"].as_integer(), DataSource.run_id, UploadedFile.status)
+        .join(DataSource, DataSource.uploaded_file_id == UploadedFile.id)
+        .where(
+            UploadedFile.workspace_id == workspace_id,
+            DataSource.workspace_id == workspace_id,
+            UploadedFile.status != UploadedFileStatus.FAILED,
+            path.in_(paths),
+        )
+        .ext(distinct_on(path))
+        .order_by(path, UploadedFile.created_at.desc(), UploadedFile.id, DataSource.id)
+    )
+    previous = {
+        key: ImportedVersion(
+            version=version, run_id=run, processing=status == UploadedFileStatus.PROCESSING
+        )
+        for key, version, run, status in matches
+    }
+    digests = {row.sha256 for row in reads if row.inbox and row.duplicate == "ingested"}
+    copies = _ingested_matches(db, workspace_id, digests) if digests else {}
+    for index, row in enumerate(reads):
+        if row.inbox:
+            copy = copies.get(row.sha256)
+            inbox = row.inbox.model_copy(
+                update={
+                    "previous": previous.get(row.inbox.path_id),
+                    "same_file": None if copy and copy.status == "failed" else copy,
+                }
+            )
+            reads[index] = row.model_copy(update={"inbox": inbox})
+    return reads
 
 
 def lock_staged_layouts(db: Session, workspace_id: UUID, *, scanning: bool) -> None:
@@ -187,6 +251,8 @@ def read_staged_files(
     limit: int,
     cursor: str | None,
     revision_id: UUID | None = None,
+    inbox: bool = False,
+    inbox_path: str | None = None,
 ) -> tuple[list[StagedSourceFile], str | None]:
     """List the workspace's unexpired staged files newest first behind a scoped cursor.
 
@@ -196,9 +262,16 @@ def read_staged_files(
         NotVisible: No revision in the workspace has ``revision_id``.
     """
     scope = f"source_files:{workspace_id}"
+    criteria = _listed(db, workspace_id, revision_id)
+    if inbox_path is not None:
+        criteria.append(StagedSourceFile.inbox["path_id"].astext == inbox_path)
+        scope += f":inbox:{inbox_path}"
+    elif inbox:
+        criteria.append(StagedSourceFile.inbox.is_not(None))
+        scope += ":inbox"
     return keyset_page(
         db,
-        select(StagedSourceFile).where(*_listed(db, workspace_id, revision_id)),
+        select(StagedSourceFile).where(*criteria),
         scope=scope if revision_id is None else f"{scope}:{revision_id}",
         cursor=cursor,
         limit=limit,
@@ -295,27 +368,35 @@ def imported_series(db: Session, row: StagedSourceFile) -> ImportedSeriesRead | 
 
 def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead | None:
     """Prefer an imported copy to a failed attempt, even if the failure is newer."""
-    match = db.execute(
-        _matching_sources(row.workspace_id, {row.sha256})
+    return _ingested_matches(db, row.workspace_id, {row.sha256}).get(row.sha256)
+
+
+def _ingested_matches(
+    db: Session, workspace_id: UUID, checksums: set[str]
+) -> dict[str, IngestedSourceRead]:
+    matches = db.execute(
+        _matching_sources(workspace_id, checksums)
         .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
         .add_columns(UploadedFile.status)
+        .ext(distinct_on(DataSource.checksum))
         .order_by(
+            DataSource.checksum,
             (UploadedFile.status == UploadedFileStatus.FAILED).asc().nulls_last(),
             DataSource.ingested_at.desc().nulls_last(),
             DataSource.created_at.desc(),
             DataSource.id.desc(),
         )
-        .limit(1)
-    ).first()
-    if match is None:
-        return None
-    source, status = match
-    return IngestedSourceRead(
-        id=source.id,
-        name=source.source_name or source.source_type,
-        run_id=source.run_id,
-        status=status,
     )
+    return {
+        source.checksum: IngestedSourceRead(
+            id=source.id,
+            name=source.source_name or source.source_type,
+            run_id=source.run_id,
+            status=status,
+        )
+        for source, status in matches
+        if source.checksum is not None
+    }
 
 
 def staged_example(db: Session, workspace_id: UUID, digest: str) -> UUID | None:
