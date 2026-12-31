@@ -9,7 +9,7 @@ from app.models.domain import Run, RunEvent
 from app.services.run_frame_hours import sample_instant
 
 
-def project_events(session: Session, run: Run, origin: datetime) -> None:
+def project_events(session: Session, run: Run, origin: datetime | None) -> None:
     """Give each event imported with elapsed hours its instant on the origin."""
     hours = RunEvent.import_source["hours"].as_float()
     for event, value in session.execute(

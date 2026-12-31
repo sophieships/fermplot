@@ -64,6 +64,7 @@ def no_curated_measurement_diagnostics(
         for run_id, count in db.query(DataSource.run_id, func.count(MetricMapping.id))
         .join(MetricMapping, MetricMapping.data_source_id == DataSource.id)
         .filter(
+            DataSource.removed_at.is_(None),
             DataSource.run_id.in_(empty_run_ids),
             MetricMapping.measurement_type_id.is_(None),
             MetricMapping.ignore_reason.is_(None),

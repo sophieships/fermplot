@@ -236,6 +236,18 @@ flowchart LR
   `GET /api/runs/{run_id}/superseded-snapshots/{job_id}` remain refused). Every export logs
   an `AuditAction.EXPORT` row recording both the owning human principal and, when delegated,
   the delegated credential ID and fingerprint.
+- **Taking out an import.** Preview locks the run then the source and rolls back.
+  Confirmation repeats the checks, records the reason and advances the revision.
+  Removed rows stay outside live tables until restored with their IDs and overrides.
+  Uploads and jobs remain in history. A withdrawn file can be uploaded again.
+  Other imports or results keep a sample live. Each import records its fields so
+  removal preserves shared fields and corrections. Reprocess legacy assays first.
+  Without a derived zero, timestamped samples recover supplied hours. A returning
+  zero reprojects sample and phase hours. A first import checks supplied hours.
+  Pins and seed links stay with the run. Event files group all sheets by run and
+  filename, retaining row evidence. Linked events block removal.
+  See [withdrawing and restoring files](import-methods.md#withdrawing-and-restoring-files)
+  for the effect on derived time zero and saved results.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.

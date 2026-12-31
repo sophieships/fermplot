@@ -37,6 +37,7 @@ def find_duplicate_datasource(
     )
     return query.filter(
         DataSource.run_id == run_id,
+        DataSource.removed_at.is_(None),
         DataSource.checksum == checksum,
         DataSource.interpretation_fingerprint == interpretation_fingerprint,
     ).first()
@@ -59,6 +60,7 @@ def refuse_reinterpreted_source(
         db.query(DataSource)
         .filter(
             DataSource.run_id == run_id,
+            DataSource.removed_at.is_(None),
             DataSource.checksum == checksum,
             DataSource.interpretation_fingerprint != interpretation_fingerprint,
             active_source(),

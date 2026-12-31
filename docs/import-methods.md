@@ -54,6 +54,14 @@ Single-segment, tab-separated LabVIEW exports with a relative time axis use elap
 seconds. Comments remain in the source report. A disconnected probe marked `-9999`
 in this format supplies no numeric value.
 
+## Withdrawing and restoring files
+
+Taking out or restoring a file recomputes derived time zero from the earliest remaining
+timestamped source. Elapsed-only measurements and declared origins stay fixed. Other
+timestamped readings and sample times shift by the full difference between origins.
+If no timestamped source remains, the derived zero is cleared. Saved results retain
+their original input revision. See [source history](architecture.md#ingestion-layers-channel-rows-and-curation).
+
 ## Repeated sample results
 
 A sample ID that recurs at different times can name a series. For example,
