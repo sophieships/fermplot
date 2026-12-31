@@ -5,7 +5,7 @@ import { commandReceipt } from '@/__tests__/command-receipt';
 import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import { RUN_EVENTS } from '@/features/runs/__tests__/run-detail-page';
-import type { RunEventsResponse } from '@/lib/api/endpoints/runs';
+import type { EventPreview, RunEventsResponse } from '@/lib/api/endpoints/runs';
 import { EventsTab } from '../events-tab';
 
 const EVENT = '/api/runs/{run_id}/events/{event_id}';
@@ -112,6 +112,77 @@ describe('EventsTab', () => {
 
     expect(await screen.findByText('Feed started')).toBeInTheDocument();
     expect(screen.queryByText('Events are unavailable')).not.toBeInTheDocument();
+  });
+
+  it('checks the corrected event mapping before confirming an import on an empty run', async () => {
+    const api = serve();
+    const preview = '/api/runs/{run_id}/event-import/preview';
+    const apply = '/api/runs/{run_id}/event-import';
+    const table = { sheets: [], header: ['Time', 'Event'] };
+    function result(code: string): EventPreview {
+      return {
+        ...table,
+        digest: code,
+        kinds: { Pump: code },
+        changes: [
+          {
+            run_id: 'run-a',
+            run_name: 'Vessel A',
+            event_id: null,
+            action: 'new',
+            keep: null,
+            before: null,
+            affects_calculations: code === 'feed_start',
+            after: {
+              label: 'Pump',
+              kind: code,
+              raw: '2',
+              instant: null,
+              timezone: null,
+              source: {
+                filename: 'events.csv',
+                sheet: null,
+                row: 2,
+                sha256: 'a'.repeat(64),
+                multiple: false,
+                hours: 2,
+              },
+            },
+          },
+        ],
+      };
+    }
+    api.on('get', RUN_EVENTS, { run_id: 'run-a', total: 0, events: [] });
+    api.on('get', '/api/event-kinds', [
+      kind('unassigned', 'Unassigned', 1),
+      kind('feed_start', 'Feed start', 2),
+    ]);
+    api.on(
+      'post',
+      preview,
+      inTurn<EventPreview>(table, result('unassigned'), result('feed_start'))
+    );
+    api.on('post', apply, commandReceipt('run.event.import', 'run', 'run-a', '2'));
+    await renderApp(<EventsTab runId="run-a" dataRevision="1" canEdit />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Import events' }));
+    await userEvent.upload(
+      await screen.findByLabelText('CSV or Excel file'),
+      new File(['Time,Event\n2,Pump'], 'events.csv', { type: 'text/csv' })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Read columns' }));
+    await userEvent.selectOptions(await screen.findByLabelText('Time column'), '0');
+    await userEvent.selectOptions(screen.getByLabelText('Event label'), '1');
+    await userEvent.selectOptions(screen.getByLabelText('Time format'), '0');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview events' }));
+    await userEvent.selectOptions(await screen.findByLabelText('Pump'), 'feed_start');
+    expect(await screen.findByText('May affect calculations')).toBeInTheDocument();
+    expect(api.requestsTo('post', apply)).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm changes' }));
+    expect(api.lastRequest('post', apply).body).toMatchObject({
+      filename: 'events.csv',
+      kinds: { Pump: 'feed_start' },
+      columns: { time: 0, label: 1, clock: { kind: 'elapsed', unit: 'h' } },
+    });
   });
 
   it('says so when the run has no events', async () => {
