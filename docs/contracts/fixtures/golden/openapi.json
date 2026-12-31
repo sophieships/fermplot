@@ -18374,6 +18374,38 @@
               }
             ],
             "title": "File Kind"
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cedex_bio_ht",
+                  "vi_cell_xr",
+                  "nucleoview"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reader"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cedex_bio_ht",
+                  "vi_cell_xr",
+                  "nucleoview"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
           }
         },
         "required": [
@@ -21304,6 +21336,55 @@
         "title": "LibraryImport",
         "type": "object"
       },
+      "LibraryMatchRead": {
+        "additionalProperties": false,
+        "description": "A built-in reading, with a draft only when its columns and rules resolve.",
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "choose_series": {
+            "title": "Choose Series",
+            "type": "boolean"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceProfileRevisionDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exact": {
+            "title": "Exact",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "exact",
+          "draft",
+          "choose_series",
+          "changes"
+        ],
+        "title": "LibraryMatchRead",
+        "type": "object"
+      },
       "LibraryPage": {
         "description": "The library's entries by id, with the window.",
         "properties": {
@@ -22152,6 +22233,8 @@
           },
           "display_name": {
             "maxLength": 100,
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Display Name",
             "type": "string"
           },
@@ -23449,6 +23532,7 @@
             "title": "Description"
           },
           "display_name": {
+            "minLength": 1,
             "title": "Display Name",
             "type": "string"
           },
@@ -23892,6 +23976,8 @@
           },
           "display_name": {
             "maxLength": 100,
+            "minLength": 1,
+            "pattern": "\\S",
             "title": "Display Name",
             "type": "string"
           },
@@ -25280,6 +25366,335 @@
           "password"
         ],
         "title": "PasswordResetRequest",
+        "type": "object"
+      },
+      "PcaFit": {
+        "additionalProperties": false,
+        "description": "Rows follow run_ids, columns follow variables, and component pairs are PC1 then PC2.",
+        "properties": {
+          "distance_terms": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Distance Terms",
+            "type": "array"
+          },
+          "explained": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Explained",
+            "type": "array"
+          },
+          "loadings": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Loadings",
+            "type": "array"
+          },
+          "means": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Means",
+            "type": "array"
+          },
+          "projected_differences": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Projected Differences",
+            "type": "array"
+          },
+          "residual_distances": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Residual Distances",
+            "type": "array"
+          },
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "scales": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Scales",
+            "type": "array"
+          },
+          "scores": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Scores",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "variables": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Variables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids",
+          "variables",
+          "values",
+          "means",
+          "scales",
+          "explained",
+          "scores",
+          "loadings",
+          "residual_distances",
+          "distance_terms",
+          "projected_differences"
+        ],
+        "title": "PcaFit",
+        "type": "object"
+      },
+      "PcaGap": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "variable": {
+            "title": "Variable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "variable",
+          "reason"
+        ],
+        "title": "PcaGap",
+        "type": "object"
+      },
+      "PcaRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "missing": {
+            "default": "review",
+            "enum": [
+              "review",
+              "drop_runs",
+              "drop_variables"
+            ],
+            "title": "Missing",
+            "type": "string"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 48,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "scaling": {
+            "default": "unit_variance",
+            "enum": [
+              "unit_variance",
+              "center"
+            ],
+            "title": "Scaling",
+            "type": "string"
+          },
+          "variables": {
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Variables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids"
+        ],
+        "title": "PcaRequest",
+        "type": "object"
+      },
+      "PcaResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "calculation_version": {
+            "title": "Calculation Version",
+            "type": "string"
+          },
+          "catalog_fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Catalog Fingerprint",
+            "type": "string"
+          },
+          "fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PcaFit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/PcaGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "input_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RunDataRevision"
+            },
+            "title": "Input Revisions",
+            "type": "array"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "options": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PcaVariable"
+            },
+            "title": "Options",
+            "type": "object"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PcaRequest"
+          },
+          "runs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Runs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "request",
+          "calculation_version",
+          "input_revisions",
+          "catalog_fingerprint",
+          "fingerprint",
+          "runs",
+          "options",
+          "gaps",
+          "message",
+          "fit"
+        ],
+        "title": "PcaResponse",
+        "type": "object"
+      },
+      "PcaVariable": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "levels": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Levels"
+          },
+          "numeric": {
+            "default": true,
+            "title": "Numeric",
+            "type": "boolean"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "PcaVariable",
         "type": "object"
       },
       "PhaseWindow": {
@@ -46421,6 +46836,13 @@
               }
             ],
             "title": "Layout Fingerprint"
+          },
+          "library": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchRead"
+            },
+            "title": "Library",
+            "type": "array"
           },
           "matches": {
             "items": {
@@ -86846,6 +87268,152 @@
           }
         },
         "summary": "Compare Runs",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/compare/pca": {
+      "post": {
+        "description": "List the cohort's available variables or compare runs by principal components.",
+        "operationId": "run_pca_api_runs_compare_pca_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PcaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PcaResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Pca",
         "tags": [
           "runs"
         ]

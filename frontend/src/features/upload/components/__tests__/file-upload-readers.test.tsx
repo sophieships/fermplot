@@ -357,8 +357,17 @@ describe('an analyser report', () => {
     expect(screen.queryByRole('option', { name: 'Specified schema' })).toBeNull();
     expect(screen.getByRole('option', { name: 'Time-series measurements' })).toBeDisabled();
     expect(screen.queryByRole('option', { name: 'NucleoView NC-200 report' })).toBeNull();
-    expect(api.requestsTo('post', FILE_KIND)).toEqual([]);
+    expect(api.requestsTo('post', FILE_KIND)).toHaveLength(1);
     expect(stagedFiles(api)).toEqual([]);
+  });
+
+  it('opens a recognized analyzer and lets the scientist switch readers', async () => {
+    api.on('post', FILE_KIND, { file_kind: null, reader: 'cedex_bio_ht' });
+    await openWith('export.txt');
+    expect(readAs()).toHaveDisplayValue('Cedex Bio HT export');
+    expect(await screen.findByText('GLU2B')).toBeVisible();
+    fireEvent.change(readAs(), { target: { value: 'layout' } });
+    expect(screen.getByRole('button', { name: 'Review layout' })).toBeEnabled();
   });
 
   it('adds NucleoView for a .csv and keeps the header inference', async () => {
