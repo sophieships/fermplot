@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.curation_fixtures import _point, _remap_column, _upload_and_ingest
 from tests.test_curation_orphan_replay import _orphan_event
-from tests.test_curation_reprocess import _point, _remap_column, _upload_and_ingest
 from tests.test_point_override_writes import PH, Curation, _curated, _overrides
 
 TO_TEMPERATURE = "The third column is a temperature probe"

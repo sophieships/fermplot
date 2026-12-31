@@ -7,9 +7,9 @@ from tests.analysis_plan_fixtures import (
     add_other_response,
 )
 from tests.analysis_plan_fixtures import study as study
+from tests.analysis_plan_support import EMPTY, _revise
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_analysis_plans_api import EMPTY, _revise
 from tests.test_study_effects_prediction_api import _effects, _prediction
 
 pytestmark = pytest.mark.integration

@@ -19,6 +19,7 @@ from app.services.measurement_channels import write_generation_channels
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from tests import database_snapshots
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
+from tests.effects_reference_fixtures import _fixture
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
 from tests.retained_execution_fixtures import (
     RESTORED_SCALAR,
@@ -29,7 +30,6 @@ from tests.retained_execution_fixtures import (
     scalar_environment,
 )
 from tests.scientific_read_fixtures import unpack_channel_points
-from tests.test_study_effects_reference import _fixture
 
 BATTERY_LIFE = json.loads(
     (

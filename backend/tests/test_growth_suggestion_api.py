@@ -9,6 +9,7 @@ from sqlalchemy import update
 
 from app.db.database import SessionLocal
 from app.models.domain import AssayResult
+from tests.curation_fixtures import _point
 from tests.growth_suggestion_support import (
     DCW,
     FLAT,
@@ -27,7 +28,6 @@ from tests.growth_suggestion_support import (
     source_id,
     suggestion,
 )
-from tests.test_curation_reprocess import _point
 from tests.unit_resolution_support import ingest, keyed, seen_channel
 from tests.value_fidelity_oracle import decode_assay_groups
 

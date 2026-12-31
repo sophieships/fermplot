@@ -10,8 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, MeasurementChannel, MeasurementType, Workspace
 from app.services import measurement_channels, run_scale_descriptors
+from tests.curation_fixtures import _point
 from tests.factories.users import commit_membership
-from tests.test_curation_reprocess import _point
 from tests.test_point_override_writes import Curation
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
