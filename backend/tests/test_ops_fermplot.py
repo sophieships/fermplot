@@ -161,3 +161,28 @@ def test_retry_install_after_late_port_conflict(lab: Path):
     result = command(lab, "install", "8124")
     assert result.returncode == 0, result.stderr
     assert "Open http://localhost:8124" in result.stdout
+
+
+def test_lab_certificate_survives_upgrade_and_restore_until_sharing_stops(installed: Path):
+    result = command(installed, "share", "lab-pc.local")
+    assert result.returncode == 0, result.stderr
+    assert "Open https://lab-pc.local:8443" in result.stdout
+    fingerprint = result.stdout.strip().split("=")[-1]
+
+    upgrade = command(installed, "upgrade")
+    assert upgrade.returncode == 0, upgrade.stderr
+    assert "Open https://lab-pc.local:8443" in upgrade.stdout
+    result = command(installed, "backup")
+    assert result.returncode == 0, result.stderr
+    path = Path(result.stdout.split("Backup: ")[1].splitlines()[0])
+    copy = installed / "restore"
+    copy.mkdir()
+    shutil.copy(OPS / "fermplot", copy)
+
+    restored = run_script(installed, copy / "fermplot", "restore", str(path), "8125")
+    assert restored.returncode == 0, restored.stderr
+    assert "Open https://lab-pc.local:8443" in restored.stdout
+    assert fingerprint in restored.stdout
+    local = run_script(installed, copy / "fermplot", "share", "off")
+    assert local.returncode == 0, local.stderr
+    assert "Open http://localhost:8125" in local.stdout

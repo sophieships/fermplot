@@ -228,6 +228,10 @@ start() {
     touch "$project/installed"
     rm -f resume
     echo "Open $(sed -n 's/^PUBLIC_APP_URL=//p' "$project/settings")"
+    if [[ -f $project/tls.yml ]]; then
+        echo "The browser warns because this certificate was issued here. Only accept it if its SHA-256 fingerprint matches:"
+        openssl x509 -in "$project/tls/cert" -noout -sha256 -fingerprint
+    fi
 }
 
 database() { compose exec -T db "$@" -U fermplot -d fermplot; }
@@ -469,10 +473,6 @@ case ${1:-} in
         if [[ $2 != off ]]; then mv "$project/new" "$project/tls"; fi
         sharing
         start
-        if [[ $2 != off ]]; then
-            echo "The browser warns because this certificate was issued here. Only accept it if its SHA-256 fingerprint matches:"
-            openssl x509 -in "$project/tls/cert" -noout -sha256 -fingerprint
-        fi
         ;;
     admin) compose exec backend /app/drop-owner-credentials.sh python -m app.db.bootstrap_admin ;;
     backup)

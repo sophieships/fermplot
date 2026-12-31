@@ -1,78 +1,68 @@
 # Run fermPlot in your lab
 
-Use a Linux or Mac computer (amd64 or arm64) with Bash, curl, Docker Engine 25+ and
-Compose 2.25+ (included with Docker Desktop). Give Docker 4 GB RAM and leave at least
-8 GiB free on both the host and Docker disks, plus space for uploads and backups.
+Use Linux or macOS (amd64 or arm64), Bash, curl, Docker Engine 25+ and Compose 2.25+
+(included in Docker Desktop). Give Docker 4 GB RAM. Leave 8 GiB free on each disk
+(host and Docker), plus room for uploads and backups.
 
-**Before importing real data**, check the data generation below. The published
-generation 3 images cannot upgrade in place to generation 4.
+**Before importing real data**, read the migration note below. The published generation
+3 images cannot upgrade in place to generation 4.
 
 ## Install and sign in
 
-In an empty, private directory on local disk, run this command. Keep using that directory.
+In an empty private directory on local disk, run
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sophieships/fermplot/main/scripts/ops/fermplot -o fermplot && bash fermplot install
 ```
 
-Run `bash fermplot admin` in a terminal and enter an email and a new password (12 or
-more characters). Sign in with Chrome or Firefox at **http://localhost:8080**.
-Older Safari versions may reject secure cookies here. There is no default account.
-Mail is off. Send invitation links privately.
+Run `bash fermplot admin` and enter an email and password (at least 12 characters).
+Use Chrome or Firefox at **http://localhost:8080**. Older Safari versions can reject
+secure cookies here. There is no default account. Mail is off. Send invitations privately.
 
 If the port is busy, retry with `bash fermplot install 8081`. If Docker has no free
-networks, pick an unused private /24 and run
-`FERMPLOT_SUBNET=10.90.5.0/24 bash fermplot install`. Upgrades and restores reuse
-it. Set the same variable on restore to choose another subnet.
+networks, choose an unused private subnet with
+`FERMPLOT_SUBNET=10.90.5.0/24 bash fermplot install`. Upgrades and restores reuse it.
+Set the same variable on restore to choose another subnet.
 
-The installer downloads matching published images and Compose files. PostgreSQL and
-files live in Docker volumes. Keep `.fermplot` private. It contains the generated
-database passwords and session key. Repeating `bash fermplot install` reuses them.
+Keep using this directory. Docker volumes hold the database and files. Keep
+`.fermplot` private. It holds the generated passwords, signing key and backups.
 
-## Let colleagues connect
+## Connect from the bench
 
-- **Without HTTPS**, keep the loopback binding. On each colleague's computer run
-  `ssh -N -L 8080:127.0.0.1:8080 user@server` with their SSH login and the server's
-  address. Open http://localhost:8080 there. Use the chosen port throughout. Direct
-  HTTP to the server's IP cannot carry secure sign-in cookies.
-- **With HTTPS**, point a lab DNS name at the server. On that server configure a TLS
-  reverse proxy with a trusted certificate, forwarding to `127.0.0.1:8080`. Set
-  `PUBLIC_APP_URL` in the file shown by `echo ".fermplot/$(cat .fermplot/current)/settings"`
-  to the external HTTPS origin (no trailing slash). Run `bash fermplot install` and
-  share that HTTPS address. Any proxy must overwrite `X-Real-IP` with the client address
-  for rate limits and audit logs. A Caddyfile for a server with public DNS could contain
+**Lab HTTPS** requires OpenSSL. Run `bash fermplot share lab-pc.local` with a name
+the lab computers can resolve, or substitute the server's LAN IPv4 address.
+A name listens on all IPv4 interfaces. Restrict TCP 8443 to the lab network.
+Give colleagues the printed URL and SHA-256 fingerprint through a trusted channel.
+The browser warns because the certificate was issued locally. View the certificate
+and accept it only if the fingerprint matches. Repeat the command annually to issue
+a new certificate and share the new fingerprint. Use `bash fermplot share off` for
+local access only.
 
-  ```
-  lab.example.org {
-      reverse_proxy 127.0.0.1:8080 {
-          header_up X-Real-IP {remote_host}
-      }
-  }
-  ```
+**Without HTTPS**, leave sharing off and run
+`ssh -N -L 8080:127.0.0.1:8080 user@server` on the other computer. Use the chosen
+port throughout and open http://localhost:8080. If using your own TLS proxy, overwrite
+`X-Real-IP` with the actual client address for rate limits and audit logs.
 
-## Maintain the installation
+## Maintenance
 
-Allow downtime. Let uploads and jobs finish first.
+Let jobs finish first. These commands interrupt access.
 
-- **Back up** with `bash fermplot backup`. Copy the whole printed directory to secure
-  off-machine storage. It contains the database, uploads, application files, image
-  revision and checksums. Protect it like the original data.
-- **Restore** in a new directory containing only a copy of `fermplot`. Run
-  `bash fermplot restore /path/to/backup 8081` with a trusted backup and free port.
-  Sign in with the saved account, check your runs, then reapply HTTPS if needed.
-- **Upgrade** with `bash fermplot upgrade`. It pulls the release, backs up, then migrates and checks
-  a private copy before switching. If migration or checks fail, the original restarts.
-  Keep room for the backup and a second copy. Old Docker volumes are retained.
-- **Uninstall** with `bash fermplot uninstall`. This keeps settings and Docker volumes.
-  Avoid volume pruning. Run `bash fermplot install` to reconnect them.
+- `bash fermplot backup` saves PostgreSQL, files, release information and any sharing
+  certificate and private key. Copy the whole printed directory to secure off-site storage.
+- `bash fermplot restore /path/to/backup 8081` restores a trusted backup in a new
+  directory containing only a copy of `fermplot`. Stop the old site first. Sharing
+  resumes on 8443. If the address changed, run `bash fermplot share` with the new one.
+- `bash fermplot upgrade` pulls, backs up, migrates and checks a private copy before
+  switching. Failed migration or validation restarts the original. Old volumes remain.
+- `bash fermplot uninstall` keeps settings and volumes. Avoid Docker volume pruning.
+  Reconnect with `bash fermplot install`.
 
-**Migration policy.** Once a lab stores data, migrations must preserve it. Upgrades
-require the same data generation. The source-only v0.5.0 and image `sha-b31202797`
-use generation 3. Generation 4 removed the Effects level-sensitivity format and
-migration 0187 requires evidence older records can lack, including recorded acquisition
-identity and response dependencies. For upgrades to the current code, start with
-a fresh generation 4 install (schema 0187 or later).
-Keep the older installation for history and reimport original files separately.
+**Migration policy.** Migrations must preserve lab data from the first dataset.
+Upgrades require matching generations. Source release v0.5.0 and image
+`sha-b31202797` use generation 3. Generation 4 retired Effects level sensitivity.
+Migration 0187 requires acquisition identity and response evidence older records
+can lack. Start generation 4 fresh at schema 0187 or later, reimport original files
+and keep the previous installation for history.
 
 [Ask for help](https://github.com/sophieships/fermplot/issues/new) with the error and
 Docker version. Omit lab data, credentials and settings.
