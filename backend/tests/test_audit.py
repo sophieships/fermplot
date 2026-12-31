@@ -716,7 +716,6 @@ async def test_get_audit_logs_streams_full_unpaged_csv_and_jsonl(
 
 
 @requires_guarded_postgres
-@pytest.mark.acceptance
 @pytest.mark.core
 def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
     with audit_db() as db:

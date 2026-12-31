@@ -258,7 +258,6 @@ def test_discovery_selects_by_status_and_started_window(
         engine.dispose()
 
 
-@pytest.mark.acceptance
 @pytest.mark.integration
 def test_discovery_is_workspace_local_for_every_role(
     guarded_database,

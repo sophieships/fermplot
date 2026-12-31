@@ -133,7 +133,6 @@ def test_deviation_note_changes_no_point_and_reverses_without_one(source):
         assert _override_count(db) == 1
 
 
-@pytest.mark.acceptance
 def test_edit_value_preserves_before_state_and_reverse_restores(source):
     cell = _glucose(source)
     with SessionLocal() as db:

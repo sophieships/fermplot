@@ -571,20 +571,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_acceptance_runner.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 15,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 15,
-        "lineCount": 1
-      }
-    ],
     "tests/test_access_request_decisions.py": [
       {
         "rule": "not-subscriptable",

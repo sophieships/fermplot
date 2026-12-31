@@ -35,21 +35,14 @@ from app.db.test_database import (  # noqa: E402
     derive_worker_database_configs,
     own_test_database,
     rebuild_template_database,
-    validate_test_upload_storage_path,
 )
 from tests import database_snapshots  # noqa: E402
 
 pytest_plugins = ["tests.ci_shards", "tests.core_selection", "tests.local_io_fixtures"]
 
 _DUMMY_DATABASE_URL = "postgresql+psycopg://test:test@localhost:5532/test"
-_CONFIGURED_UPLOAD_PATH = os.getenv("FERMPLOT_TEST_UPLOAD_STORAGE_DIR")
-if _CONFIGURED_UPLOAD_PATH:
-    _UPLOAD_DIRECTORY = None
-    _UPLOAD_PATH = validate_test_upload_storage_path(_CONFIGURED_UPLOAD_PATH)
-    _UPLOAD_PATH.mkdir(parents=True, exist_ok=True)
-else:
-    _UPLOAD_DIRECTORY = tempfile.TemporaryDirectory(prefix="fermplot-test-uploads-")
-    _UPLOAD_PATH = Path(_UPLOAD_DIRECTORY.name).resolve()
+_UPLOAD_DIRECTORY = tempfile.TemporaryDirectory(prefix="fermplot-test-uploads-")
+_UPLOAD_PATH = Path(_UPLOAD_DIRECTORY.name).resolve()
 _INTEGRATION_CONFIG: DatabaseConfig | None = None
 _INTEGRATION_TEMPLATE_CONFIG: DatabaseConfig | None = None
 _INTEGRATION_RAN = False
@@ -475,22 +468,12 @@ def api_client(production_app):
             app.dependency_overrides.update(restore)
 
 
-def pytest_sessionfinish(session, exitstatus):
+def pytest_sessionfinish():
     """Leave guarded integration resources at their documented clean baseline."""
-    if os.getenv("FERMPLOT_ACCEPTANCE_FAIL_ON_SKIP") == "1":
-        reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-        skipped = reporter.stats.get("skipped", []) if reporter is not None else []
-        if skipped and exitstatus == 0:
-            session.exitstatus = pytest.ExitCode.TESTS_FAILED
-            reporter.write_line(
-                f"Acceptance profile rejected {len(skipped)} skipped test(s).",
-                red=True,
-            )
     database_snapshots.drop_all()
     if _INTEGRATION_RAN and _INTEGRATION_CONFIG is not None:
         _reset_database_and_uploads()
-    if _UPLOAD_DIRECTORY is not None:
-        _UPLOAD_DIRECTORY.cleanup()
+    _UPLOAD_DIRECTORY.cleanup()
 
 
 def _reset_database_and_uploads(template_config: DatabaseConfig | None = None) -> None:

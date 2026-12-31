@@ -163,7 +163,6 @@ def _bundle(db: Session, payload: dict) -> dict[str, object]:
     }
 
 
-@pytest.mark.acceptance
 @pytest.mark.integration
 def test_upload_and_mutation_paths_preserve_workspace_isolation(
     guarded_database,
@@ -419,7 +418,6 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
             engine.dispose()
 
 
-@pytest.mark.acceptance
 @pytest.mark.integration
 def test_run_rename_and_archive_stay_workspace_local(
     guarded_database,
@@ -677,7 +675,6 @@ def test_database_rejects_workspace_snapshot_drift_before_worker_retry(
         engine.dispose()
 
 
-@pytest.mark.acceptance
 @pytest.mark.integration
 def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
     guarded_database,

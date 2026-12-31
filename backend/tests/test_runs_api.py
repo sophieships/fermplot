@@ -358,7 +358,6 @@ class TestRunSchemas:
         with pytest.raises(ValidationError, match="invalid UUID"):
             RunComparisonRequest(series_representation="acquisition-v2", run_ids=["run-a"])
 
-    @pytest.mark.acceptance
     def test_run_comparison_request_rejects_thirteenth_run(self):
         run_ids = [f"00000000-0000-4000-8000-{index:012d}" for index in range(13)]
 

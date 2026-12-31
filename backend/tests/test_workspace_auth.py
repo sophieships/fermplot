@@ -229,7 +229,6 @@ def test_memberships_decide_the_default_and_the_selected_workspace(workspace_db)
     assert selected.active_workspace.id == COMPANY_HISTORY_ID
 
 
-@pytest.mark.acceptance
 @pytest.mark.integration
 @pytest.mark.parametrize("raw_workspace_id", ["not-a-uuid", "", "1234"])
 def test_malformed_workspace_selector_returns_422(workspace_db, raw_workspace_id: str):
@@ -245,7 +244,6 @@ def test_malformed_workspace_selector_returns_422(workspace_db, raw_workspace_id
     )
 
 
-@pytest.mark.acceptance
 @pytest.mark.integration
 def test_unknown_or_unavailable_workspace_returns_generic_404(workspace_db):
     seed_development(workspace_db)
