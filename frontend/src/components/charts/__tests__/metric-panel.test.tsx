@@ -262,6 +262,18 @@ describe('MetricPanel shared cursor (#587, #1267)', () => {
     expect(onCursorChange.mock.calls).toEqual([[7]]);
   });
 
+  it('clears a reading only when scrolling moves the plot after inspection starts', () => {
+    const onCursorChange = vi.fn();
+    renderPanel({ cursorHours: 0, onInspect: vi.fn(), onCursorChange });
+
+    fireEvent.scroll(document);
+    expect(onCursorChange).not.toHaveBeenCalled();
+
+    plotBox.mockReturnValue(DOMRect.fromRect({ x: 0, y: -64, width: 182, height: 200 }));
+    fireEvent.scroll(document);
+    expect(onCursorChange).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
   it('clears the cursor when the window zooms under it', () => {
     const onCursorChange = vi.fn();
     renderPanel({ onCursorChange });

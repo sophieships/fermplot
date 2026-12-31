@@ -2,7 +2,6 @@ import { IconArrowRight, IconChevronDown, IconGitBranch } from '@tabler/icons-re
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
 import { PickerList } from '@/components/picker-list';
@@ -18,6 +17,7 @@ import { formatTimestamp } from '@/lib/format-timestamp';
 import { runKeys } from '@/lib/run-query-keys';
 import { seedBankLabel } from '@/lib/run-utils';
 import { textareaClass } from '@/lib/textarea-class';
+import { toast } from '@/lib/toast';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal } from '../lib/run-write';

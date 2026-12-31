@@ -1,6 +1,5 @@
 import { IconDownload } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -17,6 +16,7 @@ import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 import { downloadFile } from '@/lib/download';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { toast } from '@/lib/toast';
 import { roleLevel, WORKSPACE_ROLE_LEVEL } from '@/lib/workspace-role';
 
 // An id the server does not list is a 422.
