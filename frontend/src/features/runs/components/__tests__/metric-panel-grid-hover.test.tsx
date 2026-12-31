@@ -166,7 +166,6 @@ async function renderGridAndHoverGlucose(
           ['ph', 5],
         ])
       }
-      onExportPanel={vi.fn()}
     />
   );
   const plot = await screen.findByRole('img', { name: 'Glucose against elapsed hours' });
@@ -217,7 +216,6 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
         productionBand={null}
         slotColor={(slot) => `rgb(${slot}, 0, 0)`}
         seriesSlots={new Map()}
-        onExportPanel={vi.fn()}
       />
     );
     const plot = await screen.findByRole('img', { name: 'pH against elapsed hours' });
@@ -257,7 +255,6 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
         productionBand={null}
         slotColor={(slot) => `rgb(${slot}, 0, 0)`}
         seriesSlots={new Map()}
-        onExportPanel={vi.fn()}
       />
     );
     const plot = await screen.findByRole('img', { name: 'Glucose against elapsed hours' });

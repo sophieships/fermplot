@@ -84,7 +84,6 @@ function renderGrid(
       // A real colour per slot: an invalid value is dropped from the style attribute.
       slotColor={(slot) => `rgb(${slot}, 0, 0)`}
       seriesSlots={seriesSlots}
-      onExportPanel={vi.fn()}
     />
   );
 }

@@ -51,18 +51,24 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
  */
 export function LayoutReview({
   file,
+  existingId,
+  dropRuns,
+  onSplit,
   timezone,
   busy,
   blockedReason,
   onUpload,
 }: {
   file: File;
+  existingId?: string;
+  dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
+  onSplit?: (id: string) => void;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
   onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
 }) {
-  const review = useLayoutReview(file, timezone);
+  const review = useLayoutReview(file, timezone, existingId);
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
@@ -96,6 +102,8 @@ export function LayoutReview({
           timezone={timezone || null}
           recovery={{
             recovering: review.splitting.recovering,
+            dropRuns,
+            onSplit,
             retainStage: review.retainStage,
             releaseStage: review.releaseStage,
           }}
@@ -187,6 +195,7 @@ export function LayoutReview({
       <LayoutReviewMatch
         matches={opened.offer}
         ambiguousDate={proposal?.questions.some((q) => q.kind === 'date_order') ?? false}
+        action={existingId ? 'Use layout' : 'Upload'}
         busy={working}
         blockedReason={blockedReason}
         stagedId={stagedId}

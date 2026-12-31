@@ -38,7 +38,12 @@ it('identifies an ambiguous paste row and sends the corrected transfers together
   const user = userEvent.setup();
   const api = serveRunPage();
   api.on('get', '/api/seed-links', {
-    runs: [runs[0], { ...runs[1], id: 'abcdef01-1234' }, runs[2], { ...runs[1], id: 'other' }],
+    runs: [
+      runs[0],
+      { ...runs[1], id: 'abcdef01-1234' },
+      { ...runs[2], name: 'Production\t"A"' },
+      { ...runs[1], id: 'other' },
+    ],
     links: [],
   });
   api.on('post', edit, { ...commandReceipt('run.seed_links.edit', 'run', 'run-1'), added: 1 });
@@ -47,7 +52,7 @@ it('identifies an ambiguous paste row and sends the corrected transfers together
   await user.click(await screen.findByRole('button', { name: 'Paste links' }));
   const input = screen.getByRole('textbox', { name: /Paste up to/ });
   await user.click(input);
-  await user.paste('Run A\tProduction\nFlask\tRun A');
+  await user.paste('Run A\t"Production\t""A"""\nFlask\tRun A');
   await user.click(screen.getByRole('radio', { name: 'Correction' }));
   await user.click(screen.getByRole('button', { name: 'Save links' }));
   expect(screen.getByRole('alert')).toHaveTextContent('Row 2 needs unique run names or IDs');
@@ -58,7 +63,7 @@ it('identifies an ambiguous paste row and sends the corrected transfers together
   expect(screen.getByRole('alert')).toHaveTextContent('Row 1 has an ambiguous volume');
   expect(api.requestsTo('post', edit)).toHaveLength(0);
   await user.clear(input);
-  await user.paste('abcdef01\tRun A\t1,5\t2026-12-01T15:00Z\nRun A\tProduction');
+  await user.paste('abcdef01\tRun A\t1,5\t2026-12-01T15:00Z\nRun A\t"Production\t""A"""');
   await user.click(screen.getByRole('button', { name: 'Save links' }));
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('1 already linked, 1 new'));
   expect(api.requestsTo('post', edit)).toHaveLength(1);

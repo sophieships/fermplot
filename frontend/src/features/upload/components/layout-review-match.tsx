@@ -33,6 +33,7 @@ function NewHeaders({ match }: { match: SourceProfileMatch }) {
 export function LayoutReviewMatch({
   matches,
   ambiguousDate,
+  action,
   busy,
   blockedReason,
   stagedId,
@@ -43,6 +44,7 @@ export function LayoutReviewMatch({
 }: {
   matches: readonly SourceProfileMatch[];
   ambiguousDate: boolean;
+  action: string;
   busy: boolean;
   blockedReason: string | null;
   stagedId: string;
@@ -149,13 +151,7 @@ export function LayoutReviewMatch({
       ) : null}
       <ReasonedButton
         label={
-          exact
-            ? busy
-              ? 'Uploading…'
-              : 'Upload'
-            : review
-              ? 'Review columns'
-              : 'Review new columns'
+          exact ? (busy ? 'Uploading…' : action) : review ? 'Review columns' : 'Review new columns'
         }
         busy={busy}
         reason={blockedReason ?? reason}
