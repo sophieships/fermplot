@@ -164,7 +164,12 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
         "dilution_factor": 5,
         "note": "diluted",
         "metadata": {"instrument": "hplc-01"},
+        "measurement_type_version": 999,
     }
+    with SessionLocal() as db:
+        current_version = db.scalar(
+            select(MeasurementType.current_version).where(MeasurementType.code == "glucose")
+        )
 
     created = client.post(path, json=body, headers=key)
 
@@ -186,6 +191,7 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
         "note": "diluted",
     }
     assert row["observation_origin"]["kind"] == "manual_entry"
+    assert row["measurement_type_version"] == current_version
     assert _revision(run_id) == 2
     with SessionLocal() as db:
         workspace_id = db.get_one(Run, UUID(run_id)).workspace_id
@@ -194,44 +200,42 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
     ]
 
 
-@pytest.mark.parametrize(
-    "first_method,second_method",
-    [({"method": "\tHPLC "}, {"method": "hplc"}), ({"method": " \t "}, {})],
-)
-def test_probable_duplicate_assay_names_the_result_to_correct(
-    client, headers, first_method, second_method
-):
-    run_id = create_run("duplicate assay")
-    sample_id = _sample(client, headers, run_id)
-    path = f"/api/samples/{sample_id}/assay-results"
-    body = {"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 1}
-    first = client.post(path, json={**body, **first_method}, headers=keyed(headers))
-    assert first.status_code == 201, first.text
-    result_id = first.json()["result"]["id"]
-    before = _receipts("assay_result.create")
+SAME_METHODS = [({"method": "\tHPLC "}, {"method": "hplc"}), ({"method": " \t "}, {})]
 
-    duplicate = client.post(
-        path, json={**body, **second_method, "value_numeric": 2}, headers=keyed(headers)
-    )
 
-    assert duplicate.status_code == 409, duplicate.text
-    detail = duplicate.json()["detail"]
-    assert (detail["code"], detail["existing_result_id"]) == ("assay_result_exists", result_id)
-    assert _receipts("assay_result.create") == before
-    assert _rows(AssayResult, run_id) == 1
-    assert _revision(run_id) == 2
+def test_probable_duplicate_assay_names_the_result_to_correct(client, headers):
+    for first_method, second_method in SAME_METHODS:
+        run_id = create_run("duplicate assay")
+        sample_id = _sample(client, headers, run_id)
+        path = f"/api/samples/{sample_id}/assay-results"
+        body = {"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 1}
+        first = client.post(path, json={**body, **first_method}, headers=keyed(headers))
+        assert first.status_code == 201, first.text
+        result_id = first.json()["result"]["id"]
+        before = _receipts("assay_result.create")
 
-    different_method = client.post(
-        path, json={**body, "method": "enzymatic"}, headers=keyed(headers)
-    )
-    assert different_method.status_code == 201, different_method.text
-    assert _rows(AssayResult, run_id) == 2
-    existing = client.get(
-        f"/api/runs/{run_id}/assay-results", params={"result_id": result_id}, headers=headers
-    )
-    assert existing.status_code == 200, existing.text
-    (row,) = existing.json()["assay_results"]
-    assert (row["id"], row["value_numeric"]) == (result_id, 1)
+        duplicate = client.post(
+            path, json={**body, **second_method, "value_numeric": 2}, headers=keyed(headers)
+        )
+
+        assert duplicate.status_code == 409, duplicate.text
+        detail = duplicate.json()["detail"]
+        assert (detail["code"], detail["existing_result_id"]) == ("assay_result_exists", result_id)
+        assert _receipts("assay_result.create") == before
+        assert _rows(AssayResult, run_id) == 1
+        assert _revision(run_id) == 2
+
+        different_method = client.post(
+            path, json={**body, "method": "enzymatic"}, headers=keyed(headers)
+        )
+        assert different_method.status_code == 201, different_method.text
+        assert _rows(AssayResult, run_id) == 2
+        existing = client.get(
+            f"/api/runs/{run_id}/assay-results", params={"result_id": result_id}, headers=headers
+        )
+        assert existing.status_code == 200, existing.text
+        (row,) = existing.json()["assay_results"]
+        assert (row["id"], row["value_numeric"]) == (result_id, 1)
 
 
 def test_two_overlapping_assay_submissions_leave_one_result(client, headers):
@@ -295,70 +299,45 @@ def test_imported_assay_does_not_block_a_manual_result(client, headers):
     ]
 
 
-def test_an_assay_result_records_the_metric_version_current_at_the_write(client, headers):
-    run_id = create_run("manual assay version")
-    sample_id = _sample(client, headers, run_id)
-    path = f"/api/samples/{sample_id}/assay-results"
-    with SessionLocal() as db:
-        current = db.scalar(
-            select(MeasurementType.current_version).where(MeasurementType.code == "glucose")
-        )
-
-    created = client.post(
-        path,
-        json={
-            "measurement_type_code": "glucose",
-            "measurement_type_version": 999,
-            "unit_symbol": "g/L",
-            "value_numeric": 1,
+ASSAY_REFUSALS = [
+    (
+        {"measurement_type_code": "nothing", "unit_symbol": "g/L", "value_numeric": 1},
+        422,
+        {
+            "code": "unknown_metric",
+            "message": "Unknown measurement type code: nothing",
+            "metric": "nothing",
         },
-        headers=keyed(headers),
-    )
+    ),
+    (
+        {"measurement_type_code": "glucose", "unit_symbol": "furlong", "value_numeric": 1},
+        422,
+        {"code": "unknown_unit", "unit": "furlong"},
+    ),
+    (
+        {"measurement_type_code": "glucose", "unit_symbol": "RPM", "value_numeric": 1},
+        422,
+        {"code": "assay_unit_incompatible", "canonical_unit": "g/L"},
+    ),
+]
 
-    assert created.status_code == 201, created.text
-    (row,) = client.get(path, headers=headers).json()["assay_results"]
-    assert row["measurement_type_version"] == current
 
-
-@pytest.mark.parametrize(
-    "body,status,detail",
-    [
-        (
-            {"measurement_type_code": "nothing", "unit_symbol": "g/L", "value_numeric": 1},
-            422,
-            {
-                "code": "unknown_metric",
-                "message": "Unknown measurement type code: nothing",
-                "metric": "nothing",
-            },
-        ),
-        (
-            {"measurement_type_code": "glucose", "unit_symbol": "furlong", "value_numeric": 1},
-            422,
-            {"code": "unknown_unit", "unit": "furlong"},
-        ),
-        (
-            {"measurement_type_code": "glucose", "unit_symbol": "RPM", "value_numeric": 1},
-            422,
-            {"code": "assay_unit_incompatible", "canonical_unit": "g/L"},
-        ),
-    ],
-)
-def test_assay_refusals_write_nothing(client, headers, body, status, detail):
+def test_assay_refusals_write_nothing(client, headers):
     run_id = create_run("refused assay")
     sample_id = _sample(client, headers, run_id)
     before = _receipts("assay_result.create")
 
-    refused = client.post(
-        f"/api/samples/{sample_id}/assay-results", json=body, headers=keyed(headers)
-    )
+    for body, status, detail in ASSAY_REFUSALS:
+        refused = client.post(
+            f"/api/samples/{sample_id}/assay-results", json=body, headers=keyed(headers)
+        )
 
-    assert refused.status_code == status, refused.text
-    answered = refused.json()["detail"]
-    assert {key: answered[key] for key in detail} == detail
-    assert _rows(AssayResult, run_id) == 0
-    assert _receipts("assay_result.create") == before
-    assert _revision(run_id) == 1
+        assert refused.status_code == status, refused.text
+        answered = refused.json()["detail"]
+        assert {key: answered[key] for key in detail} == detail
+        assert _rows(AssayResult, run_id) == 0
+        assert _receipts("assay_result.create") == before
+        assert _revision(run_id) == 1
 
 
 def test_an_assay_value_too_large_for_the_canonical_unit_is_refused(client, headers):
@@ -471,9 +450,7 @@ def test_timestamp_samples_project_hours_only_when_the_run_has_an_origin(client,
 
 
 def test_a_change_to_the_reporting_species_during_resolution_returns_a_conflict(
-    client,
-    headers,
-    monkeypatch,
+    client, headers, monkeypatch
 ):
     adopt_default_units({"ammonia_conc": "mM"})
     run_id = create_run("assay conversion catalog race")
@@ -513,8 +490,7 @@ def test_a_change_to_the_reporting_species_during_resolution_returns_a_conflict(
 
 
 def test_an_unknown_assay_unit_lists_convertible_paired_units_only_with_a_valid_species(
-    client,
-    headers,
+    client, headers
 ):
     adopt_default_units({"ammonia_conc": "mM", "product_concentration": "g/L"})
     sample_id = _sample(client, headers, create_run("accepted assay units"))

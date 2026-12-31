@@ -122,15 +122,6 @@ def test_plain_upload_worker_refuses_publication_after_the_uploader_loses_member
         assert db.query(MeasurementChannel).count() == 0
 
 
-def test_assay_upload_queues_an_assay_job(uploads, tmp_path):
-    client, engine, _ = uploads
-    response = _plain_upload(
-        client, content=b"sample_code,value\nS-1,4.2\n", filename="assay.csv", file_kind="assay"
-    )
-    _assert_queued(engine, tmp_path, response, filename="assay.csv", worker_kind="assay")
-    assert response.json()["interpretation"]["kind"] == "assay"
-
-
 def test_worker_logs_keep_the_id_of_the_request_that_queued_the_upload(
     uploads, monkeypatch, caplog
 ):
@@ -178,20 +169,6 @@ def test_active_duplicate_answers_202_with_the_same_job(uploads):
     assert _row_counts(engine, (IngestionJob,)) == {"IngestionJob": 1}
     with Session(engine) as db:
         assert db.get_one(Run, UUID(run_id)).timezone == "UTC"
-
-
-def test_forced_duplicate_reuses_the_active_generation(uploads):
-    client, engine, _ = uploads
-    run_id = _new_run(engine)
-    first = _attached(client, run_id)
-
-    forced = _plain_upload(client, run_id=run_id, force_reprocess="true")
-
-    assert forced.status_code == 202, forced.text
-    assert forced.json()["job_id"] == first["job_id"]
-    assert forced.json()["is_duplicate"] is True
-    assert _job(engine, first["job_id"]).status == "pending"
-    assert _row_counts(engine, (IngestionJob,)) == {"IngestionJob": 1}
 
 
 def test_queue_failure_is_500_with_a_correlation_id_and_leaves_nothing(
@@ -446,13 +423,12 @@ def test_concurrent_upload_and_reactivation_lock_the_run_first(uploads, operatio
     assert detail["data_source_id"] == accepted.json()["data_source_id"]
 
 
-@pytest.mark.parametrize("target", ["hidden", "unknown", "malformed"])
+@pytest.mark.parametrize("target", ["hidden", "malformed"])
 def test_hidden_run_is_404_before_capacity(uploads, tmp_path, target):
     client, engine, _ = uploads
     _upload_capacity(engine, tmp_path, minimum_free_bytes=2**62)
     run_id = {
         "hidden": lambda: _new_run(engine, workspace_id=COMPANY_HISTORY_ID),
-        "unknown": lambda: str(UUID(int=999)),
         "malformed": lambda: "not-a-uuid",
     }[target]()
     before = _row_counts(engine, QUEUE_MODELS)

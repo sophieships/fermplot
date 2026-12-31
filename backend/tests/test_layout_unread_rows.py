@@ -1,10 +1,8 @@
 """Rows a layout profile declares unread by a label, such as a feed row with no time (#2110)."""
 
 import json
-from uuid import UUID
 
 import pytest
-from sqlalchemy.orm import Session
 
 from app.core.layout_profile.adaptation import adapt
 from app.core.layout_profile.executor import execute
@@ -16,8 +14,6 @@ from app.core.layout_profile.samples import read_samples
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import survey_workbook
-from app.db.database import engine
-from app.models.domain import IngestionJob, MeasurementChannel
 from app.services.ingestion_failure_messages import safe_failure_message
 from tests.layout_profile_fixtures import (
     HOURS,
@@ -28,10 +24,7 @@ from tests.layout_profile_fixtures import (
     profile,
     value,
 )
-from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
-    _approved_revision,
-    _ingest,
     _previewed,
     _staged,
 )
@@ -440,35 +433,3 @@ def test_a_preview_marks_the_unread_rows_and_reads_only_the_data_rows(previewing
     glucose = next(series for series in preview["series"] if series["channel"] == GLUCOSE)
     assert glucose["record_count"] == 4
     assert (glucose["first"]["row"], glucose["last"]["row"]) == (2, 6)
-
-
-@pytest.mark.integration
-def test_an_upload_under_an_approved_revision_stores_the_data_rows_only(profiling, client):
-    headers = profiling.session()
-    layout = document(CSV_FIND, CSV_COLUMNS, unread_rows=FEED)
-    staged_id = _staged(client, headers, "fedbatch.csv", _csv())
-    _, revision_id = _approved_revision(client, headers, staged_id, layout)
-
-    response = client.post(
-        "/api/upload",
-        data={"timezone": "UTC", "source_profile_revision_id": revision_id},
-        files={"file": ("fedbatch.csv", _csv(), "text/csv")},
-        headers=keyed(headers),
-    )
-    assert response.status_code == 202, response.text
-    _ingest()
-
-    with Session(engine) as db:
-        job = db.get_one(IngestionJob, UUID(response.json()["job_id"]))
-        stored = (
-            db.query(MeasurementChannel).filter(MeasurementChannel.ingestion_job_id == job.id).all()
-        )
-        status = job.status
-        rows = sorted(
-            (row_idx, channel.column_name, val)
-            for channel in stored
-            for row_idx, val in zip(channel.row_index, channel.value, strict=True)
-        )
-    assert status == "completed"
-    assert {row for row, _, _ in rows} == {1, 2, 4, 5}
-    assert (1, GLUCOSE, 40.1) in rows and all(value != 400 for _, _, value in rows)

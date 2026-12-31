@@ -57,6 +57,9 @@ def test_the_list_pages_active_rows_by_name_and_adds_inactive_ones_on_request(cl
     assert everything.json()["total"] == SEEDED
     assert _names(everything) == sorted(_names(everything))
     assert "Escherichia coli" in _names(everything)
+    assert {row.organism_code for row in DRY_WEIGHT_FACTORS} <= {
+        organism["code"] for organism in everything.json()["organisms"]
+    }
     assert (page.json()["total"], page.json()["limit"], page.json()["offset"]) == (SEEDED, 5, 5)
     assert _names(page) == _names(everything)[5:10]
     assert client.patch("/api/organisms/homo_sapiens", json={"is_active": False}).status_code == 200
@@ -103,7 +106,7 @@ def test_one_organism_reads_by_code_also_when_inactive_and_an_unknown_code_is_40
     )
 
 
-def test_published_factors_only_count_600_nm_in_the_range(client):
+def test_published_factors_only_count_600_nm_and_are_empty_or_404_without_an_organisms_rows(client):
     response = client.get("/api/organisms/escherichia_coli/dry-weight-factors")
     expected = [row for row in DRY_WEIGHT_FACTORS if row.organism_code == "escherichia_coli"]
     at_600_nm = [row for row in expected if row.wavelength_nm == 600]
@@ -124,15 +127,11 @@ def test_published_factors_only_count_600_nm_in_the_range(client):
         "10.1007/s11306-008-0114-6",
     )
 
-
-def test_catalog_organism_without_published_factors_has_no_range(client):
     response = client.get("/api/organisms/homo_sapiens/dry-weight-factors")
 
     assert response.status_code == 200, response.text
     assert response.json() == {"organism_code": "homo_sapiens", "range_600_nm": None, "rows": []}
 
-
-def test_published_factors_use_the_catalog_not_found_refusal(client):
     response = client.get("/api/organisms/contract_nonexistent_organism/dry-weight-factors")
 
     assert (response.status_code, response.json()) == (
@@ -153,14 +152,6 @@ def test_published_factors_require_catalog_authentication(
     assert factors.status_code == catalogue.status_code == 401
     assert factors.json() == catalogue.json()
     assert factors.headers["WWW-Authenticate"] == catalogue.headers["WWW-Authenticate"]
-
-
-def test_every_published_factor_names_an_active_catalog_organism(client):
-    response = client.get("/api/organisms", params={"limit": 200})
-
-    assert response.status_code == 200, response.text
-    active_codes = {organism["code"] for organism in response.json()["organisms"]}
-    assert {row.organism_code for row in DRY_WEIGHT_FACTORS} <= active_codes
 
 
 def test_each_catalogue_change_writes_one_audit_row(client):
@@ -260,55 +251,54 @@ def test_a_workspace_admin_who_is_not_a_platform_admin_is_refused(
     assert _audit() == []
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "body", "detail"),
-    [
-        (
-            "post",
-            "/api/organisms",
-            {
-                "code": "escherichia_coli",
-                "scientific_name": "Probe",
-                "ncbi_taxonomy_id": FAKE_TAXON,
-            },
-            {"code": "organism_code_taken", "organism_code": "escherichia_coli"},
-        ),
-        (
-            "post",
-            "/api/organisms",
-            {
-                "code": "probe_organism",
-                "scientific_name": "ESCHERICHIA coli",
-                "ncbi_taxonomy_id": FAKE_TAXON,
-            },
-            {"code": "organism_name_taken", "scientific_name": "ESCHERICHIA coli"},
-        ),
-        (
-            "post",
-            "/api/organisms",
-            {"code": "probe_organism", "scientific_name": "Probe", "ncbi_taxonomy_id": 562},
-            {"code": "organism_taxonomy_id_taken", "ncbi_taxonomy_id": 562},
-        ),
-        (
-            "patch",
-            "/api/organisms/bacillus_subtilis",
-            {"scientific_name": "Escherichia coli"},
-            {"code": "organism_name_taken", "scientific_name": "Escherichia coli"},
-        ),
-        (
-            "patch",
-            "/api/organisms/bacillus_subtilis",
-            {"ncbi_taxonomy_id": 562},
-            {"code": "organism_taxonomy_id_taken", "ncbi_taxonomy_id": 562},
-        ),
-    ],
-    ids=["code", "name", "taxonomy_id", "rename", "re_identify"],
-)
-def test_a_clash_is_a_409_with_the_clashing_value(client, method, path, body, detail):
-    response = client.request(method.upper(), path, json=body)
+CLASHES = [
+    (
+        "post",
+        "/api/organisms",
+        {
+            "code": "escherichia_coli",
+            "scientific_name": "Probe",
+            "ncbi_taxonomy_id": FAKE_TAXON,
+        },
+        {"code": "organism_code_taken", "organism_code": "escherichia_coli"},
+    ),
+    (
+        "post",
+        "/api/organisms",
+        {
+            "code": "probe_organism",
+            "scientific_name": "ESCHERICHIA coli",
+            "ncbi_taxonomy_id": FAKE_TAXON,
+        },
+        {"code": "organism_name_taken", "scientific_name": "ESCHERICHIA coli"},
+    ),
+    (
+        "post",
+        "/api/organisms",
+        {"code": "probe_organism", "scientific_name": "Probe", "ncbi_taxonomy_id": 562},
+        {"code": "organism_taxonomy_id_taken", "ncbi_taxonomy_id": 562},
+    ),
+    (
+        "patch",
+        "/api/organisms/bacillus_subtilis",
+        {"scientific_name": "Escherichia coli"},
+        {"code": "organism_name_taken", "scientific_name": "Escherichia coli"},
+    ),
+    (
+        "patch",
+        "/api/organisms/bacillus_subtilis",
+        {"ncbi_taxonomy_id": 562},
+        {"code": "organism_taxonomy_id_taken", "ncbi_taxonomy_id": 562},
+    ),
+]
 
-    assert (response.status_code, response.json()) == (409, {"detail": detail})
-    assert _audit() == []
+
+def test_a_clash_is_a_409_with_the_clashing_value(client):
+    for method, path, body, detail in CLASHES:
+        response = client.request(method.upper(), path, json=body)
+
+        assert (response.status_code, response.json()) == (409, {"detail": detail})
+        assert _audit() == []
 
 
 def test_a_malformed_body_is_a_422(client):
@@ -381,30 +371,26 @@ def test_a_data_read_credential_reads_the_catalogue_and_cannot_write_it(delegate
     assert client.get("/api/organisms", headers=HUMAN).status_code == 200
 
 
-@pytest.mark.parametrize(
-    ("statement", "refusal"),
-    [
-        (
-            "UPDATE runs SET organism_code = 'escherichia_coli', strain = ' K-12'",
-            "chk_runs_strain_trimmed",
-        ),
-        (
-            "UPDATE runs SET organism_code = 'escherichia_coli', strain = ''",
-            "chk_runs_strain_trimmed",
-        ),
-        (
-            "UPDATE runs SET organism_code = 'escherichia_coli', strain = repeat('k', 201)",
-            "value too long",
-        ),
-        ("UPDATE runs SET organism_code = NULL, strain = 'K-12'", "chk_runs_strain_needs_organism"),
-        ("UPDATE runs SET organism_code = 'no_such_organism'", "runs_organism_code_fkey"),
-        ("DELETE FROM organisms WHERE code = 'cricetulus_griseus'", "runs_organism_code_fkey"),
-    ],
-    ids=["leading_space", "empty", "too_long", "without_organism", "unknown_code", "delete_named"],
-)
-def test_the_database_refuses_a_run_organism_that_names_nothing(
-    requires_postgres, statement, refusal
-):
+RUN_ORGANISM_REFUSALS = [
+    (
+        "UPDATE runs SET organism_code = 'escherichia_coli', strain = ' K-12'",
+        "chk_runs_strain_trimmed",
+    ),
+    (
+        "UPDATE runs SET organism_code = 'escherichia_coli', strain = ''",
+        "chk_runs_strain_trimmed",
+    ),
+    (
+        "UPDATE runs SET organism_code = 'escherichia_coli', strain = repeat('k', 201)",
+        "value too long",
+    ),
+    ("UPDATE runs SET organism_code = NULL, strain = 'K-12'", "chk_runs_strain_needs_organism"),
+    ("UPDATE runs SET organism_code = 'no_such_organism'", "runs_organism_code_fkey"),
+    ("DELETE FROM organisms WHERE code = 'cricetulus_griseus'", "runs_organism_code_fkey"),
+]
+
+
+def test_the_database_refuses_a_run_organism_that_names_nothing(requires_postgres):
     with SessionLocal() as db:
         workspace = Workspace(id=uuid4(), slug=f"organism-{uuid4().hex[:8]}", name="Organisms")
         db.add(workspace)
@@ -412,5 +398,7 @@ def test_the_database_refuses_a_run_organism_that_names_nothing(
         db.add(Run(workspace_id=workspace.id, name="Named", organism_code="cricetulus_griseus"))
         db.commit()
 
-        with pytest.raises(DBAPIError, match=refusal):
-            db.execute(text(statement))
+        for statement, refusal in RUN_ORGANISM_REFUSALS:
+            with pytest.raises(DBAPIError, match=refusal):
+                db.execute(text(statement))
+            db.rollback()

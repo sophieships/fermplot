@@ -75,7 +75,7 @@ def _written(engine, tmp_path):
 
 
 @pytest.mark.parametrize("committed", ROUTES, indirect=True)
-def test_a_retry_replays_its_receipt_without_reserving(committed):
+def test_a_retry_replays_its_receipt_and_any_other_key_or_content_is_refused(committed):
     send, first, written = committed.send, committed.first, committed.written
     before = written()
 
@@ -87,13 +87,6 @@ def test_a_retry_replays_its_receipt_without_reserving(committed):
     ), retry.text
     assert retry.headers["Command-Receipt-ID"] == first.headers["Command-Receipt-ID"]
     assert retry.json() == first.json()
-    assert written() == before
-
-
-@pytest.mark.parametrize("committed", ROUTES, indirect=True)
-def test_a_new_key_or_a_reused_key_is_refused_and_writes_nothing(committed):
-    send, written = committed.send, committed.written
-    before = written()
 
     refused = [send(str(uuid4())), send(KEY, PLAIN_CSV + b"2,0.3\n")]
 

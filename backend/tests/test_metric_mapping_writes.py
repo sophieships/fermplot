@@ -281,19 +281,17 @@ def test_an_edit_that_moves_an_ignored_channel_off_its_rule_drops_the_reason(cli
     )
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [("candidates", ["glucose"]), ("resolution_method", "manual"), ("confidence", 100.0)],
-)
-def test_mapping_patch_refuses_removed_fields(client, headers, field, value):
+def test_mapping_patch_refuses_removed_fields(client, headers):
     mapping_id = seed_mapping()
     before = _row(mapping_id)
+    removed = {"candidates": ["glucose"], "resolution_method": "manual", "confidence": 100.0}
 
-    response = _patch(client, headers, mapping_id, {field: value})
+    response = _patch(client, headers, mapping_id, removed)
 
     assert response.status_code == 422, response.text
-    (detail,) = response.json()["detail"]
-    assert (detail["loc"], detail["type"]) == (["body", field], "extra_forbidden")
+    assert {(error["loc"][-1], error["type"]) for error in response.json()["detail"]} == {
+        (field, "extra_forbidden") for field in removed
+    }
     assert _row(mapping_id) == before
 
 

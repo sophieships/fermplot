@@ -111,74 +111,73 @@ def test_a_rename_alone_moves_no_revision(auth, client, run_id):
     assert _stored(run_id) == ("escherichia_coli", "K-12", 0)
 
 
-@pytest.mark.parametrize(
-    ("sent", "stored"),
-    [
-        ({"strain": " K-12 "}, ("escherichia_coli", "K-12", 0)),
-        ({"strain": " MG1655 "}, ("escherichia_coli", "MG1655", 1)),
-        ({"strain": ""}, ("escherichia_coli", None, 1)),
-        ({"strain": "   "}, ("escherichia_coli", None, 1)),
-        ({"strain": None}, ("escherichia_coli", None, 1)),
-        ({"organism_code": None, "strain": None}, (None, None, 1)),
-        ({"organism_code": "bacillus_subtilis"}, ("bacillus_subtilis", "K-12", 1)),
-        ({"description": "no organism field"}, ("escherichia_coli", "K-12", 0)),
-    ],
-)
-def test_an_absent_field_stays_and_a_null_or_blank_one_clears(auth, client, run_id, sent, stored):
-    _declare(run_id, "escherichia_coli", "K-12")
-
-    response = _patch(auth, client, run_id, sent)
-
-    assert response.status_code == 200, response.text
-    assert _stored(run_id) == stored
+ORGANISM_EDITS = [
+    ({"strain": " K-12 "}, ("escherichia_coli", "K-12", 0)),
+    ({"strain": " MG1655 "}, ("escherichia_coli", "MG1655", 1)),
+    ({"strain": ""}, ("escherichia_coli", None, 1)),
+    ({"strain": "   "}, ("escherichia_coli", None, 1)),
+    ({"strain": None}, ("escherichia_coli", None, 1)),
+    ({"organism_code": None, "strain": None}, (None, None, 1)),
+    ({"organism_code": "bacillus_subtilis"}, ("bacillus_subtilis", "K-12", 1)),
+    ({"description": "no organism field"}, ("escherichia_coli", "K-12", 0)),
+]
 
 
-@pytest.mark.parametrize(
-    ("before", "sent", "detail"),
-    [
-        (
-            (None, None),
-            {"organism_code": "contract_nonexistent_organism"},
-            {
-                "code": "organism_unknown",
-                "message": "No organism has the code contract_nonexistent_organism.",
-                "organism_code": "contract_nonexistent_organism",
-            },
-        ),
-        (
-            (None, None),
-            {"organism_code": "homo_sapiens"},
-            {
-                "code": "organism_inactive",
-                "message": "The organism homo_sapiens is inactive and cannot be newly chosen.",
-                "organism_code": "homo_sapiens",
-            },
-        ),
-        (
-            (None, None),
-            {"strain": "K-12"},
-            {"code": "run_strain_without_organism", "message": "A strain needs an organism."},
-        ),
-        (
-            ("escherichia_coli", "K-12"),
-            {"organism_code": None},
-            {"code": "run_strain_without_organism", "message": "A strain needs an organism."},
-        ),
-    ],
-)
-def test_a_refused_organism_answers_its_code_and_changes_nothing(
-    auth, client, run_id, before, sent, detail
-):
+def test_an_absent_field_stays_and_a_null_or_blank_one_clears(auth, client):
+    for sent, stored in ORGANISM_EDITS:
+        run_id = UUID(create_run(f"Organism {sent}"))
+        _declare(run_id, "escherichia_coli", "K-12")
+
+        response = _patch(auth, client, run_id, sent)
+
+        assert response.status_code == 200, response.text
+        assert _stored(run_id) == stored
+
+
+ORGANISM_REFUSALS = [
+    (
+        (None, None),
+        {"organism_code": "contract_nonexistent_organism"},
+        {
+            "code": "organism_unknown",
+            "message": "No organism has the code contract_nonexistent_organism.",
+            "organism_code": "contract_nonexistent_organism",
+        },
+    ),
+    (
+        (None, None),
+        {"organism_code": "homo_sapiens"},
+        {
+            "code": "organism_inactive",
+            "message": "The organism homo_sapiens is inactive and cannot be newly chosen.",
+            "organism_code": "homo_sapiens",
+        },
+    ),
+    (
+        (None, None),
+        {"strain": "K-12"},
+        {"code": "run_strain_without_organism", "message": "A strain needs an organism."},
+    ),
+    (
+        ("escherichia_coli", "K-12"),
+        {"organism_code": None},
+        {"code": "run_strain_without_organism", "message": "A strain needs an organism."},
+    ),
+]
+
+
+def test_a_refused_organism_answers_its_code_and_changes_nothing(auth, client, run_id):
     _deactivate("homo_sapiens")
-    _declare(run_id, *before)
+    for before, sent, detail in ORGANISM_REFUSALS:
+        _declare(run_id, *before)
 
-    refused = _patch(auth, client, run_id, {"name": "Not applied", **sent})
+        refused = _patch(auth, client, run_id, {"name": "Not applied", **sent})
 
-    assert (refused.status_code, refused.json()) == (422, {"detail": detail})
-    assert _stored(run_id) == (*before, 0)
-    assert _audits(run_id) == []
-    with SessionLocal() as db:
-        assert db.get_one(Run, run_id).name == "Organism command"
+        assert (refused.status_code, refused.json()) == (422, {"detail": detail})
+        assert _stored(run_id) == (*before, 0)
+        assert _audits(run_id) == []
+        with SessionLocal() as db:
+            assert db.get_one(Run, run_id).name == "Organism command"
 
 
 def test_a_strain_edit_keeps_a_current_organism_that_is_now_inactive(auth, client, run_id):
@@ -191,24 +190,24 @@ def test_a_strain_edit_keeps_a_current_organism_that_is_now_inactive(auth, clien
     assert _stored(run_id) == ("homo_sapiens", "HEK293T", 1)
 
 
-@pytest.mark.parametrize(
-    "sent",
-    [
-        {"organism_code": 562},
-        {"organism_code": "Escherichia coli"},
-        {"organism_code": "x" * 51},
-        {"strain": 12},
-        {"strain": "x" * 201},
-    ],
-)
-def test_a_malformed_organism_field_is_a_422(auth, client, run_id, sent):
+MALFORMED_ORGANISMS = [
+    {"organism_code": 562},
+    {"organism_code": "Escherichia coli"},
+    {"organism_code": "x" * 51},
+    {"strain": 12},
+    {"strain": "x" * 201},
+]
+
+
+def test_a_malformed_organism_field_is_a_422(auth, client, run_id):
     _declare(run_id, "escherichia_coli", None)
 
-    refused = _patch(auth, client, run_id, sent)
+    for sent in MALFORMED_ORGANISMS:
+        refused = _patch(auth, client, run_id, sent)
 
-    assert refused.status_code == 422, refused.text
-    assert isinstance(refused.json()["detail"], list)
-    assert _stored(run_id) == ("escherichia_coli", None, 0)
+        assert refused.status_code == 422, refused.text
+        assert isinstance(refused.json()["detail"], list)
+        assert _stored(run_id) == ("escherichia_coli", None, 0)
 
 
 def test_an_archived_run_takes_the_command(auth, client, run_id):

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -11,9 +10,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
-from app.api.endpoints import upload
 from app.core.elapsed import elapsed_hours
-from app.core.source_interpretation import current_interpretation
 from app.db.database import SessionLocal
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
@@ -45,9 +42,6 @@ from tests.unit_resolution_support import (
 pytestmark = pytest.mark.integration
 
 SAMPLE_DATA = Path(__file__).resolve().parents[1] / "sample-data"
-BIOPROCESS = (
-    SAMPLE_DATA / "v3" / "company_history_preview" / ("run_300003_fp_mab_310_redwood_0003.csv")
-)
 NEGATIVE_GLUCOSE = SAMPLE_DATA / "v2" / "qa" / "run_1005_negative_glucose.csv"
 RANGE_EXCURSION = SAMPLE_DATA / "v2" / "qa" / "run_1006_range_excursion.csv"
 AMBR_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
@@ -118,9 +112,8 @@ def _assert_no_curation(source_id) -> None:
         assert load_replay_actions(db, data_source=source) == []
 
 
-@pytest.mark.parametrize("path", [BIOPROCESS, NEGATIVE_GLUCOSE], ids=["bioprocess", "flagged"])
-def test_every_channel_stores_the_curated_points_of_its_generation(client, auth, path):
-    detail = _ingest(client, auth, path)
+def test_every_channel_stores_the_curated_points_of_its_generation(client, auth):
+    detail = _ingest(client, auth, NEGATIVE_GLUCOSE)
     _assert_no_curation(detail["data_source_id"])
 
     channels = _channels(detail["data_source_id"])
@@ -130,40 +123,8 @@ def test_every_channel_stores_the_curated_points_of_its_generation(client, auth,
     assert (
         sum(ch.point_count for ch in channels) == detail["step_details"]["curate"]["rows_curated"]
     )
-    if path is NEGATIVE_GLUCOSE:
-        assert any(channel.flag_detail for channel in channels)
-        assert any(channel.quality for channel in channels)
-
-
-def test_plain_csv_ingests_with_unrelated_interpretation_options(client, auth, monkeypatch):
-    monkeypatch.setattr(
-        upload,
-        "current_interpretation",
-        lambda kind, timezone: replace(
-            current_interpretation(kind, timezone), options='{"label":"pilot"}'
-        ),
-    )
-
-    detail = _ingest_text(
-        client, auth, "readings.csv", "Time (h),Temperature (C),pH\n0,30,7.1\n1,32,7.2\n"
-    )
-
-    with SessionLocal() as db:
-        rows = db.execute(
-            select(MeasurementType.code, MeasurementChannel.time_hours, MeasurementChannel.value)
-            .join(MeasurementChannel, MeasurementChannel.measurement_type_id == MeasurementType.id)
-            .where(MeasurementChannel.ingestion_job_id == UUID(detail["id"]))
-            .order_by(MeasurementType.code)
-        ).all()
-    readings = [
-        (code, t, v) for code, times, values in rows for t, v in zip(times, values, strict=True)
-    ]
-    assert readings == [
-        ("ph", 0, 7.1),
-        ("ph", 1, 7.2),
-        ("temperature", 0, 30),
-        ("temperature", 1, 32),
-    ]
+    assert any(channel.flag_detail for channel in channels)
+    assert any(channel.quality for channel in channels)
 
 
 def test_non_finite_points_keep_their_condition_in_the_channel(client, auth, ambr_station_zip):

@@ -127,7 +127,9 @@ def long_setpoint(profiling, client):
     return headers, staged_id, layout, content
 
 
-def test_a_metric_only_rule_refuses_a_setpoint_marked_long_value_header(client, long_setpoint):
+def test_a_setpoint_marked_long_value_header_refuses_a_metric_only_rule_and_binds_nothing_without_one(
+    client, long_setpoint
+):
     headers, staged_id, layout, _ = long_setpoint
     channels = {"Air Flow": _metric_only("airflow_lpm")}
     preview = _preview(client, headers, staged_id, layout, "UTC", channels=channels)
@@ -137,10 +139,6 @@ def test_a_metric_only_rule_refuses_a_setpoint_marked_long_value_header(client, 
     assert shown["refusal"]["code"] == "channel_rule_setpoint_mismatch"
     assert shown["refusal"]["context"]["column"] == "Air Flow"
     assert shown["series"][0]["binding"] is None
-
-
-def test_rule_free_preview_leaves_a_setpoint_marked_long_channel_unbound(client, long_setpoint):
-    headers, staged_id, layout, _ = long_setpoint
 
     preview = _preview(client, headers, staged_id, layout, "UTC")
 
@@ -155,28 +153,17 @@ def test_rule_free_preview_leaves_a_setpoint_marked_long_channel_unbound(client,
     )
 
 
-@pytest.fixture
-def ingested_long_setpoint(client, long_setpoint):
-    """Ingest the staged table under a profile with no channel rules."""
+def test_an_ingested_long_setpoint_stays_unbound_and_clearing_its_unit_does_not_bind_it(
+    client, long_setpoint
+):
     headers, staged_id, layout, content = long_setpoint
     _, revision_id = _approved_revision(client, headers, staged_id, layout)
     job_id = uploaded(client, headers, revision_id, content)
     _ingest()
-    return headers, source_state(job_id)
-
-
-def test_rule_free_ingestion_leaves_a_setpoint_marked_long_channel_unbound(ingested_long_setpoint):
-    _, source = ingested_long_setpoint
-
+    source = source_state(job_id)
     assert source["job"] == ("completed", None, None)
     assert source["mappings"]["Air Flow"] == ("unresolved", None, None, False, None)
     assert source["channels"] == Counter({"Temperature": 1})
-
-
-def test_clearing_the_unit_does_not_let_a_mapping_bind_a_long_setpoint(
-    client, ingested_long_setpoint
-):
-    headers, source = ingested_long_setpoint
     mapping = mapping_for(source["run_id"], "Air Flow")
 
     response = client.patch(
@@ -255,9 +242,7 @@ def test_a_rule_pinning_a_unit_tree_it_does_not_name_is_an_invalid_request(previ
 
 
 def test_approval_checks_a_metric_only_channels_unit_factor_again_in_the_write_phase(
-    profiling,
-    client,
-    monkeypatch,
+    profiling, client, monkeypatch
 ):
     headers = profiling.session()
     adopt_default_units({"airflow_lpm": "mol/h"})
