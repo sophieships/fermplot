@@ -18,7 +18,7 @@ class _Lines(logging.Handler):
 
 
 @pytest.fixture
-def access_lines() -> Iterator[list[str]]:
+def access_lines(restored_logging) -> Iterator[list[str]]:
     # Same order as a real start: uvicorn.Config configures logging (propagate=False on
     # uvicorn.access), then the app module is imported.
     uvicorn.Config("app.main:app").configure_logging()

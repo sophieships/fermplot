@@ -16,7 +16,7 @@ class _Started(Exception):
 
 
 @pytest.fixture
-def start(monkeypatch):
+def start(monkeypatch, restored_logging):
     engine = MagicMock(side_effect=_Started)
     monkeypatch.setattr(workers.threading, "excepthook", workers.threading.excepthook)
     monkeypatch.setattr(workers.signal, "signal", MagicMock())
