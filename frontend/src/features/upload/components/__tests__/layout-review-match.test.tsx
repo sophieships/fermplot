@@ -115,6 +115,14 @@ it('uploads under the one profile revision a file matches exactly, after preview
   expect(api.requestsTo('post', APPROVE)).toEqual([]);
 });
 
+it('names the series a matching profile will import before upload', async () => {
+  serveProfileCommands(api, { ...LAYOUT, series: { select: 'Bench-02' } });
+  openMatched([profileMatch('exact')]);
+
+  expect(await screen.findByText('Selected series: Bench-02')).toBeVisible();
+  expect(onUpload).not.toHaveBeenCalled();
+});
+
 it('shows the preview limit and uploads an exact match using the loaded revision', async () => {
   api.on('post', PREVIEW, inTurn(overBound, twoChannels));
   openMatched([profileMatch('exact')]);

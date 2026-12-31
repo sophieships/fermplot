@@ -59,6 +59,7 @@ export function LayoutReviewMatch({
   const { scopeKey } = useCurrentUser();
   const profile = exact ? picked?.profile : undefined;
   const revision = useSourceProfileRevision(profile?.id, profile?.revision.id);
+  const selected = asRecord(revision.data?.layout.series)?.select;
   const preview = useQuery(
     previewOptions(
       scopeKey,
@@ -136,6 +137,9 @@ export function LayoutReviewMatch({
           {formatTimestampIn(first, timezone || 'UTC')} –{' '}
           {formatTimestampIn(last, timezone || 'UTC')}
         </p>
+      )}
+      {typeof selected === 'string' && (
+        <div className="text-sm font-medium break-words">Selected series: {selected}</div>
       )}
       {bound ? (
         <LayoutRefusalAlert title="Too large to preview" refusal={bound} />

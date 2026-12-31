@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { LayoutQuestion } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
@@ -35,10 +36,20 @@ const NAME_CHARS = 255;
 
 type Review = ReturnType<typeof useLayoutReview>;
 
+function missingTime(question: LayoutQuestion) {
+  return (
+    question.kind === 'time_column' &&
+    question.options.length === 1 &&
+    question.options[0].id === 'none'
+  );
+}
+
 function approveReason(review: Review, draft: LayoutDraft, name: string): string | null {
   if (review.choosing !== null) return 'Reading the chosen table…';
   if (draft.unknownQuestion) return 'Unknown layout question';
   if (!review.tableConfirmed) return 'Choose the table to read.';
+  if (review.proposal?.questions.some(missingTime))
+    return 'No time column recognized. Check the header row or upload a copy with elapsed hours in a column named Time (h).';
   if (draft.unreadable !== null)
     return `Cannot use “${draft.unreadable}”. Choose another option or edit the file.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
@@ -268,6 +279,7 @@ export function LayoutReview({
         .filter(
           (question) =>
             question.kind !== 'table' &&
+            !missingTime(question) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)
         )
         .map((question) => (
