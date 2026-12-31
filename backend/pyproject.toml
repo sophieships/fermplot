@@ -24,6 +24,7 @@ dependencies = [
     "boto3>=1.43.78",
     "requests==2.34.2",
     "python-calamine==0.10.0",
+    "xlsxwriter>=3.3.7",
 ]
 
 [dependency-groups]

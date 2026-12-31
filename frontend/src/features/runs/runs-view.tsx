@@ -658,6 +658,7 @@ function RunsViewContent() {
           <SelectionToolbar
             ref={barRef}
             selectedCount={selectionCount}
+            runIds={[...selectedRunIds]}
             compareLimit={MAX_COMPARISON_RUNS}
             docked={dockedBar}
             onClearSelection={clearSelection}

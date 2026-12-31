@@ -351,14 +351,14 @@ class APIClient {
   }
 
   /**
-   * GET a file with the workspace header and abort tracking. A zero-byte 2xx is returned as
+   * Download a file with the workspace header and abort tracking. A zero-byte 2xx is returned as
    * such; the caller decides what counts as empty.
    */
   async getBlob(
     endpoint: string,
     config: Omit<RequestConfig, 'schema'> = {}
   ): Promise<BlobDownload> {
-    return this.send<BlobDownload>(endpoint, { ...config, method: 'GET' }, async (response) => ({
+    return this.send<BlobDownload>(endpoint, { method: 'GET', ...config }, async (response) => ({
       blob: await response.blob(),
       filename: filenameFromContentDisposition(response.headers.get('content-disposition')),
     }));

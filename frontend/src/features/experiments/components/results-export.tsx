@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import { DownloadExcel } from '@/components/download-excel';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import type { BlobDownload } from '@/lib/api/client';
@@ -136,23 +137,35 @@ export function ResultsExport({
   onDenied: () => void;
 }) {
   return (
-    <MatrixDownload
-      id="matrix-export-format"
-      region="Export results"
-      formatLabel="Export format"
-      action="Export current matrix"
-      success="Downloaded the exact selection shown in the matrix."
-      filename={(format) => `experiment-${experimentId}-matrix.${format}`}
-      disabled={disabled}
-      onDenied={onDenied}
-      request={(format, signal) =>
-        studyResultsAPI.exportMatrix(
-          experimentId,
-          { ...matrixParams(selection), format },
-          { signal }
-        )
-      }
-    />
+    <div className="flex flex-wrap items-end gap-3">
+      <DownloadExcel
+        disabled={disabled}
+        selection={() =>
+          studyResultsAPI.exportMatrix(
+            experimentId,
+            { ...matrixParams(selection), format: 'xlsx' },
+            { timeout: 180_000 }
+          )
+        }
+      />
+      <MatrixDownload
+        id="matrix-export-format"
+        region="Export results"
+        formatLabel="Export format"
+        action="Export current matrix"
+        success="Downloaded the exact selection shown in the matrix."
+        filename={(format) => `experiment-${experimentId}-matrix.${format}`}
+        disabled={disabled}
+        onDenied={onDenied}
+        request={(format, signal) =>
+          studyResultsAPI.exportMatrix(
+            experimentId,
+            { ...matrixParams(selection), format },
+            { signal }
+          )
+        }
+      />
+    </div>
   );
 }
 
