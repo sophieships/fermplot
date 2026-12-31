@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -67,7 +67,6 @@ export function SetPasswordForm({
   invalidActions,
   idPrefix,
 }: SetPasswordFormProps): React.ReactElement {
-  const navigate = useNavigate();
   const { signIn } = useCurrentUser();
 
   const [state, setState] = useState<TokenState>({ kind: 'checking' });
@@ -116,7 +115,8 @@ export function SetPasswordForm({
     (async () => {
       const principal = await submit({ token, password });
       signIn(principal);
-      void navigate({ to: '/runs', replace: true });
+      // Leave the token document's no-referrer policy behind before any form POST.
+      window.location.replace('/runs');
     })().catch((submitError: unknown) => {
       if (isAPIError(submitError) && submitError.status === 400) {
         setState({ kind: 'invalid' });
@@ -159,7 +159,9 @@ export function SetPasswordForm({
                 Try again
               </Button>
               <Button asChild variant="outline" className="w-full">
-                <Link to="/login">Back to sign in</Link>
+                <Link reloadDocument to="/login">
+                  Back to sign in
+                </Link>
               </Button>
             </>
           )}

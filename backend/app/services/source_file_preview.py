@@ -60,6 +60,7 @@ from app.services.gas_flow_check import GasProblem
 from app.services.import_omissions import omission_page
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
+from app.services.preview_records import PreviewRecords
 from app.services.scientific_catalog import (
     metric_row_fingerprints,
     unit_evidence_fingerprints,
@@ -146,7 +147,6 @@ class _Channel:
         self.first = self.last = record
 
     def add(self, record: RawRecord) -> None:
-        self.count += 1
         self.unit_raw = record["unit_raw"]
         if record["time_hours"] < self.first["time_hours"]:
             self.first = record
@@ -355,6 +355,8 @@ def _read_preview(
         if channel is None:
             channel = gathered[record["column_name"]] = _Channel(record)
         channel.add(record)
+    for name, channel in gathered.items():
+        channel.count = result["metadata"]["accounting"]["records_per_channel"][name]
     units = load_unit_resolver(db)
     bindings, conflicts = _bind(db, rules, producer, units, gathered)
     fingerprints = unit_evidence_fingerprints(db)
@@ -400,12 +402,7 @@ def _read_preview(
             total_rows=metadata["total_rows"],
             omissions=omission_page(metadata["accounting"].get("omissions", []), omission_offset),
             missing_channels=sorted(
-                {
-                    item["channel"]
-                    for group in metadata["accounting"].get("omissions", [])
-                    for item in group["items"]
-                    if item["channel"] not in gathered
-                }
+                set(metadata["accounting"].get("omitted_channels", ())) - gathered.keys()
             ),
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
@@ -413,7 +410,7 @@ def _read_preview(
             **{
                 key: value
                 for key, value in metadata["accounting"].items()
-                if key not in {"records_per_channel", "omissions"}
+                if key not in {"records_per_channel", "omissions", "omitted_channels"}
             },
         ),
         refusal=refusal,
@@ -467,12 +464,34 @@ def read_staged_file(
         Refusal: ``preview_bound_exceeded`` if bytes or ``PREVIEW_RECORDS`` are exceeded.
         ScientificReadUnavailable: When the catalog snapshot exhausts its budget.
     """
+    result = parse_staged_file(row, path, profile, timezone, omission_offset)
+    return describe_profile_read(
+        db, row, profile, timezone, rules, result, omission_offset=omission_offset
+    )
+
+
+def parse_staged_file(
+    row: StagedSourceFile,
+    path: Path,
+    profile: LayoutProfile,
+    timezone: str | None,
+    omission_offset: int = 0,
+) -> ParseResult:
+    """Validate every row using the bounded preview buffer before assigning a new run."""
     admit_size(row, profile.container.kind)
     interpretation = profiled_interpretation(profile, timezone)
     result: ParseResult
+    batch = PreviewRecords(profile, omission_offset)
     if profile.target == "samples":
         try:
-            result = preview_samples(path.read_bytes(), profile, timezone, limit=PREVIEW_RECORDS)
+            result = preview_samples(
+                path.read_bytes(),
+                profile,
+                timezone,
+                limit=PREVIEW_RECORDS,
+                batch=batch,
+                uploaded_at=row.created_at,
+            )
         except LayoutRefusal as exc:
             result = {
                 "success": False,
@@ -485,13 +504,11 @@ def read_staged_file(
     else:
         result = ProfiledTableProducer(
             interpretation, max_records=PREVIEW_RECORDS, uploaded_at=row.created_at
-        ).parse_to_raw(str(path))
+        ).parse_to_raw(str(path), batch=batch)
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])
-    return describe_profile_read(
-        db, row, profile, timezone, rules, result, omission_offset=omission_offset
-    )
+    return result
 
 
 def describe_profile_read(

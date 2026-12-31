@@ -17,7 +17,6 @@ from app.models.domain import (
     Run,
     SourceFileBatchFile,
 )
-from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.migration_fixtures import _refused, postgres_error
@@ -98,15 +97,10 @@ def _run(engine, name: str) -> str:
         return str(run.id)
 
 
-def _drain(engine, jobs: int, *, refused: int = 0) -> None:
-    raised = 0
+def _drain(engine, jobs: int) -> None:
     for _ in range(jobs):
         with Session(engine) as db:
-            try:
-                assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
-            except CodedIngestionInputError:
-                raised += 1
-    assert raised == refused
+            assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
 
 
 def _upload_receipts(engine) -> int:
@@ -160,11 +154,14 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
     assert _upload_receipts(engine) == 0
 
     stepped = _ingest(client, batch_id)
-    assert [entry["status"] for entry in stepped["files"]] == ["ingesting"] * 4 + ["skipped"]
+    assert [entry["status"] for entry in stepped["files"]] == ["ingesting"] * 3 + [
+        "failed",
+        "skipped",
+    ]
     assert _upload_receipts(engine) == 4
     assert _ingest(client, batch_id) == stepped
     assert _upload_receipts(engine) == 4
-    _drain(engine, 4, refused=1)
+    _drain(engine, 3)
 
     outcome = client.get(f"/api/source-file-batches/{batch_id}").json()
     assert [entry["status"] for entry in outcome["files"]] == [
@@ -184,7 +181,7 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
     assert outcome["files"][1]["run"]["name"] == "Vessel 2"
     failed = outcome["files"][3]["reason"]
     assert failed["code"] == "value_not_numeric"
-    assert "'x' is not a number" in failed["message"]
+    assert outcome["files"][3]["run"] is None
     assert outcome["files"][4]["reason"]["code"] == "duplicate_staged"
     assert outcome["reasons"] == [
         {"status": "failed", "code": "value_not_numeric", "count": 1},
@@ -199,7 +196,7 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
         ).all()
         readings = [value for values in channels for value in values]
         assert sorted(readings) == pytest.approx([0.1, 0.2])
-    assert set(_listed(client, revision_id)) == {"example.csv", "V1_copy.csv"}
+    assert set(_listed(client, revision_id)) == {"example.csv", "V1_copy.csv", "V4_a.csv"}
     assert _listed(client, revision_id)["V1_copy.csv"]["duplicate"] == "ingested"
 
 

@@ -13,10 +13,9 @@ from typing import Mapping
 from app.core.layout_profile import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.assay_failure_messages import assay_message
-from app.services.bio_ht_failure_messages import bio_ht_message
 from app.services.block_failure_messages import BLOCK_FAILURE_MESSAGES, block_message
 from app.services.gas_flow_check import GasProblem
-from app.services.layout_unit_failure_messages import layout_unit_message
+from app.services.layout_cell_failure_messages import layout_cell_message
 from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
 from app.services.run_origin_sample_hours import origin_hours_message
 from app.services.workbook_failure_messages import workbook_message
@@ -64,6 +63,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "run_origin_hours_disagree": (
             "Stored sample hours disagree with the origin this file gives the run."
         ),
+        "clock_reset_repeated": "Only one reset is supported. Split the file at each reset.",
         "clock_review_required": "Check the instrument dates under Another layout, reviewed.",
         "clock_restart": "A time is earlier than the one above it.",
         "csv_column_before_time": (
@@ -149,6 +149,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "number_group_ambiguous": "Check the thousands separator.",
         "below_detection": "Below the reporting limit.",
         "above_detection": "Above the reporting limit.",
+        "sample_results_conflict": "Sample results disagree. Choose a row.",
         "not_detected": "Too few measured samples. Check detection limits.",
         "layout_profile_invalid": "Review the workbook date system before reuse.",
         "timestamp_calendar_invalid": "A date is invalid. Check the day and month order.",
@@ -160,7 +161,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The file has a local time that does not exist on a clock change."
         ),
         "time_missing": "The file has a reading with no time.",
-        "time_not_numeric": "The file has a 'Time (h)' cell that is not a number.",
+        "time_not_numeric": "An elapsed time is not a number.",
         "timestamp_timezone_required": (
             "The file has a timestamp with no time zone, and none was supplied."
         ),
@@ -181,6 +182,11 @@ def _quoted(text: object) -> str:
 
 
 def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
+    columns = detail.get("unresolved_columns")
+    if code == "no_columns_matched_metric_catalog" and isinstance(columns, list) and columns:
+        names = ", ".join(map(_quoted, columns[:20]))
+        more = f" and {len(columns) - 20} more" if len(columns) > 20 else ""
+        return f"No metrics matched these columns: {names}{more}."
     headers = detail.get("headers")
     if code == "csv_time_column_missing" and isinstance(headers, list):
         named = ", ".join(_quoted(header) for header in headers)
@@ -213,7 +219,7 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
     )
     if whole is not None:
         return whole
-    row, column = detail.get("row"), detail.get("column")
+    row, column = detail.get("row", detail.get("line")), detail.get("column")
     if row is None or column is None:
         return None
     place = f"Row {row}" if detail.get("cell") is None else f"Cell {detail['cell']}"
@@ -223,12 +229,10 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
         return f"{where}: timestamp {_quoted(detail.get('value'))} {rule}."
     if code == "non_finite_value":
         return f"{where}: {_quoted(detail.get('value'))} is not a finite number."
-    if code == "value_not_numeric":
+    if code == "value_not_numeric" or (code == "time_not_numeric" and rule is None):
         return f"{where}: {_quoted(detail.get('value'))} is not a number."
     if code in {"time_not_numeric", "layout_elapsed_hms_invalid"} and rule is not None:
         return f"{where}: {_quoted(detail.get('value'))} {rule}."
-    if code == "time_not_numeric":
-        return f"{where}: {_quoted(detail.get('value'))} is not a number of hours."
     if code == "time_missing" and detail.get("value_column") is not None:
         return f"{where} has no time for the reading in column {_quoted(detail['value_column'])}."
     if code == "clock_restart" and detail.get("previous_row") is not None:
@@ -241,7 +245,7 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"{where}: {detail.get('value')} h, but its timestamp is "
             f"{detail.get('timestamp_hours')} h after the run origin."
         )
-    return _layout_cell_message(code, where, detail)
+    return layout_cell_message(code, where, detail, _quoted)
 
 
 def _unconvertible_message(detail: Mapping[str, object]) -> str:
@@ -268,7 +272,7 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
             "A metric or unit changed after you reviewed this file. Choose Specified schema, "
             "review the file again, and upload it to a new run."
         )
-    row = detail.get("row")
+    row = detail.get("row", detail.get("line"))
     failure = detail.get("failure")
     if code == "csv_parse_invalid" and failure == "decode":
         return (
@@ -280,6 +284,8 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
         cell = f"cell {position + 1}" if column is None else f"column {_quoted(column)}"
         return f"Row {row}, {cell} holds a NUL character."
     if code == "csv_parse_invalid" and row is not None and "column" not in detail:
+        if failure == "record_type":
+            return f"Row {row} has unknown type {_quoted(detail.get('value'))}. Check the export."
         if failure == "line_break_in_field":
             return f"Row {row} has a quoted cell that continues onto the next line."
         if failure == "field_count":
@@ -287,12 +293,15 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
                 f"Row {row} has {detail.get('fields')} cells, but the header has "
                 f"{detail.get('header_fields')}."
             )
-        return f"Row {row} could not be split into cells."
+        hint = " Check its separators and quotes." if failure == "tokenize" else ""
+        return f"Row {row} could not be split into cells.{hint}"
     if code == "bio_ht_field_count" and row is not None:
         return (
             f"Row {row} has {detail.get('fields')} fields, but a Cedex Bio HT row of this "
             f"version has {detail.get('expected')}."
         )
+    if code == "layout_unread_text_absent" and detail.get("reading"):
+        return f"No measurement has type {_quoted(detail.get('text'))}. Check the export."
     if code == "layout_unread_text_absent" and detail.get("text") is not None:
         return (
             f"No row of the file holds {_quoted(detail['text'])} in column "
@@ -325,50 +334,6 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
     if bound == "columns" and row is not None:
         return f"Row {row} has {found} cells, over the limit of {limit}."
     return None
-
-
-def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) -> str | None:
-    value, first_value = _quoted(detail.get("value", "")), _quoted(detail.get("first_value", ""))
-    first_row = detail.get("first_row")
-    if code == "duplicate_timestamp" and detail.get("previous_row") is not None:
-        return (
-            f"{where}: a second reading of {_quoted(detail.get('channel'))} at "
-            f"{detail.get('ts_utc')}, after row {detail['previous_row']}."
-        )
-    if code == "layout_identifier_changed" and first_row is not None:
-        return f"{where}: {value} differs from {first_value} in row {first_row}."
-    if code == "layout_several_series" and first_row is not None:
-        return (
-            f"{where}: series {value} follows series {first_value} from row {first_row}, "
-            "and the layout profile selects none."
-        )
-    if code == "layout_series_key_missing":
-        return f"{where} has no series key."
-    if code == "layout_tag_missing":
-        return f"{where} has no channel tag."
-    if code == "layout_sample_code_missing":
-        return f"{where} has no sample code."
-    if code.startswith("layout_unit_"):
-        return layout_unit_message(code, where, detail, _quoted)
-    if code == "layout_bound_exceeded":
-        return f"{where}: {value} is longer than {detail.get('limit')} characters."
-    if code == "layout_formula_uncached":
-        return f"{where} is a formula with no saved result."
-    if code == "layout_cell_error":
-        return f"{where} holds the error value {value}."
-    if (
-        code
-        in {
-            "layout_cell_type_mismatch",
-            "layout_display_scaled",
-            "unknown_withdrawal_kind",
-            "sample_storage_invalid",
-            "sample_volume_invalid",
-        }
-        and "rule" in detail
-    ):
-        return f"{where}: {value} {detail['rule']}."
-    return bio_ht_message(code, where, value, detail, _quoted)
 
 
 def safe_failure_message(code: str | None, detail: Mapping[str, object]) -> str:

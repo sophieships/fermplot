@@ -32,6 +32,7 @@ async function reviewReset(previous: string | null = null) {
           code: 'clock_review_required',
           message: 'Check the clock.',
           context: {
+            column: 0,
             row: previous ? 5 : 4,
             previous,
             recorded_at: '2000-01-01T00:00:10Z',
@@ -73,6 +74,7 @@ it('leaves the start blank, shows the selected run’s last reading and approves
   expect(createdProfiles(api)[0].layout.clock_review).toEqual({
     sha256: readings.sha256,
     row: 4,
+    column: 0,
     recorded_at: '2000-01-01T00:00:10Z',
     start_at: '2026-11-01T13:00:00.000Z',
   });

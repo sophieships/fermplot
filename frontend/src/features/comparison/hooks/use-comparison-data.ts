@@ -291,7 +291,8 @@ export function useComparisonData(
     resetSelection();
     const abortInFlight = () => controllerRef.current?.abort();
     if (!fetchedOnceRef.current) {
-      fetchedOnceRef.current = true;
+      // Waiting for the initial metric list is not an edit to debounce.
+      fetchedOnceRef.current = enabled || runKey === '';
       void load();
       return abortInFlight;
     }

@@ -64,6 +64,7 @@ describe('DataSourcesPanel', () => {
     await renderPanel([
       source(stampedId, 'restart.csv', {
         clock_review: {
+          column: 0,
           row: 5,
           sha256: 'a'.repeat(64),
           recorded_at: '2000-01-01T00:00:10Z',

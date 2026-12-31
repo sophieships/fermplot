@@ -96,3 +96,23 @@ def test_an_existing_decimal_comma_profile_cannot_enlarge_readings_or_times():
     assert {
         i["text"] for g in result["metadata"]["accounting"]["omissions"] for i in g["items"]
     } == {"1.512", "7", "2", "1.734"}
+
+
+def test_saved_grouping_is_refused_when_a_later_cell_proves_decimal_comma():
+    draft = propose(b"Time (h);pH\n0;7,125\n1;7,250\n")
+    layout = answer(draft, {draft.questions[0].id: "grouping"})
+    data = b"Time (h);pH\n0;7,125\n1;7,250\n2;0,975\n3;7,005\n"
+    assert execute(data, layout, timezone=None)["error_code"] == "number_group_ambiguous"
+    read = execute(data, answer(propose(data), {}), timezone=None)
+    assert [r["value_numeric"] for r in read["raw_records"]] == [7.125, 7.25, 0.975, 7.005]
+
+
+def test_text_percentages_reject_plain_values_and_header_suffixes_preserve_units():
+    data = b"Time (h),DO,Glucose (g/L) 2,OD x10\n0,29%,5,0.3\n1,0.35,4,0.4\n2,40%,3,0.5\n"
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    records = result["raw_records"]
+    assert [r["value_numeric"] for r in records if r["column_name"] == "DO"] == [29, 40]
+    assert records[1]["unit_raw"] == "g/L"
+    assert records[1]["channel_descriptor"]["repeat"] == "2"
+    assert records[2]["value_numeric"] == 0.3
+    assert records[2]["channel_descriptor"]["scale"] == "x10"

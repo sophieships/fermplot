@@ -122,7 +122,7 @@ describe('Upload into a planned unit', () => {
 
     const bound = screen.getByTestId('destination-bound');
     expect(bound).toHaveTextContent('data.csv is now a run in Reactor A of Glucose feed screen');
-    expect(bound).toHaveTextContent('Rows Processed:3');
+    expect(bound).toHaveTextContent('Input rows3');
     expect(bound).toHaveTextContent('Columns Detected:2');
     expect(screen.queryByTestId('upload-destination-review')).toBeNull();
     expect(within(bound).getByRole('link', { name: 'View run' })).toHaveAttribute(
@@ -156,7 +156,7 @@ describe('Upload into a planned unit', () => {
 
     await poll();
 
-    expect(screen.getByText('Ingestion could not be completed')).toBeInTheDocument();
+    expect(screen.getByText(/^Could not import /)).toBeInTheDocument();
     expect(screen.getByTestId('destination-not-bound')).toHaveTextContent('was not bound');
     expect(screen.queryByRole('button', { name: 'Retry ingestion' })).toBeNull();
   });

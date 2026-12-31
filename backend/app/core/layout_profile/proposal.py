@@ -25,10 +25,11 @@ QuestionKind = Literal[
     "identifier",
     "series",
     "shape",
+    "sample_result",
     "unread_rows",
 ]
 Answer = str | Mapping[int, str]
-_NESTED = ("container", "header", "number")
+_NESTED = ("container", "header", "number", "row_choices")
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ class Question:
         options: The answers it takes.
         evidence: The cells behind it.
         per_column: Whether each column takes its own answer.
+        requires: Earlier shape and series choices that make these rows relevant.
     """
 
     id: str
@@ -94,6 +96,7 @@ class Question:
     options: tuple[Option, ...]
     evidence: tuple[Cell, ...]
     per_column: bool = False
+    requires: dict[str, str] | None = None
 
     def option(self, option_id: str) -> Option:
         """Return the option with ``option_id``.
@@ -222,7 +225,12 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
     if unknown:
         raise _invalid(f"No question has the id {echo(unknown[0])!r}", question=echo(unknown[0]))
     fields = dict(proposal.fields)
+    selected = {q.kind: answers.get(q.id) for q in proposal.questions}
     for question in proposal.questions:
+        if question.requires is not None and any(
+            selected.get(k) != value for k, value in question.requires.items()
+        ):
+            continue
         if question.id not in answers:
             raise _invalid(f"Question {question.id} is not answered", question=question.id)
         fields.update(_applied(question, answers[question.id]))

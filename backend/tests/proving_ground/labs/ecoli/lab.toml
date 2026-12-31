@@ -1,0 +1,49 @@
+story = "Our protein team ran a 2 L E. coli fed-batch in V01. DASGIP logs use day/month/year in UTC. We weigh dry cells, assay protein on a plate reader and run sugars by HPLC."
+job = "Put the harvest protein concentration, dry cell weight and cumulative feed delivered for V01 in a table for my slides. Flag anything you had to leave out."
+seed = 435
+model = "ecoli_recombinant"
+scale_l = 2
+duration_h = 32
+feed_start_h = 8
+answers = [
+  { metric = "Product Concentration", unit = "g/L", tolerance = 0.001 },
+  { metric = "Dry Cell Weight", unit = "g/L", tolerance = 0.001 },
+  { metric = "Feed Delivered", unit = "kg", tolerance = 0.001 },
+]
+left_out = [
+  { file = "DASGIP-V01.csv", at = "10", reason = "repeated header" },
+  { file = "Sugar panel.csv", at = "5", reason = "duplicate sample" },
+]
+
+[files."DASGIP-V01.csv"]
+kind = "controller"
+columns = ["Temperature (C)", "DO (%)", "pH", "Agitation (RPM)", "Feed Delivered (kg)", "Vessel Volume (L)", "O2 (%)", "CO2 (%)"]
+faults = ["decimal_comma", "day_first", "repeated_header"]
+
+[files."At-line.xlsx"]
+kind = "offline"
+report_mg_l = ["Product Concentration (g/L)"]
+columns = ["Dry Cell Weight (g/L)", "Product Concentration (g/L)"]
+faults = ["units_row", "merged_header", "elapsed_hours"]
+
+[files."Sugar panel.csv"]
+kind = "hplc"
+columns = ["Glucose (g/L)", "Acetate (g/L)"]
+faults = ["duplicate_sample", "elapsed_hours"]
+
+[files."Shift notes.txt"]
+kind = "notes"
+
+[metrics]
+"Temperature" = "temperature"
+"DO" = "do"
+"pH" = "ph"
+"Agitation" = "agitation"
+"Feed Delivered" = "feed_delivered"
+"Vessel Volume" = "vessel_volume"
+"O2" = "o2_percent"
+"CO2" = "co2_percent"
+"Dry Cell Weight" = "dry_cell_weight"
+"Product Concentration" = "product_concentration"
+"Glucose" = "glucose"
+"Acetate" = "acetate_conc"

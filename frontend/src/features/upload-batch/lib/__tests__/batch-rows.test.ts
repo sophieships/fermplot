@@ -63,8 +63,8 @@ describe('batch rows', () => {
 
     expect(Object.fromEntries(problems)).toEqual({
       [rows[0].file.id]: 'Choose a destination.',
-      [rows[1].file.id]: 'Another row names this new run.',
-      [rows[2].file.id]: 'Another row names this new run.',
+      [rows[1].file.id]: 'Another row names this new run. Give each run a different name.',
+      [rows[2].file.id]: 'Another row names this new run. Give each run a different name.',
     });
     expect(holdReason(rows, problems)).toBe('1 file needs a destination.');
     const named = rows.slice(1);

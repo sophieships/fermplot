@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from app.core.layout_profile.grammar import MAX_COLUMNS, UNREAD_TEXTS, UnreadRows
 from app.core.layout_profile.refusal import (
     ECHO_CHARS,
+    LAYOUT_CELL_ERROR,
+    LAYOUT_FORMULA_UNCACHED,
     LAYOUT_UNREAD_TEXT_ABSENT,
     LayoutRefusal,
     echo,
@@ -86,6 +89,22 @@ class Omissions:
         self.lost_rows = 0
         self.kept_rows = 0
         self.count = 0
+        self.offset: int | None = None
+        self.channels: set[str] = set()
+        self.common: dict[tuple[str, str], Counter[tuple[str, str]]] = {}
+        self.ends: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+    def _group(self, category: str, reason: str, where: dict[str, str]) -> dict[str, Any]:
+        return self.groups.setdefault(
+            (category, reason),
+            {
+                "code": category,
+                "reason": reason,
+                "sheet": where.get("sheet"),
+                "count": 0,
+                "items": [],
+            },
+        )
 
     def add(
         self,
@@ -100,25 +119,85 @@ class Omissions:
             self.first = error
         self.count += 1
         context = error.context
-        group = self.groups.setdefault(
-            (error.code, str(context["rule"])),
-            {
-                "code": error.code,
-                "reason": context["rule"],
-                "sheet": where.get("sheet"),
-                "count": 0,
-                "items": [],
-            },
-        )
+        key = error.code, str(context["rule"])
+        self.channels.add(channel)
+        group = self._group(error.code, str(context["rule"]), where)
         row = context["row"]
         group["count"] += 1
+        if self.offset is not None:
+            counts = self.common.setdefault(key, Counter())
+            marker = channel, text
+            if marker in counts or len(counts) < 128:
+                counts[marker] += 1
+            if not self.offset < group["count"] <= self.offset + 50:
+                return
+        cell = where.get("cell", f"R{row}C{position + 1}")
+        if self.offset is None:
+            end_key = (*key, channel)
+            last = self.ends.get(end_key)
+            if (
+                last is not None
+                and row == last.get("end_row", last["row"]) + 1
+                and text == last["text"]
+            ):
+                last["end_row"] = row
+                if time_text != last["time_text"] or "times" in last:
+                    if "times" not in last:
+                        last["times"] = [last["time_text"]] * (row - last["row"])
+                    last["times"].append(time_text)
+                return
+        item: dict[str, Any] = {
+            "row": row,
+            "cell": cell,
+            "channel": channel,
+            "text": text,
+            "time_text": time_text,
+        }
+        group["items"].append(item)
+        if self.offset is None:
+            self.ends[(*key, channel)] = item
+
+    @staticmethod
+    def fault(
+        refuse: Callable[..., LayoutRefusal], index: int, position: int, text: str, field: str
+    ) -> LayoutRefusal:
+        if text.startswith("="):
+            return refuse(
+                LAYOUT_FORMULA_UNCACHED,
+                "is a formula with no cached value",
+                index,
+                position,
+                text,
+                field,
+            )
+        return refuse(LAYOUT_CELL_ERROR, "is an Excel error", index, position, text, field)
+
+    def repeat(
+        self,
+        row: int,
+        kept: int,
+        sample: str,
+        text: str,
+        time_text: str,
+        where: dict[str, str],
+        same: bool,
+    ) -> None:
+        code = "duplicate_sample" if same else "sample_choice"
+        reason = "Repeated sample" if same else "Conflicting sample results"
+        group = self._group(code, reason, where)
+        group["count"] += 1
+        if self.offset is not None:
+            self.common.setdefault((code, reason), Counter())
+            if not self.offset < group["count"] <= self.offset + 50:
+                return
         group["items"].append(
             {
                 "row": row,
-                "cell": where.get("cell", f"R{row}C{position + 1}"),
-                "channel": channel,
+                "cell": f"Row {row}",
+                "channel": sample,
                 "text": text,
                 "time_text": time_text,
+                "note": f"same as row {kept}" if same else f"chose row {kept}",
             }
         )
 
@@ -135,4 +214,14 @@ class Omissions:
     def accounting(self) -> dict[str, Any]:
         if not self.groups:
             return {}
-        return {"omissions": list(self.groups.values()), "rows_lost": self.lost_rows}
+        for key, counts in self.common.items():
+            self.groups[key]["common"] = [
+                {"channel": c, "text": t[:100], "count": n}
+                for (c, t), n in counts.most_common(10)
+                if n > 1
+            ]
+        return {
+            "omissions": list(self.groups.values()),
+            "rows_lost": self.lost_rows,
+            "omitted_channels": sorted(self.channels),
+        }

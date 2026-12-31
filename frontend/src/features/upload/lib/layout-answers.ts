@@ -34,6 +34,7 @@ const QUESTION_HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {
   identifier: 'Constant column',
   series: 'Series',
   shape: 'Table shape',
+  sample_result: 'Which row counts for this sample?',
   unread_rows: 'Rows with no time',
 };
 
@@ -85,6 +86,16 @@ export function slotOptions(question: LayoutQuestion, column: number | null) {
   );
 }
 
+export function applies(
+  question: LayoutQuestion,
+  proposal: LayoutProposal,
+  answers: LayoutAnswers
+) {
+  return Object.entries(question.requires ?? {}).every(([kind, option]) =>
+    proposal.questions.some((q) => q.kind === kind && answers[q.id] === option)
+  );
+}
+
 function profileDocument(fields: LayoutFields): LayoutFields {
   const document: LayoutFields = {};
   const nested: Record<string, LayoutFields> = {};
@@ -110,6 +121,7 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unreadable: string | null = null;
   let unknownQuestion = false;
   for (const question of proposal.questions) {
+    if (!applies(question, proposal, answers)) continue;
     if (questionHeading(question.kind) === undefined) {
       unknownQuestion = true;
       continue;
@@ -156,10 +168,15 @@ export function timeColumns(draft: LayoutDraft, proposal: LayoutProposal): Reado
 export function readDate(text: string, optionId: string): string | null {
   const match = NUMERIC_DATE.exec(text.trim());
   if (!match) return null;
-  const [day, month] = optionId === 'day_first' ? [match[1], match[2]] : [match[2], match[1]];
+  const [day, month, yearPart] =
+    optionId === 'year_first'
+      ? [match[3], match[2], match[1]]
+      : optionId === 'day_first'
+        ? [match[1], match[2], match[3]]
+        : [match[2], match[1], match[3]];
   const name = MONTHS[Number(month) - 1];
   if (!name || Number(day) < 1) return null;
-  const year = match[3].length === 2 ? (Number(match[3]) < 30 ? '20' : '19') + match[3] : match[3];
+  const year = yearPart.length === 2 ? (Number(yearPart) < 30 ? '20' : '19') + yearPart : yearPart;
   return `${Number(day)} ${name} ${year}${match[4] ? `, ${match[4]}` : ''}`;
 }
 

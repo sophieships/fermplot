@@ -43,6 +43,26 @@ beforeEach(() => {
 });
 
 describe('BatchView ingest', () => {
+  it('opens the staged file in review after a reset stops a batch item', async () => {
+    const code = 'clock_review_required';
+    const read = batchRead({
+      failed: 1,
+      reasons: [{ status: 'failed', code, count: 1 }],
+      files: [
+        batchFile(0, {
+          timezone: 'UTC',
+          reason: { code, message: null, row: null, column: null, cell: null },
+        }),
+      ],
+    });
+    api.on('post', INGEST, read);
+    api.on('get', READ_BATCH, read);
+    await openBatch(BATCH);
+    fireEvent.click(await screen.findByRole('button', { name: /Check the instrument clock/ }));
+    const link = screen.getByRole('link', { name: 'Review file' });
+    expect(link).toHaveAttribute('href', '/upload?review=' + fileId(0) + '&zone=UTC');
+  });
+
   it('names only the workbook with close Excel timestamps in a mixed batch', async () => {
     const read = batchRead({
       ingested: 2,
@@ -178,8 +198,8 @@ describe('BatchView ingest', () => {
     const reasons = await screen.findByRole('list', { name: 'Reasons' });
     const lines = within(reasons).getAllByRole('button');
     expect(lines.map((line) => line.textContent)).toEqual([
-      '280FailedValue not numeric',
-      '120FailedThis file no longer matches the revision.',
+      '280FailedA reading is not a number. Leave the cell blank if there is no reading. If the column holds names, such as vessels, choose “Another layout, reviewed”.',
+      '120FailedThis file no longer matches the revision. Review its layout again.',
     ]);
     fireEvent.click(lines[0]);
     expect(lines[0]).toHaveAttribute('aria-expanded', 'true');

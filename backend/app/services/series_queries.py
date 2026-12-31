@@ -431,6 +431,8 @@ def prepare_series(
             if not item.import_gap:
                 continue
             identity = item.identity
+            if collector is not None and collector.at_times is not None:
+                collector.at_times.withhold(identity)
             action = "Series withheld" if calculating else "Series incomplete"
             diagnostics.append(
                 series_diagnostic(

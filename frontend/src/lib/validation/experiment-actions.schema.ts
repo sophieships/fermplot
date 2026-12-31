@@ -139,29 +139,42 @@ export const CompletionDocumentsSchema = z.looseObject({
   context: ExperimentContextSchema,
   response_manifest: CompletionResponseManifestSchema,
 });
-export const ExperimentExportSchema = z.object({
-  schema_version: z.literal(1),
-  representation: z.literal('experiment_design'),
-  source: z.object({
-    kind: z.enum(['current', 'completion_snapshot']),
-    experiment_id: UuidSchema,
-    record_revision: RevisionSchema,
-    context_revision: RevisionSchema,
-    completion_snapshot_id: UuidSchema.nullable(),
-  }),
-  selection: z.object({
-    mode: z.enum(['page', 'explicit']),
-    unit_ids: z.array(UuidSchema),
-    total_units: CountSchema,
-    selected_units: z.number().int().min(0).max(200),
-    limit: z.number().int().min(1).max(200),
-    offset: CountSchema,
-    has_more: z.boolean(),
-    include_retired: z.boolean(),
-  }),
-  ...CompletionDocumentsSchema.shape,
-  completion: EvidenceRowSchema.nullable(),
-});
+export const ExperimentExportSchema = z
+  .object({
+    schema_version: z.literal(1),
+    representation: z.literal('experiment_design'),
+    source: z.object({
+      kind: z.enum(['current', 'completion_snapshot']),
+      experiment_id: UuidSchema,
+      record_revision: RevisionSchema,
+      context_revision: RevisionSchema,
+      completion_snapshot_id: UuidSchema.nullable(),
+    }),
+    selection: z.object({
+      mode: z.enum(['page', 'explicit']),
+      unit_ids: z.array(UuidSchema),
+      total_units: CountSchema,
+      selected_units: z.number().int().min(0).max(200),
+      limit: z.number().int().min(1).max(200),
+      offset: CountSchema,
+      has_more: z.boolean(),
+      include_retired: z.boolean(),
+    }),
+    context: ExperimentContextSchema,
+    response_manifest: z.union([
+      CompletionResponseManifestSchema,
+      z.object({
+        schema_version: z.literal(1),
+        availability: z.literal('responses_unavailable'),
+        responses: z.tuple([]),
+      }),
+    ]),
+    completion: EvidenceRowSchema.nullable(),
+  })
+  .refine(
+    ({ source, response_manifest }) =>
+      (source.kind === 'current') === (response_manifest.availability === 'responses_unavailable')
+  );
 export const CompletionAcknowledgmentDetailSchema = z.object({
   code: z.literal('completion_acknowledgment_required'),
   reasons: z.array(z.enum(IncompleteReasons)).min(1),

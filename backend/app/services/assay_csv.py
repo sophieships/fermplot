@@ -16,7 +16,7 @@ from app.core.assay_rows import (
     read_repeat_label,
     read_repeat_ordinal,
 )
-from app.core.layout_profile import echo
+from app.core.layout_profile import Omissions, echo, unique_assay_rows
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
@@ -427,6 +427,7 @@ def parse_assay_csv(
     repeat_fields: Collection[str]
     excel_time_rows = None
     omissions = []
+    original: dict[int, dict[str, str]] = {}
     if reader is None:
         if not is_current(profile):
             raise AssayCSVError(
@@ -441,6 +442,7 @@ def parse_assay_csv(
         original_columns, columns, records = _read_assay_rows(_decoded(payload))
         rows = _rows_from_records(columns, records, profile)
         repeat_fields = columns
+        original = dict(records)
     else:
         try:
             read = reader.read(payload, profile)
@@ -450,6 +452,9 @@ def parse_assay_csv(
         repeat_fields = read.repeat_fields
         excel_time_rows = read.excel_time_rows
         omissions = read.omissions
+    report = Omissions()
+    rows = unique_assay_rows(rows, report, original)
+    omissions.extend(report.groups.values())
     _validate_results(rows, repeat_fields)
     return AssayParseResult(
         rows=tuple(rows),

@@ -27,6 +27,7 @@ interface FilterChipBarProps {
   onClearAll: () => void;
   facets?: RunFacets;
   experimentName?: string;
+  seedSourceLabel?: string;
 }
 
 type BuilderStep =
@@ -41,7 +42,9 @@ function facetItems(attribute: FilterAttribute, facets: RunFacets | undefined): 
   const buckets = facets?.[attribute.facet]?.buckets ?? [];
   return buckets.map((bucket) => ({
     id: String(bucket.value),
-    label: attribute.unitSuffix ? `${bucket.value}${attribute.unitSuffix}` : String(bucket.value),
+    label:
+      bucket.label ??
+      (attribute.unitSuffix ? `${bucket.value}${attribute.unitSuffix}` : String(bucket.value)),
     note: String(bucket.count),
   }));
 }
@@ -52,10 +55,11 @@ export function FilterChipBar({
   onClearAll,
   facets,
   experimentName,
+  seedSourceLabel,
 }: FilterChipBarProps) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<BuilderStep>(START_STEP);
-  const chips = filterChips(filters, { experimentName });
+  const chips = filterChips(filters, { experimentName, seedSourceLabel });
 
   // Only at the experiment step: the list is one request, and a "+ Filter" that never
   // reaches this step must not cost it.

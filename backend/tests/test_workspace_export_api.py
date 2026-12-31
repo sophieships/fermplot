@@ -39,8 +39,10 @@ from app.portable.fermplot.workspace_bundle import (
     verify_workspace_bundle,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.services import workspace_export
 from app.services.run_export import BundleTooLarge, SourceChecksumMismatch
 from app.services.workspace_export import prepare_workspace_bundle
+from tests.database_synchronization import _count_statements
 from tests.factories.users import commit_membership, commit_user, session_authorization
 from tests.retained_execution_fixtures import (
     prepare,
@@ -49,6 +51,7 @@ from tests.retained_execution_fixtures import (
 from tests.retained_execution_fixtures import (
     scalar_fixture as scalar_fixture,
 )
+from tests.run_export_fixtures import export_run as export_run
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
@@ -328,6 +331,19 @@ def test_workspace_export_coded_refusals(
     assert "no-store" in response.headers["cache-control"].lower()
     if expect_retry:
         assert response.headers.get("retry-after") == "1"
+
+
+def test_oversized_workspace_stops_after_counting_points(export_run, monkeypatch):
+    export_run.channel(range(500))
+    export_run.channel(range(500), code="temperature", unit="C")
+    db = export_run.db
+    workspace = db.get_one(Workspace, export_run.run.workspace_id)
+    monkeypatch.setattr(workspace_export, "WORKSPACE_BUNDLE_MAX_BYTES", 9000)
+
+    with _count_statements(db.get_bind()) as statements, pytest.raises(BundleTooLarge):
+        list(workspace_export.iter_workspace_bundle(db, export_run.actor, workspace))
+
+    assert len(statements) == 1
 
 
 def test_workspace_export_enforces_256_mib_and_30s_guards_in_service(

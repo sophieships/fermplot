@@ -17,12 +17,14 @@ const date = new Intl.DateTimeFormat('en-GB', {
 
 export function ControllerClockQuestion({
   sha256,
+  timezone,
   context,
   busy,
   onReview,
   onLeaveOut,
 }: {
   sha256: string;
+  timezone: string;
   context: SourceFileRefusal['context'];
   busy: boolean;
   onReview: (choice: LayoutFields, runId: string) => void;
@@ -32,9 +34,10 @@ export function ControllerClockQuestion({
   const [runId, setRunId] = useState('');
   const runs = useUploadRuns();
   const last = runs.data?.runs.find((run) => run.id === runId)?.run_end_ts_utc;
-  const { row, recorded_at, previous, instrument_date } = context;
+  const { row, column, recorded_at, previous, instrument_date } = context;
   if (
     typeof row !== 'number' ||
+    typeof column !== 'number' ||
     typeof recorded_at !== 'string' ||
     typeof instrument_date !== 'string'
   ) {
@@ -42,9 +45,9 @@ export function ControllerClockQuestion({
   }
   const reset = typeof previous === 'string';
   const day = date.format(new Date(instrument_date));
-  const replacement = new Date(start + 'Z');
+  const zone = timezone || 'UTC';
   const choose = (value: string | null) =>
-    onReview({ sha256, row, recorded_at, start_at: value }, runId);
+    onReview({ sha256, row, column, recorded_at, start_at: value }, runId);
   return (
     <fieldset className="mx-auto max-w-lg space-y-3" disabled={busy}>
       <legend className="font-medium">
@@ -75,7 +78,7 @@ export function ControllerClockQuestion({
         {runs.isError && <LoadError error={runs.error} onRetry={() => void runs.refetch()} />}
       </div>
       <div className="space-y-1">
-        <Label htmlFor="clock-start">Actual start (UTC)</Label>
+        <Label htmlFor="clock-start">Actual start ({zone})</Label>
         <Input
           id="clock-start"
           type="datetime-local"
@@ -85,15 +88,15 @@ export function ControllerClockQuestion({
         />
         {last && (
           <p className="text-sm">
-            Last reading at {formatTimestampIn(last, 'UTC', { seconds: true })}
+            Last reading at {formatTimestampIn(last, zone, { seconds: true })}
           </p>
         )}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          disabled={!start || !Number.isFinite(replacement.getTime())}
-          onClick={() => choose(replacement.toISOString())}
+          disabled={!start}
+          onClick={() => choose(zone === 'UTC' ? new Date(start + 'Z').toISOString() : start)}
         >
           Use this start
         </Button>

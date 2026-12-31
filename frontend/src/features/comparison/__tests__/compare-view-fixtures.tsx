@@ -9,7 +9,7 @@ import {
   runDetailFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
-import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { sessionCapabilities, writableArtifacts } from '@/__tests__/session-capabilities-fixture';
 import type { TestUser } from '@/__tests__/test-auth';
 import type {
   RunComparisonResponse,
@@ -322,7 +322,11 @@ export function stubCompareApi(): ApiFetchStub {
   charted.options = [];
   charted.patches = [];
   const api = stubApiFetch();
-  api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+  api.on(
+    'get',
+    '/api/capabilities',
+    sessionCapabilities({ workspaceId: 'w', capabilities: { artifacts: writableArtifacts } })
+  );
   api.on('get', '/api/runs/{run_id}', ({ pathParams }) =>
     runDetailFixture({
       id: pathParams.run_id,

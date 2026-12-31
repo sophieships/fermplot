@@ -2,12 +2,15 @@
 
 from collections.abc import Sequence
 from datetime import datetime
+from itertools import islice
+from typing import Any
 
 from app.core.elapsed import elapsed_hours, project_instant
 from app.core.layout_profile.cells import When
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile
-from app.core.layout_profile.refusal import cell_refusal
+from app.core.layout_profile.numbers import header_parts
+from app.core.layout_profile.refusal import cell_refusal, echo
 from app.core.layout_profile.workbook import SheetTable
 from app.core.layout_profile.workbook_cells import Cell, cell_text
 from app.core.parse_refusal_codes import TIME_NOT_NUMERIC
@@ -15,6 +18,20 @@ from app.core.record_producers import RawRecord, stated_unit
 from app.core.strict_timestamp import ParsedTimestamp
 
 FINITE_CONDITION = "finite"
+
+
+def source_metadata(table: Table | SheetTable, names: tuple[str, ...]) -> dict[str, Any]:
+    preamble = (
+        {"row": row + 1, "column": column, "text": echo(text)}
+        for row, column, text in table.preamble(20)
+        if text.strip()
+    )
+    return {
+        "total_rows": table.total_rows,
+        "preamble_sample": list(islice(preamble, 20)),
+        "first_column": table.left if isinstance(table, SheetTable) else 0,
+        "original_columns": list(names),
+    }
 
 
 def raw_record(
@@ -33,6 +50,7 @@ def raw_record(
     condition = FINITE_CONDITION
     if value is None:
         condition = "nan" if text.strip().casefold() in {"nan", "-nan"} else "invalid_lexical"
+    _, repeat, scale = header_parts(name)
     record: RawRecord = {
         "row_index": index,
         "column_name": name,
@@ -52,6 +70,8 @@ def raw_record(
             "tag": name if profile.shape == "long" else None,
             "unit": unit,
             **table.descriptor(position),
+            **({"repeat": repeat} if repeat is not None else {}),
+            **({"scale": scale} if scale is not None else {}),
         },
     }
     if isinstance(when, ParsedTimestamp):

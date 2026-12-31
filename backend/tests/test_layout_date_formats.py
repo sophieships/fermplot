@@ -13,7 +13,7 @@ from tests.workbook_fixtures import one_sheet
 @pytest.mark.parametrize(
     ("first", "last", "instant"),
     [
-        ("02/03/24", "13/03/24", "2024-03-02T00:05:00+00:00"),
+        ("02/03/2024", "13/03/2024", "2024-03-02T00:05:00+00:00"),
         ("02-03-24", "02-13-24", "2024-02-03T00:05:00+00:00"),
     ],
 )
@@ -40,13 +40,13 @@ def test_paired_columns_ask_once_and_both_answers_read_real_dates():
         assert last["time_hours"] == 2
 
 
-@pytest.mark.parametrize(("epoch", "serial"), [(False, 25569), (True, 24107)])
+@pytest.mark.parametrize(("epoch", "serial"), [(False, 36526), (True, 35064)])
 def test_plain_excel_serial_takes_its_epoch_from_the_book(epoch, serial):
     data = one_sheet([["Timestamp", "pH"], [serial, 7], [serial + 0.5, 6]], date1904=epoch)
     draft = propose_workbook(data, survey_workbook(data)).proposal
     layout = answer(draft, {})
     first, last = execute(data, layout, timezone="UTC")["raw_records"]
-    assert first["ts_utc"] == datetime.fromisoformat("1970-01-01T00:00:00+00:00")
+    assert first["ts_utc"] == datetime.fromisoformat("2000-01-01T00:00:00+00:00")
     assert last["time_hours"] == 12
     other = one_sheet([["Timestamp", "pH"], [serial, 7], [serial + 0.5, 6]], date1904=not epoch)
     assert execute(other, layout, timezone="UTC")["error_code"] == "layout_profile_invalid"
@@ -66,12 +66,12 @@ def test_typed_date_with_a_separate_clock_keeps_its_minutes():
     assert last["time_hours"] == 0.75
 
 
-@pytest.mark.parametrize("clock", ["Elapsed,0:00,26:30", "Days,0,1.5"])
+@pytest.mark.parametrize("clock", ["Elapsed (h),0:00,26:30", "Days,0,1.5"])
 def test_elapsed_clocks_cross_midnight(clock):
     name, start, end = clock.split(",")
     data = f"{name},pH\n{start},6\n{end},7\n".encode()
     result = execute(data, answer(propose(data), {}), timezone=None)
-    assert result["raw_records"][1]["time_hours"] == (26.5 if name == "Elapsed" else 36)
+    assert result["raw_records"][1]["time_hours"] == (26.5 if name == "Elapsed (h)" else 36)
 
 
 def test_one_malformed_time_is_reported_without_losing_the_clock():
@@ -114,3 +114,103 @@ def test_an_unlabeled_time_axis_requires_the_scale():
     layout = answer(draft, {question.id: "s"})
     result = execute(data, layout, timezone=None)
     assert [r["time_hours"] for r in result["raw_records"]] == [0, 0, 0.25, 0.25]
+
+
+@pytest.mark.parametrize("name", ["Date", "Kalibriert am"])
+def test_date_only_means_midnight(name):
+    day = "2026-05-10" if name == "Date" else "10.05.2026"
+    data = f"{name},pH\n{day},7\n".encode()
+    draft = propose(data)
+    layout = answer(draft, {q.id: "day_first" for q in draft.questions})
+    (record,) = execute(data, layout, timezone="UTC")["raw_records"]
+    assert record["ts_utc"] == datetime.fromisoformat("2026-05-10T00:00:00Z")
+
+
+def test_short_year_first_is_a_real_alternative_to_day_first():
+    data = b"Timestamp,pH\n26-05-10 08:00,7\n"
+    draft = propose(data)
+    (q,) = draft.questions
+    assert [opt.id for opt in q.options] == ["day_first", "year_first"]
+    stamps = [
+        execute(data, answer(draft, {q.id: opt.id}), timezone="UTC")["raw_records"][0]["ts_utc"]
+        for opt in q.options
+    ]
+    assert stamps == [
+        datetime.fromisoformat("2010-05-26T08:00Z"),
+        datetime.fromisoformat("2026-05-10T08:00Z"),
+    ]
+
+
+def test_two_part_clock_follows_a_declared_unit_or_asks():
+    data = b"Time [mm:ss],pH\n00:30,7\n12:30,7.1\n25:00,7.2\n40:00,7.3\n"
+    rows = execute(data, answer(propose(data), {}), timezone=None)["raw_records"]
+    assert [r["time_hours"] for r in rows] == pytest.approx(
+        [30 / 3600, 750 / 3600, 25 / 60, 40 / 60]
+    )
+    (q,) = propose(data.replace(b" [mm:ss]", b"")).questions
+    assert [opt.label for opt in q.options] == ["Hours and minutes", "Minutes and seconds"]
+
+
+@pytest.mark.parametrize("numbers", [[1, 2, 3, 4], [120, 180, 240]])
+def test_small_numeric_clocks_need_a_unit(numbers):
+    data = one_sheet([["Timestamp", "pH"], *[[n, 7 + n / 1000] for n in numbers]])
+    draft = propose_workbook(data, survey_workbook(data)).proposal
+    (q,) = draft.questions
+    assert q.kind == "elapsed_unit"
+    rows = execute(data, answer(draft, {q.id: "min"}), timezone=None)["raw_records"]
+    assert rows[0]["ts_utc"] is None
+
+
+@pytest.mark.parametrize(
+    ("header", "encoding"),
+    [("Datum;Zeit", "cp1252"), ("Dato;Tid", "utf-16"), ("Date;Heure UTC", "cp1252")],
+)
+def test_localized_export_with_preamble_and_split_clock(header, encoding):
+    data = f"Mesuré à 37 °C\n{header};pH\n23/06/2025;07:03:00;7,2\n".encode(encoding)
+    layout = answer(propose(data), {})
+    (row,) = execute(data, layout, timezone="UTC")["raw_records"]
+    assert row["ts_utc"] == datetime.fromisoformat("2025-06-23T07:03:00Z")
+    assert row["value_numeric"] == 7.2
+
+
+@pytest.mark.parametrize("header", ["day", "día", "Tag", "jour"])
+def test_local_day_counts_are_in_days(header):
+    data = f"{header};pH\n0;7\n1,5;7,2\n".encode()
+    assert (
+        execute(data, answer(propose(data), {}), timezone=None)["raw_records"][1]["time_hours"]
+        == 36
+    )
+
+
+@pytest.mark.parametrize(("choice", "second"), [("elapsed_hms", 0.5), ("elapsed_ms", 1 / 120)])
+def test_mixed_clock_widths_require_review_before_reusing_a_layout(choice, second):
+    data = b"Time,pH\n0:00,7\n0:30,7.1\n1:00:00,7.2\n1:30:00,7.3\n"
+    draft = propose(data)
+    (q,) = draft.questions
+    rows = execute(data, answer(draft, {q.id: choice}), timezone=None)["raw_records"]
+    assert [r["time_hours"] for r in rows] == pytest.approx([0, second, 1, 1.5])
+    old = propose(data.replace(b"0:30,", b"0:30:00,"))
+    layout = answer(old, {old.questions[0].id: "elapsed_hms"})
+    assert execute(data, layout, timezone=None)["error_code"] == "layout_elapsed_hms_invalid"
+
+
+@pytest.mark.parametrize(
+    ("heading", "scale"), [("Timestamp (s)", 1), ("Time (s)", 1), ("time", 1000)]
+)
+def test_magnitude_identifies_unix_time_in_seconds_or_milliseconds(heading, scale):
+    data = f"{heading},pH\n{1767139200 * scale},7\n{1767139260 * scale},7.1\n".encode()
+    rows = execute(data, answer(propose(data), {}), timezone="Europe/Berlin")["raw_records"]
+    assert [r["ts_utc"] for r in rows] == [
+        datetime.fromisoformat("2025-12-31T00:00:00Z"),
+        datetime.fromisoformat("2025-12-31T00:01:00Z"),
+    ]
+
+
+def test_csv_serial_dates_offer_the_excel_epoch_before_elapsed_units():
+    data = b"Date,pH\n45000.5,7\n45001,7.1\n45002,7.2\n"
+    draft = propose(data)
+    (q,) = draft.questions
+    assert q.options[0].label == "Excel date number"
+    layout = answer(draft, {q.id: q.options[0].id})
+    rows = execute(data, layout, timezone="UTC")["raw_records"]
+    assert rows[0]["ts_utc"] == datetime.fromisoformat("2023-03-15T12:00:00Z")

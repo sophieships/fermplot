@@ -49,6 +49,7 @@ from app.schemas.upload_destination import UploadDestination
 from app.services import upload_storage
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.experiments import visible_experiment
+from app.services.source_file_preview import parse_staged_file
 from app.services.source_profile_tables import revision_layout
 from app.services.source_profiles import approved_revision, check_upload_revision
 from app.services.staged_source_files import (
@@ -58,6 +59,7 @@ from app.services.staged_source_files import (
     new_run_name,
     staged_bytes,
     staged_duplicates,
+    visible_staged_file,
 )
 from app.services.upload_destination import bound_intents, lock_destination
 
@@ -304,6 +306,16 @@ def _ingest_file(
         )
 
         def queue(streamed: StreamedUpload) -> tuple[None, Path | None]:
+            if staged_source.reservation_id is not None:
+                try:
+                    row = visible_staged_file(db, file.workspace_id, file.source_file_id)
+                    result = parse_staged_file(row, streamed.path, layout, file.timezone)
+                except Refusal as exc:
+                    return None, _run_file_command(request, db, actor, file, None, _code(exc))
+                if not result["success"]:
+                    return None, _run_file_command(
+                        request, db, actor, file, None, result.get("error_code")
+                    )
             staged = StagedUpload(
                 file_id=str(staged_source.id),
                 safe_name=Path(staged_source.name).name,

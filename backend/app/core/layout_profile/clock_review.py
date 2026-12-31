@@ -7,10 +7,11 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, Field
 
+from app.core.clock import utc_now
 from app.core.digests import sha256_hex
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LayoutRefusal
-from app.core.strict_timestamp import ParsedTimestamp
+from app.core.strict_timestamp import ParsedTimestamp, TimestampParseError, place_timestamp
 
 CLOCK_REVIEW_REQUIRED = "clock_review_required"
 FIRST_YEAR = 2005
@@ -21,8 +22,9 @@ class ClockChoice(GrammarModel):
 
     sha256: str = Field(pattern="^[0-9a-f]{64}$")
     row: int = Field(ge=1)
+    column: int = Field(ge=0)
     recorded_at: AwareDatetime
-    start_at: AwareDatetime | None
+    start_at: datetime | None
 
 
 def _instrument_time(stamp: ParsedTimestamp) -> datetime:
@@ -45,46 +47,98 @@ class RecordingClock:
     """Apply one elapsed offset from the reviewed row, before clock and origin checks."""
 
     def __init__(
-        self, data: bytes, choice: ClockChoice | None, uploaded_at: datetime | None
+        self,
+        data: bytes,
+        choice: ClockChoice | None,
+        uploaded_at: datetime | None,
+        timezone: str | None = None,
     ) -> None:
         self.choice = choice if choice is not None and choice.sha256 == sha256_hex(data) else None
         self.uploaded_at = uploaded_at
-        self.previous: datetime | None = None
-        self.shift: timedelta | None = None
+        self.previous: dict[tuple[int, str | None], datetime] = {}
+        self.active: set[tuple[int, str | None]] = set()
+        self.finished: set[tuple[int, str | None]] = set()
+        if self.choice is not None and self.choice.start_at is not None:
+            start = self.choice.start_at
+            try:
+                instant = place_timestamp(
+                    start,
+                    timezone,
+                    raw=start.isoformat(),
+                    row_number=self.choice.row,
+                    column_name="start",
+                )
+            except TimestampParseError as exc:
+                raise LayoutRefusal(exc.code, exc.rule, exc.context) from exc
+            self.choice = self.choice.model_copy(update={"start_at": instant.utc})
         self.report: dict[str, Any] = {}
 
-    def place(self, stamp: ParsedTimestamp, row: int) -> ParsedTimestamp:
+    def place(
+        self, stamp: ParsedTimestamp, row: int, column: int = 0, tag: str | None = None
+    ) -> ParsedTimestamp:
+        key = column, tag
         choice = self.choice
-        anchor = choice is not None and choice.row == row
-        if self.shift is None and (
-            anchor or (self.uploaded_at is not None and outside_window(stamp, self.uploaded_at))
+        previous = self.previous.get(key)
+        self.previous[key] = stamp.utc
+        uploaded = self.uploaded_at
+        if uploaded is None and choice is None:
+            return stamp
+        if uploaded is None:
+            uploaded = utc_now()
+        suspect = outside_window(stamp, uploaded)
+        if not suspect:
+            if key in self.active:
+                self.finished.add(key)
+                self.active.remove(key)
+            return stamp
+        if choice is None or (
+            row == choice.row and column == choice.column and choice.recorded_at != stamp.utc
         ):
-            if choice is None or choice.row != row or choice.recorded_at != stamp.utc:
-                raise LayoutRefusal(
-                    CLOCK_REVIEW_REQUIRED,
-                    "Check the instrument clock before importing.",
-                    {
-                        "row": row,
-                        "recorded_at": stamp.utc.isoformat(),
-                        "instrument_date": _instrument_time(stamp).date().isoformat(),
-                        "previous": self.previous.isoformat()
-                        if self.previous is not None
-                        else None,
-                    },
-                )
-            self.shift = (choice.start_at or stamp.utc) - stamp.utc
+            raise LayoutRefusal(
+                CLOCK_REVIEW_REQUIRED,
+                "Check the instrument clock before importing.",
+                {
+                    "row": row,
+                    "column": column,
+                    "recorded_at": stamp.utc.isoformat(),
+                    "instrument_date": _instrument_time(stamp).date().isoformat(),
+                    "previous": previous.isoformat() if previous is not None else None,
+                },
+            )
+        if (
+            choice.column != column
+            or key in self.finished
+            or (stamp.utc.year < FIRST_YEAR) != (choice.recorded_at.year < FIRST_YEAR)
+            or key in self.active
+            and previous is not None
+            and stamp.utc < previous
+        ):
+            raise LayoutRefusal(
+                "clock_reset_repeated",
+                "Only one reset in one time column is supported. Split the file at each reset.",
+                {"row": row, "column": column},
+            )
+        self.active.add(key)
+        shift = (choice.start_at or choice.recorded_at) - choice.recorded_at
+        if not self.report:
             self.report = {
                 "clock_review": {
                     **choice.model_dump(mode="json"),
-                    "shift_seconds": self.shift.total_seconds(),
+                    "shift_seconds": shift.total_seconds(),
                 }
             }
-        self.previous = stamp.utc
-        if self.shift is None or self.shift == timedelta(0):
+        if choice.start_at is None:
             return stamp
         try:
-            return replace(stamp, utc=stamp.utc + self.shift)
+            placed = replace(stamp, utc=stamp.utc + shift)
         except OverflowError as exc:
             raise LayoutRefusal(
                 "timestamp_calendar_invalid", "The corrected date is out of range.", {"row": row}
             ) from exc
+        if outside_window(placed, uploaded):
+            raise LayoutRefusal(
+                "timestamp_calendar_invalid",
+                "The corrected time is outside the upload period. Check the start time.",
+                {"row": row, "column": column},
+            )
+        return placed

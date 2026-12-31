@@ -11,7 +11,7 @@ from app.core.timezone import validate_iana_timezone
 from app.models.domain import ChannelIgnoreReason
 from app.schemas.channel_rules import CHANNEL_RULES_MAX, ChannelName, ChannelRules
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel
-from app.schemas.source_profile_matches import SourceProfileMatchRead
+from app.schemas.source_profile_matches import LibraryMatchRead, SourceProfileMatchRead
 
 SOURCE_FILE_PAGE_MAX = 100
 PREVIEW_BODY_BYTES = 520 * 1024
@@ -123,6 +123,7 @@ class QuestionRead(Closed):
     options: list[OptionRead]
     evidence: list[SourceCellRead]
     per_column: bool
+    requires: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class ProposalRead(Closed):
@@ -233,6 +234,9 @@ class SourceFileInspection(Closed, ResponseModel):
     layout_fingerprint: str | None
     matches: list[SourceProfileMatchRead]
     matches_limited: bool
+    library: list[LibraryMatchRead] = Field(
+        default_factory=list, exclude_if=lambda items: not items
+    )
 
 
 class SourceFilePreviewRequest(Closed):
@@ -303,6 +307,7 @@ class BlockRowRead(SampleRowRead):
 
 
 class OmittedReading(Closed):
+    note: str | None = Field(default=None, exclude_if=lambda note: note is None)
     row: int
     cell: str
     channel: str
@@ -327,6 +332,7 @@ class ImportOmission(Closed):
 
 class ClockReviewRead(Closed):
     sha256: str
+    column: int
     row: int
     recorded_at: datetime
     start_at: datetime | None

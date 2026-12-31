@@ -104,6 +104,18 @@ class UnreadRows(GrammarModel):
         min_length=1, max_length=UNREAD_TEXTS
     )
 
+    reading: str | None = Field(
+        default=None, min_length=1, max_length=UNREAD_TEXT_CHARS, exclude_if=lambda v: v is None
+    )
+
+    @model_validator(mode="after")
+    def _reading(self) -> Self:
+        if self.reading is not None and (
+            self.reading != self.reading.strip() or self.reading in self.texts
+        ):
+            raise ValueError("the reading type must be trimmed and distinct from unread texts")
+        return self
+
     @field_validator("texts")
     @classmethod
     def _distinct_texts(cls, texts: tuple[str, ...]) -> tuple[str, ...]:
@@ -140,7 +152,7 @@ class Selection:
         return self.unread if key in self.series else self.elsewhere
 
 
-class LayoutProfile(GrammarModel):
+class TableLayout(GrammarModel):
     """A closed, frozen description of one export's layout.
 
     ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
@@ -157,9 +169,11 @@ class LayoutProfile(GrammarModel):
     series: Series | None = None
     # Omit when None so profiles without optional fields keep their canonical digest.
     clock_review: ClockChoice | None = Field(default=None, exclude_if=lambda v: v is None)
+    row_choices: dict[
+        Annotated[str, Field(pattern="^[0-9a-f]{64}$")], Annotated[int, Field(ge=1)]
+    ] = Field(default_factory=dict, exclude_if=lambda answers: not answers)
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
-    target: Literal["timeseries", "samples"]
 
     def read_block(self) -> ReadBlock | None:
         """Return the block a reading reads: the selected series', else the first by marker."""
@@ -211,6 +225,10 @@ class LayoutProfile(GrammarModel):
         measured = (*self.positions("time"), *labels)
         return Selection(unread=frozenset(index for index in measured if index not in read))
 
+
+class LayoutProfile(TableLayout):
+    target: Literal["timeseries", "samples"]
+
     def _headers(self) -> list[tuple[str, tuple[str, ...]]]:
         own = [] if self.blocks is None else self.blocks.read
         return [
@@ -233,6 +251,12 @@ class LayoutProfile(GrammarModel):
             raise ValueError(
                 f"unread_rows names column {self.unread_rows.column} of {len(find)} header cells"
             )
+        if (
+            self.unread_rows
+            and self.unread_rows.reading is not None
+            and self.container.kind != "delimited"
+        ):
+            raise ValueError("record types require a delimited file")
         times = set(self.positions("time"))
         values = self.positions("value")
         for column in self.columns:

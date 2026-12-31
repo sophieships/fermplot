@@ -1,7 +1,7 @@
 """Decimal and digit-grouping evidence for reviewed tables."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 
 from app.core.layout_profile.proposal import Cell
 from app.core.numeric_cells import CellReading, read_cell
@@ -65,7 +65,9 @@ def looks_measured(text: str, decimal: str) -> bool:
 
 
 def decimal_evidence(
-    filled: list[list[tuple[int, str]]], typed_cells: Mapping[int, frozenset[int]], limit: int
+    filled: Sequence[Iterable[tuple[int, str]]],
+    typed_cells: Mapping[int, frozenset[int]],
+    limit: int,
 ) -> tuple[int, int, dict[str, Cell], list[Cell], list[Cell]]:
     comma_count = point_count = 0
     ambiguous: dict[str, Cell] = {}
@@ -94,3 +96,18 @@ def decimal_evidence(
             if len(evidence) < limit:
                 evidence.append(Cell(index + 1, position, text))
     return comma_count, point_count, ambiguous, commas, points
+
+
+_SUFFIX = re.compile(
+    r"(?:\s+(?P<scale>[x×]\s*\d+(?:[.,]\d+)?)|(?<=[)\]])\s+(?P<repeat>\d+))$", re.I
+)
+
+
+def header_parts(header: str) -> tuple[str, str | None, str | None]:
+    """Separate a display scale and repeat number without changing a reported value."""
+    repeat = scale = None
+    while match := _SUFFIX.search(header):
+        repeat = match["repeat"] or repeat
+        scale = match["scale"] or scale
+        header = header[: match.start()].strip()
+    return header, repeat, scale

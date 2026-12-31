@@ -1,3 +1,4 @@
+import codecs
 import io
 import json
 import logging
@@ -237,7 +238,7 @@ class CSVProcessor:
             return unsupported_interpretation_result(self.interpretation)
         try:
             data, _ = read_source_bytes(file_path, expected_checksum)
-            if b"\x00" in data:
+            if b"\x00" in data and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
                 raise CsvRefusal(
                     "The file holds a NUL byte",
                     code=CSV_PARSE_INVALID,
@@ -256,6 +257,10 @@ class CSVProcessor:
         except CodedError as e:
             logger.info("CSV parse refused the file: %s", e)
             return _refusal(e.code, e, e.context)
+        except UnicodeDecodeError as e:
+            return _refusal(
+                CSV_PARSE_INVALID, e, {"failure": "decode", "encoding": "UTF-8", "offset": e.start}
+            )
         except pd.errors.ParserError as e:
             logger.info("CSV parse could not tokenize the file: %s", e)
             line = PANDAS_ERROR_LINE.search(str(e))
@@ -302,11 +307,6 @@ class CSVProcessor:
                 if kind == "hours"
                 else self._read_timestamps(time_texts, time_column)
             )
-            if self.uploaded_at is not None and kind != "hours":
-                clock = RecordingClock(b"", None, self.uploaded_at)
-                for idx, stamp in enumerate(times):
-                    if isinstance(stamp, ParsedTimestamp):
-                        clock.place(stamp, _row(idx))
             for var_col_idx in group["variables"]:
                 column_name = columns[var_col_idx]
                 unit = self.extract_unit(column_name)
@@ -421,22 +421,18 @@ class CSVProcessor:
     def _read_timestamps(
         self, texts: Sequence[str], column_name: str
     ) -> list[ParsedTimestamp | None]:
-        """Parse every cell of a timestamp column; a missing cell reads as None.
-
-        Raises:
-            TimestampParseError: If a cell breaks the strict timestamp policy.
-        """
-        return [
-            None
-            if read_cell(text)[0] is CellReading.MISSING
-            else parse_timestamp(
-                text,
-                self.interpretation,
-                row_number=_row(row_index),
-                column_name=column_name,
+        """Check each timestamp against both its syntax and the upload date."""
+        clock = RecordingClock(b"", None, self.uploaded_at)
+        times: list[ParsedTimestamp | None] = []
+        for index, text in enumerate(texts):
+            if read_cell(text)[0] is CellReading.MISSING:
+                times.append(None)
+                continue
+            stamp = parse_timestamp(
+                text, self.interpretation, row_number=_row(index), column_name=column_name
             )
-            for row_index, text in enumerate(texts)
-        ]
+            times.append(clock.place(stamp, _row(index)))
+        return times
 
     def _identify_time_groups(self, texts: pd.DataFrame) -> dict[int, dict[str, Any]]:
         """Map each time column to the non-empty measurement columns on its right.

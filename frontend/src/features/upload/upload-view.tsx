@@ -1,6 +1,5 @@
-import { IconUpload } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, Link } from '@tanstack/react-router';
+import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { IngestionStatus } from '@/components/ingestion-status';
 import { LoadError } from '@/components/load-error';
@@ -10,9 +9,9 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-drop-zone';
-import FileUpload from '@/features/upload/components/file-upload';
+import FileUpload, { LayoutReview } from '@/features/upload/components/file-upload';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { formatFileSize } from '@/lib/format-number';
@@ -24,6 +23,7 @@ import { OpenUploads } from './components/open-uploads';
 import type { DestinationSelection } from './components/upload-destination-picker';
 import { readAsLabel } from './components/upload-read-options';
 import { useIngestionJobs } from './hooks/use-ingestion-jobs';
+import { usePlainUpload } from './hooks/use-plain-upload';
 
 const uploadRoute = getRouteApi('/_dashboard/upload');
 
@@ -126,6 +126,53 @@ function initialDestinationFromUrl(search: {
   return { experimentId: experimentId.data, unitId: unitId.data };
 }
 
+function StagedReview({
+  id,
+  timezone,
+  onQueued,
+}: {
+  id: string;
+  timezone: string;
+  onQueued: () => void;
+}) {
+  const { scopeKey } = useCurrentUser();
+  const navigate = useNavigate();
+  const upload = usePlainUpload();
+  const [busy, setBusy] = useState(false);
+  const source = useQuery({
+    queryKey: ['source-file', scopeKey, id],
+    queryFn: ({ signal }) => sourceFilesAPI.get(id, { signal }),
+  });
+  const close = () => void navigate({ to: '/upload', replace: true });
+  if (source.isError)
+    return <LoadError error={source.error} onRetry={() => void source.refetch()} />;
+  if (!source.data) return <Skeleton className="h-40 w-full" />;
+  const file = { stagedId: id, name: source.data.original_name };
+  return (
+    <section>
+      <h2>{file.name}</h2>
+      {upload.error && <p role="alert">{upload.error}</p>}
+      <LayoutReview
+        file={file}
+        timezone={timezone}
+        busy={busy}
+        blockedReason={null}
+        onLeaveOut={close}
+        onUpload={(stagedId, revision, kind, runId) => {
+          setBusy(true);
+          void upload.promote(file, stagedId, revision, kind, timezone, runId).then((outcome) => {
+            setBusy(false);
+            if (outcome) {
+              onQueued();
+              close();
+            }
+          });
+        }}
+      />
+    </section>
+  );
+}
+
 export default function UploadView() {
   const { scopeKey, principal } = useCurrentUser();
   // Advisory, like the other role gates: `POST /upload` requires a technician and still decides.
@@ -133,6 +180,7 @@ export default function UploadView() {
   const queryClient = useQueryClient();
   const capabilities = useSessionCapabilities();
   const search = uploadRoute.useSearch();
+  const review = UuidSchema.safeParse(search.review);
   const [initialDestination] = useState(() => initialDestinationFromUrl(search));
   // Bumped when queue state or a terminal outcome changes so this durable list stays live.
   const [uploadChanges, setUploadChanges] = useState(0);
@@ -164,19 +212,7 @@ export default function UploadView() {
 
   return (
     <PageContainer className="space-y-6">
-      <PageHeader
-        title="Upload"
-        actions={
-          canUpload ? (
-            <Button variant="cta" asChild>
-              <label htmlFor={FILE_BROWSE_INPUT_ID}>
-                <IconUpload className="h-4 w-4" />
-                Upload files
-              </label>
-            </Button>
-          ) : undefined
-        }
-      >
+      <PageHeader title="Upload">
         <div className="mt-2">
           <AcceptedFormats />
         </div>
@@ -184,16 +220,25 @@ export default function UploadView() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4">
-          <FileUpload
-            scopeKey={scopeKey}
-            onUploadQueued={refreshRecentUploads}
-            onUploadComplete={refreshRecentUploads}
-            onStatusUnavailableChange={setStatusUnavailable}
-            destinationAccess={destinationAccess}
-            initialDestination={initialDestination}
-            onDestinationBound={destinationBound}
-            readOnlyReason={canUpload ? null : VIEWER_REASON}
-          />
+          {canUpload && review.success ? (
+            <StagedReview
+              key={review.data}
+              id={review.data}
+              timezone={search.zone ?? ''}
+              onQueued={refreshRecentUploads}
+            />
+          ) : (
+            <FileUpload
+              scopeKey={scopeKey}
+              onUploadQueued={refreshRecentUploads}
+              onUploadComplete={refreshRecentUploads}
+              onStatusUnavailableChange={setStatusUnavailable}
+              destinationAccess={destinationAccess}
+              initialDestination={initialDestination}
+              onDestinationBound={destinationBound}
+              readOnlyReason={canUpload ? null : VIEWER_REASON}
+            />
+          )}
           <OpenUploads
             scopeKey={scopeKey}
             onUploadComplete={refreshRecentUploads}

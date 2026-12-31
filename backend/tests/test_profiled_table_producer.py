@@ -12,7 +12,6 @@ from app.services.ingestion_failure_messages import safe_failure_message
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, profile, timestamp, value
 
 TIDY = profile(["Time (h)", "T"], [HOURS, value()])
-STAMP = profile(["timestamp", "T"], [timestamp(), value()])
 VESSEL = ["Time (h)", "Vessel", "T"]
 LONG_UNITS = profile(
     ["t", "tag", "v", "unit"], [HOURS, TAG, value(), {"role": "unit"}], shape="long", units="none"
@@ -227,11 +226,6 @@ MESSAGE_CASES = [
         "Row 4, column 'Time (h)': time '1' is earlier than '2' in row 3.",
     ),
     (
-        b"timestamp,T\n2026-11-01T13:00:00Z,1\n2026-11-01T13:00:00Z,2\n",
-        STAMP,
-        "Row 3, column 'T': a second reading of 'T' at 2026-11-01T13:00:00+00:00, after row 2.",
-    ),
-    (
         b"t,v\n2026-11-01 13:00:00,1\n",
         profile(["t", "v"], [timestamp("dd.mm.yyyy hh:mm:ss"), value()], units="none"),
         (
@@ -275,7 +269,11 @@ MESSAGE_CASES = [
     ),
     (b"Time (h),T\n0,\xff\n", TIDY, "The file does not decode as utf-8 at byte 13."),
     (b"Time (h),T\n0,1,2\n", TIDY, "Row 2 has 3 cells, but the header has 2."),
-    (b'Time (h),T\n0,"1"x\n', TIDY, "Row 2 could not be split into cells."),
+    (
+        b'Time (h),T\n0,"1"x\n',
+        TIDY,
+        "Row 2 could not be split into cells. Check its separators and quotes.",
+    ),
     (
         b'Time (h),T\n0,"1\n2"\n',
         TIDY,

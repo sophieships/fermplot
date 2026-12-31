@@ -40,14 +40,13 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: File, timezone: string) {
+export function useLayoutReview(file: File | { stagedId: string; name: string }, timezone: string) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const signature = commandSignature('source_files.stage', [
-    file.name,
-    file.size,
-    file.lastModified,
-  ]);
+  const signature = commandSignature(
+    'source_files.stage',
+    'stagedId' in file ? [file.stagedId] : [file.name, file.size, file.lastModified]
+  );
   const slot = signedInStorageKey(scopeKey, signature);
   const hold = useMemo(() => sessionCommandHold(slot), [slot]);
   const [splitting, setSplitting] = useState<SplitReview | null>(null);
@@ -68,10 +67,10 @@ export function useLayoutReview(file: File, timezone: string) {
       }
     },
   });
-  const stagedId = stage.receipt?.result.id ?? null;
+  const stagedId = 'stagedId' in file ? file.stagedId : (stage.receipt?.result.id ?? null);
   const [choice, setChoice] = useState<TableChoice>(PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
-  const [route, setRoute] = useState<MatchRoute>('matches');
+  const [route, setRoute] = useState<MatchRoute>('stagedId' in file ? 'new' : 'matches');
 
   const inspectionOf = (target: TableChoice) => inspectionOptions(scopeKey, stagedId, target);
   const inspection = useQuery({ ...inspectionOf(choice), enabled: splitting === null });
@@ -103,9 +102,13 @@ export function useLayoutReview(file: File, timezone: string) {
     !unknownContainer && !draft?.unknownQuestion && inspection.data
       ? opening(route, inspection.data.matches)
       : null;
+  const library =
+    route === 'matches' && !inspection.data?.matches.some((m) => m.kind === 'exact')
+      ? inspection.data?.library
+      : undefined;
   const rules = useRulePreview(
     splitting?.recovering ? null : stagedId,
-    opened === null ? profile : null,
+    opened === null && !library?.length ? profile : null,
     zone
   );
 
@@ -131,7 +134,8 @@ export function useLayoutReview(file: File, timezone: string) {
   };
 
   return {
-    stage: () => stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
+    stage: () =>
+      file instanceof File && stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
     staging: stage.busy,
     stageError: stage.error,
     stagedId,
@@ -164,6 +168,7 @@ export function useLayoutReview(file: File, timezone: string) {
       if (stage.receipt && hold.read()?.key === stage.receipt.idempotency_key) hold.clear();
     },
     opened,
+    library,
     route: setRoute,
   };
 }
