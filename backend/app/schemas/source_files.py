@@ -26,7 +26,14 @@ class InboxOrigin(Closed):
     version: int
 
 
+class ImportedVersion(Closed):
+    version: int
+    run_id: UUID
+    processing: bool
+
+
 class InboxReading(InboxOrigin):
+    previous: ImportedVersion | None = Field(default=None, exclude_if=lambda value: value is None)
     layout: str | None
     file_kind: SourceKind | None
     reader: AssayReaderName | None

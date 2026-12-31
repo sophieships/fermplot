@@ -22,11 +22,13 @@ from ._digests import load_digests
 MAX_BYTES = 50 * 1024 * 1024
 QUIET_SECONDS = 180
 EXTENSIONS = {".csv", ".tsv", ".txt", ".xlsx"}
+ROOT_ERROR = "Choose a named export folder. A drive root has no folder name."
 LOCAL_ERROR = "Cannot save the upload queue. Check free space and permissions on this PC."
 
 
 def _say(message: str) -> None:
-    print(message, flush=True)
+    encoding = sys.stdout.encoding or "utf-8"
+    print(message.encode(encoding, errors="replace").decode(encoding), flush=True)
 
 
 def _open_export(path: str, flags: int) -> int:
@@ -115,6 +117,7 @@ def _post(
     data: bytes,
     path_id: str,
     version: int,
+    certificate: Path | None,
 ) -> int:
     boundary = uuid4().hex
     prefix = (
@@ -126,8 +129,16 @@ def _post(
     ).encode()
     end = f"\r\n--{boundary}--\r\n".encode()
     url = urlsplit(server)
-    connection = HTTPSConnection if url.scheme == "https" else HTTPConnection
-    with closing(connection(url.netloc, timeout=60)) as client:
+    client: HTTPConnection
+    if url.scheme == "https":
+        try:
+            context = ssl.create_default_context(cafile=certificate)
+        except OSError as exc:
+            raise ValueError("Cannot load the server certificate. Check the PEM file.") from exc
+        client = HTTPSConnection(url.netloc, timeout=60, context=context)
+    else:
+        client = HTTPConnection(url.netloc, timeout=60)
+    with closing(client):
         client.request(
             "POST",
             "/api/source-files",
@@ -149,6 +160,11 @@ def _post(
                 or receipt.get("operation") != "source_files.stage"
             ):
                 raise ValueError("The server did not confirm the upload. Check its address.")
+        if response.status == 409:
+            body = json.loads(response.read(8192))
+            detail = body.get("detail") if isinstance(body, dict) else None
+            if isinstance(detail, dict) and detail.get("code") == "inbox_full":
+                raise ValueError("Inbox is full. Review files in fermPlot.")
         return response.status
 
 
@@ -162,7 +178,7 @@ def _problem(status: int) -> str:
     if status == 413:
         return "Too large. Split the export and save the smaller files."
     if status in (415, 422):
-        return "Check the file format, name and folder name, then save a corrected export."
+        return "Server rejected the file format, name or folder name. Save a corrected export."
     if status < 500:
         return "Check the fermPlot address and workspace access."
     return "Server unavailable. Ask the administrator to check the service and disk space."
@@ -171,9 +187,19 @@ def _problem(status: int) -> str:
 class Watcher:
     """Keep each observed version and its retry key together until the server confirms it."""
 
-    def __init__(self, server: str, folder: Path, token: Path, interval: int | None = None) -> None:
+    def __init__(
+        self,
+        server: str,
+        folder: Path,
+        token: Path,
+        interval: int | None = None,
+        certificate: Path | None = None,
+    ) -> None:
         self.server = _server(server)
         self.folder = folder.resolve()
+        if not self.folder.name:
+            raise ValueError(ROOT_ERROR)
+        self.certificate = certificate
         self.token = token.absolute()
         state = (Path.home() / ".fermplot" / "watch").resolve()
         if state.is_relative_to(self.folder) or token.resolve().is_relative_to(self.folder):
@@ -184,6 +210,7 @@ class Watcher:
         self.seen: dict[str, tuple[tuple[int, ...], float]] = {}
         self.saved: dict[str, tuple[int, ...]] = {}
         self.last_scan = 0.0
+        self.wall = 0.0
         self.retry_at = 0.0
         self.delay = 30
         self.digest = load_digests().sha256_hex
@@ -195,8 +222,8 @@ class Watcher:
         if (
             self.interval
             and db.execute(
-                "SELECT 1 FROM latest WHERE name=? AND sampled > ?",
-                (path.name, self.last_scan - self.interval),
+                "SELECT 1 FROM latest WHERE name=? AND sampled > ? AND sampled <= ?",
+                (path.name, self.wall - self.interval, self.wall),
             ).fetchone()
         ):
             return
@@ -212,7 +239,7 @@ class Watcher:
                     "INSERT INTO latest(name, digest, path_id, sampled) VALUES (?, ?, ?, ?) "
                     "ON CONFLICT(name) DO UPDATE SET digest=excluded.digest, "
                     "sampled=excluded.sampled",
-                    (path.name, digest, str(uuid4()), self.last_scan),
+                    (path.name, digest, str(uuid4()), self.wall),
                 )
                 db.execute("INSERT INTO pending VALUES (?, ?, ?)", (str(uuid4()), path.name, data))
         self.saved[path.name] = stamp
@@ -262,34 +289,40 @@ class Watcher:
             )
         while row := db.execute(
             "SELECT key, name, data, path_id, version + 1 FROM pending JOIN latest USING(name) "
-            "WHERE sent IS NULL OR sent <= ? ORDER BY pending.rowid LIMIT 1",
-            (self.last_scan - self.interval,),
+            "ORDER BY pending.rowid LIMIT 1"
         ).fetchone():
             key, name, data, path_id, version = row
             status = _post(
-                self.server, workspace, secret, self.folder.name, name, key, data, path_id, version
+                self.server,
+                workspace,
+                secret,
+                self.folder.name,
+                name,
+                key,
+                data,
+                path_id,
+                version,
+                self.certificate,
             )
-            if status == 201:
-                _say(f"Sent {name} to Inbox")
-            elif status in (413, 415, 422):
-                _say(f"{name}: {_problem(status)}")
-            else:
+            if status not in (201, 413, 415, 422):
                 raise ValueError(f"{name}: {_problem(status)}")
             with db:
                 if status == 201:
-                    db.execute(
-                        "UPDATE latest SET version=?, sent=? WHERE name=?",
-                        (version, self.last_scan, name),
-                    )
+                    db.execute("UPDATE latest SET version=? WHERE name=?", (version, name))
                 db.execute("DELETE FROM pending WHERE key=?", (key,))
+            if status == 201:
+                _say(f"Sent {name} to Inbox")
+            else:
+                _say(f"Stopped retrying {name} (HTTP {status}). {_problem(status)}")
 
-    def poll(self, now: float) -> None:
+    def poll(self, now: float, wall: float) -> None:
         """Rescan after every wake and retry the oldest unconfirmed copy first."""
+        self.wall = wall
         with closing(sqlite3.connect(self.queue)) as db:
-            db.execute("PRAGMA secure_delete=ON")
+            db.execute("PRAGMA secure_delete=FAST")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS latest(name TEXT PRIMARY KEY, digest TEXT, "
-                "path_id TEXT, version INTEGER DEFAULT 0, sampled REAL, sent REAL)"
+                "path_id TEXT, version INTEGER DEFAULT 0, sampled REAL)"
             )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS pending(key TEXT PRIMARY KEY, name TEXT, data BLOB)"
@@ -300,10 +333,12 @@ class Watcher:
                 _say(LOCAL_ERROR + " Will retry.")
             except OSError:
                 _say("Cannot read exports. Check the drive and folder permissions. Will retry.")
-            if now < self.retry_at <= now + 300:
+            if now < self.retry_at:
                 return
             try:
                 self._send(db)
+            except sqlite3.Error:
+                _say(LOCAL_ERROR)
             except ssl.SSLCertVerificationError:
                 _say("Cannot verify the server certificate. Ask the administrator to check HTTPS.")
             except (OSError, HTTPException, json.JSONDecodeError):
@@ -326,6 +361,7 @@ def arguments(parser: argparse.ArgumentParser) -> None:
         metavar="MINUTES",
         help="Sample a growing file at most once per interval (default: wait for 3 quiet minutes)",
     )
+    parser.add_argument("--certificate", type=Path, help="Trusted private server certificate (PEM)")
     parser.add_argument("server", help="HTTPS address of fermPlot")
     parser.add_argument("folder", type=Path, help="Folder containing exports")
     parser.add_argument("--token-file", required=True, type=Path, help="Private folder token file")
@@ -334,14 +370,18 @@ def arguments(parser: argparse.ArgumentParser) -> None:
 def run(args: argparse.Namespace) -> None:
     if args.interval is not None and not 1 <= args.interval <= 1440:
         raise SystemExit("Choose an interval of 1 to 1440 minutes.")
+    if args.folder.anchor and not args.folder.name:
+        raise SystemExit(ROOT_ERROR)
     watcher = None
     try:
         while True:
             try:
                 if watcher is None:
-                    watcher = Watcher(args.server, args.folder, args.token_file, args.interval)
+                    watcher = Watcher(
+                        args.server, args.folder, args.token_file, args.interval, args.certificate
+                    )
                     _say(f"Watching {watcher.folder.name}. Press Ctrl+C to stop.")
-                watcher.poll(time.time())
+                watcher.poll(time.monotonic(), time.time())
             except (OSError, sqlite3.Error):
                 _say(LOCAL_ERROR + " Will retry.")
             except ValueError as error:

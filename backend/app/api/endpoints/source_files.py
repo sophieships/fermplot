@@ -91,6 +91,7 @@ from app.services.retained_storage import (
 from app.services.source_file_inspection import staged_matches
 from app.services.staged_source_files import (
     STAGED_FILE_LIFETIME,
+    check_inbox_capacity,
     count_staged_files,
     ingested_duplicate,
     lock_staged_layouts,
@@ -98,6 +99,7 @@ from app.services.staged_source_files import (
     release_staged_file,
     staged_duplicates,
     visible_staged_file,
+    with_import_history,
 )
 
 logger = logging.getLogger(__name__)
@@ -164,10 +166,11 @@ def _admitted(file: UploadFile) -> tuple[str, str]:
 
 def _reads(db: Session, workspace_id: UUID, rows: list[StagedSourceFile]) -> list[SourceFileRead]:
     duplicates = staged_duplicates(db, workspace_id, rows)
-    return [
+    reads = [
         SourceFileRead.model_validate(row).model_copy(update={"duplicate": duplicates.get(row.id)})
         for row in rows
     ]
+    return with_import_history(db, workspace_id, reads)
 
 
 def _receipt(
@@ -300,6 +303,8 @@ def stage_source_file(
             sync_staged_upload(temp_path)
 
             def handler(context: CommandContext) -> CommandResult:
+                if origin is not None:
+                    check_inbox_capacity(db, workspace_id, temp_path.stat().st_size)
                 lock_staged_layouts(db, workspace_id, scanning=False)
                 created.append(path)
                 stored.append(path)

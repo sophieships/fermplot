@@ -18,7 +18,19 @@ it('shows folder readings and imports only the chosen staged version after confi
     schema_version: 1,
     next_cursor: null,
     items: [
-      { ...stagedFile, inbox: { ...inbox, version: 2, file_kind: 'timeseries' } },
+      {
+        ...stagedFile,
+        inbox: {
+          ...inbox,
+          version: 2,
+          file_kind: 'timeseries',
+          previous: {
+            version: 1,
+            run_id: '11111111-1111-4111-8111-111111111112',
+            processing: false,
+          },
+        },
+      },
       {
         ...stagedFile,
         id: '11111111-1111-4111-8111-111111111111',
@@ -32,9 +44,14 @@ it('shows folder readings and imports only the chosen staged version after confi
   expect(screen.getByText('Ready')).toBeVisible();
   expect(screen.getByText('Needs review')).toBeVisible();
   expect(screen.getByText('Version 2')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Version 1 already imported' })).toHaveAttribute(
+    'href',
+    '/runs/11111111-1111-4111-8111-111111111112'
+  );
   await press('Versions of Controller / plate.csv');
   expect(api.requestsTo('get', STAGE).at(-1)?.query.get('inbox_path')).toBe(inbox.path_id);
   await press('Review Controller / plate.csv, version 2');
+  expect(screen.getByRole('link', { name: 'Version 1 already imported' })).toBeVisible();
   expect(readAs()).toHaveValue('timeseries');
   expect(uploads(api)).toHaveLength(0);
   await press('Import as a new run');

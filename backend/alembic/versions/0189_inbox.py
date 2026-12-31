@@ -43,6 +43,14 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '5s'")
+    if op.get_bind().scalar(
+        sa.text(
+            "SELECT EXISTS (SELECT FROM delegated_credential_scopes WHERE scope = 'files:stage')"
+        )
+    ):
+        raise RuntimeError(
+            "Cannot downgrade with folder credentials, including expired or revoked ones."
+        )
     _scopes(_PREVIOUS)
     if op.get_bind().scalar(
         sa.text("SELECT EXISTS (SELECT FROM staged_source_files WHERE inbox IS NOT NULL)")

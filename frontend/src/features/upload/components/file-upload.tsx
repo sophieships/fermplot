@@ -4,7 +4,13 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { type DropItem, ExperimentDrop, FolderInbox, LastDrop } from '@/features/upload-batch';
+import {
+  type DropItem,
+  ExperimentDrop,
+  FolderInbox,
+  LastDrop,
+  PreviousImport,
+} from '@/features/upload-batch';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
@@ -286,14 +292,17 @@ export default function FileUpload({
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
       {inbox ? (
-        <SelectedArrival
-          file={inbox}
-          busy={isUploading}
-          onBack={() => {
-            setReview(null);
-            dismissUploadFailure();
-          }}
-        />
+        <>
+          <PreviousImport previous={inbox.inbox.previous} />
+          <SelectedArrival
+            file={inbox}
+            busy={isUploading}
+            onBack={() => {
+              setReview(null);
+              dismissUploadFailure();
+            }}
+          />
+        </>
       ) : (
         <FileDropZone readOnlyReason={readOnlyReason} onFiles={addFiles} onBatch={addBatch} />
       )}
@@ -305,7 +314,7 @@ export default function FileUpload({
         !isUploading && (
           <FolderInbox
             key={'inbox-' + scopeKey}
-            // A version groups arrivals only. Any run replacement must start here with human review.
+            // Run replacement starts here after review.
             onReview={(file) => {
               if (!file.inbox) return;
               dismissUploadFailure();

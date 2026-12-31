@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
@@ -6,6 +7,17 @@ import { type StagedSourceFile, sourceFilesAPI } from '@/lib/api/endpoints/sourc
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { FileResult } from './experiment-drop';
+
+type Arrival = NonNullable<StagedSourceFile['inbox']>;
+
+export function PreviousImport({ previous }: Pick<Arrival, 'previous'>) {
+  if (!previous) return null;
+  return (
+    <Link className="block underline" to="/runs/$id" params={{ id: previous.run_id }}>
+      Version {previous.version} {previous.processing ? 'import in progress' : 'already imported'}
+    </Link>
+  );
+}
 
 export function FolderInbox({ onReview }: { onReview: (file: StagedSourceFile) => void }) {
   const [open, setOpen] = useState(false);
@@ -69,6 +81,7 @@ export function FolderInbox({ onReview }: { onReview: (file: StagedSourceFile) =
                         <span className="font-medium text-foreground">
                           Version {reading.version}
                         </span>
+                        <PreviousImport previous={reading.previous} />
                         {!versions && (
                           <Button
                             type="button"

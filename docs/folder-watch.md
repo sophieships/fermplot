@@ -14,8 +14,24 @@
    ```
 
    An existing portable installation also accepts `fp watch` with the same arguments.
-3. Check **Upload → Inbox**. Review each file within seven days. Check the reading and
-   timezone before importing. The watcher never assigns a run or edits an export.
+3. Check **Upload → Inbox** within seven days. Follow any **already imported** link
+   before creating a run to avoid counting the same vessel twice. Check the reading and
+   timezone. The watcher never assigns a run or edits an export.
+
+## Private HTTPS
+
+For a self-signed server, get its public PEM certificate over a trusted channel.
+Compare its SHA-256 fingerprint with the administrator's copy through a second channel.
+To display the fingerprint with Python, run this in the folder holding the certificate.
+
+```sh
+python3 -c "import ssl,hashlib; print(hashlib.sha256(ssl.PEM_cert_to_DER_cert(open('lab.pem').read())).hexdigest())"
+```
+
+Only if they match, add `--certificate "FULL_PATH_TO_LAB_PEM"` to the command and
+its startup arguments on all three systems. Use the server name on the certificate.
+This trusts the file only for this watcher. Repeat when it changes or is renewed
+(the local certificate lasts 365 days).
 
 ## Start at sign-in
 
@@ -28,15 +44,17 @@ Use the same account, working folder and command each time. Keep the token out o
   followed by the command on the next line. Add it under **Login Items → Open at Login**.
 - **Linux** — In Startup Applications add `sh -c 'cd "PORTABLE_DIRECTORY" && exec python3 -m fermplot.watch "https://lab.example.org" "EXPORT_FOLDER" --token-file "TOKEN_FILE"'`.
 
-Use a dedicated folder. Existing and new CSV, TSV, TXT and XLSX files up to 50 MiB in
+Use a named folder inside the drive. Existing and new CSV, TSV, TXT and XLSX files up to 50 MiB in
 that folder are sent after three quiet minutes. For a continuously growing export, add
-`--interval 15` to send at most one version every 15 minutes during a one-second pause.
+`--interval 15` to save at most one snapshot every 15 minutes during a one-second pause.
 Use this only when the controller closes or unlocks the file between complete records.
 Otherwise write a temporary extension and rename when complete. Choose **View versions**
 to compare arrivals from the same path before importing.
 Links, subfolders and names starting with a dot or tilde are skipped.
 
 Leave it running during outages. The private queue under the account's home directory
-keeps pending copies until delivery. Protect that account and its disk. To rotate a token,
+sends the backlog as soon as space and connectivity return. If the inbox is full,
+review files in fermPlot. Old data can remain in the queue file until overwritten.
+Protect that account and its disk. To rotate a token,
 replace the text file with a fresh token from the same user and workspace. Revoke old
 tokens in Agent credentials. Ctrl+C stops the watcher.

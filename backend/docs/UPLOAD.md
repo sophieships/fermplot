@@ -39,6 +39,15 @@ Staging checks the file against saved layouts and library examples within the us
 preview bounds. The receipt contains only a reference. An authorized workspace member
 can list the unexpired arrivals with `GET /api/source-files?inbox=true` and review the
 staged bytes. Each changed version has its own staged ID and seven-day lifetime.
+Promotion preserves the group digest and version in upload metadata. The inbox links
+the latest successful or processing upload in the group to its run.
+
+Each folder credential has its own `RATE_LIMIT_STAGE` budget including malformed
+or denied attempts. Excess requests receive 429 before audit or body processing.
+A workspace holds up to `INBOX_MAX_FILES` (500) unexpired arrivals totaling at most
+`INBOX_MAX_BYTES` (2 GiB). A 409 `inbox_full` leaves the copy queued for retry.
+The two inbox limits apply only to folder uploads. All uploads still reserve space
+on the retained volume.
 
 ## Upload modes
 

@@ -19679,6 +19679,31 @@
         "title": "IgnoreRule",
         "type": "object"
       },
+      "ImportedVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "processing": {
+            "title": "Processing",
+            "type": "boolean"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "run_id",
+          "processing"
+        ],
+        "title": "ImportedVersion",
+        "type": "object"
+      },
       "InboxReading": {
         "additionalProperties": false,
         "properties": {
@@ -19716,6 +19741,16 @@
             "pattern": "^[0-9a-f]{64}$",
             "title": "Path Id",
             "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportedVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reader": {
             "anyOf": [

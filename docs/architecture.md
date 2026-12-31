@@ -102,7 +102,8 @@ application database role holds `INSERT` and `SELECT` privileges on `audit_logs`
 partitions, with no `UPDATE` or `DELETE`.
 
 A workspace `files:stage` credential is exclusive and capped at technician. It admits
-only `POST /api/source-files`. Each authenticated use on a classified operation records
+only `POST /api/source-files`. A per-credential limit runs before body parsing and audit,
+including malformed uploads and denied routes. Every use within the budget records
 a separate credential audit entry before body parsing, including denied operations and
 retries. The staging command checks live authority under a credential share lock before
 committing the file and its creation audit. Reading, promoting and deleting require

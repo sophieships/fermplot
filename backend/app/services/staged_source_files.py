@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
+from app.core.env import env_int
 from app.core.ingestion_status import UploadedFileStatus
 from app.core.layout_profile import WorkbookContainer
 from app.core.listing import keyset_page
@@ -35,7 +36,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.source_file_split import RUN_NAME_CHARS
-from app.schemas.source_files import IngestedSourceRead
+from app.schemas.source_files import ImportedVersion, IngestedSourceRead, SourceFileRead
 from app.services.command_receipts import advisory_lock_key
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -70,6 +71,56 @@ class StagedBytes:
     size: int
     file_path: str
     reservation_id: UUID | None
+
+
+def check_inbox_capacity(db: Session, workspace_id: UUID, size: int) -> None:
+    """Serialize the count and publication of unreviewed arrivals within one workspace."""
+    db.execute(select(func.pg_advisory_xact_lock(advisory_lock_key("folder-inbox", workspace_id))))
+    count, used = db.execute(
+        select(func.count(), func.coalesce(func.sum(StagedSourceFile.size_bytes), 0)).where(
+            StagedSourceFile.workspace_id == workspace_id,
+            StagedSourceFile.inbox.is_not(None),
+            StagedSourceFile.expires_at > statement_time(),
+        )
+    ).one()
+    files = env_int("INBOX_MAX_FILES", default=500, minimum=0, blank="default")
+    capacity = env_int("INBOX_MAX_BYTES", default=2 * 1024**3, minimum=0, blank="default")
+    if count >= files or used + size > capacity:
+        raise Refusal(RefusalKind.CONFLICT, "inbox_full")
+
+
+def with_import_history(
+    db: Session, workspace_id: UUID, reads: list[SourceFileRead]
+) -> list[SourceFileRead]:
+    """Link each arrival to the latest non-failed promotion of its path, in one page query."""
+    paths = {row.inbox.path_id for row in reads if row.inbox}
+    if not paths:
+        return reads
+    origin = UploadedFile.upload_metadata["inbox"]
+    path = origin["path_id"].astext
+    matches = db.execute(
+        select(path, origin["version"].as_integer(), DataSource.run_id, UploadedFile.status)
+        .join(DataSource, DataSource.uploaded_file_id == UploadedFile.id)
+        .where(
+            UploadedFile.workspace_id == workspace_id,
+            DataSource.workspace_id == workspace_id,
+            UploadedFile.status != UploadedFileStatus.FAILED,
+            path.in_(paths),
+        )
+        .ext(distinct_on(path))
+        .order_by(path, UploadedFile.created_at.desc(), UploadedFile.id, DataSource.id)
+    )
+    previous = {
+        key: ImportedVersion(
+            version=version, run_id=run, processing=status == UploadedFileStatus.PROCESSING
+        )
+        for key, version, run, status in matches
+    }
+    for index, row in enumerate(reads):
+        if row.inbox and row.inbox.path_id in previous:
+            inbox = row.inbox.model_copy(update={"previous": previous[row.inbox.path_id]})
+            reads[index] = row.model_copy(update={"inbox": inbox})
+    return reads
 
 
 def lock_staged_layouts(db: Session, workspace_id: UUID, *, scanning: bool) -> None:

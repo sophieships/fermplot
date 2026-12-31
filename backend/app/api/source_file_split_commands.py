@@ -313,9 +313,7 @@ def queue_split(
         problems = _problems(db, workspace_id, plan, locked)
         if problems:
             raise BatchRefusal(SPLIT_INVALID, problems, error_total=len(problems))
-        if claimed is not None:
-            db.delete(claimed)
-        uploaded = new_uploaded_file(db, staged, workspace_id, plan.timezone)
+        uploaded = new_uploaded_file(db, staged, workspace_id, plan.timezone, claimed)
         stored.append(publish_uploaded_file(staged, uploaded))
         stem = Path(staged.safe_name).stem
         for position, row in enumerate(plan.rows):
