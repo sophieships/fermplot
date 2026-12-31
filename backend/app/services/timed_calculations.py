@@ -83,7 +83,7 @@ def observed_threshold(
         return float(sum(hit and (i == 0 or not hits[i - 1][1]) for i, (_, hit) in enumerate(hits)))
     assert gap is not None
     if len(data) < 2:
-        return ReasonCode.ENDPOINT_MISSING
+        return ReasonCode.INSUFFICIENT_OBSERVATIONS
     elapsed = 0.0
     for (a, x), (b, y) in pairwise(hits):
         if b - a > gap:
@@ -115,7 +115,7 @@ def concentration_area(rows: list[FormulaReading], gap: float, days: bool) -> fl
     if isinstance(data, ReasonCode):
         return data
     if len(data) < 2:
-        return ReasonCode.ENDPOINT_MISSING
+        return ReasonCode.INSUFFICIENT_OBSERVATIONS
     total = 0.0
     for (a, x), (b, y) in pairwise(data):
         if b - a > gap:

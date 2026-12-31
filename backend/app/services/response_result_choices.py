@@ -15,6 +15,7 @@ from app.models.analysis_plans import ExperimentAnalysisPlanRevision
 from app.models.domain import (
     AuditLog,
     ExperimentResponseSpecVersion,
+    Job,
     Run,
     RunEvent,
     RunVolumeSource,
@@ -32,7 +33,7 @@ from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.retained_balance import BalanceSnapshotContext
 from app.schemas.retained_inputs import ScalarSnapshotContext
 from app.services.balance.evaluator import BalanceResult
-from app.services.response_spec_choices import version_choices
+from app.services.response_spec_choices import specification_choices, version_choices
 
 
 def _run_person(origin: dict[str, Any]) -> PersonOrigin:
@@ -165,12 +166,26 @@ def _operation_mode(db: Session, run_id: UUID) -> ChoiceRecord | None:
     return choice_record("operation_mode", run.operation_mode, origin)
 
 
+def quantity_choices(
+    db: Session, version_id: UUID, spec: dict[str, Any], metric_code: str | None = None
+) -> list[ChoiceRecord]:
+    job = db.get_one(Job, version_id)
+    authored = person_origin(job.actor_name, job.principal_id, job.created_at, "run")
+    return specification_choices(spec, authored, metric_code=metric_code)
+
+
 def result_choices(
-    db: Session, spec_version_id: UUID, context: ScalarSnapshotContext
+    db: Session, spec_version_id: UUID, context: ScalarSnapshotContext, *, run_quantity: bool
 ) -> list[ChoiceRecord]:
     """Combine authored choices, resolved facts, and guarantees for this execution."""
-    version = db.get_one(ExperimentResponseSpecVersion, spec_version_id)
-    choices = version_choices(version)
+    version = None
+    if run_quantity:
+        choices = quantity_choices(
+            db, spec_version_id, context.spec.model_dump(mode="json"), str(context.metric["code"])
+        )
+    else:
+        version = db.get_one(ExperimentResponseSpecVersion, spec_version_id)
+        choices = version_choices(version)
     for index, record in enumerate(choices):
         if record.key == "response_acquisition" and isinstance(record.origin, DefaultOrigin):
             fact = ChoiceFact(
@@ -206,19 +221,29 @@ def result_choices(
         choices.append(time_origin)
     if (mode := _operation_mode(db, context.run_id)) is not None:
         choices.append(mode)
-    if method == "rate:v1" and (convention := _rate_convention(db, version)) is not None:
+    if (
+        version is not None
+        and method == "rate:v1"
+        and (convention := _rate_convention(db, version)) is not None
+    ):
         choices.append(convention)
     return choices
 
 
 def balance_result_choices(
     db: Session,
-    version: ExperimentResponseSpecVersion,
+    version: ExperimentResponseSpecVersion | None,
     context: BalanceSnapshotContext,
     result: BalanceResult,
 ) -> list[ChoiceRecord]:
     """Freeze authored balance choices and the per-input acquisition evidence."""
-    choices = version_choices(version)
+    if version is None:
+        assert context.spec_version_id is not None
+        choices = quantity_choices(
+            db, context.spec_version_id, context.spec.model_dump(mode="json")
+        )
+    else:
+        choices = version_choices(version)
     eligibility: dict[str, JsonValue] = {
         role: {
             "eligible_count": item.eligible_acquisition_count,

@@ -14,6 +14,7 @@ import {
   splitReceipt,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import { type SourceFileSplit, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import { makeQueryClient } from '@/lib/query-client';
 import type { SourceFileSplitBody } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { serveStudy, unit } from '../../__tests__/destination-fixtures';
@@ -53,7 +54,7 @@ function serveFeedScreen(opened = study) {
   api.on('get', '/api/experiments/{experiment_id}', opened);
 }
 
-function openSplit(labels: string[], first?: Response) {
+function openSplit(labels: string[], first?: Response, wrapper = testQueryWrapper()) {
   const listing = seriesListing(labels);
   api.on('post', SERIES, first ? inTurn(first, listing) : listing);
   render(
@@ -64,7 +65,7 @@ function openSplit(labels: string[], first?: Response) {
       timezone="UTC"
       onBack={vi.fn()}
     />,
-    { wrapper: testQueryWrapper() }
+    { wrapper }
   );
 }
 
@@ -112,8 +113,12 @@ it('refuses two rows naming the same new run before anything is sent', async () 
     target: { value: 'plate R1' },
   });
 
-  expect(destination('R1')).toHaveAccessibleDescription('Another row names this new run.');
-  expect(destination('R2')).toHaveAccessibleDescription('Another row names this new run.');
+  expect(destination('R1')).toHaveAccessibleDescription(
+    'Another row names this new run. Give each run a different name.'
+  );
+  expect(destination('R2')).toHaveAccessibleDescription(
+    'Another row names this new run. Give each run a different name.'
+  );
   expect(destination('R3')).toHaveAccessibleDescription('');
   const submit = screen.getByRole('button', { name: 'Split into 2 runs' });
   expect(submit).toBeDisabled();
@@ -127,6 +132,23 @@ it('shows why the series failed to load and reads them again on retry', async ()
   expect(await screen.findByText('Series unavailable')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('combobox', { name: 'Destination of R1' })).toBeVisible();
+});
+
+it('refreshes the available runs when the picker reopens', async () => {
+  const latest = runListItemFixture({ name: 'Pilot-30' });
+  api.on(
+    'get',
+    '/api/runs',
+    inTurn(RUN_LIST, { ...RUN_LIST, runs: [...RUN_LIST.runs, latest], total: 2 })
+  );
+  openSplit(['R1'], undefined, testQueryWrapper(makeQueryClient()));
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
+    target: { value: 'run' },
+  });
+  fireEvent.click(await screen.findByRole('radio', { name: 'Batch 7' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use this run' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
+  expect(await screen.findByRole('radio', { name: 'Pilot-30' })).toBeVisible();
 });
 
 it('shows why the run list failed and loads it again on retry', async () => {
@@ -159,7 +181,9 @@ it('shows the rows the server refuses on those rows until they change', async ()
 
   const refused = 'The marked rows were refused. No run was created.';
   expect(await screen.findByText(refused)).toBeVisible();
-  expect(destination('R2')).toHaveAccessibleDescription('A run already has this name.');
+  expect(destination('R2')).toHaveAccessibleDescription(
+    'A run already has this name. Choose another name.'
+  );
   expect(destination('R1')).toHaveAccessibleDescription('');
   fireEvent.change(screen.getByRole('textbox', { name: 'New run name of R2' }), {
     target: { value: 'plate R2 again' },
@@ -314,9 +338,9 @@ it('shows one file note for a workbook split into several runs', async () => {
 
 it('shows each of 96 series with its run and outcome, failures grouped by reason', async () => {
   const failed = {
-    B03: 'layout_cell_invalid',
-    C07: 'layout_cell_invalid',
-    H12: 'layout_no_records',
+    B03: 'value_not_numeric',
+    C07: 'value_not_numeric',
+    H12: 'no_rows_parsed',
   };
   api.on('get', READ_SPLIT, splitOutcome(PLATE, failed));
   await renderApp(<Outcome />);
@@ -324,8 +348,8 @@ it('shows each of 96 series with its run and outcome, failures grouped by reason
   const failures = within(await screen.findByRole('region', { name: 'Failed series' }));
   const reasons = failures.getAllByRole('listitem');
   expect(reasons.map((reason) => reason.textContent)).toEqual([
-    'Layout cell invalid · 2B03, C07',
-    'Layout no records · 1H12',
+    'A reading is not a number. Leave the cell blank if there is no reading. If the column holds names, such as vessels, choose “Another layout, reviewed”. · 2B03, C07',
+    'No measurement rows were found. Check the header and the first row of data. · 1H12',
   ]);
   const rows = within(screen.getByRole('table', { name: 'Series outcomes' })).getAllByRole('row');
   expect(rows).toHaveLength(97);

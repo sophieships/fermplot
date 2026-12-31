@@ -1,3 +1,4 @@
+import { humanizeCode } from './status';
 /**
  * A lazy chunk that failed to download (a deploy replaced it). React.lazy memoizes the
  * rejection, so an error boundary's reset re-throws it and only a full reload recovers.
@@ -64,8 +65,7 @@ export function detailEntryText(entry: unknown): string | null {
       : typeof record.msg === 'string'
         ? record.msg
         : null;
-  if (code && message) return `${code}: ${message}`;
-  return message ?? code;
+  return message ?? (code ? humanizeCode(code) : null);
 }
 
 function truncate(text: string): string {
@@ -140,12 +140,18 @@ function firstZodIssueMessage(errors: unknown): string | null {
 function statusMessage(status: unknown): string | null {
   if (typeof status !== 'number') return null;
   if (status === 429) return 'Too many requests. Try again shortly.';
-  if (status === 413) return 'This file exceeds the upload size limit.';
+  if (status === 413) return 'This file exceeds the upload size limit. Export a smaller file.';
   if (status === 502 || status === 503 || status === 504) {
     return 'The server is unavailable. Try again shortly.';
   }
   if (status >= 500) return 'The server could not complete that. Try again shortly.';
   return null;
+}
+
+export function displayableError(text: string) {
+  return !/^(?:[a-z]+_\w+|Something went wrong[.!]?)$|Traceback \(most recent call last\)|\n\s*at .+\(.+:\d+:\d+\)/i.test(
+    text.trim()
+  );
 }
 
 export function getApiErrorMessage(error: unknown): string {
@@ -155,14 +161,24 @@ export function getApiErrorMessage(error: unknown): string {
       // A plain-text 5xx body is the framework's or a proxy's status line, not the app's detail.
       const serverText = typeof body === 'string' && typeof status === 'number' && status >= 500;
       const detail = serverText ? null : describeApiBody(body);
-      if (detail && !(status === 429 && detail === 'Rate limit exceeded')) return detail;
+      if (
+        detail &&
+        displayableError(detail) &&
+        !(status === 429 && detail === 'Rate limit exceeded')
+      )
+        return detail;
       const fallback = statusMessage(status);
       if (fallback) return fallback;
+      if (status === 401) return 'Your session ended. Sign in again.';
+      if (status === 403) return 'Access denied. Check your workspace or ask an administrator.';
+      if (status === 404) return 'This item is unavailable. Check your workspace and reload.';
+      return 'The request could not be completed. Check your entries and try again.';
     }
     if (error.name === 'ValidationError') {
       const detail = firstZodIssueMessage((error as { errors?: unknown }).errors);
       if (detail) return detail;
     }
   }
-  return getErrorMessage(error);
+  const text = getErrorMessage(error);
+  return displayableError(text) ? text : 'The request failed. Reload and try again.';
 }

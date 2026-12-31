@@ -190,9 +190,8 @@ def _compute(
                     reservation,
                     guard,
                     catalogue_plan=registration_id,
-                    spec_version_id=request.spec_version_id
-                    if request.experiment_id is not None
-                    else None,
+                    spec_version_id=request.spec_version_id,
+                    run_quantity=request.experiment_id is None,
                     storage_root=storage_root,
                 )
                 if isinstance(spec, ScientificSpecV1)
@@ -203,6 +202,7 @@ def _compute(
                     request.spec_version_id,
                     reservation,
                     guard,
+                    run_declaration=spec if request.experiment_id is None else None,
                     catalogue_plan=registration_id,
                     storage_root=storage_root,
                 )

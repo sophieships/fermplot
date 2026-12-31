@@ -229,14 +229,19 @@ class ScalarSpecInput(SpecInput):
         default=None, gt=0, exclude_if=lambda value: value is None
     )
 
+    @property
+    def partner_code(self) -> str | None:
+        if self.titer_basis == "cell_content":
+            return "dry_cell_weight"
+        if self.titer_basis == "mass_fraction" and self.density_kg_per_l is None:
+            return "broth_density"
+        return None
+
     @model_validator(mode="after")
     def _titer_basis_matches_source(self) -> ScalarSpecInput:
         if self.density_kg_per_l is not None and self.titer_basis != "mass_fraction":
             raise ValueError("constant density applies only to mass fraction")
-        needs_partner = self.titer_basis == "cell_content" or (
-            self.titer_basis == "mass_fraction" and self.density_kg_per_l is None
-        )
-        if needs_partner and self.source_kind != "assay_results":
+        if self.partner_code is not None and self.source_kind != "assay_results":
             raise ValueError("same-sample titer conversion needs assay results")
         return self
 

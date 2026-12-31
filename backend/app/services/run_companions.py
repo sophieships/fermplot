@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Row, func, or_, select
 from sqlalchemy.orm import Query, Session, aliased
 
+from app.core.assay_rows import Censoring
 from app.core.quality import MeasurementQuality, validate_quality_value
 from app.models.domain import (
     Acquisition,
@@ -22,6 +23,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
+from app.models.run_events import event_order
 from app.schemas.runs import KindedRunEventSummary, ProcessPhaseRead, RunEventSummary
 from app.schemas.samples import CanonicalStatus, SampleRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
@@ -33,7 +35,11 @@ from app.services.assay_reads import (
 )
 from app.services.run_frame_hours import sample_run_hours
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
+from app.services.scientific_eligibility import (
+    RESULT_CENSORED,
+    assay_import_gap,
+    run_assay_ineligibility_reason,
+)
 
 COMPANION_ROW_LIMIT = 5000
 
@@ -83,9 +89,11 @@ class RunAssayObservation:
     unit_id: UUID | None
     unit: str | None
     method: str | None
+    source_unit_id: UUID | None
     time_hours: float | None
     value: float | None
     quality: MeasurementQuality
+    censoring: Censoring | None
 
 
 def run_event_summary(row: RunEvent) -> RunEventSummary:
@@ -122,7 +130,9 @@ def process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
 
 def kinded_run_event_summary(row: RunEvent) -> KindedRunEventSummary:
     """Include the recorded kind on an event a chart draws or Compare aligns on."""
-    return KindedRunEventSummary(**run_event_summary(row).model_dump(), event_kind=row.event_kind)
+    return KindedRunEventSummary(
+        **run_event_summary(row).model_dump(), event_kind=row.event_kind, source=row.import_source
+    )
 
 
 def read_cohort_events[EventRead: RunEventSummary](
@@ -133,7 +143,7 @@ def read_cohort_events[EventRead: RunEventSummary](
     for row in (
         db.query(RunEvent)
         .filter(RunEvent.run_id.in_(run_ids))
-        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), RunEvent.created_at, RunEvent.id)
+        .order_by(RunEvent.event_ts_utc.asc().nullsfirst(), *event_order())
         .all()
     ):
         result[str(row.run_id)].append(project(row))
@@ -221,7 +231,9 @@ def read_run_assay_observations(
     assays, projection, reason = assay_selection(db, [run_id], metric_codes=None)
     effective_unit = aliased(Unit)
     rows = (
-        assays.filter(~projection, reason.is_(None))
+        assays.filter(
+            ~projection, ~assay_import_gap(), reason.is_(None) | (reason == RESULT_CENSORED)
+        )
         .outerjoin(
             effective_unit,
             effective_unit.id == _assay_effective_unit(),
@@ -232,7 +244,9 @@ def read_run_assay_observations(
             AssayResult.measurement_type_version,
             effective_unit.id,
             effective_unit.symbol,
-            func.coalesce(AssayResult.method, MeasurementType.method),
+            AssayResult.method,
+            AssayResult.censoring,
+            AssayResult.unit_id,
             Sample.sample_time_hours,
             Sample.sample_ts_utc,
             AssayResult.canonical_value_numeric,
@@ -249,6 +263,8 @@ def read_run_assay_observations(
         unit_id,
         unit,
         method,
+        censoring,
+        source_unit_id,
         hours,
         instant,
         value,
@@ -263,6 +279,8 @@ def read_run_assay_observations(
             unit_id=unit_id,
             unit=unit,
             method=method,
+            censoring=censoring,
+            source_unit_id=source_unit_id,
             time_hours=sample_run_hours(hours, instant, origin),
             value=value,
             quality=validate_quality_value(quality),

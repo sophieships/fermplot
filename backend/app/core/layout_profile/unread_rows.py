@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
+from typing import Any
 
-from app.core.layout_profile.grammar import MAX_COLUMNS, UNREAD_TEXTS, UnreadRows
+from app.core.layout_profile.columns import UNREAD_TEXTS
+from app.core.layout_profile.grammar import MAX_COLUMNS, UnreadRows
 from app.core.layout_profile.refusal import (
     ECHO_CHARS,
     LAYOUT_UNREAD_TEXT_ABSENT,
@@ -38,14 +41,19 @@ class Unread:
         self.rows: list[int] = []
         self.shown: list[dict[str, object]] = []
         self.room = SHOWN_ROOM
-        self.found: set[str] = set()
+        self.found: set[tuple[int, str]] = set()
+        self.matches: list[tuple[int, str]] = []
 
     def holds(self, index: int, cells: Sequence[Cell]) -> bool:
         """Return whether the row is unread, noting its row and its text when it is."""
         if self.rule is None:
             return False
-        text = cell_text(cells[self.rule.column]).strip()
-        if not self.rule.holds(text):
+        self.matches = [
+            (r.column, t)
+            for r in self.rule.rules()
+            if r.holds(t := cell_text(cells[r.column]).strip())
+        ]
+        if not self.matches:
             return False
         self.rows.append(index + 1)
         if len(self.shown) < SHOWN_ROWS and self.room >= 0:
@@ -53,7 +61,7 @@ class Unread:
             self.room -= sum(len(cell) + 1 for cell in cut)
             if self.room >= 0:
                 self.shown.append({"row": index + 1, "cells": cut})
-        self.found.add(text)
+        self.found.update(self.matches)
         return True
 
     def require_texts(self) -> None:
@@ -65,12 +73,129 @@ class Unread:
         """
         if self.rule is None:
             return
-        absent = [text for text in self.rule.texts if text not in self.found]
-        if absent:
-            position = self.rule.column
+        for rule in self.rule.rules():
+            position = rule.column
+            absent = [t for t in rule.texts if (position, t) not in self.found]
+            if not absent:
+                continue
             column, text = echo(self.find[position]), echo(absent[0])
             raise LayoutRefusal(
                 LAYOUT_UNREAD_TEXT_ABSENT,
                 f"No data row holds {text!r} in column {column!r}, a text unread_rows lists",
                 {"column": column, "column_position": position, "text": text},
             )
+
+
+class Omissions:
+    """Group lost readings without truncating their evidence or inventing timestamps."""
+
+    def __init__(self) -> None:
+        self.groups: dict[tuple[str, str], dict[str, Any]] = {}
+        self.first: LayoutRefusal | None = None
+        self.lost_rows = 0
+        self.kept_rows = 0
+        self.count = 0
+        self.offset: int | None = None
+        self.channels: set[str] = set()
+        self.common: dict[tuple[str, str], Counter[tuple[str, str]]] = {}
+        self.ends: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+    def add(
+        self,
+        error: LayoutRefusal,
+        channel: str,
+        text: str,
+        position: int,
+        where: dict[str, str],
+        time_text: str,
+    ) -> None:
+        if self.first is None:
+            self.first = error
+        self.count += 1
+        row = error.context["row"]
+        assert isinstance(row, int)
+        self.record(
+            (error.code, str(error.context["rule"])),
+            row,
+            channel,
+            text,
+            position,
+            where,
+            time_text,
+        )
+
+    def record(
+        self,
+        key: tuple[str, str],
+        row: int,
+        channel: str,
+        text: str,
+        position: int,
+        where: dict[str, str],
+        time_text: str,
+        *,
+        label: bool = False,
+    ) -> None:
+        if not label:
+            self.channels.add(channel)
+        group = self.groups.setdefault(
+            key, dict(code=key[0], reason=key[1], sheet=where.get("sheet"), count=0, items=[])
+        )
+        group["count"] += 1
+        if self.offset is not None:
+            counts = self.common.setdefault(key, Counter())
+            marker = channel, text
+            if marker in counts or len(counts) < 128:
+                counts[marker] += 1
+            if not self.offset < group["count"] <= self.offset + 50:
+                return
+        cell = where.get("cell", f"R{row}C{position + 1}")
+        if self.offset is None:
+            end_key = (*key, channel)
+            last = self.ends.get(end_key)
+            if (
+                last is not None
+                and row == last.get("end_row", last["row"]) + 1
+                and text == last["text"]
+            ):
+                last["end_row"] = row
+                if time_text != last["time_text"] or "times" in last:
+                    if "times" not in last:
+                        last["times"] = [last["time_text"]] * (row - last["row"])
+                    last["times"].append(time_text)
+                return
+        item: dict[str, Any] = {
+            "row": row,
+            "cell": cell,
+            "channel": channel,
+            "text": text,
+            "time_text": time_text,
+        }
+        group["items"].append(item)
+        if self.offset is None:
+            self.ends[(*key, channel)] = item
+
+    def require_majority(self) -> None:
+        if self.first is not None and self.lost_rows >= self.kept_rows:
+            error = self.first
+            raise LayoutRefusal(
+                error.code,
+                f"{error}. At least half the rows with readings could not be read. "
+                "Check the time and value columns.",
+                {**error.context, "rows_lost": self.lost_rows, "rows_kept": self.kept_rows},
+            )
+
+    def accounting(self) -> dict[str, Any]:
+        if not self.groups:
+            return {}
+        for key, counts in self.common.items():
+            self.groups[key]["common"] = [
+                {"channel": c, "text": t[:100], "count": n}
+                for (c, t), n in counts.most_common(10)
+                if n > 1
+            ]
+        return {
+            "omissions": list(self.groups.values()),
+            "rows_lost": self.lost_rows,
+            "omitted_channels": sorted(self.channels),
+        }

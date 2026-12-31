@@ -27,6 +27,7 @@ interface FilterChipBarProps {
   onClearAll: () => void;
   facets?: RunFacets;
   experimentName?: string;
+  seedSourceLabel?: string;
 }
 
 type BuilderStep =
@@ -36,12 +37,19 @@ type BuilderStep =
 
 const START_STEP: BuilderStep = { name: 'attribute' };
 
-function facetItems(attribute: FilterAttribute, facets: RunFacets | undefined): PickerItem[] {
+function facetItems(
+  attribute: FilterAttribute,
+  facets: RunFacets | undefined,
+  selected?: string[]
+): PickerItem[] {
   if (!attribute.facet) return [];
   const buckets = facets?.[attribute.facet]?.buckets ?? [];
   return buckets.map((bucket) => ({
     id: String(bucket.value),
-    label: attribute.unitSuffix ? `${bucket.value}${attribute.unitSuffix}` : String(bucket.value),
+    selected: selected?.includes(String(bucket.value)),
+    label:
+      bucket.label ??
+      (attribute.unitSuffix ? `${bucket.value}${attribute.unitSuffix}` : String(bucket.value)),
     note: String(bucket.count),
   }));
 }
@@ -52,10 +60,13 @@ export function FilterChipBar({
   onClearAll,
   facets,
   experimentName,
+  seedSourceLabel,
 }: FilterChipBarProps) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<BuilderStep>(START_STEP);
-  const chips = filterChips(filters, { experimentName });
+  const field = step.name === 'value' ? step.attribute.field : undefined;
+  const selected = field === 'strain' || field === 'medium' ? filters[field] : undefined;
+  const chips = filterChips(filters, { experimentName, seedSourceLabel });
 
   // Only at the experiment step: the list is one request, and a "+ Filter" that never
   // reaches this step must not cost it.
@@ -103,6 +114,13 @@ export function FilterChipBar({
   };
 
   const chooseValue = (attribute: FilterAttribute, operator: string, value: string) => {
+    if (field && selected) {
+      const next = selected.includes(value)
+        ? selected.filter((entry) => entry !== value)
+        : [...selected, value];
+      onFiltersChange({ [field]: next });
+      return;
+    }
     if (attribute.kind === 'status') {
       const parsed = RunStatusSchema.safeParse(value);
       if (!parsed.success) return;
@@ -127,21 +145,36 @@ export function FilterChipBar({
         const ChipIcon = chip.icon;
         return (
           <span key={chip.key} className="contents">
-            {index > 0 ? (
+            {chip.key === 'medium' && filters.strain.length ? (
+              <select
+                aria-label="Match strain and medium"
+                className="bg-card h-6 rounded-md border px-1 text-xs font-medium"
+                value={filters.strainMediumMatch}
+                onChange={(event) =>
+                  onFiltersChange({ strainMediumMatch: event.target.value === 'or' ? 'or' : 'and' })
+                }
+              >
+                <option value="and">and</option>
+                <option value="or">or</option>
+              </select>
+            ) : index > 0 ? (
               <span aria-hidden="true" className="text-muted-foreground/75 px-px text-xs">
                 and
               </span>
             ) : null}
             <span
               data-testid={`filter-chip-${chip.key}`}
-              className="bg-card flex h-[26px] items-center gap-1.5 rounded-md border py-0 pr-1 pl-2 text-xs whitespace-nowrap"
+              className="bg-card flex h-[26px] max-w-full items-center gap-1.5 rounded-md border py-0 pr-1 pl-2 text-xs whitespace-nowrap"
             >
               <span className="text-muted-foreground flex items-center gap-1.5">
                 <ChipIcon aria-hidden="true" className="size-3" />
                 {chip.attribute}
               </span>
               <span className="text-muted-foreground">{chip.operator}</span>
-              <span className={cn('font-medium', chip.mono && 'font-mono tabular-nums')}>
+              <span
+                title={chip.value}
+                className={cn('truncate font-medium', chip.mono && 'font-mono tabular-nums')}
+              >
                 {chip.value}
               </span>
               <button
@@ -221,7 +254,15 @@ export function FilterChipBar({
             <PickerList
               searchLabel={`Choose a ${step.attribute.label.toLowerCase()}`}
               placeholder={`${step.attribute.label}…`}
-              items={facetItems(step.attribute, facets)}
+              items={facetItems(step.attribute, facets, selected)}
+              multiple={Boolean(selected)}
+              footer={
+                selected && (
+                  <Button variant="ghost" size="sm" onClick={close}>
+                    Done
+                  </Button>
+                )
+              }
               emptyLabel="No run in this workspace carries one."
               onSelect={(value) => chooseValue(step.attribute, step.operator, value)}
             />

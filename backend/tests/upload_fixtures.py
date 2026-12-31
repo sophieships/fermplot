@@ -249,7 +249,7 @@ def _staged_reservation(engine, staged_id):
 
 
 @pytest.fixture
-def previewing(requires_postgres, monkeypatch, tmp_path):
+def previewing(source_preview_worker, requires_postgres, monkeypatch, tmp_path):
     headers = {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
     adopt_default_units({"temperature": "C", "ph": "pH", "do": "%"})
     _upload_capacity(engine, tmp_path)

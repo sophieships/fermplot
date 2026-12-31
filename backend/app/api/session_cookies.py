@@ -19,6 +19,7 @@ from app.auth import (
 )
 from app.core.auth_config import AuthMode, get_auth_mode
 from app.core.identity_reads import identity_read
+from app.core.oidc import provider
 from app.core.tokens import access_ttl, issue_access_token, refresh_ttl
 from app.models.domain import User
 from app.schemas.auth import Principal
@@ -141,6 +142,15 @@ def require_session_mode() -> None:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=SESSION_LOGIN_UNAVAILABLE_DETAIL,
         )
+
+
+def password_allowed(db: Session, user: User) -> bool:
+    config = provider()
+    return (
+        not config
+        or not config.admin_password_only
+        or "admin" in _resolve_user_principal(db, user).platform_roles
+    )
 
 
 def find_user_by_email(db: Session, email: str) -> User | None:

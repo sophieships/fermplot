@@ -51,7 +51,7 @@ export const curationAPI = {
 
   listMetricMeasurements: async (
     runId: string,
-    window: { measurementTypeId: string; startHours: number | null; endHours: number | null }
+    window: { measurementTypeId?: string; startHours: number | null; endHours: number | null }
   ) => {
     const { measurements } = await openapiRequest('get', '/api/data/normalized', {
       params: {

@@ -34,6 +34,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
+from app.models.run_events import event_order
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
     EVENTS_HEADER,
@@ -50,7 +51,8 @@ from app.services.csv_safety import (
     FORMULA_TRIGGERS,
     SafeCsvWriter,
 )
-from app.services.run_detail import run_detail_read
+from app.services.notes import export_notes
+from app.services.run_detail import export_run_detail
 from app.services.run_export_sources import (
     Source,
     SourceSelection,
@@ -278,10 +280,8 @@ def iter_run_bundle(
     buffer = _ChunkedBuffer()
     audit_included = "audit" in include and _is_workspace_admin(actor)
     allowed_run_ids = delegated_allowed_run_ids(actor)
-    sources = (
-        resolve_sources(db, run, allowed_run_ids=allowed_run_ids)
-        if "sources" in include
-        else SourceSelection(included=[], omitted=[])
+    sources = resolve_sources(
+        db, run, allowed_run_ids=allowed_run_ids, include_files="sources" in include
     )
     buffer.check()
 
@@ -308,7 +308,7 @@ def run_document(
     db: Session, actor: Principal, run: Run, *, catalog_fingerprint: str | None = None
 ) -> dict[str, object]:
     """Keep the same reviewed quantities in individual and workspace run documents."""
-    detail = run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint)
+    detail = export_run_detail(db, actor, run, catalog_fingerprint=catalog_fingerprint)
     document = detail.model_dump(mode="json", by_alias=True)
     if actor.delegated is None:
         document["quantities"] = [
@@ -328,7 +328,7 @@ def _iter_members(
     audit_included: bool,
     allowed_run_ids: frozenset[UUID] | None = None,
 ) -> Iterator[bytes]:
-    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
         _write_json(
             archive,
             MANIFEST_MEMBER,
@@ -337,11 +337,12 @@ def _iter_members(
         yield from _drain(buffer)
 
         if "metadata" in include:
-            _write_json(
-                archive,
-                "run.json",
-                run_document(db, actor, run),
-            )
+            detail = run_document(db, actor, run)
+            if actor.delegated is None and (
+                notes := list(export_notes(db, run.workspace_id, run.id))
+            ):
+                detail["notes"] = notes
+            _write_json(archive, "run.json", detail)
             yield from _write_json_array(
                 archive,
                 buffer,
@@ -525,6 +526,7 @@ def _manifest(
             "plain_numbers_exempt": True,
         },
         "components": components,
+        **({"import_omissions": sources.reports} if sources.reports else {}),
     }
     if "assays" in include:
         manifest["assay_projection_count"] = (
@@ -548,7 +550,7 @@ def _write_timeseries(
     member_prefix: str = "",
 ) -> Iterator[bytes]:
     series_rows: list[tuple[Any, ...]] = []
-    # Write timeseries.csv before series.csv so channels stream one metric at a time without
+    # Write timeseries.csv before series.csv so channels stream without
     # a second DB pass; every ZIP reader resolves members by name from the central directory.
     with _open_text(archive, f"{member_prefix}timeseries.csv") as stream:
         SafeCsvWriter(stream).writerow(TIMESERIES_HEADER)
@@ -654,6 +656,11 @@ def _assay_projection() -> ColumnElement[bool]:
 
 
 def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
+    for _, _, row in assay_export_rows(db, run):
+        yield row
+
+
+def assay_export_rows(db: Session, run: Run) -> Iterator[tuple[UUID, int | None, tuple[Any, ...]]]:
     catalog = scientific_catalog_fingerprint(db)
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
@@ -700,7 +707,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
                 catalog_fingerprint=catalog,
                 view=view,
             )
-        yield (
+        row = (
             sample.sample_code,
             sample.sample_time_hours,
             sample.sample_ts_utc,
@@ -726,6 +733,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             if result.value_json is not None
             else None,
         )
+        yield sample.id, result.repeat_ordinal, row
 
 
 def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
@@ -733,8 +741,7 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     for event in _keyset_rows(
         query,
         func.coalesce(RunEvent.event_ts_utc, cast("-infinity", RunEvent.event_ts_utc.type)),
-        RunEvent.created_at,
-        RunEvent.id,
+        *event_order(),
     ):
         yield (
             event.id,

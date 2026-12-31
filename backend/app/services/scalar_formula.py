@@ -12,6 +12,7 @@ from app.schemas.retained_inputs import (
     RetainedObservation,
     RetainedScalarResult,
     RetainedWindow,
+    ScalarCensoringBounds,
 )
 from app.schemas.scientific_specs import (
     OBSERVED_METHODS,
@@ -39,7 +40,8 @@ from app.services.timed_calculations import (
     point_change,
 )
 
-_PREVIEW_LIMIT = 4096
+_PREVIEW_LIMIT = 512
+_MAX_CALCULATION_ROWS = 100_000
 _SERIES = {"series_ratio:v1", "series_difference:v1", "linear:v1"}
 
 
@@ -47,6 +49,7 @@ _SERIES = {"series_ratio:v1", "series_difference:v1", "linear:v1"}
 class Readings:
     rows: list[FormulaReading] = field(default_factory=list)
     omitted: int = 0
+    interval: tuple[float, float] | None = None
 
     def capture(
         self,
@@ -54,8 +57,12 @@ class Readings:
         spec: ScientificSpecV1,
         window: RetainedWindow,
         side: str,
+        *,
+        endpoints_only: bool = False,
     ) -> Iterator[RetainedObservation]:
         bounds = selection_bounds(spec, resolved_window_instance(window))
+        if bounds:
+            self.interval = float(bounds[0]), float(bounds[1])
         for record in records:
             if record.exclusion == "acquisition_not_selected":
                 yield record.model_copy(update={"input_key": side})
@@ -70,19 +77,15 @@ class Readings:
             if value is None or not math.isfinite(value):
                 reason = reason or "missing_value"
                 value = None
-            if bounds and (time is None or not bounds[0] <= time <= bounds[1]):
-                if time is not None:
-                    reason = "outside_window"
-                else:
-                    reason = reason or "untimed_observation"
-            if (
-                spec.formula
-                and spec.formula.operation in POINT_METHODS
-                and bounds
-                and time not in bounds
+            if bounds and (
+                (endpoints_only and time not in bounds)
+                or (time is not None and not bounds[0] <= time <= bounds[1])
             ):
-                self.omitted += 1
-            elif len(self.rows) < _PREVIEW_LIMIT:
+                yield record.model_copy(update={"input_key": side})
+                continue
+            if bounds and time is None:
+                reason = reason or "untimed_observation"
+            if len(self.rows) < _MAX_CALCULATION_ROWS:
                 self.rows.append(
                     FormulaReading(
                         instant=record.timestamp_utc,
@@ -95,6 +98,54 @@ class Readings:
             else:
                 self.omitted += 1
             yield record.model_copy(update={"input_key": side})
+
+
+def combined_limits(
+    left: ScalarResult,
+    first: ScalarCensoringBounds | None,
+    right: ScalarResult | None,
+    second: ScalarCensoringBounds | None,
+    operation: str,
+) -> ScalarCensoringBounds | None:
+    """Count consequential detection limits in each source's own basis."""
+    if first is None and second is None:
+        return None
+    lower = upper = 0
+    for result, bounds in ((left, first), (right, second)):
+        if result is None or bounds is None:
+            continue
+        x = result.value
+        if operation in {"sum:v1", "difference:v1", "ratio:v1", "scale:v1"} and x is not None:
+            if (
+                result.method == "max:v1"
+                and bounds.largest_left_limit is not None
+                and bounds.largest_left_limit <= x
+            ):
+                upper += bounds.right_count
+                continue
+            if (
+                result.method == "min:v1"
+                and bounds.smallest_right_limit is not None
+                and bounds.smallest_right_limit >= x
+            ):
+                lower += bounds.left_count
+                continue
+        lower += bounds.left_count
+        upper += bounds.right_count
+    return ScalarCensoringBounds(
+        left_count=lower, right_count=upper, largest_left_limit=None, smallest_right_limit=None
+    )
+
+
+def mark_summary(rows: list[FormulaReading], result: ScalarResult) -> None:
+    """Distinguish reviewed candidates from the reading or ties supplying the value."""
+    for i, row in enumerate(rows):
+        if row.reason is not None or result.value is None:
+            continue
+        if (result.method == "last:v1" and row.hours != result.time_hours) or (
+            result.method in {"min:v1", "max:v1"} and row.value != result.value
+        ):
+            rows[i] = row.model_copy(update={"reason": "not_selected_by_summary"})
 
 
 def arithmetic(operation: str, x: float, y: float) -> float | ReasonCode:
@@ -160,6 +211,7 @@ def _series_value(
     )
     if result.value is None:
         return result.reason or ReasonCode.NO_ELIGIBLE_OBSERVATIONS
+    mark_summary(series.rows, result)
     return result.value
 
 
@@ -173,6 +225,7 @@ def calculate(
     b: Readings,
     acquisition: AcquisitionRead | None,
     partner: AcquisitionRead | None,
+    limits: ScalarCensoringBounds | None,
 ) -> RetainedScalarResult:
     """Combine two frozen summary values and retain the operands of the calculation."""
     formula = spec.formula
@@ -200,6 +253,10 @@ def calculate(
     description = f"{formula.left_name} ({x if x is not None else '—'} {unit}) {symbol} {rhs}"
     if not symbol:
         description = f"{formula.left_name} · {formula.operation}"
+    if symbol:
+        mark_summary(a.rows, left)
+        if right:
+            mark_summary(b.rows, right)
     evidence = CalculationEvidence(
         formula=description, left=a.rows, right=b.rows, omitted=a.omitted + b.omitted
     )
@@ -221,6 +278,19 @@ def calculate(
             description += f" {formula.comparison.replace('_', ' ')} {formula.threshold} {unit}"
         if formula.gap_hours is not None:
             description += f" · maximum gap {formula.gap_hours} h"
+        edges_missing = False
+        if formula.gap_hours is not None:
+            times = [r.hours for r in a.rows if r.hours is not None and r.reason is None]
+            if len(times) >= 2:
+                start, end = min(times), max(times)
+                verb = "integrated" if formula.operation == "area:v1" else "checked"
+                description += f" · {verb} {start:g} to {end:g} h"
+                if a.interval:
+                    lo, hi = a.interval
+                    description += f" of {lo:g} to {hi:g} h"
+                    edges_missing = max(start - lo, hi - end) > formula.gap_hours
+        if acquisition and acquisition.native_origin.kind == "source_relative":
+            description += f" · file clock {acquisition.native_origin.data_source_id}"
         evidence.formula = f"{formula.left_name} · {description}"
         if evidence.omitted:
             outcome = ReasonCode.SERIES_LIMIT
@@ -230,6 +300,8 @@ def calculate(
             and left.reason != ReasonCode.TIED_WINNING_TIME
         ):
             outcome = left.reason or ReasonCode.NO_ELIGIBLE_OBSERVATIONS
+        elif edges_missing:
+            outcome = ReasonCode.CALCULATION_GAP
         elif formula.operation == "area:v1":
             assert formula.gap_hours is not None
             outcome = concentration_area(a.rows, formula.gap_hours, "cells" in unit)
@@ -302,6 +374,12 @@ def calculate(
         )
     else:
         outcome = arithmetic(formula.operation, x, y)
+    for rows in (evidence.left, evidence.right, evidence.series or []):
+        if len(rows) > _PREVIEW_LIMIT:
+            evidence.omitted += len(rows) - _PREVIEW_LIMIT
+            del rows[_PREVIEW_LIMIT // 2 : -(_PREVIEW_LIMIT // 2)]
+    if limits and (limits.left_count or limits.right_count):
+        outcome = ReasonCode.CALCULATION_CENSORED
     reason = outcome if isinstance(outcome, ReasonCode) else None
     result = ScalarResult(
         left.run_id,

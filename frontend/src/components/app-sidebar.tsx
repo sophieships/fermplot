@@ -17,8 +17,8 @@ import {
   IconUpload,
   IconUserPlus,
 } from '@tabler/icons-react';
-import { Link, useLocation } from '@tanstack/react-router';
-import type * as React from 'react';
+import { Link, useLocation, useRouter } from '@tanstack/react-router';
+import * as React from 'react';
 import { FermplotMark } from '@/components/brand/fermplot-mark';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { NavGroup, type NavItem } from '@/components/nav-group';
@@ -32,6 +32,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import { usePendingAccessRequestCount } from '@/hooks/use-pending-access-request-count';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
@@ -53,27 +54,30 @@ interface NavGroupSpec {
 
 // Every secondary item opens a dialog through the registry: an inline Dialog here opened
 // two modal layers at once (see KeyboardShortcutsProvider).
-function NavSecondaryItemButton({
-  item,
-  openModal,
-}: {
-  item: NavSecondaryItem;
-  openModal: (modalId: ModalId) => void;
-}): React.ReactElement {
+function NavSecondaryItemButton({ item }: { item: NavSecondaryItem }): React.ReactElement {
+  const { openModal, preloadModal } = useKeyboardShortcuts();
   return (
-    <SidebarMenuButton tooltip={item.title} onClick={() => openModal(item.modalId)}>
+    <SidebarMenuButton
+      tooltip={item.title}
+      onMouseEnter={() => preloadModal(item.modalId)}
+      onFocus={() => preloadModal(item.modalId)}
+      onClick={() => openModal(item.modalId)}
+    >
       <item.icon />
       <span>{item.title}</span>
     </SidebarMenuButton>
   );
 }
 
-const reportItems: NavItem[] = [{ title: 'Reports', url: '/reports', icon: IconReport }];
+const dailyItems: NavItem[] = [
+  { title: 'Dashboard', url: '/', icon: IconLayoutDashboard },
+  { title: 'Upload', url: '/upload', icon: IconUpload },
+  { title: 'Runs', url: '/runs', icon: IconRoute2 },
+  { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
+];
 
 const analyzeItems: NavItem[] = [
   { title: 'Experiments', url: '/experiments', icon: IconFlask },
-  { title: 'Runs', url: '/runs', icon: IconRoute2 },
-  { title: 'Compare', url: '/analytics/compare', icon: IconGitCompare },
   { title: 'Analytics', url: '/analytics', icon: IconChartBar },
 ];
 const artifactItems: NavItem[] = [
@@ -81,8 +85,7 @@ const artifactItems: NavItem[] = [
   { title: 'Boards', url: '/boards', icon: IconLayoutBoard },
 ];
 
-const dataItems: NavItem[] = [
-  { title: 'Upload', url: '/upload', icon: IconUpload },
+const setupItems: NavItem[] = [
   { title: 'Data library', url: '/data-library', icon: IconDatabase },
   { title: 'Metrics', url: '/data-library/metrics', icon: IconRulerMeasure },
   { title: 'Source profiles', url: '/data-library/source-profiles', icon: IconFileSettings },
@@ -107,17 +110,23 @@ function navGroups(
   const groups: NavGroupSpec[] = [
     {
       key: 'primary',
-      items: [{ title: 'Dashboard', url: '/', icon: IconLayoutDashboard }],
+      items: dailyItems,
     },
     {
       key: 'analyze',
       label: 'Analyze',
-      items: [...analyzeItems, ...(artifactsEnabled ? artifactItems : [])],
+      items: [
+        ...analyzeItems,
+        ...(artifactsEnabled ? artifactItems : []),
+        ...(reportsEnabled
+          ? [{ title: 'Reports', url: '/reports' as const, icon: IconReport }]
+          : []),
+      ],
     },
     {
-      key: 'data',
-      label: 'Data',
-      items: [...dataItems, ...(reportsEnabled ? reportItems : [])],
+      key: 'setup',
+      label: 'Setup',
+      items: setupItems,
     },
   ];
 
@@ -140,7 +149,12 @@ function navGroups(
 }
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): React.ReactElement {
-  const { openModal } = useKeyboardShortcuts();
+  const { openMobile, setOpenMobile } = useSidebar();
+  const router = useRouter();
+  React.useEffect(() => {
+    if (!openMobile) return;
+    return router.subscribe('onResolved', () => setOpenMobile(false));
+  }, [openMobile, router, setOpenMobile]);
   const { principal } = useCurrentUser();
   const pathname = useLocation({ select: (location) => location.pathname });
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
@@ -179,7 +193,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
           <SidebarMenu>
             {navSecondary.map((item) => (
               <SidebarMenuItem key={item.title}>
-                <NavSecondaryItemButton item={item} openModal={openModal} />
+                <NavSecondaryItemButton item={item} />
               </SidebarMenuItem>
             ))}
           </SidebarMenu>

@@ -1,12 +1,29 @@
 # Run and experiment calculations
 
+## Operation definitions
+
+In the following definitions x and y have the same reviewed unit. Division by zero refuses.
+
+| Operation | Definition |
+| --- | --- |
+| `sum:v1`, `difference:v1`, `ratio:v1` | x + y, x − y, x / y on two named summaries. |
+| `scale:v1`, `linear:v1` | f x on a summary, f x + b on each reading. |
+| `series_ratio:v1`, `series_difference:v1` | x / y or x − y on exact sample or time pairs. |
+| `change:v1`, `log_change:v1` | y − x or ln(y/x) at two exact hours. |
+| `change_difference:v1` | First counter change minus second counter change. |
+| `two_point_rate:v1`, `two_point_log_rate:v1` | Linear or log change divided by elapsed hours. |
+| `first_reach:v1`, `episodes:v1` | First matching time or count of consecutive groups of hits. |
+| `duration:v1` | Sum of adjacent intervals with both ends matching. |
+| `after_peak:v1` | First strictly lower reading time after the first global maximum. |
+| `area:v1` | Σ Δt (x + y)/2 over adjacent concentrations, in days for cell density. |
+
 ## Arithmetic on declared summaries
 
 A formula copies its named definitions and evaluates them together at the current
 run revision. Recompute reads corrections. Editing or deleting a source declaration
 does not edit a copy. Each operand uses its own approved acquisition, quality and
 window. Only observations admitted by the selected summary contribute. Exclusions
-stay in the input manifest. The displayed evidence lists up to 4,096 readings per
+stay in the input manifest. The displayed evidence lists up to 512 readings per
 operand and states how many additional rows the manifest holds.
 
 For two summaries in the **same catalog unit**, `sum:v1` is x + y,
@@ -33,7 +50,9 @@ are listed and excluded. A zero divisor refuses the summary. There is no time
 tolerance. The chosen summary operates on calculated points only.
 
 The calculated series is evidence of a declaration, never a measurement channel.
-It retains at most 4,096 rows per input and refuses longer series. A correction
+All selected observations contribute before limiting the displayed evidence to
+the first and last 256 rows per table. The manifest retains the source records.
+A window above 100,000 rows per input refuses to bound working memory. A correction
 marks the old result stale. Recompute rebuilds the series from the new snapshot.
 These operations have no effect on previously reported values.
 
@@ -59,7 +78,9 @@ counts groups of consecutive hits, including a group already in progress
 at the first reading. The condition is explicitly >, ≥, < or ≤. `duration:v1`
 sums the widths of adjacent intervals with **both** endpoints qualifying.
 It does not estimate crossing times or extend past the observed span.
-A gap over the declared maximum refuses duration. `after_peak:v1` reports
+A gap over the declared maximum refuses duration and area, including the gaps from
+the requested edges to the first and last observations. The reported span uses
+observations only. A file-relative time names the originating file clock. `after_peak:v1` reports
 the first strictly lower observation after the first global maximum, skipping
 a plateau. No hit means zero episodes but no first time. Missing, withheld,
 untimed, censored or repeated observations in the window refuse the sequence.

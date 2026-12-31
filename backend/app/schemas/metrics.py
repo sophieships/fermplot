@@ -9,10 +9,18 @@ from pydantic import MISSING, BaseModel, ConfigDict, Field, field_validator, mod
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
 from app.core.quantity_kinds import QuantityKind
-from app.schemas.common import JsonInteger, ResponseModel, StrictNumber
+from app.schemas.common import (
+    Closed,
+    Digest,
+    JsonInteger,
+    ResponseModel,
+    StrictNumber,
+    allow_omitted_response_fields,
+)
 from app.services.quality_rules import validate_rule_configs
 
 Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
+MetricName = Annotated[str, Field(min_length=1, max_length=100, pattern=r"\S")]
 AnalysisRole = Literal["biomass", "product", "substrate", "peak"]
 
 
@@ -54,7 +62,7 @@ class MetricBase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str = Field(..., max_length=100)
+    display_name: MetricName
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -100,7 +108,7 @@ class MetricUpdate(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str | MISSING = Field(MISSING, max_length=100)
+    display_name: MetricName | MISSING = MISSING
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -138,12 +146,32 @@ class MetricUpdate(BaseModel):
         return self
 
 
+class MetricApproval(Closed):
+    review_digest: Digest
+    absent_unit: Literal["withhold", "adopt_canonical"]
+
+
+class CalculationReview(ResponseModel):
+    status: Literal["approved", "pending", "needs_unit", "invalid_unit", "operator_review"]
+    unit: str | None = None
+    dimension: str | None = None
+    conversion: str | None = None
+    source_units: list[str] | None = None
+    absent_unit: Literal["withhold", "adopt_canonical"] | None = None
+    review_digest: Digest | None = None
+
+
 class MetricResponse(MetricBase, ResponseModel):
     """Full metric response with all fields."""
 
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    model_config = ConfigDict(
+        from_attributes=True,
+        populate_by_name=True,
+        json_schema_extra=allow_omitted_response_fields("calculation"),
+    )
 
-    display_name: str = Field(..., validation_alias="name")
+    calculation: CalculationReview | None = Field(default=None, exclude_if=lambda v: v is None)
+    display_name: str = Field(min_length=1)
     validation_min: Optional[float] = Field(None, validation_alias="valid_range_min")
     validation_max: Optional[float] = Field(None, validation_alias="valid_range_max")
     id: UUID
@@ -199,7 +227,7 @@ class MetricListItem(ResponseModel):
 
     id: UUID
     code: str = Field(..., min_length=1)
-    display_name: str = Field(..., validation_alias="name", min_length=1)
+    display_name: str = Field(min_length=1)
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
     method: Optional[str] = Field(None, max_length=100)
@@ -220,5 +248,6 @@ class MetricListResponse(OffsetPage):
     """Paginated list of metrics."""
 
     paging_after = "metrics"
+    approved_codes: list[str] = Field(default_factory=list)
     metrics: list[MetricListItem]
     total: int = Field(..., ge=0)

@@ -2,7 +2,7 @@
 // refreshes once and retries, and goes to /login only when the refresh is refused.
 
 import { z } from 'zod';
-import { authMode } from '@/lib/auth-mode';
+import { authMode, oidcMode } from '@/lib/auth-mode';
 import { removeSignedInStorage } from '@/lib/storage';
 import { type APIError, NetworkError, TimeoutError } from './errors';
 import { problemDetail } from './problem';
@@ -42,17 +42,24 @@ export function isAuthRoute(pathname: string): boolean {
   );
 }
 
+export function oidcResult(): string | null {
+  if (!oidcMode() || typeof window === 'undefined' || window.location.pathname !== '/login')
+    return null;
+  return new URLSearchParams(window.location.search).get('oidc');
+}
+
 /**
  * Whether a 401 from this URL triggers one refresh-and-retry. Matched on the path suffix:
  * `baseURL` may be relative (`/api`) or absolute, and tests pass either.
  */
 export function shouldAttemptRefresh(url: string): boolean {
   if (!sessionAuthEnabled()) return false;
-  // Auth routes expect an anonymous visitor; refreshing there is a refused refresh (a
-  // backend warning and a rate-limit hit) on every visit.
-  if (typeof window !== 'undefined' && isAuthRoute(window.location.pathname)) return false;
   if (!URL.canParse(url, PLACEHOLDER_ORIGIN)) return false;
   const { pathname } = new URL(url, PLACEHOLDER_ORIGIN);
+  // Linking returns to login with a live session even if the access token expired at the provider.
+  if (typeof window !== 'undefined' && isAuthRoute(window.location.pathname)) {
+    return oidcResult() !== null && pathname.endsWith('/auth/me');
+  }
   return !NO_REFRESH_ENDPOINTS.some((endpoint) => pathname.endsWith(endpoint));
 }
 
@@ -136,12 +143,13 @@ export function refreshSession(): Promise<boolean> {
  * Hard navigation, not the router: this runs outside any React tree, and a reload drops the
  * dead session's query caches. No-op on the auth routes, so a 401 on /login never loops.
  */
-export function redirectToLogin(): void {
+export function redirectToLogin(expired: boolean): void {
   if (!sessionAuthEnabled() || typeof window === 'undefined') return;
   const { pathname, search } = window.location;
   if (isAuthRoute(pathname)) return;
   removeSignedInStorage();
-  window.location.assign(loginHref(`${pathname}${search}`));
+  const href = loginHref(`${pathname}${search}`);
+  window.location.assign(expired ? href + '&expired=1' : href);
 }
 
 export function resetSessionRefreshForTests(): void {

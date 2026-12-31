@@ -50,6 +50,9 @@ export type RunEligibilityExclusion = Schemas['RunEligibilityExclusion'];
 export type RunEventSummary = Schemas['RunEventSummary'];
 export type KindedRunEventSummary = Schemas['KindedRunEventSummary'];
 export type ClassifiedRunEvent = Schemas['ClassifiedRunEventRead'];
+export type EventFile = Schemas['EventFile'];
+export type EventConfirmation = Schemas['EventConfirmation'];
+export type EventPreview = Schemas['EventPreview'];
 export type RunEventUpdate = Schemas['RunEventUpdate'];
 export type RunOperationModeUpdate = Schemas['RunOperationModeUpdate'];
 export type RunEventsResponse = Schemas['RunEventsResponse'];
@@ -83,11 +86,15 @@ export interface RunsListParams {
   scale_l_min?: number;
   scale_l_max?: number;
   organism?: string;
+  strain?: string[];
+  medium?: string[];
+  strain_medium_match?: 'and' | 'or';
   product?: string;
   model_key?: string;
   operation_mode?: string;
   campaign?: string;
   seed?: number;
+  seed_source?: string;
   tag?: readonly string[];
   sort?: RunSortField;
   order?: RunSortOrder;
@@ -106,7 +113,7 @@ function localMidnight(value: string | undefined, dayOffset: number): string | u
 
 // The backend reads a date-only bound as a UTC day, but the runs table shows start dates in
 // the reader's zone, so the day is sent as the reader's local midnights.
-function listQuery(params: RunsListParams) {
+export function listQuery(params: RunsListParams) {
   return {
     ...params,
     ids: params.ids?.slice(),
@@ -139,7 +146,19 @@ export interface RunDataParams {
   end_hours?: number;
 }
 
+export type PcaRequest = Schemas['PcaRequest'];
+export type PcaResponse = Schemas['PcaResponse'];
+
 export const runsAPI = {
+  seedTrain: () => openapiRequest('get', '/api/seed-links', {}),
+  editSeedLinks: (runId: string, body: Schemas['SeedLinkChange'], key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/seed-links', {
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+      body,
+    }),
+  pca: (body: PcaRequest, config: RequestConfig = {}) =>
+    openapiRequest('post', '/api/runs/compare/pca', { body }, config),
+
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     openapiRequest(
       'get',
@@ -223,6 +242,18 @@ export const runsAPI = {
       config
     ),
 
+  previewEvents: (runId: string, body: EventFile) =>
+    openapiRequest('post', '/api/runs/{run_id}/event-import/preview', {
+      params: { path: { run_id: runId } },
+      body,
+    }),
+
+  importEvents: (runId: string, body: EventConfirmation, key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/event-import', {
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+      body,
+    }),
+
   eventKinds: (config: RequestConfig = {}) => openapiRequest('get', '/api/event-kinds', {}, config),
 
   operationModes: (config: RequestConfig = {}) =>
@@ -276,21 +307,6 @@ export const runsAPI = {
       },
       config
     ),
-  quantityInputs: (runId: string, suspect: boolean, config: RequestConfig = {}) =>
-    openapiRequest(
-      'get',
-      '/api/runs/{run_id}/quantities/inputs',
-      {
-        cache: 'no-store',
-        params: { path: { run_id: runId }, query: { include_suspect: suspect } },
-      },
-      config
-    ),
-  previewQuantity: (runId: string, spec: QuantitySpec) =>
-    openapiRequest('post', '/api/runs/{run_id}/quantities/preview', {
-      body: spec,
-      params: { path: { run_id: runId } },
-    }),
   writeQuantity: (runId: string, body: QuantityCommand, key: string) =>
     openapiRequest('post', '/api/runs/{run_id}/quantities', {
       body,

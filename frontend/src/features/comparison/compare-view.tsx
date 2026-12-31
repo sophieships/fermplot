@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
 import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
 import { parseMetricPreset, presetForSelection } from '@/lib/metric-presets';
+import { toast } from '@/lib/toast';
 import { comparisonRunLimit } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
@@ -17,12 +18,14 @@ import { CohortSummaryTable } from './components/cohort-summary-table';
 import { CompareAxisNote } from './components/compare-axis-note';
 import { CompareCohortStrip } from './components/compare-cohort-strip';
 import { CompareControls } from './components/compare-controls';
+import { CompareGasPicker } from './components/compare-gas-picker';
 import { CompareHeader } from './components/compare-header';
-import { CompareGasPicker, CompareQuantities } from './components/compare-run-controls';
+import { CompareQuantities } from './components/compare-run-controls';
 import { CompareSaveSelection } from './components/compare-save-selection';
 import { CompareEmptyState, CompareSkeleton } from './components/compare-states';
 import { ComparisonEmptyResult } from './components/comparison-empty-result';
 import { FailedRunBanner } from './components/failed-run-banner';
+import { TreatmentAssignments } from './components/treatment-assignments';
 import { useCohortPanels } from './hooks/use-cohort-panels';
 import { useCompareExports } from './hooks/use-compare-exports';
 import { useComparisonParams } from './hooks/use-comparison-params';
@@ -68,6 +71,10 @@ const TreatmentSummaryTable = dynamic(
   { loading: () => <></> }
 );
 
+const ComparePca = dynamic(() => import('./components/compare-pca'), {
+  loading: () => <Skeleton className="h-72 w-full" />,
+});
+
 export default function CompareView() {
   const params = useComparisonParams();
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
@@ -88,6 +95,7 @@ export default function CompareView() {
   } = params;
 
   const [addRunsOpen, setAddRunsOpen] = useState<boolean | null>(null);
+  const [pca, setPca] = useState(false);
   const [gasMetric, setGasMetric] = useState('none');
   const [showMembers, setShowMembers] = useState(false);
   const overlayChoice = useState<readonly string[] | null>(null);
@@ -228,7 +236,7 @@ export default function CompareView() {
     });
   }, [comparison]);
 
-  const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError } =
+  const { figure, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError } =
     useCompareExports({
       panels,
       alignment: appliedKind ? eventAlignmentId(appliedKind) : alignment,
@@ -263,9 +271,13 @@ export default function CompareView() {
     if (last && selectedRunIds.length === 0 && !params.snapshot) restore(last);
   }, [isWorkspaceReady, scopeKey, selectedRunIds, params.snapshot, restore]);
 
-  const header = (
+  if (pca) {
+    return <ComparePca key={scopeKey} initialRuns={selectedRunIds} onClose={() => setPca(false)} />;
+  }
+
+  const seriesHeader = (
     <CompareHeader
-      runCount={selectedRunIds.length}
+      runs={cohort}
       plottedMetricCount={plottedCodes.length}
       availableMetricCount={metrics.length}
       xDomain={xDomain}
@@ -296,6 +308,15 @@ export default function CompareView() {
         />
       }
     />
+  );
+
+  const header = (
+    <>
+      {seriesHeader}
+      <Button className="mb-3" variant="secondary" onClick={() => setPca(true)}>
+        Run similarity (PCA)
+      </Button>
+    </>
   );
 
   const retryFailed = () => {
@@ -343,6 +364,8 @@ export default function CompareView() {
         highlight={highlight}
         onAddRuns={() => setAddRunsOpen(true)}
       />
+
+      {group === 'treatment' && comparison && <TreatmentAssignments comparison={comparison} />}
 
       {failedRunIds.size > 0 && (
         <FailedRunBanner
@@ -401,7 +424,7 @@ export default function CompareView() {
 
       {group === 'run' && (
         <div className="mt-3">
-          <CompareGasPicker gasMetric={gasMetric} setGasMetric={setGasMetric} />
+          <CompareGasPicker value={gasMetric} onChange={setGasMetric} />
         </div>
       )}
       {group === 'run' && comparison && !params.snapshot && (
@@ -469,6 +492,7 @@ export default function CompareView() {
           </div>
         ) : viewMode === 'overlay' ? (
           <CompareOverlay
+            overlayNotes={figure.overlayNotes}
             panels={panels}
             cohortRunCount={treatments.length || selectedRunIds.length}
             group={group}
@@ -493,7 +517,7 @@ export default function CompareView() {
             units={units}
             slotColor={slotColor}
             highlightRunId={highlight.runId}
-            onExportPanel={exportPanel}
+            figure={figure}
             onExportCsv={exportCsv}
             onViewAsTable={setTableCode}
           />

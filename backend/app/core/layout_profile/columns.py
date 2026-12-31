@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Literal
 
@@ -17,9 +19,19 @@ UNIT_CHARS = 50
 SERIES_LABEL_CHARS = 100
 
 ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other"]
+UnreadReason = Literal["text", "comment", "other", "setpoint", "flag", "side", "labview_comment"]
 TimestampFormat = Literal[
-    "iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm", "mm/dd/yyyy hh:mm"
+    "iso8601",
+    "dd.mm.yyyy hh:mm:ss",
+    "mm/dd/yyyy hh:mm:ss am/pm",
+    "mm/dd/yyyy hh:mm",
+    "day_first",
+    "month_first",
+    "year_first",
+    "unix_s",
+    "unix_ms",
+    "excel_1900",
+    "excel_1904",
 ]
 
 
@@ -28,6 +40,7 @@ class Timestamp(GrammarModel):
 
     kind: Literal["timestamp"]
     format: TimestampFormat
+    clock_column: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
 
     def zero(self) -> str:
         """Return what its times count from: none, as each names its own instant."""
@@ -49,6 +62,7 @@ class ElapsedHms(GrammarModel):
     """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
 
     kind: Literal["elapsed_hms"]
+    minutes_first: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
     def zero(self) -> str:
         """Return what its times count from: the zero the run's elapsed time shares."""
@@ -114,6 +128,11 @@ class SeriesKeyColumn(GrammarModel):
     """A column whose value names the series a row belongs to."""
 
     role: Literal["series_key"]
+
+    parts: tuple[Annotated[int, Field(ge=0)], ...] = Field(default=(), exclude_if=lambda v: not v)
+    restarts: tuple[Annotated[int, Field(ge=0)], ...] = Field(
+        default=(), exclude_if=lambda v: not v
+    )
 
 
 class TagColumn(GrammarModel):
@@ -188,11 +207,39 @@ class SampleStorageColumn(GrammarModel):
     ] = None
 
 
+UNREAD_TEXTS = 100
+UNREAD_TEXT_CHARS = 100
+
+
+class RowLabels(GrammarModel):
+    """Skip rows whose trimmed ``columns[column]`` cell matches ``texts`` (case-sensitive)."""
+
+    column: int = Field(ge=0)
+    texts: tuple[Annotated[str, Field(min_length=1, max_length=UNREAD_TEXT_CHARS)], ...] = Field(
+        min_length=1, max_length=UNREAD_TEXTS
+    )
+
+    @field_validator("texts")
+    @classmethod
+    def _distinct_texts(cls, texts: tuple[str, ...]) -> tuple[str, ...]:
+        padded = sorted(text for text in texts if text != text.strip())
+        if padded:
+            raise ValueError(f"unread texts {padded} have surrounding whitespace")
+        repeated = sorted(text for text, count in Counter(texts).items() if count > 1)
+        if repeated:
+            raise ValueError(f"unread texts {repeated} repeat")
+        return tuple(sorted(texts))
+
+    def holds(self, text: str) -> bool:
+        return text.strip() in self.texts
+
+
 class UnreadColumn(GrammarModel):
     """A column that cannot be read as numbers, with the reason."""
 
     role: Literal["unread"]
     reason: UnreadReason
+    repeated: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 Column = Annotated[
@@ -218,3 +265,59 @@ def reads_numbers(column: Column) -> bool:
     if isinstance(column, SampleStorageColumn):
         return column.origin is not None
     return isinstance(column, TimeColumn | ValueColumn | AnalyteColumn | SampleVolumeColumn)
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Column positions left unread (exempt from cell rules) when reading selected series.
+
+    Attributes:
+        unread: Positions skipped in every row (unselected value/time columns under series labels).
+        key: Series-key column position when filtering rows by key, or None.
+        series: Series keys whose rows are read.
+        elsewhere: Positions skipped in non-matching rows (all except key, identifier, unread_rows).
+    """
+
+    unread: frozenset[int] = frozenset()
+    key: int | None = None
+    series: frozenset[str] = frozenset()
+    elsewhere: frozenset[int] = frozenset()
+
+    def outside(self, key: str) -> frozenset[int]:
+        """Return the positions unread in a row whose trimmed series key is ``key``."""
+        return self.unread if key in self.series else self.elsewhere
+
+
+class NumberFormat(GrammarModel):
+    decimal: Literal[".", ","]
+    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
+    missing: tuple[str, ...] = ()
+
+    @field_validator("missing")
+    @classmethod
+    def _distinct_markers(cls, missing: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not marker or marker != marker.strip() for marker in missing):
+            raise ValueError("a missing marker is blank or has surrounding whitespace")
+        folded = Counter(marker.casefold() for marker in missing)
+        if any(count > 1 for count in folded.values()):
+            raise ValueError("missing markers repeat, ignoring case")
+        return tuple(sorted(missing))
+
+
+Position = Annotated[int, Field(ge=0)]
+
+
+class SourceQuality(GrammarModel):
+    pairs: tuple[tuple[Position, Position], ...] = ()
+    exclude: tuple[tuple[Position, str], ...] = ()
+    zero_good: tuple[tuple[Position, bool], ...] = ()
+    uncertain_codes: tuple[Position, ...] = Field(default=(), exclude_if=lambda v: not v)
+    unknown: Literal["questionable", "bad"] = "questionable"
+
+    def validate_positions(self, width: int) -> None:
+        if (
+            any(q >= width for q in self.uncertain_codes)
+            or any(max(p, q) >= width or p == q for p, q in self.pairs)
+            or any(p >= width for p, _ in (*self.exclude, *self.zero_good))
+        ):
+            raise ValueError("a quality rule names an invalid column")

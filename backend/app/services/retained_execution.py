@@ -38,7 +38,7 @@ from app.schemas.retained_inputs import (
     ScalarSnapshotContext,
     ScalarSourceEvidence,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
+from app.schemas.scientific_specs import POINT_METHODS, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead
 from app.services import retained_publication, retained_records, scalar_formula
 from app.services.pilot_catalogue_plans import plan_admission_refusal
@@ -85,7 +85,7 @@ PREVIEW_LOCK_MS = 250
 PREVIEW_ROW_LIMIT = 1_000_000
 
 
-RESOLVER_VERSION = 13
+RESOLVER_VERSION = 14
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
@@ -280,12 +280,19 @@ def _stream_scalar_snapshot(
         )
         window = resolve_window(db, run, acquisition, given.selection.window)
         unresolved = bool(acq_reason or issue or window.kind == "unresolved")
-        stream = retained_records.ScalarObservationStream(given, window)
+        endpoints_only = bool(
+            spec.formula and spec.formula.operation in POINT_METHODS | {"change_difference:v1"}
+        )
+        stream = retained_records.ScalarObservationStream(
+            given, window, endpoints_only=endpoints_only
+        )
         raw = source_input.records(
             RecordContext(acquisition, unresolved, given, units, run, checkpoint)
         )
         records = stream.observations(
-            readings.capture(raw, given, window, side) if spec.formula else raw,
+            readings.capture(raw, given, window, side, endpoints_only=endpoints_only)
+            if spec.formula
+            else raw,
             limit=remaining,
             writer=writer,
         )
@@ -310,11 +317,15 @@ def _stream_scalar_snapshot(
     result, acquisition, acq_reason, acq_count, window, censoring = reduce_input(
         spec, inputs, approval, unit_reason, a, "left"
     )
-    partner = partner_acquisition = None
+    partner = partner_acquisition = partner_bounds = None
     if right and partner_approval and partner_metric is not None:
         other_issue = output_reason(right, partner_approval, units, metric=partner_metric)
-        partner, partner_acquisition, *_rest = reduce_input(
+        partner, partner_acquisition, *_, partner_bounds = reduce_input(
             right, sources[1], partner_approval, other_issue, b, "right"
+        )
+    if spec.formula:
+        censoring = scalar_formula.combined_limits(
+            result, censoring, partner, partner_bounds, spec.formula.operation
         )
     if writer is not None:
         writer.flush()
@@ -376,6 +387,7 @@ def _stream_scalar_snapshot(
             b,
             acquisition,
             partner_acquisition,
+            censoring,
         )
         if spec.formula
         else RetainedScalarResult.from_result(result),
@@ -397,6 +409,7 @@ def prepare_retained_scalar(
     catalogue_plan: PilotCataloguePlan | UUID,
     storage_root: Path,
     spec_version_id: UUID | None = None,
+    run_quantity: bool = False,
 ) -> retained_publication.PreparedScalarExecution:
     """Stream and freeze scalar evidence under a caller-held reservation without publishing it."""
     workspace_id = active_workspace(actor).id
@@ -423,7 +436,7 @@ def prepare_retained_scalar(
             writer=writer,
         )
         choices = (
-            result_choices(db, spec_version_id, snapshot.context)
+            result_choices(db, spec_version_id, snapshot.context, run_quantity=run_quantity)
             if spec_version_id is not None
             else None
         )

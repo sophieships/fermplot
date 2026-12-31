@@ -25,7 +25,7 @@ CLASSIFICATION = {
         "metadata": "original_storage_key storage_key provenance_chunk_ordinal",
     },
     RetainedScalarResult: {
-        "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours evaluator_version fit titer_basis titer_partners calculated",
+        "science": "method outcome accounting value reason origin_ids tie_count time_hours event_time_hours distance_hours censoring reporting_limit evaluator_version fit titer_basis titer_partners calculated",
         "identity": "run_id",
         "metadata": "implementation_digest",
     },
@@ -90,7 +90,14 @@ def science_fields(model, record):
             "partner_acquisition",
             "partner_approval",
         },
-        RetainedScalarResult: {"fit", "titer_basis", "titer_partners", "calculated"},
+        RetainedScalarResult: {
+            "fit",
+            "titer_basis",
+            "titer_partners",
+            "calculated",
+            "censoring",
+            "reporting_limit",
+        },
         RetainedObservation: {
             "titer_partner",
             "input_key",

@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +20,7 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { isValidationError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import type { StatusMeta } from '@/lib/status';
+import { toast } from '@/lib/toast';
 import { PUBLICATION_RENDER_OPTIONS } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { usePublicationReview } from '../hooks/use-publication-review';

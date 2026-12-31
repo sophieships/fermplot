@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -22,6 +21,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useRevisionConfirmation } from '@/hooks/use-revision-confirmation';
 import { isAPIError } from '@/lib/api/errors';
 import { DOCUMENT_GRID, documentItemClasses } from '@/lib/render/document-layout';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import {
   BOARD_ITEM_LIMIT,

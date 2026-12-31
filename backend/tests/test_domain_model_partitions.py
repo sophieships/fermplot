@@ -8,10 +8,12 @@ from app.models.base import Base
 
 _PARTITION_MODULES = (
     "core",
+    "oidc",
     "analysis",
     "experiment_conditions",
     "experiments",
     "runs",
+    "reference_sets",
     "responses",
     "response_definitions",
     "response_spec_metrics",
@@ -26,6 +28,7 @@ _PARTITION_MODULES = (
     "clock_alignment",
     "run_calibrations",
     "run_gas",
+    "notes",
     "run_opening_amounts",
     "run_quantities",
     "run_events",

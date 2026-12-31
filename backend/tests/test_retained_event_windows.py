@@ -1,5 +1,6 @@
 """Event windows resolve catalog identities."""
 
+from base64 import b64encode
 from datetime import timedelta
 from uuid import uuid4
 
@@ -266,3 +267,39 @@ def test_an_event_span_publishes_only_the_runs_with_ordered_unique_events(event_
     ):
         scalar = cells[run_id]["scalar"]
         assert (scalar["outcome"], scalar["reason"], scalar["value"]) == (outcome, reason, None)
+
+
+def test_reimport_keeps_event_bound_to_a_saved_response(event_window_study):
+    client, experiment_id, response, add_run, _, _ = event_window_study
+    run_id, _ = add_run("Bound log", [])
+    path = f"/api/runs/{run_id}/event-import"
+
+    def preview(label):
+        body = {
+            "filename": "events.csv",
+            "content": b64encode(f"Time,Event\n11,{label}".encode()).decode(),
+            "columns": {"time": 0, "label": 1, "clock": {"kind": "elapsed", "unit": "h"}},
+        }
+        reviewed = client.post(f"{path}/preview", json=body)
+        assert reviewed.status_code == 200, reviewed.text
+        return {**body, "digest": reviewed.json()["digest"]}, reviewed.json()["changes"]
+
+    file, _ = preview("Induction")
+    confirmed = client.post(path, json=file, headers={"Idempotency-Key": str(uuid4())})
+    assert confirmed.status_code == 200, confirmed.text
+    event_id = client.get(f"/api/runs/{run_id}/events").json()["events"][0]["id"]
+    response["spec"]["selection"]["window"]["event"] = {
+        "policy": "explicit_per_run:v1",
+        "bindings": [{"run_id": run_id, "event_id": event_id, "event_kind": "induction"}],
+    }
+    saved = _put_responses(client, experiment_id, {"responses": [response]})
+    assert saved.status_code == 200, saved.text
+    revised, changes = preview("Transfer")
+    assert [(r["action"], r["keep"]) for r in changes] == [
+        ("new", None),
+        ("gone", "Kept link to a saved response"),
+    ]
+    applied = client.post(path, json=revised, headers={"Idempotency-Key": str(uuid4())})
+    assert applied.status_code == 200, applied.text
+    events = client.get(f"/api/runs/{run_id}/events").json()["events"]
+    assert {e["id"]: e["event_kind"] for e in events}[event_id] == "induction"

@@ -50,7 +50,15 @@ export function CalculationDetails({
           </div>
         )}
         {evidence.omitted > 0 && (
-          <div>{evidence.omitted} additional readings in the full snapshot</div>
+          <div>
+            Showing {evidence.left.length + evidence.right.length + (evidence.series?.length ?? 0)}{' '}
+            of{' '}
+            {evidence.left.length +
+              evidence.right.length +
+              (evidence.series?.length ?? 0) +
+              evidence.omitted}{' '}
+            input and calculated rows
+          </div>
         )}
       </details>
     </div>

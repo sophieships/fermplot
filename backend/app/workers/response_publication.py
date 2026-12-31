@@ -44,6 +44,7 @@ from app.schemas.auth import Principal
 from app.schemas.prepared_study import FreshnessReason
 from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedScalarResult, ValueChangeCause
+from app.services.analysis_conventions import current_analysis_convention
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.pilot_plan_selection import active_plan
@@ -135,6 +136,11 @@ class ResponseGuard(ClaimGuard):
             if (
                 run.status == ARCHIVED_RUN_STATUS
                 or run.data_revision != self.subject.run_data_revision
+                or (
+                    self.subject.spec["schema_version"] == 2
+                    and current_analysis_convention(db).document_digest
+                    != self.job.payload["convention_digest"]
+                )
             ):
                 raise JobRefused(ResponseFailureCode.DEPENDENCIES_CHANGED)
         else:

@@ -36,8 +36,11 @@ from app.services.balance.retained import (
     ResponsePlanAdmission,
     balance_approvals,
 )
-from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
-from app.services.pilot_plan_selection import active_plan_registration, current_schema
+from app.services.pilot_plan_selection import (
+    active_plan_registration,
+    current_schema,
+    registered_plan,
+)
 from app.services.response_implementations import response_implementation_digests
 from app.services.response_input_digests import (
     ResponseCatalogue,
@@ -207,14 +210,10 @@ def prepared_refresh_dependencies(
     references: dict[UUID, Row[UUID, str, datetime | None]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
     """Return eligible (run_id, response_id) dependencies for system refresh, or empty dict."""
-    if (
-        not experiment_allows_system_refresh(experiment.status)
-        or plan is None
-        or changed_plan_rows(db, plan, epoch) is not None
-    ):
+    if not experiment_allows_system_refresh(experiment.status) or plan is None:
         return {}
     result = {}
-    admission = ResponsePlanAdmission(db, plan.plan)
+    admission = ResponsePlanAdmission(db, plan, epoch)
     for response in responses:
         spec = specs[response.id]
         if admission.spec_refusal(spec.spec):
