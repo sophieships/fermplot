@@ -25,6 +25,7 @@ from app.core.layout_profile.columns import (
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.executor import MAX_RECORDS, _Execution, read_file
 from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.record_batch import RecordBatch
 from app.core.layout_profile.refusal import (
     LAYOUT_SAMPLE_CODE_MISSING,
     LAYOUT_UNIT_CONFLICT,
@@ -183,12 +184,12 @@ class _SampleExecution(_Execution):
                 )
             if isinstance(when, ParsedTimestamp) and isinstance(self.table, SheetTable):
                 self.table.timestamp_context(index, self.time_position)
-            count = len(self.rows) + len(self.records)
+            count = len(self.rows) + self.buffer.count
             limit = self.preview_limit if self.preview_limit is not None else MAX_RECORDS
             if count >= limit:
                 raise bound_refusal("records", limit, count + 1, row=index + 1)
             if self.preview_limit is not None:
-                self.records.append(
+                self.buffer.append(
                     self._record(
                         index, cells, position, self.time_position, when, metric, unit, value
                     )
@@ -383,9 +384,14 @@ def read_samples(data: bytes, profile: LayoutProfile, *, timezone: str | None) -
 
 
 def preview_samples(
-    data: bytes, profile: LayoutProfile, timezone: str | None, *, limit: int
+    data: bytes,
+    profile: LayoutProfile,
+    timezone: str | None,
+    *,
+    limit: int,
+    batch: RecordBatch | None = None,
 ) -> ParseResult:
     """Read assay channels for a bounded preview, validating the sample fields as well."""
     execution = _SampleExecution(profile, read_file(data, profile), timezone, preview_limit=limit)
-    execution.run()
+    execution.run(batch)
     return execution.result(None, None)

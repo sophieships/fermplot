@@ -46,6 +46,7 @@ from app.core.layout_profile.matching import Known, match
 from app.core.layout_profile.named_columns import schema_header
 from app.core.layout_profile.proposal import Proposal, QuestionKind, answer
 from app.core.layout_profile.proposer import propose, propose_sheet
+from app.core.layout_profile.record_batch import RecordBatch
 from app.core.layout_profile.refusal import (
     CHANNEL_RULE_SETPOINT_MISMATCH,
     LAYOUT_BOUND_EXCEEDED,
@@ -117,6 +118,7 @@ __all__ = [
     "Proposal",
     "QuestionKind",
     "ReadBlock",
+    "RecordBatch",
     "SAMPLE_CODE_CHARS",
     "Series",
     "SeriesKeyColumn",
