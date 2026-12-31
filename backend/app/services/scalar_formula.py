@@ -1,0 +1,190 @@
+"""One arithmetic step over summaries from the same scientific snapshot."""
+
+import math
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from app.models.domain import Unit
+from app.schemas.retained_inputs import (
+    CalculationEvidence,
+    FormulaReading,
+    RetainedObservation,
+    RetainedScalarResult,
+    RetainedWindow,
+    ScalarCensoringBounds,
+)
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.formula_units import compatible_result_unit
+from app.services.retained_records import resolved_window_instance
+from app.services.scientific_methods import (
+    ObservationAccounting,
+    ScalarResult,
+    selection_bounds,
+)
+from app.services.scientific_outcomes import REASON_OUTCOME, Outcome, ReasonCode
+
+_PREVIEW_LIMIT = 512
+
+
+@dataclass
+class Readings:
+    rows: list[FormulaReading] = field(default_factory=list)
+    omitted: int = 0
+
+    def capture(
+        self,
+        records: Iterable[RetainedObservation],
+        spec: ScientificSpecV1,
+        window: RetainedWindow,
+        side: str,
+    ) -> Iterator[RetainedObservation]:
+        bounds = selection_bounds(spec, resolved_window_instance(window))
+        for record in records:
+            time = record.evaluation_time_hours.decode()
+            if time is not None and not math.isfinite(time):
+                time = None
+            value = record.output_value.decode() if record.output_value else None
+            reason: str | None = record.exclusion
+            if not reason and record.quality not in spec.selection.quality:
+                reason = "quality_excluded"
+            if value is None or not math.isfinite(value):
+                reason = reason or "missing_value"
+                value = None
+            if bounds and (time is None or not bounds[0] <= time <= bounds[1]):
+                reason = reason or "outside_window"
+            if len(self.rows) < _PREVIEW_LIMIT:
+                self.rows.append(
+                    FormulaReading(hours=time, value=value, sample=record.sample_id, reason=reason)
+                )
+            else:
+                self.omitted += 1
+            yield record.model_copy(update={"input_key": side})
+
+
+def combined_limits(
+    left: ScalarResult,
+    first: ScalarCensoringBounds | None,
+    right: ScalarResult | None,
+    second: ScalarCensoringBounds | None,
+    operation: str,
+) -> ScalarCensoringBounds | None:
+    """Count consequential detection limits in each source's own basis."""
+    if first is None and second is None:
+        return None
+    lower = upper = 0
+    for result, bounds in ((left, first), (right, second)):
+        if result is None or bounds is None:
+            continue
+        x = result.value
+        if operation in {"sum:v1", "difference:v1", "ratio:v1", "scale:v1"} and x is not None:
+            if (
+                result.method == "max:v1"
+                and bounds.largest_left_limit is not None
+                and bounds.largest_left_limit <= x
+            ):
+                upper += bounds.right_count
+                continue
+            if (
+                result.method == "min:v1"
+                and bounds.smallest_right_limit is not None
+                and bounds.smallest_right_limit >= x
+            ):
+                lower += bounds.left_count
+                continue
+        lower += bounds.left_count
+        upper += bounds.right_count
+    return ScalarCensoringBounds(
+        left_count=lower, right_count=upper, largest_left_limit=None, smallest_right_limit=None
+    )
+
+
+def mark_summary(rows: list[FormulaReading], result: ScalarResult) -> None:
+    """Distinguish reviewed candidates from the reading or ties supplying the value."""
+    for i, row in enumerate(rows):
+        if row.reason is not None or result.value is None:
+            continue
+        if (result.method == "last:v1" and row.hours != result.time_hours) or (
+            result.method in {"min:v1", "max:v1"} and row.value != result.value
+        ):
+            rows[i] = row.model_copy(update={"reason": "not_selected_by_summary"})
+
+
+def arithmetic(operation: str, x: float, y: float) -> float | ReasonCode:
+    """Apply one binary operation, never substituting for a zero denominator."""
+    if operation == "ratio:v1":
+        if not y:
+            return ReasonCode.ZERO_DIVISOR
+        value = x / y
+    elif operation == "sum:v1":
+        value = x + y
+    elif operation == "difference:v1":
+        value = x - y
+    elif operation == "scale:v1":
+        value = x * y
+    else:
+        raise ValueError("Unknown arithmetic operation")
+    return value if math.isfinite(value) else ReasonCode.NON_FINITE_VALUE
+
+
+def calculate(
+    spec: ScientificSpecV1,
+    units: dict[UUID, Unit],
+    kind: str | None,
+    left: ScalarResult,
+    right: ScalarResult | None,
+    a: Readings,
+    b: Readings,
+    limits: ScalarCensoringBounds | None,
+) -> RetainedScalarResult:
+    """Combine two frozen summary values and retain the operands of the calculation."""
+    formula = spec.formula
+    assert formula
+    basis = units.get(formula.input_unit_id)
+    unit = basis.symbol if basis is not None else "?"
+    symbol = {"ratio:v1": "÷", "sum:v1": "+", "difference:v1": "−", "scale:v1": "×"}[
+        formula.operation
+    ]
+    x = left.value
+    y = right.value if right else formula.factor
+    factor_unit = "unitless" if formula.factor_unit == "1" else formula.factor_unit
+    rhs = f"{formula.factor} {factor_unit}"
+    accounting = left.accounting
+    if right and formula.right:
+        other = units.get(formula.right.unit_id)
+        other_unit = other.symbol if other is not None else "?"
+        rhs = f"{formula.right.name} ({y if y is not None else '—'} {other_unit})"
+        accounting = ObservationAccounting(
+            **{
+                key: getattr(left.accounting, key) + getattr(right.accounting, key)
+                for key in ObservationAccounting.__dataclass_fields__
+            }
+        )
+    description = f"{formula.left_name} ({x if x is not None else '—'} {unit}) {symbol} {rhs}"
+    mark_summary(a.rows, left)
+    if right:
+        mark_summary(b.rows, right)
+    evidence = CalculationEvidence(
+        formula=description, left=a.rows, right=b.rows, omitted=a.omitted + b.omitted
+    )
+    outcome: float | ReasonCode
+    if not compatible_result_unit(formula, spec.output.unit_id, units, kind):
+        outcome = ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+    elif x is None or y is None:
+        outcome = (
+            left.reason or (right.reason if right else None) or ReasonCode.NO_ELIGIBLE_OBSERVATIONS
+        )
+    else:
+        outcome = arithmetic(formula.operation, x, y)
+    if limits and (limits.left_count or limits.right_count):
+        outcome = ReasonCode.CALCULATION_CENSORED
+    reason = outcome if isinstance(outcome, ReasonCode) else None
+    result = ScalarResult(
+        left.run_id,
+        left.method,
+        REASON_OUTCOME[reason] if reason is not None else Outcome.VALUE,
+        accounting,
+        value=outcome if isinstance(outcome, float) else None,
+        reason=reason,
+    )
+    return RetainedScalarResult.from_result(result).model_copy(update={"calculated": evidence})

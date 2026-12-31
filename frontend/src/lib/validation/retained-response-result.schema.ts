@@ -4,6 +4,8 @@ import { MethodNameSchema, TiterBasisSchema } from './experiment-responses.schem
 
 export const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
 export const ReasonCodeSchema = z.enum([
+  'calculation_censored',
+  'zero_divisor',
   'output_unit_incompatible',
   'acquisition_none_eligible',
   'acquisition_ambiguous',
@@ -105,6 +107,13 @@ export const RateIntervalSchema = z.object({
   interval_high: z.number().finite().nullable(),
 });
 
+const ReadingSchema = z.object({
+  hours: z.number().finite().nullable(),
+  value: z.number().finite().nullable(),
+  sample: UuidSchema.nullable(),
+  reason: z.string().nullable(),
+});
+
 export const RetainedScalarResultSchema = z
   .object({
     run_id: UuidSchema,
@@ -118,6 +127,14 @@ export const RetainedScalarResultSchema = z
     time_hours: z.number().finite().nullable(),
     event_time_hours: z.number().finite().nullable(),
     distance_hours: z.number().finite().nullable(),
+    calculated: z
+      .object({
+        formula: z.string(),
+        left: z.array(ReadingSchema),
+        right: z.array(ReadingSchema),
+        omitted: CountSchema,
+      })
+      .optional(),
     censoring: z.enum(['left', 'right']).optional(),
     reporting_limit: z.number().finite().optional(),
     evaluator_version: z.union([
@@ -191,6 +208,14 @@ export const RetainedBalanceResultSchema = z
     sources: z.array(z.string()),
     solution: z.string().nullable(),
     size_g: z.number().nullable(),
+    calculated: z
+      .object({
+        formula: z.string(),
+        left: z.array(ReadingSchema),
+        right: z.array(ReadingSchema),
+        omitted: CountSchema,
+      })
+      .optional(),
     evaluator_version: CountSchema,
     unit: z.enum([
       '1',

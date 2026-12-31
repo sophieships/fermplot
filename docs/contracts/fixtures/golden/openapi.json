@@ -7409,6 +7409,41 @@
         "title": "BrowserErrorReport",
         "type": "object"
       },
+      "CalculationEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "formula": {
+            "title": "Formula",
+            "type": "string"
+          },
+          "left": {
+            "items": {
+              "$ref": "#/components/schemas/FormulaReading"
+            },
+            "title": "Left",
+            "type": "array"
+          },
+          "omitted": {
+            "title": "Omitted",
+            "type": "integer"
+          },
+          "right": {
+            "items": {
+              "$ref": "#/components/schemas/FormulaReading"
+            },
+            "title": "Right",
+            "type": "array"
+          }
+        },
+        "required": [
+          "formula",
+          "left",
+          "right",
+          "omitted"
+        ],
+        "title": "CalculationEvidence",
+        "type": "object"
+      },
       "CalculationReview": {
         "properties": {
           "absent_unit": {
@@ -20235,34 +20270,132 @@
         "title": "ForgotPasswordRequest",
         "type": "object"
       },
-      "Formula": {
+      "Formula-Input": {
         "additionalProperties": false,
-        "description": "A composition read from a formula: moles of each element per mole, charge and ash.\n\nFor an empirical formula a mole is a carbon mole. The ash fraction is the share of dry\nmass the formula does not describe.",
+        "description": "A single operation with explicit observation units and no nesting.",
         "properties": {
-          "ash_fraction": {
-            "default": 0.0,
-            "title": "Ash Fraction",
-            "type": "number"
+          "factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
           },
-          "charge": {
-            "default": 0,
-            "title": "Charge",
-            "type": "integer"
+          "factor_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "g/L per OD"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor Unit"
           },
-          "elements": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "title": "Elements",
-            "type": "object"
+          "input_unit_id": {
+            "format": "uuid",
+            "title": "Input Unit Id",
+            "type": "string"
+          },
+          "left_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Left Name",
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "sum:v1",
+              "difference:v1",
+              "ratio:v1",
+              "scale:v1"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "right": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Operand-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "elements",
-          "charge",
-          "ash_fraction"
+          "operation",
+          "input_unit_id",
+          "left_name"
         ],
         "title": "Formula",
+        "type": "object"
+      },
+      "FormulaReading": {
+        "additionalProperties": false,
+        "properties": {
+          "hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "hours",
+          "value",
+          "sample",
+          "reason"
+        ],
+        "title": "FormulaReading",
         "type": "object"
       },
       "GasConstant": {
@@ -26333,6 +26466,144 @@
         "title": "OpeningAmountEvidence",
         "type": "object"
       },
+      "Operand-Input": {
+        "additionalProperties": false,
+        "description": "A named summary copied by value, never a lookup of another result.",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/SpecInput-Input"
+          },
+          "method": {
+            "enum": [
+              "last:v1",
+              "sample_mean:v1",
+              "min:v1",
+              "max:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "quality": {
+            "items": {
+              "enum": [
+                "good",
+                "suspect"
+              ],
+              "type": "string"
+            },
+            "title": "Quality",
+            "type": "array"
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          },
+          "window": {
+            "discriminator": {
+              "mapping": {
+                "all": "#/components/schemas/AllWindow-Input",
+                "interval": "#/components/schemas/IntervalWindow"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllWindow-Input"
+              },
+              {
+                "$ref": "#/components/schemas/IntervalWindow"
+              }
+            ],
+            "title": "Window"
+          }
+        },
+        "required": [
+          "name",
+          "input",
+          "window",
+          "quality",
+          "method",
+          "unit_id"
+        ],
+        "title": "Operand",
+        "type": "object"
+      },
+      "Operand-Output": {
+        "additionalProperties": false,
+        "description": "A named summary copied by value, never a lookup of another result.",
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/SpecInput-Output"
+          },
+          "method": {
+            "enum": [
+              "last:v1",
+              "sample_mean:v1",
+              "min:v1",
+              "max:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "quality": {
+            "items": {
+              "enum": [
+                "good",
+                "suspect"
+              ],
+              "type": "string"
+            },
+            "title": "Quality",
+            "type": "array"
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          },
+          "window": {
+            "discriminator": {
+              "mapping": {
+                "all": "#/components/schemas/AllWindow-Output",
+                "interval": "#/components/schemas/IntervalWindow"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllWindow-Output"
+              },
+              {
+                "$ref": "#/components/schemas/IntervalWindow"
+              }
+            ],
+            "title": "Window"
+          }
+        },
+        "required": [
+          "name",
+          "input",
+          "window",
+          "quality",
+          "method",
+          "unit_id"
+        ],
+        "title": "Operand",
+        "type": "object"
+      },
       "OperationModeSourceOrigin": {
         "additionalProperties": false,
         "description": "The source that declared a run's operating mode.",
@@ -31521,6 +31792,14 @@
       "QuantityInputs": {
         "additionalProperties": false,
         "properties": {
+          "calculation_units": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Calculation Units",
+            "type": "object"
+          },
           "data_revision": {
             "pattern": "^(0|[1-9][0-9]*)$",
             "title": "Data Revision",
@@ -33197,6 +33476,8 @@
       "ReasonCode": {
         "description": "Closed stable codes explaining every non-value outcome.",
         "enum": [
+          "calculation_censored",
+          "zero_divisor",
           "insufficient_rate_observations",
           "degenerate_rate_time",
           "output_unit_incompatible",
@@ -39384,6 +39665,16 @@
         "properties": {
           "accounting": {
             "$ref": "#/components/schemas/RetainedAccounting"
+          },
+          "calculated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalculationEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "censoring": {
             "anyOf": [
@@ -46314,6 +46605,26 @@
               }
             ]
           },
+          "partner_acquisition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partner_approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PilotMetricApproval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "plan": {
             "$ref": "#/components/schemas/RetainedPlanIdentity"
           },
@@ -46866,6 +47177,16 @@
             ],
             "title": "Calculation"
           },
+          "formula": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Formula-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "input": {
             "$ref": "#/components/schemas/ScalarSpecInput-Input"
           },
@@ -46918,6 +47239,16 @@
               }
             ],
             "title": "Calculation"
+          },
+          "formula": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/app__schemas__scientific_specs__Formula-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "input": {
             "$ref": "#/components/schemas/ScalarSpecInput-Output"
@@ -53358,7 +53689,7 @@
           {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Formula"
+                "$ref": "#/components/schemas/app__core__composition__Formula"
               },
               {
                 "type": "null"
@@ -59808,6 +60139,36 @@
         "title": "WorkspaceAccess",
         "type": "object"
       },
+      "app__core__composition__Formula": {
+        "additionalProperties": false,
+        "description": "A composition read from a formula: moles of each element per mole, charge and ash.\n\nFor an empirical formula a mole is a carbon mole. The ash fraction is the share of dry\nmass the formula does not describe.",
+        "properties": {
+          "ash_fraction": {
+            "default": 0.0,
+            "title": "Ash Fraction",
+            "type": "number"
+          },
+          "charge": {
+            "default": 0,
+            "title": "Charge",
+            "type": "integer"
+          },
+          "elements": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Elements",
+            "type": "object"
+          }
+        },
+        "required": [
+          "elements",
+          "charge",
+          "ash_fraction"
+        ],
+        "title": "Formula",
+        "type": "object"
+      },
       "app__schemas__analysis_choice_records__PersonOrigin": {
         "additionalProperties": false,
         "description": "The person who set the value and where and when they did so.",
@@ -59895,6 +60256,76 @@
           "at"
         ],
         "title": "PersonOrigin",
+        "type": "object"
+      },
+      "app__schemas__scientific_specs__Formula-Output": {
+        "additionalProperties": false,
+        "description": "A single operation with explicit observation units and no nesting.",
+        "properties": {
+          "factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          },
+          "factor_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "g/L per OD"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor Unit"
+          },
+          "input_unit_id": {
+            "format": "uuid",
+            "title": "Input Unit Id",
+            "type": "string"
+          },
+          "left_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Left Name",
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "sum:v1",
+              "difference:v1",
+              "ratio:v1",
+              "scale:v1"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "right": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Operand-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "operation",
+          "input_unit_id",
+          "left_name"
+        ],
+        "title": "Formula",
         "type": "object"
       }
     }

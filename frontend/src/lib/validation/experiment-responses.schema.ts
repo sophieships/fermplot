@@ -177,6 +177,34 @@ const CalculationSchema = z.discriminatedUnion('method', [
     .strict(),
 ]);
 
+const FormulaSchema = z
+  .object({
+    operation: z.enum(['ratio:v1', 'sum:v1', 'difference:v1', 'scale:v1']),
+    left_name: Label.max(100),
+    input_unit_id: UuidSchema,
+    factor: z.number().finite().nullish(),
+    factor_unit: z.enum(['1', 'g/L per OD']).nullish(),
+    right: z
+      .object({
+        name: Label.max(100),
+        input: z
+          .object({
+            metric_id: UuidSchema,
+            source_kind: SourceKindSchema,
+            acquisition_selection: AcquisitionSelectionSchema,
+            assay_method: Label.nullable(),
+          })
+          .strict(),
+        method: z.enum(['last:v1', 'sample_mean:v1', 'min:v1', 'max:v1']),
+        unit_id: UuidSchema,
+        window: z.union([WindowSchema.options[0], WindowSchema.options[1]]),
+        quality: z.array(SelectableQualitySchema).min(1),
+      })
+      .strict()
+      .nullish(),
+  })
+  .strict();
+
 export const ScientificSpecV1Schema = z
   .object({
     schema_version: z.literal(1),
@@ -184,6 +212,7 @@ export const ScientificSpecV1Schema = z
     selection: SpecSelectionSchema,
     calculation: CalculationSchema,
     output: SpecOutputSchema,
+    formula: FormulaSchema.nullish(),
   })
   .strict()
   .refine(
