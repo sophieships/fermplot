@@ -87,7 +87,10 @@ def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
         if "value" in roles[position] and not long:
             channels.setdefault(sheet.header[position], position)
         if "tag" in roles[position]:
-            for _, text in sheet.cells(position):
+            for _, cells in sheet.all_rows():
+                if len(channels) >= CANDIDATE_CHANNELS:
+                    break
+                text = cells[position]
                 if text.strip():
                     channels.setdefault(text.strip(), position)
     return list(channels.items())[:CANDIDATE_CHANNELS]
@@ -266,7 +269,7 @@ def inspect_staged_file(
             raise _no_sheets(sheet)
         admit_size(row, "delimited")
         inspected.data = path.read_bytes()
-        table = read_sheet(inspected.data, header_row)
+        table = read_sheet(inspected.data, header_row, draft=True)
         return inspected.drafted(db, table, propose_sheet(table))
     except LayoutRefusal as exc:
         if exc.code in CHOICE_REFUSALS:
@@ -295,7 +298,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
         elif name.endswith(DELIMITED_EXTENSIONS):
             admit_size(row, "delimited")
             inspected.data = data
-            draft = read_sheet(data, None)
+            draft = read_sheet(data, header_only=True)
     except (LayoutRefusal, Refusal):
         draft = None
     found = inspected.matched(db, draft, staging=True)
