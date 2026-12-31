@@ -24,7 +24,7 @@ from app.core.layout_profile import (
     read_result,
     unique_assay_rows,
 )
-from app.core.numeric_cells import CellReading, read_cell
+from app.core.numeric_cells import MISSING_MARKERS, CellReading, read_cell
 from app.core.profiled_samples import ProfiledSamplesReader
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
@@ -280,7 +280,7 @@ def _parse_row(
         raise AssayCSVError(f"Row {row_number}: unit is required")
     value_raw = row["value"].strip()
     censoring = None
-    if value_raw.casefold() in NONDETECTS:
+    if value_raw.casefold() in NONDETECTS or value_raw.casefold() in MISSING_MARKERS:
         value = None
     elif value_raw.startswith(("<", ">", "≤", "≥")):
         try:
@@ -392,6 +392,7 @@ def _rows_from_records(
     return [
         _parse_row(record, column_set, row_number=line_number, interpretation=interpretation)
         for line_number, record in records
+        if record["value"].strip()
     ]
 
 
