@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import type { BatchFile, BatchReason } from '@/lib/api/endpoints/source-files';
+import { countLabel } from '@/lib/count-label';
 import { downloadFile } from '@/lib/download';
 import { humanizeCode } from '@/lib/status';
 import { useBatchIngest } from '../hooks/use-batch-ingest';
@@ -155,7 +156,7 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
       {batch.files.map((file) =>
         file.omitted_readings ? (
           <p key={file.position} className="text-warning text-sm">
-            {file.filename} · {file.omitted_readings} readings left out
+            {file.filename} · {countLabel(file.omitted_readings, 'reading')} left out
           </p>
         ) : null
       )}

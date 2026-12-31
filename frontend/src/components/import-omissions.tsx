@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
+import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import type { RunDataSource } from '@/lib/api/endpoints/data-sources';
 import { formatCount } from '@/lib/format-number';
@@ -38,7 +39,7 @@ function Reason({ group, load }: { group: Group; load?: LoadOmissions }) {
           </li>
         ))}
       </ul>
-      {page.isError && <p role="alert">Could not load these readings. Try again.</p>}
+      {page.isError && <LoadError error={page.error} onRetry={() => page.mutate(page.variables)} />}
       {load && group.items.length > 0 && (
         <TablePagination
           label="Readings left out"
