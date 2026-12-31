@@ -31,5 +31,5 @@ export function JobOutput({ job }: { job: IngestionJobListItem }): React.ReactEl
       </Link>
     );
   }
-  return <span className="tabular-nums">{formatCount(job.row_count)} rows</span>;
+  return <span className="tabular-nums">{formatCount(job.row_count)} readings</span>;
 }

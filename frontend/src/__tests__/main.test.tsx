@@ -46,7 +46,7 @@ describe('app boot', () => {
     await boot();
 
     expect(await screen.findByText('fermPlot is temporarily unavailable')).toBeInTheDocument();
-    expect(screen.getByText(/API Error: 503/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(api.requestsTo('get', '/api/auth/me')).toHaveLength(0);
   });
 });

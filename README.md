@@ -1,5 +1,7 @@
 # fermPlot
 
+[Install fermPlot for your lab](docs/self-host.md) · Docker on Linux or Mac, no build required.
+
 [![Checks on main](https://img.shields.io/github/checks-status/sophieships/fermplot/main?label=checks%20on%20main)](https://github.com/sophieships/fermplot/commits/main)
 [![Release](https://img.shields.io/github/v/release/sophieships/fermplot)](https://github.com/sophieships/fermplot/releases/latest)
 [![Coverage](https://codecov.io/gh/sophieships/fermplot/graph/badge.svg?branch=main)](https://app.codecov.io/gh/sophieships/fermplot)
@@ -7,8 +9,8 @@
 [![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsophieships%2Ffermplot%2Fmain%2Fbackend%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python)](backend/pyproject.toml)
 
 fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel). Upload
-online bioreactor exports and offline lab assays; every file is parsed in full or refused
-with exact row, column, and cell coordinates. Retained source files, ingested channels, and
+online bioreactor exports and offline lab assays; review the table layout, source cells, and rows
+left out before importing. Retained source files, ingested channels, and
 scientist point overrides stay separate so plots, comparisons, material balances,
 experiments, and exported run bundles remain traceable.
 

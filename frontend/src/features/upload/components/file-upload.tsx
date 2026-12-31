@@ -20,11 +20,10 @@ import { isAssayReader, useReadChoices } from '../hooks/use-read-choices';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { fileIdentity } from '../lib/upload-destination';
 import { AmbrStationOptions } from './ambr-station-options';
-import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { FileDropZone, isSystemFile } from './file-drop-zone';
-import { LazyLayoutReview } from './lazy-layout-review';
+import { LazyAssayReaderMap, LazyLayoutReview } from './lazy-readers';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
@@ -400,7 +399,7 @@ export default function FileUpload({
       )}
 
       {firstFile && isAssayReader(readAs) && (
-        <AssayReaderMap
+        <LazyAssayReaderMap
           key={`${scopeKey}:${fileIdentity(firstFile)}`}
           file={firstFile}
           reader={readAs}

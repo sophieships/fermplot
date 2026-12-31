@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { fileIdentity, StageFiles } from '@/features/upload';
 import { logError } from '@/lib/error-utils';
+import { importText } from '@/lib/import-message';
 import { useDropStage } from '../hooks/use-drop-stage';
 import type { DropItem } from '../lib/drop';
 import {
@@ -56,7 +57,7 @@ export function ExperimentDrop({
             'error' in item
               ? item.error
               : duplicates.has(item.file)
-                ? 'Already in this drop.'
+                ? importText('duplicate_staged')
                 : (staging.outcomeOf(item.file) ?? read?.error);
           return (
             <li
@@ -66,7 +67,7 @@ export function ExperimentDrop({
               <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                 <strong>{item.path}</strong>
                 {file && staging.failure === file && (
-                  <p role="alert">Could not remove the staged file. Try again.</p>
+                  <p role="alert">{importText('drop_remove_failed')}</p>
                 )}
                 {read && !read.duplicate && <div>{readingLabel(read)}</div>}
                 {problem ? (

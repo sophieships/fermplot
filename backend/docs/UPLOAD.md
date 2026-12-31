@@ -41,6 +41,10 @@ content, with metric choices for the keys in the full file.
   (`workbook`; `.xls`/`.xlsm`/`.xlsb` are refused). Profiles with ambiguous repeated
   headers require per-file series preview approval. `GET /api/upload/limits` reports
   allowed extensions, media types, and size bounds.
+  For BioLector delimited tables with a Type column, confirm that M rows hold readings.
+  The preview lists K and R rows as unread with their original row numbers. Only these
+  declared types may differ in width. Check the named row if another type occurs or
+  an M row differs from the header width.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

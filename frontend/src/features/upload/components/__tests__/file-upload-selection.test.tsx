@@ -222,11 +222,13 @@ describe('FileUpload without upload permission', () => {
     expect(screen.queryByText('Drop files, a folder or a ZIP here')).toBeNull();
   });
 
-  it('offers the browse label and drop zone when uploads are allowed', async () => {
+  it('offers the browse button and drop zone when uploads are allowed', async () => {
     await renderUpload();
 
-    expect(screen.queryByRole('button', { name: 'Browse for files' })).toBeNull();
-    expect(screen.getByText('Browse for files')).toBeInTheDocument();
+    const opened = vi.fn();
+    screen.getByLabelText('Browse for files').addEventListener('click', opened);
+    fireEvent.click(screen.getByRole('button', { name: 'Browse for files' }));
+    expect(opened).toHaveBeenCalledOnce();
     expect(screen.getByText('Drop files, a folder or a ZIP here')).toBeInTheDocument();
   });
 

@@ -6,7 +6,9 @@ import {
 } from '@/lib/api/endpoints/source-files';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { isAPIError } from '@/lib/api/errors';
+import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { importText } from '@/lib/import-message';
 
 export interface Reading {
   id: string;
@@ -33,8 +35,11 @@ export function readingLabel(read: Reading) {
 }
 
 export function fileProblem(error: unknown) {
-  if (isAPIError(error) && error.status === 413)
-    return 'Too large to read. Split the file and try again.';
+  if (isAPIError(error)) {
+    const code = problemCode(error.body);
+    if (code) return importText(code);
+    if (error.status === 413) return importText('upload_too_large');
+  }
   return getApiErrorMessage(error);
 }
 
@@ -74,6 +79,9 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
   }
   const matched = inspection.matches.length || inspection.library?.length;
   const kind = matched || header?.suggestion ? 'layout' : (plain ?? 'layout');
-  const error = !matched && !header?.suggestion && !plain ? inspection.refusal?.message : undefined;
+  const error =
+    !matched && !header?.suggestion && !plain && inspection.refusal
+      ? importText(inspection.refusal.code)
+      : undefined;
   return { ...row, inspection, kind, suggestion: header?.suggestion ?? undefined, error };
 }

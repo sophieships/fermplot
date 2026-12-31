@@ -191,6 +191,22 @@ describe('NavUser', () => {
     await user.click(screen.getByRole('menuitemradio', { name: 'Company Scientist' }));
     expect(selectDevPersona).toHaveBeenCalledWith('company-scientist');
   });
+  it('asks the owner for their current password before linking', async () => {
+    setAuthMode('jwt', 'enabled');
+    signedInAs = developer;
+    const user = userEvent.setup();
+    await renderNav();
+    await user.click(screen.getByRole('button', { name: /developer@fermplot.local/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Link institution account' }));
+    const password = await screen.findByLabelText('Current fermPlot password');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toBeRequired();
+    expect(password).toHaveValue('');
+    await user.type(password, 'test-password');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('offers Sign out at the bottom of the menu under jwt mode', async () => {
     const signOut = vi.fn().mockResolvedValue(undefined);
     signedInAs = { ...developer, signOut };

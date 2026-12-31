@@ -15,8 +15,8 @@ import { createAppRouter } from '@/router';
 const root = createRoot(document.getElementById('root') as HTMLElement);
 
 authAPI.mode().then(
-  ({ mode, privacy_notice_url }) => {
-    setAuthMode(mode);
+  ({ mode, privacy_notice_url, oidc }) => {
+    setAuthMode(mode, oidc);
     setPrivacyNoticeUrl(privacy_notice_url ?? null);
     root.render(
       <StrictMode>

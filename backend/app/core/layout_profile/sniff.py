@@ -11,15 +11,16 @@ from dataclasses import dataclass, field
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.container import (
     DELIMITERS,
-    data_rows,
     decode,
     loose_cells,
     split_lines,
 )
+from app.core.layout_profile.delimited_rows import data_rows
 from app.core.layout_profile.grammar import (
     DelimitedContainer,
     Delimiter,
     Encoding,
+    UnreadRows,
     WorkbookContainer,
 )
 from app.core.layout_profile.refusal import (
@@ -79,6 +80,9 @@ class Sheet:
     stray: frozenset[int] = frozenset()
     label: Callable[[int, int], str] | None = None
     leading: tuple[tuple[int, list[str]], ...] = ()
+
+    records: UnreadRows | None = None
+    omitted: tuple[tuple[int, str], ...] = ()
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
@@ -184,6 +188,39 @@ def _units_row(lines: list[str], char: str, width: int, found: int) -> tuple[int
     return found, None
 
 
+def _record_table(
+    lines: list[str], char: str, header_row: int | None, container: DelimitedContainer
+) -> Sheet | None:
+    for index, line in enumerate(lines[:SAMPLE_LINES]):
+        if header_row is not None and index + 1 != header_row:
+            continue
+        header = tuple(cell.strip() for cell in loose_cells(line, char))
+        if len(header) < 2 or header[0].casefold() not in {"type", "record type"}:
+            continue
+        types = {
+            cells[0].strip() for line in lines[index + 1 :] if (cells := loose_cells(line, char))
+        }
+        omitted = types.intersection({"K", "R"})
+        if not omitted or "M" not in types:
+            return None
+        rule = UnreadRows(column=0, texts=tuple(sorted(omitted)), reading="M")
+        next(data_rows(lines, index, char, len(header)))
+        rows = data_rows(lines, index + 1, char, len(header), records=rule)
+        readings: list[tuple[int, list[str]]] = []
+        skipped: list[tuple[int, str]] = []
+        for row, cells in rows:
+            if cells is None:
+                continue
+            if rule.holds(cells[0]):
+                skipped.append((row, cells[0].strip()))
+            else:
+                readings.append((row, cells))
+        return Sheet(
+            container, index, header, None, tuple(readings), records=rule, omitted=tuple(skipped)
+        )
+    return None
+
+
 def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     """Return the table a delimited export holds, its header at ``header_row`` when given.
 
@@ -199,6 +236,10 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     lines = split_lines(text)
     delimiter, width = _delimiter(lines)
     char = DELIMITERS[delimiter]
+    container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
+    records = _record_table(lines, char, header_row, container)
+    if records is not None:
+        return records
     if header_row is None:
         header_index, units_index = _units_row(lines, char, width, _header(lines, char, width))
     else:
@@ -212,5 +253,4 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
     body = tuple((index, cells) for index, cells in rows if cells is not None)
-    container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
     return Sheet(container, header_index, header, units, body)
