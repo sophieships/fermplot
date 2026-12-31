@@ -313,7 +313,9 @@ class _Draft:
                 if stored is not None
                 else type_time(p, header, cells, self.decimal, None if units is None else units[p])
             )
-            if not header:
+            if self.sheet.records and p == self.sheet.records.column:
+                self._set(p, _UNREAD_TEXT)
+            elif not header:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
                 typings[p] = typing
@@ -375,8 +377,7 @@ class _Draft:
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
-        unread = unread_question(self.sheet, drafted, clocks, self.decimal)
-        if unread is not None:
+        if (unread := unread_question(self.sheet, drafted, clocks, self.decimal)) is not None:
             self.questions.append(unread)
         self._units(long)
         ordered = sorted(self.questions, key=lambda question: _ORDER.index(question.kind))

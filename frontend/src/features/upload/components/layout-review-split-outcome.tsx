@@ -13,7 +13,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { countLabel } from '@/lib/count-label';
-import { humanizeCode } from '@/lib/status';
+import { importText } from '@/lib/import-message';
 import type { LayoutSplit } from '../hooks/use-layout-split';
 
 /** Each series' run and outcome, and the failures grouped by reason, as the split's jobs end. */
@@ -51,7 +51,7 @@ export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {
             {failures.map((group) => (
               <li key={group.code}>
                 <p className="text-sm tabular-nums">
-                  {`${humanizeCode(group.code)} · ${group.count}`}
+                  {`${importText(group.code)} · ${group.count}`}
                 </p>
                 <p className="text-muted-foreground font-mono text-xs [overflow-wrap:anywhere]">
                   {group.series.join(', ')}

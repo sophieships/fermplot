@@ -312,7 +312,7 @@ def _iter_members(
     audit_included: bool,
     allowed_run_ids: frozenset[UUID] | None = None,
 ) -> Iterator[bytes]:
-    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
         _write_json(
             archive,
             MANIFEST_MEMBER,
@@ -533,7 +533,7 @@ def _write_timeseries(
     member_prefix: str = "",
 ) -> Iterator[bytes]:
     series_rows: list[tuple[Any, ...]] = []
-    # Write timeseries.csv before series.csv so channels stream one metric at a time without
+    # Write timeseries.csv before series.csv so channels stream without
     # a second DB pass; every ZIP reader resolves members by name from the central directory.
     with _open_text(archive, f"{member_prefix}timeseries.csv") as stream:
         SafeCsvWriter(stream).writerow(TIMESERIES_HEADER)
