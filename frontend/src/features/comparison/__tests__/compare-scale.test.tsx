@@ -10,9 +10,9 @@ import { CompareScale } from '../components/compare-scale';
 import { comparisonSnapshot } from '../lib/comparison-provenance';
 import {
   comparison,
-  renderView,
   RUN_A,
   RUN_B,
+  renderView,
   runSummary,
   stubCompareApi,
 } from './compare-view-fixtures';
