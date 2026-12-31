@@ -1,6 +1,7 @@
 """First plots made with installation seeds or an existing, unconfigured catalogue."""
 
 import csv
+import gzip
 import io
 import json
 import zipfile
@@ -215,6 +216,13 @@ def test_private_column_across_matching_layouts(requires_postgres, monkeypatch, 
     for _ in range(2):
         job = run_ingestion_worker()
         assert job and job.status == "completed"
+    previous = client.get(
+        f"/api/runs/{runs[0]}/superseded-snapshots/{first['id']}", headers=headers
+    )
+    assert previous.status_code == 200, previous.text
+    snapshot = json.loads(gzip.decompress(previous.content))
+    assert snapshot["column_name"] == column
+    assert snapshot["measurement_type_id"] is None
     upload(2)
     upload(3, "Detector 37 (g/L)")
     for run in runs[:3]:
