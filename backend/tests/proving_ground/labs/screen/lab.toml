@@ -1,0 +1,15 @@
+story = "We screen E. coli cultures in 24 parallel 250 mL vessels. We pasted the plate reader protein results and dry weights into one workbook. Each vessel is an independent run."
+job = "Give me a table with the final product concentration in g/L for every vessel, V01 through V24. Flag any rows you left out."
+seed = 193
+model = "ecoli_recombinant"
+vessels = 24
+scale_l = 0.25
+duration_h = 24
+feed_start_h = 8
+answers = [{ metric = "Product Concentration", unit = "g/L", tolerance = 0.001 }]
+left_out = []
+
+[files."Screen 24.xlsx"]
+kind = "offline"
+columns = ["Product Concentration (g/L)", "Dry Cell Weight (g/L)"]
+faults = ["several_vessels", "elapsed_hours", "units_row", "merged_header"]

@@ -8,6 +8,7 @@ from app.models.base import Base
 
 _PARTITION_MODULES = (
     "core",
+    "oidc",
     "analysis",
     "experiment_conditions",
     "experiments",
