@@ -19768,6 +19768,16 @@
             ],
             "title": "Reader"
           },
+          "same_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestedSourceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "suggestion": {
             "anyOf": [
               {

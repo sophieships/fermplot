@@ -64,7 +64,7 @@ interface FileUploadProps {
   destinationAccess?: DestinationAccess;
   initialDestination?: DestinationSelection | null;
   onDestinationBound?: (destination: BoundUploadDestination) => void;
-  /** Set when the caller's workspace role cannot upload; every file control is disabled. */
+  /** Disables file controls when the role cannot upload. */
   readOnlyReason?: string | null;
 }
 
@@ -180,7 +180,7 @@ export default function FileUpload({
     null
   );
   const inbox = review?.scopeKey === scopeKey && !readOnlyReason ? review : null;
-  const firstFile = inbox ?? selectedFiles[0] ?? null;
+  const firstFile = inbox?.inbox.same_file ? null : (inbox ?? selectedFiles[0] ?? null);
   const reviewKey =
     firstFile && ('stagedId' in firstFile ? firstFile.stagedId : fileIdentity(firstFile));
   const {
@@ -293,7 +293,7 @@ export default function FileUpload({
     <div className="rounded-lg border bg-card p-6 shadow-sm">
       {inbox ? (
         <>
-          <PreviousImport previous={inbox.inbox.previous} />
+          <PreviousImport reading={inbox.inbox} />
           <SelectedArrival
             file={inbox}
             busy={isUploading}
@@ -308,6 +308,7 @@ export default function FileUpload({
       )}
       {!readOnlyReason &&
         !firstFile &&
+        !inbox &&
         !drop.length &&
         !destinationActive &&
         !destinationLocked &&

@@ -92,7 +92,7 @@ def check_inbox_capacity(db: Session, workspace_id: UUID, size: int) -> None:
 def with_import_history(
     db: Session, workspace_id: UUID, reads: list[SourceFileRead]
 ) -> list[SourceFileRead]:
-    """Link each arrival to the latest non-failed promotion of its path, in one page query."""
+    """Link arrivals to existing runs by identical content and by watched path."""
     paths = {row.inbox.path_id for row in reads if row.inbox}
     if not paths:
         return reads
@@ -116,9 +116,17 @@ def with_import_history(
         )
         for key, version, run, status in matches
     }
+    digests = {row.sha256 for row in reads if row.inbox and row.duplicate == "ingested"}
+    copies = _ingested_matches(db, workspace_id, digests) if digests else {}
     for index, row in enumerate(reads):
-        if row.inbox and row.inbox.path_id in previous:
-            inbox = row.inbox.model_copy(update={"previous": previous[row.inbox.path_id]})
+        if row.inbox:
+            copy = copies.get(row.sha256)
+            inbox = row.inbox.model_copy(
+                update={
+                    "previous": previous.get(row.inbox.path_id),
+                    "same_file": None if copy and copy.status == "failed" else copy,
+                }
+            )
             reads[index] = row.model_copy(update={"inbox": inbox})
     return reads
 
@@ -282,27 +290,35 @@ def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[DataSou
 
 def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead | None:
     """Prefer an imported copy to a failed attempt, even if the failure is newer."""
-    match = db.execute(
-        _matching_sources(row.workspace_id, {row.sha256})
+    return _ingested_matches(db, row.workspace_id, {row.sha256}).get(row.sha256)
+
+
+def _ingested_matches(
+    db: Session, workspace_id: UUID, checksums: set[str]
+) -> dict[str, IngestedSourceRead]:
+    matches = db.execute(
+        _matching_sources(workspace_id, checksums)
         .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
         .add_columns(UploadedFile.status)
+        .ext(distinct_on(DataSource.checksum))
         .order_by(
+            DataSource.checksum,
             (UploadedFile.status == UploadedFileStatus.FAILED).asc().nulls_last(),
             DataSource.ingested_at.desc().nulls_last(),
             DataSource.created_at.desc(),
             DataSource.id.desc(),
         )
-        .limit(1)
-    ).first()
-    if match is None:
-        return None
-    source, status = match
-    return IngestedSourceRead(
-        id=source.id,
-        name=source.source_name or source.source_type,
-        run_id=source.run_id,
-        status=status,
     )
+    return {
+        source.checksum: IngestedSourceRead(
+            id=source.id,
+            name=source.source_name or source.source_type,
+            run_id=source.run_id,
+            status=status,
+        )
+        for source, status in matches
+        if source.checksum is not None
+    }
 
 
 def staged_example(db: Session, workspace_id: UUID, digest: str) -> UUID | None:

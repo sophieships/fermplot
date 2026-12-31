@@ -32,7 +32,19 @@ class ImportedVersion(Closed):
     processing: bool
 
 
+class IngestedSourceRead(Closed):
+    """A matching source and the run where it can be opened."""
+
+    id: UUID
+    name: str
+    run_id: UUID
+    status: Literal["processing", "completed", "failed"] | None = None
+
+
 class InboxReading(InboxOrigin):
+    same_file: IngestedSourceRead | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     previous: ImportedVersion | None = Field(default=None, exclude_if=lambda value: value is None)
     layout: str | None
     file_kind: SourceKind | None
@@ -60,15 +72,6 @@ class SourceFileRead(Closed, ResponseModel):
     expires_at: datetime
     layout_fingerprint: str | None
     duplicate: Literal["staged", "ingested"] | None = None
-
-
-class IngestedSourceRead(Closed):
-    """A matching source and the run where it can be opened."""
-
-    id: UUID
-    name: str
-    run_id: UUID
-    status: Literal["processing", "completed", "failed"] | None = None
 
 
 class SourceFileDetailRead(SourceFileRead):

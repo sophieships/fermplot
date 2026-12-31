@@ -10,7 +10,14 @@ import { FileResult } from './experiment-drop';
 
 type Arrival = NonNullable<StagedSourceFile['inbox']>;
 
-export function PreviousImport({ previous }: Pick<Arrival, 'previous'>) {
+export function PreviousImport({ reading }: { reading: Arrival }) {
+  const { previous, same_file: copy } = reading;
+  if (copy)
+    return (
+      <Link className="block underline" to="/runs/$id" params={{ id: copy.run_id }}>
+        {copy.status === 'processing' ? 'Import in progress' : 'Already imported'} · View run
+      </Link>
+    );
   if (!previous) return null;
   return (
     <Link className="block underline" to="/runs/$id" params={{ id: previous.run_id }}>
@@ -72,6 +79,8 @@ export function FolderInbox({ onReview }: { onReview: (file: StagedSourceFile) =
                     read={{
                       id: file.id,
                       digest: file.sha256,
+                      duplicate: reading.same_file?.run_id,
+                      processing: reading.same_file?.status === 'processing',
                       kind: reading.reader ?? reading.file_kind ?? undefined,
                       layout: reading.layout ?? undefined,
                       suggestion: reading.suggestion ?? undefined,
@@ -81,7 +90,7 @@ export function FolderInbox({ onReview }: { onReview: (file: StagedSourceFile) =
                         <span className="font-medium text-foreground">
                           Version {reading.version}
                         </span>
-                        <PreviousImport previous={reading.previous} />
+                        {!reading.same_file && <PreviousImport reading={reading} />}
                         {!versions && (
                           <Button
                             type="button"
@@ -96,11 +105,7 @@ export function FolderInbox({ onReview }: { onReview: (file: StagedSourceFile) =
                         <div>
                           {formatTimestamp(file.created_at, file.created_at)} · Expires{' '}
                           {formatTimestamp(file.expires_at, file.expires_at)}
-                          {file.duplicate === 'ingested'
-                            ? ' · Uploaded before'
-                            : file.duplicate === 'staged'
-                              ? ' · Duplicate file'
-                              : ''}
+                          {file.duplicate === 'staged' ? ' · Duplicate file' : ''}
                         </div>
                       </div>
                     }

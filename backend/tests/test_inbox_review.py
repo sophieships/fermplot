@@ -11,7 +11,7 @@ from app.models.domain import AuditLog
 from tests.delegated_fixtures import FIRST_RUN, HUMAN, _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.migration_fixtures import _alembic
-from tests.upload_fixtures import PLAIN_CSV, _ingest, _promote, _stage
+from tests.upload_fixtures import PLAIN_CSV, _ingest, _plain_upload, _promote, _stage
 
 pytestmark = pytest.mark.integration
 
@@ -33,6 +33,25 @@ def inbox(delegated, tmp_path, monkeypatch):
         )
 
     return client, engine, stage, headers, minted["credential"]["id"]
+
+
+def test_watched_copy_links_to_the_run_of_a_manual_upload(inbox):
+    client, _, stage, _, _ = inbox
+    manual = _plain_upload(
+        client,
+        headers={**HUMAN, "Idempotency-Key": str(uuid4())},
+        filename="run.csv",
+        content=PLAIN_CSV + b"2,0.3\n",
+        run_id=str(FIRST_RUN),
+    )
+    assert manual.status_code == 202, manual.text
+    _ingest()
+    assert stage(1).status_code == 201
+    assert stage(2).status_code == 201
+    changed, copy = client.get("/api/source-files?inbox=true", headers=HUMAN).json()["items"]
+    assert copy["duplicate"] == "ingested"
+    assert copy["inbox"]["same_file"]["run_id"] == str(FIRST_RUN)
+    assert "same_file" not in changed["inbox"]
 
 
 def test_imported_version_is_visible_before_another_is_promoted(inbox):

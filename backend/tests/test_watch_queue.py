@@ -5,6 +5,7 @@ import json
 import sqlite3
 import ssl
 import subprocess
+import time
 from contextlib import closing, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -32,7 +33,7 @@ def receiver(tmp_path, monkeypatch, request):
             key = self.headers["Idempotency-Key"]
             attempts.append(key)
             status = replies.pop(0) if replies else 201
-            self.send_response(status)
+            self.send_response(status() if callable(status) else status)
             self.end_headers()
             self.wfile.write(
                 json.dumps(
@@ -156,7 +157,17 @@ def test_root_refused_and_invalid_file_reported_once(receiver, capsys):
     _sample(watcher, 1, 1)
     watcher.poll(300, 300)
     assert len(attempts) == 1
-    assert capsys.readouterr().out.count("Stopped retrying export.csv (HTTP 422)") == 1
+    message = "Stopped retrying export.csv (HTTP 422)"
+    assert capsys.readouterr().out.count(message) == 1
+    restarted = Watcher(watcher.server, watcher.folder, watcher.token, interval=1)
+    restarted.poll(310, 310)
+    restarted.poll(311, 311)
+    assert len(attempts) == 1
+    assert capsys.readouterr().out.count(message) == 1
+    _sample(restarted, 312, 312)
+    assert len(attempts) == 2
+    Watcher(watcher.server, watcher.folder, watcher.token).poll(315, 315)
+    assert message not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("receiver", ["tls"], indirect=True)
@@ -167,3 +178,86 @@ def test_private_certificate_is_required_and_sufficient(receiver, capsys):
     assert not attempts and "certificate" in capsys.readouterr().out
     watcher.poll(5, 5)
     assert len(attempts) == 1
+
+
+@pytest.mark.parametrize("interval", [None, 15])
+def test_slow_directory_listing_is_not_a_sleep_between_polls(receiver, monkeypatch, interval):
+    watcher, attempts, _ = receiver
+    watcher = Watcher(watcher.server, watcher.folder, watcher.token, interval=interval)
+    (watcher.folder / "run.csv").write_bytes(b"Time (h),pH\n0,7\n")
+    now = 1
+    original = Path.iterdir
+
+    def slow_list(path):
+        nonlocal now
+        now += 40
+        return original(path)
+
+    monkeypatch.setattr(Path, "iterdir", slow_list)
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    for _ in range(5):
+        watcher.poll(now, now)
+        now += watcher.poll_seconds
+    assert len(attempts) == 1
+
+
+def test_unqueueable_file_does_not_block_the_next_one(receiver, monkeypatch, capsys):
+    watcher, attempts, _ = receiver
+    large, small = (watcher.folder / name for name in ("large.csv", "small.csv"))
+    large.write_bytes(b"x" * 1000)
+    small.write_bytes(b"x")
+    monkeypatch.setattr(Path, "iterdir", lambda path: iter([large, small]))
+    watcher.poll(1, 1)
+    with closing(sqlite3.connect(watcher.queue)) as db:
+        db.execute(
+            "CREATE TRIGGER full BEFORE INSERT ON pending WHEN length(NEW.data) > 100 BEGIN SELECT RAISE(ABORT,'disk full'); END"
+        )
+        watcher.poll(2, 2)
+        output = capsys.readouterr().out
+        assert "large.csv" in output and "free space" in output
+        assert "Sent small.csv" in output and len(attempts) == 1
+        db.execute("DROP TRIGGER full")
+    watcher.poll(3, 3)
+    assert len(attempts) == 2 and "Sent large.csv" in capsys.readouterr().out
+
+
+def test_full_log_does_not_interrupt_delivery(receiver):
+    watcher, attempts, _ = receiver
+
+    class FullLog(io.StringIO):
+        def write(self, text):
+            raise OSError("disk full")
+
+    with redirect_stdout(FullLog()):
+        _sample(watcher, 1, 1)
+    watcher.poll(32, 32)
+    assert len(attempts) == 1
+
+
+def test_success_resets_backoff_even_when_the_next_file_fails(receiver):
+    watcher, attempts, replies = receiver
+    replies.extend([507, 507, 201, 507])
+    _sample(watcher, 1, 1)
+    _sample(watcher, 3, 3, "other.csv")
+    watcher.poll(32, 32)
+    watcher.poll(92, 92)
+    watcher.poll(121, 121)
+    assert len(attempts) == 4
+    watcher.poll(122, 122)
+    assert len(attempts) == 5 and attempts[-1] == attempts[-2]
+
+
+def test_late_acknowledgement_does_not_roll_back_a_newer_version(receiver):
+    watcher, attempts, replies = receiver
+
+    def newer_delivery():
+        with closing(sqlite3.connect(watcher.queue)) as writer, writer:
+            writer.execute("UPDATE latest SET version=3")
+        return 201
+
+    replies.append(newer_delivery)
+    _sample(watcher, 1, 1)
+    _sample(watcher, 65, 65)
+    assert len(attempts) == 2
+    with closing(sqlite3.connect(watcher.queue)) as db:
+        assert db.execute("SELECT version FROM latest").fetchone() == (4,)

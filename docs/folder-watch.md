@@ -15,7 +15,8 @@
 
    An existing portable installation also accepts `fp watch` with the same arguments.
 3. Check **Upload → Inbox** within seven days. Follow any **already imported** link
-   before creating a run to avoid counting the same vessel twice. Check the reading and
+   before creating a run. Identical copies link to the original run, even after a manual
+   import. Check the reading and
    timezone. The watcher never assigns a run or edits an export.
 
 ## Private HTTPS
@@ -54,7 +55,9 @@ Links, subfolders and names starting with a dot or tilde are skipped.
 
 Leave it running during outages. The private queue under the account's home directory
 sends the backlog as soon as space and connectivity return. If the inbox is full,
-review files in fermPlot. Old data can remain in the queue file until overwritten.
+review files in fermPlot. If an export is rejected, correct it and save the new bytes.
+The watcher repeats the refusal at startup until a corrected copy is accepted.
+Old data can remain in the queue file until overwritten.
 Protect that account and its disk. To rotate a token,
 replace the text file with a fresh token from the same user and workspace. Revoke old
 tokens in Agent credentials. Ctrl+C stops the watcher.

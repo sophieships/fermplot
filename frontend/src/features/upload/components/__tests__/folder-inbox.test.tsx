@@ -59,3 +59,42 @@ it('shows folder readings and imports only the chosen staged version after confi
   expect(uploads(api)[0].get('staged_file_id')).toBe(stagedFile.id);
   expect(uploads(api)[0].has('run_id')).toBe(false);
 });
+
+it('links an identical manual import from the inbox and review without creating another run', async () => {
+  const api = stubUploadApi();
+  const run = '11111111-1111-4111-8111-111111111112';
+  api.on('get', STAGE, {
+    schema_version: 1,
+    next_cursor: null,
+    items: [
+      {
+        ...stagedFile,
+        duplicate: 'ingested',
+        inbox: {
+          path_id: 'b'.repeat(64),
+          version: 1,
+          folder: 'Controller',
+          layout: null,
+          reader: null,
+          suggestion: null,
+          file_kind: 'timeseries',
+          same_file: {
+            id: stagedFile.id,
+            name: stagedFile.original_name,
+            run_id: run,
+            status: 'completed',
+          },
+        },
+      },
+    ],
+  });
+  await renderUpload();
+  await press('Inbox');
+  const link = () => screen.getByRole('link', { name: 'Already imported · View run' });
+  expect(link()).toHaveAttribute('href', '/runs/' + run);
+  expect(screen.queryByText('Ready')).toBeNull();
+  await press('Review Controller / plate.csv, version 1');
+  expect(link()).toHaveAttribute('href', '/runs/' + run);
+  expect(screen.queryByRole('button', { name: 'Import as a new run' })).toBeNull();
+  expect(uploads(api)).toHaveLength(0);
+});

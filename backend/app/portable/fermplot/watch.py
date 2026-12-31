@@ -11,7 +11,7 @@ import ssl
 import stat
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -28,7 +28,8 @@ LOCAL_ERROR = "Cannot save the upload queue. Check free space and permissions on
 
 def _say(message: str) -> None:
     encoding = sys.stdout.encoding or "utf-8"
-    print(message.encode(encoding, errors="replace").decode(encoding), flush=True)
+    with suppress(OSError):
+        print(message.encode(encoding, errors="replace").decode(encoding), flush=True)
 
 
 def _open_export(path: str, flags: int) -> int:
@@ -184,6 +185,10 @@ def _problem(status: int) -> str:
     return "Server unavailable. Ask the administrator to check the service and disk space."
 
 
+def _refused(name: str, status: int) -> None:
+    _say(f"Stopped retrying {name} (HTTP {status}). {_problem(status)}")
+
+
 class Watcher:
     """Keep each observed version and its retry key together until the server confirms it."""
 
@@ -209,7 +214,7 @@ class Watcher:
         self.poll_seconds = 1 if self.interval else 10
         self.seen: dict[str, tuple[tuple[int, ...], float]] = {}
         self.saved: dict[str, tuple[int, ...]] = {}
-        self.last_scan = 0.0
+        self.last_poll_end: float | None = None
         self.wall = 0.0
         self.retry_at = 0.0
         self.delay = 30
@@ -248,11 +253,10 @@ class Watcher:
 
     def _scan(self, db: sqlite3.Connection, now: float) -> None:
         previous = self.seen
-        if not 0 < now - self.last_scan <= 3 * self.poll_seconds:
+        if self.last_poll_end is None or not 0 < now - self.last_poll_end <= 3 * self.poll_seconds:
             previous = {}
             self.saved.clear()
         self.seen = {}
-        self.last_scan = now
         if self.folder.resolve() != self.folder or self.token.resolve().is_relative_to(self.folder):
             raise ValueError("Check the export folder and keep the token outside it.")
         for path in self.folder.iterdir():
@@ -278,6 +282,8 @@ class Watcher:
                     _say(f"{path.name}: {_problem(413)}")
                     continue
                 self._save(db, path, stamp)
+            except sqlite3.Error:
+                _say(f"{path.name}: {LOCAL_ERROR} Will retry.")
             except OSError:
                 _say(f"{path.name} is locked or unreadable. Will check again.")
 
@@ -307,17 +313,30 @@ class Watcher:
             if status not in (201, 413, 415, 422):
                 raise ValueError(f"{name}: {_problem(status)}")
             with db:
+                if not db.execute("DELETE FROM pending WHERE key=?", (key,)).rowcount:
+                    continue
                 if status == 201:
-                    db.execute("UPDATE latest SET version=? WHERE name=?", (version, name))
-                db.execute("DELETE FROM pending WHERE key=?", (key,))
+                    db.execute(
+                        "UPDATE latest SET version=max(version, ?) WHERE name=?", (version, name)
+                    )
+                    db.execute("DELETE FROM refused WHERE name=?", (name,))
+                else:
+                    db.execute("INSERT OR REPLACE INTO refused VALUES (?, ?)", (name, status))
             if status == 201:
+                self.delay = 30
                 _say(f"Sent {name} to Inbox")
             else:
-                _say(f"Stopped retrying {name} (HTTP {status}). {_problem(status)}")
+                _refused(name, status)
 
     def poll(self, now: float, wall: float) -> None:
         """Rescan after every wake and retry the oldest unconfirmed copy first."""
+        started = time.monotonic()
         self.wall = wall
+        self._poll(now)
+        # A slow network directory or upload is active work, not a gap between polls.
+        self.last_poll_end = now + (time.monotonic() - started)
+
+    def _poll(self, now: float) -> None:
         with closing(sqlite3.connect(self.queue)) as db:
             db.execute("PRAGMA secure_delete=FAST")
             db.execute(
@@ -327,10 +346,14 @@ class Watcher:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS pending(key TEXT PRIMARY KEY, name TEXT, data BLOB)"
             )
+            if self.last_poll_end is None:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS refused(name TEXT PRIMARY KEY, status INTEGER)"
+                )
+                for name, status in db.execute("SELECT name, status FROM refused"):
+                    _refused(name, status)
             try:
                 self._scan(db, now)
-            except sqlite3.Error:
-                _say(LOCAL_ERROR + " Will retry.")
             except OSError:
                 _say("Cannot read exports. Check the drive and folder permissions. Will retry.")
             if now < self.retry_at:

@@ -40,7 +40,9 @@ preview bounds. The receipt contains only a reference. An authorized workspace m
 can list the unexpired arrivals with `GET /api/source-files?inbox=true` and review the
 staged bytes. Each changed version has its own staged ID and seven-day lifetime.
 Promotion preserves the group digest and version in upload metadata. The inbox links
-the latest successful or processing upload in the group to its run.
+the latest successful or processing upload in the group to its run. A matching
+checksum also links to an existing run in the same workspace, including a manual
+import. Failed imports remain eligible for retry.
 
 Each folder credential has its own `RATE_LIMIT_STAGE` budget including malformed
 or denied attempts. Excess requests receive 429 before audit or body processing.
