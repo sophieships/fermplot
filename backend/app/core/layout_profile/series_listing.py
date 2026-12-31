@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from concurrent.futures import CancelledError
+from threading import Event
 
 from app.core.layout_profile.cells import is_missing
 from app.core.layout_profile.executor import _Execution, read_file
@@ -12,9 +14,11 @@ from app.core.layout_profile.workbook_cells import cell_text
 from app.core.layout_profile.workbook_survey import survey_workbook
 
 
-def _worksheets(data: bytes, profile: LayoutProfile) -> list[tuple[str, int]]:
+def _worksheets(
+    data: bytes, profile: LayoutProfile, stop: Event | None
+) -> list[tuple[str, int]]:
     assert profile.blocks is not None and isinstance(profile.container, WorkbookContainer)
-    survey = survey_workbook(data)
+    survey = survey_workbook(data, stop=stop)
     reference = survey.sheet(profile.container.sheet)
     expected = profile.blocks.markers()
     listed = []
@@ -51,7 +55,7 @@ def _worksheets(data: bytes, profile: LayoutProfile) -> list[tuple[str, int]]:
 
 
 def list_series(
-    data: bytes, profile: LayoutProfile, read: Collection[str] = ()
+    data: bytes, profile: LayoutProfile, read: Collection[str] = (), *, stop: Event | None = None
 ) -> list[tuple[str, int]]:
     """Return the series a file holds under a profile that selects none, with their row counts.
 
@@ -70,11 +74,13 @@ def list_series(
             workbook cell those checks cover, is refused.
     """
     if profile.blocks and profile.blocks.source == "sheets":
-        return _worksheets(data, profile)
+        return _worksheets(data, profile, stop)
     execution = _Execution(profile, read_file(data, profile), None)
     labels = profile.labels()
     counts = dict.fromkeys(labels.values(), 0)
     for index, cells in execution.table.rows(len(execution.find), profile.outside_series(read)):
+        if stop and stop.is_set():
+            raise CancelledError
         if cells is None or execution.unread.holds(index, cells):
             continue
         key = execution.series_key(index, cells)

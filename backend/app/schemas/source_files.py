@@ -469,3 +469,8 @@ class SpecifiedSchemaReview(Closed, ResponseModel):
     problem: str | None
     preview: SourceFilePreview | None
     upload: SpecifiedSchemaUpload | None
+
+
+class SourcePreviewPending(Closed):
+    job_id: UUID
+    state: Literal["queued", "running"]

@@ -26,6 +26,7 @@ from app.core.layout_profile.columns import (
 from app.core.layout_profile.draft_rows import Filled, PackedColumn
 from app.core.layout_profile.numbers import ungroup
 from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
+from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
 from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME, TIMEISH
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
@@ -297,6 +298,12 @@ def type_time(
         dates = _dates(cells, decimal, shown, clock)
         if dates is not None:
             return dates
+        if clock is not None:
+            raise LayoutRefusal(
+                LAYOUT_NOT_TABULAR,
+                "Check the date order and dates beside the clock.",
+                {"column_position": position},
+            )
     matched = sum(_HMS.fullmatch(t) is not None for _, t in cells)
     if matched == len(cells):
         return _hms(header, cells, shown)

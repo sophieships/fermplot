@@ -178,22 +178,21 @@ def _header(lines: list[str], char: str, width: int, stop: Event | None) -> int:
                 fits = len(cells) == width
                 yield index, fits, fits and _data_like(cells)
 
-    first: tuple[str, ...] | None = None
-    position = 0
+    headers: dict[tuple[str, ...], int] = {}
     for index, fits, data in candidates():
         if not fits or data:
             continue
         names = tuple(c.strip() for c in loose_cells(lines[index], char))
-        if first == names:
-            return position
-        if first is None and named_header(names) and index + 1 < len(lines):
+        if names in headers:
+            return headers[names]
+        if named_header(names) and index + 1 < len(lines):
             below = loose_cells(lines[index + 1], char)
             if (
                 len(below) == width
                 and _data_like(below)
                 and all(h or not v.strip() for h, v in zip(names, below, strict=True))
             ):
-                first, position = names, index
+                headers[names] = index
     rows = candidates()
     run = deque(islice(rows, DATA_RUN))
     previous = None

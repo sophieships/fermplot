@@ -71,7 +71,7 @@ from app.services.ingestion_artifacts import reopen_failed_upload
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.services.initiating_authority import initiating_workspace_is_authorized
-from app.services.jobs import NewJob, enqueue, enqueue_unreceipted
+from app.services.jobs import NewJob, enqueue, enqueue_unreceipted, wake_on_commit
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_origin_sample_hours import RunOriginHoursDisagree
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
@@ -88,7 +88,6 @@ from app.workers.ingestion_result import complete_ingestion_artifacts
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobClaim, JobRefused
-from app.workers.job_wake import wake_on_commit
 
 logger = logging.getLogger(__name__)
 
