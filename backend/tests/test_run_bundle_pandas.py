@@ -71,7 +71,7 @@ def test_guide_reads_each_channel_with_its_unit_and_source_digest(
     assert glucose.attrs["unit"] == "g/L"
     assert glucose.attrs["source_sha256"] == digest
     od = frames[("sources/unavailable.csv", "OD 600")]
-    assert od["value"].isna().all()
+    assert od["value"].tolist() == [0.1, 0.2, 0.4]
     assert od["ineligibility_reason"].tolist() == ["reported_unit_missing"] * 3
     assert pd.isna(od.attrs["unit"])
     assert od.attrs["source_sha256"] == digest
