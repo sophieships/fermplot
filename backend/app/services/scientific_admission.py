@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.core.clock import database_now, statement_time
 from app.core.job_status import JobState
-from app.core.response_job_status import PREVIEW_JOB_KIND, RESPONSE_JOB_KIND
+from app.core.response_job_status import PREVIEW_JOB_KIND, RETAINED_JOB_KINDS
 from app.db.results import affected_rows
 from app.models.domain import (
     Job,
@@ -79,7 +79,7 @@ def queued_job_count(db: Session, workspace_id: UUID) -> int:
     return db.execute(
         select(func.count(Job.id)).where(
             Job.workspace_id == workspace_id,
-            Job.kind == RESPONSE_JOB_KIND,
+            Job.kind.in_(RETAINED_JOB_KINDS),
             Job.state == JobState.QUEUED,
         )
     ).scalar_one()
@@ -90,7 +90,7 @@ def _system_queue_capacity(db: Session, workspace_id: UUID) -> tuple[int, int]:
     queued, system_queued = db.execute(
         select(func.count(), func.count().filter(system)).where(
             Job.workspace_id == workspace_id,
-            Job.kind == RESPONSE_JOB_KIND,
+            Job.kind.in_(RETAINED_JOB_KINDS),
             Job.state == JobState.QUEUED,
         )
     ).one()

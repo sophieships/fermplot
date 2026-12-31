@@ -259,6 +259,16 @@ export const runsAPI = {
       { ...config, params: undefined }
     ),
 
+  quantities: (runId: string, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/quantities',
+      {
+        cache: 'no-store',
+        params: { path: { run_id: runId } },
+      },
+      config
+    ),
   growthSuggestion: (
     runId: string,
     params: { metric_id?: string; quality?: 'good' | 'good,suspect' } = {},

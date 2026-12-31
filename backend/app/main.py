@@ -72,6 +72,7 @@ from app.api.endpoints import (
     run_facts,
     run_gas,
     run_opening_amounts,
+    run_quantities,
     run_solutions,
     run_volumes,
     runs,
@@ -366,6 +367,7 @@ app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(run_export.router, prefix="/api", tags=["runs"])
 app.include_router(run_facts.router, prefix="/api", tags=["runs"])
 app.include_router(run_gas.router, prefix="/api", tags=["runs"])
+app.include_router(run_quantities.router, prefix="/api", tags=["runs"])
 app.include_router(run_volumes.router, prefix="/api", tags=["runs"])
 app.include_router(vessels.router, prefix="/api", tags=["vessels"])
 app.include_router(run_solutions.router, prefix="/api", tags=["runs"])

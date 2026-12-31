@@ -13,6 +13,7 @@ type Page = ReturnType<typeof analysisPage>;
 function serve(reply: Reply<Page> = analysisPage()) {
   const api = stubApiFetch();
   api.on('get', ANALYSIS_RUNS, reply);
+  api.on('get', '/api/runs/{run_id}/quantities', []);
   api.on('get', '/api/runs/{run_id}/growth-suggestion', fixtureSuggestedGrowth());
   return api;
 }

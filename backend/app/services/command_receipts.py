@@ -85,6 +85,7 @@ UNGATED_OPERATIONS = frozenset(
         "vessels.create",
         "vessels.update",
         "vessels.delete",
+        "run.quantity.write",
         "run.volume_source.declare",
         "run.volume_source.remove",
         "data_source.clock_alignment.declare",

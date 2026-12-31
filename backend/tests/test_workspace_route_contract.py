@@ -102,6 +102,7 @@ def test_every_read_operation_has_one_scope_classification():
         "POST /api/experiments/{experiment_id}/design-proposals/preview",
         "POST /api/experiments/{experiment_id}/design-proposals/sizing",
         "POST /api/experiments/{experiment_id}/responses/preview",
+        "POST /api/runs/{run_id}/quantities/preview",
         "POST /api/scientific-queries",
         "POST /api/scientific-queries/estimate",
         "POST /api/artifacts/preview",
