@@ -38,6 +38,14 @@ from app.db.test_database import (  # noqa: E402
 )
 from tests import database_snapshots  # noqa: E402
 
+# Pytest shows the values in a support module's failed assert only if the module is
+# registered before its first import.
+pytest.register_assert_rewrite(
+    "tests.analysis_plan_support",
+    "tests.curation_fixtures",
+    "tests.effects_reference_fixtures",
+)
+
 pytest_plugins = ["tests.ci_shards", "tests.core_selection", "tests.local_io_fixtures"]
 
 _DUMMY_DATABASE_URL = "postgresql+psycopg://test:test@localhost:5532/test"
