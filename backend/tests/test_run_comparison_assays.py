@@ -138,8 +138,7 @@ def test_assay_metric_remains_available_when_another_runs_assays_are_excluded(cl
     ]
 
 
-@pytest.mark.parametrize(("diagnostic", "values"), [(False, [2.0, 4.0]), (True, [2.0, 4.0, 8.0])])
-def test_compare_assays_match_the_data_tab_population(client, assay_auth, diagnostic, values):
+def test_compare_assays_match_the_data_tab_population(client, assay_auth, subtests):
     run = create_run("Assay eligibility and quality")
     _upload_assays(
         client,
@@ -166,47 +165,54 @@ def test_compare_assays_match_the_data_tab_population(client, assay_auth, diagno
         db.commit()
 
     quality = ["good", "suspect", "bad"]
-    compare = _compare(client, assay_auth, [run], **({"quality": quality} if diagnostic else {}))
-    data = client.get(
-        f"/api/runs/{run}/data",
-        headers={"Authorization": assay_auth},
-        params={
-            "metrics": ["glucose"],
-            "series_representation": "acquisition-v2",
-            **({"quality": ",".join(quality)} if diagnostic else {}),
-        },
-    )
-    assert compare.status_code == data.status_code == 200, (compare.text, data.text)
-    payload = compare.json()
-    [series] = payload["assay_series"]
-    assert series["values"] == values
-    eligible_data = decode_assay_groups(data.json()["assay_results"])
-    assert sorted(
-        (row["sample_id"], row["canonical_value_numeric"], row["quality"])
-        for row in eligible_data
-        if row["canonical_value_numeric"] is not None
-    ) == sorted(zip(series["sample_ids"], series["values"], series["qualities"], strict=True))
-    assert [(item["quality"], item["count"]) for item in payload["quality_exclusions"]] == (
-        [] if diagnostic else [("bad", 1)]
-    )
-    assert {
-        item["ineligibility_reason"]: item["count"] for item in payload["eligibility_exclusions"]
-    } == {"result_censored": 1, "unit_evidence_unreviewed": 1}
-    assert [
-        warning["code"]
-        for warning in payload["warnings"]
-        if warning["code"] == "non_numeric_skipped"
-    ]
-    assert series["summary"] == {
-        "last": 4.0,
-        "min": 2.0,
-        "max": 4.0,
-        "mean": 3.0,
-        "last_tie_count": 1,
-    }
-    [missing] = payload["missing_series"]
-    assert missing["reason"] == "no_numeric_measurements"
-    assert missing["descriptor"]["method"] == "pending"
+    for diagnostic, values in ((False, [2.0, 4.0]), (True, [2.0, 4.0, 8.0])):
+        with subtests.test(diagnostic=diagnostic):
+            compare = _compare(
+                client, assay_auth, [run], **({"quality": quality} if diagnostic else {})
+            )
+            data = client.get(
+                f"/api/runs/{run}/data",
+                headers={"Authorization": assay_auth},
+                params={
+                    "metrics": ["glucose"],
+                    "series_representation": "acquisition-v2",
+                    **({"quality": ",".join(quality)} if diagnostic else {}),
+                },
+            )
+            assert compare.status_code == data.status_code == 200, (compare.text, data.text)
+            payload = compare.json()
+            [series] = payload["assay_series"]
+            assert series["values"] == values
+            eligible_data = decode_assay_groups(data.json()["assay_results"])
+            assert sorted(
+                (row["sample_id"], row["canonical_value_numeric"], row["quality"])
+                for row in eligible_data
+                if row["canonical_value_numeric"] is not None
+            ) == sorted(
+                zip(series["sample_ids"], series["values"], series["qualities"], strict=True)
+            )
+            assert [(item["quality"], item["count"]) for item in payload["quality_exclusions"]] == (
+                [] if diagnostic else [("bad", 1)]
+            )
+            assert {
+                item["ineligibility_reason"]: item["count"]
+                for item in payload["eligibility_exclusions"]
+            } == {"result_censored": 1, "unit_evidence_unreviewed": 1}
+            assert [
+                warning["code"]
+                for warning in payload["warnings"]
+                if warning["code"] == "non_numeric_skipped"
+            ]
+            assert series["summary"] == {
+                "last": 4.0,
+                "min": 2.0,
+                "max": 4.0,
+                "mean": 3.0,
+                "last_tie_count": 1,
+            }
+            [missing] = payload["missing_series"]
+            assert missing["reason"] == "no_numeric_measurements"
+            assert missing["descriptor"]["method"] == "pending"
 
 
 @pytest.mark.parametrize("origin_kind", ["declared", "derived"])

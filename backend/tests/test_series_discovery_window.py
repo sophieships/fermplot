@@ -31,16 +31,8 @@ def test_series_metric_selection_accepts_null_and_refuses_an_empty_list(
         assert admitted.json()["discovered_series"] == 4
 
 
-@pytest.mark.parametrize(
-    ("selection", "series", "points"),
-    [
-        ({"start_hours": 1.5, "end_hours": 3.5}, 4, 8),
-        ({"start_hours": 2.2, "end_hours": 2.8}, 0, 0),
-        ({"phase_filter": "production"}, 2, 4),
-    ],
-)
 def test_discovery_counts_only_the_points_a_window_or_phase_holds(
-    guarded_database, monkeypatch, api_client, selection, series, points
+    guarded_database, monkeypatch, api_client, subtests
 ):
     with seeded_query_fixture(guarded_database, monkeypatch, api_client) as queries:
         with Session(queries.engine) as db:
@@ -60,18 +52,23 @@ def test_discovery_counts_only_the_points_a_window_or_phase_holds(
             "run_ids": [str(run_id) for run_id in queries.run_ids],
             "metric_ids": [str(metric_id) for metric_id in queries.metric_ids],
             "point_budget": 500,
-            **selection,
         }
-
-        estimate = queries.client.post("/api/scientific-queries/estimate", json=body)
-        assert estimate.status_code == 200, estimate.text
-        counts = estimate.json()["series"]
-        assert (
-            counts["discovered_series"],
-            counts["eligible_observations"],
-            counts["projected_retained_points"],
-        ) == (series, points, points)
-        answered = queries.client.post("/api/scientific-queries", json=body)
-        assert answered.status_code == 200, answered.text
-        assert answered.json()["discovered_series"] == series
-        assert answered.json()["retained_point_count"] == points
+        for selection, series, points in (
+            ({"start_hours": 1.5, "end_hours": 3.5}, 4, 8),
+            ({"start_hours": 2.2, "end_hours": 2.8}, 0, 0),
+            ({"phase_filter": "production"}, 2, 4),
+        ):
+            with subtests.test(**selection):
+                query = {**body, **selection}
+                estimate = queries.client.post("/api/scientific-queries/estimate", json=query)
+                assert estimate.status_code == 200, estimate.text
+                counts = estimate.json()["series"]
+                assert (
+                    counts["discovered_series"],
+                    counts["eligible_observations"],
+                    counts["projected_retained_points"],
+                ) == (series, points, points)
+                answered = queries.client.post("/api/scientific-queries", json=query)
+                assert answered.status_code == 200, answered.text
+                assert answered.json()["discovered_series"] == series
+                assert answered.json()["retained_point_count"] == points
