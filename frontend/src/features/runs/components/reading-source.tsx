@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
 import { formatMeasurement } from '@/lib/format-measurement';
+import { runKeys } from '@/lib/run-query-keys';
 import { formatUnitSymbol } from '@/lib/units';
 import type { PointAddress } from '@/lib/validation/curation.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -31,7 +32,7 @@ export function ReadingSource({
   const [open, setOpen] = useState(false);
   const { data_source_id, row_index, column_name } = cell;
   const row = useQuery({
-    queryKey: ['reading-row', scopeKey, run, data_source_id, row_index, hours],
+    queryKey: runKeys.curationRows(scopeKey, run, { data_source_id, row_index, hours }),
     enabled: open,
     queryFn: async ({ signal }) => {
       const [name, { measurements }] = await Promise.all([
@@ -51,7 +52,7 @@ export function ReadingSource({
       <Button
         variant="link"
         size="sm"
-        className="h-auto min-h-8 whitespace-normal px-0 text-left"
+        className="-ml-3 h-auto min-h-8 whitespace-normal text-left"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >

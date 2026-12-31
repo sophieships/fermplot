@@ -52,12 +52,12 @@ export function readingChannels(
 export type Channel = ReturnType<typeof readingChannels>[number];
 export type Selection = { channel: Channel; index: number };
 
-export function firstAt(rows: MetricTableRow[], hours: number) {
+export function firstAt(rows: MetricTableRow[], hours: number, exclusive = false) {
   let low = 0;
   let high = rows.length;
   while (low < high) {
     const mid = (low + high) >>> 1;
-    if (rows[mid].hours < hours) low = mid + 1;
+    if (rows[mid].hours < hours || (exclusive && rows[mid].hours === hours)) low = mid + 1;
     else high = mid;
   }
   return low;

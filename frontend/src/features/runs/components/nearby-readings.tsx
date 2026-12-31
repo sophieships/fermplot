@@ -85,7 +85,7 @@ export function NearbyReadings({
                 <span className="font-medium">{item.label}</span>
               )}
               <span className="text-xs text-muted-foreground">
-                {formatTickValue(item.hours)} h · {offset(item.hours - hours)}
+                {formatTickValue(item.hours, 1 / 3600)} h · {offset(item.hours - hours)}
               </span>
             </div>
             {item.detail && (

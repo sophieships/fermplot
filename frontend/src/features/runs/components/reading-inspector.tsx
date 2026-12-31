@@ -1,5 +1,5 @@
 import type { EChartsInstance } from 'echarts-for-react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type ChartWindow,
   type DataZoomEvent,
@@ -7,6 +7,7 @@ import {
 } from '@/components/charts/chart-window';
 import type { RunEventMarker } from '@/components/charts/event-label-placement';
 import { zonedClockLabel } from '@/components/charts/metric-panel-option';
+import { NotePinContext } from '@/components/notes/note-pins';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -40,15 +41,17 @@ export function readingInspector(
   events: RunEventMarker[]
 ) {
   const channels = readingChannels(axes, log);
-  return (instance: EChartsInstance, slot?: number) => (
-    <ReadingInspector
-      instance={instance}
-      channels={channels}
-      slot={slot}
-      domain={domain}
-      events={events}
-    />
-  );
+  return function inspect(instance: EChartsInstance, slot?: number) {
+    return (
+      <ReadingInspector
+        instance={instance}
+        channels={channels}
+        slot={slot}
+        domain={domain}
+        events={events}
+      />
+    );
+  };
 }
 
 function readingValue(channel: Channel, row: MetricTableRow) {
@@ -71,12 +74,15 @@ function ReadingInspector({
   const mobile = useIsMobile();
   const [selected, select] = useState<Selection | null>(null);
   const zoom = useRef<ChartWindow | null>(null);
-  const plotted = slot === undefined ? channels : [channels[slot]];
+  const plotted = useMemo(
+    () => (slot === undefined ? channels : [channels[slot]]),
+    [channels, slot]
+  );
   const [start, end] = domain;
   useEffect(() => {
     zoom.current = null;
-    const update = (event: DataZoomEvent) => {
-      zoom.current = dataZoomWindow(event, [start, end]);
+    const update = (event: unknown) => {
+      zoom.current = dataZoomWindow(event as DataZoomEvent, [start, end]);
     };
     instance.on('datazoom', update);
     return () => {
@@ -122,7 +128,8 @@ function ReadingInspector({
       {selected && (
         <SheetContent
           side={mobile ? 'bottom' : 'right'}
-          className="max-h-[85dvh] gap-0 overflow-y-auto wrap-anywhere data-[side=right]:max-h-none data-[side=right]:w-full motion-reduce:animate-none"
+          variant="flush"
+          className="max-h-[85dvh] overflow-y-auto wrap-anywhere data-[side=right]:max-h-none data-[side=right]:w-full"
         >
           <ReadingDetail
             selected={selected}
@@ -145,19 +152,19 @@ function ReadingDetail({
   events,
 }: {
   selected: Selection;
-  select: (selection: Selection) => void;
+  select: (selection: Selection | null) => void;
   domain: ChartWindow;
   channels: Channel[];
   events: RunEventMarker[];
 }) {
+  const notes = useContext(NotePinContext);
   const { rows, panel } = channel;
   const row = rows[index];
   const { hours, quality, observationOrigin: origin } = row;
   const clock = seriesClockOriginMs(panel.descriptor);
   const first = firstAt(rows, domain[0]);
-  const last = firstAt(rows, domain[1]);
-  const max = rows[last]?.hours === domain[1] ? last : last - 1;
-  const time = formatTickValue(hours) + ' h';
+  const max = firstAt(rows, domain[1], true) - 1;
+  const time = formatTickValue(hours, 1 / 3600) + ' h';
   const value = readingValue(channel, row);
   return (
     <>
@@ -202,6 +209,28 @@ function ReadingDetail({
           />
         ) : (
           <div>{observationOriginLabel(origin)}</div>
+        )}
+        {notes?.add && (origin.kind === 'source_cell' || clock !== null) && (
+          <Button
+            size="sm"
+            onClick={() => {
+              select(null);
+              notes.add?.({
+                hours,
+                channel: panel.name,
+                point:
+                  origin.kind === 'source_cell'
+                    ? {
+                        data_source_id: origin.data_source_id,
+                        column_name: origin.column_name,
+                        row_index: origin.row_index,
+                      }
+                    : undefined,
+              });
+            }}
+          >
+            Add note
+          </Button>
         )}
         <NearbyReadings
           channels={channels}
