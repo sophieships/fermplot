@@ -61,9 +61,9 @@ export function pcaOption(
     yAxis: axis(1),
     tooltip: {
       trigger: 'item',
-      renderMode: 'richText',
       confine: true,
-      valueFormatter: (value) => formatMeasurementValue(Number(value)),
+      valueFormatter: (_, index) =>
+        points[index].map((v, i) => `PC${i + 1} ${formatMeasurementValue(v)}`).join(' · '),
     },
     series: [
       {
@@ -145,6 +145,7 @@ export function pcaCsv(data: PcaResponse, fit: Fit, color: string) {
       'distance_squared_contribution',
       'loading_PC1',
       'loading_PC2',
+      'distance_outside_PC1_PC2',
     ],
     ...fit.run_ids.flatMap((id, i) =>
       fit.variables.map((key, j) => [
@@ -161,6 +162,7 @@ export function pcaCsv(data: PcaResponse, fit: Fit, color: string) {
         fit.projected_differences[i][j],
         fit.distance_terms[i][j],
         ...fit.loadings[j],
+        fit.residual_distances[i],
       ])
     ),
   ];

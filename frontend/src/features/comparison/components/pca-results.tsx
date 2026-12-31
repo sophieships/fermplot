@@ -1,4 +1,4 @@
-import { Link, useRouter } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { ScatterChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
@@ -30,30 +30,31 @@ const levelColors = [
 
 export function PcaResults({ data, fit }: { data: PcaResponse; fit: Fit }) {
   const theme = useChartTheme();
-  const router = useRouter();
   const [color, setColor] = useState('');
   const [selected, setSelected] = useState(fit.run_ids[0]);
   const row = fit.run_ids.indexOf(selected);
   const projected = fit.projected_differences[row];
   const ranked = fit.variables
     .map((key, i) => ({ key, i, contribution: fit.distance_terms[row][i] }))
-    .sort((a, b) => b.contribution - a.contribution);
+    .sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
   const levels = data.options[color]?.levels;
   const conditions = Object.keys(data.options).filter((key) => data.options[key].levels);
-  function openRun({ dataIndex }: { dataIndex: number }) {
-    const id = fit.run_ids[dataIndex];
-    setSelected(id);
-    window.open(
-      router.buildLocation({ to: '/runs/$id', params: { id } }).href,
-      '_blank',
-      'noopener,noreferrer'
-    );
+  const centered = data.request.scaling === 'center';
+  const units = new Set(fit.variables.map((key) => formatUnitSymbol(data.options[key].unit)));
+  const outside = fit.explained.slice(2).reduce((sum, value) => sum + value, 0);
+  const hidden = outside < 1e-12 ? 0 : outside;
+  const distances = fit.residual_distances;
+  const farthest = distances.indexOf(Math.max(...distances));
+  const average = distances.reduce((sum, value) => sum + value, 0) / distances.length;
+  function selectRun({ dataIndex }: { dataIndex: number }) {
+    setSelected(fit.run_ids[dataIndex]);
   }
   return (
     <section className="space-y-3 text-sm" aria-label="PCA results">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-medium">
-          {fit.run_ids.length} runs · {fit.variables.length} variables
+          {fit.run_ids.length} runs · {fit.variables.length} variables ·{' '}
+          {centered ? 'Center only' : 'Unit variance'}
         </h2>
         {conditions.length > 0 && (
           <OptionSelect
@@ -74,10 +75,31 @@ export function PcaResults({ data, fit }: { data: PcaResponse; fit: Fit }) {
           Export PCA CSV
         </Button>
       </div>
+      {centered && units.size > 1 && (
+        <div role="note" className="font-medium">
+          Units differ. With Center only, variables with larger numerical spreads can dominate the
+          plot.
+        </div>
+      )}
       <div>
-        Nearby runs have similar scores on these two axes. Other differences can be hidden. PCA
-        cannot establish cause.
+        PC1 and PC2 show {formatMeasurementValue((1 - hidden) * 100)}% of the variation.{' '}
+        {formatMeasurementValue(hidden * 100)}% is outside the plot. Nearby runs are similar on
+        these axes. PCA cannot establish cause.
       </div>
+      {hidden > 0 && (
+        <div>
+          Largest distance outside the plot ·{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setSelected(fit.run_ids[farthest])}
+          >
+            {data.runs[fit.run_ids[farthest]]}
+          </button>{' '}
+          {formatMeasurementValue(distances[farthest])} · Average {formatMeasurementValue(average)}{' '}
+          · Selected run {formatMeasurementValue(distances[row])}
+        </div>
+      )}
       <details>
         <summary className="cursor-pointer">
           Explained variance · {componentLabel(fit, 0)} · {componentLabel(fit, 1)}
@@ -100,9 +122,12 @@ export function PcaResults({ data, fit }: { data: PcaResponse; fit: Fit }) {
                 notMerge
                 style={{ width: '100%', height: '100%' }}
                 option={pcaOption(fit, data, theme, kind, color, selected)}
-                onEvents={kind === 'scores' ? { click: openRun } : undefined}
+                onEvents={kind === 'scores' ? { click: selectRun } : undefined}
               />
             </div>
+            {kind === 'loadings' && (
+              <div>Variables farther from zero on an axis have more weight on that axis.</div>
+            )}
             {kind === 'scores' && levels && (
               <ul className="flex flex-wrap gap-3 text-xs" aria-label="Condition legend">
                 {[...new Set(fit.run_ids.map((id) => levels[id]))].map((level, i) => (
@@ -132,8 +157,8 @@ export function PcaResults({ data, fit }: { data: PcaResponse; fit: Fit }) {
         </Link>
       </div>
       <div>
-        Positive contributions push the run away from the center of the score plot. Negative ones
-        pull it closer.
+        The projected difference and contribution cover only PC1 and PC2. Positive contributions
+        push the run away from the plot center. Negative ones pull it closer.
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-right tabular-nums">
@@ -143,10 +168,10 @@ export function PcaResults({ data, fit }: { data: PcaResponse; fit: Fit }) {
               <th>Run</th>
               <th>Mean</th>
               <th>Difference</th>
-              <th>PC1 + PC2 difference</th>
-              <th>Contribution to distance²</th>
               <th>PC1 loading</th>
               <th>PC2 loading</th>
+              <th>Projected difference</th>
+              <th>Contribution to distance²</th>
             </tr>
           </thead>
           <tbody>
@@ -162,10 +187,10 @@ export function PcaResults({ data, fit }: { data: PcaResponse; fit: Fit }) {
                   <td>{formatMeasurement(value, unit)}</td>
                   <td>{formatMeasurement(fit.means[i], unit)}</td>
                   <td>{formatMeasurement(value - fit.means[i], unit)}</td>
-                  <td>{formatMeasurement(projected[i], unit)}</td>
-                  <td>{formatMeasurementValue(contribution)}</td>
                   <td>{formatMeasurementValue(fit.loadings[i][0])}</td>
                   <td>{formatMeasurementValue(fit.loadings[i][1])}</td>
+                  <td>{formatMeasurement(projected[i], unit)}</td>
+                  <td>{formatMeasurementValue(contribution)}</td>
                 </tr>
               );
             })}

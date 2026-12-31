@@ -10,6 +10,7 @@ import { type PcaRequest, type PcaResponse, runsAPI } from '@/lib/api/endpoints/
 import { countLabel } from '@/lib/count-label';
 import { MAX_TREATMENT_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { variableLabel } from '../lib/pca';
 import { AddRunsSheet } from './add-runs-sheet';
 import { PcaResults } from './pca-results';
 
@@ -87,10 +88,13 @@ export default function ComparePca({
     submitted.missing === missing &&
     submitted.scaling === scaling;
   const shown = current && !query.error && !catalog.error ? query.data : undefined;
-  const options = Object.entries(data?.options ?? {}).filter(
-    ([, option]) =>
-      option.numeric !== false && option.label.toLowerCase().includes(search.trim().toLowerCase())
-  );
+  const options = data
+    ? Object.keys(data.options).filter(
+        (key) =>
+          data.options[key].numeric !== false &&
+          variableLabel(data, key).toLowerCase().includes(search.trim().toLowerCase())
+      )
+    : [];
   return (
     <div className="min-w-0 space-y-4 px-4 py-5 lg:px-6 2xl:px-8">
       <PageHeader
@@ -151,12 +155,7 @@ export default function ComparePca({
               </Button>
             </div>
             <div className="grid max-h-52 grid-cols-1 gap-2 overflow-auto p-1 sm:grid-cols-2 xl:grid-cols-3">
-              {[
-                ...variables
-                  .filter((key) => !data.options[key])
-                  .map((key) => [key, { label: key }] as const),
-                ...options,
-              ].map(([key, option]) => {
+              {[...variables.filter((key) => !data.options[key]), ...options].map((key) => {
                 const checked = variables.includes(key);
                 return (
                   <label key={key} className="flex items-center gap-2 text-sm">
@@ -169,7 +168,7 @@ export default function ComparePca({
                         )
                       }
                     />
-                    {option.label}
+                    {variableLabel(data, key)}
                   </label>
                 );
               })}
