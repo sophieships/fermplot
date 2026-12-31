@@ -5339,18 +5339,6 @@
     ],
     "tests/test_response_preview.py": [
       {
-        "rule": "unknown-argument",
-        "startColumn": 58,
-        "endColumn": 81,
-        "lineCount": 1
-      },
-      {
-        "rule": "unknown-argument",
-        "startColumn": 58,
-        "endColumn": 83,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-union-attribute",
         "startColumn": 11,
         "endColumn": 33,

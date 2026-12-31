@@ -111,7 +111,7 @@ def _reduce(
     channels: Mapping[UUID, Series],
 ) -> tuple[MassClosure | Refusal, GasTotals | Literal["gas"] | None]:
     sampled_volume = series.get("sampled_volume")
-    withdrawals = facts.withdrawals_for(sampled_volume, require_complete_harvests=False)
+    withdrawals = facts.withdrawals_for(sampled_volume)
     record = apply_vessel_facts(
         ReactorRecord(volume=None, concentrations_g_per_l={}, sampled_volume_l=sampled_volume),
         facts,
@@ -172,7 +172,7 @@ def _reduce(
             size_g=error.size_g,
         ), gas
     evaporation = declared_evaporation(declaration, channels)
-    if evaporation is None:
+    if evaporation is None and declaration.evaporation is not None:
         return Refusal(RefusalReason.NO_ONLINE_BRACKET, Channel.REMOVED), gas
     unmeasured_harvests = tuple(
         sample.sample_time_hours

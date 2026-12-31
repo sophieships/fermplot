@@ -139,9 +139,7 @@ def _place(
     elif file.new_run_name is not None and taken_names(db, workspace_id, {file.new_run_name}):
         raise Refusal(RefusalKind.CONFLICT, "run_name_taken")
     run_name = file.new_run_name or new_run_name(db, staged.safe_name, revision.id, claimed)
-    if claimed is not None:
-        db.delete(claimed)
-    uploaded = new_uploaded_file(db, staged, workspace_id, file.timezone)
+    uploaded = new_uploaded_file(db, staged, workspace_id, file.timezone, claimed)
     if run is None:
         run, source = create_run_and_datasource(
             db,

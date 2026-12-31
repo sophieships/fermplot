@@ -4,6 +4,9 @@ import { MethodNameSchema, TiterBasisSchema } from './experiment-responses.schem
 
 export const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
 export const ReasonCodeSchema = z.enum([
+  'series_limit',
+  'calculation_censored',
+  'zero_divisor',
   'output_unit_incompatible',
   'acquisition_none_eligible',
   'acquisition_ambiguous',
@@ -24,6 +27,7 @@ export const ReasonCodeSchema = z.enum([
   'native_time_frame_incompatible',
   'no_eligible_observations',
   'no_candidate_within_tolerance',
+  'result_censored',
   'non_finite_value',
   'insufficient_rate_observations',
   'degenerate_rate_time',
@@ -89,7 +93,9 @@ const RetainedRateFitSchema = z
     standard_error: z.number().finite().min(0).nullable(),
     degrees_of_freedom: z.number().int().min(1).nullable(),
     residual_autocorrelation: z.number().min(-1).max(1).nullable(),
-    standard_error_reason: z.enum(['autocorrelated_residuals', 'fit_unavailable']).nullable(),
+    standard_error_reason: z
+      .enum(['autocorrelated_residuals', 'insufficient_distinct_times', 'fit_unavailable'])
+      .nullable(),
   })
   .refine(consistentFit, FIT_MESSAGE)
   .refine(
@@ -100,6 +106,14 @@ const RetainedRateFitSchema = z
 export const RateIntervalSchema = z.object({
   interval_low: z.number().finite().nullable(),
   interval_high: z.number().finite().nullable(),
+});
+
+const ReadingSchema = z.object({
+  instant: z.string().optional(),
+  hours: z.number().finite().nullable(),
+  value: z.number().finite().nullable(),
+  sample: UuidSchema.nullable(),
+  reason: z.string().nullable(),
 });
 
 export const RetainedScalarResultSchema = z
@@ -115,7 +129,25 @@ export const RetainedScalarResultSchema = z
     time_hours: z.number().finite().nullable(),
     event_time_hours: z.number().finite().nullable(),
     distance_hours: z.number().finite().nullable(),
-    evaluator_version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    calculated: z
+      .object({
+        formula: z.string(),
+        left: z.array(ReadingSchema),
+        right: z.array(ReadingSchema),
+        series: z.array(ReadingSchema).optional(),
+        omitted: CountSchema,
+      })
+      .optional(),
+    censoring: z.enum(['left', 'right']).optional(),
+    reporting_limit: z.number().finite().optional(),
+    evaluator_version: z.union([
+      z.literal(1),
+      z.literal(2),
+      z.literal(3),
+      z.literal(4),
+      z.literal(5),
+      z.literal(6),
+    ]),
     implementation_digest: DigestSchema,
     titer_basis: TiterBasisSchema.optional(),
     titer_partners: z
@@ -179,6 +211,15 @@ export const RetainedBalanceResultSchema = z
     sources: z.array(z.string()),
     solution: z.string().nullable(),
     size_g: z.number().nullable(),
+    calculated: z
+      .object({
+        formula: z.string(),
+        left: z.array(ReadingSchema),
+        right: z.array(ReadingSchema),
+        series: z.array(ReadingSchema).optional(),
+        omitted: CountSchema,
+      })
+      .optional(),
     evaluator_version: CountSchema,
     unit: z.enum([
       '1',

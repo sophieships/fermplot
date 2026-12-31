@@ -3,7 +3,29 @@
 from collections.abc import Callable
 from typing import cast
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, SessionTransaction
+
+from app.models.domain import ScientificCatalogEpoch
+
+UNIT_EVIDENCE_FIELDS = (
+    "id",
+    "code",
+    "default_unit_id",
+    "data_type",
+    "method",
+    "basis",
+    "wavelength",
+    "assay_type",
+)
+
+
+def read_catalog_epoch(db: Session) -> int:
+    """Read the catalog epoch without locking; call before resolving catalog inputs."""
+    with db.no_autoflush:
+        return db.execute(
+            select(ScientificCatalogEpoch.revision).where(ScientificCatalogEpoch.id == 1)
+        ).scalar_one()
 
 
 class ScientificReadSession(Session):

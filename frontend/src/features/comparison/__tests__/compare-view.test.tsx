@@ -16,6 +16,7 @@ import {
   comparison,
   fakeTimerUser,
   followUrl,
+  METRICS,
   plottedRequests,
   RUN_A,
   RUN_B,
@@ -57,6 +58,56 @@ function servePinnedConflict() {
 }
 
 describe('CompareView', () => {
+  it('shows a failed recomputation beside the prior value until removal and refocus', async () => {
+    const user = userEvent.setup();
+    api.on('get', /\/quantities$/, []);
+    api.on('get', new RegExp(RUN_A + '/quantities$'), [
+      {
+        id: 'qty',
+        name: 'Harvest check',
+        state: 'failed',
+        failure: 'storage_refused',
+        published: {
+          stale_reasons: ['run_changed'],
+          value: {
+            spec: {
+              calculation: { method: 'last:v1' },
+              output: { dimensionless: false },
+              selection: { quality: ['good'] },
+            },
+            metric: 'Product',
+            unit: 'g/L',
+            window: { kind: 'all' },
+            doubling_time_hours: null,
+            result: {
+              outcome: 'value',
+              value: 8.2,
+              reason: null,
+              accounting: { included: 3 },
+              origin_ids: [],
+            },
+          },
+        },
+      },
+    ]);
+    await renderWithProviders(<CompareView />, {
+      url: `/analytics/compare?runs=${RUN_A},${RUN_B}`,
+      queryClient: makeQueryClient(),
+    });
+    await user.click(await screen.findByText('Declared run quantities'));
+    expect(await screen.findByText('Harvest check')).toBeVisible();
+    expect(screen.getByText(/storage allowance left for results/)).toBeVisible();
+    expect(screen.getByText(/Stale.*run data changed/)).toBeVisible();
+    expect(screen.getByText('8.2 g/L')).toBeVisible();
+    api.on('get', /\/quantities$/, []);
+    try {
+      await act(async () => focusManager.setFocused(true));
+      await waitFor(() => expect(screen.queryByText('Harvest check')).not.toBeInTheDocument());
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+
   it('offers a viewer no way to save the comparison as an artifact', async () => {
     await renderView(<CompareView />, undefined, 'viewer');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
@@ -78,7 +129,7 @@ describe('CompareView', () => {
   });
 
   it('shows a metrics failure and retries the catalog request', async () => {
-    api.on('post', COMPARE, refusal(503, 'metrics unavailable'));
+    api.on('post', METRICS, refusal(503, 'metrics unavailable'));
     await renderView(<CompareView />);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('metrics unavailable');
@@ -119,7 +170,7 @@ describe('CompareView', () => {
 
   it('reserves the panels the catalog resolved to, not a fixed four', async () => {
     serveCompare(api, (body) =>
-      body.max_points_per_series === 10
+      !body.series_representation
         ? comparison([series(RUN_A), series(RUN_B)])
         : new Promise(() => undefined)
     );
@@ -216,7 +267,7 @@ describe('CompareView', () => {
   });
 
   describe('reconnecting with an expired metric list that lost the plotted metric', () => {
-    const metricLists = () => compared(api).filter((body) => body.max_points_per_series === 10);
+    const metricLists = () => api.requestsTo('post', METRICS);
 
     async function openPinnedLink() {
       await renderWithProviders(<CompareView />, {
@@ -228,7 +279,7 @@ describe('CompareView', () => {
     function loseMetric() {
       const respond = comparison([series(RUN_A), series(RUN_B)]);
       serveCompare(api, (body) =>
-        body.max_points_per_series === 10 ? { ...respond, metrics: [] } : respond
+        !body.series_representation ? { ...respond, metrics: [] } : respond
       );
     }
 
@@ -293,7 +344,7 @@ describe('CompareView', () => {
     await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     serveCompare(api, (body) =>
-      body.max_points_per_series === 10
+      !body.series_representation
         ? refusal(503, 'metrics unavailable')
         : comparison([series(RUN_A), series(RUN_B)])
     );

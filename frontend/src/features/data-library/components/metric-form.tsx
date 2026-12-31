@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useUnitList } from '@/hooks/use-unit-symbols';
 import type {
   MeasurementCategory,
   Metric,
@@ -27,7 +28,7 @@ interface MetricFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingMetric?: Metric;
-  onSuccess: () => void;
+  onSuccess: (code: string) => void;
 }
 
 const CATEGORY_OPTIONS = [
@@ -58,6 +59,7 @@ function parseFiniteNumber(value: string): number | null {
 function getInitialFormState(metric?: Metric) {
   if (metric) {
     return {
+      defaultUnit: metric.default_unit_id ?? '',
       displayName: metric.display_name,
       description: metric.description ?? '',
       category: metric.measurement_category ?? ('' as MeasurementCategory | ''),
@@ -72,6 +74,7 @@ function getInitialFormState(metric?: Metric) {
     };
   }
   return {
+    defaultUnit: '',
     displayName: '',
     description: '',
     category: '' as MeasurementCategory | '',
@@ -127,6 +130,7 @@ function MetricFormFields({
 }: Pick<MetricFormProps, 'editingMetric' | 'onOpenChange'> & {
   mutations: ReturnType<typeof useMetricMutations>;
 }) {
+  const units = useUnitList();
   const isEditing = !!editingMetric;
   const [form, setForm] = useState(() => getInitialFormState(editingMetric));
   const {
@@ -185,6 +189,9 @@ function MetricFormFields({
 
     const data = {
       display_name: displayName.trim(),
+      ...(form.defaultUnit && form.defaultUnit !== editingMetric?.default_unit_id
+        ? { default_unit_id: form.defaultUnit }
+        : {}),
       description: description.trim() || null,
       ...(category === '' || isMeasurementCategory(category)
         ? { measurement_category: category || null }
@@ -223,6 +230,22 @@ function MetricFormFields({
           aria-invalid={Boolean(errors.displayName) || undefined}
         />
         {errors.displayName && <p className="text-sm text-destructive">{errors.displayName}</p>}
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="defaultUnit">Default unit</Label>
+        <Select value={form.defaultUnit} onValueChange={(value) => change('defaultUnit', value)}>
+          <SelectTrigger id="defaultUnit">
+            <SelectValue placeholder="Select unit…" />
+          </SelectTrigger>
+          <SelectContent>
+            {units?.map((unit) => (
+              <SelectItem key={unit.id} value={unit.id}>
+                {unit.symbol} ({unit.name})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="space-y-2">

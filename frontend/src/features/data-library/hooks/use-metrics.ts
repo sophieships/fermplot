@@ -62,6 +62,7 @@ export function useMetrics({ isAdmin = false }: UseMetricsOptions = {}) {
 
   return {
     metrics: query.data?.metrics ?? [],
+    approvedCodes: query.data?.approved_codes ?? [],
     total: query.data?.total ?? 0,
     offset,
     setOffset,

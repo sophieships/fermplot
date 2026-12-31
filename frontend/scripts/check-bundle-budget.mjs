@@ -6,10 +6,12 @@ const metricsFile = '../scripts/metrics-baseline.json';
 const metric = 'frontend.route_js_budget_bytes';
 const manifest = JSON.parse(readFileSync('dist/.vite/manifest.json', 'utf8'));
 const entryKey = Object.keys(manifest).find((key) => manifest[key].isEntry);
+if (!entryKey) throw new Error('No application entry point in dist/.vite/manifest.json.');
 const gzipBytes = new Map();
 
 function staticFiles(key, files = new Set()) {
   const chunk = manifest[key];
+  if (!chunk) throw new Error(`Missing expected entry "${key}" in dist/.vite/manifest.json.`);
   if (files.has(chunk.file)) return files;
   files.add(chunk.file);
   for (const imported of chunk.imports ?? []) staticFiles(imported, files);
@@ -25,9 +27,18 @@ function size(files) {
   return total;
 }
 
+// The search budget has always included all shell dialogs and notifications. Count their
+// shared dependencies once even when Vite emits them as separate dynamic entries.
+const search = 'src/components/modals/search-modal.tsx';
+const overlays = new Set(['src/components/modals/workspace-modals.tsx', 'node_modules/sonner/dist/index.mjs']);
 const measured = { [entryKey]: size(staticFiles(entryKey)) };
 for (const route of manifest[entryKey].dynamicImports ?? []) {
-  measured[route] = size(staticFiles(route, staticFiles(entryKey)));
+  if (overlays.has(route)) continue;
+  const files = staticFiles(route, staticFiles(entryKey));
+  if (route === search) {
+    for (const overlay of overlays) staticFiles(overlay, files);
+  }
+  measured[route] = size(files);
 }
 
 const budget = JSON.parse(readFileSync(budgetFile, 'utf8'));

@@ -81,11 +81,32 @@ labels are for planning only and supply no measurement or unit evidence.
 Scientists can save, edit and delete named workspace templates. A preview digest covers the
 source revision and settings. Starting up to 24 drafts checks that digest and writes the batch
 in one command. Default names continue after the highest numbered run with that prefix in the
-workspace. A name conflict rejects the whole batch. The receipt identifies the first draft.
+workspace. A name conflict rejects the whole batch. The receipt identifies the first draft
+and lists the new run IDs in order.
 Each run keeps its own settings and the originating template ID, name and revision. Editing or
 deleting a template leaves those copies intact. Uploading from a draft attaches the file to
-that run. New drafts start unassigned. Once assigned, the experiment's factors govern
-analysis, including when they differ from the copied plan.
+that run.
+
+A follow-up batch selects one experiment revision and a source setup, vessel and planned
+unit per draft. Empty settings are available when starting from a design. The command locks
+the experiment and checks every source digest before binding drafts to free units or creating
+treatment copies. A copy keeps the block and note. It gets a new label, position and reviewed
+planned values. Changing any planned value clears the replicate group, replicate kind and
+design role. A validation role never transfers to a copy. Placement, execution history and
+prediction commitments stay on the original unit. The first assignment starts a planned
+experiment. A refusal rolls back drafts, assignments, planned values and activation together.
+Ordinary drafts start unassigned.
+
+The planner shows copied and planned values together. It uses the plan for matching
+temperature (Celsius), agitation (rpm), pH, strain, medium and feed settings. When a temperature
+or agitation unit matches but the name is unfamiliar, the scientist chooses whether to
+apply that factor to the setpoint. A changed medium leaves out the source medium recipe
+and mixtures that use it. The planner identifies the recipe by the source medium name,
+that name followed by “medium”, or “Medium”. Vessel changes do not scale settings.
+Assigned experiment factors govern analysis. Sampling times are free text for the vessel
+sheet and do not create observations. Browser printing reads the run, its
+current assignment, planned factors and direct seed links. The QR code encodes the same
+address printed on the sheet.
 
 ## Reads, data revisions, and snapshots
 
@@ -95,6 +116,12 @@ command that alters scientific or plot inputs. Scientific reads
 read-only PostgreSQL snapshot returning points, companions, and revisions coherently.
 Browser query keys include `data_revision` so cache invalidation never serves stale series
 data across writes.
+
+Compare lists metrics at default quality on the elapsed-time axis through
+`POST /api/runs/compare/metrics`. Discovery checks channel metadata and eligible
+numeric assays. Where a review or a quality edit can change availability it checks
+row identifiers and sparse status flags together. It never loads time or value
+arrays. The plotted comparison reports exclusions and computes summaries.
 
 ## Command runners, receipts, and audit trail
 
@@ -141,6 +168,14 @@ command that changes nothing adds no entry, while refused system commands and pr
 refusals record refusal entries. The
 application database role holds `INSERT` and `SELECT` privileges on `audit_logs` and its
 partitions, with no `UPDATE` or `DELETE`.
+
+A workspace `files:stage` credential is exclusive and capped at technician. It admits
+only `POST /api/source-files`. A per-credential limit runs before body parsing and audit,
+including malformed uploads and denied routes. Every use within the budget records
+a separate credential audit entry before body parsing, including denied operations and
+retries. The staging command checks live authority under a credential share lock before
+committing the file and its creation audit. Reading, promoting and deleting require
+separate human authority.
 
 Audit entries use no in-database hash chain. Chain-head locking serialized concurrent
 writes (up to ~47 s audit INSERT durations under four writers) without stopping a

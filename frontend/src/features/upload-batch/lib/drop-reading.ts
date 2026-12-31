@@ -1,8 +1,9 @@
-import { isAssayReader, type ReadAs, readAsLabel } from '@/features/upload';
+import { isAssayReader, type ReadAs, type ReviewFile, readAsLabel } from '@/features/upload';
 import { inferFileKind } from '@/lib/api/endpoints/infer-file-kind';
 import {
   type AssayReaderName,
   type AssayReaderOptions,
+  type ReviewTracker,
   type SourceFileInspection,
   sourceFilesAPI,
 } from '@/lib/api/endpoints/source-files';
@@ -80,14 +81,14 @@ export function fileProblem(error: unknown) {
   return getApiErrorMessage(error);
 }
 
-export function duplicateFiles(items: DropItem[], readings: Map<File, Reading>) {
+export function duplicateFiles(items: DropItem[], readings: Map<ReviewFile, Reading>) {
   const retries = new Set(
     [...readings.values()]
       .filter((read) => read.failedRun && !read.queued)
       .map((read) => read.digest)
   );
   const seen = new Map<string, DropItem>();
-  const duplicates = new Map<File, string>();
+  const duplicates = new Map<ReviewFile, string>();
   for (const item of items) {
     if (!('file' in item)) continue;
     const { file } = item;
@@ -110,7 +111,9 @@ export function acceptsCsv(read: Reading, kind: ReadAs) {
   );
 }
 
-export async function readDrop(file: File, id: string): Promise<Reading> {
+export type TrackDrop = (id: string, ...request: unknown[]) => ReviewTracker;
+
+export async function readDrop(file: ReviewFile, id: string, track: TrackDrop): Promise<Reading> {
   const detail = await sourceFilesAPI.get(id, { retry: dropRetry });
   const previous = detail.ingested_source;
   const row = {
@@ -132,9 +135,12 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
         : undefined,
       processing: previous.status === 'processing',
     };
-  const header = /\.(txt|csv)$/i.test(file.name)
-    ? await inferFileKind(file, { retry: dropRetry })
-    : null;
+  const header =
+    'staged' in file
+      ? detail.inbox
+      : /\.(txt|csv)$/i.test(file.name)
+        ? await inferFileKind(file, { retry: dropRetry })
+        : null;
   if (header?.reader && isAssayReader(header.reader)) {
     return { ...row, kind: header.reader };
   }
@@ -142,7 +148,11 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
   const inspection = await sourceFilesAPI.inspect(
     id,
     { sheet: null, headerRow: null },
-    { retry: dropRetry, headers: plain === 'timeseries' ? { Prefer: 'return=representation' } : {} }
+    {
+      retry: dropRetry,
+      headers: plain === 'timeseries' ? { Prefer: 'return=representation' } : {},
+    },
+    track(id, 'inspection', null)
   );
   const matched = inspection.matches.length || inspection.library?.length;
   const unmapped = plain && !acceptsCsv({ ...row, inspection }, plain);

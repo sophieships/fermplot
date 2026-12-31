@@ -22,7 +22,7 @@ import {
 import { dynamic } from '@/lib/dynamic';
 import { formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { balanceDisplay, reasonLabel } from '@/lib/results-display';
+import { balanceDisplay, reasonLabel, SAMPLE_EXCLUSION } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 import {
   type ClosureEndpoint,
@@ -342,9 +342,7 @@ function ClosureDistributionCard({
           {withheld && withheld !== result.reason && (
             <p title={withheld}>{reasonLabel(withheld)}</p>
           )}
-          {withdrawal_source === 'not_supplied' && (
-            <p>No sampling data was supplied, so this closure excludes sample withdrawals.</p>
-          )}
+          {withdrawal_source === 'not_supplied' && <p>{SAMPLE_EXCLUSION}</p>}
           {coverage === 'partial' && missing_terms.length > 0 && (
             <p>
               This partial result did not count{' '}
