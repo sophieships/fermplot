@@ -19,7 +19,7 @@ from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext
 from app.services.command_transactions import is_command_busy_error
 from app.services.run_drafts import create_draft
-from app.services.staged_source_files import active_source, live_successors
+from app.services.source_matches import active_source, live_successors
 
 logger = logging.getLogger(__name__)
 
