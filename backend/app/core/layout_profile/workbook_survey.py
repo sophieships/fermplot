@@ -275,7 +275,7 @@ class SheetCells:
                 continue
             found.extend(block)
             row = max(candidate.last_row for candidate in block) + 1
-        if not found:
+        if not any(c.timed for c in found):
             for top in range(min(HEADER_ROWS_SEARCHED, self.height)):
                 first = self.grid.rows[top]
                 left = time_row(first)

@@ -6,6 +6,7 @@ from itertools import islice
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
+from app.core.layout_profile.clock_questions import resolve_temps
 from app.core.layout_profile.column_names import (
     COMMENT_NAME,
     ROLE_NAME,
@@ -14,6 +15,7 @@ from app.core.layout_profile.column_names import (
     UNIT_NAME,
     VALUE_NAME,
     VESSEL_NAME,
+    metadata,
     possible_key,
 )
 from app.core.layout_profile.columns import Timestamp
@@ -353,6 +355,8 @@ class _Draft:
             ) or SAMPLE_NAME.fullmatch(header):
                 names.append(p)
                 self._set(p, _UNREAD_TEXT)
+            elif metadata(header):
+                self._set(p, _UNREAD_TEXT)
             elif not header:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
@@ -367,6 +371,7 @@ class _Draft:
                 numbers.append(p)
             else:
                 texts.append(p)
+        resolve_temps(typings, numbers, self.sheet, self.decimal)
         still = [p for p in typings if self._constant(p)]
         if len(still) < len(typings):
             constants = sorted([*constants, *still])
@@ -421,13 +426,7 @@ class _Draft:
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
-        unread = (
-            unread_question(self.sheet, drafted, clocks, self.decimal)
-            if self.sheet.records
-            or self.sheet.trailing
-            or any(len(self.filled[c]) < complete for c in clocks)
-            else None
-        )
+        unread = unread_question(self.sheet, drafted, clocks, self.decimal)
         if unread is not None:
             self.questions.append(unread)
         draft_units(self.sheet, self.find, long, self.fields, self.evidence)
@@ -446,5 +445,7 @@ def propose_sheet(sheet: Sheet) -> Proposal:
         return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)
     draft = builder.proposal()
     if sheet.across is not None:
-        return across_question(draft, sheet.across, getattr(sheet.container, "sheet", None))
+        return across_question(
+            draft, sheet.across, sheet.leading, getattr(sheet.container, "sheet", None)
+        )
     return vessel_choices(draft, sheet)

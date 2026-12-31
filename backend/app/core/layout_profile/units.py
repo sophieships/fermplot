@@ -15,8 +15,26 @@ TIME_UNITS: dict[str, ElapsedUnit] = {
     **dict.fromkeys(
         ("s", "sec", "secs", "second", "seconds", "secondes", "sekunder", "sekunden"), "s"
     ),
-    **dict.fromkeys(("min", "mins", "minute", "minutes", "minutter", "minuten"), "min"),
-    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours", "heure", "heures", "timer"), "h"),
+    **dict.fromkeys(
+        ("min", "mins", "minute", "minutes", "minutter", "minuten", "minuto", "minutos"), "min"
+    ),
+    **dict.fromkeys(
+        (
+            "h",
+            "hr",
+            "hrs",
+            "hour",
+            "hours",
+            "heure",
+            "heures",
+            "horas",
+            "hora",
+            "timer",
+            "stunden",
+            "t",
+        ),
+        "h",
+    ),
     **dict.fromkeys(
         ("d", "day", "days", "día", "días", "jour", "jours", "dag", "dage", "tag", "tage"), "d"
     ),

@@ -259,6 +259,8 @@ def _across(lines: list[str], char: str, container: DelimitedContainer, width: i
         left = time_row(first)
         if left is None or not all(looks_valued(t) for t in first[left + 1 :]):
             continue
+        if any(len(loose_cells(line, char)) != len(first) for line in lines[index + 1 :]):
+            continue
         rows = [cells or [] for _, cells in data_rows(lines, index, char, len(first))]
         source = matrix(rows, 0)
         if source:

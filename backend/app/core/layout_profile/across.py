@@ -29,7 +29,9 @@ from app.core.layout_profile.workbook_cells import Cell, shown, typed
 from app.core.layout_profile.xlsx_grid import Grid, Value, read_grid
 from app.core.layout_profile.xlsx_sheet import SheetFacts, column_letters, reference
 
-_TIME = re.compile(r"^(?:time|timestamp|elapsed|zeit|hours?)\b", re.I)
+_TIME = re.compile(
+    r"^(?:time|timestamp|elapsed|zeit|hours?|age|tid|temps|laufzeit|prozesszeit)\b", re.I
+)
 
 
 @dataclass(frozen=True)
@@ -48,7 +50,7 @@ class Matrix:
 def time_row(first: Sequence[Value]) -> int | None:
     if not first:
         return None
-    left = int(shown(first[0]).casefold() in {"well", "well #", "well id"})
+    left = int(not shown(first[0]) or shown(first[0]).casefold() in {"well", "well #", "well id"})
     if (
         len(first) < left + 3
         or not _TIME.match(shown(first[left]))
@@ -73,12 +75,14 @@ def matrix(rows: Sequence[Sequence[Value]], top: int, offset: int = 0) -> Matrix
         if time_row(row) is not None:
             return None
         name = shown(row[left])
-        if left:
+        if left and shown(first[0]):
             group = name or group
             well = shown(row[0])
             if not well or not group:
                 return None
             name = f"Well {well} / {group}"
+        elif left and shown(row[0]):
+            return None
         if not name:
             return None
         header.append(name)

@@ -218,7 +218,12 @@ def _drafted(
         source = grid_matrix(grid, candidate.header_row)
         assert source is not None
         container = WorkbookContainer(kind="workbook", sheet=chosen.name, header_rows=1)
-        return candidate, across_sheet(container, source), []
+        table = across_sheet(container, source)
+        if source.top > 0:
+            labels = tuple(shown(value) for value in grid.rows[source.top - 1])
+            if len(labels) > source.left and labels[source.left] and any(labels[source.left + 1 :]):
+                table = replace(table, leading=((source.top - 1, list(labels)),))
+        return candidate, table, []
     repeats = ()
     if candidate.header_rows == 1:
 
