@@ -115,6 +115,7 @@ function initialBounds(item: QuantitySeries, row?: QuantityRead): Bounds {
 export function QuantityForm({
   copy,
   operands,
+  changes,
   units,
   series,
   inoculation,
@@ -134,6 +135,7 @@ export function QuantityForm({
   dataRevision: DataRevision;
   copy?: QuantityRead;
   operands: Operand[];
+  changes: Operand[];
   units: Record<string, string | undefined>;
   series: QuantitySeries[];
   inoculation: number | null;
@@ -452,10 +454,12 @@ export function QuantityForm({
             quality,
             window: { kind: 'all' },
           }))}
+          changes={changes}
           choices={operands}
           basis={item.unit_id}
           name={copy?.name ?? item.name}
-          units={units}
+          interval={!all && !phaseId}
+          units={item.unit ? { ...units, [item.unit]: item.unit_id } : units}
           onChange={setFormula}
         />
       )}

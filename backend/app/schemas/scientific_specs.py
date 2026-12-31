@@ -367,6 +367,16 @@ class Operand(Closed):
         )
 
 
+POINT_METHODS = frozenset(
+    {"change:v1", "log_change:v1", "two_point_rate:v1", "two_point_log_rate:v1"}
+)
+
+
+OBSERVED_METHODS = frozenset(
+    {"first_reach:v1", "episodes:v1", "duration:v1", "after_peak:v1", "area:v1"}
+)
+
+
 class Formula(Closed):
     """A single operation with explicit observation units and no nesting."""
 
@@ -378,16 +388,45 @@ class Formula(Closed):
         "series_ratio:v1",
         "series_difference:v1",
         "linear:v1",
+        "change:v1",
+        "log_change:v1",
+        "two_point_rate:v1",
+        "two_point_log_rate:v1",
+        "change_difference:v1",
+        "first_reach:v1",
+        "episodes:v1",
+        "duration:v1",
+        "after_peak:v1",
+        "area:v1",
     ]
     input_unit_id: UUID
     left_name: Annotated[Label, Field(max_length=100)]
     right: Operand | None = None
+    threshold: FiniteNumber | None = Field(default=None, exclude_if=lambda v: v is None)
+    comparison: Literal["above", "below", "at_least", "at_most"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    gap_hours: FiniteNumber | None = Field(default=None, gt=0, exclude_if=lambda v: v is None)
     intercept: FiniteNumber | None = Field(default=None, exclude_if=lambda v: v is None)
     factor: FiniteNumber | None = None
     factor_unit: Literal["1", "g/L per OD"] | None = None
 
     @model_validator(mode="after")
     def _operands(self) -> Formula:
+        threshold = self.operation in {"first_reach:v1", "episodes:v1", "duration:v1"}
+        if threshold != (self.threshold is not None) or threshold != (self.comparison is not None):
+            raise ValueError("Choose a threshold and a comparison for threshold methods only.")
+        if (self.operation in {"duration:v1", "area:v1"}) != (self.gap_hours is not None):
+            raise ValueError("Duration and integration need a maximum gap in hours.")
+        if self.operation in POINT_METHODS | OBSERVED_METHODS:
+            if (
+                self.right
+                or self.factor is not None
+                or self.factor_unit
+                or self.intercept is not None
+            ):
+                raise ValueError("This calculation uses one measured series.")
+            return self
         if (self.operation == "linear:v1") != (self.intercept is not None):
             raise ValueError("Enter an intercept for a linear conversion, including zero.")
         if self.operation in {"scale:v1", "linear:v1"}:
@@ -434,6 +473,21 @@ class ScientificSpecV1(Closed, ResponseModel):
             or self.output.dimensionless
         ):
             raise ValueError("Choose a summary of measured values with a catalog unit.")
+        if self.formula and self.formula.operation == "change_difference:v1":
+            right = self.formula.right
+            if (
+                not right
+                or right.window.kind != "interval"
+                or right.window.start_hours >= right.window.end_hours
+            ):
+                raise ValueError("Choose two reading times for the second change.")
+        if self.formula and (
+            self.formula.operation in POINT_METHODS
+            or self.formula.operation == "change_difference:v1"
+        ):
+            window = self.selection.window
+            if not isinstance(window, IntervalWindow) or window.start_hours >= window.end_hours:
+                raise ValueError("Choose two distinct reading times in increasing order.")
         is_event_method = self.calculation.method == "event_value:v1"
         is_event_window = self.selection.window.kind == "event"
         if is_event_method and not is_event_window:

@@ -322,6 +322,11 @@ export function ResponseEditor({
                       experimentId={experimentId}
                       id={id}
                       draft={draft.spec}
+                      changes={drafts.flatMap((other) => {
+                        if (other === draft || other.balance || other.retire) return [];
+                        const built = buildSpec(other.spec);
+                        return built.ok ? operand(other.label, built.spec, true) : [];
+                      })}
                       operands={drafts.flatMap((other) => {
                         if (other === draft || other.balance || other.retire) return [];
                         const built = buildSpec(other.spec);

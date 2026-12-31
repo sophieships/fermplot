@@ -25,6 +25,7 @@ export function ResponseSpecFields({
   id,
   draft,
   operands = [],
+  changes = [],
   metrics,
   units,
   toleranceDefaults,
@@ -38,6 +39,7 @@ export function ResponseSpecFields({
   id: string;
   draft: SpecDraft;
   operands?: Operand[];
+  changes?: Operand[];
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
   toleranceDefaults?: EventToleranceDefaults;
@@ -255,9 +257,11 @@ export function ResponseSpecFields({
             draft={draft.formula ?? formulaDraft()}
             source={draft.sourceKind}
             suspect={draft.includeSuspect}
+            changes={changes}
             choices={operands}
             basis={draft.outputChoice}
             name={metric?.display_name ?? 'First summary'}
+            interval={draft.windowKind === 'interval'}
             units={Object.fromEntries(units.map((u) => [u.symbol, u.id]))}
             onChange={(formula) => set('formula', formula)}
           />

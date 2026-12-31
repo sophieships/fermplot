@@ -172,6 +172,9 @@ export function QuantityEditor(props: EditorProps) {
           series={query.data.series}
           inoculation={query.data.inoculation_hours}
           copy={copy}
+          changes={props.quantities.flatMap((q) =>
+            q.spec.schema_version === 1 ? operand(q.name, q.spec, true) : []
+          )}
           operands={quantities.map(({ definition }) => definition)}
           units={query.data.calculation_units ?? {}}
           method={method}

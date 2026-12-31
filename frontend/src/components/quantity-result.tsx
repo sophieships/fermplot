@@ -85,13 +85,30 @@ function ScalarResult({ value }: { value: Value }) {
         )}
       </div>
       <div>
-        {value.metric} · {method} · {windowLabel(window)} · {result.accounting.included} readings
-        reviewed
+        {value.metric} ·{' '}
+        {spec.formula &&
+        ![
+          'sum:v1',
+          'difference:v1',
+          'scale:v1',
+          'ratio:v1',
+          'series_ratio:v1',
+          'series_difference:v1',
+          'linear:v1',
+        ].includes(spec.formula.operation)
+          ? 'Calculated'
+          : method}{' '}
+        · {windowLabel(window)} · {result.accounting.included} readings reviewed
       </div>
       {spec.formula?.right && (
         <div>
-          {spec.formula.right.name} · {METHOD_LABELS[spec.formula.right.method]} ·{' '}
-          {windowLabel(spec.formula.right.window)}
+          {spec.formula.right.name} ·{' '}
+          {spec.formula.operation === 'change_difference:v1'
+            ? 'Change'
+            : spec.formula.operation.startsWith('series_')
+              ? 'Paired readings'
+              : METHOD_LABELS[spec.formula.right.method]}{' '}
+          · {windowLabel(spec.formula.right.window)}
         </div>
       )}
       <CalculationDetails evidence={result.calculated} />

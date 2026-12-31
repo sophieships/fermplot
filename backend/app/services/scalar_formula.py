@@ -14,7 +14,12 @@ from app.schemas.retained_inputs import (
     RetainedWindow,
     ScalarCensoringBounds,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, SpecSelection
+from app.schemas.scientific_specs import (
+    OBSERVED_METHODS,
+    POINT_METHODS,
+    ScientificSpecV1,
+    SpecSelection,
+)
 from app.schemas.series import AcquisitionRead
 from app.services.calculated_series import linear_series, paired_series
 from app.services.formula_units import compatible_result_unit
@@ -29,6 +34,11 @@ from app.services.scientific_methods import (
     selection_bounds,
 )
 from app.services.scientific_outcomes import REASON_OUTCOME, Outcome, ReasonCode
+from app.services.timed_calculations import (
+    concentration_area,
+    observed_threshold,
+    point_change,
+)
 
 _PREVIEW_LIMIT = 512
 _MAX_CALCULATION_ROWS = 100_000
@@ -39,6 +49,7 @@ _SERIES = {"series_ratio:v1", "series_difference:v1", "linear:v1"}
 class Readings:
     rows: list[FormulaReading] = field(default_factory=list)
     omitted: int = 0
+    interval: tuple[float, float] | None = None
 
     def capture(
         self,
@@ -46,8 +57,12 @@ class Readings:
         spec: ScientificSpecV1,
         window: RetainedWindow,
         side: str,
+        *,
+        endpoints_only: bool = False,
     ) -> Iterator[RetainedObservation]:
         bounds = selection_bounds(spec, resolved_window_instance(window))
+        if bounds:
+            self.interval = float(bounds[0]), float(bounds[1])
         for record in records:
             if record.exclusion == "acquisition_not_selected":
                 yield record.model_copy(update={"input_key": side})
@@ -62,7 +77,10 @@ class Readings:
             if value is None or not math.isfinite(value):
                 reason = reason or "missing_value"
                 value = None
-            if bounds and time is not None and not bounds[0] <= time <= bounds[1]:
+            if bounds and (
+                (endpoints_only and time not in bounds)
+                or (time is not None and not bounds[0] <= time <= bounds[1])
+            ):
                 yield record.model_copy(update={"input_key": side})
                 continue
             if bounds and time is None:
@@ -247,6 +265,89 @@ def calculate(
         formula, spec.output.unit_id, units, kind
     ):
         outcome = ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+    elif formula.operation in OBSERVED_METHODS:
+        descriptions = {
+            "area:v1": f"Trapezoids · linear between observed {unit} readings",
+            "first_reach:v1": "First observation",
+            "episodes:v1": "Observed episodes",
+            "after_peak:v1": "First lower reading after the peak",
+            "duration:v1": "Hours between consecutive qualifying readings",
+        }
+        description = descriptions[formula.operation]
+        if formula.comparison is not None:
+            description += f" {formula.comparison.replace('_', ' ')} {formula.threshold} {unit}"
+        if formula.gap_hours is not None:
+            description += f" · maximum gap {formula.gap_hours} h"
+        edges_missing = False
+        if formula.gap_hours is not None:
+            times = [r.hours for r in a.rows if r.hours is not None and r.reason is None]
+            if len(times) >= 2:
+                start, end = min(times), max(times)
+                verb = "integrated" if formula.operation == "area:v1" else "checked"
+                description += f" · {verb} {start:g} to {end:g} h"
+                if a.interval:
+                    lo, hi = a.interval
+                    description += f" of {lo:g} to {hi:g} h"
+                    edges_missing = max(start - lo, hi - end) > formula.gap_hours
+        if acquisition and acquisition.native_origin.kind == "source_relative":
+            description += f" · file clock {acquisition.native_origin.data_source_id}"
+        evidence.formula = f"{formula.left_name} · {description}"
+        if evidence.omitted:
+            outcome = ReasonCode.SERIES_LIMIT
+        elif (
+            not acquisition
+            or left.reason is not None
+            and left.reason != ReasonCode.TIED_WINNING_TIME
+        ):
+            outcome = left.reason or ReasonCode.NO_ELIGIBLE_OBSERVATIONS
+        elif edges_missing:
+            outcome = ReasonCode.CALCULATION_GAP
+        elif formula.operation == "area:v1":
+            assert formula.gap_hours is not None
+            outcome = concentration_area(a.rows, formula.gap_hours, "cells" in unit)
+        else:
+            outcome = observed_threshold(
+                formula.operation, a.rows, formula.threshold, formula.comparison, formula.gap_hours
+            )
+    elif formula.operation == "change_difference:v1":
+        first = spec.selection.window
+        assert (
+            formula.right and first.kind == "interval" and formula.right.window.kind == "interval"
+        )
+        second = formula.right.window
+        evidence.formula = (
+            f"Change in {formula.left_name} ({first.start_hours} to {first.end_hours} h) "
+            f"− change in {formula.right.name} ({second.start_hours} to {second.end_hours} h)"
+            f" · {unit}"
+        )
+        one = point_change("change:v1", first.start_hours, first.end_hours, a.rows)
+        two = point_change("change:v1", second.start_hours, second.end_hours, b.rows)
+        if evidence.omitted:
+            outcome = ReasonCode.SERIES_LIMIT
+        elif isinstance(one, ReasonCode):
+            outcome = one
+        elif isinstance(two, ReasonCode):
+            outcome = two
+        else:
+            outcome = arithmetic("difference:v1", one, two)
+    elif formula.operation in POINT_METHODS:
+        window = spec.selection.window
+        assert window.kind == "interval"
+        labels = {
+            "change:v1": "end − start",
+            "log_change:v1": "ln(end / start)",
+            "two_point_rate:v1": "(end − start) / elapsed hours",
+            "two_point_log_rate:v1": "ln(end / start) / elapsed hours",
+        }
+        evidence.formula = (
+            f"{formula.left_name} · {labels[formula.operation]} · "
+            f"{window.start_hours} to {window.end_hours} h · {unit}"
+        )
+        outcome = (
+            left.reason
+            if not acquisition and left.reason is not None
+            else point_change(formula.operation, window.start_hours, window.end_hours, a.rows)
+        )
     elif formula.operation in _SERIES:
         evidence.formula = f"{formula.left_name} · {formula.operation}"
         if evidence.omitted:

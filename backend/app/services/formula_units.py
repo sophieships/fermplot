@@ -6,9 +6,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Unit
-from app.schemas.scientific_specs import Formula, ScientificSpecV1
+from app.schemas.scientific_specs import OBSERVED_METHODS, POINT_METHODS, Formula, ScientificSpecV1
 from app.services.catalogue_validation import InvalidChain
 from app.services.scientific_rate_units import log_chain_compatible
+from app.services.timed_calculations import point_unit
 
 
 def valid_declaration(db: Session, spec: ScientificSpecV1) -> bool:
@@ -29,6 +30,23 @@ def compatible_result_unit(
 ) -> bool:
     basis = units.get(formula.input_unit_id)
     target = units.get(output) if output else None
+    if formula.operation == "area:v1":
+        areas = {
+            "g/L": "g·h/L",
+            "mM": "mM·h",
+            "cells/L": "cells·day/L",
+            "10^6 cells/mL": "10^6 cell day/mL",
+        }
+        return bool(
+            basis is not None and target is not None and target.symbol == areas.get(basis.symbol)
+        )
+    if formula.operation in OBSERVED_METHODS:
+        return bool(
+            basis is not None
+            and target is not None
+            and target.symbol == ("1" if formula.operation == "episodes:v1" else "h")
+            and target.base_unit_id is None
+        )
     if (
         basis is None
         or target is None
@@ -41,6 +59,8 @@ def compatible_result_unit(
             return False
     except InvalidChain:
         return False
+    if formula.operation in POINT_METHODS:
+        return target.symbol == point_unit(formula.operation, basis.symbol)
     if formula.right and formula.right.unit_id != basis.id:
         return False
     if formula.operation in {"ratio:v1", "series_ratio:v1"}:

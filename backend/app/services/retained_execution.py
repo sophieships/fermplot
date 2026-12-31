@@ -38,7 +38,7 @@ from app.schemas.retained_inputs import (
     ScalarSnapshotContext,
     ScalarSourceEvidence,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
+from app.schemas.scientific_specs import POINT_METHODS, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead
 from app.services import retained_publication, retained_records, scalar_formula
 from app.services.pilot_catalogue_plans import plan_admission_refusal
@@ -280,12 +280,19 @@ def _stream_scalar_snapshot(
         )
         window = resolve_window(db, run, acquisition, given.selection.window)
         unresolved = bool(acq_reason or issue or window.kind == "unresolved")
-        stream = retained_records.ScalarObservationStream(given, window)
+        endpoints_only = bool(
+            spec.formula and spec.formula.operation in POINT_METHODS | {"change_difference:v1"}
+        )
+        stream = retained_records.ScalarObservationStream(
+            given, window, endpoints_only=endpoints_only
+        )
         raw = source_input.records(
             RecordContext(acquisition, unresolved, given, units, run, checkpoint)
         )
         records = stream.observations(
-            readings.capture(raw, given, window, side) if spec.formula else raw,
+            readings.capture(raw, given, window, side, endpoints_only=endpoints_only)
+            if spec.formula
+            else raw,
             limit=remaining,
             writer=writer,
         )

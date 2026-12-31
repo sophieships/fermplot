@@ -76,14 +76,9 @@ the same time retain their readings.
 
 ### Calculations on declared quantities
 
-See [calculation evidence, examples and limits](quantity-calculations.md).
-In the following definitions x and y have the same reviewed unit. Division by zero refuses.
-
-| Operation | Definition |
-| --- | --- |
-| `sum:v1`, `difference:v1`, `ratio:v1` | x + y, x − y, x / y on two named summaries. |
-| `scale:v1`, `linear:v1` | f x on a summary, f x + b on each reading. |
-| `series_ratio:v1`, `series_difference:v1` | x / y or x − y on exact sample or time pairs. |
+Run quantities and experiment responses share the same calculations for named
+summaries, paired readings, changes, rates, thresholds and concentration integrals.
+See [operation definitions, evidence and worked examples](quantity-calculations.md).
 
 ## Reactor material balances
 
