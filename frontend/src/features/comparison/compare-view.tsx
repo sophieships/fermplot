@@ -3,6 +3,7 @@ import { EligibilityExclusionNotice } from '@/components/charts/eligibility-excl
 import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { LoadError } from '@/components/load-error';
+import { ScaleScope } from '@/components/scale-columns';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -195,14 +196,13 @@ export default function CompareView() {
     return { label: recentCohortLabel(runs), runNames: runs.map((run) => run.name) };
   }, [selectedRunIds, runNames, runsById]);
 
-  // The label is held in a ref, synced in its own effect declared first, so a name arriving
-  // later from the run library does not re-run the remember effect and reorder the list.
+  // Late run names must not reorder remembered cohorts.
   const recentEntryRef = useRef(recentEntry);
   useEffect(() => {
     recentEntryRef.current = recentEntry;
   }, [recentEntry]);
 
-  // Remembered once something has drawn, not on every URL change; both arrays are memoised on the raw query strings.
+  // Remember only after the cohort draws.
   useEffect(() => {
     if (!comparison || selectedRunIds.length < 2) return;
     setRecent(
@@ -352,7 +352,7 @@ export default function CompareView() {
     );
   }
 
-  return (
+  const view = (
     <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
       {header}
 
@@ -429,6 +429,7 @@ export default function CompareView() {
       )}
       {group === 'run' && comparison && !params.snapshot && (
         <CompareQuantities
+          reload={reload}
           runs={selectedRunIds.flatMap((id) => runsById.get(id) ?? [])}
           catalog={comparison.catalog_fingerprint}
         />
@@ -591,4 +592,6 @@ export default function CompareView() {
       )}
     </div>
   );
+  const scaleKey = JSON.stringify([scopeKey, group, params.snapshot?.fingerprint]);
+  return <ScaleScope key={scaleKey}>{view}</ScaleScope>;
 }
