@@ -141,14 +141,18 @@ describe('summary columns', () => {
     const headers = screen
       .getAllByRole('columnheader')
       .map((header) => header.textContent?.trim() ?? '');
-    expect(headers).toHaveLength(10);
-    expect(headers[3]).toContain('Quality');
-    expect(headers[4]).toContain('trend');
-    expect(headers[5]).toContain('Operation mode');
-    expect(headers[6]).toContain('Started');
-    expect(headers[7]).toContain('Duration');
-    expect(headers[8]).toContain('Titer');
-    expect(headers[9]).toContain('Row actions');
+    expect(headers.slice(3)).toEqual([
+      'Started',
+      'Duration',
+      'Strain',
+      'Medium',
+      'Experiment',
+      'Quality',
+      expect.stringContaining('trend'),
+      'Operation mode',
+      expect.stringContaining('Titer'),
+      'Row actions',
+    ]);
   });
   it('names the resolved headline metric in the trend header', async () => {
     await renderTable([run(1)], [entry(1)]);
@@ -161,7 +165,7 @@ describe('summary columns', () => {
   it('shows the quality glyph and its count, never colour alone', async () => {
     const { router } = await renderTable([run(1)], [entry(1)]);
 
-    const cell = within(dataRows()[0]).getAllByRole('cell')[3];
+    const cell = metricCell(dataRows()[0], 'Quality');
     expect(cell).toHaveTextContent('2 suspect');
     expect(cell).toHaveTextContent('0 bad');
     expect(cell).toHaveTextContent('!');
@@ -172,7 +176,7 @@ describe('summary columns', () => {
   it('reads Clean when a run has no suspect or bad measurements', async () => {
     await renderTable([run(1)], [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]);
 
-    expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('Clean');
+    expect(metricCell(dataRows()[0], 'Quality')).toHaveTextContent('Clean');
   });
 
   it('says why a run has no measurements instead of counting to zero', async () => {
@@ -187,7 +191,7 @@ describe('summary columns', () => {
       ]
     );
 
-    const cell = within(dataRows()[0]).getAllByRole('cell')[3];
+    const cell = metricCell(dataRows()[0], 'Quality');
     expect(cell).toHaveTextContent('23 mappings to review');
     expect(cell).not.toHaveTextContent('0 bad');
   });
@@ -270,7 +274,7 @@ describe('summary columns', () => {
       [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]
     );
 
-    expect(within(dataRows()[0]).getAllByRole('cell')[3]).toHaveTextContent('Clean so far');
+    expect(metricCell(dataRows()[0], 'Quality')).toHaveTextContent('Clean so far');
   });
 
   it('draws fifty sparklines as inline SVG and no canvases at all', async () => {
@@ -338,7 +342,7 @@ describe('a page whose summary has not been asked for yet', () => {
     expect(container.querySelectorAll('[title="The run summary could not be read."]')).toHaveLength(
       0
     );
-    expect(within(dataRows()[0]).getAllByRole('cell')[3]).not.toHaveTextContent('—');
+    expect(metricCell(dataRows()[0], 'Quality')).not.toHaveTextContent('—');
   });
 
   it('says so plainly once the summary has answered and the run is not in it', async () => {

@@ -100,8 +100,10 @@ RunComparisonWarningCode = Literal[
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
-# Allowlist: the value reaches SQL, and three entries are JSON expressions, not columns.
 RunSortField = Literal[
+    "strain",
+    "medium",
+    "experiment_name",
     "name",
     "status",
     "start_time",
@@ -143,9 +145,9 @@ class RunSummary(ResponseModel):
 
 
 class RunListItem(RunSummary):
-    """A run-list row, which also names the run's experiment."""
-
-    experiment_name: Optional[str]
+    experiment_name: str | None
+    strain: str | None
+    medium: str | None
 
 
 # Part of the run detail ETag: a body shape change with no run write behind it, such as a
@@ -290,6 +292,8 @@ class RunFacets(BaseModel):
     site: RunFacetField
     scale_l: RunFacetField
     organism: RunFacetField
+    strain: RunFacetField
+    medium: RunFacetField
     product: RunFacetField
     model_key: RunFacetField
     operation_mode: RunFacetField

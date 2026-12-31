@@ -27,7 +27,7 @@ from app.db.seeds.workspaces import (
 )
 from app.kernel.refusals import Refusal
 from app.main import app
-from app.models.domain import Run, Workspace
+from app.models.domain import Experiment, Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
 from app.services.run_comparison import run_summary_from_model
@@ -720,17 +720,6 @@ def test_a_metadata_filter_probes_its_expression_index(
     assert index in indexes, indexes
 
 
-def _sort_value(run: Run, field: str):
-    metadata = run.run_metadata or {}
-    if field == "start_time":
-        return run.run_start_ts_utc
-    if field == "end_time":
-        return run.run_end_ts_utc
-    if field in {"program", "site", "scale_l"}:
-        return metadata.get(field)
-    return getattr(run, field)
-
-
 @pytest.mark.integration
 def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
     guarded_database,
@@ -744,14 +733,22 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
     try:
         with Session(engine) as db:
             seed_development(db)
+            names = {uuid4(): "Yeast", uuid4(): "Bacteria"}
+            for id_, name in names.items():
+                db.add(Experiment(id=id_, name=name, workspace_id=DEVELOPMENT_SANDBOX_ID))
+            db.flush()
+            yeast, bacteria = names
             twin_fields = {
+                "experiment_id": yeast,
+                "organism_code": "escherichia_coli",
                 "name": "Bravo",
                 "status": "running",
                 "run_start_ts_utc": day + timedelta(hours=48),
                 "run_end_ts_utc": day + timedelta(hours=72),
                 "duration_hours": 24.0,
                 "created_at": day + timedelta(seconds=2),
-                "run_metadata": {"program": "Pear", "site": "Oslo", "scale_l": 250},
+                "strain": "B",
+                "run_metadata": {"program": "Pear", "site": "Oslo", "scale_l": 250, "medium": "A"},
             }
             runs = [
                 Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, **twin_fields),
@@ -765,7 +762,10 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
                     run_end_ts_utc=day + timedelta(hours=120),
                     duration_hours=120.0,
                     created_at=day + timedelta(seconds=5),
-                    run_metadata={"program": "Fig", "site": "Zurich", "scale_l": 2},
+                    experiment_id=bacteria,
+                    organism_code="escherichia_coli",
+                    strain="A",
+                    run_metadata={"program": "Fig", "site": "Zurich", "scale_l": 2, "medium": "B"},
                 ),
                 Run(
                     id=uuid4(),
@@ -792,13 +792,25 @@ def test_run_list_orders_by_every_sort_field_with_nulls_last_and_an_id_tiebreak(
             for run in runs:
                 db.refresh(run)
 
+            def sort_value(run: Run, field: str):
+                metadata = run.run_metadata or {}
+                if field == "start_time":
+                    return run.run_start_ts_utc
+                if field == "end_time":
+                    return run.run_end_ts_utc
+                if field == "experiment_name":
+                    return names.get(run.experiment_id)
+                if field in {"program", "site", "scale_l", "medium"}:
+                    return metadata.get(field)
+                return getattr(run, field)
+
             def expected(field: str, order: str) -> list[str]:
                 by_id = sorted(runs, key=lambda run: run.id, reverse=True)
-                present = [run for run in by_id if _sort_value(run, field) is not None]
-                missing = [run for run in by_id if _sort_value(run, field) is None]
+                present = [run for run in by_id if sort_value(run, field) is not None]
+                missing = [run for run in by_id if sort_value(run, field) is None]
                 ordered = sorted(
                     present,
-                    key=lambda run: _sort_value(run, field),
+                    key=lambda run: sort_value(run, field),
                     reverse=order == "desc",
                 )
                 return [str(run.id) for run in [*ordered, *missing]]
