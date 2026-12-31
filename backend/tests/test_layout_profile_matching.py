@@ -393,3 +393,27 @@ def test_layout_detects_new_reference_or_repeated_sample_but_allows_renaming(xls
     matches = _workbook if xlsx else _delimited
     assert "reviewed" in matches(table("S9", "S10"), known).exact
     assert matches(table("S9", last), known) == Matches()
+
+
+def test_a_changed_unit_needs_review_but_new_metadata_can_match():
+    data = b"Time (h),Glucose,Glucose unit,Operator,Batch,Lot\n0,2,g/L,A,B,C\n1,3,g/L,A,B,C"
+    known = _known("run", data, answer(propose_sheet(read_sheet(data)), {}))
+    assert "run" in _delimited(data.replace(b"A,B,C", b"D,E,F"), known).exact
+    assert _delimited(data.replace(b"g/L", b"mg/L"), known) == Matches()
+
+
+@pytest.mark.parametrize(
+    "rows", [b"0,F1-0,1\n0,F2-0,2", b"0,S1,1\n0.0,S2,2", b"0,F1-0,1\n1,F2-0,2"]
+)
+def test_a_saved_one_run_default_rechecks_sample_names_and_times(rows):
+    header = b"Time (h),Sample,OD600\n"
+    data = header + b"0,S1,1\n1,S2,2"
+    known = _known("run", data, answer(propose_sheet(read_sheet(data)), {}))
+    assert _delimited(header + rows, known) == Matches()
+
+
+def test_a_saved_feed_phase_does_not_cover_a_seed_stage():
+    data = b"Time (h),Phase,pH\n0,Batch,6\n1,Feed,7"
+    known = _known("run", data, answer(propose_sheet(read_sheet(data)), {}))
+    assert "run" in _delimited(data, known).exact
+    assert _delimited(data.replace(b"Batch", b"Seed"), known) == Matches()

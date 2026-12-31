@@ -325,6 +325,12 @@ def type_time(
         header_unit(header) is not None
         and re.match(r"^(?:culture|run|process|fermentation)\b", header, re.I) is not None
     )
+    if (
+        unit_cell is not None
+        and time_unit(unit_cell) is not None
+        and title.casefold().endswith(("time", "zeit", "tid"))
+    ):
+        named = True
     stamped = STAMP_NAME.search(title) is not None
     numbers = sum(is_number(text, decimal) for _, text in cells)
     if header.casefold() == "tag" and not numbers:
