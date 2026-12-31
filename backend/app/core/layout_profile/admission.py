@@ -10,7 +10,7 @@ from app.core.layout_profile.refusal import (
     LayoutRefusal,
 )
 
-DELIMITED_EXTENSIONS = (".csv", ".tsv", ".txt")
+DELIMITED_EXTENSIONS = (".csv", ".tsv", ".txt", ".lvm")
 WORKBOOK_EXTENSIONS = (".xlsx",)
 UNSUPPORTED_WORKBOOK_EXTENSIONS = (".xls", ".xlsm", ".xlsb")
 

@@ -323,6 +323,16 @@
             "title": "Block Sample",
             "type": "array"
           },
+          "clock_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClockReviewRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "date_epoch": {
             "anyOf": [
               {
@@ -396,6 +406,20 @@
             ],
             "title": "Hidden Rows"
           },
+          "missing_channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Channels",
+            "type": "array"
+          },
+          "omissions": {
+            "items": {
+              "$ref": "#/components/schemas/ImportOmission"
+            },
+            "title": "Omissions",
+            "type": "array"
+          },
           "preamble_rows": {
             "title": "Preamble Rows",
             "type": "integer"
@@ -409,6 +433,11 @@
           },
           "rows_excluded": {
             "title": "Rows Excluded",
+            "type": "integer"
+          },
+          "rows_lost": {
+            "default": 0,
+            "title": "Rows Lost",
             "type": "integer"
           },
           "rows_outside_block": {
@@ -459,6 +488,13 @@
             ],
             "title": "Sheet Hidden"
           },
+          "source_marks": {
+            "items": {
+              "$ref": "#/components/schemas/SourceMarkRead"
+            },
+            "title": "Source Marks",
+            "type": "array"
+          },
           "total_rows": {
             "title": "Total Rows",
             "type": "integer"
@@ -503,6 +539,7 @@
           "blank_rows",
           "unread_row_numbers",
           "unread_sample",
+          "source_marks",
           "rows_outside_block",
           "block_sample",
           "sheet",
@@ -4952,6 +4989,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -5781,6 +5819,12 @@
               }
             ],
             "title": "New Run Name"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "position": {
             "title": "Position",
@@ -7921,6 +7965,54 @@
           "declared_at"
         ],
         "title": "ClockAlignmentRead",
+        "type": "object"
+      },
+      "ClockReviewRead": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "shift_seconds": {
+            "title": "Shift Seconds",
+            "type": "number"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          }
+        },
+        "required": [
+          "sha256",
+          "column",
+          "row",
+          "recorded_at",
+          "start_at",
+          "shift_seconds"
+        ],
+        "title": "ClockReviewRead",
         "type": "object"
       },
       "ClosureCalculation": {
@@ -15768,7 +15860,12 @@
               "mm/dd/yyyy hh:mm:ss am/pm",
               "mm/dd/yyyy hh:mm",
               "day_first",
-              "month_first"
+              "month_first",
+              "year_first",
+              "unix_s",
+              "unix_ms",
+              "excel_1900",
+              "excel_1904"
             ],
             "title": "Format",
             "type": "string"
@@ -15795,6 +15892,17 @@
             "const": "elapsed_hms",
             "title": "Kind",
             "type": "string"
+          },
+          "minutes_first": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes First"
           }
         },
         "required": [
@@ -20389,6 +20497,57 @@
         "title": "IgnoreRule",
         "type": "object"
       },
+      "ImportOmission": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "common": {
+            "items": {
+              "$ref": "#/components/schemas/OmissionCount"
+            },
+            "title": "Common",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OmittedReading"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          }
+        },
+        "required": [
+          "code",
+          "reason",
+          "sheet",
+          "count",
+          "items"
+        ],
+        "title": "ImportOmission",
+        "type": "object"
+      },
       "ImportedSeriesRead": {
         "additionalProperties": false,
         "description": "The shared layout and series already read from these bytes.",
@@ -21023,6 +21182,12 @@
           "filename": {
             "title": "Filename",
             "type": "string"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "resolution_status": {
             "$ref": "#/components/schemas/ResolutionStatus"
@@ -25596,6 +25761,75 @@
         "title": "NulCharacterRefusal",
         "type": "object"
       },
+      "OmissionCount": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "text",
+          "count"
+        ],
+        "title": "OmissionCount",
+        "type": "object"
+      },
+      "OmittedReading": {
+        "additionalProperties": false,
+        "properties": {
+          "cell": {
+            "title": "Cell",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "time_text": {
+            "title": "Time Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "cell",
+          "channel",
+          "text",
+          "time_text"
+        ],
+        "title": "OmittedReading",
+        "type": "object"
+      },
       "OpeningAmountEvidence": {
         "description": "The evidence establishing an opening amount for run formation.",
         "properties": {
@@ -28749,6 +28983,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -31492,6 +31727,7 @@
               "identifier",
               "series",
               "shape",
+              "sample_result",
               "unread_rows"
             ],
             "title": "Kind",
@@ -34521,6 +34757,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -40495,6 +40732,7 @@
               "missing_absolute_timestamps",
               "metadata_incomplete",
               "missing_relative_time",
+              "import_gap",
               "non_numeric_skipped",
               "no_curated_measurements"
             ],
@@ -40898,6 +41136,16 @@
               }
             ]
           },
+          "clock_review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClockReviewRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -40918,6 +41166,13 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "omissions": {
+            "items": {
+              "$ref": "#/components/schemas/ImportOmission"
+            },
+            "title": "Omissions",
+            "type": "array"
           },
           "origin_provenance": {
             "anyOf": [
@@ -41229,7 +41484,8 @@
             "enum": [
               "duplicate_timestamp",
               "unit_unresolved",
-              "unit_mismatch"
+              "unit_mismatch",
+              "import_gap"
             ],
             "title": "Code",
             "type": "string"
@@ -43458,7 +43714,8 @@
                 "enum": [
                   "multiple_series",
                   "no_eligible_series",
-                  "no_numeric_measurements"
+                  "no_numeric_measurements",
+                  "import_gap"
                 ],
                 "type": "string"
               },
@@ -43560,7 +43817,8 @@
                 "enum": [
                   "multiple_series",
                   "no_eligible_series",
-                  "no_numeric_measurements"
+                  "no_numeric_measurements",
+                  "import_gap"
                 ],
                 "type": "string"
               },
@@ -44849,6 +45107,7 @@
                 "unit_evidence_unreviewed",
                 "gas_flow_unchecked",
                 "source_unit_not_approved",
+                "import_gap",
                 "log_unit_incompatible",
                 "canonical_unit_mismatch",
                 "retained_source_unavailable",
@@ -48564,6 +48823,17 @@
         "additionalProperties": false,
         "description": "A parser row and channel within one retained source.",
         "properties": {
+          "cell": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cell"
+          },
           "column_name": {
             "minLength": 1,
             "title": "Column Name",
@@ -49158,7 +49428,7 @@
       },
       "SourceFilePreview": {
         "additionalProperties": false,
-        "description": "A staged file read in full under a layout profile, with no scientific write.\n\n``preview_digest`` names what the preview shows: the file, the profile, the reader's\nversion, the zone and each channel's binding with its catalogue fingerprints.",
+        "description": "A staged file read under a layout profile, with no scientific write.\n\n``preview_digest`` names what the preview shows: the file, the profile, the reader's\nversion, the zone and each channel's binding with its catalogue fingerprints.",
         "properties": {
           "accounting": {
             "anyOf": [
@@ -49273,6 +49543,12 @@
             "additionalProperties": true,
             "title": "Layout Profile",
             "type": "object"
+          },
+          "omission_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omission Offset",
+            "type": "integer"
           },
           "timezone": {
             "anyOf": [
@@ -49797,6 +50073,67 @@
           "fingerprint"
         ],
         "title": "SourceInterpretationResponse",
+        "type": "object"
+      },
+      "SourceMarkRead": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "bad",
+              "questionable",
+              "placeholder"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "column",
+          "reason",
+          "count",
+          "rows"
+        ],
+        "title": "SourceMarkRead",
+        "type": "object"
+      },
+      "SourcePreviewPending": {
+        "additionalProperties": false,
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "state"
+        ],
+        "title": "SourcePreviewPending",
         "type": "object"
       },
       "SourceProfileApproval": {
@@ -52336,6 +52673,12 @@
             "title": "Corrections",
             "type": "object"
           },
+          "omission_offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omission Offset",
+            "type": "integer"
+          },
           "sheet": {
             "anyOf": [
               {
@@ -52752,6 +53095,12 @@
             "format": "uuid",
             "title": "Job Id",
             "type": "string"
+          },
+          "omitted_readings": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Omitted Readings",
+            "type": "integer"
           },
           "position": {
             "title": "Position",
@@ -55255,6 +55604,18 @@
         "additionalProperties": false,
         "description": "An instant written in one enumerated format.",
         "properties": {
+          "clock_column": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Column"
+          },
           "format": {
             "enum": [
               "iso8601",
@@ -55262,7 +55623,12 @@
               "mm/dd/yyyy hh:mm:ss am/pm",
               "mm/dd/yyyy hh:mm",
               "day_first",
-              "month_first"
+              "month_first",
+              "year_first",
+              "unix_s",
+              "unix_ms",
+              "excel_1900",
+              "excel_1904"
             ],
             "title": "Format",
             "type": "string"
@@ -96111,6 +96477,18 @@
             }
           },
           {
+            "in": "query",
+            "name": "omission_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Omission Offset",
+              "type": "integer"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -111503,6 +111881,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcePreviewPending"
+                }
+              }
+            },
+            "description": "Read the job again for the result"
+          },
           "403": {
             "content": {
               "application/json": {
@@ -111570,11 +111958,54 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_cancelled",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "source_preview_cancelled"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
-            "description": "The request names no workspace, or conflicts with its state"
+            "description": "Review cancelled"
           },
           "413": {
             "content": {
@@ -111753,6 +112184,57 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review failed"
           }
         },
         "summary": "Inspect Source File",
@@ -111761,9 +112243,595 @@
         ]
       }
     },
+    "/api/source-files/{source_file_id}/jobs/{job_id}": {
+      "delete": {
+        "operationId": "cancel_source_preview_job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No staged source file in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_dev_persona",
+                                      "invalid_source_file_request",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_source_file_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Source Preview Job",
+        "tags": [
+          "upload"
+        ]
+      },
+      "get": {
+        "operationId": "read_source_preview_job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceFileInspection"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SourceFilePreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SpecifiedSchemaReview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SourceFileSeriesRead"
+                    }
+                  ],
+                  "title": "Response Read Source Preview Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcePreviewPending"
+                }
+              }
+            },
+            "description": "Read the job again for the result"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No staged source file in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_cancelled",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "source_preview_cancelled"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review cancelled"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "bound": {
+                              "enum": [
+                                "bytes",
+                                "records"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "preview_bound_exceeded",
+                              "type": "string"
+                            },
+                            "found": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "bound",
+                            "limit",
+                            "found"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Over the upload limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_dev_persona",
+                                      "invalid_source_file_request",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_source_file_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review failed"
+          }
+        },
+        "summary": "Read Source Preview Job",
+        "tags": [
+          "upload"
+        ]
+      }
+    },
     "/api/source-files/{source_file_id}/preview": {
       "post": {
-        "description": "Read a staged file in full under a layout profile and channel rules, writing nothing.\n\nThe response shows each series as ingestion would bind it, by its rule or by the\nresolver, or the refusal ingestion would record, and the digest of what it shows. A\nmetric rule sent without its fingerprints is pinned to the catalogue as it stands. A\nfile ingestion would refuse is still a 200; a file over a preview bound is a 413, and\ncan still be promoted.",
+        "description": "Return a worker preview and digest or a pending job for a longer read.",
         "operationId": "preview_source_file",
         "parameters": [
           {
@@ -111829,6 +112897,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcePreviewPending"
+                }
+              }
+            },
+            "description": "Read the job again for the result"
           },
           "400": {
             "content": {
@@ -111907,11 +112985,54 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_cancelled",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "source_preview_cancelled"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
-            "description": "The request names no workspace, or conflicts with its state"
+            "description": "Review cancelled"
           },
           "413": {
             "content": {
@@ -112259,6 +113380,57 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review failed"
           }
         },
         "summary": "Preview Source File",
@@ -112335,6 +113507,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcePreviewPending"
+                }
+              }
+            },
+            "description": "Read the job again for the result"
           },
           "400": {
             "content": {
@@ -112413,11 +113595,54 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_cancelled",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "source_preview_cancelled"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
-            "description": "The request names no workspace, or conflicts with its state"
+            "description": "Review cancelled"
           },
           "413": {
             "content": {
@@ -112732,6 +113957,57 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review failed"
           }
         },
         "summary": "List Source File Series",
@@ -112808,6 +114084,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourcePreviewPending"
+                }
+              }
+            },
+            "description": "Read the job again for the result"
           },
           "400": {
             "content": {
@@ -112886,11 +114172,54 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Refused"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_cancelled",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "source_preview_cancelled"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
                 }
               }
             },
-            "description": "The request names no workspace, or conflicts with its state"
+            "description": "Review cancelled"
           },
           "413": {
             "content": {
@@ -113060,6 +114389,57 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review failed"
           }
         },
         "summary": "Review Specified Schema",
@@ -113891,6 +115271,77 @@
               }
             },
             "description": "A row's study has no ETag"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_pending",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review still running or failed"
           }
         },
         "summary": "Split Source File",
@@ -114634,6 +116085,77 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_pending",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review still running or failed"
           }
         },
         "summary": "Create Source Profile",
@@ -115365,6 +116887,77 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_pending",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review still running or failed"
           }
         },
         "summary": "Import Profile Library Entry",
@@ -116476,6 +118069,77 @@
               }
             },
             "description": "If-Match is required"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_pending",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review still running or failed"
           }
         },
         "summary": "Propose Source Profile Revision",
@@ -117071,6 +118735,77 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_pending",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review still running or failed"
           }
         },
         "summary": "Approve Source Profile Revision",
@@ -122417,6 +124152,77 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_pending",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_preview_failed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Review still running or failed"
           }
         },
         "summary": "Upload File",

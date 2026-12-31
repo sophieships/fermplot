@@ -12,13 +12,37 @@ from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal,
 from app.core.layout_profile.xlsx_sheet import reference
 
 TIME_UNITS: dict[str, ElapsedUnit] = {
-    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
-    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
-    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
-    **dict.fromkeys(("d", "day", "days"), "d"),
+    **dict.fromkeys(
+        ("s", "sec", "secs", "second", "seconds", "secondes", "sekunder", "sekunden"), "s"
+    ),
+    **dict.fromkeys(
+        ("min", "mins", "minute", "minutes", "minutter", "minuten", "minuto", "minutos"), "min"
+    ),
+    **dict.fromkeys(
+        (
+            "h",
+            "hr",
+            "hrs",
+            "hour",
+            "hours",
+            "heure",
+            "heures",
+            "horas",
+            "hora",
+            "timer",
+            "stunden",
+            "t",
+        ),
+        "h",
+    ),
+    **dict.fromkeys(
+        ("d", "day", "days", "día", "días", "jour", "jours", "dag", "dage", "tag", "tage"), "d"
+    ),
 }
-_BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+(?:\(s\)|\.)?)\s*[)\]]")
-_WORD = re.compile(r"[A-Za-z]{2,}")
+_BRACKETED = re.compile(r"[(\[]\s*([^\W\d_]+(?:\(s\)|\.)?)\s*[)\]]")
+_WORD = re.compile(r"[^\W\d_]{2,}")
+_SUFFIX = re.compile(r"[ _]([dh])$")
+_BRACKETS = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
 
 
@@ -56,18 +80,32 @@ def elapsed_unit_name(text: str) -> str | None:
     return UNIT_LABELS[unit].lower() if unit else None
 
 
+def without_measured_unit(header: str) -> str:
+    """Drop bracketed units such as ``(10^6 cell day/mL)``, whose words do not name a clock."""
+    return _BRACKETS.sub(lambda part: part[0] if time_unit(part[0]) else " ", header)
+
+
 def header_unit(header: str) -> ElapsedUnit | None:
     """Return the elapsed unit a header names, bracketed or as a word such as ``hours``."""
-    words = re.sub(r"\btime[\s_-]+of[\s_-]+day\b", "", header, flags=re.IGNORECASE)
+    if header.casefold() in {"día", "días"}:
+        return "d"
+    words = re.sub(
+        r"\btime[\s_-]+of[\s_-]+day\b", "", without_measured_unit(header), flags=re.IGNORECASE
+    )
     for token in _BRACKETED.findall(header):
         unit = time_unit(token)
         if unit is not None:
             return unit
-    for token in _WORD.findall(words):
-        unit = TIME_UNITS.get(token.casefold())
+    for match in _WORD.finditer(words):
+        if re.search(r"(?:[/^·*]|\bper)\s*$", words[: match.start()], re.I) or re.match(
+            r"\s*(?:[/^·*]|-?\d)", words[match.end() :]
+        ):
+            continue
+        unit = TIME_UNITS.get(match[0].casefold())
         if unit is not None:
             return unit
-    return None
+    suffix = _SUFFIX.search(header.strip())
+    return TIME_UNITS[suffix[1]] if suffix else None
 
 
 def clock_name(header: str, scale: ElapsedUnit) -> str:

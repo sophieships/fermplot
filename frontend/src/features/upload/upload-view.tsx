@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import FileUpload from '@/features/upload/components/file-upload';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { formatFileSize } from '@/lib/format-number';
@@ -130,6 +131,12 @@ export default function UploadView() {
   const queryClient = useQueryClient();
   const capabilities = useSessionCapabilities();
   const search = uploadRoute.useSearch();
+  const reviewId = canUpload && UuidSchema.safeParse(search.review).data;
+  const review = useQuery({
+    queryKey: ['staged-source-file', scopeKey, reviewId],
+    queryFn: ({ signal }) => sourceFilesAPI.get(reviewId || '', { signal }),
+    enabled: !!reviewId,
+  });
   const navigate = uploadRoute.useNavigate();
   const [picked, setPicked] = useState<{ scopeKey: string; run: ChosenRun } | null>(null);
   const choice = picked?.scopeKey === scopeKey ? picked.run : null;
@@ -171,6 +178,11 @@ export default function UploadView() {
     [queryClient, scopeKey]
   );
 
+  if (reviewId && !review.data) {
+    if (review.isError)
+      return <LoadError error={review.error} onRetry={() => void review.refetch()} />;
+    return <Skeleton className="h-40" />;
+  }
   if (search.run_id !== undefined && !target.data) {
     if (target.isPending) return <Skeleton className="h-40" />;
     if (target.isError)
@@ -204,6 +216,21 @@ export default function UploadView() {
           )}
           <RecentJobs.Provider value={recent.data?.jobs ?? []}>
             <FileUpload
+              key={reviewId || undefined}
+              review={
+                reviewId && review.data
+                  ? {
+                      stagedId: reviewId,
+                      name: review.data.original_name,
+                      profileName: review.data.original_name.replace(/\.[^.]+$/, ''),
+                      timezone: search.zone ?? 'UTC',
+                      route: 'new',
+                      answered: {},
+                      edited: {},
+                      choice: { sheet: null, headerRow: null },
+                    }
+                  : undefined
+              }
               target={{
                 run,
                 fixed: search.run_id !== undefined,

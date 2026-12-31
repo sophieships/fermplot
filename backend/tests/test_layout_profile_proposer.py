@@ -74,20 +74,13 @@ def test_bytes_holding_nul_are_refused_as_not_text() -> None:
     assert (raised.value.code, raised.value.context["reason"]) == ("layout_not_tabular", "nul")
 
 
-def test_columns_that_never_change_share_one_question() -> None:
-    """Constant columns are asked about once, and each can take its own answer."""
-    data = _rows(
-        "Time (h),Site,Operator,Batch,pH",
-        *(f"{hour},Basel,Ann,B7,7.{hour}" for hour in range(4)),
+def test_constant_text_is_listed_without_a_question() -> None:
+    data = _rows("Time (h),Site,Operator,Batch,pH", "0,Basel,Ann,B7,7.0", "1,Basel,Ann,B7,7.1")
+    drafted = answer(propose(data), {})
+    assert drafted == profile(
+        ["Time (h)", "Site", "Operator", "Batch", "pH"],
+        [HOURS, UNREAD_TEXT, UNREAD_TEXT, IDENTIFIER, value()],
     )
-    proposal = propose(data)
-    (question,) = proposal.questions
-
-    drafted = answer(proposal, {question.id: {1: "identifier", 2: "unread", 3: "identifier"}})
-
-    find = ["Time (h)", "Site", "Operator", "Batch", "pH"]
-    assert (question.kind, question.columns) == ("identifier", (1, 2, 3))
-    assert drafted == profile(find, [HOURS, IDENTIFIER, UNREAD_TEXT, IDENTIFIER, value()])
 
 
 def test_a_date_order_both_readings_fit_is_asked() -> None:
@@ -109,11 +102,12 @@ def test_a_day_past_12_settles_the_date_order() -> None:
     assert proposal.fields["columns.0"] == timestamp(GERMAN)
 
 
-def test_an_order_grammar_1_lacks_is_refused_as_unreadable() -> None:
-    """Choosing the date order no grammar 1 format reads is refused, not guessed around."""
-    refusal = _refusal(_german(1), {"q1": "month_first"})
-
-    assert refusal.code == "layout_answer_unreadable"
+def test_the_other_plausible_date_order_reads_the_same_file() -> None:
+    data = _german(1)
+    layout = answer(propose(data), {"q1": "month_first"})
+    result = execute(data, layout, timezone="UTC")
+    stamp = result["raw_records"][0]["ts_utc"]
+    assert stamp is not None and stamp.isoformat() == "2024-01-02T10:00:00+00:00"
 
 
 def test_an_elapsed_column_with_no_unit_asks_its_unit() -> None:
@@ -136,20 +130,22 @@ def test_a_restarting_clock_offers_each_series_of_the_column_that_explains_it() 
     drafted = answer(proposal, {question.id: "1:V2"})
 
     offered = {option.id: option.explains for option in question.options}
-    assert offered == {"1:V1": 1, "1:V2": 1, "none": 0}
+    assert offered == {"1:V1": 1, "1:V2": 1}
     find = ["Time (h)", "Vessel", "pH"]
     assert drafted == profile(find, [HOURS, SERIES_KEY, value()], series="V2")
 
 
-def test_a_clock_only_two_columns_explain_offers_the_pair_unreadable() -> None:
-    """A composite key is shown with the restarts it explains, and refused as an answer."""
-    question = propose(NESTED).questions[0]
-    offered = {option.id: option.explains for option in question.options}
-
-    refusal = _refusal(NESTED, {question.id: "2+1"})
-
-    assert (question.kind, offered["2+1"], offered["2"], offered["1"]) == ("series", 3, 3, 1)
-    assert refusal.code == "layout_answer_unreadable"
+def test_a_site_and_a_vessel_together_separate_the_restarts() -> None:
+    draft = propose(NESTED)
+    (question,) = draft.questions
+    assert [o.label for o in question.options] == [
+        "Site + Vessel = A · 1",
+        "Site + Vessel = A · 2",
+        "Site + Vessel = B · 1",
+        "Site + Vessel = B · 2",
+    ]
+    result = execute(NESTED, answer(draft, {question.id: "group2"}), timezone=None)
+    assert [r["row_index"] for r in result["raw_records"]] == [5, 6]
 
 
 def test_late_fraction_rules_out_grouping_beyond_the_displayed_evidence() -> None:
@@ -313,17 +309,16 @@ def test_a_long_table_its_numbers_do_not_confirm_asks_the_shape(
     ],
     ids=["number named like a tag", "unit column beside no tag"],
 )
-def test_a_constant_column_no_long_table_places_is_asked_as_an_identifier(
+def test_only_numeric_constants_offer_a_measurement_choice(
     header: str, cells: list[str], column: int, channel: str
 ) -> None:
-    """A column that never changes, whatever its name, is asked unless a long table places it."""
+
     data = _rows(header, *(f"{hour},{row}" for hour, row in enumerate(cells)))
     proposal = propose(data)
-    (question,) = proposal.questions
+    layout = answer(proposal, {q.id: "identifier" for q in proposal.questions})
+    result = execute(data, layout, timezone="UTC")
 
-    result = execute(data, answer(proposal, {question.id: "identifier"}), timezone="UTC")
-
-    assert (question.kind, question.columns) == ("identifier", (column,))
+    assert layout.columns[column].role == ("identifier" if column == 1 else "unread")
     assert [r[1] for r in readings(result)] == [channel] * 3
 
 
@@ -373,7 +368,7 @@ def test_times_no_number_holds_are_asked_not_raised(data: bytes) -> None:
 
 def test_a_question_whose_answers_miss_the_answer_profile_is_scored_missed() -> None:
     """A file with an answer profile is right or answered; a question elsewhere is not enough."""
-    data = _rows("Time (h),Site,pH,DO (%)", "0,Basel,7.0,40", "1,Basel,7.1,41", "2,Basel,7.2,42")
+    data = _rows("Time (h),Site,pH,DO (%)", "0,10,7.0,40", "1,10,7.1,41", "2,10,7.2,42")
     find = ["Time (h)", "Site", "pH", "DO (%)"]
     target = profile(find, [HOURS, IDENTIFIER, value(), UNREAD_OTHER])
 
@@ -389,7 +384,7 @@ def test_a_question_whose_answers_miss_the_answer_profile_is_scored_missed() -> 
         ({}, "layout_answer_invalid"),
         ({"q1": "V3"}, "layout_answer_invalid"),
         ({"q1": "1:V1", "q9": "none"}, "layout_answer_invalid"),
-        ({"q1": "none"}, "layout_answer_unreadable"),
+        ({"q1": "none"}, "layout_answer_invalid"),
     ],
     ids=["unanswered", "unknown option", "unknown question", "unreadable option"],
 )

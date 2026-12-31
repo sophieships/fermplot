@@ -1,21 +1,26 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { LayoutQuestion } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
+import type { SavedLayout } from '../hooks/source-review';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import {
+  applies,
   type LayoutDraft,
   previewSpan,
   questionHeading,
   sampleSpan,
   timeColumns,
 } from '../lib/layout-answers';
-import { splitLayout } from '../lib/layout-split';
+import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
+import { ControllerClockQuestion } from './controller-clock-question';
+import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutReviewMatch } from './layout-review-match';
@@ -24,6 +29,7 @@ import { LayoutReviewQuestion } from './layout-review-question';
 import { ruleControls } from './layout-review-rules';
 import { LayoutReviewTable } from './layout-review-table';
 import { LazyLayoutReviewExtend } from './lazy-layout-review-extend';
+import { SourceReviewProgress } from './source-review-progress';
 
 const LibraryReview = lazy(() => import('./library-review'));
 const LayoutReviewSplit = lazy(() =>
@@ -35,30 +41,30 @@ const NAME_CHARS = 255;
 
 type Review = ReturnType<typeof useLayoutReview>;
 
+function missingTime(question: LayoutQuestion) {
+  return (
+    question.kind === 'time_column' &&
+    question.options.length === 1 &&
+    question.options[0].id === 'none'
+  );
+}
+
 function approveReason(review: Review, draft: LayoutDraft, name: string): string | null {
   if (review.choosing !== null) return 'Reading the chosen table…';
   if (draft.unknownQuestion) return 'Unknown layout question';
   if (!review.tableConfirmed) return 'Choose the table to read.';
-  if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
+  if (review.proposal?.questions.some(missingTime))
+    return 'No time column recognized. Check the header row or upload a copy with elapsed hours in a column named Time (h).';
+  if (draft.unreadable !== null)
+    return `Cannot use “${draft.unreadable}”. Choose another option or edit the file.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
   return previewReason(review.rules) ?? (name.trim() ? null : 'Name the profile.');
 }
 
-/**
- * Stages a file the plain parser cannot read and uploads it under a profile revision: one
- * it matches, one extending a partial match, or a new profile's, approved here.
- */
-export function LayoutReview({
-  file,
-  existingId,
-  dropRuns,
-  onSplit,
-  timezone,
-  busy,
-  blockedReason,
-  onUpload,
-}: {
-  file: File;
+type ReviewProps = {
+  onLeaveOut: () => void;
+  lastReading?: string | null;
+  file: File | SavedLayout;
   existingId?: string;
   dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
   onSplit?: (id: string) => void;
@@ -66,12 +72,39 @@ export function LayoutReview({
   busy: boolean;
   blockedReason: string | null;
   onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
-}) {
-  const review = useLayoutReview(file, timezone, existingId);
+};
+
+/**
+ * Stages a file the plain parser cannot read and uploads it under a profile revision: one
+ * it matches, one extending a partial match, or a new profile's, approved here.
+ */
+export function LayoutReview(props: ReviewProps) {
+  const review = useLayoutReview(props.file, props.timezone, props.existingId);
+  return (
+    <>
+      {review.stagedId && <SourceReviewProgress id={review.stagedId} />}
+      <ReviewBody review={review} {...props} />
+    </>
+  );
+}
+
+function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
+  const {
+    onLeaveOut,
+    lastReading,
+    file,
+    timezone,
+    busy,
+    blockedReason,
+    onUpload,
+    existingId,
+    dropRuns,
+    onSplit,
+  } = props;
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
-  const [name, setName] = useState(stem);
+  const { name, setName } = review;
   const working = busy || approval.busy;
 
   if (stagedId === null) {
@@ -101,6 +134,7 @@ export function LayoutReview({
           timezone={timezone || null}
           recovery={{
             recovering: review.splitting.recovering,
+            questions: proposal?.questions.filter((q) => q.kind === 'sample_result'),
             dropRuns,
             onSplit,
             retainStage: review.retainStage,
@@ -193,6 +227,7 @@ export function LayoutReview({
     return (
       <LayoutReviewMatch
         matches={opened.offer}
+        ambiguousDate={proposal?.questions.some((q) => q.kind === 'date_order') ?? false}
         action={existingId ? 'Use layout' : 'Upload'}
         busy={working}
         blockedReason={blockedReason}
@@ -237,7 +272,9 @@ export function LayoutReview({
     sampleSpan(sample, column, draft.fields);
   const settled = approveReason(review, draft, name);
   const reason = blockedReason ?? settled;
-  const splitProfile = current && settled === null ? splitLayout(current.profile) : null;
+  const sheets = current && settled === null ? splitSheets(current.profile, inspection.data) : null;
+  const splitProfile =
+    sheets ?? (current && settled === null ? splitLayout(current.profile) : null);
   const previewBound = draft.profile && preview.isError ? boundRefusal(preview.error) : null;
   const approveNew = async (shown: NonNullable<typeof current>) => {
     const revisionId = await approval.approve(
@@ -245,7 +282,9 @@ export function LayoutReview({
       { layout: shown.profile, channels: shown.channels, timezone: timezone || null },
       shown.preview.preview_digest
     );
-    if (revisionId) onUpload(stagedId, revisionId, fileKindOf(shown.profile));
+    if (!revisionId) return;
+    const kind = fileKindOf(shown.profile);
+    onUpload(stagedId, revisionId, kind);
   };
   return (
     <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
@@ -255,6 +294,11 @@ export function LayoutReview({
       {table}
       <LayoutReviewCells
         sample={sample}
+        across={
+          typeof draft.fields['header.across'] === 'number'
+            ? draft.fields['header.across']
+            : undefined
+        }
         headerRow={inspection.data.header_row}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
         unreadRows={new Set(stale ? [] : current?.preview.accounting?.unread_row_numbers)}
@@ -266,6 +310,9 @@ export function LayoutReview({
         .filter(
           (question) =>
             question.kind !== 'table' &&
+            applies(question, draft.fields) &&
+            (question.options[0]?.id !== 'unplaced' || !!draft.fields.series) &&
+            !missingTime(question) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)
         )
         .map((question) => (
@@ -274,17 +321,52 @@ export function LayoutReview({
             question={question}
             header={header?.cells ?? []}
             answers={review.answers}
-            onAnswer={review.answer}
+            onAnswer={(key, id) => {
+              const target = question.options.find((option) => option.id === id)?.table;
+              if (
+                target &&
+                (id === 'down' ||
+                  (id.startsWith('rows') && target.header_row !== inspection.data?.header_row))
+              )
+                review.choose({ sheet: target.sheet ?? null, headerRow: target.header_row });
+              else review.answer(key, id);
+            }}
             spanOf={spanOf}
           />
         ))}
-      {draft.profile && preview.data && (
-        <LayoutReviewPreview
-          preview={preview.data.preview}
-          zone={timezone}
-          stale={stale}
-          rule={ruleControls(review.rules, channels, working)}
+      <LayoutOmissions
+        file={file.name}
+        fields={draft.fields}
+        accounting={stale ? undefined : current?.preview.accounting}
+      />
+      {review.decision && (
+        <Button type="button" variant="outline" disabled={working} onClick={review.resetClock}>
+          Change clock answer
+        </Button>
+      )}
+      {current?.preview.refusal?.code === 'clock_review_required' &&
+      current.profile.target !== 'samples' ? (
+        <ControllerClockQuestion
+          lastReading={lastReading}
+          timezone={timezone}
+          key={current.preview.preview_digest}
+          sha256={current.preview.sha256}
+          context={current.preview.refusal.context}
+          busy={working || stale}
+          onReview={review.reviewClock}
+          onLeaveOut={onLeaveOut}
         />
+      ) : (
+        draft.profile &&
+        preview.data && (
+          <LayoutReviewPreview
+            preview={preview.data.preview}
+            loadOmissions={preview.data.loadOmissions}
+            zone={timezone}
+            stale={stale}
+            rule={ruleControls(review.rules, channels, working)}
+          />
+        )
       )}
       {previewBound ? (
         <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />
@@ -316,8 +398,14 @@ export function LayoutReview({
             disabled={working}
             onClick={() => review.split(splitProfile)}
           >
-            Split into runs
+            {sheets ? 'Assign matching sheets to runs' : 'Split into runs'}
           </Button>
+          {sheets &&
+            skippedSheets(sheets, inspection.data).map(({ name, reason }) => (
+              <p key={name} className="text-sm text-muted-foreground">
+                Left out · {name} · {reason}
+              </p>
+            ))}
         </div>
       )}
     </section>

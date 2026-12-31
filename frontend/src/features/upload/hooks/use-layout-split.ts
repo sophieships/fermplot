@@ -4,6 +4,7 @@ import { useDurableCommand } from '@/hooks/use-durable-command';
 import type { CommandRefusal } from '@/hooks/use-receipt-command';
 import {
   type IngestedSource,
+  type LayoutQuestion,
   type SourceFileSplitReceipt,
   sourceFilesAPI,
 } from '@/lib/api/endpoints/source-files';
@@ -18,8 +19,9 @@ import {
   SplitDuplicateRefusalSchema,
   SplitRowsRefusalSchema,
 } from '@/lib/validation/source-file-splits.schema';
-import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { type LayoutFields, LayoutFieldsSchema } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { applies, asRecord, type LayoutAnswers } from '../lib/layout-answers';
 import {
   placeProblems,
   SPLIT_DUPLICATE_MESSAGE,
@@ -28,6 +30,7 @@ import {
   type SplitRow,
   splitRequest,
 } from '../lib/layout-split';
+import { trackReview } from './source-review';
 import { plainUploadRefusal } from './use-plain-upload';
 
 const POLL_MS = 2000;
@@ -37,6 +40,7 @@ type Refused = Readonly<Record<string, string>>;
 
 export type SplitRecovery = {
   recovering: boolean;
+  questions?: LayoutQuestion[];
   retainStage?: () => void;
   releaseStage?: () => void;
   onSplit?: (id: string) => void;
@@ -64,7 +68,13 @@ export function seriesOptions(
     queryKey: ['source-file-series', scopeKey, stagedId, profile],
     queryFn:
       stagedId && profile
-        ? ({ signal }) => sourceFilesAPI.series(stagedId, { layout_profile: profile }, { signal })
+        ? ({ signal, client, queryKey }) =>
+            sourceFilesAPI.series(
+              stagedId,
+              { layout_profile: profile },
+              { signal },
+              trackReview(client, scopeKey, stagedId, queryKey)
+            )
         : skipToken,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
@@ -82,6 +92,9 @@ export function useLayoutSplit(
   const [places, setPlaces] = useState<Readonly<Record<string, SplitPlace>>>({});
   const [refused, setRefused] = useState<Refused>({});
   const [duplicateRefusal, setDuplicateRefusal] = useState<IngestedSource | null>(null);
+  const [answers, setAnswers] = useState<LayoutAnswers>({});
+  const [clock, setClock] = useState<LayoutFields | null>(null);
+  const [prompt, setPrompt] = useState<LayoutFields | null>(null);
   const command = useDurableCommand<SourceFileSplitBody, SourceFileSplitReceipt>({
     operation: SPLIT_OPERATION,
     target: stagedId,
@@ -91,6 +104,11 @@ export function useLayoutSplit(
       return sourceFilesAPI.split(stagedId, body, key);
     },
     refusal: (failure) => {
+      const detail = isAPIError(failure) ? problemDetail(failure.body, LayoutFieldsSchema) : null;
+      if (detail?.code === 'clock_review_required') {
+        setPrompt(detail);
+        return { error: 'Check the instrument date before splitting.' };
+      }
       const duplicate = isAPIError(failure)
         ? problemDetail(failure.body, SplitDuplicateRefusalSchema)
         : null;
@@ -153,13 +171,48 @@ export function useLayoutSplit(
       }
       return filled;
     });
+  const choices = { ...asRecord(profile.row_choices) };
+  const questions = (recovery?.questions ?? []).filter(
+    (q) =>
+      rows.some(
+        (row) =>
+          row.place.kind !== 'none' && applies(q, { ...profile, series: { select: row.label } })
+      ) &&
+      !q.options.some((option) =>
+        Object.entries(option.sets).some(
+          ([path, value]) => choices[path.slice('row_choices.'.length)] === value
+        )
+      )
+  );
   const submit = () => {
-    const body = splitRequest(rows, profile, timezone);
+    for (const q of questions) {
+      const option = q.options.find((o) => o.id === answers[q.id]);
+      if (!option) return;
+      for (const [path, value] of Object.entries(option.sets))
+        choices[path.slice('row_choices.'.length)] = value;
+    }
+    const body = splitRequest(
+      rows,
+      {
+        ...profile,
+        ...(questions.length ? { row_choices: choices } : {}),
+        ...(clock ? { clock_review: clock } : {}),
+      },
+      timezone
+    );
     setRefused({});
     return command.run(body);
   };
 
   return {
+    questions,
+    answers,
+    answer: (key: string, option: string) => setAnswers((prev) => ({ ...prev, [key]: option })),
+    prompt,
+    reviewClock: (choice: LayoutFields) => {
+      setClock(choice);
+      setPrompt(null);
+    },
     detail,
     listing,
     rows,

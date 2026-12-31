@@ -14,6 +14,7 @@ import {
   splitReceipt,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import { type SourceFileSplit, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import { makeQueryClient } from '@/lib/query-client';
 import type { SourceFileSplitBody } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { serveStudy, unit } from '../../__tests__/destination-fixtures';
@@ -53,7 +54,7 @@ function serveFeedScreen(opened = study) {
   api.on('get', '/api/experiments/{experiment_id}', opened);
 }
 
-function openSplit(labels: string[], first?: Response) {
+function openSplit(labels: string[], first?: Response, wrapper = testQueryWrapper()) {
   const listing = seriesListing(labels);
   api.on('post', SERIES, first ? inTurn(first, listing) : listing);
   render(
@@ -64,7 +65,7 @@ function openSplit(labels: string[], first?: Response) {
       timezone="UTC"
       onBack={vi.fn()}
     />,
-    { wrapper: testQueryWrapper() }
+    { wrapper }
   );
 }
 
@@ -131,6 +132,23 @@ it('shows why the series failed to load and reads them again on retry', async ()
   expect(await screen.findByText('Series unavailable')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('combobox', { name: 'Destination of R1' })).toBeVisible();
+});
+
+it('refreshes the available runs when the picker reopens', async () => {
+  const latest = runListItemFixture({ name: 'Pilot-30' });
+  api.on(
+    'get',
+    '/api/runs',
+    inTurn(RUN_LIST, { ...RUN_LIST, runs: [...RUN_LIST.runs, latest], total: 2 })
+  );
+  openSplit(['R1'], undefined, testQueryWrapper(makeQueryClient()));
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
+    target: { value: 'run' },
+  });
+  fireEvent.click(await screen.findByRole('radio', { name: 'Batch 7' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Use this run' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
+  expect(await screen.findByRole('radio', { name: 'Pilot-30' })).toBeVisible();
 });
 
 it('shows why the run list failed and loads it again on retry', async () => {
@@ -339,5 +357,49 @@ it('shows each of 96 series with its run and outcome, failures grouped by reason
   expect(within(rows[16]).getByRole('link', { name: 'plate B04' })).toHaveAttribute(
     'href',
     expect.stringMatching(/^\/runs\//)
+  );
+});
+
+it('asks for the other selected vessel and sends its row choice', async () => {
+  api.on('post', SERIES, seriesListing(['A', 'B']));
+  api.on('get', READ_SPLIT, deferredReply<SourceFileSplit>().promise);
+  render(
+    <LayoutReviewSplit
+      stagedId={STAGED_ID}
+      stem="plate"
+      profile={PROFILE}
+      timezone="UTC"
+      onBack={vi.fn()}
+      recovery={{
+        recovering: false,
+        questions: [
+          {
+            id: 'q2',
+            kind: 'sample_result',
+            columns: [1],
+            per_column: false,
+            evidence: [{ row: 5, column: 2, text: 'B' }],
+            options: [5, 6].map((row) => ({
+              id: String(row),
+              label: 'Row ' + row,
+              sets: { 'row_choices.other': row },
+              table: null,
+              explains: null,
+            })),
+          },
+        ],
+      }}
+    />,
+    { wrapper: testQueryWrapper() }
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'New run for each empty row' }));
+  const send = screen.getByRole('button', { name: 'Split into 2 runs' });
+  expect(send).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: 'Row 6' }));
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(api.requestsTo('post', SPLIT)[0]?.body).toMatchObject({
+      layout_profile: { row_choices: { other: 6 } },
+    })
   );
 });

@@ -134,8 +134,8 @@ common	Air [L/min]		airflow_lpm
 common	Air flow (SLPM)		airflow_lpm
 common	Air flow [NL/min]		airflow_lpm
 common	Airflow (sccm)		airflow_lpm
-common	Air flow (vvm)		airflow_lpm
-common	Aeration (vvm)		airflow_lpm
+common	Air flow (vvm)		airflow_vvm
+common	Aeration (vvm)		airflow_vvm
 common	Aeration rate (L/min)		airflow_lpm
 common	Aeration [sL/h]		airflow_lpm
 common	Gas flow (L/min)		none

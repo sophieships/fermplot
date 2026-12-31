@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.columns import Column, TimeColumn, Timestamp, reads_numbers
-from app.core.layout_profile.grammar import Selection, TableLayout, WorkbookContainer
+from app.core.layout_profile.columns import Column, Selection, TimeColumn, Timestamp, reads_numbers
+from app.core.layout_profile.grammar import LayoutProfile, TableLayout, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_CELL_OUTSIDE_TABLE,
@@ -21,52 +21,22 @@ from app.core.layout_profile.refusal import (
     echo,
     repeated_header,
 )
+from app.core.layout_profile.sections import SectionRead, read_sections
 from app.core.layout_profile.units import changed_time_header
-from app.core.layout_profile.workbook_cells import Cell, raw_text, shown, typed
+from app.core.layout_profile.workbook_cells import Cell, Typed, raw_text, shown, typed
+from app.core.layout_profile.workbook_headers import combine, fallbacks, span
 from app.core.layout_profile.xlsx_bounds import check, check_area
 from app.core.layout_profile.xlsx_grid import Merge, Value, read_grid
-from app.core.layout_profile.xlsx_parts import Parts
+from app.core.layout_profile.xlsx_parts import Parts, percent_format
 from app.core.layout_profile.xlsx_sheet import column_letters, reference
 
 REPORTED_HEADER_LIMIT = 20
-GROUP_SEPARATOR = " / "
-
-
-def combine(group: str, name: str) -> str:
-    """Return the header text of a group label over a name: both joined, or the one present."""
-    return f"{group}{GROUP_SEPARATOR}{name}" if group and name else group or name
 
 
 def _field(column: Column) -> str:
     if isinstance(column, TimeColumn):
         return "timestamp" if isinstance(column.time, Timestamp) else "time_hours"
     return column.role
-
-
-def _fallbacks(find: tuple[str, ...]) -> list[int]:
-    table, matched = [0] * len(find), 0
-    for index in range(1, len(find)):
-        while matched and find[index] != find[matched]:
-            matched = table[matched - 1]
-        matched += find[index] == find[matched]
-        table[index] = matched
-    return table
-
-
-def _span(cells: list[str], find: tuple[str, ...], fallbacks: list[int]) -> int | None:
-    """Return where ``find`` first starts in ``cells``.
-
-    One Knuth-Morris-Pratt pass, so a long header with a repeated prefix costs a row's
-    length, not its length times the header's.
-    """
-    matched = 0
-    for index, cell in enumerate(cells):
-        while matched and cell != find[matched]:
-            matched = fallbacks[matched - 1]
-        matched += cell == find[matched]
-        if matched == len(find):
-            return index - matched + 1
-    return None
 
 
 class SheetTable:
@@ -91,6 +61,7 @@ class SheetTable:
         offset: int,
         merges: list[Merge],
     ) -> None:
+        self.series = isinstance(profile, LayoutProfile) and profile.target == "timeseries"
         self.sheet = container.sheet
         self.parts = parts
         self.facts = parts.facts
@@ -102,7 +73,7 @@ class SheetTable:
         self.find = profile.header.find
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         check_area(self.sheet, self.total_rows, max(self.width, len(self.find)))
-        self.header_rows = container.header_rows
+        self.header_rows = 0 if profile.header.unnamed else container.header_rows
         self.merges = sorted(merges)
         self.group_spans: dict[int, list[tuple[int, int]]] = {}
         filled = 0
@@ -111,7 +82,7 @@ class SheetTable:
             filled += max(min(last + 1, self.width) - first - 1, 0)
         if self.header_rows > 1:
             check("merged_cells", filled, sheet=self.sheet)
-        self.fallbacks = _fallbacks(self.find)
+        self.fallbacks = fallbacks(self.find)
         self.columns = profile.columns
         self.unread = profile.unread_rows
         self.decimal = profile.number.decimal
@@ -119,7 +90,14 @@ class SheetTable:
         for row, column in [*self.facts.errors, *self.facts.uncached]:
             self.flagged_cells.setdefault(row, set()).add(column)
         self.unit_rows = int(profile.units == "row_below_header")
-        self.header_index, self.left, self.groups = self._find_header(profile)
+        self.sections: SectionRead | None = None
+        self.header_index, self.left, self.groups = (
+            (0, 0, None) if profile.header.unnamed else self._find_header(profile)
+        )
+        if (end := profile.header.end_row) is not None:
+            self.sections = SectionRead(
+                self.header_index, min(self.total_rows, end), (), frozenset()
+            )
         for row in range(self.header_index, self.header_index + self.header_rows):
             for position in range(len(self.find)):
                 self._checked(row, position, "header")
@@ -202,7 +180,7 @@ class SheetTable:
         width = len(self.find)
         for row in range(self.total_rows - self.header_rows + 1):
             cells, groups = self._header_cells(row)
-            left = _span(cells + [""] * width, self.find, self.fallbacks)
+            left = span(cells + [""] * width, self.find, self.fallbacks)
             if left is None:
                 if found is None and conflict is None:
                     start = next((i for i, name in enumerate(cells) if name), len(cells))
@@ -229,6 +207,15 @@ class SheetTable:
                 found = found or (row, left, groups)
             else:
                 near = near or stray
+        if profile.header.repeat or (profile.blocks and profile.blocks.source == "headers"):
+            left = found[1] if found else 0
+            if any(self._texts(row)[left : left + width] != list(self.find) for row in matched):
+                raise repeated_header(matched, self.sheet)
+            self.sections = read_sections(
+                profile, matched, self.total_rows, lambda row: self._texts(row)[left:]
+            )
+            self.series_rows = self.sections.series
+            return self.sections.start, left, None
         if matched:
             data_start = matched[0] + self.header_rows + self.unit_rows
             repeats = [row for row in matched[1:] if row >= data_start]
@@ -266,7 +253,7 @@ class SheetTable:
             return
         for column in range(self.width):
             texts = [self._text(row, column).strip() for row in range(self.total_rows)]
-            row = _span(texts, self.find, self.fallbacks)
+            row = span(texts, self.find, self.fallbacks)
             if row is not None:
                 cell = reference(self.sheet, row, column)
                 raise LayoutRefusal(
@@ -300,7 +287,7 @@ class SheetTable:
                 "is a formula with no cached value",
                 row,
                 position,
-                "",
+                self.facts.uncached[cell],
                 field,
             )
         error = self.facts.errors.get(cell)
@@ -339,6 +326,9 @@ class SheetTable:
         if position in unselected:
             return self._text(row, self.left + position)
         column = self.columns[position]
+        if self.series and column.role in {"time", "value"} and self.flagged(row, position):
+            key = (row, self.left + position)
+            return self.facts.errors.get(key) or self.facts.uncached[key]
         text = self._checked(row, position, _field(column))
         value = self._value(row, self.left + position)
         if isinstance(value, str) or not reads_numbers(column):
@@ -346,6 +336,8 @@ class SheetTable:
         shown = self.facts.shown.get((row, self.left + position))
         if shown is not None:
             code, why = shown
+            if column.role in {"value", "analyte"} and percent_format(code):
+                return Typed(value, text, percent_format=code)
             raise self._refuse(
                 LAYOUT_DISPLAY_SCALED,
                 f"is shown in the format {echo(code)!r}, {why}",
@@ -358,23 +350,18 @@ class SheetTable:
         return typed(value)
 
     def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[Cell] | None]]:
-        """Yield each data row's sheet index with its cells, or None for a blank row.
+        """Yield sheet rows, with None for blank rows.
 
-        A row ``unread_rows`` names yields its cells' text, unchecked, and so does every row
-        at the positions ``unselected`` leaves unread in it, which under a series key depend
-        on the row's key cell, checked first; a key that is a missing marker reads as another
-        series' key. A row holding an error value or a formula with
-        no cached value is not blank, read or not.
-
-        Raises:
-            LayoutRefusal: At the first row with content outside the profile's columns, or
-                a read row with a formula with no cached value, an error value in a read
-                cell, or a typed number Excel shows other than as the stored number.
+        Cells outside the selection are unchecked. Errors in a time-series value
+        or clock retain their text and are flagged for the omission report.
         """
-        for row in range(self.data_start, self.total_rows):
+        end = self.total_rows if self.sections is None else self.sections.end
+        for row in range(self.data_start, end):
+            if self.sections and row in self.sections.repeated:
+                continue
             self._refuse_stray(row)
-            if self.unread is not None and self.unread.holds(
-                self._text(row, self.left + self.unread.column)
+            if self.unread and any(
+                r.holds(self._text(row, self.left + r.column)) for r in self.unread.rules()
             ):
                 cells: list[Cell] = [
                     self._text(row, self.left + position) for position in range(width)
@@ -427,6 +414,7 @@ class SheetTable:
         right = self.left + len(self.find)
         return {
             "sheet": self.sheet,
+            **(self.sections.accounting(self.total_rows, self.find) if self.sections else {}),
             **({"excel_time_rows": self.excel_time_rows} if self.excel_time_rows else {}),
             "sheet_hidden": self.parts.sheet_hidden,
             "date_epoch": 1904 if self.parts.date1904 else 1900,
@@ -448,4 +436,7 @@ def read_sheet(data: bytes, profile: TableLayout, container: WorkbookContainer) 
             header the profile declares at no row, or at more than one.
     """
     parts, grid = read_grid(data, container.sheet)
-    return SheetTable(profile, container, parts, grid.rows, grid.offset, grid.merges)
+    table = SheetTable(profile, container, parts, grid.rows, grid.offset, grid.merges)
+    if profile.blocks and profile.blocks.source == "sheets" and profile.series is None:
+        table.series_rows = tuple((b.label, 0, 0) for b in profile.blocks.read)
+    return table

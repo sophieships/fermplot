@@ -19,6 +19,7 @@ from tests.unit_resolution_support import (
     channel_rows,
     create_run,
     ingest,
+    mapping_for,
     prepare_ingest_env,
 )
 
@@ -102,7 +103,11 @@ def test_the_seeded_catalog_cannot_convert_dissolved_oxygen_from_mmhg_to_percent
 
     assert channel_rows(run_id, "DO (mmHg)") == []
     assert detail["step_details"]["curate"]["rows_curated"] == 0
-    assert detail["step_details"]["normalize"]["rows_normalization_failed"] == 1
+    question = mapping_for(run_id, "DO (mmHg)")
+    assert question.measurement_type_id is None
+    assert question.candidates_json == ["do"]
+    assert question.unit_symbol_raw == "mmHg"
+    assert detail["step_details"]["normalize"]["rows_normalization_failed"] == 0
 
 
 def test_a_dry_run_writes_nothing(requires_postgres):
@@ -284,3 +289,15 @@ def test_a_seed_row_meets_the_seed_rows_accepted_before_it(
                 )
             )
         ) == {("probe_ion", 1.0), ("sodium", 1.0)}
+
+
+def test_vvm_is_kept_independently_of_absolute_air_flow(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    key = prepare_ingest_env(monkeypatch, tmp_path)
+    run = create_run("Reported aeration")
+    job = ingest(client, key, "air.csv", "Time (h),Airflow (vvm),pH\n0,0.5,7\n1,1.2,6\n", run)
+    assert job["status"] == "completed"
+    (channel,) = channel_rows(run, "Airflow (vvm)")
+    assert channel.measurement_type_id == _stored("airflow_vvm").id
+    assert channel.unit_symbol == "vvm"

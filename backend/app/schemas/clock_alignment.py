@@ -4,10 +4,11 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.listing import OffsetPage
 from app.schemas.common import Closed
+from app.schemas.source_files import ClockReviewRead, ImportOmission
 from app.schemas.source_profile_matches import SourceProfileReference
 
 ClockAlignmentKind = Literal["run_zero"]
@@ -50,6 +51,8 @@ class RunDataSourceRead(BaseModel):
     source_profile: SourceProfileReference | None
     channel_rules_revision_id: UUID | None
     rules_stale: bool
+    clock_review: ClockReviewRead | None = Field(default=None, exclude_if=lambda v: v is None)
+    omissions: list[ImportOmission] = Field(default_factory=list, exclude_if=lambda v: not v)
 
 
 class RunDataSourceListResponse(OffsetPage):

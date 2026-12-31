@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { ClockReviewNote } from '@/components/clock-review-note';
 import { ExcelTimeNote } from '@/components/excel-time-note';
+import { ImportOmissions, type LoadOmissions } from '@/components/import-omissions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   Table,
@@ -99,7 +101,7 @@ function Reading({
   return (
     <>
       <span className="font-mono">
-        {reading.value_raw}
+        {unit === '%' && reading.value !== null ? reading.value : reading.value_raw}
         {unit && ` ${unit}`}
       </span>
       <span className="text-muted-foreground block text-xs">
@@ -113,12 +115,32 @@ function Reading({
   );
 }
 
-function Selection({ accounting }: { accounting: NonNullable<SourceFilePreview['accounting']> }) {
+function Selection({
+  accounting,
+  load,
+}: {
+  accounting: NonNullable<SourceFilePreview['accounting']>;
+  load?: LoadOmissions;
+}) {
   const { sheet, preamble_sample, selected_sample } = accounting;
   return (
     <div className="mb-3 space-y-1 text-sm">
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
+      <ClockReviewNote review={accounting.clock_review} />
       <ExcelTimeNote rows={accounting.excel_time_rows} />
+      {accounting.source_marks?.map(({ column, count, reason, rows }) => (
+        <div key={`${column}-${reason}`} className="text-sm">
+          Column {accounting.first_column + column + 1} · {count} kept and flagged as questionable ·
+          rows {rows.join(', ')}
+          {count > rows.length ? '…' : ''}
+        </div>
+      ))}
+      {accounting.missing_channels?.length ? (
+        <p className="text-warning">
+          No readings kept for {accounting.missing_channels.join(', ')}
+        </p>
+      ) : null}
+      <ImportOmissions groups={accounting.omissions} load={load} />
       {[
         { label: 'Preamble', cells: preamble_sample },
         { label: 'Selected readings', cells: selected_sample },
@@ -146,6 +168,7 @@ const EVERY_SERIES = () => true;
 
 export function LayoutReviewPreview({
   preview,
+  loadOmissions,
   zone,
   stale,
   rule,
@@ -153,6 +176,7 @@ export function LayoutReviewPreview({
   preambleOnly,
 }: {
   preview: SourceFilePreview;
+  loadOmissions?: LoadOmissions;
   zone: string;
   stale: boolean;
   rule?: (series: PreviewSeries) => ReactNode;
@@ -165,12 +189,22 @@ export function LayoutReviewPreview({
   );
   if (refused && preview.series.length === 0) return refused;
   if (preambleOnly)
-    return accounting && <Selection accounting={{ ...accounting, selected_sample: [] }} />;
+    return (
+      accounting && (
+        <Selection
+          key={preview.preview_digest}
+          load={loadOmissions}
+          accounting={{ ...accounting, selected_sample: [] }}
+        />
+      )
+    );
   return (
     <>
       {refused}
       <section aria-label="Readings" aria-busy={stale} className={stale ? 'opacity-50' : undefined}>
-        {accounting && <Selection accounting={accounting} />}
+        {accounting && (
+          <Selection key={preview.preview_digest} load={loadOmissions} accounting={accounting} />
+        )}
         <Table>
           <TableHeader>
             <TableRow>
@@ -197,6 +231,11 @@ export function LayoutReviewPreview({
                       </span>
                     </>
                   )}
+                  {/\s[x×]\s*\d+(?:[.,]\d+)?$/i.test(series.channel) && (
+                    <span className="block text-warning">
+                      Scale in header. Values shown as recorded.
+                    </span>
+                  )}
                   {series.withheld && (
                     <span className="text-warning block text-xs">
                       Withheld: {humanizeCode(series.withheld)}
@@ -220,6 +259,7 @@ export function LayoutReviewPreview({
             {formatCount(accounting.rows_read)} rows read, {formatCount(accounting.rows_excluded)}{' '}
             excluded, {formatCount(accounting.rows_unread)} unread,{' '}
             {formatCount(accounting.blank_rows)} blank
+            {!!accounting.rows_lost && `, ${formatCount(accounting.rows_lost)} left out`}
             {accounting.rows_outside_block != null &&
               `, ${formatCount(accounting.rows_outside_block)} outside the selected block`}
           </p>

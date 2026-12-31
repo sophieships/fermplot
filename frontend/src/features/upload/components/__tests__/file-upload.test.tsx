@@ -220,6 +220,23 @@ describe('FileUpload durable ingestion progress', () => {
     );
   });
 
+  it('distinguishes input rows from readings and hides empty time ranges', async () => {
+    api.on(
+      'get',
+      JOB,
+      job('completed', {
+        result: { ...result, rows_processed: 195, time_ranges: {} },
+        step_details: { curate: { rows_curated: 194 } },
+      })
+    );
+    await submitUpload();
+    await advance(1000);
+    expect(screen.getByText('Input rows')).toBeVisible();
+    expect(screen.getByText('195')).toBeVisible();
+    expect(screen.getByText('194 readings imported')).toBeVisible();
+    expect(screen.queryByText(/time ranges/i)).not.toBeInTheDocument();
+  });
+
   it('tracks each plain upload to its own result', async () => {
     const second = {
       ...accepted,

@@ -88,15 +88,21 @@ def test_the_preview_digest_follows_the_file_the_profile_the_zone_and_each_pinne
 
 def test_the_preview_digest_follows_each_bound_metric_as_stored(previewing, client):
     catalogue_admin(previewing)
-    staged_id = _staged(client, previewing, "glucose.csv", b"Time (h),Glucose (g/L)\n0,1\n1,2\n")
-    profile = document(["Time (h)", "Glucose (g/L)"], [HOURS, value()])
+    # Keep the label neutral so the binding survives a change of species.
+    staged_id = _staged(client, previewing, "glucose.csv", b"Time (h),Detector A (g/L)\n0,1\n1,2\n")
+    profile = document(["Time (h)", "Detector A (g/L)"], [HOURS, value()])
 
     def edited(code: str, **fields) -> str:
         response = client.put(f"/api/metrics/{code}", json=fields, headers=previewing)
         assert response.status_code == 200, response.text
         return _previewed(client, previewing, staged_id, profile, "UTC")["preview_digest"]
 
-    first = edited("glucose", quantity_kind="concentration", species="glucose")
+    first = edited(
+        "glucose",
+        quantity_kind="concentration",
+        species="glucose",
+        alternative_names=["Detector A"],
+    )
     species = edited("glucose", species="lactose")
     kind = edited("glucose", quantity_kind="amount_in_vessel")
     name = edited("glucose", display_name="Lactose amount")
@@ -128,10 +134,10 @@ def test_a_preview_shows_and_digests_the_catalogue_of_one_snapshot(previewing, c
         raced = _previewed(client, previewing, staged_id, profile, "UTC")
     after = _previewed(client, previewing, staged_id, profile, "UTC")
 
-    shown = [
-        preview["series"][0]["binding"]["metric"]["name"] for preview in (before, raced, after)
-    ]
-    assert shown == ["Glucose concentration", "Glucose concentration", "Lactose concentration"]
+    shown = [preview["series"][0]["binding"]["metric"]["name"] for preview in (before, raced)]
+    assert shown == ["Glucose concentration", "Glucose concentration"]
+    changed = after["series"][0]["binding"]
+    assert changed["metric"] is None and changed["candidates"] == ["glucose"]
     assert raced["preview_digest"] == before["preview_digest"] != after["preview_digest"]
 
 

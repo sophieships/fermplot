@@ -24,7 +24,6 @@ from app.core.record_producers import (
     OriginKind,
     ParseResult,
     RawRecord,
-    header_unit,
     implements,
     unsupported_interpretation_result,
 )
@@ -158,11 +157,13 @@ class ProfiledTableProducer:
         origin_ts_utc: datetime | None = None,
         origin_kind: OriginKind | None = None,
         max_records: int = MAX_RECORDS,
+        uploaded_at: datetime | None = None,
     ) -> None:
         self.interpretation = interpretation
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
         self.max_records = max_records
+        self.uploaded_at = uploaded_at
 
     @classmethod
     def for_interpretation(
@@ -204,6 +205,7 @@ class ProfiledTableProducer:
             origin_ts_utc=self.origin_ts_utc,
             origin_kind=self.origin_kind,
             max_records=self.max_records,
+            uploaded_at=self.uploaded_at,
             batch=batch,
         )
         if not result["success"]:
@@ -230,9 +232,7 @@ class ProfiledTableProducer:
     def binding_unit(self, column_name: str, raw: str | None) -> str | None:
         """Use a confirmed unit spelling for mapping while preserving the source in raw rows."""
         corrected = self._profile.header_corrections.get(column_name)
-        if corrected is not None:
-            return trailing_unit(corrected)
-        return header_unit(column_name) if raw is None else raw
+        return raw if corrected is None else trailing_unit(corrected)
 
     def channel_header(self, column_name: str) -> str:
         """Return the value column's header for a wide channel or long-table tag."""

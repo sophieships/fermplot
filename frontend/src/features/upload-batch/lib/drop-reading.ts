@@ -1,11 +1,12 @@
 import { isAssayReader, type ReadAs, readAsLabel } from '@/features/upload';
+import { inferFileKind } from '@/lib/api/endpoints/infer-file-kind';
 import {
   type AssayReaderName,
   type AssayReaderOptions,
   type SourceFileInspection,
   sourceFilesAPI,
 } from '@/lib/api/endpoints/source-files';
-import { type FileKind, uploadAPI } from '@/lib/api/endpoints/upload';
+import type { FileKind } from '@/lib/api/endpoints/upload';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
@@ -132,7 +133,7 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
       processing: previous.status === 'processing',
     };
   const header = /\.(txt|csv)$/i.test(file.name)
-    ? await uploadAPI.inferFileKind(file, { retry: dropRetry })
+    ? await inferFileKind(file, { retry: dropRetry })
     : null;
   if (header?.reader && isAssayReader(header.reader)) {
     return { ...row, kind: header.reader };
@@ -141,7 +142,7 @@ export async function readDrop(file: File, id: string): Promise<Reading> {
   const inspection = await sourceFilesAPI.inspect(
     id,
     { sheet: null, headerRow: null },
-    { retry: dropRetry }
+    { retry: dropRetry, headers: plain === 'timeseries' ? { Prefer: 'return=representation' } : {} }
   );
   const matched = inspection.matches.length || inspection.library?.length;
   const unmapped = plain && !acceptsCsv({ ...row, inspection }, plain);

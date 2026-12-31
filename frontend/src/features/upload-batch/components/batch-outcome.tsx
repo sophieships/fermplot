@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { EXCEL_TIME_GUIDANCE, ExcelTimeNote } from '@/components/excel-time-note';
 import { LoadError } from '@/components/load-error';
@@ -6,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import type { BatchFile, BatchReason } from '@/lib/api/endpoints/source-files';
+import { countLabel } from '@/lib/count-label';
 import { downloadFile } from '@/lib/download';
 import { importText } from '@/lib/import-message';
 import { humanizeCode } from '@/lib/status';
@@ -70,15 +72,31 @@ function ReasonLine({ reason, files }: { reason: BatchReason; files: readonly Ba
       </Button>
       {open && (
         <ul className="space-y-1 px-4 pb-2 text-sm">
-          {files.slice(0, FILES_SHOWN).map(({ position, filename, reason: why }) => (
-            <li key={position} className="[overflow-wrap:anywhere]">
-              <span className="font-mono">{filename}</span>
-              {why?.row != null && `, row ${why.row}`}
-              {why?.column != null && `, column ${why.column}`}
-              {why?.cell != null && `, cell "${why.cell}"`}
-              {why?.message && <span className="text-muted-foreground block">{why.message}</span>}
-            </li>
-          ))}
+          {files
+            .slice(0, FILES_SHOWN)
+            .map(({ position, filename, reason: why, source_file_id, timezone, run_id }) => (
+              <li key={position} className="[overflow-wrap:anywhere]">
+                <span className="font-mono">{filename}</span>
+                {(why?.code === 'clock_review_required' ||
+                  why?.code === 'sample_results_conflict') && (
+                  <Link
+                    className="ml-2 underline"
+                    to="/upload"
+                    search={{
+                      review: source_file_id,
+                      zone: timezone ?? undefined,
+                      run_id: run_id ?? undefined,
+                    }}
+                  >
+                    Review file
+                  </Link>
+                )}
+                {why?.row != null && `, row ${why.row}`}
+                {why?.column != null && `, column ${why.column}`}
+                {why?.cell != null && `, cell "${why.cell}"`}
+                {why?.message && <span className="text-muted-foreground block">{why.message}</span>}
+              </li>
+            ))}
           {files.length > FILES_SHOWN && <li>{files.length - FILES_SHOWN} more in the CSV</li>}
         </ul>
       )}
@@ -157,6 +175,13 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
             ))}
           </ul>
         </section>
+      )}
+      {batch.files.map((file) =>
+        file.omitted_readings ? (
+          <p key={file.position} className="text-warning text-sm">
+            {file.filename} · {countLabel(file.omitted_readings, 'reading')} left out
+          </p>
+        ) : null
       )}
       <ExcelTimes key={batchId} files={batch.files} />
     </div>

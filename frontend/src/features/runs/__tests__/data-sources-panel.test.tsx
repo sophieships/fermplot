@@ -60,6 +60,44 @@ async function renderPanel(
 }
 
 describe('DataSourcesPanel', () => {
+  it('shows where a corrected clock begins and the recorded and corrected dates', async () => {
+    await renderPanel([
+      source(stampedId, 'restart.csv', {
+        clock_review: {
+          column: 0,
+          row: 5,
+          sha256: 'a'.repeat(64),
+          recorded_at: '2000-01-01T00:00:10Z',
+          start_at: '2026-01-01T00:02:00Z',
+          shift_seconds: 820540910,
+        },
+      }),
+    ]);
+    expect(
+      await screen.findByText(
+        'Clock corrected from row 5. 1 Jan 2000, 00:00:10 UTC → 1 Jan 2026, 00:02:00 UTC (820540910 s).'
+      )
+    ).toBeVisible();
+  });
+
+  it('shows the original cell and time in the source omission report', async () => {
+    await renderPanel([
+      source(elapsedId, 'vessel.xlsx', {
+        omissions: [
+          {
+            sheet: 'Vessel 1',
+            count: 1,
+            code: 'value_not_numeric',
+            reason: 'is not a number',
+            items: [{ cell: 'B3', row: 3, channel: 'pH', text: 'probe off', time_text: '2' }],
+          },
+        ],
+      }),
+    ]);
+    await userEvent.setup().click(await screen.findByText(/1 · Vessel 1 · is not a number/));
+    expect(screen.getByText('B3 · pH · “probe off” · Time 2')).toBeVisible();
+  });
+
   it('reports a failed sources read and reads again on retry', async () => {
     const { api } = await renderPanel(refusal(500, 'Sources are offline.'));
 

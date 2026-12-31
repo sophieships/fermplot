@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 
+from app.core.layout_profile import answer, propose
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import SessionLocal
 from app.models.domain import (
@@ -234,7 +235,7 @@ def test_the_same_bytes_under_a_changed_profile_on_the_same_run_conflict(ingest_
     assert len(_sources(run_id)) == 1
 
 
-def test_a_refused_cell_reaches_the_job_as_one_permanent_failure_naming_it(ingest_env, client):
+def test_a_wrong_decimal_reaches_the_job_without_losing_other_readings(ingest_env, client):
     run_id = create_run("profiled-refused")
     data = stress_bytes(GERMAN).replace(b"37,1", b"37.1")
 
@@ -242,17 +243,17 @@ def test_a_refused_cell_reaches_the_job_as_one_permanent_failure_naming_it(inges
         client, ingest_env, run_id, data, CONTROLLER_GERMAN, timezone="Europe/Berlin"
     )
     assert response.status_code == 202, response.text
-    _run_worker(refusal="is not a number")
-
+    _run_worker()
     detail = _job(client, ingest_env, response.json()["job_id"])
-    assert (detail["status"], detail["failure_kind"], detail["error_code"]) == (
-        "dead_letter",
-        "permanent",
-        "value_not_numeric",
-    )
-    assert detail["safe_error_message"] == "Row 3, column 'Temp (°C)': '37.1' is not a number."
-    assert detail["job_attempt"] == 1
-    assert _records(detail["id"]) == []
+    assert detail["status"] == "completed"
+    assert detail["result"]["omitted_readings"] == 1
+    assert "omissions" not in detail["step_details"]["parse"]
+    sources = client.get(
+        f"/api/runs/{run_id}/data-sources", headers={"Authorization": ingest_env}
+    ).json()
+    (group,) = sources["data_sources"][0]["omissions"]
+    assert group["items"][0]["text"] == "37.1"
+    assert [r[2] for r in _records(detail["id"]) if r[1] == TEMP] == [37.0, None, 37.2]
 
 
 def test_a_nul_character_past_the_sniffed_prefix_fails_the_job_once(ingest_env, client):
@@ -308,7 +309,7 @@ def test_a_tab_separated_file_needs_a_profile(ingest_env, client):
     assert profiled.status_code == 202, profiled.text
     limits = client.get("/api/upload/limits", headers={"Authorization": ingest_env}).json()
     assert limits["accepted_extensions"] == [".csv"]
-    assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt", ".xlsx"]
+    assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt", ".lvm", ".xlsx"]
     assert "text/tab-separated-values" in limits["layout_profile_media_types"]
     assert limits["layout_profile_max_bytes"] == 512 * 1024
 
@@ -419,3 +420,31 @@ def test_an_xlsx_name_over_bytes_that_are_not_a_zip_archive_is_refused(ingest_en
 
     assert response.status_code == 415, response.text
     assert _sources(run_id) == []
+
+
+def test_two_different_samples_at_one_instant_survive_ingestion(ingest_env, client):
+    run_id = create_run("profiled-samples")
+    data = b"Timestamp,Sample ID,pH\n2025-05-01T10:00:00Z,S1,6\n2025-05-01T10:00:00Z,S2,7\n2025-05-01T10:01:00Z,S3,8\n"
+    layout = answer(propose(data), {}).model_dump(mode="json")
+    response = _upload(client, ingest_env, run_id, data, layout)
+    assert response.status_code == 202, response.text
+    job_id = response.json()["job_id"]
+    _run_worker()
+    assert [r[2] for r in _records(job_id)] == [6, 7, 8]
+
+
+def test_instrument_quality_survives_upload_and_ingestion(client, ingest_env):
+    data = b"Time (h),pH,Quality\n0,7,Good\n1,-999,Bad\n2,7.1,Questionable"
+    layout = answer(propose(data), {}).model_dump(mode="json")
+    response = _upload(client, ingest_env, create_run("Instrument quality"), data, layout)
+    assert response.status_code == 202, response.text
+    _run_worker()
+    with SessionLocal() as db:
+        channel = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.ingestion_job_id == UUID(response.json()["job_id"]))
+            .one()
+        )
+        assert channel.value == pytest.approx([7, 7.1])
+        assert channel.flag_detail is not None
+        assert [flag["rule"] for flag in channel.flag_detail["3"]] == ["source_quality"]

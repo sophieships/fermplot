@@ -26,6 +26,8 @@ export function previewReason(rules: Pick<RulePreview, 'preview' | 'unitMissing'
   if (!preview.data || preview.isPlaceholderData || preview.isFetching) {
     return 'Reading the file under these answers…';
   }
+  if (preview.data.preview.refusal?.code === 'clock_review_required')
+    return 'Review the instrument clock.';
   if (preview.data.preview.refusal) return 'The file is refused under these answers.';
   return rules.unitMissing === null ? null : `Choose a unit for “${rules.unitMissing}”.`;
 }

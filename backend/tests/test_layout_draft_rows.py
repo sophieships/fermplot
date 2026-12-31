@@ -31,7 +31,9 @@ def test_late_vessel_names_offer_a_split(later):
     draft = _draft("Time (min);Vessel;pH", rows + later)
     (question,) = draft.questions
     assert question.kind == "series"
-    assert [option.id for option in question.options] == ["1:R1", "1:R2", "none"]
+    assert [option.id for option in question.options] == ["1:R1", "1:R2"] + (
+        ["none"] if later[0].startswith("3000") else []
+    )
 
 
 def test_late_event_and_first_fraction_settle_columns_and_decimal():

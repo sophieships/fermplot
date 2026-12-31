@@ -27,6 +27,7 @@ from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.channel_rules import stale_rules_by_revision
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.import_omissions import import_reports, omission_page
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_profile_references import source_profile_references
 
@@ -44,7 +45,13 @@ def visible_data_source(db: Session, workspace_id: UUID, data_source_id: UUID) -
 
 
 def list_run_data_sources(
-    db: Session, workspace_id: UUID, run_id: UUID, *, limit: int, offset: int
+    db: Session,
+    workspace_id: UUID,
+    run_id: UUID,
+    *,
+    limit: int,
+    offset: int,
+    omission_offset: int = 0,
 ) -> RunDataSourceListResponse:
     """Return a page of the run's data sources, oldest first, each with its alignment.
 
@@ -68,6 +75,7 @@ def list_run_data_sources(
         .limit(limit)
         .offset(offset)
     ).all()
+    reports = import_reports(db, (source.id for source, _, _ in rows))
     profiles = source_profile_references(db, (source for source, _, _ in rows))
     pins = {
         source.channel_rules_revision_id
@@ -111,6 +119,10 @@ def list_run_data_sources(
                 ),
                 source_profile=profiles.get(source.id),
                 channel_rules_revision_id=source.channel_rules_revision_id,
+                omissions=omission_page(reports[source.id].omissions, omission_offset)
+                if source.id in reports
+                else [],
+                clock_review=reports[source.id].clock if source.id in reports else None,
                 rules_stale=source.channel_rules_revision_id in stale_pins,
             )
             for source, filename, alignment in rows

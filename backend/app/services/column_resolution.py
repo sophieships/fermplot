@@ -7,9 +7,12 @@ from uuid import UUID
 
 from app.core.csv_processor import HEADER_UNIT
 from app.core.digests import header_review_fingerprint
+from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, is_gas_volume_rate
+from app.core.layout_profile import header_parts as profile_header_parts
+from app.core.layout_profile import trailing_unit
 from app.core.profiled_table import ProfiledTableProducer
 from app.core.quantity_kinds import GAS_FLOW_KINDS
-from app.core.record_producers import HeaderResolution, RecordProducer
+from app.core.record_producers import HeaderResolution, RecordProducer, header_parts
 from app.models.domain import (
     ChannelIgnoreReason,
     MeasurementType,
@@ -136,7 +139,29 @@ def resolve_column(
 ) -> ColumnResolution:
     """Apply the same checks to every reader's source label."""
     label = producer.column_label(column_name)
-    result = metrics.resolve(label, unit_symbol, source_header=source_header)
+    name = profile_header_parts(label)[0] if isinstance(producer, ProfiledTableProducer) else label
+    header = None if source_header == label else source_header
+    if header is not None:
+        # In a mixed long table the tag has its own unit. The gas check below
+        # still enforces the shared reference and setpoint on flow channels.
+        title, parts = header_parts(header)
+        if not parts:
+            # A long table can name the same measurement twice, e.g. tag OD under OD 600.
+            shared = metrics.resolve(header, unit_symbol).metric
+            if shared is not None and metrics.resolve(name, unit_symbol).metric is shared:
+                header = None
+        elif (
+            unit_symbol is not None
+            and len(parts) == 1
+            and parts[0] == trailing_unit(header)
+            and is_gas_volume_rate(parts[0])
+        ):
+            header = title
+            if title.casefold() == "flow setpoint" and parts[0] in ADMITTED_MOLAR_FLOW_SYMBOLS:
+                header = None
+    result = metrics.resolve(name, unit_symbol, source_header=header)
+    if unit_symbol == "vvm" and result.metric is not None and result.metric.code == "airflow_lpm":
+        result = metrics.resolve("airflow_vvm", unit_symbol)
     metric = result.metric
     _, status, candidates = _header_resolution(label, result)
     binding = check_channel_binding(

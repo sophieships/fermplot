@@ -61,6 +61,7 @@ it('saves the readings shown as an approved profile and uploads under it', async
   await screen.findByRole('heading', { name: 'Review the layout' });
   const approve = approveButton();
   expect(approve).toHaveAccessibleDescription('Answer every question to read the file.');
+  expect(screen.getByText('01.11.2026 13:00:00 · 02.11.2026 13:10:00')).toBeVisible();
   expect(screen.getByText('1 Nov 2026, 13:00:00 · 2 Nov 2026, 13:10:00')).toBeInTheDocument();
   expect(screen.getByText('11 Jan 2026, 13:00:00 · 11 Feb 2026, 13:10:00')).toBeInTheDocument();
 
@@ -110,11 +111,37 @@ it('marks only the series run data would withhold, and still approves', async ()
   expect(within(rows[2]).getByText('Withheld: Reported unit missing')).toBeVisible();
 });
 
+it('explains how to repair a missing time column without offering a dead-end choice', async () => {
+  serveInspection(api, {
+    ...semicolon,
+    proposal: {
+      ...semicolon.proposal,
+      questions: [
+        {
+          id: 'time',
+          kind: 'time_column',
+          columns: [],
+          per_column: false,
+          evidence: [],
+          options: [
+            { id: 'none', label: 'No readable time', sets: {}, explains: null, table: null },
+          ],
+        },
+      ],
+    },
+  });
+  openReview();
+
+  const approve = await screen.findByRole('button', { name: 'Approve' });
+  expect(approve).toBeDisabled();
+  expect(approve).toHaveAccessibleDescription(/No time column recognized.*Time \(h\)/);
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  expect(previewed(api)).toEqual([]);
+});
+
 it('names the answer no profile reads and previews nothing', async () => {
   openReview();
-  fireEvent.click(await screen.findByRole('radio', { name: /^Month first/ }));
-
-  expect(approveButton()).toHaveAccessibleDescription('No layout reads the file as “Month first”.');
+  expect(await screen.findByRole('radio', { name: /^Month first/ })).toBeDisabled();
   expect(previewed(api)).toEqual([]);
 });
 
@@ -208,6 +235,31 @@ const keyed: typeof semicolon = {
     ],
   },
 };
+
+it('keeps many vessel names in one list and previews only the selected vessel', async () => {
+  const series = keyed.proposal.questions[1];
+  const options = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'].map((key) => ({
+    id: '2:' + key,
+    label: 'Vessel = ' + key,
+    sets: { 'columns.2': { role: 'series_key' }, series: { select: key } },
+    explains: 1,
+    table: null,
+  }));
+  serveInspection(api, {
+    ...keyed,
+    proposal: {
+      ...keyed.proposal,
+      questions: [...semicolon.proposal.questions, { ...series, options }],
+    },
+  });
+  openReview();
+  await chooseDayFirst();
+  const selection = screen.getByRole('combobox', { name: 'Which series should be read?' });
+  expect(selection).toHaveValue('');
+  fireEvent.change(selection, { target: { value: '2:B4' } });
+  await waitFor(() => expect(approveButton()).toBeEnabled());
+  expect(previewed(api)[0].layout_profile.series).toEqual({ select: 'B4' });
+});
 
 it('holds Approve until one of several series is chosen', async () => {
   serveInspection(api, keyed);
@@ -332,10 +384,9 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
   openReview();
   const question = await screen.findByRole('group', { name: 'Rows with no time' });
 
-  fireEvent.click(within(question).getByRole('radio', { name: 'Read rows labelled BC12_Feed' }));
-  expect(approveButton()).toHaveAccessibleDescription(
-    'No layout reads the file as “Read rows labelled BC12_Feed”.'
-  );
+  expect(
+    within(question).getByRole('radio', { name: /^Read rows labelled BC12_Feed/ })
+  ).toBeDisabled();
   expect(previewed(api)).toEqual([]);
   fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
 
@@ -468,4 +519,51 @@ it('shows why the preview failed and reads it again on retry', async () => {
   fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(approveButton()).toBeEnabled());
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('requires a choice between conflicting draw results and sends only that choice', async () => {
+  const digest = 'a'.repeat(64);
+  serveInspection(api, {
+    ...fed,
+    sample: [
+      { row: 1, cells: ['Sample', 'Time (h)', 'Glucose (g/L)'] },
+      { row: 2, cells: ['V01-S03', '1.95', '20.857'] },
+      { row: 3, cells: ['V01-S03', '1.95', '20.891'] },
+    ],
+    proposal: {
+      fields: {
+        ...semicolon.proposal.fields,
+        'header.find': ['Sample', 'Time (h)', 'Glucose (g/L)'],
+        'number.decimal': '.',
+        'columns.0': { role: 'unread', reason: 'text' },
+        'columns.1': { role: 'time', time: { kind: 'elapsed', unit: 'h' } },
+        'columns.2': { role: 'value', time_column: 1 },
+      },
+      evidence: {},
+      questions: [
+        {
+          id: 'q1',
+          kind: 'sample_result',
+          columns: [2],
+          per_column: false,
+          evidence: [{ row: 2, column: 0, text: 'V01-S03' }],
+          options: [2, 3].map((row) => ({
+            id: String(row),
+            label: row === 2 ? 'Row 2 · 20.857' : 'Row 3 · 20.891',
+            sets: { [`row_choices.${digest}`]: row },
+            table: null,
+            explains: null,
+          })),
+        },
+      ],
+    },
+  });
+  openReview();
+  const question = await screen.findByRole('group', { name: 'Which row counts for this sample?' });
+  expect(approveButton()).toBeDisabled();
+  expect(within(question).getByText('V01-S03')).toBeVisible();
+  fireEvent.click(within(question).getByRole('radio', { name: 'Row 3 · 20.891' }));
+  await waitFor(() =>
+    expect(previewed(api)[0]?.layout_profile.row_choices).toEqual({ [digest]: 3 })
+  );
 });

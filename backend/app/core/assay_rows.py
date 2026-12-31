@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal, SupportsIndex, overload
+from typing import Any, Literal, SupportsIndex, overload
 
 from app.core.withdrawal_kinds import WithdrawalKind
 from app.kernel.refusals import CodedError
@@ -57,8 +57,9 @@ class ParsedAssayRow:
     row_number: int
     sample_code: str
     analyte: str
-    value: float
+    value: float | None
     unit: str
+    value_text: str | None = None
     censoring: Censoring | None = None
     sample_name: str | None = None
     sample_time_hours: float | None = None
@@ -95,6 +96,7 @@ class AssayRead:
     rows: list[ParsedAssayRow]
     repeat_fields: tuple[str, ...] = ()
     excel_time_rows: tuple[int, int] | None = None
+    omissions: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,7 @@ class AssayParseResult:
     original_columns: tuple[str, ...]
     checksum: str
     excel_time_rows: tuple[int, int] | None = None
+    omissions: list[dict[str, Any]] = field(default_factory=list)
 
     def __iter__(self) -> Iterator[ParsedAssayRow]:
         """Iterate rows for compatibility with row-oriented consumers."""

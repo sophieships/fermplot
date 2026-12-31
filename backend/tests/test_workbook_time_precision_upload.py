@@ -12,10 +12,10 @@ from app.services import source_file_preview
 from tests.layout_profile_fixtures import SAMPLE_CODE, SERIES_KEY, analyte, timestamp, value
 from tests.planning_fixtures import _design_seed
 from tests.planning_fixtures import planning as planning
+from tests.source_file_batch_fixtures import _ingest as _ingest_batch
+from tests.source_file_batch_fixtures import _plan
 from tests.source_file_split_fixtures import _drain, _outcome, _split
 from tests.source_file_split_fixtures import splitting as splitting
-from tests.test_source_file_batches import _ingest as _ingest_batch
-from tests.test_source_file_batches import _plan
 from tests.unit_resolution_support import create_run
 from tests.upload_fixtures import (
     _approved_revision,
@@ -115,14 +115,23 @@ def test_the_job_reports_close_dates_even_past_the_preview_limit(
     assert preview["accounting"]["excel_time_rows"] == [3, 4]
     monkeypatch.setattr(source_file_preview, "PREVIEW_RECORDS", 2)
     assert _preview(client, previewing, staged, layout, "UTC").status_code == 413
-    response = _promote(
-        client,
-        previewing,
-        staged,
-        create_run("Close timestamps"),
-        layout_profile=canonical_json(layout),
-        file_kind="assay" if samples else "timeseries",
-    )
+    run = create_run("Close timestamps")
+
+    def upload(source):
+        return _promote(
+            client,
+            previewing,
+            source,
+            run,
+            layout_profile=canonical_json(layout),
+            file_kind="assay" if samples else "timeseries",
+        )
+
+    refused = upload(staged)
+    assert refused.status_code == 413
+    assert refused.json()["detail"]["code"] == "preview_bound_exceeded"
+    # A separate direct upload still runs the worker past the preview limit.
+    response = upload(_staged(client, previewing, "unpreviewed.xlsx", one_sheet([header, *rows])))
     assert response.status_code == 202, response.text
     job_id = response.json()["job_id"]
     _ingest()

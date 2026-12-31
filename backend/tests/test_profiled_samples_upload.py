@@ -48,7 +48,7 @@ CANONICAL_UNITS = {
 
 
 @pytest.fixture
-def ingest_env(requires_postgres, monkeypatch, tmp_path):
+def ingest_env(source_preview_worker, requires_postgres, monkeypatch, tmp_path):
     auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(CANONICAL_UNITS)
     return auth
@@ -411,3 +411,46 @@ def test_a_samples_workbook_becomes_samples_with_typed_times_values_and_storage(
             "S2": {"glucose": (3.5, "g/L"), "viability_percent": (96.0, "%")},
         },
     )
+
+
+def test_nondetects_reach_the_run_source_without_a_numeric_result(ingest_env, client):
+    run_id = create_run("undetected")
+    layout = document(
+        ["Sample", "Timestamp", "Glucose (g/L)", "Lactate (g/L)"],
+        [SAMPLE_CODE, timestamp(), analyte("glucose"), analyte("lactate_conc")],
+        target="samples",
+    )
+    payload = b"Sample,Timestamp,Glucose (g/L),Lactate (g/L)\nS1,2026-01-01T00:00:00Z,n.d.,2\nS2,2026-01-01T01:00:00Z,1,3\n"
+    detail = _ingest(client, ingest_env, run_id, "draws.csv", layout, timezone="UTC", data=payload)
+    assert detail["result"]["omitted_readings"] == 1
+    sources = client.get(
+        f"/api/runs/{run_id}/data-sources", headers={"Authorization": ingest_env}
+    ).json()
+    (group,) = sources["data_sources"][0]["omissions"]
+    assert (group["code"], group["items"][0]["text"]) == ("not_detected", "n.d.")
+    _, values = _read_back(client, ingest_env, run_id)
+    assert values["S1"] == {"glucose": (None, "g/L"), "lactate_conc": (2, "g/L")}
+
+
+def test_compare_warns_when_a_later_sample_is_not_detected(ingest_env, client):
+    run = create_run("late non-detect")
+    layout = document(
+        ["Sample", "Timestamp", "Glucose (g/L)"],
+        [SAMPLE_CODE, timestamp(), analyte("glucose")],
+        target="samples",
+    )
+    data = (
+        b"Sample,Timestamp,Glucose (g/L)\nA,2026-01-03T00:00:00Z,0.9\nB,2026-01-04T00:00:00Z,n.d.\n"
+    )
+    _ingest(client, ingest_env, run, "draw.csv", layout, timezone="UTC", data=data)
+    response = client.post(
+        "/api/runs/compare",
+        headers={"Authorization": ingest_env},
+        json={"series_representation": "acquisition-v2", "run_ids": [run]},
+    )
+    assert response.status_code == 200, response.text
+    assert [
+        w["detail"]["variable_name"]
+        for w in response.json()["warnings"]
+        if w["code"] == "import_gap"
+    ] == ["glucose"]

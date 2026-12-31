@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import codecs
-import re
 from collections import Counter, deque
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import CancelledError
@@ -11,6 +10,7 @@ from dataclasses import dataclass, field
 from itertools import islice
 from threading import Event
 
+from app.core.layout_profile.across import Matrix, matrix, time_row
 from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.container import (
     DELIMITERS,
@@ -32,8 +32,15 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
+from app.core.layout_profile.sections import (
+    Section,
+    looks_valued,
+    named_header,
+    names_clock,
+    sections,
+)
 from app.core.layout_profile.units import marks_units_row
-from app.core.numeric_cells import CellReading, read_cell
+from app.core.layout_profile.workbook_cells import shown
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
 SAMPLE_LINES = 2_000
@@ -41,11 +48,6 @@ DRAFT_ROWS = 2_000
 DATA_RUN = 4
 DATA_SHARE = 3
 UNIT_TOKEN_CHARS = 24
-TIMEISH = re.compile(
-    r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}(?:[ T]+\d{1,2}:\d{2}\S*(?: ?[AaPp][Mm])?)?"
-    r"|\d+:\d{2}(?::\d{2})?(?:\.\d+)?",
-    re.ASCII,
-)
 
 
 @dataclass(frozen=True)
@@ -89,10 +91,16 @@ class Sheet:
     stray: frozenset[int] = frozenset()
     label: Callable[[int, int], str] | None = None
     leading: tuple[tuple[int, list[str]], ...] = ()
+    end_row: int | None = None
+    tables: tuple[tuple[int, int], ...] = ()
+    time_axis: int | None = None
+    labview: bool = False
 
     packed: PackedRows | None = None
     records: UnreadRows | None = None
     omitted: tuple[tuple[int, str], ...] = ()
+    sections: tuple[Section, ...] = ()
+    across: int | None = None
 
     def all_rows(self) -> Iterator[tuple[int, list[str]]]:
         return iter(self.rows if self.packed is None else self.packed)
@@ -108,17 +116,6 @@ class Sheet:
 
 def _not_tabular(message: str, reason: str) -> LayoutRefusal:
     return LayoutRefusal(LAYOUT_NOT_TABULAR, message, {"reason": reason})
-
-
-def looks_valued(text: str) -> bool:
-    """Return whether a cell reads as a number under either decimal, or looks like a time."""
-    token = text.strip()
-    if read_cell(token)[0] is CellReading.FINITE:
-        return True
-    if "," in token and "." not in token:
-        if read_cell(token.replace(",", "."))[0] is CellReading.FINITE:
-            return True
-    return TIMEISH.fullmatch(token) is not None
 
 
 def _decoded(data: bytes) -> tuple[Encoding, str]:
@@ -137,6 +134,13 @@ def _decoded(data: bytes) -> tuple[Encoding, str]:
 
 def _delimiter(lines: list[str]) -> tuple[Delimiter, int]:
     sample = [line for line in lines[:SAMPLE_LINES] if line.strip()]
+    if len(lines) > SAMPLE_LINES and not any(names_clock(s) for s in sample):
+        start = next(
+            (i for i in range(SAMPLE_LINES, len(lines)) if names_clock(lines[i])),
+            None,
+        )
+        if start is not None:
+            sample = lines[start : start + SAMPLE_LINES]
     best: tuple[int, int, Delimiter] | None = None
     for name, char in DELIMITERS.items():
         widths = Counter(len(loose_cells(line, char)) for line in sample)
@@ -167,6 +171,21 @@ def _header(lines: list[str], char: str, width: int, stop: Event | None) -> int:
                 fits = len(cells) == width
                 yield index, fits, fits and _data_like(cells)
 
+    headers: dict[tuple[str, ...], int] = {}
+    for index, fits, data in candidates():
+        if not fits or data:
+            continue
+        names = tuple(c.strip() for c in loose_cells(lines[index], char))
+        if names in headers:
+            return headers[names]
+        if named_header(names) and index + 1 < len(lines):
+            below = loose_cells(lines[index + 1], char)
+            if (
+                len(below) == width
+                and _data_like(below)
+                and all(h or not v.strip() for h, v in zip(names, below, strict=True))
+            ):
+                headers[names] = index
     rows = candidates()
     run = deque(islice(rows, DATA_RUN))
     previous = None
@@ -238,12 +257,73 @@ def _record_table(
     return None
 
 
+def across_sheet(container: DelimitedContainer | WorkbookContainer, source: Matrix) -> Sheet:
+    rows = tuple((i, [shown(v) for v in values]) for i, values in source.columns())
+    typed = {
+        p: frozenset(i for i, value in enumerate(row) if isinstance(value, int | float))
+        for p, row in enumerate(source.rows)
+    }
+    return Sheet(container, source.top, source.header, None, rows, typed=typed, across=source.top)
+
+
+def _across(lines: list[str], char: str, container: DelimitedContainer, width: int) -> Sheet | None:
+    for index, line in enumerate(lines[:SAMPLE_LINES]):
+        first = loose_cells(line, char)
+        if len(first) != width:
+            continue
+        left = time_row(first)
+        if left is None or not all(looks_valued(t) for t in first[left + 1 :]):
+            continue
+        if any(len(loose_cells(line, char)) != len(first) for line in lines[index + 1 :]):
+            continue
+        rows = [cells or [] for _, cells in data_rows(lines, index, char, len(first))]
+        source = matrix(rows, 0)
+        if source:
+            return across_sheet(container, Matrix(index, source.left, source.header, rows))
+        break
+    return None
+
+
+def unnamed_header(width: int) -> tuple[str, ...]:
+    return tuple(f"Column {p + 1}" for p in range(width))
+
+
+def _unnamed(
+    lines: list[str], char: str, width: int, container: DelimitedContainer
+) -> Sheet | None:
+    first = loose_cells(lines[0], char)
+    if len(first) != width or not all(looks_valued(t) for t in first):
+        return None
+    if not all(
+        all(not t.strip() or looks_valued(t) for t in loose_cells(line, char)) for line in lines[1:]
+    ):
+        return None
+    rows = tuple((i, cells) for i, cells in data_rows(lines, 0, char, width) if cells is not None)
+    if len(rows) < 2:
+        return None
+    return Sheet(container, -1, unnamed_header(width), None, rows)
+
+
+def _tables(lines: list[str], char: str) -> tuple[tuple[int, int], ...]:
+    tops = []
+    previous_blank = True
+    for i, line in enumerate(lines[:-1]):
+        row = loose_cells(line, char)
+        if (not tops or previous_blank) and named_header(row) and not _data_like(row):
+            below = loose_cells(lines[i + 1], char)
+            if len(row) == len(below) and _data_like(below):
+                tops.append(i)
+        previous_blank = not any(s.strip() for s in row)
+    if len(tops) < 2 or len({lines[i].strip() for i in tops}) != len(tops):
+        return ()
+    return tuple(zip(tops, [*(i - 1 for i in tops[1:]), len(lines)], strict=True))
+
+
 def read_sheet(
     data: bytes,
     header_row: int | None = None,
     *,
     draft: bool = False,
-    header_only: bool = False,
     stop: Event | None = None,
 ) -> Sheet:
     """Return the table a delimited export holds, its header at ``header_row`` when given.
@@ -261,14 +341,37 @@ def read_sheet(
     if "\x00" in text:
         raise _not_tabular("The file holds NUL characters, so it is not text", "nul")
     lines = split_lines(text)
-    delimiter, width = _delimiter(lines)
+    labview = bool(lines and lines[0].startswith("LabVIEW Measurement"))
+    if labview:
+        heads = [i for i, line in enumerate(lines) if line.startswith("X_Value\t")]
+        if (
+            len(heads) != 1
+            or not any(line.startswith("X_Dimension\tTime") for line in lines)
+            or any(line.startswith("Time_Pref\tAbsolute") for line in lines)
+        ):
+            raise _not_tabular(
+                "Export one LabVIEW segment as tab-separated text with elapsed seconds.", "labview"
+            )
+        header_row = heads[0] + 1
+        delimiter: Delimiter = "tab"
+        width = len(loose_cells(lines[heads[0]], "\t"))
+    else:
+        delimiter, width = _delimiter(lines)
     char = DELIMITERS[delimiter]
     container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
+    tables = _tables(lines, char)
+    choices = tables if header_row is None else ()
+    if tables and header_row is None:
+        header_row = tables[0][0] + 1
     records = None
     if table := _record_table(lines, char, header_row, stop):
         header_index, width, records = table
         units_index = None
     elif header_row is None:
+        if across := _across(lines, char, container, width):
+            return across
+        if unnamed := _unnamed(lines, char, width, container):
+            return unnamed
         header_index, units_index = _units_row(
             lines, char, width, _header(lines, char, width, stop)
         )
@@ -277,13 +380,29 @@ def read_sheet(
         below = lines[header_index + 1] if header_index + 1 < len(lines) else ""
         cells = loose_cells(below, char)
         units_index = header_index + 1 if len(cells) == width and _unit_like(cells) else None
-    rows = data_rows(lines, header_index, char, width)
+
+    def trimmed(row: int) -> tuple[str, ...]:
+        return tuple(cell.strip() for cell in loose_cells(lines[row], char))
+
+    find = trimmed(header_index)
+    matches = [row for row in range(len(lines)) if trimmed(row) == find]
+    parts = sections(matches, len(lines), trimmed, units_index is not None)
+    if parts:
+        header_index = parts[0].header
+    end = dict(tables).get(header_index)
+    rows = data_rows(lines, header_index, char, width, parts[0].end if parts else end)
     header = tuple(cell.strip() for cell in next(rows)[1] or ())
     if records is not None:
         rows = data_rows(lines, header_index + 1, char, width, records=records)
     units = None
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
+    axis = None
+    if "X_Value" in header:
+        for line in lines[:header_index]:
+            fields = loose_cells(line, char)
+            if len(fields) > 1 and fields[0] == "X_Dimension" and set(fields[1:]) == {"Time"}:
+                axis = header.index("X_Value")
     packed = None
     omitted = []
     body = []
@@ -291,7 +410,7 @@ def read_sheet(
     for index, cells in rows:
         if stop and stop.is_set():
             raise CancelledError
-        if cells is None or header_only:
+        if cells is None:
             continue
         if records and records.holds(cells[records.column]):
             omitted.append((index, cells[records.column].strip()))
@@ -310,6 +429,11 @@ def read_sheet(
         header,
         units,
         tuple(body),
+        sections=parts,
+        end_row=end,
+        tables=choices,
+        time_axis=axis,
+        labview=labview,
         packed=packed,
         records=records,
         omitted=tuple(omitted),
