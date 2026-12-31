@@ -94,7 +94,7 @@ it('saves the readings shown as an approved profile and uploads under it', async
   expect(screen.queryByRole('button', { name: 'Split into runs' })).not.toBeInTheDocument();
 });
 
-it('marks only the series run data would withhold, and still approves', async () => {
+it('marks only the series excluded from calculations and allows approval', async () => {
   const [admitted] = readings.series;
   api.on('post', PREVIEW, {
     ...readings,
@@ -108,8 +108,10 @@ it('marks only the series run data would withhold, and still approves', async ()
 
   await waitFor(() => expect(approveButton()).toBeEnabled());
   const rows = within(screen.getByRole('region', { name: 'Readings' })).getAllByRole('row');
-  expect(within(rows[1]).queryByText(/^Withheld/)).not.toBeInTheDocument();
-  expect(within(rows[2]).getByText('Withheld: Reported unit missing')).toBeVisible();
+  expect(within(rows[1]).queryByText(/^Excluded from calculations/)).not.toBeInTheDocument();
+  expect(
+    within(rows[2]).getByText('Excluded from calculations · Reported unit missing')
+  ).toBeVisible();
 });
 
 it('explains how to repair a missing time column without offering a dead-end choice', async () => {

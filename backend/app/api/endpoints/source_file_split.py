@@ -134,7 +134,7 @@ def _interpretations(
     profile: LayoutProfile,
     body: SourceFileSplitRequest,
 ) -> dict[str, SourceInterpretation]:
-    if staged.reservation_id is None:
+    if staged.consumed:
         return {}
     row = visible_staged_file(db, active_workspace(actor).id, staged.id)
     selected = sorted({item.series for item in body.rows})
@@ -235,7 +235,7 @@ def split_source_file(
             interpretations = _interpretations(db, actor, staged_source, profile, body)
         except NotVisible:
             # A concurrent promotion may have removed the job during the worker read.
-            if staged_bytes(db, workspace_id, source_file_id).reservation_id is not None:
+            if not staged_bytes(db, workspace_id, source_file_id).consumed:
                 raise
             interpretations = {}
         except LayoutRefusal as exc:
