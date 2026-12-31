@@ -516,6 +516,27 @@ def test_compare_runs_rejects_low_max_points(validation_client):
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("metrics", "message"),
+    [
+        (["glucose", ""], "metrics entries must not be blank"),
+        ([" "], "metrics entries must not be blank"),
+        ([], "metrics must include at least one metric when provided"),
+    ],
+)
+def test_compare_runs_refuses_a_blank_or_empty_metric_filter(validation_client, metrics, message):
+    response = validation_client.post(
+        "/api/runs/compare",
+        json={
+            "run_ids": [RUN_A_ID],
+            "series_representation": "acquisition-v2",
+            "metrics": metrics,
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert response.json() == {"detail": {"code": "invalid_metric_filter", "message": message}}
+
+
 @pytest.mark.integration
 @pytest.mark.core
 def test_run_detail_can_revalidate_while_a_writer_holds_the_row(development_db, api_client):

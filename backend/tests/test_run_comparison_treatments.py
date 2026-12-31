@@ -607,9 +607,8 @@ def test_excluded_assay_series_does_not_hide_its_runs_eligible_series(client, as
     assert (at_time["n"], at_time["mean"], at_time["excluded_runs"]) == (1, 6, [])
 
 
-@pytest.mark.parametrize("bad_selected", [False, True])
 def test_selected_bad_assay_without_a_time_leaves_out_the_line_and_the_cell(
-    client, assay_auth, bad_selected
+    client, assay_auth, subtests
 ):
     client.headers["Authorization"] = assay_auth
     run_id = create_run("Untimed bad assay")
@@ -628,23 +627,28 @@ def test_selected_bad_assay_without_a_time_leaves_out_the_line_and_the_cell(
             value_numeric=6,
             quality=quality,
         )
-    body = comparison_body(
-        compare_treatment_cohort(
-            client,
-            [run_id],
-            metrics=["glucose"],
-            quality=["good", "bad"] if bad_selected else ["good"],
-            at_times=[{"metric_code": "glucose", "requested_hours": 2}],
-        )
-    )
-    [line], [at_time] = body["treatment_series"], body["at_time_results"]
-    if bad_selected:
-        assert line["excluded_runs"] == [{"run_id": run_id, "reason": "no_readings"}]
-        assert at_time["excluded_runs"] == [{"run_id": run_id, "reason": "missing_relative_time"}]
-        assert at_time["n"] == 0
-    else:
-        assert (line["n"], line["mean"]) == ([1], [6])
-        assert (at_time["n"], at_time["mean"]) == (1, 6)
+
+    for bad_selected in (False, True):
+        with subtests.test(bad_selected=bad_selected):
+            body = comparison_body(
+                compare_treatment_cohort(
+                    client,
+                    [run_id],
+                    metrics=["glucose"],
+                    quality=["good", "bad"] if bad_selected else ["good"],
+                    at_times=[{"metric_code": "glucose", "requested_hours": 2}],
+                )
+            )
+            [line], [at_time] = body["treatment_series"], body["at_time_results"]
+            if bad_selected:
+                assert line["excluded_runs"] == [{"run_id": run_id, "reason": "no_readings"}]
+                assert at_time["excluded_runs"] == [
+                    {"run_id": run_id, "reason": "missing_relative_time"}
+                ]
+                assert at_time["n"] == 0
+            else:
+                assert (line["n"], line["mean"]) == ([1], [6])
+                assert (at_time["n"], at_time["mean"]) == (1, 6)
 
 
 def test_assay_union_over_budget_uses_regular_grid_with_censored_breaks(client, assay_auth):

@@ -5,6 +5,7 @@ import os
 import stat
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -55,8 +56,18 @@ from tests.planning_fixtures import (
     planning as planning,
 )
 from tests.upload_fixtures import PLAIN_CSV, _plain_upload, _row_counts, _upload_capacity
+from tests.upload_fixtures import uploads as uploads
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def send_upload(uploads, monkeypatch, tmp_path, route):
+    client, _, _ = uploads
+    if route == "plain":
+        return partial(_plain_upload, client)
+    *_, experiment_id, unit_id = _destination_fixture(uploads, monkeypatch, tmp_path)
+    return partial(_destination_upload, client, experiment_id, unit_id)
 
 
 @pytest.mark.parametrize(
@@ -64,11 +75,9 @@ pytestmark = pytest.mark.integration
     [("plain", "file"), ("plain", "destination_dir"), ("destination", "root")],
 )
 def test_upload_sync_failure_removes_uncommitted_files(
-    planning, monkeypatch, tmp_path, sync, route
+    uploads, send_upload, monkeypatch, tmp_path, sync
 ):
-    client, engine, _, experiment_id, unit_id = _destination_fixture(
-        planning, monkeypatch, tmp_path
-    )
+    _, engine, _ = uploads
     before = _row_counts(engine, (Run, DataSource))
 
     def fail_sync(target):
@@ -85,10 +94,7 @@ def test_upload_sync_failure_removes_uncommitted_files(
         monkeypatch.setattr(os, "fsync", fail_file_sync)
     else:
         monkeypatch.setattr(upload_files, "fsync_directory", fail_sync)
-    if route == "destination":
-        response = _destination_upload(client, experiment_id, unit_id)
-    else:
-        response = _plain_upload(client)
+    response = send_upload()
     assert response.status_code == 500, response.text
     with Session(engine) as db:
         for model in (IngestionJob, IngestionUploadDestination, UploadedFile):
@@ -589,8 +595,8 @@ def test_destination_upload_source_lock_precedes_run(planning, monkeypatch, tmp_
             event.remove(engine, "before_cursor_execute", detect_source_lock)
 
 
-def test_small_upload_reserves_its_own_size(planning, monkeypatch, tmp_path):
-    client, engine, _, _, _ = _destination_fixture(planning, monkeypatch, tmp_path)
+def test_small_upload_reserves_its_own_size(uploads, monkeypatch, tmp_path):
+    client, engine, _ = uploads
     _upload_capacity(engine, tmp_path, minimum_free_bytes=100)
     monkeypatch.setattr(
         "app.services.retained_storage.os.statvfs",
@@ -631,11 +637,9 @@ def _reconcile(engine, tmp_path):
 
 @pytest.mark.parametrize("route", ["destination", "plain"])
 def test_reconciler_publishes_an_upload_whose_finish_failed(
-    planning, monkeypatch, tmp_path, caplog, route
+    uploads, send_upload, monkeypatch, tmp_path, caplog
 ):
-    client, engine, _, experiment_id, unit_id = _destination_fixture(
-        planning, monkeypatch, tmp_path
-    )
+    _, engine, _ = uploads
     _upload_capacity(engine, tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(
@@ -643,10 +647,7 @@ def test_reconciler_publishes_an_upload_whose_finish_failed(
             "finish_retained_upload",
             Mock(side_effect=RuntimeError("accounting unavailable")),
         )
-        if route == "destination":
-            response = _destination_upload(client, experiment_id, unit_id, content=PLAIN_CSV)
-        else:
-            response = _plain_upload(client)
+        response = send_upload(content=PLAIN_CSV)
     assert response.status_code == 202, response.text
     assert _reservation_ledger(engine) == ([("active", len(PLAIN_CSV))], len(PLAIN_CSV))
     warning = next(
@@ -658,8 +659,8 @@ def test_reconciler_publishes_an_upload_whose_finish_failed(
     assert _reservation_ledger(engine) == ([("published", 0)], 0)
 
 
-def test_reconciler_abandons_an_upload_whose_abandon_failed(planning, monkeypatch, tmp_path):
-    client, engine, _, _, _ = _destination_fixture(planning, monkeypatch, tmp_path)
+def test_reconciler_abandons_an_upload_whose_abandon_failed(uploads, monkeypatch, tmp_path):
+    client, engine, _ = uploads
     _upload_capacity(engine, tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(upload, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload")))
@@ -678,9 +679,9 @@ def test_reconciler_abandons_an_upload_whose_abandon_failed(planning, monkeypatc
 
 
 def test_reconciler_removes_the_file_of_an_upload_that_died_after_publishing_it(
-    planning, monkeypatch, tmp_path
+    uploads, monkeypatch, tmp_path
 ):
-    client, engine, _, _, _ = _destination_fixture(planning, monkeypatch, tmp_path)
+    client, engine, _ = uploads
     _upload_capacity(engine, tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(upload, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload")))
