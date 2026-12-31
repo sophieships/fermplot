@@ -40,7 +40,8 @@ it('keeps the shell usable when a view throws while rendering', async () => {
   renderAppAt('/reports');
 
   expect(await screen.findByText('This page is temporarily unavailable')).toBeInTheDocument();
-  expect(screen.getByText(/Cannot read properties of null/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  expect(screen.queryByText(/Cannot read properties of null/)).toBeNull();
 
   await user.click(screen.getByRole('link', { name: 'Dashboard' }));
   const main = within(await screen.findByRole('main'));

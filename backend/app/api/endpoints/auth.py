@@ -6,6 +6,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,7 @@ from app.api.session_cookies import (
     SignedIn,
     clear_session_cookies,
     find_user_by_email,
+    password_allowed,
     publish_session,
     refused_refresh,
     require_session_mode,
@@ -37,7 +39,8 @@ from app.core.demo_access import (
     demo_session_lifetime,
     is_demo_address,
 )
-from app.core.identity_reads import AuthServiceBusy, auth_service_unavailable
+from app.core.identity_reads import AuthServiceBusy, auth_service_unavailable, identity_read
+from app.core.oidc import provider
 from app.core.passwords import (
     MIN_PASSWORD_LENGTH,
     PasswordPolicyError,
@@ -45,11 +48,11 @@ from app.core.passwords import (
     needs_rehash,
     verify_password,
 )
-from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
+from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, PASSWORD_SCOPE, limiter
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
-from app.models.domain import SessionRevocationReason, User
-from app.schemas.auth import AuthModeResponse, DemoAvailability, Principal
+from app.models.domain import OidcIdentity, SessionRevocationReason, User
+from app.schemas.auth import AuthModeResponse, DemoAvailability, LinkedIdentity, Principal
 from app.schemas.auth_credentials import LoginRequest
 from app.services.global_commands import CommittedRefusal, run_global_command
 from app.services.sessions import (
@@ -87,21 +90,34 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
         )
 
 
-@router.get("/auth/mode", response_model=AuthModeResponse)
+@router.get("/auth/mode", response_model=AuthModeResponse, response_model_exclude_unset=True)
 @limiter.limit(AUTH_LIMIT)
 def read_auth_mode(request: Request) -> AuthModeResponse:
     """Return the deployment's authentication mode and privacy notice link before sign-in."""
-    return AuthModeResponse(mode=get_auth_mode(), privacy_notice_url=privacy_notice_url())
+    result = AuthModeResponse(mode=get_auth_mode(), privacy_notice_url=privacy_notice_url())
+    config = provider()
+    if config:
+        result.oidc = "admin_password_only" if config.admin_password_only else "enabled"
+    return result
 
 
 @router.get("/auth/me", response_model=Principal)
 @limiter.limit(AUTH_LIMIT)
 def get_current_principal(
     request: Request,
+    include_oidc: bool = False,
     current_principal: Principal = Depends(get_authorization_context),
     db: Session = Depends(get_db),
 ) -> Principal:
     """Return the resolved principal for the current request."""
+    if include_oidc and current_principal.credential_type == "session" and provider():
+        with identity_read("Could not read institutional login"):
+            identity = db.scalar(
+                select(OidcIdentity).where(OidcIdentity.user_id == current_principal.id)
+            )
+        if identity is not None:
+            linked = LinkedIdentity(issuer=identity.issuer, subject=identity.subject)
+            return current_principal.model_copy(update={"oidc_identity": linked})
     return current_principal
 
 
@@ -110,7 +126,7 @@ def get_current_principal(
     response_model=Principal,
     responses=SESSION_MODE_RESPONSES,
 )
-@limiter.limit(LOGIN_LIMIT)
+@limiter.shared_limit(LOGIN_LIMIT, scope=PASSWORD_SCOPE)
 def login(
     request: Request,
     response: Response,
@@ -146,6 +162,7 @@ def login(
         if (
             user is None
             or not user.is_active
+            or not password_allowed(db, user)
             or (
                 user.password_hash != verified_hash
                 and not verify_password(credentials.password, user.password_hash)

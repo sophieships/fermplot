@@ -48,7 +48,7 @@ describe('FileUpload ingestion alerts for a planned unit', () => {
 
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
     expect(screen.queryByText('Status unavailable')).toBeNull();
-    expect(screen.queryByText('Ingestion could not be completed')).toBeNull();
+    expect(screen.queryByText(/^Could not import /)).toBeNull();
     expect(screen.queryByTestId('destination-unconfirmed')).toBeNull();
     expect(screen.queryByTestId('destination-bound')).toBeNull();
   });

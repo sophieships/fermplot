@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.invites import InviteEmail, invite_email, invite_response
 from app.api.refusals import UNKNOWN_ROLE, coded_refusal, refusal_responses, validation_responses
+from app.api.session_cookies import password_allowed
 from app.auth import require_platform_admin
 from app.core.demo_access import is_demo_address
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -273,7 +274,7 @@ def invite_user(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_platform_admin),
 ) -> InviteIssued:
-    """Email an account with no password a fresh link to set one, and return that link.
+    """Email a fresh onboarding link to an account without a usable sign-in.
 
     The new link retires every earlier invite and reset link of the account.
 
@@ -281,7 +282,7 @@ def invite_user(
         HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
             when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,
             or ``demo_account`` for the demo account, which must never hold a password.
-        Refusal: 409 ``user_has_password``; that account resets its password instead.
+        Refusal: 409 ``user_has_password``; the account already has a sign-in method.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     ctx = AuditContext.from_request(request, principal)
@@ -293,7 +294,7 @@ def invite_user(
                 status_code=status.HTTP_409_CONFLICT, detail={"code": "user_inactive"}
             )
         _refuse_demo_account(user.email)
-        invite = reissue_invite(db, user)
+        invite = reissue_invite(db, user, password_allowed=password_allowed(db, user))
         record_invite_issued(db, ctx, user, expires_at=invite.expires_at, strict=True)
         return invite_response(invite), invite_email(user, invite)
 

@@ -51,10 +51,16 @@ describe('AppSidebar information architecture', () => {
     expect(screen.getByRole('link', { name: 'Boards' })).toHaveAttribute('href', '/boards');
   });
 
-  it('groups the analysis and data surfaces under their headings', async () => {
+  it('puts everyday work before analysis and setup', async () => {
     await renderSidebar();
 
-    for (const label of ['Analyze', 'Data']) {
+    expect(
+      screen
+        .getAllByRole('link')
+        .slice(1, 5)
+        .map((link) => link.textContent)
+    ).toEqual(['Dashboard', 'Upload', 'Runs', 'Compare']);
+    for (const label of ['Analyze', 'Setup']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     for (const [name, href] of [

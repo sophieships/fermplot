@@ -1040,10 +1040,11 @@ class ProcessPhase(Base):
 
 
 class DataSourceKind(StrEnum):
-    """Which pipeline owns a data source's rows; set at creation and never changed."""
+    """The immutable pipeline that owns the rows."""
 
     TIMESERIES = "timeseries"
     ASSAY = "assay"
+    EVENTS = "events"
 
 
 class DataSourceOriginProvenance(StrEnum):
@@ -1060,7 +1061,7 @@ class DataSource(Base):
         run_id: Parent run.
         uploaded_file_id: Uploaded file backing this source, if any.
         source_type: Source transport kind (csv_upload, api_import, historian, lims).
-        source_kind: Owning pipeline (``timeseries`` or ``assay``).
+        source_kind: Owning pipeline.
         interpretation_timezone: Declared IANA zone used for naive timestamps.
         timestamp_policy: Enumerated timestamp grammar and DST policy identifier.
         parser_version: Parser implementation identifier.

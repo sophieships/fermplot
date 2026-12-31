@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +29,9 @@ import { useClockAlignmentCommand } from '../hooks/use-clock-alignment-command';
 import { ALIGNMENT_DENIED } from '../lib/run-write';
 
 const SOURCES_PAGE_SIZE = 100;
+const SourceActions = lazy(async () => ({
+  default: (await import('@/components/source-actions')).SourceActions,
+}));
 
 interface DataSourcesPanelProps {
   runId: string;

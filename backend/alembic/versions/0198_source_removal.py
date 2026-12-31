@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from alembic import op
 
 revision = "source_removal_20261231"
-down_revision = "treatment_comparison_20261230"
+down_revision = "reference_sets_20261231"
 branch_labels = None
 depends_on = None
 
@@ -24,7 +24,19 @@ def _replace_index(predicate: str) -> None:
     )
 
 
+def _source_kinds(kinds: str) -> None:
+    name = "chk_data_sources_source_kind"
+    op.drop_constraint(name, "data_sources", type_="check")
+    op.create_check_constraint(name, "data_sources", f"source_kind IN ({kinds})")
+
+
 def upgrade() -> None:
+    _source_kinds("'timeseries','assay','events'")
+    op.execute("""
+        INSERT INTO data_sources (workspace_id,run_id,source_type,source_kind,source_name)
+        SELECT DISTINCT r.workspace_id,r.id,'event_import','events',e.import_source->>'filename'
+        FROM run_events e JOIN runs r ON e.run_id=r.id WHERE e.import_source IS NOT NULL
+    """)
     op.add_column("sample_imports", sa.Column("reported", JSONB))
     op.add_column("data_sources", sa.Column("replaced_by_id", sa.UUID))
     op.add_column("data_sources", sa.Column("replacement_group", sa.UUID))
@@ -58,6 +70,8 @@ def downgrade() -> None:
         sa.text("SELECT EXISTS (SELECT FROM data_sources WHERE removed_at IS NOT NULL)")
     ):
         raise RuntimeError("Restore removed files before downgrading")
+    op.execute("DELETE FROM data_sources WHERE source_kind='events'")
+    _source_kinds("'timeseries','assay'")
     op.drop_table("removed_source_rows")
     op.drop_constraint("fk_replacement_owner", "data_sources", type_="foreignkey")
     op.drop_column("data_sources", "replacement_group")

@@ -9,7 +9,7 @@ from app.api.ingestion_queue import active_ingestion_job
 from app.core.digests import payload_digest
 from app.core.run_status import RunStatus
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditAction, DataSource, Run, TargetType
+from app.models.domain import AuditAction, DataSource, DataSourceKind, Run, TargetType
 from app.schemas.source_changes import ConfirmSourceChange, SourceChange, SourceReview
 from app.services.audit import stage_required_audit
 from app.services.clock_alignment import visible_data_source
@@ -41,7 +41,9 @@ def stage_change(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if run is None or source.uploaded_file_id is None:
+    if run is None or (
+        source.uploaded_file_id is None and source.source_kind != DataSourceKind.EVENTS
+    ):
         raise NotVisible()
     if run.status == RunStatus.ARCHIVED:
         raise Refusal(RefusalKind.CONFLICT, "run_archived", message="Restore this run first.")

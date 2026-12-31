@@ -25,6 +25,8 @@ class SourceImpact(BaseModel):
     results: int
     empty_metrics: list[str]
     notes: int
+    pins: int
+    events: int
     mappings: int
     alignments: int
     gas_bindings: list[str]
