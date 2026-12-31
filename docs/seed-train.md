@@ -18,5 +18,16 @@ runs the reader may export.
 The Runs CSV includes a Seed links column when any exported run has a link. To enter
 several transfers at once, open **Seed train → Paste links**. Paste up to 200 rows
 without headers. The first two columns are source and recipient run names or IDs.
-Optional columns hold mL and an ISO timestamp with offset. Duplicate names require IDs.
+Optional columns hold mL and an ISO timestamp with offset. Use a unique ID prefix of
+at least eight characters to distinguish duplicate run names.
 A refused batch leaves all links unchanged.
+
+Repeated transfers between the same two runs have distinct timestamps. Without a
+timestamp, only one transfer between those runs can be recorded. Pasting the same
+log again skips identical entries and counts new links. Correct conflicting volumes,
+repeated rows and any loops before retrying. Use a dot or comma for decimals and omit
+thousands separators. If a value such as `1.500` has two readings, write `1.5` or `1500`.
+
+The source filters list all direct sources in label order. Banks with the same name
+and no lot share the label “lot not recorded.” The workspace verifier checks that
+every linked run has a directory in the bundle.

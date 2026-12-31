@@ -4,9 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth import workspace_not_found
 from app.core.run_status import RUN_ARCHIVED
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, Run, SeedLink, TargetType
 from app.schemas.seed_links import SeedLinkChange, SeedLinkRead, SeedRun, SeedTrain
 from app.services.audit import stage_required_audit
@@ -21,11 +20,50 @@ def read_seed_train(db: Session, workspace_id: UUID) -> SeedTrain:
         .where(Run.workspace_id == workspace_id)
         .order_by(Run.name, Run.id)
     )
-    links = select(SeedLink).where(SeedLink.workspace_id == workspace_id).order_by(SeedLink.id)
+    links = (
+        select(SeedLink)
+        .where(SeedLink.workspace_id == workspace_id)
+        .order_by(SeedLink.transferred_at.nulls_last(), SeedLink.id)
+    )
     return SeedTrain(
         runs=[SeedRun.model_validate(row, from_attributes=True) for row in db.execute(runs)],
         links=[SeedLinkRead.model_validate(row, from_attributes=True) for row in db.scalars(links)],
     )
+
+
+def _identity(link: SeedLink) -> tuple[object, ...]:
+    return (link.run_id, link.source_run_id, link.bank, link.lot, link.passage, link.transferred_at)
+
+
+def _new_transfers(
+    db: Session, workspace_id: UUID, links: list[SeedLink], *, skip_existing: bool
+) -> dict[int, SeedLink]:
+    existing = {
+        _identity(link): link
+        for link in db.scalars(
+            select(SeedLink).where(
+                SeedLink.workspace_id == workspace_id,
+                SeedLink.run_id.in_({row.run_id for row in links}),
+            )
+        )
+    }
+    seen: dict[tuple[object, ...], int] = {}
+    new = {}
+    problems = []
+    for row, link in enumerate(links, 1):
+        key = _identity(link)
+        if key in seen:
+            problems.append(f"Row {row} repeats row {seen[key]}. Remove the repeat.")
+        elif key not in existing:
+            new[row] = link
+        elif existing[key].volume_ml != link.volume_ml:
+            problems.append(f"Row {row} has a different volume. Check the recorded transfer.")
+        elif not skip_existing:
+            problems.append(f"Row {row} is already linked. Check the transfer time.")
+        seen.setdefault(key, row)
+    if problems:
+        raise Refusal(RefusalKind.CONFLICT, SEED_CONFLICT, message=" ".join(problems))
+    return new
 
 
 def change_seed_links(
@@ -39,7 +77,7 @@ def change_seed_links(
             .with_for_update()
         )
         if link is None:
-            raise workspace_not_found()
+            raise NotVisible()
         links = [link]
     else:
         links = [
@@ -60,29 +98,40 @@ def change_seed_links(
         )
     }
     if run_id not in ids or ids != runs.keys():
-        raise workspace_not_found()
-    if any(RUN_ARCHIVED.holds(run.status) for run in runs.values()):
-        raise Refusal(
-            RefusalKind.CONFLICT,
-            SEED_CONFLICT,
-            message="Restore archived runs before changing seed links.",
-        )
-    if change.remove:
-        db.delete(links[0])
-    else:
-        db.add_all(links)
-    try:
-        db.flush()
-    except IntegrityError as error:
-        constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
-        message = {
-            "chk_seed_link_cycle": "A seed link would create a loop. Check the transfer direction.",
-            "uq_seed_link": "This seed link already exists. Remove the duplicate and try again.",
-        }.get(constraint)
-        if message is None:
-            raise
-        raise Refusal(RefusalKind.CONFLICT, SEED_CONFLICT, message=message) from error
-    for link in links:
+        raise NotVisible()
+    changes = (
+        {1: links[0]}
+        if change.remove
+        else _new_transfers(db, workspace_id, links, skip_existing=change.skip_existing)
+    )
+    for row, link in changes.items():
+        if any(
+            RUN_ARCHIVED.holds(runs[id_].status)
+            for id_ in (link.run_id, link.source_run_id)
+            if id_ is not None
+        ):
+            raise Refusal(
+                RefusalKind.CONFLICT,
+                SEED_CONFLICT,
+                message=f"Row {row}: restore archived runs before changing seed links.",
+            )
+        if change.remove:
+            db.delete(link)
+        else:
+            db.add(link)
+        try:
+            db.flush()
+        except IntegrityError as error:
+            if (
+                getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+                != "chk_seed_link_cycle"
+            ):
+                raise
+            raise Refusal(
+                RefusalKind.CONFLICT,
+                SEED_CONFLICT,
+                message=f"Row {row} would create a loop. Check the transfer direction.",
+            ) from error
         evidence = {
             "seed_link": SeedLinkRead.model_validate(link, from_attributes=True).model_dump(
                 mode="json"

@@ -66,7 +66,7 @@ def export_run_detail(
             SeedLink.workspace_id == run.workspace_id,
             or_(SeedLink.run_id == run.id, SeedLink.source_run_id == run.id),
         )
-        .order_by(SeedLink.id)
+        .order_by(SeedLink.transferred_at.nulls_last(), SeedLink.id)
     )
     allowed = delegated_allowed_run_ids(actor)
     if allowed is not None:

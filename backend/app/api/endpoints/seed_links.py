@@ -15,9 +15,9 @@ from app.auth import (
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.models.domain import AuditLog
 from app.schemas.auth import Principal
-from app.schemas.runs import RunCommandReceiptRead
-from app.schemas.seed_links import SeedLinkChange, SeedTrain
+from app.schemas.seed_links import SeedLinkChange, SeedLinkReceipt, SeedTrain
 from app.services.command_receipts import command_body
 from app.services.run_commands import visible_run
 from app.services.seed_links import SEED_CONFLICT, change_seed_links, read_seed_train
@@ -53,9 +53,9 @@ def edit_seed_links(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-) -> RunCommandReceiptRead:
+) -> SeedLinkReceipt:
     """Add a batch of transfers or remove one link touching the addressed run."""
-    return run_command(
+    receipt = run_command(
         request,
         response,
         db,
@@ -68,3 +68,15 @@ def edit_seed_links(
         body=command_body(change),
         handler=lambda context, scoped_id: change_seed_links(db, context, scoped_id, change),
     )
+    # Each addition writes one audit row. Count by receipt so replay survives later unlinks.
+    added = (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.workspace_id == active_workspace(actor).id,
+            AuditLog.receipt_id == receipt.receipt_id,
+        )
+        .count()
+        if change.add
+        else 0
+    )
+    return SeedLinkReceipt(**receipt.model_dump(), added=added)

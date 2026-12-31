@@ -50,6 +50,7 @@ def upgrade() -> None:
             "bank",
             "lot",
             "passage",
+            "transferred_at",
             name="uq_seed_link",
             postgresql_nulls_not_distinct=True,
         ),

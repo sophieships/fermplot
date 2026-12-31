@@ -43805,6 +43805,11 @@
               }
             ],
             "title": "Remove"
+          },
+          "skip_existing": {
+            "default": false,
+            "title": "Skip Existing",
+            "type": "boolean"
           }
         },
         "required": [
@@ -43907,6 +43912,50 @@
           "id"
         ],
         "title": "SeedLinkRead",
+        "type": "object"
+      },
+      "SeedLinkReceipt": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "committed_at": {
+            "format": "date-time",
+            "title": "Committed At",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "receipt_id": {
+            "format": "uuid",
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/RunCommandResultRead"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "operation",
+          "idempotency_key",
+          "status_code",
+          "committed_at",
+          "result",
+          "added"
+        ],
+        "title": "SeedLinkReceipt",
         "type": "object"
       },
       "SeedRun": {
@@ -95935,7 +95984,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                  "$ref": "#/components/schemas/SeedLinkReceipt"
                 }
               }
             },

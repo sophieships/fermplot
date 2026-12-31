@@ -306,11 +306,18 @@ def list_run_facets(
             continue
         if field == "seed_source":
             key, name, bank, lot = json.loads(value)
-            label = f"{name} · {key[:8]}" if name else f"{bank} · lot {lot}" if lot else bank
+            label = (
+                f"{name} · {key[:8]}"
+                if name is not None
+                else f"{bank} · lot {lot if lot is not None else 'not recorded'}"
+            )
             buckets[field].append(RunFacetBucket(value=key, label=label, count=count))
         else:
             buckets[field].append(RunFacetBucket(value=facet_value(field, value), count=count))
     for field in DISCOVERY_FACET_FIELDS:
+        if field == "seed_source":
+            buckets[field].sort(key=lambda bucket: (str(bucket.label).casefold(), bucket.value))
+            continue
         buckets[field].sort(key=lambda bucket: (-bucket.count, bucket.value))
         buckets[field] = buckets[field][:50]
 
