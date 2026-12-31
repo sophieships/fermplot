@@ -175,22 +175,11 @@ def test_a_repeated_relative_time_is_not_a_restart():
     assert [r[3] for r in readings(result)] == [1.0, 1.0]
 
 
-def test_a_repeated_instant_in_one_channel_refuses_at_the_second_reading():
-    code, context = _refusal(
-        b"timestamp,T\n2026-11-01T13:00:00Z,1\n2026-11-01T13:00:00Z,2\n", STAMP
+def test_anonymous_distinct_readings_at_one_instant_both_survive():
+    result = execute(
+        b"timestamp,T\n2026-11-01T13:00:00Z,1\n2026-11-01T13:00:00Z,2\n", STAMP, timezone="UTC"
     )
-    named = ("row", "row_index", "column", "column_position", "field", "value", "previous_row")
-
-    assert code == "duplicate_timestamp"
-    assert {key: context[key] for key in named} == {
-        "row": 3,
-        "row_index": 2,
-        "column": "T",
-        "column_position": 1,
-        "field": "value",
-        "value": "2",
-        "previous_row": 2,
-    }
+    assert [r["value_numeric"] for r in result["raw_records"]] == [1, 2]
 
 
 def test_a_restart_a_series_key_explains_reads_each_series():

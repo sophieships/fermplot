@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { CalculationDetails } from '@/components/calculation-details';
 import { ChoiceDetails } from '@/components/choice-details';
 import { FieldList } from '@/components/field-list';
 import { LoadError } from '@/components/load-error';
@@ -301,6 +302,7 @@ export function ResponseHistory({
                             </summary>
                             {'window' in entry.science && (
                               <div className="mt-2">
+                                <CalculationDetails evidence={entry.science.scalar.calculated} />
                                 <RateEvidence
                                   scalar={entry.science.scalar}
                                   rate={entry.science.rate}

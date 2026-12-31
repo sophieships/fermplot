@@ -4,6 +4,7 @@ import { formatMeasurement, formatMeasurementBounds } from '@/lib/format-measure
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import { balanceDisplay, scalarDisplay } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
+import { CalculationDetails } from './calculation-details';
 
 type Value = components['schemas']['QuantityValue'];
 
@@ -32,7 +33,12 @@ function FitDetails({
   );
 }
 
-function windowLabel(window: Value['window']) {
+function windowLabel(
+  window:
+    | Value['window']
+    | { kind: 'all' }
+    | { kind: 'interval'; start_hours: number; end_hours: number }
+) {
   if (window.kind === 'all') return 'All readings';
   if (window.kind === 'event') return `Event at ${window.event_hours} h`;
   if (window.kind === 'unresolved') return 'Window unavailable';
@@ -50,7 +56,10 @@ export function QuantityResult({
 
 function ScalarResult({ value }: { value: Value }) {
   const { result, spec, unit, interval, window } = value;
-  const display = scalarDisplay(result, { symbol: unit, dimensionless: spec.output.dimensionless });
+  const display = scalarDisplay(result, {
+    symbol: unit === '1' ? null : unit,
+    dimensionless: spec.output.dimensionless,
+  });
   const method =
     spec.calculation.method === 'rate:v1'
       ? spec.calculation.parameters.fit === 'log_linear'
@@ -66,7 +75,7 @@ function ScalarResult({ value }: { value: Value }) {
     <div className="space-y-1 text-sm tabular-nums">
       <div className="flex flex-wrap items-baseline gap-x-3">
         <strong className="text-base">{display.text}</strong>
-        {display.detail && <span>{display.detail}</span>}
+        {display.detail && display.detail !== 'Calculated' && <span>{display.detail}</span>}
         {interval?.interval_low != null && interval.interval_high != null && (
           <span>
             95% CI{' '}
@@ -76,8 +85,34 @@ function ScalarResult({ value }: { value: Value }) {
         )}
       </div>
       <div>
-        {value.metric} · {method} · {windowLabel(window)} · {result.accounting.included} readings
+        {value.metric} ·{' '}
+        {spec.formula &&
+        ![
+          'sum:v1',
+          'difference:v1',
+          'scale:v1',
+          'ratio:v1',
+          'series_ratio:v1',
+          'series_difference:v1',
+          'linear:v1',
+        ].includes(spec.formula.operation)
+          ? 'Calculated'
+          : method}{' '}
+        · {windowLabel(window)} · {result.accounting.included} readings reviewed
       </div>
+      {spec.formula?.right && (
+        <div>
+          {spec.formula.right.name} ·{' '}
+          {spec.formula.operation === 'change_difference:v1'
+            ? 'Change'
+            : spec.formula.operation.startsWith('series_') ||
+                spec.formula.operation === 'viable_area:v1'
+              ? 'Paired readings'
+              : METHOD_LABELS[spec.formula.right.method]}{' '}
+          · {windowLabel(spec.formula.right.window)}
+        </div>
+      )}
+      <CalculationDetails evidence={result.calculated} />
       {value.doubling_time_hours !== null && (
         <div>
           Doubling time of {value.metric} · {formatMeasurement(value.doubling_time_hours, 'h')}

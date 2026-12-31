@@ -94,7 +94,7 @@ it('saves the readings shown as an approved profile and uploads under it', async
   expect(screen.queryByRole('button', { name: 'Split into runs' })).not.toBeInTheDocument();
 });
 
-it('marks only the series run data would withhold, and still approves', async () => {
+it('marks only the series excluded from calculations and allows approval', async () => {
   const [admitted] = readings.series;
   api.on('post', PREVIEW, {
     ...readings,
@@ -108,8 +108,10 @@ it('marks only the series run data would withhold, and still approves', async ()
 
   await waitFor(() => expect(approveButton()).toBeEnabled());
   const rows = within(screen.getByRole('region', { name: 'Readings' })).getAllByRole('row');
-  expect(within(rows[1]).queryByText(/^Withheld/)).not.toBeInTheDocument();
-  expect(within(rows[2]).getByText('Withheld: Reported unit missing')).toBeVisible();
+  expect(within(rows[1]).queryByText(/^Excluded from calculations/)).not.toBeInTheDocument();
+  expect(
+    within(rows[2]).getByText('Excluded from calculations · Reported unit missing')
+  ).toBeVisible();
 });
 
 it('explains how to repair a missing time column without offering a dead-end choice', async () => {
@@ -520,4 +522,51 @@ it('shows why the preview failed and reads it again on retry', async () => {
   fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(approveButton()).toBeEnabled());
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('requires a choice between conflicting draw results and sends only that choice', async () => {
+  const digest = 'a'.repeat(64);
+  serveInspection(api, {
+    ...fed,
+    sample: [
+      { row: 1, cells: ['Sample', 'Time (h)', 'Glucose (g/L)'] },
+      { row: 2, cells: ['V01-S03', '1.95', '20.857'] },
+      { row: 3, cells: ['V01-S03', '1.95', '20.891'] },
+    ],
+    proposal: {
+      fields: {
+        ...semicolon.proposal.fields,
+        'header.find': ['Sample', 'Time (h)', 'Glucose (g/L)'],
+        'number.decimal': '.',
+        'columns.0': { role: 'unread', reason: 'text' },
+        'columns.1': { role: 'time', time: { kind: 'elapsed', unit: 'h' } },
+        'columns.2': { role: 'value', time_column: 1 },
+      },
+      evidence: {},
+      questions: [
+        {
+          id: 'q1',
+          kind: 'sample_result',
+          columns: [2],
+          per_column: false,
+          evidence: [{ row: 2, column: 0, text: 'V01-S03' }],
+          options: [2, 3].map((row) => ({
+            id: String(row),
+            label: row === 2 ? 'Row 2 · 20.857' : 'Row 3 · 20.891',
+            sets: { [`row_choices.${digest}`]: row },
+            table: null,
+            explains: null,
+          })),
+        },
+      ],
+    },
+  });
+  openReview();
+  const question = await screen.findByRole('group', { name: 'Which row counts for this sample?' });
+  expect(approveButton()).toBeDisabled();
+  expect(within(question).getByText('V01-S03')).toBeVisible();
+  fireEvent.click(within(question).getByRole('radio', { name: 'Row 3 · 20.891' }));
+  await waitFor(() =>
+    expect(previewed(api)[0]?.layout_profile.row_choices).toEqual({ [digest]: 3 })
+  );
 });

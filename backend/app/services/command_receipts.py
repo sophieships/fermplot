@@ -98,6 +98,7 @@ UNGATED_OPERATIONS = frozenset(
         "run.quantity.write",
         "run.volume_source.declare",
         "run.volume_source.remove",
+        "data_source.change",
         "data_source.clock_alignment.declare",
         "data_source.clock_alignment.withdraw",
         "data_source.channel_rules.apply",

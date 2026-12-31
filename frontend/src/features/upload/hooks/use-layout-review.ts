@@ -18,6 +18,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { draftLayout, type LayoutAnswers } from '../lib/layout-answers';
 import { SPLIT_OPERATION } from '../lib/layout-split';
 import { type MatchRoute, opening } from '../lib/profile-matches';
+import type { ReviewFile } from '../lib/upload-destination';
 import { reviewSlot, type SavedLayout, trackReview, useReplaceReview } from './source-review';
 import { plainUploadRefusal } from './use-plain-upload';
 import { useRulePreview } from './use-rule-preview';
@@ -48,13 +49,18 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: File | SavedLayout, timezone: string, existingId?: string) {
+export function useLayoutReview(
+  file: ReviewFile | SavedLayout,
+  timezone: string,
+  existingId?: string
+) {
   const restored = 'stagedId' in file ? file : null;
+  const savedId = 'staged' in file ? file.staged.id : restored?.stagedId;
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const signature = commandSignature(
     'source_files.stage',
-    'stagedId' in file ? [file.stagedId] : [file.name, file.size, file.lastModified]
+    file instanceof File ? [file.name, file.size, file.lastModified] : [savedId]
   );
   const slot = signedInStorageKey(scopeKey, signature);
   const hold = useMemo(() => sessionCommandHold(slot), [slot]);
@@ -76,7 +82,7 @@ export function useLayoutReview(file: File | SavedLayout, timezone: string, exis
       }
     },
   });
-  const stagedId = existingId ?? restored?.stagedId ?? stage.receipt?.result.id ?? null;
+  const stagedId = existingId ?? savedId ?? stage.receipt?.result.id ?? null;
   const replaceReview = useReplaceReview(scopeKey, stagedId);
   const [choice, setChoice] = useState<TableChoice>(restored?.choice ?? PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>(
@@ -100,7 +106,13 @@ export function useLayoutReview(file: File | SavedLayout, timezone: string, exis
   const unknownContainer =
     container !== null && container.kind !== 'workbook' && container.kind !== 'delimited';
   const draft = !unknownContainer && proposal ? draftLayout(proposal, answers) : null;
-  const profile = draft?.profile ?? null;
+  const [clock, setClock] = useState<{ key: string; choice: LayoutFields } | null>(null);
+  const clockKey = JSON.stringify([stagedId, choiceKey, timezone, answers]);
+  const decision = clock?.key === clockKey ? clock : null;
+  const profile =
+    draft?.profile && decision
+      ? { ...draft.profile, clock_review: decision.choice }
+      : (draft?.profile ?? null);
   const zone = timezone || null;
 
   const opened =
@@ -166,9 +178,9 @@ export function useLayoutReview(file: File | SavedLayout, timezone: string, exis
     name,
     setName,
     stage: () =>
-      'stagedId' in file
-        ? undefined
-        : stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
+      file instanceof File
+        ? stage.run(signature, (key) => sourceFilesAPI.stage(file, key))
+        : undefined,
     staging: stage.busy,
     stageError: stage.error,
     stagedId,
@@ -188,6 +200,9 @@ export function useLayoutReview(file: File | SavedLayout, timezone: string, exis
     answer,
     rules,
     preview: rules.preview,
+    decision,
+    reviewClock: (choice: LayoutFields) => setClock({ key: clockKey, choice }),
+    resetClock: () => setClock(null),
     splitting,
     split: (profile: LayoutFields | null) =>
       setSplitting(profile === null ? null : { profile, recovering: false }),

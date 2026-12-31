@@ -60,16 +60,16 @@ from app.schemas.run_comparison_treatments import (
 from app.schemas.run_facts import EventKindOrigin, EventSource, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import (
     LiveSeriesRepresentation,
+    RunAssayPlotGroup,
     RunComparisonAssaySeries,
     RunComparisonSeries,
     RunDataVariable,
 )
-from app.schemas.samples import CanonicalStatus, SampleRead
+from app.schemas.samples import SampleRead
 from app.schemas.series import (
     EventAlignment,
     EventKindCode,
     EventOccurrence,
-    ObservationOrigin,
     SeriesDescriptor,
 )
 from app.schemas.vessels import RunScaleDescriptors
@@ -177,6 +177,7 @@ class RunDetail(ResponseModel):
     description: Optional[str] = None
     status: RunStatusValue
     has_curated_generation: bool
+    replacing_file: bool = Field(default=False, exclude_if=lambda value: not value)
     has_gas_source: bool
     vessel_id: UUID | None
     scale_descriptors: RunScaleDescriptors
@@ -550,25 +551,6 @@ class ScientificMetricDefinition(BaseModel):
     measurement_category: Optional[MeasurementCategoryType]
 
 
-class RunAssayPlotGroup(ResponseModel):
-    """Columns for independent assay results sharing one plot descriptor."""
-
-    descriptor: SeriesDescriptor
-    acquisition_id: UUID
-    metric_code: str
-    metric_display_name: str
-    canonical_status: CanonicalStatus
-    unit_symbol: str | None
-    positions: list[int]
-    ids: list[UUID]
-    sample_ids: list[UUID]
-    observation_origins: list[ObservationOrigin | None]
-    reported_values: list[FiniteFloat | None]
-    canonical_values: list[FiniteFloat | None]
-    qualities: list[MeasurementQuality]
-    censoring: list[Literal["left", "right"] | None]
-
-
 class RunDataResponse(ResponseModel):
     """Run time-series response with global and per-variable time grids."""
 
@@ -591,6 +573,18 @@ class RunDataResponse(ResponseModel):
     origin_ts_utc: Optional[datetime] = None
     origin_kind: Optional[OriginKind] = None
     unified_time: list[FiniteFloat]
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(
+            "reported_variables", "reported_assays", "reported_assay_total"
+        )
+    )
+    reported_variables: list[RunDataVariable] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    reported_assays: list[RunAssayPlotGroup] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    reported_assay_total: int = Field(default=0, ge=0, exclude_if=lambda n: n == 0)
     variables: list[RunDataVariable]
     quality_filter: list[MeasurementQuality]
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
@@ -607,7 +601,7 @@ class RunDataResponse(ResponseModel):
         if not self.quality_filter:
             raise ValueError("quality_filter must name at least one quality value")
         allowed = set(self.quality_filter)
-        for variable in self.variables:
+        for variable in (*self.variables, *self.reported_variables):
             qualities = variable.qualities
             excluded = set(qualities if isinstance(qualities, list) else [qualities]) - allowed
             if excluded:
@@ -616,13 +610,15 @@ class RunDataResponse(ResponseModel):
                     + ", ".join(sorted(excluded))
                 )
 
-        if self.downsampled != any(variable.downsampled for variable in self.variables):
+        if self.downsampled != any(
+            variable.downsampled for variable in (*self.variables, *self.reported_variables)
+        ):
             raise ValueError("downsampled must reflect the per-variable flags")
         if self.downsampled != (self.downsample_method is not None):
             raise ValueError("downsample_method is set when and only when downsampled is true")
 
         unified_times = set(self.unified_time)
-        for variable in self.variables:
+        for variable in (*self.variables, *self.reported_variables):
             missing_times = set(variable.times) - unified_times
             if missing_times:
                 missing = ", ".join(str(time_point) for time_point in sorted(missing_times))
@@ -656,6 +652,16 @@ class RunComparisonMetric(ResponseModel):
     variable_display_name: str
     units: list[str]
     run_ids: list[str]
+
+
+class ComparisonMetricSelection(ResponseModel):
+    run_ids: list[UUID] = Field(min_length=1, max_length=12)
+
+
+class ComparisonMetricList(ResponseModel):
+    runs: list[RunSummary]
+    events: dict[str, list["KindedRunEventSummary"]]
+    metrics: list[RunComparisonMetric]
 
 
 class RunComparisonMissingSeries(ResponseModel):

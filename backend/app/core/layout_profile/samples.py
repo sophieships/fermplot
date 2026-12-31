@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from math import isfinite
 from typing import Any, TypeVar
 
@@ -16,6 +17,7 @@ from app.core.assay_rows import (
     read_repeat_ordinal,
 )
 from app.core.layout_profile.cells import CellRejected, When, clock_zone, is_missing
+from app.core.layout_profile.clock_review import RecordingClock
 from app.core.layout_profile.columns import (
     AnalyteColumn,
     SampleStorageColumn,
@@ -77,7 +79,6 @@ class _SampleExecution(_Execution):
     ) -> None:
         super().__init__(profile, table, timezone)
         self.preview_limit = preview_limit
-        self.non_detects = 0
         self.code_position = profile.positions("sample_code")[0]
         self.time_position = self.times[0]
         self.analytes = {
@@ -160,11 +161,13 @@ class _SampleExecution(_Execution):
         )
 
     def read_count(self) -> int:
-        return len(self.rows) + self.buffer.count + self.non_detects
+        return len(self.rows) + self.buffer.count
 
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         code = self._sample_code(index, cells)
         when = self._sample_time(index, cells)
+        if self.recording is not None and isinstance(when, ParsedTimestamp):
+            self.recording.place(when, index + 1, self.time_position)
         volume = self._sample_volume(index, cells)
         kind = self._withdrawal_kind(index, cells)
         storage = self._storage_condition(index, cells)
@@ -174,44 +177,37 @@ class _SampleExecution(_Execution):
         for position, (metric, unit) in self.analytes.items():
             cell = cells[position]
             text = cell_text(cell)
-            if isinstance(cell, str) and is_missing(cell, self.missing):
+            if not text.strip():
                 continue
-            if isinstance(cell, str) and cell.strip().casefold() in NONDETECTS:
-                self.non_detects += 1
-                error = self._refuse("not_detected", "Not detected", index, position, text, "value")
-                self.omissions.add(
-                    error,
-                    metric,
-                    text,
-                    position,
-                    self.table.where(index, position),
-                    cell_text(cells[self.time_position]),
-                )
-                continue
+            missing = isinstance(cell, str) and is_missing(cell, self.missing)
+            not_detected = isinstance(cell, str) and cell.strip().casefold() in NONDETECTS
             percent = (
                 cell.rstrip().endswith("%")
                 if isinstance(cell, str)
                 else cell.percent_format is not None
             )
-            if (position, "") in self.percents and not percent:
-                error = self._refuse(
-                    LAYOUT_DISPLAY_SCALED,
-                    "Plain number in a column with Excel percentages",
-                    index,
-                    position,
-                    text,
-                    "value",
-                )
-                self.omissions.add(
-                    error,
+            mixed = (position, "") in self.percents and not percent
+            if missing or not_detected or mixed:
+                if missing:
+                    reason = ("value_not_numeric", "Missing value")
+                elif not_detected:
+                    reason = ("not_detected", "Not detected")
+                else:
+                    reason = (
+                        LAYOUT_DISPLAY_SCALED,
+                        "Plain number in a column with Excel percentages",
+                    )
+                self.omissions.record(
+                    reason,
+                    index + 1,
                     metric,
                     text,
                     position,
                     self.table.where(index, position),
                     cell_text(cells[self.time_position]),
                 )
-                continue
-            if percent and unit != "%":
+                value, censoring = None, None
+            elif percent and unit != "%":
                 raise self._refuse(
                     LAYOUT_DISPLAY_SCALED,
                     "shows percent in a different unit",
@@ -221,14 +217,15 @@ class _SampleExecution(_Execution):
                     "value",
                     format=cell.percent_format if isinstance(cell, Typed) else "%",
                 )
-            try:
-                if percent and isinstance(cell, str):
-                    cell = measurement_token(cell)
-                value, censoring = cell_result(
-                    cell, self.profile.number.decimal, grouping=self.profile.number.grouping
-                )
-            except CellRejected as exc:
-                raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
+            else:
+                try:
+                    if percent and isinstance(cell, str):
+                        cell = measurement_token(cell)
+                    value, censoring = cell_result(
+                        cell, self.profile.number.decimal, grouping=self.profile.number.grouping
+                    )
+                except CellRejected as exc:
+                    raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
             if when is None:
                 raise self._refuse(
                     TIME_MISSING,
@@ -266,6 +263,7 @@ class _SampleExecution(_Execution):
                 sample_code=code,
                 analyte=metric,
                 value=value,
+                value_text=text if value is None else None,
                 unit=unit,
                 censoring=censoring,
                 source_field=self.find[position],
@@ -463,8 +461,10 @@ def preview_samples(
     *,
     limit: int,
     batch: RecordBatch | None = None,
+    uploaded_at: datetime | None = None,
 ) -> ParseResult:
     """Read assay channels for a bounded preview, validating the sample fields as well."""
     execution = _SampleExecution(profile, read_file(data, profile), timezone, preview_limit=limit)
+    execution.recording = RecordingClock(data, None, uploaded_at)
     execution.run(batch)
     return execution.result(None, None)

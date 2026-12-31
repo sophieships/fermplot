@@ -62,15 +62,16 @@ from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
 from app.schemas.data_revision import parse_data_revision_wire
-from app.schemas.run_series import LiveSeriesRepresentation, RunDataVariable
+from app.schemas.run_series import LiveSeriesRepresentation, RunAssayPlotGroup, RunDataVariable
 from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.schemas.runs import (
     RUN_DETAIL_REPRESENTATION,
     ClassifiedRunEventRead,
+    ComparisonMetricList,
+    ComparisonMetricSelection,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseUpdate,
-    RunAssayPlotGroup,
     RunCommandReceiptRead,
     RunComparisonRequest,
     RunComparisonResponse,
@@ -90,6 +91,7 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.services.command_receipts import command_body
+from app.services.comparison_metrics import comparison_metrics
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
     visible_run,
@@ -116,7 +118,7 @@ from app.services.run_companions import (
 )
 from app.services.run_comparison import build_run_comparison
 from app.services.run_data_warnings import run_data_warnings
-from app.services.run_detail import run_detail_read
+from app.services.run_detail import replacement_pending, run_detail_read
 from app.services.run_discovery import (
     DEFAULT_RUN_SORT,
     DEFAULT_RUN_SORT_ORDER,
@@ -365,6 +367,21 @@ def get_run_summaries(
 
 
 @router.post(
+    "/runs/compare/metrics",
+    dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_comparison_metrics(
+    request: Request,
+    selection: ComparisonMetricSelection,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db, scope="function"),
+) -> ComparisonMetricList:
+    """List metrics available for an elapsed-time comparison at default quality."""
+    return comparison_metrics(db, actor, list(dict.fromkeys(map(str, selection.run_ids))))
+
+
+@router.post(
     "/runs/compare",
     response_model=RunComparisonResponse,
     dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
@@ -408,10 +425,11 @@ def get_run(
     organism_stamp = "" if run.organism is None else run.organism.updated_at.isoformat()
     citation = active_workspace(actor).dataset_citation
     citation_stamp = "" if citation is None else citation.model_dump_json()
+    pending = replacement_pending(db, run)
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
         f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}:"
-        f"{organism_stamp}:{citation_stamp}"
+        f"{organism_stamp}:{citation_stamp}:{pending}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
@@ -424,7 +442,9 @@ def get_run(
     for name, value in cache_headers.items():
         response.headers[name] = value
 
-    return run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint)
+    return run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint).model_copy(
+        update={"replacing_file": pending}
+    )
 
 
 @router.patch(
@@ -627,10 +647,11 @@ def get_run_data(
                 start_hours=start_hours,
                 end_hours=end_hours,
             ),
+            include_reported=True,
         )
         phase.annotate(row_count=prepared.hydrated_measurement_count)
         warnings = run_data_warnings(db, actor, run_id)
-        companions, assay_rows, censored_rows = read_run_companions(
+        companions, assay_rows, censored_rows, reported_rows = read_run_companions(
             db,
             run.id,
             run=run,
@@ -643,12 +664,16 @@ def get_run_data(
         metric_definitions = scientific_metric_definitions(db)
 
     transformation = performance_phase("python_transform")
-    variables = [pack_run_data_variable(item) for item in prepared.series]
+    variables = [
+        pack_run_data_variable(item) for item in prepared.series if item.display_only_reason is None
+    ]
     assay_groups = pack_run_assay_groups(assay_rows)
     censored_groups = pack_run_assay_groups(censored_rows)
 
     units_by_metric: dict[str, set[str | None]] = {}
     for variable in prepared.series:
+        if variable.display_only_reason is not None:
+            continue
         units_by_metric.setdefault(variable.variable_name, set()).add(variable.unit)
     mixed = {metric: units for metric, units in units_by_metric.items() if len(units) > 1}
     if mixed:
@@ -700,6 +725,15 @@ def get_run_data(
             origin_ts_utc=run.origin_ts_utc,
             origin_kind=run.origin_kind,
             unified_time=unified_time,
+            reported_variables=[
+                RunDataVariable.model_validate(pack_run_data_variable(item))
+                for item in prepared.series
+                if item.display_only_reason is not None
+            ],
+            reported_assays=[
+                RunAssayPlotGroup.model_validate(group)
+                for group in pack_run_assay_groups(reported_rows)
+            ],
             variables=[RunDataVariable.model_validate(variable) for variable in variables],
             quality_filter=list(allowed_qualities),
             quality_exclusions=list(prepared.quality_exclusions),

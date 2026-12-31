@@ -34,6 +34,7 @@ const QUESTION_HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {
   identifier: 'Constant column',
   series: 'Series',
   shape: 'Table shape',
+  sample_result: 'Which row counts for this sample?',
   unread_rows: 'Rows with no time',
 };
 
@@ -61,7 +62,9 @@ export function asRecord(value: FieldValue | undefined): LayoutFields | null {
 }
 
 function columnRole(fields: LayoutFields, position: number): LayoutFields | null {
-  return asRecord(fields[`columns.${position}`]);
+  return asRecord(
+    Array.isArray(fields.columns) ? fields.columns[position] : fields[`columns.${position}`]
+  );
 }
 
 export function answerSlots(question: LayoutQuestion): (number | null)[] {
@@ -82,6 +85,17 @@ export function slotOptions(question: LayoutQuestion, column: number | null) {
   return question.options.filter(
     (option) =>
       Object.hasOwn(option.sets, `columns.${column}`) || Object.keys(option.sets).length === 0
+  );
+}
+
+export function applies(question: LayoutQuestion, fields: LayoutFields) {
+  return (
+    question.kind !== 'sample_result' ||
+    question.evidence.every(
+      (cell) =>
+        columnRole(fields, cell.column)?.role !== 'series_key' ||
+        asRecord(fields.series)?.select === cell.text
+    )
   );
 }
 
@@ -118,6 +132,7 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unreadable: string | null = null;
   let unknownQuestion = false;
   for (const question of proposal.questions) {
+    if (!applies(question, fields)) continue;
     if (question.options[0]?.id === 'unplaced' && !fields.series) continue;
     if (questionHeading(question.kind) === undefined) {
       unknownQuestion = true;

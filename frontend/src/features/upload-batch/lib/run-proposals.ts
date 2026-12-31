@@ -1,9 +1,14 @@
+import type { ReviewFile } from '@/features/upload';
 import type { SourceFileInspection } from '@/lib/api/endpoints/source-files';
 import { fileStem } from './batch-rows';
 import type { DropItem } from './drop';
 import type { Reading } from './drop-reading';
 
-export function proposalsFor(items: DropItem[], readings: Map<File, Reading>, terms: string[]) {
+export function proposalsFor(
+  items: DropItem[],
+  readings: Map<ReviewFile, Reading>,
+  terms: string[]
+) {
   const reactor = new RegExp('^(?:' + terms.join('|') + ')[ _-]?(?:no\\.?[ _-]?)?\\d+[a-z]?$', 'i');
   const byName = new Map<string, Set<string>>();
   const counts = new Map<string, number>();

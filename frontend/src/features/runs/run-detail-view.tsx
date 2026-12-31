@@ -76,6 +76,11 @@ export default function RunDetailView() {
           onArchived={() => void navigate({ to: '/runs' })}
         />
         <DatasetCitation citation={run.dataset_citation} />
+        {run.replacing_file && (
+          <div role="status">
+            A file is being replaced. Calculations use the other files until import finishes.
+          </div>
+        )}
         <SeedTrain key={runId} runId={runId} />
 
         {run.status === RunStatus.ARCHIVED && (

@@ -163,7 +163,9 @@ export function LayoutReviewMatch({
       />
       <div className="text-center">
         <Button type="button" variant="outline" disabled={busy} onClick={onReview}>
-          New profile
+          {preview.data?.preview.refusal?.code === 'clock_review_required'
+            ? 'Review instrument clock'
+            : 'New profile'}
         </Button>
       </div>
     </section>
