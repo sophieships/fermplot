@@ -435,7 +435,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               {countLabel(selected.length, 'measurement')} selected
             </p>
           ) : null}
-          {shownError && <p className="text-sm text-destructive">{shownError}</p>}
+          {shownError && (
+            <p role="alert" className="text-sm text-destructive">
+              {shownError}
+            </p>
+          )}
           {readError && (
             <LoadError
               error={readError}
@@ -446,7 +450,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               }}
             />
           )}
-          {message && <p className="text-sm text-muted-foreground">{message}</p>}
+          {message && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {message}
+            </p>
+          )}
           {reverseJob.active && (
             <p role="status" className="text-sm text-muted-foreground">
               Reversal in progress.

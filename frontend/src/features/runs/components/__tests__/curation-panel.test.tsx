@@ -205,6 +205,14 @@ describe('the role a write needs', () => {
 describe('a quality action', () => {
   beforeEach(() => serve());
 
+  it('announces an incomplete selection', async () => {
+    await renderCuration();
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Select measurements and enter a reason.'
+    );
+  });
+
   it("reads only the chosen metric's rows in the window, and shows history meanwhile", async () => {
     serve(markSuspect);
     api.on('get', MEASUREMENTS, deferredReply<Schemas['StoredPointsResponse']>().promise);
