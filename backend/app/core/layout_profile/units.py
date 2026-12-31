@@ -12,10 +12,12 @@ from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal,
 from app.core.layout_profile.xlsx_sheet import reference
 
 TIME_UNITS: dict[str, ElapsedUnit] = {
-    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
-    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
-    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
-    **dict.fromkeys(("d", "day", "days"), "d"),
+    **dict.fromkeys(
+        ("s", "sec", "secs", "second", "seconds", "secondes", "sekunder", "sekunden"), "s"
+    ),
+    **dict.fromkeys(("min", "mins", "minute", "minutes", "minutter", "minuten"), "min"),
+    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours", "heure", "heures", "timer"), "h"),
+    **dict.fromkeys(("d", "day", "days", "jours", "dage", "tage"), "d"),
 }
 _BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+(?:\(s\)|\.)?)\s*[)\]]")
 _WORD = re.compile(r"[A-Za-z]{2,}")

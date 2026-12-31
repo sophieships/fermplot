@@ -79,6 +79,7 @@ class Sheet:
     stray: frozenset[int] = frozenset()
     label: Callable[[int, int], str] | None = None
     leading: tuple[tuple[int, list[str]], ...] = ()
+    time_axis: int | None = None
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
@@ -208,4 +209,10 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
         units = tuple(next(rows)[1] or ())
     body = tuple((index, cells) for index, cells in rows if cells is not None)
     container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
-    return Sheet(container, header_index, header, units, body)
+    axis = None
+    if "X_Value" in header:
+        for line in lines[:header_index]:
+            fields = loose_cells(line, char)
+            if len(fields) > 1 and fields[0] == "X_Dimension" and set(fields[1:]) == {"Time"}:
+                axis = header.index("X_Value")
+    return Sheet(container, header_index, header, units, body, time_axis=axis)

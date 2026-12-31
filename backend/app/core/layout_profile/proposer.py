@@ -210,7 +210,7 @@ class _Draft:
         elif not clocks:
             line = self.sheet.header_index + 1
             evidence = tuple(Cell(line, p, text) for p, text in enumerate(self.find))
-            none = Option("none", "No column holds times grammar 1 reads", {})
+            none = Option("none", "No recognized time column. Label elapsed hours as Time (h).", {})
             self._ask("time_column", (), [none], evidence)
 
     def _identifiers(self, constants: list[int], clocks: list[int], long: bool) -> None:
@@ -310,7 +310,7 @@ class _Draft:
                 if stored is not None
                 else type_time(
                     p,
-                    header,
+                    "Time" if self.sheet.time_axis == p else header,
                     cells,
                     self.decimal,
                     None if units is None else units[p],

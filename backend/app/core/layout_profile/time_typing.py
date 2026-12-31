@@ -27,7 +27,8 @@ from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
 EVIDENCE_CELLS = 3
 UNREAD_OTHER = {"role": "unread", "reason": "other"}
 _TIME_NAME = re.compile(
-    r"(?<![a-z])(?:time|zeit|elapsed|duration|dauer|age|hours?|days?|timepoint|stunden?)(?![a-z])",
+    r"(?<![a-z])(?:time|elapsed|duration|age|hours?|days?|timepoint|temps|durée|"
+    r"zeit|prozesszeit|laufzeit|versuchszeit|dauer|stunden?|tid|procestid|forløbet)(?![a-z])",
     re.IGNORECASE,
 )
 _STAMP_NAME = re.compile(r"stamp|date|datum|clock|uhrzeit", re.IGNORECASE)
@@ -111,7 +112,11 @@ def paired_clocks(sheet: Sheet) -> dict[int, int]:
     """Match separate date and time columns only when their labels and values agree."""
     dates = [p for p, name in enumerate(sheet.header) if re.fullmatch("date|datum", name, re.I)]
     times = [
-        p for p, name in enumerate(sheet.header) if re.fullmatch("time|clock|uhrzeit", name, re.I)
+        p
+        for p, name in enumerate(sheet.header)
+        if re.fullmatch(
+            r"(?:time|clock|uhrzeit|heure|tid|klokkeslæt)(?:[ _]+(?:UTC|GMT))?", name, re.I
+        )
     ]
     if len(dates) != 1 or len(times) != 1:
         return {}
@@ -180,7 +185,7 @@ def _encodings(cells: list[tuple[int, str]], decimal: str, shown: _Shown) -> Tim
     for key, (label, fitting) in counts.items():
         if fitting:
             choices.append(Choice(key, label, None, fitting))
-    choices.append(Choice("other", "A time grammar 1 does not read", None, 0))
+    choices.append(Choice("other", "Other time format", None, 0))
     return TimeTyping(None, "time_encoding", tuple(choices), shown)
 
 
@@ -241,7 +246,18 @@ def type_time(
     matches = [_HMS.fullmatch(text) for _, text in cells]
     if all(matches):
         return _hms([match for match in matches if match is not None], shown)
-    named = _TIME_NAME.search(header) is not None
+    named = (
+        _TIME_NAME.search(header) is not None
+        or (
+            header_unit(header) is not None
+            and re.match(r"^(?:culture|run|process|fermentation)\b", header, re.I) is not None
+        )
+        or (
+            unit_cell is not None
+            and time_unit(unit_cell) is not None
+            and header.casefold().endswith(("time", "zeit", "tid"))
+        )
+    )
     stamped = _STAMP_NAME.search(header) is not None
     numbers = [(i, text) for i, text in cells if is_number(text, decimal)]
     if len(numbers) == len(cells):

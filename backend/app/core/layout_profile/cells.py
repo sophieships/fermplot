@@ -209,6 +209,13 @@ def _serial_date(raw: str, decimal: str, *, date1904: bool) -> datetime:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside the Excel date range") from None
 
 
+def clock_zone(encoding: TimeEncoding, headers: tuple[str, ...], zone: str | None) -> str | None:
+    if isinstance(encoding, Timestamp) and encoding.clock_column is not None:
+        if re.search(r"(?<![a-z])(?:UTC|GMT)(?![a-z])", headers[encoding.clock_column], re.I):
+            return "UTC"
+    return zone
+
+
 def join_clock(day: str, clock: str) -> str:
     return f"{day.strip().removesuffix('T00:00:00')} {clock.strip()}"
 

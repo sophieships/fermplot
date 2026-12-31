@@ -38,7 +38,8 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
   if (review.choosing !== null) return 'Reading the chosen table…';
   if (draft.unknownQuestion) return 'Unknown layout question';
   if (!review.tableConfirmed) return 'Choose the table to read.';
-  if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
+  if (draft.unreadable !== null)
+    return `Cannot use “${draft.unreadable}”. Choose another option or edit the file.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
   return previewReason(review.rules) ?? (name.trim() ? null : 'Name the profile.');
 }

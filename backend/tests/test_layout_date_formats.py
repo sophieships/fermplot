@@ -48,6 +48,8 @@ def test_plain_excel_serial_takes_its_epoch_from_the_book(epoch, serial):
     first, last = execute(data, layout, timezone="UTC")["raw_records"]
     assert first["ts_utc"] == datetime.fromisoformat("1970-01-01T00:00:00+00:00")
     assert last["time_hours"] == 12
+    other = one_sheet([["Timestamp", "pH"], [serial, 7], [serial + 0.5, 6]], date1904=not epoch)
+    assert execute(other, layout, timezone="UTC")["error_code"] == "layout_profile_invalid"
 
 
 def test_typed_date_with_a_separate_clock_keeps_its_minutes():
@@ -78,3 +80,37 @@ def test_one_malformed_time_is_reported_without_losing_the_clock():
     assert [r["value_numeric"] for r in result["raw_records"]] == [7, 6]
     (group,) = result["metadata"]["accounting"]["omissions"]
     assert group["items"][0]["time_text"] == "offline"
+
+
+def test_a_named_utc_clock_keeps_its_instant_during_the_local_spring_gap():
+    data = b"Date;Heure UTC;pH\n29/03/2026;01:30;6\n29/03/2026;02:30;7\n"
+    layout = answer(propose(data), {})
+    result = execute(data, layout, timezone="Europe/Berlin")
+    assert [r["ts_utc"] for r in result["raw_records"]] == [
+        datetime.fromisoformat("2026-03-29T01:30:00Z"),
+        datetime.fromisoformat("2026-03-29T02:30:00Z"),
+    ]
+
+
+def test_an_offset_disambiguates_each_pass_through_the_autumn_fold():
+    data = b"Ortszeit,pH\n2025-10-26 02:15:00+02:00,7\n2025-10-26 02:15:00+01:00,6\n"
+    layout = answer(propose(data), {})
+    result = execute(data, layout, timezone="Europe/Berlin")
+    assert [r["time_hours"] for r in result["raw_records"]] == [0, 1]
+
+
+@pytest.mark.parametrize("name", ["Laufzeit [h]", "Prozesszeit (h)", "Tid efter podning (timer)"])
+def test_local_hour_headers_do_not_need_a_clock_choice(name):
+    data = f"{name};pH\n0;7\n1,5;6\n".encode()
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    assert [r["time_hours"] for r in result["raw_records"]] == [0, 1.5]
+
+
+def test_an_unlabeled_time_axis_requires_the_scale():
+    data = b"X_Dimension\tTime\tTime\nX_Value\tDO (%)\tpH\n0\t54\t7\n900\t45\t6\n"
+    draft = propose(data)
+    (question,) = draft.questions
+    assert question.kind == "elapsed_unit"
+    layout = answer(draft, {question.id: "s"})
+    result = execute(data, layout, timezone=None)
+    assert [r["time_hours"] for r in result["raw_records"]] == [0, 0, 0.25, 0.25]

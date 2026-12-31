@@ -12,6 +12,7 @@ from app.core.layout_profile.cells import (
     CellRejected,
     When,
     bare_unit,
+    clock_zone,
     is_missing,
     join_clock,
     moment,
@@ -24,6 +25,7 @@ from app.core.layout_profile.records import place_records, raw_record
 from app.core.layout_profile.refusal import (
     LAYOUT_DISPLAY_SCALED,
     LAYOUT_IDENTIFIER_CHANGED,
+    LAYOUT_PROFILE_INVALID,
     LAYOUT_SERIES_KEY_MISSING,
     LAYOUT_SEVERAL_SERIES,
     LAYOUT_TAG_MISSING,
@@ -231,7 +233,7 @@ class _Execution:
                     self._time_column(position).time,
                     cell,
                     decimal=self.profile.number.decimal,
-                    zone=self.timezone,
+                    zone=clock_zone(self._time_column(position).time, self.find, self.timezone),
                     row_number=index + 1,
                     column_name=self.find[position],
                 )
@@ -439,7 +441,20 @@ def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
     """
     container = profile.container
     if isinstance(container, WorkbookContainer):
-        return read_sheet(data, profile, container)
+        sheet = read_sheet(data, profile, container)
+        other = "excel_1900" if sheet.parts.date1904 else "excel_1904"
+        for column in profile.columns:
+            if (
+                isinstance(column, TimeColumn)
+                and isinstance(column.time, Timestamp)
+                and column.time.format == other
+            ):
+                raise LayoutRefusal(
+                    LAYOUT_PROFILE_INVALID,
+                    "This workbook counts dates from a different year. Review its dates again.",
+                    {"sheet": container.sheet},
+                )
+        return sheet
     return read_table(data, profile, container)
 
 
