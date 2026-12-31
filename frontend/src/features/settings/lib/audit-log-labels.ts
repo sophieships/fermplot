@@ -52,6 +52,7 @@ const AUDIT_TARGET_TYPE_KEYS = {
   run_volume_source: true,
   run_solution: true,
   run_solution_addition: true,
+  run_template: true,
   run_calibration: true,
   sample: true,
   scientific_rate_unit: true,

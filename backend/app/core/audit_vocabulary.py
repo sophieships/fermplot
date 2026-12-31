@@ -58,6 +58,7 @@ class TargetType(StrEnum):
     RESPONSE_JOB = "response_job"
     RETAINED_STORAGE = "retained_storage"
     RUN = "run"
+    RUN_TEMPLATE = "run_template"
     RUN_EVENT = "run_event"
     RUN_GAS_SOURCE = "run_gas_source"
     RUN_VOLUME_SOURCE = "run_volume_source"

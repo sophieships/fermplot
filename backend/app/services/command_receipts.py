@@ -61,6 +61,8 @@ UNGATED_OPERATIONS = frozenset(
         SYSTEM_REFRESH_OPERATION,
         "response_job.cancel",
         "run.update",
+        "run.start",
+        "run_template.save",
         "run.archive",
         "run.event.create",
         "run.event.update",

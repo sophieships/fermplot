@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
 from app.models.core import Acquisition
-from app.models.domain import DataSource, IngestionJob, MeasurementChannel, Run, Species
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    MeasurementChannel,
+    Run,
+    RunTemplate,
+    Species,
+)
 from app.services.superseded_snapshots import write_channel_snapshot_file
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -244,6 +251,12 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
         return True
+    if case.method == "POST" and case.operation.path in ("/api/runs", "/api/run-templates"):
+        source = case.body["source"]
+        model = Run if source["kind"] == "run" else RunTemplate
+        with Session(study.engine) as db:
+            row = db.get(model, source["id"])
+            return row is None or row.workspace_id != DEVELOPMENT_SANDBOX_ID
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]

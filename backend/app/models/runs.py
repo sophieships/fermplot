@@ -40,6 +40,31 @@ class RunOriginKind(StrEnum):
     DERIVED = "derived"
 
 
+class RunTemplate(Base):
+    """Workspace recipe snapshot with a live reference to the assigned equipment."""
+
+    __tablename__ = "run_templates"
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_run_templates_id_workspace"),
+        ForeignKeyConstraint(
+            ["vessel_id", "workspace_id"],
+            ["vessels.id", "vessels.workspace_id"],
+            name="run_templates_vessel_fkey",
+        ),
+        Index("uq_run_templates_name", "workspace_id", text("lower(name)"), unique=True),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="RESTRICT")
+    )
+    vessel_id: Mapped[uuid.UUID | None]
+    name: Mapped[str] = mapped_column(String(255))
+    record_revision: Mapped[int] = mapped_column(BigInteger, server_default="1")
+    setup: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
+
+
 class Run(Base):
     """One fermentation or bioprocess run, optionally grouped under an Experiment.
 
@@ -47,6 +72,7 @@ class Run(Base):
         id: Primary key UUID, auto-generated.
         workspace_id: Required direct workspace owner.
         experiment_id: Optional reference to parent experiment.
+        template_id: Workspace template used to start this run.
         vessel_id: Optional vessel in the run's workspace.
         name: Run name/identifier.
         description: Run description.
@@ -128,6 +154,11 @@ class Run(Base):
             ),
         ),
         Index("idx_runs_workspace_name", "workspace_id", "name"),
+        ForeignKeyConstraint(
+            ["template_id", "workspace_id"],
+            ["run_templates.id", "run_templates.workspace_id"],
+            name="runs_template_fkey",
+        ),
         Index("idx_runs_experiment_id", "experiment_id"),
         Index("idx_runs_status", "status"),
         Index(
@@ -157,6 +188,7 @@ class Run(Base):
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
+    template_id: Mapped[uuid.UUID | None]
     experiment_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         nullable=True,

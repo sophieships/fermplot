@@ -46,6 +46,22 @@ flowchart LR
   `docs/contracts/workspace-route-permissions.json` and
   `docs/contracts/workspace-read-scopes/`.
 
+## Reusing a run setup
+
+The upload handler and `POST /api/runs` start the same draft. A setup preview projects
+only named planning fields, the organism and strain, equipment, operation mode, time zone,
+metric and unit labels, planned design factors, and recipes. Drafts have fresh recipe
+identities, including for nested stocks. No recorded additions, lots, bottle changes,
+calibrations, events, samples, notes, files or dates transfer. Feed plans and metric
+labels are for planning only and supply no measurement or unit evidence.
+
+Scientists can save and edit named workspace templates. A preview digest covers the
+source revision and settings. Starting up to 24 drafts checks that digest and writes
+the batch in one command. The receipt identifies the first draft. Each run keeps its own
+settings and the originating template ID, name and revision. Template edits leave those
+copies intact. New drafts start unassigned. Once assigned, the experiment's factors
+govern analysis, including when they differ from the copied plan.
+
 ## Reads, data revisions, and snapshots
 
 Each run carries a monotonic integer `data_revision` incremented once per committed
