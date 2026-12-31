@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -356,3 +357,10 @@ def test_import_refusals_have_a_reason_and_a_next_step():
     for code, message in catalog.items():
         reason, action = message.split("\n")
         assert reason.strip() and action.strip(), code
+        assert not re.search(
+            r"\b(?:enter|type(?: in)?|substitute|fill in|replace with) "
+            r"(?!the recorded |the sample code from )"
+            r"|\b(?:use|try|put) (?:a ratio such as )?[-+]?\d",
+            action,
+            re.IGNORECASE,
+        ), f"{code}: never suggest an unrecorded value"

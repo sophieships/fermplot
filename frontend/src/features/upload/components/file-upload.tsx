@@ -24,7 +24,7 @@ import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { FileDropZone } from './file-drop-zone';
-import { LayoutReview } from './layout-review';
+
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
@@ -40,6 +40,11 @@ import {
 import { type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
+
+const LayoutReview = dynamic(
+  () => import('./layout-review').then((module) => module.LayoutReview),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
 
 const SpecifiedSchemaReview = dynamic(
   () => import('./specified-schema-review').then((module) => module.SpecifiedSchemaReview),

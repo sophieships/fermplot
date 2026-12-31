@@ -178,7 +178,7 @@ describe('BatchView ingest', () => {
     const reasons = await screen.findByRole('list', { name: 'Reasons' });
     const lines = within(reasons).getAllByRole('button');
     expect(lines.map((line) => line.textContent)).toEqual([
-      '280FailedA reading is not a number. Check the original reading and enter a number without the unit.',
+      '280FailedA reading is not a number. Leave the cell blank if there is no reading. If the column holds names, such as vessels, choose “Another layout, reviewed”.',
       '120FailedThis file no longer matches the revision. Review its layout again.',
     ]);
     fireEvent.click(lines[0]);

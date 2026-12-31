@@ -123,7 +123,14 @@ export function UploadIngestionFailureAlert({
   isRetrying: boolean;
   retryJob: () => Promise<void>;
 }) {
-  const { reason, action } = importMessage(jobDetail.error_code, jobDetail.safe_error_message);
+  const reader = acceptedUpload.run?.interpretation;
+  const code =
+    jobDetail.error_code === 'timestamp_format_invalid' &&
+    reader?.kind === 'timeseries' &&
+    reader.options === null
+      ? 'csv_timestamp_format_invalid'
+      : jobDetail.error_code;
+  const { reason, action } = importMessage(code, jobDetail.safe_error_message);
   return (
     <Alert variant="error" size="lg" className="mt-4">
       <AlertTitle className="mb-2">Could not import {acceptedUpload.filename}</AlertTitle>
