@@ -12,6 +12,20 @@ Calculations withhold channels with missing readings identified during layout im
 See [import methods](import-methods.md) for coverage, number formats, date order,
 elapsed time and how omissions affect reported results.
 
+## Calculation approvals
+
+An approval binds a metric to its canonical unit, permitted source units and missing-unit
+decision. New installations adopt a missing unit only for pH and OD600. A label that
+does not resolve is never a missing unit. Only the reviewed fit, input basis and output
+unit can produce a rate. See [installation and review](ops/scientific-readiness.md#first-install-and-upgrades).
+
+The active plan checks each input against the reviewed metric definition, conversion
+chains, ambiguous symbol claims, species and rate relationships. Balance target units
+and same-sample titer partners also need approval. New units, unambiguous spellings,
+descriptions and plausible ranges leave existing inputs approved. Older operator
+registrations keep their missing-unit choice across metric-only edits when the live
+default still matches. Review never rewrites older observations or repairs their evidence.
+
 ## Scalar methods
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric
@@ -42,7 +56,9 @@ and moments in exact rationals before a single final binary64 rounding.
   against [`backend/tests/test_scientific_methods.py`](../backend/tests/test_scientific_methods.py).
 - **Titer bases and harvest titer:** `concentration` (g/L broth), `cell_content`
   (`g/g × dry_cell_weight`), `mass_fraction` (`wt% × broth_density (kg/L) × 10`), and
-  `active_titer` (activity/volume, disjoint from mass units). `harvest_titer` uses
+  `active_titer` (activity/volume, disjoint from mass units). For mass fraction, a
+  same-sample broth density in g/L is divided by 1,000 to give kg/L before multiplication
+  ([BIPM SI prefixes][si-prefixes]). `harvest_titer` uses
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
   refuse).
 - **Growth-window suggestion and run comparison:** exponential growth-window suggestion
@@ -237,6 +253,7 @@ consumed, and ratios of concentration differences are not yields.
 - Numerical baselines and R cross-checks are pinned in `@pytest.mark.reference` tests
   under `backend/tests/` and `backend/scripts/effects_reference/`.
 
+[si-prefixes]: https://www.bipm.org/en/measurement-units/si-prefixes
 [hall-2014]: https://doi.org/10.1093/molbev/mst187
 [dlmf-3-3-14]: https://dlmf.nist.gov/3.3.E14
 [nist-eda352]: https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm
