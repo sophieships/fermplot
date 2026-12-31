@@ -498,7 +498,6 @@ def test_all_bad_assay_acquisition_does_not_exclude_its_run(client, assay_auth):
     assert (at_time["n"], at_time["mean"]) == (1, 20)
 
 
-@pytest.mark.parametrize("include_members", [False, True])
 @pytest.mark.parametrize(
     ("anchored", "second_sample", "missing_reason", "excluded_reason"),
     [
@@ -510,7 +509,7 @@ def test_all_bad_assay_acquisition_does_not_exclude_its_run(client, assay_auth):
     ],
 )
 def test_treatment_statistics_leave_out_excluded_assay_series(
-    client, assay_auth, include_members, anchored, second_sample, missing_reason, excluded_reason
+    client, assay_auth, subtests, anchored, second_sample, missing_reason, excluded_reason
 ):
     client.headers["Authorization"] = assay_auth
     eligible, other = create_run("Eligible assay"), create_run("Other assay")
@@ -545,29 +544,32 @@ def test_treatment_statistics_leave_out_excluded_assay_series(
                 )
             db.commit()
 
-    body = comparison_body(
-        compare_treatment_cohort(
-            client,
-            [eligible, other],
-            metrics=["glucose"],
-            event_anchor_kind="induction" if anchored else None,
-            include_members=include_members,
-        )
-    )
-    [grid], [line] = body["treatment_grids"], body["treatment_series"]
-    [summary] = body["treatment_summaries"]
-    assert [item["reason"] for item in body["missing_series"]] == (
-        [missing_reason] if missing_reason else []
-    )
-    if missing_reason is None:
-        assert _point(grid, line, 2) == pytest.approx((2, 4, sqrt(8), 2, 6))
-        assert (line["run_ids"], line["excluded_runs"]) == ([eligible, other], [])
-    else:
-        assert grid["times"] == [2]
-        assert _point(grid, line, 2) == (1, 6, None, None, None)
-        assert line["run_ids"] == [eligible]
-        assert line["excluded_runs"] == [{"run_id": other, "reason": excluded_reason}]
-    assert (summary["mean"]["n"], summary["mean"]["mean"]) == ((1, 6) if missing_reason else (2, 4))
+    for include_members in (False, True):
+        with subtests.test(include_members=include_members):
+            body = comparison_body(
+                compare_treatment_cohort(
+                    client,
+                    [eligible, other],
+                    metrics=["glucose"],
+                    event_anchor_kind="induction" if anchored else None,
+                    include_members=include_members,
+                )
+            )
+            [grid], [line] = body["treatment_grids"], body["treatment_series"]
+            [summary] = body["treatment_summaries"]
+            assert [item["reason"] for item in body["missing_series"]] == (
+                [missing_reason] if missing_reason else []
+            )
+            if missing_reason is None:
+                assert _point(grid, line, 2) == pytest.approx((2, 4, sqrt(8), 2, 6))
+                assert (line["run_ids"], line["excluded_runs"]) == ([eligible, other], [])
+            else:
+                assert grid["times"] == [2]
+                assert _point(grid, line, 2) == (1, 6, None, None, None)
+                assert line["run_ids"] == [eligible]
+                assert line["excluded_runs"] == [{"run_id": other, "reason": excluded_reason}]
+            mean = summary["mean"]
+            assert (mean["n"], mean["mean"]) == ((1, 6) if missing_reason else (2, 4))
 
 
 def test_excluded_assay_series_does_not_hide_its_runs_eligible_series(client, assay_auth):

@@ -1,31 +1,29 @@
-"""Pytest plugin that splits a run into balanced shards of whole test files.
+"""Pytest plugin that gives each CI shard whole test files before pytest collects.
 
-``CI_SHARD=K/N`` keeps the files the longest-processing-time split assigns to shard K.
-Each file weighs its recorded seconds per test in ``DURATIONS`` times the tests collected
-now; a file with no record weighs the mean. ``CI_SHARD_SPLIT_OUT`` records the full
-collection and assignment fingerprints. ``CI_SHARD_DURATIONS_OUT`` records seconds and
-test counts by file; ``python -m tests.ci_shards merge`` rewrites ``DURATIONS`` from them.
+``CI_SHARD=K/N`` limits the run to the files the longest-processing-time split assigns to shard K
+and orders their tests heaviest file first. A run whose ``-m`` starts with a sharded marker divides
+the test files under those paths that name it; any other run, such as the unit tests' ``not ...``,
+divides them all. The split depends only on those files and their recorded seconds
+(``tests.ci_shard_weights``). Every collection refuses a test whose file does not name its sharded
+marker, because no shard would run it. ``CI_SHARD_DURATIONS_OUT`` records seconds by file.
 """
 
 import json
 import os
-import sys
-from collections import Counter, defaultdict
-from hashlib import sha256
-from math import fsum
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
 
-DURATIONS = Path(__file__).with_name(
-    os.getenv("CI_SHARD_DURATIONS_FILE", "integration-durations.json")
-)
+from tests.ci_shard_weights import recorded
 
-# `tests.scientific_regression.report verify` needs every case of one invocation in one
-# output directory, so these files share the first shard, which runs the verify.
-ANCHORED = frozenset(
-    {"tests/test_scientific_regression.py", "tests/test_scientific_regression_contract.py"}
-)
+SHARDED_MARKERS = ("integration", "synth")
+
+# `tests.scientific_regression.report verify` runs on the first shard and needs this file's cases.
+ANCHORED = "tests/test_scientific_regression.py"
+
+# The position in the split of each absolute path the shard runs.
+RANKS = pytest.StashKey[dict[Path, int]]()
 
 
 def parse_shard(value):
@@ -36,149 +34,92 @@ def parse_shard(value):
     return int(index), int(count)
 
 
-def assign(tests_per_file, seconds_per_test, count):
-    """Return the shard index, from 1, of every file in ``tests_per_file``."""
-    mean = sum(seconds_per_test.values()) / len(seconds_per_test) if seconds_per_test else 1.0
+def files_under(args, patterns, marker):
+    """Return the test files under ``args`` that name ``marker``, if any, refusing a missing path.
 
-    def weight(path):
-        return seconds_per_test.get(path, mean) * tests_per_file[path]
+    With xdist, pytest reports a missing path as no tests collected, which the gate accepts.
+    """
+    files = set()
+    for path in map(Path, args):
+        if not path.exists():
+            raise pytest.UsageError(f"CI_SHARD splits existing test files, and {path} is missing")
+        files.update(
+            (file for pattern in patterns for file in path.rglob(pattern))
+            if path.is_dir()
+            else [path]
+        )
+    return {str(file) for file in files if not marker or marker in file.read_text()}
 
-    loads = [0.0] * count
-    shards = {}
-    for path in sorted(ANCHORED & tests_per_file.keys()):
-        shards[path] = 1
-        loads[0] += weight(path)
-    rest = sorted(tests_per_file.keys() - ANCHORED, key=lambda path: (-weight(path), path))
-    for path in rest:
-        lightest = min(range(count), key=lambda shard: (loads[shard], shard))
-        shards[path] = lightest + 1
-        loads[lightest] += weight(path)
+
+def split(files, seconds, count):
+    """Return the files of each shard, heaviest first. A file with no record weighs the mean."""
+    mean = sum(seconds.values()) / len(seconds)
+    weights = {path: seconds.get(path, mean) for path in files}
+    loads, shards = [0.0] * count, [[] for _ in range(count)]
+    for path in sorted(files, key=lambda path: (path != ANCHORED, -weights[path], path)):
+        shard = 0 if path == ANCHORED else loads.index(min(loads))
+        shards[shard].append(path)
+        loads[shard] += weights[path]
     return shards
-
-
-def _file(nodeid):
-    return nodeid.split("::", 1)[0]
-
-
-# The short keys keep DURATIONS under the repository's file-size cap.
-def _key(path):
-    return path.removeprefix("tests/").removesuffix(".py")
-
-
-def _recorded():
-    if not DURATIONS.is_file():
-        return {}
-    return {
-        f"tests/{key}.py": seconds for key, seconds in json.loads(DURATIONS.read_text()).items()
-    }
-
-
-def _fingerprint(values):
-    return sha256(json.dumps(sorted(values)).encode()).hexdigest()
-
-
-# trylast: the split must weigh only the tests the marker expression kept.
-@pytest.hookimpl(trylast=True)
-def pytest_collection_modifyitems(config, items):
-    """Deselect the tests of files another shard runs."""
-    value = os.getenv("CI_SHARD", "")
-    if not value:
-        return
-    index, count = parse_shard(value)
-    nodeids = [item.nodeid for item in items]
-    shards = assign(Counter(map(_file, nodeids)), _recorded(), count)
-    if target := os.getenv("CI_SHARD_SPLIT_OUT"):
-        record = {
-            "shard_count": count,
-            "test_count": len(nodeids),
-            "collection_sha256": _fingerprint(nodeids),
-            "assignment_sha256": _fingerprint(shards.items()),
-        }
-        payload = json.dumps(record) + "\n"
-        if hasattr(config, "workerinput"):
-            config.workeroutput["ci_shard_split"] = payload
-        else:
-            Path(target).write_text(payload)
-
-    kept, deselected = [], []
-    for item in items:
-        (kept if shards[_file(item.nodeid)] == index else deselected).append(item)
-    if deselected:
-        config.hook.pytest_deselected(items=deselected)
-        items[:] = kept
-
-
-class _SplitRecorder:
-    def __init__(self, target):
-        self.target = target
-        self.records = set()
-
-    @pytest.hookimpl(optionalhook=True)
-    def pytest_testnodedown(self, node, error):
-        if error is None and (record := node.workeroutput.get("ci_shard_split")) is not None:
-            self.records.add(record)
-
-    def pytest_sessionfinish(self):
-        if len(self.records) > 1:
-            pytest.exit(
-                "xdist workers used different CI shard splits",
-                returncode=pytest.ExitCode.TESTS_FAILED,
-            )
-        if self.records:
-            self.target.write_text(self.records.pop())
 
 
 class _Recorder:
     def __init__(self, target):
         self.target = target
         self.seconds = defaultdict(float)
-        self.tests = Counter()
 
     def pytest_runtest_logreport(self, report):
-        path = _file(report.nodeid)
-        self.seconds[path] += report.duration
-        if report.when == "setup":
-            self.tests[path] += 1
+        self.seconds[report.nodeid.split("::", 1)[0]] += report.duration
 
     def pytest_sessionfinish(self):
-        record = {
-            path: {"seconds": round(self.seconds[path], 2), "tests": self.tests[path]}
-            for path in sorted(self.seconds)
-        }
+        record = {path: {"seconds": round(self.seconds[path], 2)} for path in sorted(self.seconds)}
         self.target.write_text(json.dumps(record, indent=1) + "\n")
 
 
+def _absolute(config, path):
+    # Not resolve(): pytest does not follow a symlink in an argument either.
+    return Path(os.path.abspath(config.invocation_params.dir / path))
+
+
 def pytest_configure(config):
-    """Register the requested shard recorders in the controller."""
-    if hasattr(config, "workerinput"):
-        return
-    if target := os.getenv("CI_SHARD_SPLIT_OUT"):
-        config.pluginmanager.register(_SplitRecorder(Path(target)), "ci-shard-split")
-    if target := os.getenv("CI_SHARD_DURATIONS_OUT"):
+    """Narrow the run to its shard, here and in every xdist worker, and register the recorder."""
+    if value := os.getenv("CI_SHARD"):
+        index, count = parse_shard(value)
+        word = config.option.markexpr.partition(" ")[0]
+        marker = word if word in SHARDED_MARKERS else None
+        files = files_under(config.args, config.getini("python_files"), marker)
+        shard = split(files, recorded(), count)[index - 1]
+        config.stash[RANKS] = {_absolute(config, path): rank for rank, path in enumerate(shard)}
+        # Pytest lists a file's whole directory again for each file argument, so a directory
+        # argument stays one argument and pytest_ignore_collect drops the other shards' files.
+        config.args[:] = [
+            arg
+            for arg in config.args
+            if Path(arg).is_dir() or _absolute(config, arg) in config.stash[RANKS]
+        ]
+    if (target := os.getenv("CI_SHARD_DURATIONS_OUT")) and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_Recorder(Path(target)), "ci-shard-durations")
 
 
-def merge(paths):
-    """Write each file's seconds per test over every shard record in ``paths``.
-
-    Records from several runs average out the runners' differing speeds. ``fsum`` makes the
-    result independent of the order of ``paths``, so equal records always split alike.
-    """
-    seconds, tests = defaultdict(list), Counter()
-    for path in paths:
-        for file, entry in json.loads(Path(path).read_text()).items():
-            seconds[file].append(entry["seconds"])
-            tests[file] += entry["tests"]
-    lines = [
-        f"{json.dumps(_key(file))}: {fsum(seconds[file]) / tests[file]:.2f}"
-        for file in sorted(tests)
-        if tests[file]
-    ]
-    DURATIONS.write_text("{\n" + ",\n".join(lines) + "\n}\n")
-    print(f"{DURATIONS.name}: {len(lines)} files from {len(paths)} shard records")
+def pytest_ignore_collect(collection_path, config):
+    """Refuse the test files of the other shards before pytest imports them."""
+    ranks = config.stash.get(RANKS, None)
+    if ranks is not None and collection_path not in ranks and collection_path.is_file():
+        return True
+    return None
 
 
-if __name__ == "__main__":
-    if sys.argv[1:2] != ["merge"] or len(sys.argv) < 3:
-        sys.exit("usage: python -m tests.ci_shards merge SHARD_RECORD.json...")
-    merge(sys.argv[2:])
+# Outermost: it sees the tests that pytest deselects by marker and the markers other hooks add,
+# and every other hook sees the tests in the shard's order.
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_collection_modifyitems(config, items):
+    """Order the shard's tests and refuse one that carries a sharded marker its file does not name."""
+    if (ranks := config.stash.get(RANKS, None)) is not None:
+        items.sort(key=lambda item: ranks[item.path])
+    collected = list(items)
+    result = yield
+    for marker in SHARDED_MARKERS:
+        for path in {item.path for item in collected if item.get_closest_marker(marker)}:
+            if marker not in path.read_text():
+                raise pytest.UsageError(f"{path}: name the {marker} marker, or no CI shard runs it")
+    return result

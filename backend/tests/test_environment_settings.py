@@ -228,6 +228,7 @@ def test_pool_setting_policy(monkeypatch, name, key, default, raw, expected):
     _check(read, default if raw is None else expected, name)
 
 
+@pytest.mark.usefixtures("restored_logging")
 @pytest.mark.parametrize("raw", FLOAT_INPUTS)
 def test_import_worker_setting_policy(monkeypatch, raw):
     name = "SESSION_PURGE_INTERVAL_SECONDS"

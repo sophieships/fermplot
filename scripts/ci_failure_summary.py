@@ -121,7 +121,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     report = commands.add_parser("report")
-    report.add_argument("job", help="backend, tooling, backend-integration-<shard>, or frontend-<shard>")
+    report.add_argument("job", help="tooling, backend-unit-<shard>, backend-integration-<shard>, or frontend-<shard>")
     report.add_argument("initial", type=Path)
     report.add_argument("output", type=Path)
     report.add_argument("--rerun", type=Path)
