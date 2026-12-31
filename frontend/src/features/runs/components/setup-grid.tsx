@@ -1,5 +1,6 @@
+import { IconX } from '@tabler/icons-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Table,
@@ -9,6 +10,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { textareaClass } from '@/lib/textarea-class';
+import { cn } from '@/lib/utils';
 import { cellError, columns, MAX_RUNS, pasteCells, type SetupRow } from '../lib/setup-rows';
 
 export type PasteError = { index: number; column: number; message: string };
@@ -34,6 +37,18 @@ export function SetupGrid({
   pasteError,
   onPasteError,
 }: Props) {
+  const [paste, setPaste] = useState<{
+    before: SetupRow[];
+    start: number;
+    column: number;
+    hasHeader: boolean;
+    originalLength: number;
+  } | null>(null);
+  function editRows(next: SetupRow[]) {
+    setPaste(null);
+    onPasteError(null);
+    onChange(next);
+  }
   const visible = columns.filter(([key]) => key !== 'strain' || organism);
   function cell(index: number, column: number) {
     const [key, label] = visible[column];
@@ -41,32 +56,47 @@ export function SetupGrid({
     const error =
       pasteError?.index === index && pasteError.column === column
         ? pasteError.message
-        : cellError(key, value);
+        : cellError(key, rows[index]);
     return (
       <>
-        <Input
+        <textarea
+          rows={value.split('\n').length > 1 ? 3 : 1}
+          className={cn(textareaClass, 'min-h-9 aria-invalid:border-destructive')}
+          placeholder={rows[index].pasted?.[key] && !value ? 'Empty' : undefined}
           id={`setup-${index}-${key}`}
           aria-label={many ? `${label}, run ${index + 1}` : label}
           aria-invalid={!!error}
           aria-describedby={error ? `error-${index}-${key}` : undefined}
           value={value}
           onChange={(event) => {
-            onPasteError(null);
-            onChange(
-              rows.map((row, i) => (i === index ? { ...row, [key]: event.target.value } : row))
+            editRows(
+              rows.map((row, i) =>
+                i === index
+                  ? { ...row, [key]: event.target.value, pasted: { ...row.pasted, [key]: false } }
+                  : row
+              )
             );
           }}
           onPaste={(event) => {
             const text = event.clipboardData.getData('text/plain');
-            if (!many || !/[\r\n\t]/.test(text)) return;
+            if (!many || !text) return;
             event.preventDefault();
+            const replacing = paste && index === paste.start && column === paste.column;
+            const originalLength = replacing ? paste.originalLength : rows.length;
             const result = pasteCells(rows, base, index, column, visible, text);
             if (typeof result === 'string') {
               onPasteError({ index, column, message: result });
               return;
             }
             onPasteError(null);
-            onChange(result);
+            setPaste({
+              before: rows,
+              start: index,
+              column,
+              hasHeader: result.hasHeader,
+              originalLength,
+            });
+            onChange(result.rows.slice(0, Math.max(originalLength, index + result.count)));
           }}
         />
         {error && (
@@ -98,6 +128,9 @@ export function SetupGrid({
             {visible.map(([key, label]) => (
               <TableHead key={key}>{label}</TableHead>
             ))}
+            <TableHead>
+              <span className="sr-only">Remove run</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -111,6 +144,18 @@ export function SetupGrid({
                   {cell(index, column)}
                 </TableCell>
               ))}
+              <TableCell>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove run ${index + 1}`}
+                  disabled={rows.length <= 2}
+                  onClick={() => editRows(rows.filter((_, i) => i !== index))}
+                >
+                  <IconX aria-hidden="true" />
+                </Button>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -120,25 +165,20 @@ export function SetupGrid({
           type="button"
           size="sm"
           variant="outline"
-          onClick={() => onChange([...rows, base])}
+          onClick={() => editRows([...rows, base])}
           disabled={rows.length >= MAX_RUNS}
         >
           Add run
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            if (pasteError?.index === rows.length - 1) onPasteError(null);
-            onChange(rows.slice(0, -1));
-          }}
-          disabled={rows.length <= 2}
-        >
-          Remove last
-        </Button>
-        <span className="text-muted-foreground text-xs">
-          Paste Excel cells without headers · 2–24 runs
+        {paste && (
+          <Button type="button" size="sm" variant="outline" onClick={() => editRows(paste.before)}>
+            Undo paste
+          </Button>
+        )}
+        <span className="text-muted-foreground text-xs" role="status">
+          {paste?.hasHeader
+            ? 'First row used as column headers.'
+            : 'Paste Excel cells with or without headers · 2–24 runs'}
         </span>
       </div>
     </div>

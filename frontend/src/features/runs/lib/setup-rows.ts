@@ -1,4 +1,5 @@
 import type { SetupFields } from '@/lib/api/endpoints/run-setups';
+import { parseCsv } from '@/lib/parse-csv';
 
 export const MAX_RUNS = 24;
 export const columns = [
@@ -9,7 +10,7 @@ export const columns = [
   ['strain', 'Strain'],
 ] as const;
 type Column = (typeof columns)[number][0];
-export type SetupRow = Record<Column, string>;
+export type SetupRow = Record<Column, string> & { pasted?: Partial<Record<Column, boolean>> };
 
 export function setupRow(fields: SetupFields): SetupRow {
   return {
@@ -21,13 +22,21 @@ export function setupRow(fields: SetupFields): SetupRow {
   };
 }
 
-export function cellError(field: Column, input: string) {
-  const value = input.trim();
+function ambiguous(value: string) {
+  return /^[+-]?[1-9]\d{0,2}[.,]\d{3}$/.test(value);
+}
+
+export function cellError(field: Column, row: SetupRow) {
+  const value = row[field].trim();
   if (!value) return null;
   if (field === 'strain' || field === 'medium') {
     const max = field === 'strain' ? 200 : 255;
     return value.length > max ? `Use at most ${max} characters.` : null;
   }
+  if (row.pasted?.[field] && ambiguous(value)) {
+    return `Did you mean ${Number(value.replace(',', '.'))} or ${value.replace(/[.,]/, '')}? Retype the number.`;
+  }
+  if (value.includes(',')) return 'Use a decimal point and no thousands separators.';
   const number = Number(value);
   if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(number))
     return 'Enter a number without units.';
@@ -57,19 +66,44 @@ export function pasteCells(
   visible: readonly (typeof columns)[number][],
   text: string
 ) {
-  const cells = text
-    .replace(/\r\n?/g, '\n')
-    .replace(/\n$/, '')
-    .split('\n')
-    .map((line) => line.split('\t'));
+  const cells = parseCsv(text.replace(/\r\n?/g, '\n'), '\t');
+  if (typeof cells === 'string') return cells;
+  while (cells.at(-1)?.every((value) => !value.trim())) cells.pop();
+  if (!cells.length) return 'Paste at least one value.';
+  const header = cells[0].map((cell) =>
+    columns.find(([, label]) =>
+      [label, label.split(' (')[0]].some((name) => name.toLowerCase() === cell.trim().toLowerCase())
+    )
+  );
+  const hasHeader = header.every((entry) => entry !== undefined);
+  const targets = hasHeader ? header : visible.slice(column);
+  if (hasHeader) {
+    cells.shift();
+    if (!cells.length) return 'Paste at least one run below the header.';
+    if (new Set(header).size !== header.length) return 'Use each column name once.';
+    if (header.some((entry) => !visible.includes(entry)))
+      return 'Choose a setup with an organism to set strains.';
+  }
   if (start + cells.length > MAX_RUNS) return 'Paste up to 24 runs at a time.';
-  if (cells.some((line) => column + line.length > visible.length))
+  if (cells.some((line) => line.length > targets.length))
     return 'Too many columns. Start further left or paste fewer columns.';
   const next = rows.slice();
   for (const [offset, line] of cells.entries()) {
     const row = { ...(rows[start + offset] ?? base) };
-    for (const [index, value] of line.entries()) row[visible[column + index][0]] = value.trim();
+    row.pasted = { ...row.pasted };
+    for (const [index, raw] of line.entries()) {
+      const key = targets[index][0];
+      const value = raw.trim();
+      row[key] =
+        key !== 'medium' &&
+        key !== 'strain' &&
+        /^[+-]?\d+,\d+(?:e[+-]?\d+)?$/i.test(value) &&
+        !ambiguous(value)
+          ? value.replace(',', '.')
+          : value;
+      row.pasted[key] = true;
+    }
     next[start + offset] = row;
   }
-  return next;
+  return { rows: next, hasHeader, count: cells.length };
 }

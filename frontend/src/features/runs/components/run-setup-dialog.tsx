@@ -4,6 +4,17 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { OptionSelect } from '@/components/option-select';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -24,6 +35,7 @@ import {
   type TemplateReceipt,
 } from '@/lib/api/endpoints/run-setups';
 import type { RunReceipt } from '@/lib/api/endpoints/runs';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import { textareaClass } from '@/lib/textarea-class';
@@ -43,7 +55,6 @@ interface DialogProps {
 
 export default function RunSetupDialog({ title, runId, close, reload }: DialogProps) {
   const { scopeKey } = useCurrentUser();
-  const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const query = useQuery({
     queryKey: runKeys.setup(scopeKey, runId),
@@ -53,7 +64,6 @@ export default function RunSetupDialog({ title, runId, close, reload }: DialogPr
     gcTime: 0,
     refetchOnWindowFocus: false,
   });
-  const preview = query.data?.find((item) => item.source.id === selected) ?? query.data?.[0];
   return (
     <Dialog
       open
@@ -70,39 +80,65 @@ export default function RunSetupDialog({ title, runId, close, reload }: DialogPr
         </DialogHeader>
         {query.isPending ? (
           <div role="status">Loading settings…</div>
-        ) : query.isError ? (
+        ) : !query.data || isAccessRefusal(query.error) ? (
           <LoadError error={query.error} onRetry={() => void query.refetch()} />
-        ) : !preview ? (
-          <div>Open a run and choose “New run like this one” to save your first template.</div>
         ) : (
-          <>
-            {runId ? (
-              <div className="text-sm break-words">
-                Copy settings from <strong>{preview.name}</strong>
-              </div>
-            ) : (
-              <OptionSelect
-                aria-label="Run template"
-                disabled={busy}
-                value={preview.source.id}
-                onChange={setSelected}
-                options={query.data.map((item) => ({
-                  value: item.source.id,
-                  label: `${item.name} · v${item.revision}`,
-                }))}
-              />
-            )}
-            <SetupForm
-              key={preview.source.id}
-              preview={preview}
-              close={close}
-              reload={reload}
-              setBusy={setBusy}
-            />
-          </>
+          <SetupPicker
+            initial={query.data}
+            busy={busy}
+            setBusy={setBusy}
+            close={close}
+            reload={reload}
+          />
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function SetupPicker({
+  initial,
+  busy,
+  setBusy,
+  close,
+  reload,
+}: Pick<DialogProps, 'close' | 'reload'> & {
+  initial: SetupPreview[];
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+}) {
+  // Keep the reviewed digest and fields together through background refetches.
+  const [previews] = useState(initial);
+  const [selected, setSelected] = useState('');
+  const preview = previews.find((item) => item.source.id === selected) ?? previews[0];
+  if (!preview)
+    return <div>Open a run and choose “New run like this one” to save your first template.</div>;
+  return (
+    <>
+      {preview.source.kind === 'run' ? (
+        <div className="text-sm break-words">
+          Copy settings from <strong>{preview.name}</strong>
+        </div>
+      ) : (
+        <OptionSelect
+          aria-label="Run template"
+          disabled={busy}
+          value={preview.source.id}
+          onChange={setSelected}
+          options={previews.map((item) => ({
+            value: item.source.id,
+            label: `${item.name} · v${item.revision}`,
+          }))}
+        />
+      )}
+      <SetupForm
+        key={preview.source.id}
+        preview={preview}
+        close={close}
+        reload={reload}
+        setBusy={setBusy}
+      />
+    </>
   );
 }
 
@@ -147,7 +183,9 @@ function CopiedSettings({ preview }: { preview: SetupPreview }) {
         <div>Source design · {setup.design_conditions.join(', ')}</div>
       )}
       <div className="border-t pt-2">
-        <strong>Starts empty</strong> · Files, readings, events, additions, notes, results and dates
+        <strong>Starts empty</strong> · Files, readings, events, additions, notes, results, dates,
+        samples, bottle changes, declared volume and gas sources, calibrations, opening amounts and
+        solution lots
       </div>
       <div>Drafts start unassigned. Experiment factors take precedence in analysis.</div>
     </div>
@@ -169,7 +207,11 @@ function SetupForm({
   const many = mode === 'many';
   const saving = mode === 'save';
   const [prefix, setPrefix] = useState(preview.name);
-  const [name, setName] = useState(`${preview.name} 01`);
+  const number = (index: number) =>
+    String(
+      BigInt(prefix.trim() === preview.name ? preview.next_number : '1') + BigInt(index)
+    ).padStart(2, '0');
+  const [name, setName] = useState(() => `${preview.name} ${number(0)}`);
   const [templateName, setTemplateName] = useState(preview.name);
   const [feeds, setFeeds] = useState(setup.fields.planned_feeds ?? '');
   const [tags, setTags] = useState(setup.fields.tags.join('\n'));
@@ -178,11 +220,7 @@ function SetupForm({
   const [batch, setBatch] = useState<typeof rows>([]);
   const values = many ? batch : rows;
   const names = values.map((_, i) =>
-    many
-      ? `${prefix.trim()} ${String(i + 1).padStart(2, '0')}`
-      : saving
-        ? templateName.trim()
-        : name.trim()
+    many ? `${prefix.trim()} ${number(i)}` : saving ? templateName.trim() : name.trim()
   );
   const tagList = tags
     .split('\n')
@@ -194,7 +232,7 @@ function SetupForm({
     (many && !!pasteError) ||
     invalidName ||
     invalidTag ||
-    values.some((row) => columns.some(([key]) => cellError(key, row[key])));
+    values.some((row) => columns.some(([key]) => cellError(key, row)));
   const client = useQueryClient();
   const { scopeKey } = useCurrentUser();
   const navigate = useNavigate();
@@ -202,6 +240,22 @@ function SetupForm({
     invalidate: [],
     refusal: commandRefusal('Starting runs and editing templates requires the scientist role.'),
   });
+
+  async function remove() {
+    setBusy(true);
+    try {
+      const result = await command.run(commandSignature('run_template.delete', [source]), (key) =>
+        runSetupsAPI.remove(source, key)
+      );
+      if (result) {
+        void client.invalidateQueries({ queryKey: runKeys.setup(scopeKey) });
+        toast.success(`Deleted template “${preview.name}”`);
+        close();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit() {
     if (invalid || command.busy) return;
@@ -260,7 +314,11 @@ function SetupForm({
       <fieldset className="min-w-0 space-y-3" disabled={command.busy}>
         <div className="grid gap-1.5">
           <Label htmlFor="setup-name">
-            {many ? 'Name prefix + 01, 02, …' : saving ? 'Template name' : 'Run name'}
+            {many
+              ? `Name prefix + ${number(0)}, ${number(1)}, …`
+              : saving
+                ? 'Template name'
+                : 'Run name'}
           </Label>
           <Input
             id="setup-name"
@@ -272,7 +330,7 @@ function SetupForm({
           />
           {invalidName && (
             <span className="text-destructive text-xs">
-              Enter a name of 1–{many ? 252 : 255} characters.
+              Enter a name of 1–{many ? 254 - number(values.length - 1).length : 255} characters.
             </span>
           )}
         </div>
@@ -320,6 +378,29 @@ function SetupForm({
       )}
       <div className="sticky -bottom-6 z-20 -mx-6 bg-background">
         <DialogFooter variant="bordered">
+          {saving && !fromRun && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="destructive" className="sm:mr-auto" disabled={command.busy}>
+                  Delete template
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete “{preview.name}”?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Existing runs keep their settings and template history. This cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void remove()}>
+                    Delete template
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
           <Button variant="outline" disabled={command.busy} onClick={close}>
             Cancel
           </Button>

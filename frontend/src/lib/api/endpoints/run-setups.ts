@@ -20,6 +20,10 @@ export const runSetupsAPI = {
       body,
       params: { header: { 'Idempotency-Key': key } },
     }),
+  remove: ({ id, digest }: SetupPreview['source'], key: string) =>
+    openapiRequest('delete', '/api/run-templates/{template_id}', {
+      params: { path: { template_id: id }, query: { digest }, header: { 'Idempotency-Key': key } },
+    }),
   start: (body: Schemas['StartRuns'], key: string) =>
     openapiRequest('post', '/api/runs', { body, params: { header: { 'Idempotency-Key': key } } }),
 };
