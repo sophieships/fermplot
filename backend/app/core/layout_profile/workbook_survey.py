@@ -9,6 +9,7 @@ from threading import Event
 from typing import Literal
 
 from app.core.layout_profile.across import grid_matrix, time_row
+from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.sections import looks_valued
 from app.core.layout_profile.sniff import (
@@ -89,6 +90,7 @@ class Candidate:
     across: bool = False
     unnamed: bool = False
     readings: int = 0
+    review_quality: bool = False
 
     @property
     def data_start(self) -> int:
@@ -241,6 +243,9 @@ class SheetCells:
             unit_cells,
             groups,
             readings=len(data),
+            review_quality=quality_signal(
+                header, ([shown(self.value(r, c)) for c in range(left, right + 1)] for r in data)
+            ),
         )
 
     def chosen(self, top: int) -> Candidate:

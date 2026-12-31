@@ -36,6 +36,7 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.series import require_one_label
+from app.core.layout_profile.source_quality import SourceMarks
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Omissions, Unread
 from app.core.layout_profile.value_formats import EXTRA_REASONS, percent_fields
@@ -89,6 +90,7 @@ class _Execution:
         self.identifiers: dict[int, tuple[int, str]] = {}
         self.first_key: tuple[int, str] | None = None
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
+        self.marks = SourceMarks(profile.quality)
         self.omissions = Omissions()
         self.extra = {
             p: c.reason
@@ -284,7 +286,8 @@ class _Execution:
                 )
                 self.omissions.add(error, self.find[p], text, p, self.table.where(index, p), "")
         for position in self.values:
-            self._read_value(index, cells, position, times, tag)
+            if not self.marks.skip(index, position, cells):
+                self._read_value(index, cells, position, times, tag)
 
     def _tag(self, index: int, cells: Sequence[Cell]) -> str:
         assert self.tag_position is not None
@@ -403,20 +406,21 @@ class _Execution:
         count = self.buffer.count
         if count >= self.max_records:
             raise bound_refusal("records", self.max_records, count + 1, row=index + 1)
-        self.buffer.append(
-            raw_record(
-                self.profile,
-                self.table,
-                index,
-                cells,
-                position,
-                time_position,
-                when,
-                name,
-                unit,
-                value,
-            )
+        record = raw_record(
+            self.profile,
+            self.table,
+            index,
+            cells,
+            position,
+            time_position,
+            when,
+            name,
+            unit,
+            value,
         )
+        if self.marks.suspect:
+            record["raw_metadata"] = {**(record["raw_metadata"] or {}), "questionable": True}
+        self.buffer.append(record)
 
     def result(self, origin_ts_utc: datetime | None, origin_kind: OriginKind | None) -> ParseResult:
         declared = origin_kind == "declared"
@@ -450,6 +454,7 @@ class _Execution:
                     "unread_sample": self.unread.shown,
                     "records_per_channel": self.buffer.counts or per_channel,
                     **self.table.accounting(),
+                    **self.marks.accounting(),
                 },
             },
         }

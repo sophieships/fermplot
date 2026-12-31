@@ -21,6 +21,7 @@ from app.core.layout_profile import (
     fingerprint_layout,
     kept_rules,
     match,
+    quality_signal,
     read_file,
     signature,
 )
@@ -219,6 +220,8 @@ def surveyed_tables(survey: Survey) -> frozenset[TableLayout]:
     tables: set[TableLayout] = set()
     for sheet in survey.sheets:
         for candidate in sheet.candidates:
+            if candidate.review_quality:
+                continue
             container = WorkbookContainer(
                 kind="workbook", sheet=sheet.name, header_rows=candidate.header_rows
             )
@@ -291,7 +294,7 @@ def match_staged_file(
             )
         )
     drafted = None
-    if draft is not None:
+    if draft is not None and not quality_signal(draft.header, (row for _, row in draft.all_rows())):
         drafted = fingerprint_layout(
             draft_signature(
                 draft.container,

@@ -13,6 +13,7 @@ from app.core.layout_profile.columns import (
     Column,
     NumberFormat,
     Selection,
+    SourceQuality,
     TimeColumn,
     Timestamp,
     ValueColumn,
@@ -130,6 +131,7 @@ class TableLayout(GrammarModel):
     container: Container
     header: Header
     units: Units
+    quality: SourceQuality | None = Field(default=None, exclude_if=lambda value: value is None)
     number: NumberFormat
     columns: tuple[Column, ...]
     shape: Literal["wide", "long"]
@@ -197,6 +199,8 @@ class LayoutProfile(TableLayout):
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
+        if self.quality:
+            self.quality.validate_positions(len(find))
         if self.header.unnamed and (
             self.header.repeat
             or self.header.across is not None

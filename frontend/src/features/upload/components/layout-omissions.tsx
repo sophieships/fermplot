@@ -14,7 +14,14 @@ export function LayoutOmissions({
   const headers = fields['header.find'];
   if (!Array.isArray(headers)) return null;
   const across = fields['header.across'];
+  const pairs = fields['quality.pairs'];
+  const used = new Set(
+    Array.isArray(pairs)
+      ? pairs.flatMap((pair: unknown) => (Array.isArray(pair) ? [pair[1]] : []))
+      : []
+  );
   const excluded = headers.flatMap((name, position) => {
+    if (used.has(position)) return [];
     const column = asRecord(fields[`columns.${position}`]);
     if (column?.role !== 'unread' && column?.role !== 'identifier') return [];
     const location =

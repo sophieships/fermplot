@@ -356,7 +356,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
             draft = propose_workbook(data, survey, None, None).table
         elif name.endswith(DELIMITED_EXTENSIONS):
             inspected.data = data
-            draft = read_sheet(data, header_only=True)
+            draft = read_sheet(data, draft=True)
     except LayoutRefusal:
         draft = None
     found = inspected.matched(db, draft, staging=True)

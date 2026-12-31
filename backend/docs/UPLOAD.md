@@ -142,6 +142,14 @@ The preview and confirmation routes are documented in OpenAPI under
   Check the time scale on a LabVIEW X axis and confirm whether to exclude results
   marked rejected in the validation column. Repeated key-value preambles between
   tables appear as metadata ranges in the table selection.
+  A named quality column applies to its measurement. A single generic quality
+  column applies to the whole row. If each measurement has a separate quality
+  column directly after it, the columns pair in that order. Bad readings are
+  omitted. Questionable readings stay in the series as suspect. Check counts
+  and row numbers in the preview. For OPC quality bytes, 0–63 mean bad,
+  64–127 mean uncertain and 192–255 mean good. Confirm binary codes and
+  review unknown codes or repeated values such as −999 and 9999. A changed
+  file with new quality marks or missing codes needs its own review.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

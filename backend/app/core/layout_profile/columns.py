@@ -269,3 +269,19 @@ class NumberFormat(GrammarModel):
         if any(count > 1 for count in folded.values()):
             raise ValueError("missing markers repeat, ignoring case")
         return tuple(sorted(missing))
+
+
+Position = Annotated[int, Field(ge=0)]
+
+
+class SourceQuality(GrammarModel):
+    pairs: tuple[tuple[Position, Position], ...] = ()
+    exclude: tuple[tuple[Position, str], ...] = ()
+    zero_good: tuple[tuple[Position, bool], ...] = ()
+    unknown: Literal["questionable", "bad"] = "questionable"
+
+    def validate_positions(self, width: int) -> None:
+        if any(max(p, q) >= width or p == q for p, q in self.pairs) or any(
+            p >= width for p, _ in (*self.exclude, *self.zero_good)
+        ):
+            raise ValueError("a quality rule names an invalid column")

@@ -340,3 +340,34 @@ def test_unnamed_layout_needs_fresh_assignments_even_for_the_same_width(xlsx):
     known = _known("unnamed", data, layout)
     matches = _workbook if xlsx else _delimited
     assert matches(other, known) == Matches()
+
+
+@pytest.mark.parametrize("xlsx", [False, True])
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (
+            [["Time (h)", "DO"], [0, 45], [1, 43]],
+            [["Time (h)", "DO"], [0, 45], [1, -999], [2, -999]],
+        ),
+        (
+            [["Time (h)", "DO", "Status"], [0, 45, "Running"], [1, 43, "Stopped"]],
+            [["Time (h)", "DO", "Status"], [0, 45, "Good"], [1, -999, "Bad"]],
+        ),
+    ],
+)
+def test_reviewed_layout_rechecks_quality_and_missing_codes(xlsx, before, after):
+    def file(rows):
+        return one_sheet(rows) if xlsx else "\n".join(",".join(map(str, r)) for r in rows).encode()
+
+    data = file(before)
+    draft = (
+        propose_workbook(data, survey_workbook(data)).proposal
+        if xlsx
+        else propose_sheet(read_sheet(data))
+    )
+    layout = answer(draft, {})
+    known = _known("clean", data, layout)
+    matches = _workbook if xlsx else _delimited
+    assert "clean" in matches(data, known).exact
+    assert matches(file(after), known) == Matches()

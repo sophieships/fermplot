@@ -15,7 +15,7 @@ _VESSEL = re.compile(
 )
 
 
-def _label(name: str) -> str | None:
+def vessel_label(name: str) -> str | None:
     if re.fullmatch(r"[A-P](?:0?[1-9]|1[0-9]|2[0-4])", name, re.I):
         return name
     if re.search(r"(?:\d|\b)[ _-]*(?:valve|level|weight|pump)\b", name, re.I) or re.fullmatch(
@@ -26,8 +26,10 @@ def _label(name: str) -> str | None:
     return matches[0] if len({title_key(m) for m in matches}) == 1 else None
 
 
-def value_roles(draft: Proposal) -> dict[int, dict[str, Any]]:
-    choices = [o.sets for q in draft.questions if q.kind == "time_column" for o in q.options]
+def value_roles(draft: Proposal, *, all_options: bool = False) -> dict[int, dict[str, Any]]:
+    choices = [
+        o.sets for q in draft.questions if all_options or q.kind == "time_column" for o in q.options
+    ]
     return {
         int(path[8:]): role
         for source in [draft.fields, *choices]
@@ -56,18 +58,20 @@ def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
     conflict = set()
     for position, role in values.items():
         clock = role["time_column"]
-        own = _label(names[position])
-        clock_name = _label(names[clock])
+        own = vessel_label(names[position])
+        clock_name = vessel_label(names[clock])
         if own is not None and clock_name is not None and title_key(own) != title_key(clock_name):
             conflict.add(clock)
     for position, role in values.items():
         clock = role["time_column"]
         if clock in conflict:
-            clock_name = _label(names[clock])
+            clock_name = vessel_label(names[clock])
             assert clock_name is not None
             label = spellings.setdefault(title_key(clock_name), clock_name)
             groups.setdefault(label, [])
-        name = _label(names[position]) or (_label(names[clock]) if clock not in conflict else None)
+        name = vessel_label(names[position]) or (
+            vessel_label(names[clock]) if clock not in conflict else None
+        )
         if name is not None:
             label = spellings.setdefault(title_key(name), name)
             groups.setdefault(label, []).append(position)

@@ -2,8 +2,9 @@
 
 import re
 
+from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.time_typing import TimeTyping, is_number
+from app.core.layout_profile.time_typing import Cells, TimeTyping, is_number
 from app.core.layout_profile.units import header_unit, time_unit
 
 
@@ -20,3 +21,41 @@ def resolve_temps(
             ):
                 del typings[p]
                 numbers.append(p)
+
+
+def clocks_for(position: int, clocks: list[int]) -> list[int]:
+    left = [clock for clock in clocks if clock < position]
+    if not left:
+        return clocks
+    run = [left[-1]]
+    while run[-1] - 1 in clocks:
+        run.append(run[-1] - 1)
+    return sorted(run)
+
+
+def identifier_question(
+    constants: list[int],
+    clocks: list[int],
+    long: bool,
+    filled: list[Cells],
+    decimal: str,
+) -> Question:
+    named = {f"columns.{p}": {"role": "identifier"} for p in constants}
+    options = [Option("identifier", "Identifier", named)]
+    sets: dict[str, dict[str, dict[str, str | int]]] = {k: {} for k in ("value", "unread")}
+    evidence = []
+    for p in constants:
+        path = f"columns.{p}"
+        row, text = next(iter(filled[p]))
+        evidence.append(Cell(row + 1, p, text))
+        numeric = is_number(text, decimal)
+        if not numeric or long:
+            sets["unread"][path] = {"role": "unread", "reason": "other" if numeric else "text"}
+        else:
+            fitting = clocks_for(p, clocks)
+            if len(fitting) == 1:
+                sets["value"][path] = {"role": "value", "time_column": fitting[0]}
+    options.extend(Option(key, key.title(), roles) for key, roles in sets.items() if roles)
+    return Question(
+        "", "identifier", tuple(constants), tuple(options), tuple(evidence), per_column=True
+    )

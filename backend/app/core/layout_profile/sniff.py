@@ -294,7 +294,6 @@ def read_sheet(
     header_row: int | None = None,
     *,
     draft: bool = False,
-    header_only: bool = False,
     stop: Event | None = None,
 ) -> Sheet:
     """Return the table a delimited export holds, its header at ``header_row`` when given.
@@ -376,7 +375,7 @@ def read_sheet(
     for index, cells in rows:
         if stop and stop.is_set():
             raise CancelledError
-        if cells is None or header_only:
+        if cells is None:
             continue
         if records and records.holds(cells[records.column]):
             omitted.append((index, cells[records.column].strip()))
