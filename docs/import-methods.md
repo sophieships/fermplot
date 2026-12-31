@@ -43,7 +43,11 @@ daylight-saving gap or fold without an explicit offset. A numeric Excel date cou
 in the workbook's 1900 or 1904 system. Serial 60 in the 1900 system has no real date.
 Excel serial dates are inferred only from 2000 onward. Smaller numeric clocks require
 a unit. Two-part elapsed times follow a heading such as `mm:ss` or `h:mm`. Without
-a unit, review asks which pair was recorded. Elapsed days are 24 hours each, and
+a unit, review asks which pair was recorded. When a column mixes two and three
+parts, review checks the two-part values separately. Three parts always mean hours,
+minutes and seconds. A numeric time column wholly in the Unix seconds or milliseconds
+range for 2000 through 2100 uses UTC. For date headings in a delimited file, numbers
+from 36526 to below 100000 also offer the Excel 1900 calendar. Elapsed days are 24 hours each, and
 elapsed hours do not wrap at midnight.
 
 Single-segment, tab-separated LabVIEW exports with a relative time axis use elapsed
