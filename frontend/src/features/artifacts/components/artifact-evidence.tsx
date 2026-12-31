@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
 import { LineSample } from '@/components/charts/line-sample';
 import { ChoiceDetails } from '@/components/choice-details';
 import { Badge } from '@/components/ui/badge';
@@ -34,6 +33,7 @@ import type {
   RenderTable,
 } from '@/lib/render/artifact-rendering';
 import { cohortConditionGroups } from '@/lib/run-styles';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import type { NarrativeBlock, NarrativeInline } from '@/lib/validation/artifacts.schema';
 

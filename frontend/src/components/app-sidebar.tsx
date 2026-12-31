@@ -54,15 +54,15 @@ interface NavGroupSpec {
 
 // Every secondary item opens a dialog through the registry: an inline Dialog here opened
 // two modal layers at once (see KeyboardShortcutsProvider).
-function NavSecondaryItemButton({
-  item,
-  openModal,
-}: {
-  item: NavSecondaryItem;
-  openModal: (modalId: ModalId) => void;
-}): React.ReactElement {
+function NavSecondaryItemButton({ item }: { item: NavSecondaryItem }): React.ReactElement {
+  const { openModal, preloadModal } = useKeyboardShortcuts();
   return (
-    <SidebarMenuButton tooltip={item.title} onClick={() => openModal(item.modalId)}>
+    <SidebarMenuButton
+      tooltip={item.title}
+      onMouseEnter={() => preloadModal(item.modalId)}
+      onFocus={() => preloadModal(item.modalId)}
+      onClick={() => openModal(item.modalId)}
+    >
       <item.icon />
       <span>{item.title}</span>
     </SidebarMenuButton>
@@ -155,7 +155,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
     if (!openMobile) return;
     return router.subscribe('onResolved', () => setOpenMobile(false));
   }, [openMobile, router, setOpenMobile]);
-  const { openModal } = useKeyboardShortcuts();
   const { principal } = useCurrentUser();
   const pathname = useLocation({ select: (location) => location.pathname });
   const isPlatformAdmin = principal?.platform_roles.includes('admin') ?? false;
@@ -194,7 +193,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>): 
           <SidebarMenu>
             {navSecondary.map((item) => (
               <SidebarMenuItem key={item.title}>
-                <NavSecondaryItemButton item={item} openModal={openModal} />
+                <NavSecondaryItemButton item={item} />
               </SidebarMenuItem>
             ))}
           </SidebarMenu>
