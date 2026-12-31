@@ -237,6 +237,31 @@ const keyed: typeof semicolon = {
   },
 };
 
+it('keeps many vessel names in one list and previews only the selected vessel', async () => {
+  const series = keyed.proposal.questions[1];
+  const options = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'].map((key) => ({
+    id: '2:' + key,
+    label: 'Vessel = ' + key,
+    sets: { 'columns.2': { role: 'series_key' }, series: { select: key } },
+    explains: 1,
+    table: null,
+  }));
+  serveInspection(api, {
+    ...keyed,
+    proposal: {
+      ...keyed.proposal,
+      questions: [...semicolon.proposal.questions, { ...series, options }],
+    },
+  });
+  openReview();
+  await chooseDayFirst();
+  const selection = screen.getByRole('combobox', { name: 'Which series should be read?' });
+  expect(selection).toHaveValue('');
+  fireEvent.change(selection, { target: { value: '2:B4' } });
+  await waitFor(() => expect(approveButton()).toBeEnabled());
+  expect(previewed(api)[0].layout_profile.series).toEqual({ select: 'B4' });
+});
+
 it('holds Approve until one of several series is chosen', async () => {
   serveInspection(api, keyed);
   openReview();

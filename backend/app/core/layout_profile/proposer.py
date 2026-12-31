@@ -6,10 +6,14 @@ from itertools import islice
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.clock_questions import clocks_for, identifier_question, resolve_temps
+from app.core.layout_profile.clock_questions import (
+    clocks_for,
+    identifier_question,
+    process_time,
+    resolve_temps,
+)
 from app.core.layout_profile.column_names import (
     COMMENT_NAME,
-    ROLE_NAME,
     SAMPLE_NAME,
     TAG_NAME,
     UNIT_NAME,
@@ -22,6 +26,7 @@ from app.core.layout_profile.column_names import (
 from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.draft_rows import Filled
 from app.core.layout_profile.headerless import unnamed_proposal
+from app.core.layout_profile.label_review import Labels
 from app.core.layout_profile.numbers import decimal_evidence, looks_measured
 from app.core.layout_profile.proposal import (
     Cell,
@@ -68,10 +73,7 @@ def _value(time_column: int) -> dict[str, Any]:
 
 
 class _Draft:
-    """One file's draft profile: settled fields, the cells behind them and the open questions."""
-
     def __init__(self, sheet: Sheet) -> None:
-        self.quality = QualityReview(sheet)
         self.sheet = sheet
         self.find = sheet.header
         container = sheet.container.model_dump(mode="json")
@@ -100,6 +102,7 @@ class _Draft:
                 for p in range(len(self.find))
             ]
         )
+        self.quality = QualityReview(sheet, self.filled)
         self.decimal = self._decimal()
 
     def _set(self, position: int, role: dict[str, Any]) -> None:
@@ -292,7 +295,6 @@ class _Draft:
         numbers: list[int] = []
         texts: list[int] = []
         empty: list[int] = []
-        names: list[int] = []
         pairs = paired_clocks(self.sheet)
 
         extra = unread_values(self.find, self.filled)
@@ -326,12 +328,18 @@ class _Draft:
             )
             if p in self.quality.columns or (self.sheet.records and p == self.sheet.records.column):
                 self._set(p, _UNREAD_TEXT)
+            elif VESSEL_NAME.fullmatch(header.split(" / ")[-1]):
+                self._set(p, {"role": "identifier"} if self._constant(p) else _UNREAD_TEXT)
             elif (
-                VESSEL_NAME.fullmatch(header.split(" / ")[-1]) and not self._constant(p)
-            ) or SAMPLE_NAME.fullmatch(header):
-                names.append(p)
-                self._set(p, _UNREAD_TEXT)
-            elif metadata(header):
+                SAMPLE_NAME.fullmatch(header)
+                or metadata(header)
+                or (
+                    header.casefold() == "unit"
+                    and not self._constant(p)
+                    and cells
+                    and possible_key(header, cells)
+                )
+            ):
                 self._set(p, _UNREAD_TEXT)
             elif not header:
                 self._set(p, UNREAD_OTHER)
@@ -343,9 +351,7 @@ class _Draft:
                 and all(is_number(t, self.decimal) or t.casefold() == "bad input" for _, t in cells)
             ):
                 numbers.append(p)
-            elif self._constant(p) and (
-                is_number(next(iter(cells))[1], self.decimal) or not ROLE_NAME.search(header)
-            ):
+            elif self._constant(p) and is_number(next(iter(cells))[1], self.decimal):
                 constants.append(p)
             elif not cells:
                 empty.append(p)
@@ -353,6 +359,7 @@ class _Draft:
                 numbers.append(p)
             else:
                 texts.append(p)
+        process_time(self.sheet, self.filled, self.decimal, typings, self.questions)
         resolve_temps(typings, numbers, self.sheet, self.decimal)
         still = [p for p in typings if self._constant(p)]
         if len(still) < len(typings):
@@ -365,7 +372,7 @@ class _Draft:
         self.questions.extend(time_questions(typings))
         clocks = {p: typing.clock for p, typing in typings.items() if typing.clock is not None}
         stamped = {p for p, clock in clocks.items() if isinstance(clock, Timestamp)}
-        check_raw(self.find, bool(clocks))
+        check_raw(self.find, self.filled)
         tag, values = self._shape(numbers, texts, empty, sorted(clocks))
         long = tag is not None
         keyed = set()
@@ -379,9 +386,6 @@ class _Draft:
                 if p not in keyed:
                     self._set(p, UNREAD_OTHER)
         asked = keyed | {p for question in self.questions for p in question.columns}
-        unasked = [p for p in texts if self._constant(p) and p not in asked]
-        constants = sorted([*constants, *unasked])
-        texts = [p for p in texts if p not in unasked]
         for p in [*texts, *(p for p in empty if COMMENT_NAME.search(self.find[p]))]:
             if p not in keyed:
                 comment = COMMENT_NAME.search(self.find[p])
@@ -400,20 +404,27 @@ class _Draft:
             )
         if self.mixed:
             self._mixed_decimal(numbers, texts, sorted(clocks))
+        asked.update(
+            int(k[8:])
+            for q in self.questions
+            if q.kind == "decimal"
+            for o in q.options
+            for k in o.sets
+            if k.startswith("columns.")
+        )
         complete = len(self.sheet.packed.indices) if self.sheet.packed else len(self.sheet.rows)
-        candidates = names + [
+        labels = Labels(
+            self.sheet, self.fields, self.filled, asked | set(self.quality.columns), tag, clocks
+        )
+        candidates = labels.columns + [
             p
-            for p in [*(p for p in numbers if self._whole(p)), *texts]
+            for p in numbers
             if p not in keyed
-            and (len(self.filled[p]) == complete or VESSEL_NAME.fullmatch(self.find[p]))
-            and not (
-                UNIT_NAME.fullmatch(self.find[p])
-                and any(TAG_NAME.search(n) or VALUE_NAME.fullmatch(n) for n in self.find)
-            )
-            and possible_key(self.find[p], self.filled[p])
             and p not in asked
+            and self._whole(p)
+            and len(self.filled[p]) == complete
+            and possible_key(self.find[p], self.filled[p])
         ]
-        labels = [p for p in candidates if p in texts]
         question = (
             section_question(self.sheet.sections, units is not None)
             if self.sheet.sections
@@ -422,7 +433,7 @@ class _Draft:
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
-        unread = unread_question(self.sheet, drafted, clocks, self.decimal)
+        unread = labels.question or unread_question(self.sheet, drafted, clocks, self.decimal)
         if unread is not None:
             self.questions.append(unread)
         draft_units(self.sheet, self.find, long, self.fields, self.evidence)

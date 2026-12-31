@@ -54,7 +54,7 @@ def percent_fields(
         if (
             row is None
             or profile.unread_rows
-            and profile.unread_rows.holds(str(row[profile.unread_rows.column]))
+            and any(r.holds(str(row[r.column])) for r in profile.unread_rows.rules())
         ):
             continue
         if (

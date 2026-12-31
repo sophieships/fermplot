@@ -127,13 +127,8 @@ function Selection({
       <ExcelTimeNote rows={accounting.excel_time_rows} />
       {accounting.source_marks?.map(({ column, count, reason, rows }) => (
         <div key={`${column}-${reason}`} className="text-sm">
-          Column {accounting.first_column + column + 1} · {count}{' '}
-          {reason === 'questionable'
-            ? 'kept and flagged as questionable'
-            : reason === 'bad'
-              ? 'left out for bad quality'
-              : 'left out as missing'}{' '}
-          · rows {rows.join(', ')}
+          Column {accounting.first_column + column + 1} · {count} kept and flagged as questionable ·
+          rows {rows.join(', ')}
           {count > rows.length ? '…' : ''}
         </div>
       ))}

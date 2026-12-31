@@ -7,7 +7,8 @@ from tests.workbook_fixtures import one_sheet
 @pytest.mark.parametrize("clock", ["Prozesszeit [h]", "Laufzeit (h)", "Tid efter podning (timer)"])
 def test_local_clock_name_keeps_measurements(clock):
     data = f"Sample,{clock},pH\nS1,0,7.2\nS2,1,6.9".encode()
-    result = execute(data, answer(propose(data), {}), timezone=None)
+    draft = propose(data)
+    result = execute(data, answer(draft, {draft.questions[0].id: "none"}), timezone=None)
     assert [(r["time_hours"], r["value_numeric"]) for r in result["raw_records"]] == [
         (0, 7.2),
         (1, 6.9),
@@ -46,7 +47,7 @@ def test_rejected_injection_is_listed_and_the_accepted_repeat_is_read():
         "A,1,2,Product,3,g/L,Validée\nB,2,1,Glucose,1,g/L,Validée"
     ).encode()
     draft = propose(data)
-    chosen = {"shape": "3:4", "unread_rows": "reject"}
+    chosen = {"shape": "3:4", "unread_rows": "reject", "series": "none"}
     result = execute(
         data, answer(draft, {q.id: chosen[q.kind] for q in draft.questions}), timezone=None
     )

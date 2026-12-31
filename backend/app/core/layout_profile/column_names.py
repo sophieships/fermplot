@@ -1,5 +1,7 @@
 """Column labels that distinguish measurements from units and sample metadata."""
 
+from __future__ import annotations
+
 import re
 from collections.abc import Iterable, Sequence
 
@@ -15,7 +17,6 @@ UNIT_NAME = re.compile(
     r"^(?:(?:engineering|eng|display|physical)[ _.-]*)?(?:units?|einheit|unit[ée]s?|uom|eu)$",
     re.IGNORECASE,
 )
-ROLE_NAME = re.compile(f"{TAG_NAME.pattern}|{UNIT_NAME.pattern}", re.IGNORECASE)
 COMMENT_NAME = re.compile(r"comment|note|remark|bemerkung|kommentar|bemærkning", re.IGNORECASE)
 VESSEL_NAME = re.compile(
     r"^(?:vessel|flask|well|batch|fermenter|reactor|tank|bioreactor|plate|"
@@ -28,7 +29,7 @@ SAMPLE_NAME = re.compile(
     re.IGNORECASE,
 )
 _STATUS = re.compile(
-    r"^(?:validation|status|quality|inj(?:ection)?\.?|(?:tr|retention time)\s*\(min\))$",
+    r"^(?:quality|inj(?:ection)?\.?|(?:tr|retention time)\s*\(min\))$",
     re.IGNORECASE,
 )
 _UNIT_TOKEN = re.compile(r"[%°/]|^(?:pH|rpm|vvm|s|min|h|[µmk]?g|m?l|[µmn]?m|au)$", re.I)
@@ -51,26 +52,33 @@ SAMPLE_TYPE = re.compile(r"^(?:(?:sample|well)[ _-]?type|class|role|kind|type)$"
 _DESCRIPTION = re.compile(r"^(?:tag[ _-]?)?(?:description|desc)$", re.I)
 
 
-def summary(header: Sequence[str]) -> bool:
+def count_columns(header: Sequence[str]) -> list[int]:
     words = {w for h in header for w in re.findall(r"[a-z]+", h.casefold())}
-    return bool(
-        words & {"mean", "average"} and words & {"sd", "stdev", "std"} and words & {"n", "count"}
-    )
+    if words & {"mean", "average", "avg"} and words & {"sd", "stdev", "std"}:
+        return [
+            p for p, h in enumerate(header) if h.strip().casefold() in {"n", "count", "replicates"}
+        ]
+    return []
 
 
-def check_raw(header: Sequence[str], has_time: bool) -> None:
-    if summary(header):
-        raise LayoutRefusal(
-            LAYOUT_NOT_TABULAR,
-            "This table contains averages and sample counts. Choose the original readings.",
-            {"reason": "summary"},
-        )
-    if not has_time and any(INSTRUMENT.search(h) for h in header):
-        raise LayoutRefusal(
-            LAYOUT_NOT_TABULAR,
-            "Which column gives sample time? Add sample times and their unit.",
-            {"reason": "sample_time"},
-        )
+def _replicates(cells: Iterable[tuple[int, str]]) -> bool:
+    found = False
+    for _, text in cells:
+        match = re.fullmatch(r"([0-9]{1,4})(?:[.,]0+)?", text)
+        if match is None or not 0 < int(match[1]) <= 1000:
+            return False
+        found = True
+    return found
+
+
+def check_raw(header: Sequence[str], filled: Sequence[Iterable[tuple[int, str]]]) -> None:
+    for p in count_columns(header):
+        if _replicates(filled[p]):
+            raise LayoutRefusal(
+                LAYOUT_NOT_TABULAR,
+                "This table contains averages and sample counts. Choose the original readings.",
+                {"reason": "summary"},
+            )
 
 
 _CORRECTED = re.compile(

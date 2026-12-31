@@ -9,9 +9,11 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.columns import (
+    UNREAD_TEXT_CHARS,
     AnalyteColumn,
     Column,
     NumberFormat,
+    RowLabels,
     Selection,
     SeriesKeyColumn,
     SourceQuality,
@@ -25,8 +27,6 @@ from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusa
 MAX_COLUMNS = 4_096
 MAX_SHEET_NAME_CHARS = 31
 REPORTED_PROBLEM_LIMIT = 20
-UNREAD_TEXTS = 100
-UNREAD_TEXT_CHARS = 100
 
 Encoding = Literal["utf-8", "utf-16", "cp1252", "latin-1"]
 Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
@@ -87,39 +87,25 @@ class Series(GrammarModel):
         return select
 
 
-class UnreadRows(GrammarModel):
-    """Skip rows whose trimmed ``columns[column]`` cell matches ``texts`` (case-sensitive)."""
-
-    column: int = Field(ge=0)
-    texts: tuple[Annotated[str, Field(min_length=1, max_length=UNREAD_TEXT_CHARS)], ...] = Field(
-        min_length=1, max_length=UNREAD_TEXTS
-    )
+class UnreadRows(RowLabels):
+    also: tuple[RowLabels, ...] = Field(default=(), exclude_if=lambda rules: not rules)
 
     reading: str | None = Field(
         default=None, min_length=1, max_length=UNREAD_TEXT_CHARS, exclude_if=lambda v: v is None
     )
 
+    def rules(self) -> tuple[RowLabels, ...]:
+        return (self, *self.also)
+
     @model_validator(mode="after")
     def _reading(self) -> Self:
+        if self.reading is not None and self.also:
+            raise ValueError("a variable-width record has one type column")
         if self.reading is not None and (
             self.reading != self.reading.strip() or self.reading in self.texts
         ):
             raise ValueError("the reading type must be trimmed and distinct from unread texts")
         return self
-
-    @field_validator("texts")
-    @classmethod
-    def _distinct_texts(cls, texts: tuple[str, ...]) -> tuple[str, ...]:
-        padded = sorted(text for text in texts if text != text.strip())
-        if padded:
-            raise ValueError(f"unread texts {padded} have surrounding whitespace")
-        repeated = sorted(text for text, count in Counter(texts).items() if count > 1)
-        if repeated:
-            raise ValueError(f"unread texts {repeated} repeat")
-        return tuple(sorted(texts))
-
-    def holds(self, text: str) -> bool:
-        return text.strip() in self.texts
 
 
 class TableLayout(GrammarModel):
@@ -187,7 +173,7 @@ class TableLayout(GrammarModel):
                 return Selection()
             checked = {key, *self.positions("identifier")}
             if self.unread_rows is not None:
-                checked.add(self.unread_rows.column)
+                checked.update(r.column for r in self.unread_rows.rules())
             elsewhere = frozenset(range(len(self.columns))) - checked
             return Selection(key=key, series=frozenset(series), elsewhere=elsewhere)
         labels = self.labels()
@@ -245,10 +231,12 @@ class LayoutProfile(TableLayout):
             blank = [i for i, c in enumerate(cells) if not c and self.columns[i].role != "unread"]
             if blank:
                 raise ValueError(f"{where}blank header cells {blank} are not unread")
-        if self.unread_rows is not None and self.unread_rows.column >= len(find):
-            raise ValueError(
-                f"unread_rows names column {self.unread_rows.column} of {len(find)} header cells"
-            )
+        if self.unread_rows:
+            for rule in self.unread_rows.rules():
+                if rule.column >= len(find):
+                    raise ValueError(
+                        f"unread_rows names column {rule.column} of {len(find)} header cells"
+                    )
         if (
             self.unread_rows
             and self.unread_rows.reading is not None

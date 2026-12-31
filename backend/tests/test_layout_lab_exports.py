@@ -128,8 +128,14 @@ def test_reference_rows_are_named_and_do_not_enter_the_curve():
 )
 def test_instrument_time_needs_a_sample_clock(instrument):
     raw = f"{instrument} (min),pH\n1,7\n2,6".encode()
-    with pytest.raises(LayoutRefusal, match="sample time"):
-        propose(raw)
+    if instrument in {"Run duration", "Acquisition time"}:
+        draft = propose(raw)
+        (question,) = draft.questions
+        result = execute(raw, answer(draft, {question.id: "process"}), timezone=None)
+        assert [r["time_hours"] for r in result["raw_records"]] == [1 / 60, 2 / 60]
+    else:
+        with pytest.raises(LayoutRefusal, match="sample time"):
+            propose(raw)
     raw = f"Culture (h),{instrument} (min),pH\n1,2,7\n2,3,6".encode()
     result = execute(raw, answer(propose(raw), {}), timezone=None)
     assert [(r["time_hours"], r["value_numeric"]) for r in result["raw_records"]] == [

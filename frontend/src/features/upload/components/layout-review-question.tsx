@@ -47,7 +47,8 @@ function reviewHeading(question: LayoutQuestion) {
   if (question.options[0]?.id === 'flag') return 'How should these quality codes be read?';
   if (question.options[0]?.id === 'zero_bad') return 'What do the quality codes mean?';
   if (question.options[0]?.id === 'omit') return 'Are these missing readings?';
-  if (question.options[0]?.id === 'reject') return 'Leave out rejected injections?';
+  if (question.options[0]?.id === 'reject') return 'Leave out the marked rows?';
+  if (question.options[0]?.id === 'process') return 'Does this clock measure process time?';
   if (question.options[0]?.id === 'unplaced') return 'No vessel named · where does this column go?';
   if (question.options[0]?.id === 'vessels') return 'Which columns belong to each vessel?';
   const fields = question.options[0]?.sets;
@@ -70,20 +71,34 @@ export function LayoutReviewQuestion({
   spanOf: (column: number) => ElapsedSpan | null;
 }) {
   const heading = reviewHeading(question);
-  if (question.kind === 'time_column' && !question.columns.length && question.options.length > 1) {
+  const manySeries =
+    question.kind === 'series' && !question.per_column && question.options.length > 6;
+  if (
+    manySeries ||
+    (question.kind === 'time_column' && !question.columns.length && question.options.length > 1)
+  ) {
+    const options = manySeries
+      ? [...question.options].sort((a, b) => Number(b.id === 'none') - Number(a.id === 'none'))
+      : question.options;
     return (
       <label className="grid max-w-sm gap-2 text-sm font-medium">
-        Which column holds time, starting in row 1?
+        {manySeries
+          ? 'Which series should be read?'
+          : 'Which column holds time, starting in row 1?'}
         <select
           className={SELECT_CLASS}
           value={answers[question.id] ?? ''}
           onChange={(event) => onAnswer(question.id, event.target.value)}
         >
           <option value="" disabled>
-            Choose a column and time unit
+            {manySeries ? 'Choose a series' : 'Choose a column and time unit'}
           </option>
-          {question.options.map((option) => (
-            <option key={option.id} value={option.id}>
+          {options.map((option) => (
+            <option
+              key={option.id}
+              value={option.id}
+              disabled={Object.keys(option.sets).length === 0 && !option.table}
+            >
               {option.label}
             </option>
           ))}

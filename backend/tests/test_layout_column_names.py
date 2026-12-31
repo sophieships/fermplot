@@ -28,9 +28,11 @@ def test_historian_preserves_engineering_units_per_tag(unit):
 
 
 @pytest.mark.parametrize("name", ["Bottle", "Sample ID", "Échantillon"])
-def test_repeated_sample_codes_do_not_split_one_run(name):
+def test_confirm_repeated_sample_codes_belong_to_one_run(name):
     data = f"Time (h),{name},pH\n0,S1,7\n1,S1,7.1\n2,S2,7.2\n3,S2,7.3".encode()
-    layout = answer(propose(data), {})
+    draft = propose(data)
+    (question,) = draft.questions
+    layout = answer(draft, {question.id: "none"})
     result = execute(data, layout, timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [7, 7.1, 7.2, 7.3]
 
@@ -75,7 +77,7 @@ def test_a_vessel_is_offered_only_as_a_series_key(headers):
     unit = ",g/L" if headers.endswith("Unit") else ""
     data = f"Time (h),{headers}\n0,R1,6{unit}\n1,R2,8{unit}\n2,R1,7{unit}\n3,R2,9{unit}".encode()
     draft = propose(data)
-    assert [q.kind for q in draft.questions] == (["identifier", "series"] if unit else ["series"])
+    assert [q.kind for q in draft.questions] == ["series"]
     assert [o.id for o in draft.questions[-1].options] == ["1:R1", "1:R2", "none"]
     layout = answer(
         draft, {q.id: "1:R1" if q.kind == "series" else "unread" for q in draft.questions}

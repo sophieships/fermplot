@@ -42,6 +42,7 @@ def test_a_header_that_fits_one_parser_names_that_kind(
         b"Time (h),DO (%),Quality\n0,43,192\n1,-999,0\n",
         b"Time (h),DO (%)\n0,44\n1,9999\n2,9999\n",
         b"Time (h),Vessel,pH\n0,1,7\n1,2,6\n",
+        b"Time (h),Status,pH\n0,F1,7\n1,F2,6\n",
         b"Time (h),R1 pH,R2 pH\n0,7,6\n",
         b"Time (h),0,1\npH,7,6\n",
         b"Time (h),pH\n0,6\nTime (h),pH\n1,7\n",

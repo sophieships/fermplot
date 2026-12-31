@@ -48,14 +48,20 @@ it('lists quality decisions next to the affected rows', async () => {
     ...readings,
     accounting: previewAccounting({
       first_column: 0,
-      source_marks: [
-        { column: 1, reason: 'bad', count: 1, rows: [3] },
-        { column: 1, reason: 'questionable', count: 2, rows: [5, 8] },
+      omissions: [
+        {
+          code: 'source_excluded',
+          reason: 'marked bad by the instrument',
+          sheet: null,
+          count: 1,
+          items: [{ row: 3, cell: 'R3C2', channel: 'pH', text: '4', time_text: '1' }],
+        },
       ],
+      source_marks: [{ column: 1, reason: 'questionable', count: 2, rows: [5, 8] }],
     }),
   });
   openReview('Historian.csv');
-  expect(await screen.findByText('Column 2 · 1 left out for bad quality · rows 3')).toBeVisible();
+  expect(await screen.findByText(/1 · marked bad by the instrument/)).toBeVisible();
   expect(
     screen.getByText('Column 2 · 2 kept and flagged as questionable · rows 5, 8')
   ).toBeVisible();

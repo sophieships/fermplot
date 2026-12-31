@@ -149,7 +149,8 @@ def test_a_blank_time_in_a_row_not_listed_is_reported(kind):
     extra = ("BC12,BC12_5,,18,13", ["BC12", "BC12_5", None, 18, 13])
 
     result = execute(_file(kind, extra), _layout(kind, unread_rows=FEED), timezone=None)
-    (group,) = result["metadata"]["accounting"]["omissions"]
+    excluded, group = result["metadata"]["accounting"]["omissions"]
+    assert excluded["items"][0]["text"] == "BC12_Feed"
     assert group["code"] == "time_missing"
     assert [item["text"] for item in group["items"]] == ["18", "13"]
 
@@ -280,7 +281,7 @@ def _unread_question(proposal: Proposal) -> Question | None:
 
 
 def _answered(proposal: Proposal, unread: str):
-    answers = {q.id: unread if q.kind == "unread_rows" else "unread" for q in proposal.questions}
+    answers = {q.id: unread if q.kind == "unread_rows" else "none" for q in proposal.questions}
     return answer(proposal, answers)
 
 
@@ -324,7 +325,7 @@ def test_no_rows_are_offered_unread_unless_one_text_column_labels_only_them(rows
 
     result = execute(data, _answered(proposal, "unread"), timezone=None)
 
-    assert [question.kind for question in proposal.questions] == ["identifier"]
+    assert [question.kind for question in proposal.questions] == ["series"]
     groups = result["metadata"]["accounting"].get("omissions", [])
     assert [group["code"] for group in groups] == ([refusal] if refusal else [])
 
@@ -387,13 +388,17 @@ def test_a_note_past_the_workbook_table_that_repeats_the_label_still_lets_it_be_
 def test_rows_blank_in_every_clock_an_open_question_offers_are_asked_about(clock):
     data = "\n".join([*TWO_CLOCKS, ""]).encode()
     proposal = propose(data)
-    chosen = {"time_column": clock, "unread_rows": "unread"}
+    chosen = {"time_column": clock, "unread_rows": "unread", "series": "none"}
 
     answers = {question.id: chosen[question.kind] for question in proposal.questions}
     result = execute(data, answer(proposal, answers), timezone=None)
 
-    assert [question.kind for question in proposal.questions] == ["time_column", "unread_rows"]
-    assert proposal.questions[1].options[0].sets == {
+    assert [question.kind for question in proposal.questions] == [
+        "time_column",
+        "series",
+        "unread_rows",
+    ]
+    assert proposal.questions[-1].options[0].sets == {
         "unread_rows": {"column": 0, "texts": ["BC12_Feed"]}
     }
     assert result["success"], result.get("error")

@@ -207,11 +207,39 @@ class SampleStorageColumn(GrammarModel):
     ] = None
 
 
+UNREAD_TEXTS = 100
+UNREAD_TEXT_CHARS = 100
+
+
+class RowLabels(GrammarModel):
+    """Skip rows whose trimmed ``columns[column]`` cell matches ``texts`` (case-sensitive)."""
+
+    column: int = Field(ge=0)
+    texts: tuple[Annotated[str, Field(min_length=1, max_length=UNREAD_TEXT_CHARS)], ...] = Field(
+        min_length=1, max_length=UNREAD_TEXTS
+    )
+
+    @field_validator("texts")
+    @classmethod
+    def _distinct_texts(cls, texts: tuple[str, ...]) -> tuple[str, ...]:
+        padded = sorted(text for text in texts if text != text.strip())
+        if padded:
+            raise ValueError(f"unread texts {padded} have surrounding whitespace")
+        repeated = sorted(text for text, count in Counter(texts).items() if count > 1)
+        if repeated:
+            raise ValueError(f"unread texts {repeated} repeat")
+        return tuple(sorted(texts))
+
+    def holds(self, text: str) -> bool:
+        return text.strip() in self.texts
+
+
 class UnreadColumn(GrammarModel):
     """A column that cannot be read as numbers, with the reason."""
 
     role: Literal["unread"]
     reason: UnreadReason
+    repeated: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 Column = Annotated[
@@ -283,10 +311,13 @@ class SourceQuality(GrammarModel):
     pairs: tuple[tuple[Position, Position], ...] = ()
     exclude: tuple[tuple[Position, str], ...] = ()
     zero_good: tuple[tuple[Position, bool], ...] = ()
+    uncertain_codes: tuple[Position, ...] = Field(default=(), exclude_if=lambda v: not v)
     unknown: Literal["questionable", "bad"] = "questionable"
 
     def validate_positions(self, width: int) -> None:
-        if any(max(p, q) >= width or p == q for p, q in self.pairs) or any(
-            p >= width for p, _ in (*self.exclude, *self.zero_good)
+        if (
+            any(q >= width for q in self.uncertain_codes)
+            or any(max(p, q) >= width or p == q for p, q in self.pairs)
+            or any(p >= width for p, _ in (*self.exclude, *self.zero_good))
         ):
             raise ValueError("a quality rule names an invalid column")

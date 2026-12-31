@@ -141,14 +141,19 @@ The preview and confirmation routes are documented in OpenAPI under
   an engineering unit uses each row's unit for that tag.
   Confirm the time scale on a LabVIEW X axis. Pair a slash-separated date
   with an explicit UTC clock and choose day or month first when both fit.
-  Instrument acquisition, integration and retention times describe the assay.
-  Supply the sample collection time for the process curve. Use the original
-  readings for a table that reports means, standard deviations and counts.
+  If acquisition time or run duration is the only clock, confirm that it
+  measures process time. For integration and retention times, supply a
+  separate sample collection time. Use original readings for a table that
+  reports means, standard deviations and replicate counts.
   Use **Setpoint** to leave out a constant target. Check the rows labeled as
   blanks, standards, controls or rejected injections in the preview.
   Choose the table by its source rows or columns. Tables can start below
   instrument notes. When a well name repeats on different plates, select
-  plate and well together. A return to zero within a vessel starts a new run.
+  plate and well together. Confirm whether changing labels name separate
+  series, even when the sample times differ. A return to zero starts one new
+  run per vessel across all channels. Reference rows cannot restart the clock.
+  Review a saved layout again for new control or rejection labels, or if a
+  previously unique sample name repeats.
   Repeated key-value preambles appear as metadata ranges in table selection.
   A named quality column applies to its measurement. A single generic quality
   column applies to the whole row. If each measurement has a separate quality
@@ -156,7 +161,9 @@ The preview and confirmation routes are documented in OpenAPI under
   omitted. Questionable readings stay in the series as suspect. Check counts
   and row numbers in the preview. For OPC quality bytes, 0–63 mean bad,
   64–127 mean uncertain and 192–255 mean good. Confirm binary codes and
-  review unknown codes or repeated values such as −999 and 9999. A changed
+  check low status codes when the column does not say quality. Review
+  repeated values such as −999 and 9999 even on sensors with quality marks.
+  The preview lists excluded rows and unreadable cells together. A changed
   file with new quality marks or missing codes needs its own review.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
