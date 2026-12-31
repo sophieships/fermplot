@@ -1,6 +1,5 @@
 import type { EChartsInstance } from 'echarts-for-react';
 import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from 'react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -16,6 +15,7 @@ import type { RunEligibilityExclusion, RunQualityExclusion } from '@/lib/api/end
 import { logError } from '@/lib/error-utils';
 import { acquisitionDetailLabel, type SeriesDescriptor } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
+import { toast } from '@/lib/toast';
 import type { ScientificProvenance } from './chart-export-provenance';
 import type { FigureSource } from './export-run-chart';
 import { FLAGGED_MARKER_SERIES_ID } from './flagged-markers';

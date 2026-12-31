@@ -64,6 +64,7 @@ export function MetricsPage() {
 
   const {
     sortedGroups,
+    approvedCodes,
     total,
     offset,
     setOffset,
@@ -108,7 +109,8 @@ export function MetricsPage() {
     setDeletingCode(null);
   };
 
-  const handleFormSuccess = () => {
+  const handleFormSuccess = (code: string) => {
+    selectMetric(code);
     setFormOpen(false);
     setEditingMetric(undefined);
   };
@@ -181,6 +183,7 @@ export function MetricsPage() {
                     {hasGroups ? (
                       <MetricsList
                         groups={sortedGroups}
+                        approvedCodes={approvedCodes}
                         selectedMetricCode={selectedMetricCode ?? null}
                         onSelectMetric={selectMetric}
                       />

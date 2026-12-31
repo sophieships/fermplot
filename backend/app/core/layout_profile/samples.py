@@ -177,8 +177,9 @@ class _SampleExecution(_Execution):
         for position, (metric, unit) in self.analytes.items():
             cell = cells[position]
             text = cell_text(cell)
-            if isinstance(cell, str) and is_missing(cell, self.missing):
+            if not text.strip():
                 continue
+            missing = isinstance(cell, str) and is_missing(cell, self.missing)
             not_detected = isinstance(cell, str) and cell.strip().casefold() in NONDETECTS
             percent = (
                 cell.rstrip().endswith("%")
@@ -186,19 +187,19 @@ class _SampleExecution(_Execution):
                 else cell.percent_format is not None
             )
             mixed = (position, "") in self.percents and not percent
-            if not_detected or mixed:
-                error = self._refuse(
-                    "not_detected" if not_detected else LAYOUT_DISPLAY_SCALED,
-                    "Not detected"
-                    if not_detected
-                    else "Plain number in a column with Excel percentages",
-                    index,
-                    position,
-                    text,
-                    "value",
-                )
-                self.omissions.add(
-                    error,
+            if missing or not_detected or mixed:
+                if missing:
+                    reason = ("value_not_numeric", "Missing value")
+                elif not_detected:
+                    reason = ("not_detected", "Not detected")
+                else:
+                    reason = (
+                        LAYOUT_DISPLAY_SCALED,
+                        "Plain number in a column with Excel percentages",
+                    )
+                self.omissions.record(
+                    reason,
+                    index + 1,
                     metric,
                     text,
                     position,

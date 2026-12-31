@@ -52,7 +52,7 @@ def declared_evaporation(
             return channels.get(metric_id)
         case EvaporationFromRate(g_per_h=g_per_h):
             return g_per_h
-    return 0.0
+    return None
 
 
 def _reconstructed_volume(
@@ -79,7 +79,11 @@ def _reconstructed_volume(
         oxygen_in_g=gas_totals.net_oxygen_uptake_g if gas_totals is not None else None,
         density=declared_density(declaration.density, channels),
         broth_density=DensitySeries(broth_density) if broth_density is not None else None,
-        evaporation=declared_evaporation(declaration, channels),
+        evaporation=(
+            declared_evaporation(declaration, channels)
+            if declaration.evaporation is not None
+            else 0.0
+        ),
     )
 
 

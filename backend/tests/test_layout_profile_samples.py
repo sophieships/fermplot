@@ -345,7 +345,11 @@ def test_a_typed_analyte_number_is_read_as_stored_under_a_decimal_comma():
 def test_a_typed_analyte_zero_is_read_where_a_text_zero_is_a_missing_marker():
     read = _sheet_samples([["S1", 0, 0, None, None], ["S2", 1, "0", 1, None]], missing=("0",))
 
-    assert read == [(2, "S1", "glucose", 0.0), (3, "S2", "lactate_conc", 1.0)]
+    assert read == [
+        (2, "S1", "glucose", 0.0),
+        (3, "S2", "glucose", None),
+        (3, "S2", "lactate_conc", 1.0),
+    ]
 
 
 def test_a_typed_analyte_number_whose_format_scales_its_display_refuses():
@@ -459,5 +463,7 @@ def test_early_non_detects_count_as_read_and_declared_markers_take_priority():
             missing=missing,
         )
         assay = read_samples(data, layout, timezone=None)
-        assert [r.value for r in assay.rows] == ([0.9] if missing else [None, None, 0.9])
-        assert [g["count"] for g in assay.omissions] == ([] if missing else [2])
+        assert [r.value for r in assay.rows] == [None, None, 0.9]
+        (group,) = assay.omissions
+        assert group["count"] == 2
+        assert group["reason"] == ("Missing value" if missing else "Not detected")
