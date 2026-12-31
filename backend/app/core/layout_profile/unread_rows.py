@@ -9,7 +9,8 @@ from typing import Any
 
 from app.core.elapsed import elapsed_hours
 from app.core.layout_profile.cells import When, moment
-from app.core.layout_profile.grammar import MAX_COLUMNS, UNREAD_TEXTS, UnreadRows
+from app.core.layout_profile.columns import UNREAD_TEXTS
+from app.core.layout_profile.grammar import MAX_COLUMNS, UnreadRows
 from app.core.layout_profile.refusal import (
     ECHO_CHARS,
     LAYOUT_CELL_ERROR,
@@ -47,14 +48,19 @@ class Unread:
         self.rows: list[int] = []
         self.shown: list[dict[str, object]] = []
         self.room = SHOWN_ROOM
-        self.found: set[str] = set()
+        self.found: set[tuple[int, str]] = set()
+        self.matches: list[tuple[int, str]] = []
 
     def holds(self, index: int, cells: Sequence[Cell]) -> bool:
         """Return whether the row is unread, noting its row and its text when it is."""
         if self.rule is None:
             return False
-        text = cell_text(cells[self.rule.column]).strip()
-        if not self.rule.holds(text):
+        self.matches = [
+            (r.column, t)
+            for r in self.rule.rules()
+            if r.holds(t := cell_text(cells[r.column]).strip())
+        ]
+        if not self.matches:
             return False
         self.rows.append(index + 1)
         if len(self.shown) < SHOWN_ROWS and self.room >= 0:
@@ -62,7 +68,7 @@ class Unread:
             self.room -= sum(len(cell) + 1 for cell in cut)
             if self.room >= 0:
                 self.shown.append({"row": index + 1, "cells": cut})
-        self.found.add(text)
+        self.found.update(self.matches)
         return True
 
     def require_texts(self) -> None:
@@ -74,9 +80,11 @@ class Unread:
         """
         if self.rule is None:
             return
-        absent = [text for text in self.rule.texts if text not in self.found]
-        if absent:
-            position = self.rule.column
+        for rule in self.rule.rules():
+            position = rule.column
+            absent = [t for t in rule.texts if (position, t) not in self.found]
+            if not absent:
+                continue
             column, text = echo(self.find[position]), echo(absent[0])
             raise LayoutRefusal(
                 LAYOUT_UNREAD_TEXT_ABSENT,
@@ -119,6 +127,7 @@ class Omissions:
         tag: str | None,
         field: str,
         refuse: Callable[..., LayoutRefusal],
+        across: Callable[[int, int], dict[str, str]] | None,
     ) -> None:
         clock = position if tag is None else (position, tag)
         prior = self.previous.get(clock)
@@ -126,9 +135,12 @@ class Omissions:
         previous = prior[2] if prior is not None else None
         if prior is not None and moment(when) < moment(prior[2]):
             previous_index, previous_text, _ = prior
+            where = (
+                across(previous_index, position)["cell"] if across else f"row {previous_index + 1}"
+            )
             raise refuse(
                 CLOCK_RESTART,
-                f"is earlier than {echo(previous_text)!r} in row {previous_index + 1}",
+                f"is earlier than {echo(previous_text)!r} in {where}",
                 index,
                 position,
                 text,
@@ -183,11 +195,33 @@ class Omissions:
         if self.first is None:
             self.first = error
         self.count += 1
-        context = error.context
-        key = error.code, str(context["rule"])
-        self.channels.add(channel)
-        group = self._group(error.code, str(context["rule"]), where)
-        row = context["row"]
+        row = error.context["row"]
+        assert isinstance(row, int)
+        self.record(
+            (error.code, str(error.context["rule"])),
+            row,
+            channel,
+            text,
+            position,
+            where,
+            time_text,
+        )
+
+    def record(
+        self,
+        key: tuple[str, str],
+        row: int,
+        channel: str,
+        text: str,
+        position: int,
+        where: dict[str, str],
+        time_text: str,
+        *,
+        label: bool = False,
+    ) -> None:
+        if not label:
+            self.channels.add(channel)
+        group = self._group(*key, where)
         group["count"] += 1
         if self.offset is not None:
             counts = self.common.setdefault(key, Counter())

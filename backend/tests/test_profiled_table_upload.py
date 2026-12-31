@@ -431,3 +431,20 @@ def test_two_different_samples_at_one_instant_survive_ingestion(ingest_env, clie
     job_id = response.json()["job_id"]
     _run_worker()
     assert [r[2] for r in _records(job_id)] == [6, 7, 8]
+
+
+def test_instrument_quality_survives_upload_and_ingestion(client, ingest_env):
+    data = b"Time (h),pH,Quality\n0,7,Good\n1,-999,Bad\n2,7.1,Questionable"
+    layout = answer(propose(data), {}).model_dump(mode="json")
+    response = _upload(client, ingest_env, create_run("Instrument quality"), data, layout)
+    assert response.status_code == 202, response.text
+    _run_worker()
+    with SessionLocal() as db:
+        channel = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.ingestion_job_id == UUID(response.json()["job_id"]))
+            .one()
+        )
+        assert channel.value == pytest.approx([7, 7.1])
+        assert channel.flag_detail is not None
+        assert [flag["rule"] for flag in channel.flag_detail["3"]] == ["source_quality"]

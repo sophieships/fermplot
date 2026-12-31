@@ -10,6 +10,7 @@ from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, When
 from app.core.layout_profile.columns import (
     Column,
     ElapsedDate,
+    NumberFormat,
     SeriesKeyColumn,
     TagColumn,
     TimeColumn,
@@ -22,7 +23,6 @@ from app.core.layout_profile.grammar import (
     MAX_COLUMNS,
     Container,
     Header,
-    NumberFormat,
     TableLayout,
     WorkbookContainer,
 )

@@ -127,6 +127,13 @@ function Selection({
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
       <ClockReviewNote review={accounting.clock_review} />
       <ExcelTimeNote rows={accounting.excel_time_rows} />
+      {accounting.source_marks?.map(({ column, count, reason, rows }) => (
+        <div key={`${column}-${reason}`} className="text-sm">
+          Column {accounting.first_column + column + 1} · {count} kept and flagged as questionable ·
+          rows {rows.join(', ')}
+          {count > rows.length ? '…' : ''}
+        </div>
+      ))}
       {accounting.missing_channels?.length ? (
         <p className="text-warning">
           No readings kept for {accounting.missing_channels.join(', ')}

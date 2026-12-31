@@ -114,6 +114,14 @@ function profileDocument(fields: LayoutFields): LayoutFields {
     { length: width },
     (_, position) => fields[`columns.${position}`] ?? null
   );
+  if (fields['header.unnamed']) {
+    const clock = columns.findIndex((role) => asRecord(role)?.role === 'time');
+    return {
+      ...document,
+      ...nested,
+      columns: columns.map((role) => role ?? { role: 'value', time_column: clock }),
+    };
+  }
   return { ...document, ...nested, columns };
 }
 
@@ -125,6 +133,7 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unknownQuestion = false;
   for (const question of proposal.questions) {
     if (!applies(question, fields)) continue;
+    if (question.options[0]?.id === 'unplaced' && !fields.series) continue;
     if (questionHeading(question.kind) === undefined) {
       unknownQuestion = true;
       continue;
@@ -144,7 +153,13 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
             ? { [path]: option.sets[path] }
             : {};
       if (Object.keys(sets).length === 0) unreadable ??= option.label;
-      Object.assign(fields, sets);
+      for (const [path, value] of Object.entries(sets)) {
+        const role = asRecord(value);
+        fields[path] =
+          path.startsWith('columns.') && role?.series
+            ? { ...asRecord(fields[path]), ...role }
+            : value;
+      }
     }
   }
   const profile =

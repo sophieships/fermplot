@@ -194,7 +194,7 @@ def queue_destination_upload(
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
         if staged.source_profile_revision_id is not None:
             check_upload_revision(
-                db, workspace_id, staged.source_profile_revision_id, staged.checksum
+                db, workspace_id, staged.source_profile_revision_id, staged.checksum, staged.path
             )
         run_name = new_run_name(db, safe_name, staged.source_profile_revision_id, claimed)
         if claimed is not None:

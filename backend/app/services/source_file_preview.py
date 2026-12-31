@@ -115,7 +115,9 @@ def admit_size(row: StagedSourceFile, container: str, *, limit: int = MAX_FILE_S
         raise _past_bound("bytes", limit, row.size_bytes)
 
 
-def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead]:
+def _selected_sample(
+    records: list[RawRecord], left: int, across: int | None
+) -> list[SourceCellRead]:
     sample = []
     for index, readings in islice(groupby(records, key=lambda r: r["row_index"]), 3):
         cells: dict[int, str] = {}
@@ -124,6 +126,8 @@ def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead
             cells[record["column_position"]] = record["value_raw"]
         sample.extend(
             SourceCellRead(row=index + 1, column=left + position, text=echo(text))
+            if across is None
+            else SourceCellRead(row=across + position + 1, column=index, text=echo(text))
             for position, text in sorted(cells.items())
         )
     return sample
@@ -131,7 +135,9 @@ def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead
 
 def _reading(record: RawRecord) -> ReadingRead:
     return ReadingRead(
-        row=record["row_index"] + 1,
+        row=int(
+            (record.get("channel_descriptor") or {}).get("source_row") or record["row_index"] + 1
+        ),
         time_hours=record["time_hours"],
         ts_utc=record["ts_utc"],
         value=record["value_numeric"],
@@ -403,7 +409,9 @@ def _read_preview(
             omissions=omission_page(metadata["accounting"].get("omissions", []), omission_offset),
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
-            selected_sample=_selected_sample(result["raw_records"], metadata["first_column"]),
+            selected_sample=_selected_sample(
+                result["raw_records"], metadata["first_column"], profile.header.across
+            ),
             **{
                 key: value
                 for key, value in metadata["accounting"].items()

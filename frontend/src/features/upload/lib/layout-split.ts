@@ -1,3 +1,4 @@
+import type { SourceFileInspection } from '@/lib/api/endpoints/source-files';
 import { importText } from '@/lib/import-message';
 import type { SourceFileSplitBody, SplitRowBody } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
@@ -44,6 +45,50 @@ export function splitLayout(profile: LayoutFields): LayoutFields | null {
   return profile.target === 'timeseries' && (keyed || profile.blocks)
     ? { ...profile, series: null }
     : null;
+}
+
+export function splitSheets(
+  profile: LayoutFields,
+  inspection: SourceFileInspection
+): LayoutFields | null {
+  const { container, groups, sheets } = inspection;
+  if (
+    container?.kind !== 'workbook' ||
+    profile.target !== 'timeseries' ||
+    profile.unread_rows ||
+    profile.series ||
+    splitLayout(profile)
+  )
+    return null;
+  const header = isRecord(profile.header) ? profile.header : null;
+  if (!header || header.unnamed || header.repeat || typeof header.across === 'number') return null;
+  const names = groups.find((group) => group.includes(container.sheet));
+  const read = sheets
+    .filter(
+      (sheet) => names?.includes(sheet.name) && !sheet.hidden && !sheet.unlikely && !sheet.refusal
+    )
+    .map((sheet) => ({ marker: sheet.name }));
+  return read.length > 1 && read.some((item) => item.marker === container.sheet)
+    ? { ...profile, series: null, blocks: { source: 'sheets', read } }
+    : null;
+}
+
+export function skippedSheets(profile: LayoutFields, inspection: SourceFileInspection) {
+  if (!isRecord(profile.blocks) || profile.blocks.source !== 'sheets') return [];
+  const included = new Set(
+    Array.isArray(profile.blocks.read)
+      ? profile.blocks.read.map((part: unknown) => (isRecord(part) ? part.marker : null))
+      : []
+  );
+  return inspection.sheets
+    .filter((sheet) => !included.has(sheet.name))
+    .map((sheet) => ({
+      name: sheet.name,
+      reason: sheet.hidden
+        ? 'Hidden sheet'
+        : (sheet.refusal?.message ??
+          (sheet.unlikely ? 'No matching table' : 'Different columns or units')),
+    }));
 }
 
 function placeKey(place: SplitPlace, runsShared: boolean): string | null {

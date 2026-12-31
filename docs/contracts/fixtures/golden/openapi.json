@@ -488,6 +488,13 @@
             ],
             "title": "Sheet Hidden"
           },
+          "source_marks": {
+            "items": {
+              "$ref": "#/components/schemas/SourceMarkRead"
+            },
+            "title": "Source Marks",
+            "type": "array"
+          },
           "total_rows": {
             "title": "Total Rows",
             "type": "integer"
@@ -532,6 +539,7 @@
           "blank_rows",
           "unread_row_numbers",
           "unread_sample",
+          "source_marks",
           "rows_outside_block",
           "block_sample",
           "sheet",
@@ -48810,6 +48818,17 @@
         "additionalProperties": false,
         "description": "A parser row and channel within one retained source.",
         "properties": {
+          "cell": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cell"
+          },
           "column_name": {
             "minLength": 1,
             "title": "Column Name",
@@ -50049,6 +50068,43 @@
           "fingerprint"
         ],
         "title": "SourceInterpretationResponse",
+        "type": "object"
+      },
+      "SourceMarkRead": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "bad",
+              "questionable",
+              "placeholder"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "column",
+          "reason",
+          "count",
+          "rows"
+        ],
+        "title": "SourceMarkRead",
         "type": "object"
       },
       "SourcePreviewPending": {

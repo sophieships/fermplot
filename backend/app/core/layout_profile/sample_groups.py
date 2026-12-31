@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
+from app.core.layout_profile.column_names import SAMPLE_NAME
 from app.core.layout_profile.columns import TimeColumn, Timestamp
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile, Selection
@@ -20,19 +21,13 @@ from app.core.layout_profile.workbook import SheetTable
 from app.core.layout_profile.workbook_cells import Cell as SourceCell
 from app.core.layout_profile.workbook_cells import cell_text
 
-_SAMPLE = re.compile(r"sample(?:[ _-]?(?:id|name|code|number|no\.?))?|sample[ _-]?#", re.I)
-
-
-def sample_column(name: str) -> bool:
-    return _SAMPLE.fullmatch(name.split(" / ")[-1]) is not None
-
 
 def _number(text: str) -> str:
     return text.rstrip("0").rstrip(".") if re.fullmatch(r"[+-]?\d+\.\d+", text) else text
 
 
 def _sample_columns(names: Sequence[str]) -> list[int]:
-    return [p for p, name in enumerate(names) if sample_column(name)]
+    return [p for p, name in enumerate(names) if SAMPLE_NAME.fullmatch(name.split(" / ")[-1])]
 
 
 def _reading(text: str) -> bool:
@@ -121,12 +116,13 @@ class ReviewedRows:
     skipped: dict[int, set[int]]
     results: list[int]
 
-    def exclude(self, index: int, cells: list[str] | list[SourceCell]) -> bool:
+    def remaining(self, index: int, cells: Sequence[SourceCell]) -> Sequence[SourceCell] | None:
         if index not in self.skipped:
-            return False
+            return cells
+        kept = list(cells)
         for position in self.skipped[index]:
-            cells[position] = ""
-        return not any(cell_text(cells[p]).strip() for p in self.results)
+            kept[position] = ""
+        return kept if any(cell_text(kept[p]).strip() for p in self.results) else None
 
 
 def review_rows(
@@ -161,7 +157,7 @@ def review_rows(
                 continue
             row = tuple(cell_text(c).strip() for c in cells)
             rule = profile.unread_rows
-            if rule is not None and rule.holds(row[rule.column]):
+            if rule is not None and any(r.holds(row[r.column]) for r in rule.rules()):
                 continue
             if selected.key is not None and row[selected.key] not in selected.series:
                 continue

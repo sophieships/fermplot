@@ -794,7 +794,17 @@ class IngestionPipeline:
         normalization_failed = norm_metadata is not None and not norm_metadata.get(
             "unit_normalized", True
         )
-        quality = "suspect" if normalization_failed else "good"
+        questionable = (raw.raw_metadata or {}).get("questionable")
+        quality = "suspect" if normalization_failed or questionable else "good"
+        flags = None
+        if questionable:
+            flags = [
+                build_validation_flag(
+                    rule="source_quality",
+                    severity="warn",
+                    message="Instrument marked this reading questionable",
+                )
+            ]
 
         return NormalizedPoint(
             job_id=raw.job_id,
@@ -819,6 +829,7 @@ class IngestionPipeline:
             original_value=raw.value_numeric,
             value_condition=raw.value_condition,
             quality=quality,
+            validation_flags=flags,
             norm_metadata=norm_metadata,
         )
 
@@ -1012,7 +1023,7 @@ class IngestionPipeline:
                 ),
                 **{
                     k: accounting[k]
-                    for k in ("excel_time_rows", "omissions", "clock_review")
+                    for k in ("excel_time_rows", "omissions", "source_marks", "clock_review")
                     if k in accounting
                 },
                 "total_rows": result["metadata"].get("total_rows", 0),
@@ -1388,13 +1399,15 @@ class IngestionPipeline:
                 rows,
                 key=lambda row: (row.time_hours is None, row.time_hours or 0.0),
             )
-            for row in sorted_rows:
-                row.validation_flags = None
             points = RulePoints.of(
                 [row.time_hours for row in sorted_rows],
                 [row.value_numeric for row in sorted_rows],
             )
-            row_flags: dict[int, list[ValidationFlag]] = {}
+            row_flags = {
+                p: list(row.validation_flags)
+                for p, row in enumerate(sorted_rows)
+                if row.validation_flags is not None
+            }
             for evaluation in engine.evaluate(points, mt, mt.quality_rules):
                 position = evaluation["point"]
                 row = sorted_rows[position]
