@@ -5,7 +5,13 @@ import { fileIdentity, StageFiles } from '@/features/upload';
 import { logError } from '@/lib/error-utils';
 import { useDropStage } from '../hooks/use-drop-stage';
 import type { DropItem } from '../lib/drop';
-import { fileProblem, type Reading, readDrop, readingLabel } from '../lib/drop-reading';
+import {
+  duplicateFiles,
+  fileProblem,
+  type Reading,
+  readDrop,
+  readingLabel,
+} from '../lib/drop-reading';
 
 export function ExperimentDrop({
   items,
@@ -15,11 +21,10 @@ export function ExperimentDrop({
   remove: (item: DropItem) => void;
 }) {
   const [readings, setReadings] = useState(new Map<File, Reading>());
-  const seen = useRef(new Set<string>());
   const staging = useDropStage(async (file, id) => {
     let read: Reading;
     try {
-      read = await readDrop(file, id, seen.current);
+      read = await readDrop(file, id);
     } catch (error) {
       logError(error, { operation: 'inspectDrop' });
       read = { id, digest: '', error: fileProblem(error) };
@@ -27,6 +32,7 @@ export function ExperimentDrop({
     setReadings((current) => new Map(current).set(file, read));
   });
   const files = items.flatMap((row) => ('file' in row ? [row.file] : []));
+  const duplicates = duplicateFiles(files, readings);
   const started = useRef(new Set<File>());
   useEffect(() => {
     if (staging.busy) return;
@@ -35,9 +41,8 @@ export function ExperimentDrop({
     for (const file of pending) started.current.add(file);
     void staging.stage(pending);
   }, [files, staging]);
-  async function discard(item: DropItem, file: File | null, read?: Reading | null) {
+  async function discard(item: DropItem, file: File | null) {
     if (file && !(await staging.discard(file))) return;
-    if (read && !read.error) seen.current.delete(read.digest);
     remove(item);
   }
   return (
@@ -48,7 +53,11 @@ export function ExperimentDrop({
           const file = 'file' in item ? item.file : null;
           const read = file ? readings.get(file) : null;
           const problem =
-            'error' in item ? item.error : (staging.outcomeOf(item.file) ?? read?.error);
+            'error' in item
+              ? item.error
+              : duplicates.has(item.file)
+                ? 'Already in this drop.'
+                : (staging.outcomeOf(item.file) ?? read?.error);
           return (
             <li
               className="flex items-start justify-between gap-2 py-3 text-sm"
@@ -79,7 +88,7 @@ export function ExperimentDrop({
                 size="sm"
                 aria-label={'Remove ' + item.path}
                 disabled={staging.busy}
-                onClick={() => void discard(item, file, read)}
+                onClick={() => void discard(item, file)}
               >
                 Remove
               </Button>

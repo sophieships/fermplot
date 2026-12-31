@@ -14,6 +14,7 @@ export interface Reading {
   inspection?: SourceFileInspection;
   duplicate?: string;
   processing?: boolean;
+  failedRun?: string;
   kind?: ReadAs;
   suggestion?: AssayReaderName;
   error?: string;
@@ -37,16 +38,30 @@ export function fileProblem(error: unknown) {
   return getApiErrorMessage(error);
 }
 
-export async function readDrop(file: File, id: string, seen: Set<string>): Promise<Reading> {
+export function duplicateFiles(files: File[], readings: Map<File, Reading>) {
+  const seen = new Set<string>();
+  const duplicates = new Set<File>();
+  for (const file of files) {
+    const read = readings.get(file);
+    if (!read?.digest || read.error || read.duplicate) continue;
+    if (seen.has(read.digest)) duplicates.add(file);
+    seen.add(read.digest);
+  }
+  return duplicates;
+}
+
+export async function readDrop(file: File, id: string): Promise<Reading> {
   const detail = await sourceFilesAPI.get(id);
-  const row = { id, digest: detail.sha256 };
   const previous = detail.ingested_source;
+  const row = {
+    id,
+    digest: detail.sha256,
+    failedRun: previous?.status === 'failed' ? previous.run_id : undefined,
+  };
   if (previous && previous.status !== 'failed')
     return { ...row, duplicate: previous.run_id, processing: previous.status === 'processing' };
-  if (seen.has(detail.sha256)) return { ...row, error: 'Already in this drop.' };
   const header = /\.(txt|csv)$/i.test(file.name) ? await uploadAPI.inferFileKind(file) : null;
   if (header?.reader && isAssayReader(header.reader)) {
-    seen.add(detail.sha256);
     return { ...row, kind: header.reader };
   }
   const plain = header?.file_kind && /\.csv$/i.test(file.name) ? header.file_kind : undefined;
@@ -55,12 +70,10 @@ export async function readDrop(file: File, id: string, seen: Set<string>): Promi
     inspection = await sourceFilesAPI.inspect(id, { sheet: null, headerRow: null });
   } catch (error) {
     if (!plain || !isAPIError(error) || error.status !== 413) throw error;
-    seen.add(detail.sha256);
     return { ...row, kind: plain };
   }
   const matched = inspection.matches.length || inspection.library?.length;
   const kind = matched || header?.suggestion ? 'layout' : (plain ?? 'layout');
   const error = !matched && !header?.suggestion && !plain ? inspection.refusal?.message : undefined;
-  if (!error) seen.add(detail.sha256);
   return { ...row, inspection, kind, suggestion: header?.suggestion ?? undefined, error };
 }
