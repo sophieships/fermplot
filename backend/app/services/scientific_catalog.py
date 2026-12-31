@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, attributes
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.measurement_category import MeasurementCategoryType
 from app.core.quantity_kinds import CELL_DENSITY_ROOT, GAS_FLOW_KINDS
+from app.db.scientific_read import ScientificReadSession
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     MeasurementChannel,
@@ -333,7 +334,14 @@ def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
 
     Includes gas-flow roles, active-plan canonical-unit adoptions, and species-conversion
     fingerprints covering paired unit trees, species definitions, and molar masses.
+    A scientific read snapshot computes them once; any other session reads them afresh.
     """
+    if isinstance(db, ScientificReadSession):
+        return db.once_per_snapshot(_read_unit_evidence_fingerprints)
+    return _read_unit_evidence_fingerprints(db)
+
+
+def _read_unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     metric_rows = (
         db.execute(
             select(
