@@ -91,7 +91,11 @@ async function review(page, questions, runs, friction, capture, vessel) {
   const vessels = review.getByRole('radio', { name: /\bVessel = / });
   if (await vessels.count()) await vessels.first().check();
   const readings = review.locator('[aria-label="Readings"][aria-busy="false"]');
-  await readings.or(alert).first().waitFor();
+  const decision = review.locator('#layout-review-reason').filter({
+    hasText: /Answer every question|Choose the table|No layout reads|Unknown layout question/,
+  });
+  await readings.or(alert).or(decision).first().waitFor();
+  if (await decision.isVisible()) return decision.innerText();
   const unmatched = alert.filter({ hasText: 'No uploaded columns matched the metric catalog' });
   if ((await unmatched.isVisible()) && (await review.getByText(/Two header rows/).count())) {
     await capture(await unmatched.innerText());
@@ -144,8 +148,9 @@ export default async function drive({ files, requested, analytes, vessels }, pag
   for (const path of files) {
     const file = basename(path);
     const vessel = vessels[file] ?? requested[0]?.vessel;
-    const analyzer = file.endsWith('.txt') && (await readFile(path, 'utf8')).includes('#ARC-FILE#');
-    if (file.endsWith('.txt') && !analyzer) continue;
+    const text = file.endsWith('.txt') ? await readFile(path, 'utf8') : null;
+    const analyzer = text?.includes('#ARC-FILE#');
+    if (text !== null && !analyzer && !/[\t;,]/.test(text)) continue;
     await page.goto('/upload');
     await page.locator('#file-browse-input').setInputFiles(path);
     await page.getByLabel('Data timezone').selectOption('UTC');
