@@ -18,7 +18,7 @@ from app.core.layout_profile import (
 from app.kernel.refusals import CodedError
 from scripts.synth_data.run_table import split_unit
 from tests.proving_ground.generate import Point, Truth
-from tests.proving_ground.manifest import Model
+from tests.proving_ground.manifest import CEDEX, Model, load
 
 
 class Check(Model):
@@ -49,12 +49,12 @@ def compare(expected: list[Point], observed: list[Point]) -> Check:
     )
 
 
-def _analyzer(data):
-    options = CedexBioHtOptions(
-        reader="cedex_bio_ht", analytes={"GLC3B": "glucose", "LAC2B": "lactate_conc"}
-    )
+def _analyzer(path, data):
+    catalog = load(path.parent.parent).catalog()
+    analytes = {key: catalog[label].code for key, label in CEDEX.items()}
+    options = CedexBioHtOptions(reader="cedex_bio_ht", analytes=analytes)
     result = CedexBioHtReader.read(data, options.interpretation("UTC"))
-    metrics = {"glucose": "Glucose", "lactate_conc": "Lactate"}
+    metrics = {code: CEDEX[key] for key, code in analytes.items()}
     return [
         Point(
             row=row.row_number,
@@ -116,7 +116,7 @@ def inspect_file(path: Path, expected: list[Point]) -> Check:
     questions = []
     try:
         if path.suffix == ".txt" and b"\t#ARC-FILE#\t" in data.partition(b"\n")[0]:
-            return compare(expected, _analyzer(data))
+            return compare(expected, _analyzer(path, data))
         draft = (
             propose_workbook(data, survey_workbook(data)).proposal
             if path.suffix == ".xlsx"
