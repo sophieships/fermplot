@@ -53,6 +53,7 @@ from app.services.balance.retained import (
 )
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_responses import event_window_authoring_issue
+from app.services.formula_units import valid_declaration
 from app.services.growth_window import doubling_time
 from app.services.jobs import NewJob, enqueue
 from app.services.pilot_catalogue_plans import inactive_plan_refusal
@@ -121,6 +122,8 @@ def _pins(
     check_bound_instances(db, spec, same_run)
     for given in [spec.input] if isinstance(spec, ScientificSpecV1) else spec_inputs(spec).values():
         _check_method(db, run, given)
+    if isinstance(spec, ScientificSpecV1) and spec.formula and spec.formula.right:
+        _check_method(db, run, spec.formula.right.input)
     if (
         isinstance(spec, ScientificSpecV1)
         and spec.selection.window == HARVEST_TITER.window
@@ -319,6 +322,12 @@ def write_quantity(
                 RefusalKind.CONFLICT,
                 "quantity_review_changed",
                 message="The inputs changed. Preview the quantity again.",
+            )
+        if isinstance(spec, ScientificSpecV1) and not valid_declaration(db, spec):
+            raise Refusal(
+                RefusalKind.INVALID,
+                "output_unit_incompatible",
+                message="Choose compatible units for this calculation.",
             )
         job_id = enqueue(
             db,

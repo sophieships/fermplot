@@ -1,10 +1,7 @@
 # fermPlot scientific methods
 
-Published equations, conventions, and literature references behind fermPlot's scalar,
-reactor-balance, off-gas, and bioreactor-scale calculations. Statistical modeling and
-design-of-experiments methods live in [`docs/statistical-methods.md`](statistical-methods.md).
-Authoritative input schemas, refusal codes, and edge-case rules live in the backend
-services and their `@pytest.mark.reference` tests.
+See also [statistical methods and experimental design](statistical-methods.md).
+Backend services and their `reference` tests define input and refusal rules.
 
 ## Measurement eligibility
 
@@ -76,6 +73,17 @@ the same time retain their readings.
   how treatment lines, requested times and saved results use readings. Interpolation
   follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
   [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+
+### Calculations on declared quantities
+
+See [calculation evidence, examples and limits](quantity-calculations.md).
+In the following definitions x and y have the same reviewed unit. Division by zero refuses.
+
+| Operation | Definition |
+| --- | --- |
+| `sum:v1`, `difference:v1`, `ratio:v1` | x + y, x − y, x / y on two named summaries. |
+| `scale:v1`, `linear:v1` | f x on a summary, f x + b on each reading. |
+| `series_ratio:v1`, `series_difference:v1` | x / y or x − y on exact sample or time pairs. |
 
 ## Reactor material balances
 

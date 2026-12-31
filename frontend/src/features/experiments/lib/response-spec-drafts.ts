@@ -1,4 +1,5 @@
 import type { components } from '@/lib/api/generated/openapi';
+import { type FormulaDraft, formulaDraft, withFormula } from '@/lib/quantity-formula';
 import { sortedJson } from '@/lib/sorted-json';
 import {
   type MethodName,
@@ -60,6 +61,7 @@ export type ResponseInputDraft = {
 
 export type SpecDraft = WindowDraft &
   ResponseInputDraft & {
+    formula?: FormulaDraft;
     method: MethodName;
     includeSuspect: boolean;
     titerBasis: TiterBasis | '';
@@ -127,11 +129,10 @@ export function specDraft(spec?: ScientificSpecV1): SpecDraft {
     includeSuspect: spec?.selection.quality.includes('suspect') ?? false,
     titerBasis: spec?.input.titer_basis ?? '',
     densityKgPerL: spec?.input.density_kg_per_l?.toString() ?? '',
-    outputChoice: spec
-      ? spec.output.dimensionless
-        ? 'dimensionless'
-        : (spec.output.unit_id ?? '')
-      : '',
+    formula: formulaDraft(spec?.formula, spec?.output.unit_id ?? undefined),
+    outputChoice:
+      spec?.formula?.input_unit_id ??
+      (spec ? (spec.output.dimensionless ? 'dimensionless' : (spec.output.unit_id ?? '')) : ''),
   };
 }
 
@@ -143,6 +144,7 @@ export function changeScalarMethod(
 ): SpecDraft {
   return {
     ...draft,
+    formula: formulaDraft(),
     method,
     ...(method === 'event_value:v1' && !draft.toleranceHours && toleranceDefaults
       ? defaultEventTolerance(toleranceDefaults, draft.sourceKind, metric?.code)
@@ -250,7 +252,8 @@ export function buildSpec(
   const parsed = ScientificSpecV1Schema.safeParse(spec);
   if (!parsed.success)
     return { ok: false, errors: parsed.error.issues.map((issue) => issue.message) };
-  return { ok: true, spec: parsed.data };
+  const effective = draft.formula ? withFormula(parsed.data, draft.formula, errors) : parsed.data;
+  return errors.length ? { ok: false, errors } : { ok: true, spec: effective };
 }
 
 export function rateChoiceMatches(draft: SpecDraft, choice: RateChoice): boolean {

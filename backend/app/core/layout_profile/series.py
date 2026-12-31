@@ -65,12 +65,21 @@ def series_question(
     last: dict[Clock, tuple[float, list[str]]] = {}
     shown: dict[Clock, list[Cell]] = {}
     explained: Counter[int] = Counter()
-    count = breaks = 0
+    samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c].split(" / ")[-1])}
+    returns = set(identifiers)
+    first: dict[tuple[int, str], tuple[str, ...]] = {}
+    breaks = 0
     restart = False
     for index, cells in sheet.all_rows():
         if index in labels.excluded or (clocks and not any(cells[p].strip() for p in clocks)):
             continue
-        count += 1
+        if samples:
+            instant = tuple(cells[p] for p in clocks)
+            for c in samples - returns:
+                label = cells[c].strip()
+                if label and len(distinct[c]) <= MAX_LABELS:
+                    if first.setdefault((c, label), instant) != instant:
+                        returns.add(c)
         for c, values in distinct.items():
             if len(values) <= MAX_LABELS:
                 values[cells[c].strip()] = None
@@ -115,13 +124,14 @@ def series_question(
         for c in candidates
         if VESSEL_NAME.fullmatch(header[c].split(" / ")[-1]) and len(distinct[c]) > 1
     }
-    samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c])}
     grouping = named.union(c for c in labels.columns if len(distinct[c].keys() - {""}) > 1)
     pool = [
         c
         for c in candidates
         if c in grouping or ("" not in distinct[c] and 1 < len(distinct[c]) <= breaks + 1)
     ]
+    if samples:
+        pool = [c for c in pool if c in returns]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):
         raise too_many_labels()
     if len(grouping) > MAX_CANDIDATES:
@@ -145,8 +155,6 @@ def series_question(
 
     viable = [c for c in pool if clean([c]) or (c in grouping and not restart)]
     pool = [c for c in pool if c not in samples or c in viable]
-    if named.intersection(viable):
-        viable = [c for c in viable if c not in samples or len(distinct[c]) < count]
     if not viable and not restart:
         return None
     options: list[Option] = []

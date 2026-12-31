@@ -1,10 +1,11 @@
+import type { ReviewFile } from '@/features/upload';
 import { logError } from '@/lib/error-utils';
 import { importText } from '@/lib/import-message';
 import type { ArchiveItem } from './archive';
 
-export type DropItem = ArchiveItem & { dropId?: number };
+export type DropItem = ArchiveItem<ReviewFile> & { dropId?: number };
 
-async function* walk(entry: FileSystemEntry): AsyncGenerator<DropItem> {
+async function* walk(entry: FileSystemEntry): AsyncGenerator<ArchiveItem> {
   const path = entry.fullPath.slice(1);
   try {
     if (entry.isFile) {
@@ -30,7 +31,7 @@ async function* walk(entry: FileSystemEntry): AsyncGenerator<DropItem> {
 
 export async function* dropped(
   items: readonly (FileSystemEntry | File)[]
-): AsyncGenerator<DropItem> {
+): AsyncGenerator<ArchiveItem> {
   for (const item of items) {
     const files =
       item instanceof File

@@ -212,3 +212,22 @@ def group_endpoint_readings(rows: Sequence[ParsedAssayRow]) -> dict[str, list[di
                 }
             )
     return endpoints
+
+
+def stage_sample_import(
+    db: Session,
+    sample: Sample,
+    job_id: UUID,
+    data_source_id: str,
+    endpoints: list[dict[str, Any]] | None,
+) -> None:
+    """Persist the association without transferring ownership of the physical sample."""
+    db.add(
+        SampleImport(
+            endpoint_readings=endpoints,
+            sample_id=sample.id,
+            data_source_id=data_source_id,
+            ingestion_job_id=job_id,
+        )
+    )
+    db.flush()

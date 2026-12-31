@@ -88,6 +88,7 @@ from app.services.assay_samples import (
     group_endpoint_readings,
     reconcile_assay_sample,
     sample_metadata_snapshot,
+    stage_sample_import,
 )
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit import log_event, stage_required_audit
@@ -1239,7 +1240,10 @@ class IngestionPipeline:
             ):
                 instant_key = (raw.acquisition_id, measurement_type.id, raw.ts_utc)
                 previous = first_row_at_instant.get(instant_key)
-                if previous is not None:
+                if previous is not None and (
+                    not isinstance(producer, ProfiledTableProducer)
+                    or previous.acquisition_source_segment_id != raw.acquisition_source_segment_id
+                ):
                     self._fail_duplicate_metric_instant(job, step, previous, raw, measurement_type)
                 first_row_at_instant[instant_key] = raw
 
@@ -1587,7 +1591,7 @@ class IngestionPipeline:
                 )
             )
 
-        write_generation_channels(self._db, job.id, channel_points)
+        write_generation_channels(self._db, job.id, channel_points, instants_validated=True)
         self._record_step(job, step, t0, {"rows_curated": len(channel_points)})
 
     def _step_assay_ingest(
@@ -1701,8 +1705,8 @@ class IngestionPipeline:
                     raise AssayRowResolutionError(
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
-                self._stage_sample_import(
-                    sample, job, data_source_id, endpoints.get(row.sample_code)
+                stage_sample_import(
+                    self._db, sample, job.id, data_source_id, endpoints.get(row.sample_code)
                 )
                 samples_by_code[row.sample_code] = sample
 
@@ -1831,6 +1835,7 @@ class IngestionPipeline:
                             {
                                 item["channel"]
                                 for group in parsed.omissions
+                                if group["code"] not in {"duplicate_sample", "sample_choice"}
                                 for item in group["items"]
                             }
                         ),
@@ -1850,24 +1855,6 @@ class IngestionPipeline:
                 "source_checksum": parsed.checksum,
             },
         )
-
-    def _stage_sample_import(
-        self,
-        sample: Sample,
-        job: IngestionJob,
-        data_source_id: str,
-        endpoints: list[dict[str, Any]] | None,
-    ) -> None:
-        """Persist the association without transferring ownership of the physical sample."""
-        self._db.add(
-            SampleImport(
-                sample_id=sample.id,
-                data_source_id=data_source_id,
-                ingestion_job_id=job.id,
-                endpoint_readings=endpoints,
-            )
-        )
-        self._db.flush()
 
     def _reconcile_assay_sample(
         self,

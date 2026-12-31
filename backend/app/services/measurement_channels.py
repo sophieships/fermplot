@@ -173,6 +173,8 @@ def write_generation_channels(
     db: Session,
     job_id: UUID,
     points: Sequence[ChannelPoint],
+    *,
+    instants_validated: bool = False,
 ) -> int:
     """Insert one channel row per segment and chunk of a generation's curated points.
 
@@ -205,7 +207,8 @@ def write_generation_channels(
                 f"has non-finite time_hours {point.time_hours!r}"
             )
         if (
-            point.ts_utc is not None
+            not instants_validated
+            and point.ts_utc is not None
             and point.time_source != "projected"
             and point.measurement_type_id is not None
         ):

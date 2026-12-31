@@ -25,10 +25,11 @@ QuestionKind = Literal[
     "identifier",
     "series",
     "shape",
+    "sample_result",
     "unread_rows",
 ]
 Answer = str | Mapping[int, str]
-_NESTED = ("container", "header", "number", "quality")
+_NESTED = ("container", "header", "number", "quality", "row_choices")
 
 
 @dataclass(frozen=True)
@@ -230,6 +231,12 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
         raise _invalid(f"No question has the id {echo(unknown[0])!r}", question=echo(unknown[0]))
     fields = dict(proposal.fields)
     for question in proposal.questions:
+        if question.kind == "sample_result" and any(
+            fields.get(f"columns.{cell.column}", {}).get("role") == "series_key"
+            and fields.get("series") != {"select": cell.text}
+            for cell in question.evidence
+        ):
+            continue
         if question.options[0].id == "unplaced" and fields.get("series") is None:
             continue
         if question.id not in answers:

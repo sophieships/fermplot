@@ -16,8 +16,9 @@ from app.core.assay_rows import (
     read_repeat_label,
     read_repeat_ordinal,
 )
-from app.core.layout_profile import echo, trailing_unit
+from app.core.layout_profile import Omissions, echo, trailing_unit, unique_assay_rows
 from app.core.numeric_cells import CellReading, read_cell
+from app.core.profiled_samples import ProfiledSamplesReader
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
 from app.core.source_file import read_source_bytes
@@ -441,6 +442,7 @@ def parse_assay_csv(
     repeat_fields: Collection[str]
     excel_time_rows = None
     omissions = []
+    original: dict[int, dict[str, str]] = {}
     if reader is None:
         if not is_current(profile):
             raise AssayCSVError(
@@ -460,6 +462,7 @@ def parse_assay_csv(
             else _rows_from_records(columns, records, profile)
         )
         repeat_fields = columns
+        original = dict(records)
     else:
         try:
             read = reader.read(payload, profile)
@@ -469,6 +472,28 @@ def parse_assay_csv(
         repeat_fields = read.repeat_fields
         excel_time_rows = read.excel_time_rows
         omissions = read.omissions
+    report = Omissions()
+    rows = unique_assay_rows(rows, report, original)
+    # The database distinguishes results for the same sample and analyte by repeat
+    # ordinal. Number distinct labeled readings in source order only without a stated one.
+    if original or reader is ProfiledSamplesReader:
+        repeated: dict[tuple[str, str], list[ParsedAssayRow]] = {}
+        for result in rows:
+            if result.repeat_identity == (None, None, None):
+                repeated.setdefault((result.sample_code, result.analyte), []).append(result)
+        for results in repeated.values():
+            if len(results) < 2:
+                continue
+            if original and len(
+                {
+                    tuple((k, v) for k, v in original[r.row_number].items() if k != "value")
+                    for r in results
+                }
+            ) != len(results):
+                continue
+            for ordinal, result in enumerate(results, 1):
+                result.repeat_ordinal = ordinal
+    omissions.extend(report.groups.values())
     _validate_results(rows, repeat_fields)
     return AssayParseResult(
         rows=tuple(rows),

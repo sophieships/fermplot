@@ -7,8 +7,10 @@ from uuid import UUID
 from pydantic import ConfigDict, Field, field_validator
 
 from app.core.layout_profile import Container, HeaderRows, QuestionKind, SheetKind, Unlikely
+from app.core.source_interpretation import SourceKind
 from app.core.timezone import validate_iana_timezone
 from app.models.domain import ChannelIgnoreReason
+from app.schemas.assay_reader_keys import AssayReaderName
 from app.schemas.channel_rules import CHANNEL_RULES_MAX, ChannelName, ChannelRules
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel
 from app.schemas.source_profile_matches import LibraryMatchRead, SourceProfileMatchRead
@@ -16,6 +18,38 @@ from app.schemas.source_profile_matches import LibraryMatchRead, SourceProfileMa
 SOURCE_FILE_PAGE_MAX = 100
 PREVIEW_BODY_BYTES = 520 * 1024
 TIMEZONE_CHARS = 64
+
+
+class InboxOrigin(Closed):
+    folder: str
+    path_id: Digest
+    version: int
+
+
+class ImportedVersion(Closed):
+    version: int
+    run_id: UUID
+    processing: bool
+
+
+class IngestedSourceRead(Closed):
+    """A matching source and the run where it can be opened."""
+
+    id: UUID
+    name: str
+    run_id: UUID
+    status: Literal["processing", "completed", "failed"] | None = None
+
+
+class InboxReading(InboxOrigin):
+    same_file: IngestedSourceRead | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    previous: ImportedVersion | None = Field(default=None, exclude_if=lambda value: value is None)
+    layout: str | None
+    file_kind: SourceKind | None
+    reader: AssayReaderName | None
+    suggestion: AssayReaderName | None
 
 
 class SourceFileRead(Closed, ResponseModel):
@@ -29,6 +63,7 @@ class SourceFileRead(Closed, ResponseModel):
 
     id: UUID
     original_name: str
+    inbox: InboxReading | None = Field(default=None, exclude_if=lambda value: value is None)
     size_bytes: int
     sha256: Digest
     media_type: str
@@ -37,15 +72,6 @@ class SourceFileRead(Closed, ResponseModel):
     expires_at: datetime
     layout_fingerprint: str | None
     duplicate: Literal["staged", "ingested"] | None = None
-
-
-class IngestedSourceRead(Closed):
-    """A matching source and the run where it can be opened."""
-
-    id: UUID
-    name: str
-    run_id: UUID
-    status: Literal["processing", "completed", "failed"] | None = None
 
 
 class ImportedSeriesRead(Closed):
@@ -329,6 +355,7 @@ class SourceMarkRead(Closed):
 
 
 class OmittedReading(Closed):
+    note: str | None = Field(default=None, exclude_if=lambda note: note is None)
     row: int
     cell: str
     channel: str
