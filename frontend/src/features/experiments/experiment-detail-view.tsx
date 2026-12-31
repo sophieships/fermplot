@@ -3,6 +3,7 @@ import { getRouteApi, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
+import { Notes } from '@/components/notes/notes';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -119,6 +120,7 @@ function ExperimentDetailContent({
         titleAside={<ExperimentStatusBadge status={experiment.status} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Notes subject="experiment" id={experiment.id} />
             <ExperimentAuthoring experiment={experiment} />
             <ExperimentLifecycle experiment={experiment} />
             <ExperimentDuplicate experiment={experiment} />
