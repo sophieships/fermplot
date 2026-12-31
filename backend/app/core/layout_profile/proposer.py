@@ -12,6 +12,7 @@ from app.core.layout_profile.column_names import (
     TAG_NAME,
     UNIT_NAME,
     VALUE_NAME,
+    VESSEL_NAME,
     metadata,
     possible_key,
 )
@@ -385,7 +386,7 @@ class _Draft:
             p
             for p in [*(p for p in numbers if self._whole(p)), *texts]
             if p not in keyed
-            and len(self.filled[p]) == complete
+            and (len(self.filled[p]) == complete or VESSEL_NAME.fullmatch(self.find[p]))
             and possible_key(self.find[p], self.filled[p])
             and p not in asked
         ]

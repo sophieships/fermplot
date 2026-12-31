@@ -8,7 +8,7 @@ from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
 from app.core.layout_profile.sniff import Sheet
 
 _VESSEL = re.compile(
-    r"(?<![A-Za-z0-9])(?:[VR]\d+|(?:vessel|reactor|fermenter|well|tank)"
+    r"(?<![A-Za-z0-9])(?:[VR]\d+|(?:vessel|reactor|fermenter|well|tank|flask|batch)"
     r"[ _#-]*[A-Za-z0-9]+)(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
@@ -24,10 +24,7 @@ def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
         draft.fields.get("shape") != "wide"
         or sheet.sections
         or sheet.records
-        or any(
-            q.kind in {"series", "shape", "time_column", "identifier", "unread_rows"}
-            for q in draft.questions
-        )
+        or any(q.kind in {"series", "shape", "time_column", "unread_rows"} for q in draft.questions)
     ):
         return draft
     values = {
@@ -49,6 +46,16 @@ def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
         groups.setdefault(labels.pop(), []).append(position)
     else:
         if len(groups) > 1:
+            return _offer(draft, sheet, values, groups)
+    if sheet.groups is not None and all(sheet.groups[p] for p in values):
+        groups = {}
+        for p in values:
+            groups.setdefault(sheet.groups[p], []).append(p)
+        titles = {
+            tuple(names[p].removeprefix(f"{name} / ") for p in positions)
+            for name, positions in groups.items()
+        }
+        if len(groups) > 1 and len(titles) == 1:
             return _offer(draft, sheet, values, groups)
     clocks = {v["time_column"] for v in values.values()}
     if len(clocks) < 2:

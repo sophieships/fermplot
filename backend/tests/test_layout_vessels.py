@@ -86,3 +86,23 @@ def test_a_different_units_row_blocks_assignment():
     with pytest.raises(LayoutRefusal) as caught:
         list_series(_book(second="h"), _sheets())
     assert caught.value.context["sheet"] == "R2"
+
+
+@pytest.mark.parametrize(
+    ("header", "a", "b"),
+    [("Flask", "F1", "F2"), ("Well", "A1", "A2"), ("Batch ID", "1", "2"), ("Vessel", "R3", "R4")],
+)
+def test_one_reading_per_vessel_still_requires_assignment(header, a, b):
+    data = f"Time (h),{header},pH\n0,{a},7.2\n1,{b},6.9".encode()
+    draft = propose(data)
+    (question,) = draft.questions
+    result = execute(data, answer(draft, {question.id: f"1:{b}"}), timezone=None)
+    assert [(r["time_hours"], r["value_numeric"]) for r in result["raw_records"]] == [(1, 6.9)]
+
+
+def test_handwritten_flask_groups_require_confirmation():
+    data = one_sheet([["Time (h)", "Flask A", "Flask B"], [0, 6, 7], [1, 6.2, 7.3]])
+    draft = propose_workbook(data, survey_workbook(data)).proposal
+    (question,) = draft.questions
+    result = execute(data, answer(draft, {question.id: "vessels"}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [6, 6.2]

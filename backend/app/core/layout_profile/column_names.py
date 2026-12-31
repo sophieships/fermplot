@@ -14,6 +14,11 @@ UNIT_NAME = re.compile(
 )
 ROLE_NAME = re.compile(f"{TAG_NAME.pattern}|{UNIT_NAME.pattern}", re.IGNORECASE)
 COMMENT_NAME = re.compile(r"comment|note|remark|bemerkung|kommentar|bemærkning", re.IGNORECASE)
+VESSEL_NAME = re.compile(
+    r"^(?:vessel|flask|well|batch|fermenter|reactor|tank|bioreactor|plate|"
+    r"kolben|reaktor|cuve|fermenteur)(?:[ _.-]*(?:id|no|name|number|nr|code|#)\.?)?$",
+    re.I,
+)
 SAMPLE_NAME = re.compile(
     r"^(?:sample|specimen|bottle|tube|vial|probe[n]?|[ée]chantillon|prøve)"
     r"(?:[ _.-]*(?:name|code|id|no|number|nr|#)\.?)?$",
