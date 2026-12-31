@@ -225,6 +225,21 @@ def test_a_record_counts_the_time_of_a_subtest_once(tmp_path, workers):
     }
 
 
+@pytest.mark.parametrize("workers", [0, 2])
+def test_a_shard_without_its_weights_fails_instead_of_reporting_no_tests(tmp_path, workers):
+    (tmp_path / "test_only.py").write_text("def test_only(): pass\n")
+
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _pytest(
+            *("-p", "tests.ci_shards", "--rootdir", str(tmp_path), f"-n{workers}", str(tmp_path)),
+            CI_SHARD="2/2",
+            CI_SHARD_DURATIONS_FILE="missing-durations.json",
+        )
+
+    assert error.value.returncode != pytest.ExitCode.NO_TESTS_COLLECTED
+    assert "missing-durations.json" in error.value.stderr
+
+
 def test_the_split_balances_seconds_and_starts_each_shard_with_its_heaviest_file():
     recorded = {
         "tests/test_slow.py": 90.0,
