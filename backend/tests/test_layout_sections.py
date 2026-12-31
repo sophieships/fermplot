@@ -102,8 +102,7 @@ def test_repeated_notes_do_not_replace_the_header(event):
         f",,AK,{event}\n4,3,,\n,,AK,{event}\n5,2,,"
     ).encode()
     draft = propose(data)
-    (question,) = draft.questions
-    result = execute(data, answer(draft, {question.id: "unread"}), timezone=None)
+    result = execute(data, answer(draft, {}), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [7, 6, 5, 4, 3, 2]
 
 

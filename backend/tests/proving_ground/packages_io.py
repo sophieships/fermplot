@@ -48,7 +48,7 @@ def file_path(folder: Path, name: str) -> Path:
     return folder.parent / step / "files" / file
 
 
-def read_key(folder: Path) -> Truth:
+def read_key(folder: Path, *, completed: set[str] | None = None) -> Truth:
     """Earlier readings remain active until a later delivery replaces their coordinates."""
     root = folder if (folder / "lab.toml").is_file() else folder.parent
     steps = deliveries(root)
@@ -77,7 +77,8 @@ def read_key(folder: Path) -> Truth:
         if readings and not waiting:
             replaced = {
                 (p.vessel, p.metric, p.time)
-                for points in key.readings.values()
+                for file, points in key.readings.items()
+                if completed is None or prefix + file in completed
                 for p in points
                 if not p.replicate
             }

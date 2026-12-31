@@ -46,6 +46,7 @@ from app.services.balance.evaluator import (
     BalanceResult,
     effective_spec,
     gas_source_conflict,
+    is_product_input,
     retain_balance_result,
 )
 from app.services.balance.retained.observations import (
@@ -95,7 +96,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
 
-BALANCE_RESOLVER_VERSION = 7
+BALANCE_RESOLVER_VERSION = 9
 
 
 def balance_resolver_digest() -> str:
@@ -209,7 +210,15 @@ def stream_balance(
             definition.censored_role is not None
             and definition.censored_role(spec, facts.opening, {key: metric.species}) == key
         )
-        view = RetainedInputView(key, given, spec.selection, basis, factor, allow_censored)
+        view = RetainedInputView(
+            key,
+            given,
+            spec.selection,
+            basis,
+            factor,
+            allow_censored,
+            review_product_limits=is_product_input(spec, key, substrate=allow_censored),
+        )
         reader = (
             ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
             if given.source_kind == "measurements"

@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from pydantic import ValidationError
 
+from app.core.layout_profile.across import grid_matrix
 from app.core.layout_profile.cells import trailing_unit
 from app.core.layout_profile.columns import ElapsedHms, TimeEncoding, Timestamp
 from app.core.layout_profile.grammar import WorkbookContainer
@@ -21,7 +22,7 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.sections import sections
-from app.core.layout_profile.sniff import Sheet, header_row_refusal
+from app.core.layout_profile.sniff import Sheet, across_sheet, header_row_refusal
 from app.core.layout_profile.time_typing import EVIDENCE_CELLS
 from app.core.layout_profile.workbook_cells import raw_text, shown
 from app.core.layout_profile.workbook_survey import Candidate, SheetCells, SheetSurvey, Survey
@@ -191,7 +192,7 @@ def _drafted(
         if not 1 <= header_row <= cells.height or not cells.filled(header_row - 1):
             where = f"sheet {chosen.name!r}"
             raise header_row_refusal(header_row, cells.height, where, sheet=chosen.name)
-        listed = (c for c in chosen.candidates if c.header_row == header_row - 1)
+        listed = (c for c in chosen.candidates if c.header_row == header_row - 1 and not c.across)
         candidate = next(listed, None) or cells.chosen(header_row - 1)
     elif chosen.primary is None:
         raise _not_tabular(
@@ -199,6 +200,30 @@ def _drafted(
         )
     else:
         candidate = chosen.primary
+    if candidate.unnamed:
+        container = WorkbookContainer(kind="workbook", sheet=chosen.name, header_rows=1)
+        body = tuple(
+            (row, [shown(value) for value in values])
+            for row, values in enumerate(grid.rows)
+            if cells.filled(row)
+        )
+        typed = {
+            p: frozenset(
+                i for i, values in enumerate(grid.rows) if isinstance(values[p], int | float)
+            )
+            for p in range(cells.width)
+        }
+        return candidate, Sheet(container, -1, candidate.header, None, body, typed=typed), []
+    if candidate.across:
+        source = grid_matrix(grid, candidate.header_row)
+        assert source is not None
+        container = WorkbookContainer(kind="workbook", sheet=chosen.name, header_rows=1)
+        table = across_sheet(container, source)
+        if source.top > 0:
+            labels = tuple(shown(value) for value in grid.rows[source.top - 1])
+            if len(labels) > source.left and labels[source.left] and any(labels[source.left + 1 :]):
+                table = replace(table, leading=((source.top - 1, list(labels)),))
+        return candidate, table, []
     repeats = ()
     if candidate.header_rows == 1:
 
@@ -219,6 +244,13 @@ def _drafted(
         if repeats:
             candidate = cells.chosen(repeats[0].header)
     table = _read(cells, chosen.name, candidate, parts.facts, parts.date1904)
+    if not repeats and any(
+        other.timed
+        and other.header_row > candidate.last_row + 1
+        and not cells.filled(other.header_row - 1)
+        for other in chosen.candidates
+    ):
+        table = replace(table, end_row=candidate.last_row + 1, trailing=(), stray=frozenset())
     if repeats:
         body = tuple((row, values) for row, values in table.rows if row < repeats[0].end)
         table = replace(table, rows=body, sections=repeats, trailing=())

@@ -494,5 +494,6 @@ def _append_points(
             data_source_id=channel.data_source_id,
             column_name=channel.column_name,
             source_unit_id=channel.source_unit_id,
+            source_row=stored.source_row,
         )
     )

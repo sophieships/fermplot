@@ -20,7 +20,8 @@ def _pack_origins(origins: tuple[dict[str, str | int], ...]) -> object:
     for origin in origins:
         row = origin.get("row_index")
         if (
-            origin["kind"] != "source_cell"
+            "cell" in origin
+            or origin["kind"] != "source_cell"
             or origin["data_source_id"] != source
             or origin["column_name"] != column
             or not isinstance(row, int)

@@ -243,3 +243,18 @@ def test_a_retry_under_a_revision_since_made_unreadable_replays_and_a_new_key_is
     assert retry.json()["job_id"] == first.json()["job_id"]
     assert (fresh.status_code, fresh.json()["detail"]["code"]) == (409, STALE)
     assert (_row_counts(engine), _receipts(engine)) == before
+
+
+def test_reusing_a_clean_profile_with_repeated_missing_codes_requires_review(profiling, client):
+    headers = profiling.session()
+    _, revision_id = _approved_revision(
+        client, headers, _staged(client, headers, "clean.csv", PLAIN_CSV)
+    )
+    response = _upload(
+        client,
+        headers,
+        content=b"Time (h),OD 600\n0,0.2\n1,-999\n2,-999",
+        source_profile_revision_id=revision_id,
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "source_profile_series_review_required"

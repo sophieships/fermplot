@@ -235,6 +235,7 @@
     "run_origin_ts_utc": "data_revision+catalog_fingerprint+request"
   },
   "SourceCellOrigin": {
+    "cell": "data_revision",
     "column_name": "data_revision",
     "data_source_id": "data_revision",
     "kind": "data_revision",
