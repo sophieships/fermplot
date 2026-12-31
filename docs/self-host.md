@@ -4,8 +4,8 @@ Use a Linux or Mac computer (amd64 or arm64) with Bash, curl, Docker Engine 25+ 
 Compose 2.25+ (included with Docker Desktop). Give Docker 4 GB RAM and leave at least
 8 GiB free on both the host and Docker disks, plus space for uploads and backups.
 
-**Before importing real data**, check the data generation below. The published
-generation 3 images cannot upgrade in place to generation 4.
+Fresh installations require a published generation 4 image or later. If none is
+available yet, wait for the next release. Older backups can still be restored.
 
 ## Install and sign in
 
@@ -52,12 +52,14 @@ database passwords and session key. Repeating `bash fermplot install` reuses the
 
 ## Maintain the installation
 
-Allow downtime. Let uploads and jobs finish first.
+Allow downtime. Let uploads and jobs finish first. If a command was interrupted or
+the computer restarted, run `bash fermplot install`.
 
 - **Back up** with `bash fermplot backup`. Copy the whole printed directory to secure
   off-machine storage. It contains the database, uploads, application files, image
   revision and checksums. Protect it like the original data.
-- **Restore** in a new directory containing only a copy of `fermplot`. Run
+- **Restore** after stopping the old site with `bash fermplot uninstall`, which keeps
+  its data. In a new directory containing only a copy of `fermplot`, run
   `bash fermplot restore /path/to/backup 8081` with a trusted backup and free port.
   Sign in with the saved account, check your runs, then reapply HTTPS if needed.
 - **Upgrade** with `bash fermplot upgrade`. It pulls the release, backs up, then migrates and checks

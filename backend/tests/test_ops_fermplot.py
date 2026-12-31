@@ -24,15 +24,23 @@ case "$*" in
     version*Arch*) echo "${CPU:-linux/arm64}" ;;
     version*) echo "${ENGINE:-28.0.0}" ;;
     "compose version"*) echo "${COMPOSE:-2.35.0}" ;;
-    pull*) [[ ! -e "$state/offline" ]] ;;
+    pull*)
+        if [[ -e $state/overlap ]]; then
+            rm "$state/overlap"
+            bash ../fermplot install > "$state/second" 2>&1 || true
+        fi
+        [[ ! -e "$state/offline" ]] ;;
     "image inspect"*) cat "$state/latest" ;;
     "network create"*|"network rm"*|"volume inspect"*|"network ls"*|"volume ls"*|ps*) ;;
     compose*)
         case "$*" in
             *" du -sk "*) echo "10000 data" ;;
             *" df -Pk "*) echo "volume 0 0 10000000 0% /" ;;
-            *app.core.data_generation*) echo 3 ;;
+            *app.core.data_generation*) cat "$state/generation" ;;
             *pg_dump*)
+                if [[ -f $state/signal ]]; then
+                    kill -"$(cat "$state/signal")" "$(cut -d' ' -f1 ../lock/pid)"
+                fi
                 cat rows
                 [[ ! -e "$state/dump-error" ]] ;;
             *"pg_restore --list"*) grep -qx first ;;
@@ -67,6 +75,7 @@ case "${!#}" in
 esac
 """
     )
+    (host / "state" / "generation").write_text("4")
     (host / "state" / "latest").write_text("a" * 40)
     return host
 
@@ -94,12 +103,49 @@ def test_lab_install_explains_what_to_fix(lab: Path, setting: str, value: str, r
     assert not list((lab / "deploy" / ".fermplot").iterdir())
 
 
+def test_live_install_excludes_a_second_command_with_padded_process_times(lab: Path):
+    ps = lab / "bin" / "ps"
+    ps.write_text(
+        "#!/bin/bash\n"
+        "[[ $LC_ALL == C && $TZ == UTC ]] || exit 1\n"
+        "echo '  Tue Dec  1 09:11:23 2026    '\n"
+    )
+    ps.chmod(0o755)
+    (lab / "state" / "overlap").touch()
+
+    result = command(lab, "install")
+
+    assert result.returncode == 0, result.stderr
+    assert "Another fermPlot command is running" in (lab / "state" / "second").read_text()
+
+
+def test_new_site_refuses_an_image_that_cannot_upgrade(lab: Path):
+    (lab / "state" / "generation").write_text("3")
+    result = command(lab, "install")
+    assert result.returncode == 1
+    assert "No installable version is published yet." in result.stderr
+    assert not (lab / "state" / "serving").exists()
+
+
 @pytest.fixture
 def installed(lab: Path) -> Path:
     result = command(lab, "install")
     assert result.returncode == 0, result.stderr
     (lab / "state" / "latest").write_text("b" * 40)
     return lab
+
+
+@pytest.mark.parametrize(("signal", "code"), [("HUP", 129), ("TERM", 143)])
+def test_interrupted_backup_restarts_the_site(installed: Path, signal: str, code: int):
+    state = installed / "state"
+    original = (state / "serving").read_text()
+    (state / "signal").write_text(signal)
+
+    result = command(installed, "backup")
+
+    assert result.returncode == code
+    assert (state / "serving").read_text() == original
+    assert not list((installed / "deploy" / ".fermplot" / "backups").iterdir())
 
 
 @pytest.mark.parametrize("failure", ["dump-error", "unhealthy", "kill-check", "offline"])
