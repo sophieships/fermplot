@@ -37,14 +37,18 @@ def brief(lab, folder, truth=None):
             label=metric.label,
             code=metric.code,
         )
-        if target.time is not None:
+        if target.time is not None and not (truth and truth.private_inputs):
             request["time"] = target.time
         if target.calculation:
-            request.update(calculation=target.calculation, inputs=target.model_dump()["inputs"])
+            request["calculation"] = target.calculation
+            if not (truth and truth.private_inputs):
+                request["inputs"] = target.model_dump()["inputs"]
         requested.append(request)
     names = [name for name in lab.files if (folder / name).is_file()]
     vessels = {}
     for name in names:
+        if truth and truth.questions:
+            continue
         labels = (
             {
                 p.vessel

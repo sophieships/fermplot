@@ -181,7 +181,7 @@ class Installation:
 def _expected(point, source, draws, start):
     unit, value = canonical(point, source)
     time = point.time
-    if source.kind == "cedex" and point.sample in draws:
+    if point.sample in draws:
         time = draws[point.sample]
     elif isinstance(time, str):
         time = (datetime.fromisoformat(time) - start).total_seconds() / 3600
@@ -388,7 +388,14 @@ def stored(db, slug, folder, truth, installation=None):
                     check.problems.append(f"Channel in wrong run for {vessel}")
                 actual.extend(
                     _channels(
-                        rows, vessel, labels, fingerprints, check, source, bool(clocks), start
+                        rows,
+                        vessel,
+                        labels,
+                        fingerprints,
+                        check,
+                        source,
+                        bool(clocks),
+                        truth.starts.get(vessel, start),
                     )
                 )
                 columns = db.scalars(
@@ -404,7 +411,10 @@ def stored(db, slug, folder, truth, installation=None):
                 for i in range(first, len(actual)):
                     actual[i] = actual[i].model_copy(update={"sheet": sheet})
         expected = [
-            installation.convert(_expected(p, instrument, truth.draws, start)) for p in points
+            installation.convert(
+                _expected(p, instrument, truth.draws, truth.starts.get(p.vessel, start))
+            )
+            for p in points
         ]
         for point in actual:
             if point.time is not None and point.value is not None:
