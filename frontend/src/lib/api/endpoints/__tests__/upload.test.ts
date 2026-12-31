@@ -41,6 +41,22 @@ it('sends only the file header sample and returns the inferred kind with added f
   expect(inference).toMatchObject({ file_kind: 'assay', service_note: 'matched the header' });
 });
 
+it('includes a late controller reset in the bounded timestamp sample', async () => {
+  const mockFetch = vi.mocked(global.fetch);
+  mockFetch.mockReset();
+  mockFetch.mockResolvedValueOnce(jsonResponse({ file_kind: null }));
+  const file = new File(
+    ['Timestamp,pH\n', '2025-02-01T00:01:00Z,7\n'.repeat(8000), '2000-01-01T00:01:10Z,7.3\n'],
+    'controller.csv'
+  );
+  await uploadAPI.inferFileKind(file);
+  const body = mockFetch.mock.lastCall?.[1]?.body;
+  const sample = body instanceof FormData && body.get('file');
+  if (!(sample instanceof File)) throw new Error('Missing controller sample');
+  expect(sample.size).toBeLessThanOrEqual(65536);
+  expect(await sample.text()).toMatch(/^Timestamp,pH\n[\s\S]*\n2000-01-01T00:01:10Z,7.3\n$/);
+});
+
 describe('uploadAPI.toDestination', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 

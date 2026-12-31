@@ -9,6 +9,7 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks, ReadBlock
+from app.core.layout_profile.clock_review import ClockChoice
 from app.core.layout_profile.columns import (
     AnalyteColumn,
     Column,
@@ -155,6 +156,7 @@ class LayoutProfile(GrammarModel):
     shape: Literal["wide", "long"]
     series: Series | None = None
     # Omit when None so profiles without optional fields keep their canonical digest.
+    clock_review: ClockChoice | None = Field(default=None, exclude_if=lambda v: v is None)
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
     target: Literal["timeseries", "samples"]

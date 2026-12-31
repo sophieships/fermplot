@@ -64,7 +64,8 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "run_origin_hours_disagree": (
             "Stored sample hours disagree with the origin this file gives the run."
         ),
-        "clock_restart": "The file has a time that is earlier than the time above it.",
+        "clock_review_required": "Check the instrument dates under Another layout, reviewed.",
+        "clock_restart": "A time is earlier than the one above it.",
         "csv_column_before_time": (
             "The file has a column with readings before its first time column."
         ),
@@ -81,7 +82,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "This ingestion was queued with a request the worker cannot run."
         ),
         "layout_bound_exceeded": "The file exceeds a limit of the layout profile reader.",
-        "layout_cell_error": "The workbook has an error value where a reading belongs.",
+        "layout_cell_error": "A reading contains an Excel error.",
         "layout_cell_outside_table": "The sheet has content beside the profile's table.",
         "layout_cell_type_mismatch": (
             "The workbook has a cell whose type does not fit its column."
@@ -151,7 +152,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "not_detected": "Too few measured samples. Check detection limits.",
         "layout_profile_invalid": "Review the workbook date system before reuse.",
         "timestamp_calendar_invalid": "A date is invalid. Check the day and month order.",
-        "timestamp_format_invalid": ("The file has a timestamp that is not an ISO-8601 instant."),
+        "timestamp_format_invalid": ("A timestamp is outside the ISO-8601 format."),
         "timestamp_locale_ambiguous": (
             "The file has a numeric date whose day and month order is ambiguous."
         ),

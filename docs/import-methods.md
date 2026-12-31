@@ -29,10 +29,26 @@ non-detect evidence and numeric censoring bounds as described in [scientific met
 ## Dates and elapsed time
 
 Date order is resolved from the whole selected column. If day-first and month-first
-both fit, review shows file values and requires a choice. Two-digit years use the fixed
+give different valid dates, review shows file values and requires a choice. Two-digit years use the fixed
 window 1930–2029. Midnight is 12 AM and noon is 12 PM. Paired date and time columns
 supply one wall time. A paired clock labeled UTC or GMT uses that zone. Other naive
 wall times require a timezone and cannot cross a
 daylight-saving gap or fold without an explicit offset. A numeric Excel date counts days
 in the workbook's 1900 or 1904 system. Serial 60 in the 1900 system has no real date.
 Elapsed days are 24 hours each, and elapsed hours do not wrap at midnight.
+
+## Reset controller clocks
+
+A controller date before 1 January 2005 on the instrument or an instant more than
+24 hours after upload requires review. The scientist can confirm the original dates,
+leave the file out or supply a UTC start for the first affected row. The last reading
+of a selected run is a reference only. A daylight-saving change within these bounds
+does not trigger this review.
+
+Subtracting the recorded instant from the supplied start gives one offset in seconds.
+It applies from the affected row through the end of the recording. Earlier readings,
+the source text and intervals within the shifted segment are preserved. The corrected
+clock must still be chronological. A changed interval across the reset can change
+which readings enter a calculation window by the full range of the data. The decision
+belongs to the original file checksum. Run sources and the export manifest show the
+anchor, corrected start and shift, including a zero shift for confirmed dates.

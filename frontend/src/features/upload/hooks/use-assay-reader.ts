@@ -11,6 +11,15 @@ type KeyRefusal =
 
 const RUN_CHOICES = 200;
 
+export function useUploadRuns() {
+  const { scopeKey } = useCurrentUser();
+  return useQuery({
+    queryKey: ['upload-runs', scopeKey],
+    queryFn: ({ signal }) => runsAPI.list({ limit: RUN_CHOICES }, { signal }),
+    retry: false,
+  });
+}
+
 function keyRefusal(failure: unknown): string | null {
   if (!isAPIError(failure) || failure.status !== 422) return null;
   const detail = (failure.body as { detail?: KeyRefusal } | null)?.detail;
@@ -34,11 +43,7 @@ export function useAssayReader(file: File, reader: AssayReaderName) {
     retry: false,
   });
 
-  const runs = useQuery({
-    queryKey: ['upload-assay-runs', scopeKey],
-    queryFn: ({ signal }) => runsAPI.list({ limit: RUN_CHOICES }, { signal }),
-    retry: false,
-  });
+  const runs = useUploadRuns();
 
   const refusal = keyRefusal(keys.error);
   return {

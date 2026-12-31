@@ -8,10 +8,12 @@ import { LayoutReview } from '../layout-review';
 import { readings } from './layout-review-fixtures';
 
 export const onUpload = vi.fn();
+export const onLeaveOut = vi.fn();
 export const approveButton = () => screen.getByRole('button', { name: 'Approve' });
 
 export function stubReviewApi(): ApiFetchStub {
   onUpload.mockReset();
+  onLeaveOut.mockReset();
   const api = stubUploadApi();
   api.on('post', PREVIEW, readings);
   return api;
@@ -31,6 +33,7 @@ export function openReview(filename = 'export.csv') {
       busy={false}
       blockedReason={blockedReason}
       onUpload={onUpload}
+      onLeaveOut={onLeaveOut}
     />
   );
   const view = render(review(null), { wrapper: testQueryWrapper() });

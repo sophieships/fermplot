@@ -410,9 +410,17 @@ export default function FileUpload({
           timezone={selectedTimezone}
           busy={isUploading}
           blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
-          onUpload={(stagedId, revisionId, fileKind) =>
+          onLeaveOut={() => removeFile(firstFile.name)}
+          onUpload={(stagedId, revisionId, fileKind, runId) =>
             void sendPlain(firstFile.name, () =>
-              plainUpload.promote(firstFile, stagedId, revisionId, fileKind, selectedTimezone)
+              plainUpload.promote(
+                firstFile,
+                stagedId,
+                revisionId,
+                fileKind,
+                selectedTimezone,
+                runId
+              )
             )
           }
         />

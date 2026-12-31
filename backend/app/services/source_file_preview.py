@@ -483,9 +483,9 @@ def read_staged_file(
                 "metadata": {},
             }
     else:
-        result = ProfiledTableProducer(interpretation, max_records=PREVIEW_RECORDS).parse_to_raw(
-            str(path)
-        )
+        result = ProfiledTableProducer(
+            interpretation, max_records=PREVIEW_RECORDS, uploaded_at=row.created_at
+        ).parse_to_raw(str(path))
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])

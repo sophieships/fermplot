@@ -16,6 +16,7 @@ import {
   timeColumns,
 } from '../lib/layout-answers';
 import { splitLayout } from '../lib/layout-split';
+import { ControllerClockQuestion } from './controller-clock-question';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutReviewMatch } from './layout-review-match';
@@ -54,12 +55,14 @@ export function LayoutReview({
   busy,
   blockedReason,
   onUpload,
+  onLeaveOut,
 }: {
   file: File;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
-  onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
+  onUpload: (stagedId: string, revisionId: string, fileKind: FileKind, runId?: string) => void;
+  onLeaveOut: () => void;
 }) {
   const review = useLayoutReview(file, timezone);
   const { stagedId, inspection, proposal, draft, preview } = review;
@@ -221,7 +224,10 @@ export function LayoutReview({
       { layout: shown.profile, channels: shown.channels, timezone: timezone || null },
       shown.preview.preview_digest
     );
-    if (revisionId) onUpload(stagedId, revisionId, fileKindOf(shown.profile));
+    if (!revisionId) return;
+    const kind = fileKindOf(shown.profile);
+    if (review.decision?.runId) onUpload(stagedId, revisionId, kind, review.decision.runId);
+    else onUpload(stagedId, revisionId, kind);
   };
   return (
     <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
@@ -254,14 +260,31 @@ export function LayoutReview({
             spanOf={spanOf}
           />
         ))}
-      {draft.profile && preview.data && (
-        <LayoutReviewPreview
-          preview={preview.data.preview}
-          loadOmissions={preview.data.loadOmissions}
-          zone={timezone}
-          stale={stale}
-          rule={ruleControls(review.rules, channels, working)}
+      {review.decision && (
+        <Button type="button" variant="outline" disabled={working} onClick={review.resetClock}>
+          Change clock answer
+        </Button>
+      )}
+      {current?.preview.refusal?.code === 'clock_review_required' ? (
+        <ControllerClockQuestion
+          key={current.preview.preview_digest}
+          sha256={current.preview.sha256}
+          context={current.preview.refusal.context}
+          busy={working || stale}
+          onReview={review.reviewClock}
+          onLeaveOut={onLeaveOut}
         />
+      ) : (
+        draft.profile &&
+        preview.data && (
+          <LayoutReviewPreview
+            preview={preview.data.preview}
+            loadOmissions={preview.data.loadOmissions}
+            zone={timezone}
+            stale={stale}
+            rule={ruleControls(review.rules, channels, working)}
+          />
+        )
       )}
       {previewBound ? (
         <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />

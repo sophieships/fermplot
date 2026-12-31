@@ -36,7 +36,7 @@ const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
 const MESSAGES: Readonly<Record<string, string>> = { ...REJECTION_MESSAGES, ...PROFILE_REFUSALS };
 
 type StagedUploadFields =
-  | { source_profile_revision_id: string }
+  | { source_profile_revision_id: string; run_id?: string }
   | { specified_schema: SpecifiedSchemaUpload }
   | { ambr_options: AmbrUploadOptions }
   | { assay_reader: AssayReaderOptions; run_id?: string };
@@ -112,8 +112,13 @@ export function usePlainUpload() {
     stagedId: string,
     revisionId: string,
     fileKind: FileKind,
-    timezone: string
-  ) => uploadStaged(file, stagedId, fileKind, timezone, { source_profile_revision_id: revisionId });
+    timezone: string,
+    runId?: string
+  ) =>
+    uploadStaged(file, stagedId, fileKind, timezone, {
+      source_profile_revision_id: revisionId,
+      ...(runId ? { run_id: runId } : {}),
+    });
 
   const dismiss = useCallback(() => setFailedFile(null), []);
 

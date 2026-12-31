@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, undefer
 
 from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
+from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
@@ -906,6 +907,13 @@ class IngestionPipeline:
         profile = interpretation or current_interpretation("timeseries", None)
         if is_current(profile):
             producer = record_producer(profile, run.origin_ts_utc, run.origin_kind)
+            if isinstance(producer, (CSVProcessor, ProfiledTableProducer)):
+                upload = (
+                    self._db.get(UploadedFile, data_source.uploaded_file_id)
+                    if data_source.uploaded_file_id is not None
+                    else None
+                )
+                producer.uploaded_at = upload.created_at if upload is not None else job.created_at
             result = producer.parse_to_raw(file_path, expected_checksum=data_source.checksum)
         else:
             result = unsupported_interpretation_result(profile)
@@ -994,7 +1002,11 @@ class IngestionPipeline:
             {
                 "rows_parsed": len(raw_records),
                 **({"omitted_channels": omitted} if omitted else {}),
-                **{k: accounting[k] for k in ("excel_time_rows", "omissions") if k in accounting},
+                **{
+                    k: accounting[k]
+                    for k in ("excel_time_rows", "omissions", "clock_review")
+                    if k in accounting
+                },
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,

@@ -17,6 +17,7 @@ from app.core.layout_profile.cells import (
     join_clock,
     moment,
 )
+from app.core.layout_profile.clock_review import RecordingClock
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
@@ -34,6 +35,7 @@ from app.core.layout_profile.refusal import (
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.series import require_one_label
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Omissions, Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
@@ -64,11 +66,13 @@ class _Execution:
         table: Table | SheetTable,
         timezone: str | None,
         max_records: int = MAX_RECORDS,
+        recording: RecordingClock | None = None,
     ) -> None:
         self.profile = profile
         self.table = table
         self.timezone = timezone
         self.max_records = max_records
+        self.recording = recording
         self.find = profile.read_header()
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
@@ -131,21 +135,7 @@ class _Execution:
         check_time_units(self.profile, self.table, self.times, self.missing)
         if self.profile.series is None:
             require_one_series(self.table.series_rows)
-        labels = self.profile.labels()
-        if self.profile.series is None and len(set(labels.values())) > 1:
-            first, *rest = labels.items()
-            second = next(item for item in rest if item[1] != first[1])
-            raise LayoutRefusal(
-                LAYOUT_SEVERAL_SERIES,
-                f"Value column {second[0]} declares the series {echo(second[1])!r} after "
-                f"{echo(first[1])!r}, and the profile selects none",
-                {
-                    "column": echo(self.find[second[0]]),
-                    "column_position": second[0],
-                    "value": echo(second[1]),
-                    "first_value": echo(first[1]),
-                },
-            )
+        require_one_label(self.profile)
         pairs = {
             p: encoding.clock_column
             for p in self.times
@@ -270,6 +260,8 @@ class _Execution:
                     raise error from exc
                 times[position] = error
                 continue
+            if self.recording is not None and isinstance(when, ParsedTimestamp):
+                when = self.recording.place(when, index + 1)
             times[position] = when
             if tag is None:
                 self._advance(position, index, position, text, when)
@@ -444,6 +436,7 @@ class _Execution:
                     ),
                     **self.counts,
                     **self.omissions.accounting(),
+                    **(self.recording.report if self.recording is not None else {}),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,
                     "records_per_channel": per_channel,
@@ -475,6 +468,7 @@ def execute(
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
+    uploaded_at: datetime | None = None,
 ) -> ParseResult:
     """Read usable records and account for omissions under the selected profile.
 
@@ -485,9 +479,11 @@ def execute(
         origin_ts_utc: Run origin, if known.
         origin_kind: Whether the origin was declared or derived.
         max_records: Maximum readings before refusal.
+        uploaded_at: Admission time for detecting implausible controller dates.
     """
     try:
-        execution = _Execution(profile, read_file(data, profile), timezone, max_records)
+        recording = RecordingClock(data, profile.clock_review, uploaded_at)
+        execution = _Execution(profile, read_file(data, profile), timezone, max_records, recording)
         execution.run()
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:

@@ -10,6 +10,7 @@ import pandas as pd
 
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
+from app.core.layout_profile import RecordingClock
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
@@ -209,6 +210,7 @@ class CSVProcessor:
         self.interpretation = interpretation or current_interpretation("timeseries", None)
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
+        self.uploaded_at: datetime | None = None
 
     @classmethod
     def for_interpretation(
@@ -300,6 +302,11 @@ class CSVProcessor:
                 if kind == "hours"
                 else self._read_timestamps(time_texts, time_column)
             )
+            if self.uploaded_at is not None and kind != "hours":
+                clock = RecordingClock(b"", None, self.uploaded_at)
+                for idx, stamp in enumerate(times):
+                    if isinstance(stamp, ParsedTimestamp):
+                        clock.place(stamp, _row(idx))
             for var_col_idx in group["variables"]:
                 column_name = columns[var_col_idx]
                 unit = self.extract_unit(column_name)

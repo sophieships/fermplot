@@ -4,6 +4,7 @@ from app.core.layout_profile.adaptation import Adaptation, kept_rules
 from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, WORKBOOK_EXTENSIONS, admit_name
 from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.cells import CellRejected, read_result, read_value, trailing_unit
+from app.core.layout_profile.clock_review import RecordingClock, outside_window
 from app.core.layout_profile.columns import (
     METRIC_CODE_CHARS,
     UNIT_CHARS,
@@ -117,6 +118,7 @@ __all__ = [
     "Proposal",
     "QuestionKind",
     "ReadBlock",
+    "RecordingClock",
     "SAMPLE_CODE_CHARS",
     "Series",
     "SeriesKeyColumn",
@@ -153,6 +155,7 @@ __all__ = [
     "listed_rows",
     "match",
     "nul_refusal",
+    "outside_window",
     "parse_profile",
     "preview_samples",
     "profile_digest",

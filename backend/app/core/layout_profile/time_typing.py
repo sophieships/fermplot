@@ -165,6 +165,9 @@ def _dates(
                 month = stamp(form)
                 break
     if day_count == month_count:
+        # Reversing a date such as 01/01/2000 cannot change its meaning.
+        if all(re.match(r"^0?(\d{1,2})[./-]0?\1[./-]", text) for _, text in cells):
+            return TimeTyping(day, evidence=shown)
         choices = (
             Choice("day_first", "Day first", time_role(day)),
             Choice("month_first", "Month first", time_role(month)),

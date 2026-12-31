@@ -55,6 +55,14 @@ def test_a_header_that_fits_both_parsers_or_neither_leaves_the_choice_open(
     assert response.json() == {"file_kind": None}
 
 
+@pytest.mark.parametrize(
+    "date", ["2000-01-01T00:00:00Z", "01/01/2000 00:00:10", "2099-05-01T00:00:00Z"]
+)
+def test_a_suspect_controller_clock_opens_layout_review(api_client, principal_factory, date):
+    data = f"Timestamp,pH\n2024-02-01T01:00:00Z,7\n{date},7.2\n".encode()
+    assert _infer(api_client, principal_factory, data).json() == {"file_kind": None}
+
+
 def test_only_the_start_of_the_file_is_read(api_client, principal_factory):
     header = b"sample_code,sample_time_hours,analyte,value,unit\n"
     body = b"S-1,4,glucose,12.5,g/L\n" * 10_000

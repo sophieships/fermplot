@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from itertools import combinations
 
 from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
+from app.core.layout_profile.clock_review import FIRST_YEAR
 from app.core.layout_profile.columns import TimeEncoding, Timestamp
+from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.proposal import Cell, Option, Question
+from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
+from app.core.strict_timestamp import ParsedTimestamp
 
+_FIRST_INSTANT = moment(ParsedTimestamp(datetime(FIRST_YEAR, 1, 1, tzinfo=UTC), "UTC", None))
 MAX_CANDIDATES = 12
 MAX_PAIRED = 6
 EVIDENCE_BREAKS = 5
@@ -61,7 +67,16 @@ def _sequences(
             except CellRejected:
                 continue
             key = (position, None if tag is None else cells[tag].strip())
-            sequences.setdefault(key, []).append((index, moment(when), text))
+            sequence = sequences.setdefault(key, [])
+            # A reset must reach clock review before it can be mistaken for a second vessel.
+            if (
+                isinstance(when, ParsedTimestamp)
+                and when.utc.year < FIRST_YEAR
+                and sequence
+                and sequence[-1][1] >= _FIRST_INSTANT
+            ):
+                continue
+            sequence.append((index, moment(when), text))
     return sequences
 
 
@@ -136,3 +151,22 @@ def series_question(
     columns = tuple(sorted(viable or pool))
     evidence = tuple(Cell(b.row + 1, b.column, b.text) for b in breaks[:EVIDENCE_BREAKS])
     return Question("", "series", columns, tuple(options), evidence)
+
+
+def require_one_label(profile: LayoutProfile) -> None:
+    """Refuse multiple series labels without a selection."""
+    labels = profile.labels()
+    if profile.series is None and len(set(labels.values())) > 1:
+        first, *rest = labels.items()
+        second = next(item for item in rest if item[1] != first[1])
+        raise LayoutRefusal(
+            LAYOUT_SEVERAL_SERIES,
+            f"Value column {second[0]} declares the series {echo(second[1])!r} after "
+            f"{echo(first[1])!r}, and the profile selects none",
+            {
+                "column": echo(profile.read_header()[second[0]]),
+                "column_position": second[0],
+                "value": echo(second[1]),
+                "first_value": echo(first[1]),
+            },
+        )
