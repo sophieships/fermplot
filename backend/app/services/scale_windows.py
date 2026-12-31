@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.gas_references import KELVIN_AT_ZERO_CELSIUS, STANDARD_ATMOSPHERE_PA
 from app.core.quality import DEFAULT_QUALITY_FILTER
-from app.models.domain import Run, Unit, Vessel
+from app.models.domain import Run, SourceClockAlignment, Unit, Vessel
 from app.models.run_gas import RunGasSource
 from app.schemas.auth import Principal
 from app.schemas.vessels import RunScaleRead, ScaleMean, ScaleMetric, ScaleWindow
@@ -47,6 +47,7 @@ def _mean(
     window: ScaleWindow,
     cadence: float | None,
     rows: dict[ScaleMetric, ScaleMean],
+    incompatible: set[ScaleMetric],
     key: ScaleMetric,
     values: Vector,
     reason: str,
@@ -54,6 +55,10 @@ def _mean(
 ) -> float | None:
     """Clip the derived trace, retaining only spans supported by the original clock."""
     row = rows[key]
+    if key in incompatible:
+        row.reason = "Input clocks differ · align the data sources"
+        row.skipped = len(times)
+        return None
     row.reason, row.repair = reason, repair
     available = np.isfinite(values)
     row.readings = int(available.sum())
@@ -84,6 +89,28 @@ def _unique(channels: Sequence[ChannelSeries], code: str) -> ChannelSeries | Non
     if len(candidates) != 1 or not candidates[0].eligible or candidates[0].import_gap:
         return None
     return candidates[0]
+
+
+def _clock_mismatches(
+    db: Session, run: Run, channels: Sequence[ChannelSeries], primary: ChannelSeries
+) -> set[str]:
+    frame = primary.identity.acquisition.native_origin
+    others = [c for c in channels if c.identity.acquisition.native_origin != frame]
+    if not others:
+        return set()
+    aligned = set(
+        db.scalars(
+            select(SourceClockAlignment.data_source_id).where(SourceClockAlignment.run_id == run.id)
+        )
+    )
+
+    def linked(channel: ChannelSeries) -> bool:
+        origin = channel.identity.acquisition.native_origin
+        if origin.kind != "source_relative":
+            return run.origin_kind == "declared"
+        return origin.data_source_id in aligned
+
+    return {c.identity.variable_name for c in others if not (linked(primary) and linked(c))}
 
 
 def _convert(values: Vector, native: Unit, target: Unit) -> Vector:
@@ -284,9 +311,13 @@ def read_scale_window(db: Session, actor: Principal, run: Run) -> RunScaleRead:
             continue
         trace = channel.points
         clock = trace.time_hours
+        if not len(clock):
+            continue
+        first = max(0, int(clock.searchsorted(window.start_hours, side="right")) - 1)
+        last = min(len(clock) - 1, int(clock.searchsorted(window.end_hours)))
+        # Keep all ties at the outer brackets, even when an edge is itself a reading.
         region = slice(
-            max(0, int(clock.searchsorted(window.start_hours, side="right")) - 1),
-            int(clock.searchsorted(window.end_hours)) + 1,
+            clock.searchsorted(clock[first]), clock.searchsorted(clock[last], side="right")
         )
         times = clock[region]
         cadence = median_positive_interval(clock)
@@ -295,7 +326,17 @@ def read_scale_window(db: Session, actor: Principal, run: Run) -> RunScaleRead:
                 row.reason = f"Negative {subject.lower()} or duplicate reading times"
             continue
 
-        record = partial(_mean, times, window, cadence, rows)
+        off_clock = _clock_mismatches(db, run, channels, channel)
+        incompatible: set[ScaleMetric] = set()
+        if fixed is None and off_clock.intersection(codes):
+            incompatible.update(("power_per_volume", "vvm"))
+        if "broth_density" in off_clock:
+            incompatible.update(("power_per_volume", "reynolds_number"))
+        if window.viscosity_cp is None and "broth_viscosity" in off_clock:
+            incompatible.add("reynolds_number")
+        if "temperature" in off_clock:
+            incompatible.add("superficial_gas_velocity")
+        record = partial(_mean, times, window, cadence, rows, incompatible)
         if fixed is not None:
             liters = np.full_like(times, fixed)
         elif volume is not None:

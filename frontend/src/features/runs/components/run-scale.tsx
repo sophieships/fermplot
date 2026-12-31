@@ -106,7 +106,7 @@ function ScaleDetails({ runId, data, canEdit }: Props & { data: RunScale }) {
                 </select>
               </label>
               {equipment.data?.length === 0 && <p>No vessels in this workspace.</p>}
-              {vessel && data.has_channels && (
+              {vessel && (data.has_channels || window) && (
                 <WindowForm
                   key={vessel}
                   data={data}

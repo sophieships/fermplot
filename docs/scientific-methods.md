@@ -242,12 +242,12 @@ consumed, and ratios of concentration differences are not yields.
 
 [Equipment windows](contracts/equipment-windows.md) average each derived
 trace over elapsed time using trapezoids. Add independent impeller powers.
+Require a shared clock or declared alignment for supporting readings.
+Reject duplicate primary times including boundary ties.
 Use stated vessel pressure for gas velocity. Flag power when minimum Re ≤ 10,000
 (McCabe, Smith and Harriott, *Unit Operations of Chemical Engineering*, 5th ed.,
 p. 253, baffled tanks). Skip isolated gaps and count them. Missing edges
-or gaps above four median intervals withhold the mean. A gap occupying
-fraction `f` of the window can change the mean by at most `f` times the
-descriptor range over that gap, with no finite bound for an unknown range.
+or gaps above four median intervals withhold the mean.
 
 ## Reproducibility and version constants
 
