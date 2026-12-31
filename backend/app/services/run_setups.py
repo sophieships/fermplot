@@ -1,6 +1,7 @@
 """Project reusable run settings, save workspace templates and stage independent drafts."""
 
 import re
+from dataclasses import replace
 from typing import Literal
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.kernel.wire import versioned_etag
 from app.models.domain import (
     AssayResult,
     AuditAction,
@@ -36,10 +38,14 @@ from app.schemas.run_setups import (
 )
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.experiment_design import check_design_visibility
+from app.services.experiment_membership import bind_executions
+from app.services.experiments import assert_experiment_editable, visible_experiment
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_drafts import apply_draft_identity, create_draft, taken_names
 from app.services.run_solutions import start_recipes
 from app.services.solution_recipes import solution_declaration
+from app.services.vessels import visible_vessel
 
 SETUP_CHANGED = "run_setup_changed"
 RUN_NAME_TAKEN = "run_name_taken"
@@ -166,6 +172,7 @@ def _preview(db: Session, row: Run | RunTemplate, next_number: int = 1) -> Setup
         revision=revision,
         next_number=str(next_number),
         vessel=vessel,
+        vessel_id=row.vessel_id,
         setup=setup,
     )
 
@@ -297,9 +304,71 @@ def delete_template(
     return CommandResult(200, "run_template", row.id, row.record_revision, None)
 
 
+def check_start_visibility(db: Session, workspace_id: UUID, body: StartRuns) -> None:
+    for source in body.sources():
+        visible_source(db, workspace_id, source.kind, source.id)
+    if body.experiment:
+        targets = [row.assignment for row in body.runs if row.assignment]
+        check_design_visibility(
+            db,
+            workspace_id,
+            body.experiment.id,
+            {
+                "units": [{"id": str(target.unit_id)} for target in targets],
+                "assignments": [
+                    item.model_dump(mode="json") for target in targets for item in target.values
+                ],
+            },
+        )
+        for vessel in sorted({target.vessel_id for target in targets if target.vessel_id}):
+            visible_vessel(db, workspace_id, vessel, lock=True, share=True)
+
+
+def _bind_drafts(
+    db: Session, ctx: CommandContext, body: StartRuns, ids: list[UUID]
+) -> CommandResult:
+    assert body.experiment
+    experiment_id = body.experiment.id
+    bindings = []
+    for run_id, row in zip(ids, body.runs, strict=True):
+        target = row.assignment
+        assert target
+        if target.copy_label is None:
+            bindings.append({"run_id": str(run_id), "unit_id": str(target.unit_id)})
+            continue
+        original = db.get(ExperimentDesignUnit, target.unit_id)
+        assert original is not None and original.experiment_id == experiment_id
+        if original.retired_at:
+            raise Refusal(RefusalKind.CONFLICT, SETUP_CHANGED, message="Choose an active unit.")
+        bindings.append(
+            {
+                "run_id": str(run_id),
+                "unit": {
+                    "label": target.copy_label,
+                    "sample_role": "treatment",
+                    "block_label": original.block_label,
+                    "whole_plot_label": original.whole_plot_label,
+                    "replicate_kind": original.replicate_kind,
+                    "replicate_group": original.replicate_group,
+                    "design_role": original.design_role,
+                    "note": original.note,
+                },
+                "planned": [item.model_dump(mode="json") for item in target.values],
+            }
+        )
+    request = replace(ctx.request, body={"bindings": bindings})
+    return bind_executions(db, replace(ctx, request=request), experiment_id)
+
+
 def start_runs(db: Session, ctx: CommandContext, body: StartRuns) -> CommandResult:
     """Stage the entire batch and return the first draft as the receipt's entry point."""
-    source, setup = _reviewed(db, ctx, body.source)
+    if body.experiment:
+        design = body.experiment
+        experiment = visible_experiment(db, ctx.workspace_id, design.id, lock=True)
+        tag = versioned_etag("experiment", design.id, int(design.record_revision))
+        assert_experiment_editable(experiment, tag)
+        ctx = replace(ctx, request=replace(ctx.request, precondition=tag))
+    reviewed = {ref: _reviewed(db, ctx, ref) for ref in body.sources()}
     conflicts = taken_names(db, ctx.workspace_id, {row.name for row in body.runs})
     if conflicts:
         raise Refusal(
@@ -309,7 +378,27 @@ def start_runs(db: Session, ctx: CommandContext, body: StartRuns) -> CommandResu
         )
     ids = []
     for fields in body.runs:
-        metadata = fields.model_dump(mode="json", exclude={"name", "strain"})
+        target = fields.assignment
+        ref = (target.source if target else None) or body.source
+        source, setup = (
+            reviewed[ref]
+            if ref
+            else (
+                None,
+                SetupSnapshot(
+                    fields=fields,
+                    organism_code=None,
+                    operation_mode=None,
+                    timezone=None,
+                    metrics=[],
+                    design_conditions=[],
+                    recipes={},
+                ),
+            )
+        )
+        metadata = fields.model_dump(
+            mode="json", exclude={"name", "strain", "assignment"}, exclude_unset=True
+        )
         metadata.update(planned_metrics=setup.metrics, design_conditions=setup.design_conditions)
         if isinstance(source, RunTemplate):
             metadata.update(
@@ -325,7 +414,9 @@ def start_runs(db: Session, ctx: CommandContext, body: StartRuns) -> CommandResu
             run_metadata=metadata,
         )
         apply_draft_identity(db, ctx, run, setup.organism_code, fields.strain, setup.operation_mode)
-        run.vessel_id = source.vessel_id
+        run.vessel_id = (
+            target.vessel_id if target else source.vessel_id if source is not None else None
+        )
         if isinstance(source, RunTemplate):
             run.template_id = source.id
         db.flush()
@@ -338,7 +429,7 @@ def start_runs(db: Session, ctx: CommandContext, body: StartRuns) -> CommandResu
             target_type=TargetType.RUN,
             target_id=str(run.id),
             after={
-                "source": body.source.model_dump(mode="json"),
+                "source": ref.model_dump(mode="json") if ref else None,
                 "name": run.name,
                 "metadata": metadata,
                 "organism_code": run.organism_code,
@@ -348,7 +439,13 @@ def start_runs(db: Session, ctx: CommandContext, body: StartRuns) -> CommandResu
             },
             workspace_id=ctx.workspace_id,
         )
+    bound = _bind_drafts(db, ctx, body, ids) if body.experiment else None
     revisions = bump_run_data_revisions(db, workspace_id=ctx.workspace_id, run_ids=ids)
     return CommandResult(
-        201, "run", ids[0], next(r.data_revision for r in revisions if r.run_id == ids[0]), None
+        201,
+        "run",
+        ids[0],
+        next(r.data_revision for r in revisions if r.run_id == ids[0]),
+        None,
+        experiments=bound.experiments if bound else (),
     )

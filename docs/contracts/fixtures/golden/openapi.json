@@ -11597,6 +11597,16 @@
             ],
             "title": "Agitation Rpm"
           },
+          "assignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "medium": {
             "anyOf": [
               {
@@ -11640,6 +11650,18 @@
               }
             ],
             "title": "Planned Feeds"
+          },
+          "planned_sampling_times": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Sampling Times"
           },
           "strain": {
             "anyOf": [
@@ -19683,6 +19705,86 @@
           "points"
         ],
         "title": "FlaggedPointsResponse",
+        "type": "object"
+      },
+      "FollowUp": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy Label"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionValue"
+            },
+            "maxItems": 20,
+            "title": "Values",
+            "type": "array"
+          },
+          "vessel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Id"
+          }
+        },
+        "required": [
+          "unit_id",
+          "vessel_id"
+        ],
+        "title": "FollowUp",
+        "type": "object"
+      },
+      "FollowUpDesign": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "record_revision"
+        ],
+        "title": "FollowUpDesign",
         "type": "object"
       },
       "ForgotPasswordReceived": {
@@ -47545,6 +47647,18 @@
               }
             ],
             "title": "Vessel"
+          },
+          "vessel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Id"
           }
         },
         "required": [
@@ -52757,6 +52871,16 @@
       "StartRuns": {
         "additionalProperties": false,
         "properties": {
+          "experiment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUpDesign"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/DraftFields"
@@ -52767,7 +52891,14 @@
             "type": "array"
           },
           "source": {
-            "$ref": "#/components/schemas/SetupSource"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SetupSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -52775,6 +52906,54 @@
           "runs"
         ],
         "title": "StartRuns",
+        "type": "object"
+      },
+      "StartRunsReceipt": {
+        "properties": {
+          "committed_at": {
+            "format": "date-time",
+            "title": "Committed At",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "receipt_id": {
+            "format": "uuid",
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/RunCommandResultRead"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "operation",
+          "idempotency_key",
+          "status_code",
+          "committed_at",
+          "result",
+          "run_ids"
+        ],
+        "title": "StartRunsReceipt",
         "type": "object"
       },
       "StationChannelRead": {
@@ -92071,7 +92250,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RunCommandReceiptRead"
+                  "$ref": "#/components/schemas/StartRunsReceipt"
                 }
               }
             },

@@ -81,11 +81,26 @@ labels are for planning only and supply no measurement or unit evidence.
 Scientists can save, edit and delete named workspace templates. A preview digest covers the
 source revision and settings. Starting up to 24 drafts checks that digest and writes the batch
 in one command. Default names continue after the highest numbered run with that prefix in the
-workspace. A name conflict rejects the whole batch. The receipt identifies the first draft.
+workspace. A name conflict rejects the whole batch. The receipt identifies the first draft and lists the new run IDs in order.
 Each run keeps its own settings and the originating template ID, name and revision. Editing or
 deleting a template leaves those copies intact. Uploading from a draft attaches the file to
-that run. New drafts start unassigned. Once assigned, the experiment's factors govern
-analysis, including when they differ from the copied plan.
+that run.
+
+A follow-up batch selects one experiment revision and a source setup, vessel and planned
+unit per draft. Empty settings are available when starting from a design. The command locks
+the experiment and checks every source digest before binding drafts to free units or creating
+treatment copies. A copy keeps the block and replicate information, design role and note.
+It gets a new label, position and reviewed planned values. Placement, execution history and
+prediction commitments stay on the original unit. The first assignment starts a planned
+experiment. A refusal rolls back drafts, assignments, planned values and activation together.
+Ordinary drafts start unassigned.
+
+The planner shows copied and planned values together. It uses the plan for matching
+temperature (Celsius), agitation (rpm), pH, strain, medium and feed settings. Other factors
+remain separate. Assigned experiment factors govern analysis. Sampling times are free text
+for the vessel sheet and do not create observations. Browser printing reads the run, its
+current assignment, planned factors and direct seed links. The QR code encodes the same
+address printed on the sheet.
 
 ## Reads, data revisions, and snapshots
 

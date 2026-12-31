@@ -18,16 +18,17 @@ from app.auth import (
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import NO_STORE
+from app.models.domain import AuditAction, AuditLog, TargetType
 from app.schemas.auth import Principal
 from app.schemas.common import Digest
 from app.schemas.run_setups import (
     SetupPreview,
     StartRuns,
+    StartRunsReceipt,
     TemplateReceipt,
     TemplateResult,
     TemplateSave,
 )
-from app.schemas.runs import RunCommandReceiptRead
 from app.services import run_setups
 from app.services.command_receipts import CommandRequest, command_body
 
@@ -150,20 +151,38 @@ def delete_run_template(
 @limiter.limit(WRITE_LIMIT)
 def start_runs(
     request: Request, response: Response, body: StartRuns, actor: _Scientist, db: _Db, key: _Key
-) -> RunCommandReceiptRead:
+) -> StartRunsReceipt:
     """Create all drafts atomically and return a reference to the first run."""
-    return run_command(
+    if body.source:
+        target = ("source_id", body.source.id)
+    else:
+        assert body.experiment
+        target = ("experiment_id", body.experiment.id)
+    receipt = run_command(
         request,
         response,
         db,
         actor,
         key,
         operation="run.start",
-        target=("source_id", body.source.id),
+        target=target,
         minimum_role="scientist",
-        visible=lambda session, workspace_id, identity: run_setups.visible_source(
-            session, workspace_id, body.source.kind, identity
+        visible=lambda session, workspace_id, _: run_setups.check_start_visibility(
+            session, workspace_id, body
         ),
-        body=command_body(body),
+        body=command_body(body, partial=True),
         handler=lambda ctx, _: run_setups.start_runs(db, ctx, body),
+    )
+    ids = (
+        db.query(AuditLog.target_id)
+        .filter(
+            AuditLog.workspace_id == active_workspace(actor).id,
+            AuditLog.receipt_id == receipt.receipt_id,
+            AuditLog.target_type == TargetType.RUN,
+            AuditLog.action == AuditAction.CREATE,
+        )
+        .order_by(AuditLog.id)
+    )
+    return StartRunsReceipt.model_validate(
+        {**receipt.model_dump(), "run_ids": [row[0] for row in ids]}
     )

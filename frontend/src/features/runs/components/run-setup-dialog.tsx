@@ -44,19 +44,31 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { invalidateRunListings } from '../lib/run-listings';
 import { commandRefusal } from '../lib/run-write';
 import { cellError, columns, readFields, setupRow } from '../lib/setup-rows';
+import { FollowUps } from './follow-ups';
 import { type PasteError, SetupGrid } from './setup-grid';
 
 interface DialogProps {
+  runIds?: readonly string[];
+  experimentId?: string;
   title: string;
   runId?: string;
   close: () => void;
   reload?: () => void;
 }
 
-export default function RunSetupDialog({ title, runId, close, reload }: DialogProps) {
+export default function RunSetupDialog({
+  title,
+  runId,
+  close,
+  reload,
+  runIds,
+  experimentId,
+}: DialogProps) {
   const { scopeKey } = useCurrentUser();
   const [busy, setBusy] = useState(false);
+  const [follow, setFollow] = useState(!!(runIds || experimentId));
   const query = useQuery({
+    enabled: !follow,
     queryKey: runKeys.setup(scopeKey, runId),
     queryFn: async ({ signal }) =>
       runId ? [await runSetupsAPI.preview(runId, signal)] : runSetupsAPI.templates(signal),
@@ -73,23 +85,38 @@ export default function RunSetupDialog({ title, runId, close, reload }: DialogPr
     >
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader reserveCloseSpace>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>{follow ? 'Plan follow-ups' : title}</DialogTitle>
           <DialogDescription className="sr-only">
             Check the copied settings before saving a template or starting drafts.
           </DialogDescription>
         </DialogHeader>
-        {query.isPending ? (
-          <div role="status">Loading settings…</div>
-        ) : !query.data || isAccessRefusal(query.error) ? (
-          <LoadError error={query.error} onRetry={() => void query.refetch()} />
-        ) : (
-          <SetupPicker
-            initial={query.data}
-            busy={busy}
+        {follow ? (
+          <FollowUps
+            ids={runIds ?? (runId ? [runId] : [])}
+            experimentId={experimentId}
             setBusy={setBusy}
             close={close}
             reload={reload}
           />
+        ) : query.isPending ? (
+          <div role="status">Loading settings…</div>
+        ) : !query.data || isAccessRefusal(query.error) ? (
+          <LoadError error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          <>
+            {runId && (
+              <Button variant="outline" disabled={busy} onClick={() => setFollow(true)}>
+                Plan follow-ups
+              </Button>
+            )}
+            <SetupPicker
+              initial={query.data}
+              busy={busy}
+              setBusy={setBusy}
+              close={close}
+              reload={reload}
+            />
+          </>
         )}
       </DialogContent>
     </Dialog>

@@ -210,3 +210,94 @@ def test_reference_audit_history_survives_template_migration_in_both_directions(
                 )
     finally:
         engine.dispose()
+
+
+def test_follow_ups_bind_and_copy_plans_in_one_replayable_change(planning):
+    client, engine, _ = planning
+    experiment, factors, units = _design_seed(client)
+    path = f"/api/experiments/{experiment}"
+    planned = {
+        "unit_id": units[0]["id"],
+        "factor_id": factors[0]["id"],
+        "kind": "planned",
+        "value_numeric": "7",
+    }
+    assert _design_edit(client, experiment, "conditions", {"assignments": [planned]}).is_success
+    revision = client.get(path).json()["record_revision"]
+    first, second = _execution_rows(engine, statuses=("completed", "completed"))
+    source = client.get(f"/api/runs/{first}/setup").json()
+    other = client.get(f"/api/runs/{second}/setup").json()
+    target = {"unit_id": units[0]["id"], "vessel_id": None}
+    body = {
+        "experiment": {"id": experiment, "record_revision": revision},
+        "source": source["source"],
+        "runs": [
+            {**source["setup"]["fields"], "name": "Batch A", "assignment": target},
+            {
+                **other["setup"]["fields"],
+                "name": "Batch B",
+                "ph": 7.2,
+                "assignment": {
+                    **target,
+                    "copy_label": "Repeat",
+                    "source": other["source"],
+                    "values": [{**planned, "value_numeric": "7.2"}],
+                },
+            },
+        ],
+    }
+    headers = keyed({})
+    result = client.post("/api/runs", headers=headers, json=body)
+    assert result.status_code == 201, result.text
+    assert client.post("/api/runs", headers=headers, json=body).json() == result.json()
+    a, b = result.json()["run_ids"]
+    assert client.get(path).json()["status"] == "active"
+    bound = client.get(f"{path}/design-units").json()["units"]
+    assert [(unit["label"], unit["current_run_id"]) for unit in bound] == [
+        ("Control", a),
+        ("Treatment", None),
+        ("Repeat", b),
+    ]
+    assert client.get(f"/api/runs/{a}/setup").json()["setup"]["design_conditions"] == ["pH = 7"]
+    assert client.get(f"/api/runs/{b}/setup").json()["setup"]["design_conditions"] == ["pH = 7.2"]
+    assert client.get(f"/api/runs/{first}/setup").json() == source
+
+
+def test_late_factor_refusal_rolls_back_drafts_and_bindings(planning):
+    client, _, _ = planning
+    experiment, factors, units = _design_seed(client)
+    path = f"/api/experiments/{experiment}"
+    before = client.get(path).json()
+    target = {"unit_id": units[1]["id"], "vessel_id": None}
+    invalid = {
+        "unit_id": units[1]["id"],
+        "factor_id": factors[1]["id"],
+        "kind": "planned",
+        "value_categorical": "C",
+    }
+    fields = {
+        "ph": 7,
+        "strain": None,
+        "medium": None,
+        "temperature_c": 34,
+        "agitation_rpm": None,
+        "tags": [],
+        "planned_feeds": None,
+    }
+    body = {
+        "source": None,
+        "experiment": {"id": experiment, "record_revision": before["record_revision"]},
+        "runs": [
+            {**fields, "name": "Next A", "assignment": target},
+            {
+                **fields,
+                "name": "Next B",
+                "assignment": {**target, "copy_label": "Copy", "values": [invalid]},
+            },
+        ],
+    }
+    response = client.post("/api/runs", headers=keyed({}), json=body)
+    assert response.status_code == 422, response.text
+    assert "undeclared_level" in response.text
+    assert client.get(path).json() == before
+    assert client.get("/api/runs", params={"search": "Next"}).json()["runs"] == []

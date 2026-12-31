@@ -5,6 +5,8 @@ import { buttonVariants } from '@/components/ui/button';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { cn } from '@/lib/utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { MAX_RUNS } from '../lib/setup-rows';
+import { RunSetupButton } from './run-setup-button';
 import { VesselSheetsButton } from './vessel-sheets-button';
 
 interface SelectionToolbarProps {
@@ -85,6 +87,7 @@ export function SelectionToolbar({
         <span className="hidden sm:inline">{'Export '}</span>CSV
       </ToolbarPrimitive.Button>
 
+      {runIds && runIds.length <= MAX_RUNS && <RunSetupButton runIds={runIds} />}
       {runIds && <VesselSheetsButton ids={runIds} />}
       {runIds && <DownloadExcel selection={runIds} />}
       {onArchive ? (

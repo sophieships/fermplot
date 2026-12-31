@@ -24,6 +24,7 @@ interface Props {
   names: string[];
   many: boolean;
   organism: string | null;
+  fixed?: readonly string[];
   onChange: (rows: SetupRow[]) => void;
 }
 
@@ -33,6 +34,7 @@ export function SetupGrid({
   names,
   many,
   organism,
+  fixed,
   onChange,
   pasteError,
   onPasteError,
@@ -49,7 +51,9 @@ export function SetupGrid({
     onPasteError(null);
     onChange(next);
   }
-  const visible = columns.filter(([key]) => key !== 'strain' || organism);
+  const visible = columns.filter(
+    ([key]) => !fixed?.includes(key) && (key !== 'strain' || organism)
+  );
   function cell(index: number, column: number) {
     const [key, label] = visible[column];
     const value = rows[index][key];
