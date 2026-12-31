@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import String, func, select
 from sqlalchemy.orm import Session
 
-from app.core.layout_profile.xlsx_sheet import column_letters
+from app.core.layout_profile import column_letters
 from app.core.quality import MeasurementQuality
 from app.models.domain import Acquisition, AcquisitionSourceSegment, DataSource, Run
 
