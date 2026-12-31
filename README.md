@@ -48,7 +48,7 @@ mucic acid*. Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.584
 | --- | --- |
 | Time-series CSV | Plain parser (`Time (h)` or `Timestamp`, plus channel columns) |
 | Assay CSV | Plain parser (`sample_code`, `analyte`, `value`, `unit`, `sample_time_hours` or `sample_timestamp`) |
-| Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
+| Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.lvm`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
 | ambr 250 station export | ZIP built with `scripts/pack_ambr_station.py` with channel and interval selection |
 | Roche Cedex Bio HT, Beckman Vi-CELL XR, ChemoMetec NucleoView NC-200 | Dedicated analyzer readers with per-analyte metric mapping |
 

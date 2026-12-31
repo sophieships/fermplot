@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field
 
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.choice_coverage import choice_bearing
-from app.schemas.common import Closed, FiniteNumber
+from app.schemas.common import Closed, Digest, FiniteNumber
 
 CatalogCode = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]
 
@@ -23,6 +23,16 @@ class RunFactCodeRead(Closed):
     position: int
     aliases: list[str]
     retired_at: datetime | None
+
+
+class EventSource(Closed):
+    filename: str
+    sheet: str | None
+    row: int
+    sha256: Digest
+    multiple: bool
+    hours: float | None
+    edited: bool = False
 
 
 class PersonOrigin(Closed):

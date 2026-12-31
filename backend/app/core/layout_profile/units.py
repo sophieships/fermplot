@@ -7,7 +7,7 @@ from typing import Protocol
 
 from app.core.layout_profile.cells import bare_unit, is_missing, trailing_unit
 from app.core.layout_profile.columns import Elapsed, ElapsedUnit, TimeColumn
-from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.grammar import TableLayout
 from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, cell_refusal
 from app.core.layout_profile.xlsx_sheet import reference
 
@@ -88,7 +88,7 @@ def clock_name(header: str, scale: ElapsedUnit) -> str:
 
 
 def wide_units(
-    profile: LayoutProfile, table: _TableHeader, missing: frozenset[str]
+    profile: TableLayout, table: _TableHeader, missing: frozenset[str]
 ) -> list[str | None]:
     if profile.units == "in_header":
         return [
@@ -116,7 +116,7 @@ def _conflict(
     )
 
 
-def header_conflict(name: str, declared: ElapsedUnit, profile: LayoutProfile) -> str | None:
+def header_conflict(name: str, declared: ElapsedUnit, profile: TableLayout) -> str | None:
     """Return the conflicting scale, including an unreadable explicit header unit."""
     trailing = trailing_unit(name)
     if trailing is not None and profile.units == "in_header" and time_unit(trailing) != declared:
@@ -126,7 +126,7 @@ def header_conflict(name: str, declared: ElapsedUnit, profile: LayoutProfile) ->
 
 
 def check_time_units(
-    profile: LayoutProfile, table: _TableHeader, times: list[int], missing: frozenset[str]
+    profile: TableLayout, table: _TableHeader, times: list[int], missing: frozenset[str]
 ) -> None:
     """Check the selected numeric clocks before any row can use the profile's scale."""
     names = profile.read_header()
@@ -150,7 +150,7 @@ def check_time_units(
 
 
 def changed_time_header(
-    profile: LayoutProfile,
+    profile: TableLayout,
     find: tuple[str, ...],
     cells: list[str],
     row: int,

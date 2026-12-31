@@ -24,7 +24,7 @@ from app.core.layout_profile.columns import (
     TimeEncoding,
     Timestamp,
 )
-from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.grammar import TableLayout
 from app.core.layout_profile.numbers import NONDETECTS, measurement_token, single_group, ungroup
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_TYPE_MISMATCH,
@@ -294,7 +294,7 @@ def cell_time(
         raise CellRejected(exc.code, exc.rule) from exc
 
 
-def check_epoch(profile: LayoutProfile, date1904: bool, name: str) -> None:
+def check_epoch(profile: TableLayout, date1904: bool, name: str) -> None:
     other = "excel_1900" if date1904 else "excel_1904"
     for column in profile.columns:
         if (

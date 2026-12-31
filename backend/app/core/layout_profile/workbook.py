@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Column, TimeColumn, Timestamp, reads_numbers
-from app.core.layout_profile.grammar import LayoutProfile, Selection, WorkbookContainer
+from app.core.layout_profile.grammar import LayoutProfile, Selection, TableLayout, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_CELL_OUTSIDE_TABLE,
@@ -84,14 +84,14 @@ class SheetTable:
 
     def __init__(
         self,
-        profile: LayoutProfile,
+        profile: TableLayout,
         container: WorkbookContainer,
         parts: Parts,
         grid: list[list[Value]],
         offset: int,
         merges: list[Merge],
     ) -> None:
-        self.series = profile.target == "timeseries"
+        self.series = isinstance(profile, LayoutProfile) and profile.target == "timeseries"
         self.sheet = container.sheet
         self.parts = parts
         self.facts = parts.facts
@@ -195,7 +195,7 @@ class SheetTable:
             None,
         )
 
-    def _find_header(self, profile: LayoutProfile) -> tuple[int, int, list[str] | None]:
+    def _find_header(self, profile: TableLayout) -> tuple[int, int, list[str] | None]:
         near: tuple[int, int] | None = None
         found: tuple[int, int, list[str] | None] | None = None
         matched: list[int] = []
@@ -438,7 +438,7 @@ class SheetTable:
         }
 
 
-def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer) -> SheetTable:
+def read_sheet(data: bytes, profile: TableLayout, container: WorkbookContainer) -> SheetTable:
     """Read the declared sheet and find its header.
 
     Raises:
