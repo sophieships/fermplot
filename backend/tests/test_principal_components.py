@@ -97,6 +97,13 @@ def test_setpoint_roundoff_does_not_create_variation_between_runs():
 
 
 @pytest.mark.reference
+@pytest.mark.parametrize("values", [[7.0, 7.01, 7.02, 7.0], [0, 1e-6, 2e-6, 0]])
+def test_small_real_variation_is_kept(values):
+    fit, message = _compare(np.column_stack((values, [1, 2, 4, 3])))
+    assert fit, message
+
+
+@pytest.mark.reference
 def test_default_scaling_and_displacements_match_statsmodels_eigen_decomposition():
     from statsmodels.multivariate.pca import PCA
 

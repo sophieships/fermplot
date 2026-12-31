@@ -128,7 +128,7 @@ exclusions and variance fractions alongside the fitted rows.
   [Wilson][nist-prc241] intervals.
 
 [pca-pd]: https://skoge.folk.ntnu.no/prost/proceedings/ecc-2013/data/papers/0912.pdf#page=2
-[pca-r]: https://online.stat.psu.edu/statprogram/sites/statprogram/files/EssentialR.pdf#page=81
+[pca-r]: https://online.stat.psu.edu/statprogram/sites/statprogram/files/EssentialR.pdf#page=83
 [pca-fieller]: https://people.stat.sc.edu/hansont/stat730/Fieller2011.pdf#page=107
 [pca-cars]: https://vincentarelbundock.github.io/Rdatasets/csv/datasets/mtcars.csv
 [smith-pca]: https://www.cs.toronto.edu/~fleet/courses/C11/Handouts/pca-smithTutorial.pdf

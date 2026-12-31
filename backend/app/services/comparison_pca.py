@@ -118,7 +118,9 @@ def _study_inputs(
                 ),
             )
             assert option.levels is not None
-            option.levels[run_id] = numeric or condition.value_categorical or ""
+            option.levels[run_id] = (
+                str(numeric) if numeric is not None else condition.value_categorical or ""
+            )
             if numeric is not None:
                 inputs.values[run_id, key] = float(numeric)
 
