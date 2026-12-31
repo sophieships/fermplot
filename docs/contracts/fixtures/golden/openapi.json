@@ -18374,6 +18374,38 @@
               }
             ],
             "title": "File Kind"
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cedex_bio_ht",
+                  "vi_cell_xr",
+                  "nucleoview"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reader"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cedex_bio_ht",
+                  "vi_cell_xr",
+                  "nucleoview"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
           }
         },
         "required": [
@@ -21302,6 +21334,55 @@
           "source_file_id"
         ],
         "title": "LibraryImport",
+        "type": "object"
+      },
+      "LibraryMatchRead": {
+        "additionalProperties": false,
+        "description": "A built-in reading, with a draft only when its columns and rules resolve.",
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "choose_series": {
+            "title": "Choose Series",
+            "type": "boolean"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceProfileRevisionDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exact": {
+            "title": "Exact",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "exact",
+          "draft",
+          "choose_series",
+          "changes"
+        ],
+        "title": "LibraryMatchRead",
         "type": "object"
       },
       "LibraryPage": {
@@ -46426,6 +46507,13 @@
               }
             ],
             "title": "Layout Fingerprint"
+          },
+          "library": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryMatchRead"
+            },
+            "title": "Library",
+            "type": "array"
           },
           "matches": {
             "items": {
