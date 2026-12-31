@@ -152,7 +152,8 @@ def _run_queued(job_id: UUID) -> CurationAction:
     with SessionLocal() as db:
         job = db.get_one(IngestionJob, job_id)
         assert job.status == "completed", job.error_detail
-        return db.get(CurationAction, UUID(job.step_details["worker"]["curation_action_id"]))
+        assert job.step_details is not None, f"Job {job_id} completed without step details"
+        return db.get_one(CurationAction, UUID(job.step_details["worker"]["curation_action_id"]))
 
 
 def _remap_column(source_id: str | UUID, reason: str) -> CurationAction:
