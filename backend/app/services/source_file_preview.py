@@ -57,6 +57,7 @@ from app.services.empty_ingestion import (
     unparsed_failure,
 )
 from app.services.gas_flow_check import GasProblem
+from app.services.import_omissions import omission_page
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.preview_records import PreviewRecords
@@ -399,7 +400,7 @@ def _read_preview(
         ],
         accounting=AccountingRead(
             total_rows=metadata["total_rows"],
-            omissions=metadata["accounting"].get("omissions", []),
+            omissions=omission_page(metadata["accounting"].get("omissions", []), omission_offset),
             missing_channels=sorted(
                 set(metadata["accounting"].get("omitted_channels", ())) - gathered.keys()
             ),

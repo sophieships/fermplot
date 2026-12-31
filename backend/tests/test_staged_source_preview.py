@@ -463,6 +463,35 @@ def test_an_expired_staged_file_is_not_found_to_inspect_or_preview(
     assert (preview.status_code, preview.json()) == (404, not_found)
 
 
+def test_empty_channel_keeps_a_summary_and_pages_the_same_evidence_after_import(previewing, client):
+    data = one_sheet([VESSEL, *[[hour, 37, "---"] for hour in range(55)]])
+    staged = _staged(client, previewing, "blank.xlsx", data)
+    preview = _previewed(client, previewing, staged, VESSEL_PROFILE, "UTC")
+    assert preview["accounting"]["missing_channels"] == ["pH"]
+    (group,) = preview["accounting"]["omissions"]
+    assert group["common"] == [{"channel": "pH", "text": "---", "count": 55}]
+    assert len(group["items"]) == 50
+    page = client.post(
+        f"/api/source-files/{staged}/preview",
+        headers=previewing,
+        json={
+            "layout_profile": VESSEL_PROFILE.model_dump(mode="json"),
+            "timezone": "UTC",
+            "omission_offset": 50,
+        },
+    )
+    assert page.status_code == 200, page.text
+    last = page.json()["accounting"]["omissions"][0]
+    assert [r["row"] for r in last["items"]] == [52, 53, 54, 55, 56]
+    run_id = create_run("empty channel")
+    _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run_id)
+    _ingest()
+    sources = client.get(
+        f"/api/runs/{run_id}/data-sources?omission_offset=50", headers=previewing
+    ).json()
+    assert sources["data_sources"][0]["omissions"] == [last]
+
+
 def test_a_preview_counts_readings_across_batches_and_keeps_the_last_cell(previewing, client):
     data = b"Time (h),pH\n" + b"".join(f"{i},7.2\n".encode() for i in range(5000))
     staged = _staged(client, previewing, "controller.csv", data)

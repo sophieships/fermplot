@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
@@ -11,6 +10,7 @@ from pydantic import ValidationError
 from app.core.layout_profile.cells import trailing_unit
 from app.core.layout_profile.columns import ElapsedHms, TimeEncoding
 from app.core.layout_profile.grammar import WorkbookContainer
+from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, Table
 from app.core.layout_profile.proposer import propose_sheet
 from app.core.layout_profile.refusal import (
@@ -28,8 +28,6 @@ from app.core.layout_profile.xlsx_grid import read_grid
 from app.core.layout_profile.xlsx_parts import REPORTED_SHEET_LIMIT
 from app.core.layout_profile.xlsx_sheet import SheetFacts, column_letters
 
-_COMMA_NUMBER = re.compile(r"[+-]?\d*,\d+(?:[eE][+-]?\d+)?", re.ASCII)
-_POINT_NUMBER = re.compile(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _NO_SPAN = timedelta(0)
 
 
@@ -92,8 +90,9 @@ def _decimal(cells: SheetCells, candidate: Candidate, rows: list[int]) -> str:
         for column in range(candidate.left, candidate.right + 1):
             value = cells.value(row, column)
             if isinstance(value, str):
-                commas += _COMMA_NUMBER.fullmatch(value.strip()) is not None
-                points += _POINT_NUMBER.fullmatch(value.strip()) is not None
+                comma, point = number_formats(value)
+                commas += comma and not point
+                points += point and not comma
     return "," if commas > points else "."
 
 

@@ -20,17 +20,13 @@ import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-inges
 import type { ChosenRun } from '../lib/layout-split';
 import { fileIdentity } from '../lib/upload-destination';
 import { AmbrStationOptions } from './ambr-station-options';
+import { BoundUploadResult } from './bound-upload-result';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { ExistingRunChoice } from './existing-run-choice';
 import { FileDropZone, isSystemFile, SkippedFiles } from './file-drop-zone';
 import { LazyAssayReaderMap, LazyLayoutReview } from './lazy-readers';
-import {
-  PlainUploadTracker,
-  ResolutionStatusDisplay,
-  UploadCompleteAlert,
-  UploadProgress,
-} from './plain-upload-outcome';
+import { PlainUploadTracker, UploadCompleteAlert, UploadProgress } from './plain-upload-outcome';
 
 import { SelectedFiles } from './selected-files';
 import type { DestinationSelection } from './upload-destination-picker';
@@ -526,21 +522,7 @@ export default function FileUpload({
           studyName={acceptedUpload?.place?.studyName ?? 'its study'}
           unitLabel={acceptedUpload?.place?.unitLabel ?? 'its planned unit'}
         >
-          {jobDetail.result && (
-            <div className="mt-2 space-y-1">
-              <div className="flex justify-between">
-                <span className="text-current/80">Rows Processed:</span>
-                <span className="font-mono">{jobDetail.result.rows_processed}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-current/80">Columns Detected:</span>
-                <span className="font-mono">{jobDetail.result.columns_detected.length}</span>
-              </div>
-            </div>
-          )}
-          {jobDetail.result?.resolution_status && (
-            <ResolutionStatusDisplay status={jobDetail.result.resolution_status} />
-          )}
+          {jobDetail.result && <BoundUploadResult result={jobDetail.result} />}
         </DestinationBoundAlert>
       )}
 
