@@ -231,6 +231,21 @@ def unread_question(
     Its ``unread`` option lists those texts in ``unread_rows``; ``read`` keeps the rows
     and has no profile. With no untimed row, or no label column, no question is asked.
     """
+    if records := sheet.records:
+        names = ", ".join(records.texts)
+        sets = {"unread_rows": records.model_dump(mode="json")}
+        options = [
+            Option(
+                "unread",
+                f"Read M measurements and leave out {len(sheet.omitted)} rows ({names})",
+                sets,
+            ),
+            Option("read", "Read all record types", {}),
+        ]
+        evidence = tuple(
+            Cell(i + 1, records.column, text) for i, text in sheet.omitted[:EVIDENCE_ROWS]
+        )
+        return Question("", "unread_rows", (records.column,), tuple(options), evidence)
     missing = frozenset(marker.casefold() for marker in drafted.fields.get("number.missing", ()))
     series_columns = _series_columns(drafted)
     for answered in ((), ("time_column",)):
