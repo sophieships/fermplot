@@ -14,6 +14,19 @@ mismatched repeat returns `409 idempotency_key_mismatch`, a busy run lock return
 different options, profile, or reader map returns `409 source_interpretation_conflict`).
 Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`).
 
+## Folders and archives
+
+Drop multiple files, a folder or a ZIP on Upload. The browser reads ZIP entries in
+sequence and stages individual files. A folder path identifies the file in the list.
+Only the file name is sent for storage. Each ZIP can contain up to 1,000 entries,
+50 MiB per file, 128 MiB expanded in total and a compression ratio up to 100 to 1.
+The ZIP itself may be up to 50 MiB. Extract nested archives first. Links, paths outside
+the archive and encrypted entries are refused. An ambr station package stays intact.
+
+Inspection compares each table with saved workspace layouts and built-in examples.
+A possible match needs review. Analyzer reports use the reader identified from their
+content, with metric choices for the keys in the full file.
+
 ## Event logs
 
 On a run’s **Events** tab, choose **Import events**. A scientist can select a delimited
