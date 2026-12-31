@@ -144,6 +144,11 @@ test('uploads a CSV and plots the ingested run', async ({ page, expectResponseDu
     .getByRole('link', { name: 'Upload', exact: true })
     .click();
   await expect(page.getByRole('heading', { name: 'Upload', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.getByRole('link', { name: 'See all data sources' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(1);
   await page.getByLabel(/Browse for files/).setInputFiles(resolve(csvFixtures, 'aligned.csv'));
   await page.getByLabel('Read file as').selectOption({ label: 'Time-series measurements' });
   await page.getByRole('button', { name: 'Upload', exact: true }).click();

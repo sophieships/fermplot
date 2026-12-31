@@ -194,7 +194,7 @@ export default function UploadView() {
         </div>
       </PageHeader>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] lg:items-start">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,36rem)_minmax(0,1fr)] xl:items-start">
         <div className="space-y-4">
           {target.data?.has_curated_generation && (
             <div role="status" className="text-sm font-medium">
