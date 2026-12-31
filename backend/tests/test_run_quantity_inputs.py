@@ -6,10 +6,11 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.db.rate_activation import activate_rates
-from app.models.domain import AssayResult
+from app.models.domain import AssayResult, Run
+from app.services.run_temporal_boundaries import declare_run_origin
 from app.workers.response_control import QUANTITY_KIND
 from tests.balance_response_fixtures import _ASSAY, _assays, _review_metrics
-from tests.layout_profile_fixtures import HOURS, profile, value
+from tests.layout_profile_fixtures import HOURS, profile, timestamp, value
 from tests.response_fixtures import claim_response, run_claimed
 from tests.retained_balance_fixtures import _activate, _online, _upload
 from tests.retained_balance_fixtures import lab as lab
@@ -244,3 +245,38 @@ def test_final_assay_uses_the_sample_at_72_hours(lab, first, last, expected):
     assert (result["value"], result["time_hours"]) == (expected, 72)
     if expected is None:
         assert result["reason"] == "assay_not_detected"
+
+
+@pytest.mark.parametrize("absolute", [True, False])
+def test_a_clock_gap_follows_its_own_time_frame_when_the_origin_changes(lab, absolute):
+    _review_metrics(lab, od_600="AU")
+    _activate(lab)
+    clock = "Timestamp" if absolute else "Time (h)"
+    layout = profile([clock, "OD 600 (AU)"], [timestamp() if absolute else HOURS, value()])
+    rows = [(0, 5), (1, 6), (None, 8), (3, 7), (4, 9), (6, 10), (8, 11)]
+
+    def stamp(hour):
+        if hour is None:
+            return ""
+        return f"2026-01-01T{hour:02}:00Z" if absolute else str(hour)
+
+    data = f"{clock},OD 600 (AU)\n" + "".join(f"{stamp(h)},{v}\n" for h, v in rows)
+    _upload(lab, "origin.csv", data, file_kind="timeseries", layout=layout)
+    with Session(lab.fixture.engine) as db, db.begin():
+        declare_run_origin(db, db.get_one(Run, lab.run), datetime(2025, 12, 31, 19, tzinfo=UTC))
+
+    metric, unit = lab.metrics["od_600"]
+    spec = {
+        "input": {"metric_id": str(metric), "source_kind": "measurements"},
+        "selection": {"window": {"kind": "interval", "start_hours": 5, "end_hours": 9}},
+        "calculation": {"method": "last:v1"},
+        "output": {"unit_id": str(unit)},
+    }
+    reply = lab.client.post(lab.url + "/quantities/preview", json=spec)
+    assert reply.status_code == 200, reply.text
+    preview = reply.json()["value"]
+    if absolute:
+        assert preview["result"]["value"] is None
+        assert preview["resolver_exclusions"]["import_gap"] == 6
+    else:
+        assert preview["result"]["value"] == 11

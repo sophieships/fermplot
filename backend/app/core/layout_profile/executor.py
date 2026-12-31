@@ -429,9 +429,7 @@ class _Execution:
                     **header_rows(self.table),
                     **self.counts,
                     **self.omissions.accounting(),
-                    **(
-                        {"gap_intervals": bounds} if (bounds := self.omissions.gaps(origin)) else {}
-                    ),
+                    **({"gap_intervals": bounds} if (bounds := self.omissions.gaps()) else {}),
                     **(self.recording.report if self.recording is not None else {}),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,

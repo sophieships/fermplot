@@ -1,12 +1,14 @@
 """Place unknown-time import omissions relative to windows on the same run clock."""
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, IngestionJob
+from app.core.elapsed import elapsed_hours
+from app.models.domain import DataSource, IngestionJob, Run
 from app.services.metric_resolver import MetricResolver
 
 
@@ -39,6 +41,7 @@ class ImportWindows:
         self.db = db
         self.workspace = workspace
         self.cache: dict[UUID, list[dict[str, Any]]] = {}
+        self.origins: dict[UUID, datetime | None] = {}
 
     def overlaps(
         self, run: UUID, name: str, metric: str, start: float | None, end: float | None
@@ -48,18 +51,25 @@ class ImportWindows:
         if run not in self.cache:
             parse = IngestionJob.step_details["parse"]
             records = self.db.execute(
-                select(parse["clock_gaps"], parse["omitted_channels"], parse["omitted_metrics"])
+                select(
+                    parse["clock_gaps"],
+                    parse["omitted_channels"],
+                    parse["omitted_metrics"],
+                    Run.origin_ts_utc,
+                )
                 .join_from(IngestionJob, DataSource, DataSource.id == IngestionJob.data_source_id)
+                .join_from(DataSource, Run, Run.id == DataSource.run_id)
                 .where(
                     DataSource.run_id == run,
                     DataSource.workspace_id == self.workspace,
                     IngestionJob.status == "completed",
                     parse["omitted_channels"].is_not(None),
                 )
-            )
+            ).all()
+            self.origins[run] = records[0][3] if records else None
             self.cache[run] = [
                 gap
-                for gaps, channels, metrics in records
+                for gaps, channels, metrics, _ in records
                 for gap in (
                     gaps
                     if gaps is not None
@@ -73,9 +83,15 @@ class ImportWindows:
             if gap.get("channel") != name and gap.get("metric") != metric:
                 continue
             intervals = gap.get("intervals")
-            if not intervals or any(
-                (end is None or end > left) and (start is None or start < right)
-                for left, right in intervals
-            ):
+            if not intervals:
                 return True
+            for left, right in intervals:
+                if isinstance(left, str):
+                    origin = self.origins[run]
+                    if origin is None:
+                        return True
+                    left = elapsed_hours(datetime.fromisoformat(left), origin)
+                    right = elapsed_hours(datetime.fromisoformat(right), origin)
+                if (end is None or end > left) and (start is None or start < right):
+                    return True
         return False
