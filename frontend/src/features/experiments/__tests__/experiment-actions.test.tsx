@@ -3,10 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
-import type { RunListItem } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
 import { ExperimentLifecycle } from '../components/experiment-lifecycle';
 import { ExperimentReferences } from '../components/experiment-references';
@@ -44,11 +44,7 @@ const experiment: ExperimentDetail = experimentFixture({
   bound_unit_count: 1,
 });
 
-const run: RunListItem = {
-  timezone: null,
-  origin_ts_utc: null,
-  origin_kind: null,
-  run_end_ts_utc: null,
+const run = runListItemFixture({
   id: runId,
   name: 'Reference run',
   tags: [],
@@ -57,18 +53,7 @@ const run: RunListItem = {
   experiment_name: 'Other experiment',
   data_revision: '1',
   created_at: '2026-09-05T00:00:00Z',
-  run_start_ts_utc: null,
-  duration_hours: null,
-  program: null,
-  site: null,
-  scale_l: null,
-  organism: null,
-  product: null,
-  model_key: null,
-  operation_mode: null,
-  campaign: null,
-  seed: null,
-};
+});
 
 const receipt: ExperimentReceipt = {
   receipt_id: id,

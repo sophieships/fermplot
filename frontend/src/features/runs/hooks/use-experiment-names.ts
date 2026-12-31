@@ -1,52 +1,37 @@
-import { useQueries } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { EXPERIMENT_PAGE_SIZE, useWorkspaceExperiments } from '@/hooks/use-workspace-experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { experimentKeys } from '@/lib/experiment-query-keys';
 import { retryUnlessRefused } from '@/lib/query-client';
+import type { RunView } from '@/lib/run-types';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-export function useExperimentNames(
-  enabled: boolean,
-  neededIds: readonly string[]
-): ReadonlyMap<string, string> {
+export function useExperimentNames(runs: RunView[], filterId = '') {
   const { scopeKey } = useCurrentUser();
-  const { experiments, status } = useWorkspaceExperiments(enabled);
+  const projected = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const run of runs) {
+      if (run.experimentId && run.experimentName?.trim()) {
+        names.set(run.experimentId, run.experimentName);
+      }
+    }
+    return names;
+  }, [runs]);
 
-  const listed = useMemo(
-    () => new Map(experiments.map((experiment) => [experiment.id, experiment.name])),
-    [experiments]
-  );
-
-  // A page shorter than the limit holds every experiment in the workspace, so an id missing
-  // from it would only read a 404.
-  const pageIsFull = status === 'ready' && experiments.length >= EXPERIMENT_PAGE_SIZE;
-  const missing = useMemo(
-    () =>
-      enabled && pageIsFull ? [...new Set(neededIds)].filter((id) => !listed.has(id)).sort() : [],
-    [enabled, pageIsFull, neededIds, listed]
-  );
-
-  const fetched = useQueries({
-    queries: missing.map((id) => ({
-      queryKey: experimentKeys.detail(scopeKey, id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => experimentsAPI.get(id, { signal }),
-      retry: retryUnlessRefused,
-    })),
-    combine: (results) =>
-      results.flatMap((result) =>
-        result.data ? [[result.data.id, result.data.name] as const] : []
-      ),
+  // A filter still needs its label when no row matches it.
+  const missing = Boolean(filterId && !projected.has(filterId));
+  const { experiments, status } = useWorkspaceExperiments(missing);
+  const listed = experiments.find((experiment) => experiment.id === filterId);
+  const detail = useQuery({
+    queryKey: experimentKeys.detail(scopeKey, filterId),
+    enabled: missing && !listed && status === 'ready' && experiments.length >= EXPERIMENT_PAGE_SIZE,
+    queryFn: ({ signal }) => experimentsAPI.get(filterId, { signal }),
+    retry: retryUnlessRefused,
   });
-
+  const name = listed?.name ?? detail.data?.name;
   return useMemo(
-    () =>
-      new Map(
-        [...listed, ...fetched]
-          // Blank names are filtered out: a stored empty string would win over every consumer's
-          // `?? id-prefix` fallback.
-          .filter(([, name]) => name.trim().length > 0)
-      ),
-    [listed, fetched]
+    () => (missing && name?.trim() ? new Map(projected).set(filterId, name) : projected),
+    [projected, missing, filterId, name]
   );
 }

@@ -352,11 +352,16 @@ def test_a_workbook_under_a_preamble_and_a_merged_two_row_header_is_read_as_type
 
     instant = "2026-03-29T{}:00+00:00"
     readings = [
-        (37, "00:00", [50.5, 37.0]),
-        (38, "00:30", [49.75, 37.25]),
-        (39, "01:00", [48.0, 37.5]),
+        (37, "00:00", [50.5, 0.04, 20.9, 37.0]),
+        (38, "00:30", [49.75, 0.4, 20.5, 37.25]),
+        (39, "01:00", [48.0, 1.25, 19.75, 37.5]),
     ]
-    channels = [("DO (%)", "%"), (TEMP, "°C")]
+    channels = [
+        ("DO (%)", "%"),
+        ("Offgas (%) / CO2", "%"),
+        ("Offgas (%) / O2", "%"),
+        (TEMP, "°C"),
+    ]
     assert _records(detail["id"]) == [
         (row, name, number, unit, instant.format(clock))
         for row, clock, numbers in readings

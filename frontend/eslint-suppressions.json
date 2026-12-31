@@ -187,7 +187,7 @@
       "count": 1
     }
   },
-  "src/features/runs/runs-view.tsx": {
+  "src/features/runs/hooks/use-runs-list.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }

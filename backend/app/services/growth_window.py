@@ -79,6 +79,11 @@ class _Prefix:
         return ~((sxx > 0) & (span * span * syy < 0.98 * LN_2**2 * sxx))
 
 
+def doubling_time(rate: float | None) -> float | None:
+    """Return the fitted doubling time in hours for a positive log-linear rate."""
+    return LN_2 / rate if rate is not None and rate > 0 else None
+
+
 def growth_window(time: list[float], biomass: list[float]) -> GrowthWindow:
     """Choose the steepest log-linear window in which the fitted biomass doubles.
 

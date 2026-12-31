@@ -60,8 +60,15 @@ export type ProcessPhase = Schemas['ProcessPhaseRead'];
 export type RunDataWarning = Schemas['RunDataWarning'];
 export type RunDataUnresolvedUnit = Schemas['RunDataUnresolvedUnit'];
 export type RunAcquisitionPage = Schemas['RunAcquisitionPage'];
-export type GrowthSuggestion = Schemas['GrowthSuggestionRead'];
-export type GrowthSuggestionCandidate = Schemas['SuggestionCandidate'];
+export type QuantityCommand =
+  | Schemas['DeclareQuantity']
+  | Schemas['EditQuantity']
+  | Schemas['RemoveQuantity']
+  | Schemas['RecomputeQuantity'];
+export type QuantitySpec = Schemas['DeclareQuantity']['spec'];
+export type QuantitySeries = Schemas['QuantitySeries'];
+export type QuantityRead = Schemas['QuantityRead'];
+
 export type RunReceipt = Schemas['RunCommandReceiptRead'];
 
 export interface RunsListParams {
@@ -79,6 +86,9 @@ export interface RunsListParams {
   scale_l_min?: number;
   scale_l_max?: number;
   organism?: string;
+  strain?: string[];
+  medium?: string[];
+  strain_medium_match?: 'and' | 'or';
   product?: string;
   model_key?: string;
   operation_mode?: string;
@@ -103,7 +113,7 @@ function localMidnight(value: string | undefined, dayOffset: number): string | u
 
 // The backend reads a date-only bound as a UTC day, but the runs table shows start dates in
 // the reader's zone, so the day is sent as the reader's local midnights.
-function listQuery(params: RunsListParams) {
+export function listQuery(params: RunsListParams) {
   return {
     ...params,
     ids: params.ids?.slice(),
@@ -287,17 +297,51 @@ export const runsAPI = {
       { ...config, params: undefined }
     ),
 
-  growthSuggestion: (
+  quantities: (runId: string, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/quantities',
+      {
+        cache: 'no-store',
+        params: { path: { run_id: runId } },
+      },
+      config
+    ),
+  quantityReadings: (
     runId: string,
-    params: { metric_id?: string; quality?: 'good' | 'good,suspect' } = {},
+    analysisId: string,
+    offset: number,
     config: RequestConfig = {}
   ) =>
     openapiRequest(
       'get',
-      '/api/runs/{run_id}/growth-suggestion',
-      { cache: 'no-store', params: { path: { run_id: runId }, query: params } },
-      { ...config, params: undefined }
+      '/api/runs/{run_id}/quantities/readings',
+      {
+        cache: 'no-store',
+        params: { path: { run_id: runId }, query: { analysis_id: analysisId, offset } },
+      },
+      config
     ),
+  quantityInputs: (runId: string, suspect: boolean, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/quantities/inputs',
+      {
+        cache: 'no-store',
+        params: { path: { run_id: runId }, query: { include_suspect: suspect } },
+      },
+      config
+    ),
+  previewQuantity: (runId: string, spec: QuantitySpec) =>
+    openapiRequest('post', '/api/runs/{run_id}/quantities/preview', {
+      body: spec,
+      params: { path: { run_id: runId } },
+    }),
+  writeQuantity: (runId: string, body: QuantityCommand, key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/quantities', {
+      body,
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+    }),
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a
   // synchronous throw past the caller's `catch`.
