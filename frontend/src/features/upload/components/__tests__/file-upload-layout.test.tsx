@@ -142,6 +142,60 @@ describe('a profile revision', () => {
     await advance(10);
   }
 
+  it('resumes an inspection after reload, cancels it and retries without restaging', async () => {
+    const job = '/api/source-files/{source_file_id}/jobs/{job_id}';
+    api.on('get', INSPECTION, { job_id: 'inspection', state: 'queued' });
+    const first = await openLayout(PLATE_FILE);
+    await advance(10);
+    expect(screen.getByText('Waiting to read file…')).toBeVisible();
+    first.unmount();
+
+    api.on('get', job, { job_id: 'inspection', state: 'running' });
+    await renderUpload();
+    await advance(10);
+    expect(screen.getByText('Reading file…')).toBeVisible();
+    expect(api.lastRequest('get', job).pathParams).toEqual({
+      source_file_id: STAGED_ID,
+      job_id: 'inspection',
+    });
+    api.on('delete', job, new Response(null, { status: 204 }));
+    await press('Cancel review');
+    expect(api.lastRequest('delete', job).pathParams.job_id).toBe('inspection');
+    api.on('get', job, refusal(409, { code: 'source_preview_cancelled' }));
+    await advance(1800);
+    expect(screen.getByText(/Review cancelled/)).toBeVisible();
+    api.on('get', INSPECTION, inspectionReply(semicolon));
+    await press('Retry');
+    await advance(10);
+    expect(screen.getByRole('heading', { name: 'Review the layout' })).toBeVisible();
+    expect(api.requestsTo('post', STAGE)).toHaveLength(1);
+  });
+
+  it('restores the profile name after a completed inspection without restaging', async () => {
+    api.on('get', INSPECTION, inspectionReply(semicolon));
+    const first = await openLayout(PLATE_FILE);
+    await advance(10);
+    fireEvent.change(screen.getByLabelText('Profile name'), {
+      target: { value: 'Plate from lab' },
+    });
+    first.unmount();
+    await renderUpload();
+    await advance(10);
+    expect(screen.getByLabelText('Profile name')).toHaveValue('Plate from lab');
+    expect(stageKeys()).toHaveLength(1);
+  });
+
+  it('retries a failed worker read without staging again', async () => {
+    api.on('get', INSPECTION, refusal(503, { code: 'source_preview_failed' }));
+    await reviewLayout();
+    expect(screen.getByText(/Could not finish reading/)).toBeVisible();
+    api.on('get', INSPECTION, inspectionReply(semicolon));
+    await press('Retry');
+    await advance(10);
+    expect(screen.getByRole('heading', { name: 'Review the layout' })).toBeVisible();
+    expect(stageKeys()).toHaveLength(1);
+  });
+
   it.each([true, false])(
     'shows a single file-specific time note only for close Excel dates (close = %s)',
     async (close) => {
@@ -412,7 +466,9 @@ it('clears an uncertain staging hold after its receipt is recovered', async () =
   await openLayout(PLATE_FILE);
   await screen.findByRole('heading', { name: 'Review the layout' });
   expect(stageKeys()[1]).toBe(stageKeys()[0]);
-  expect(tab.size).toBe(0);
+  expect([...tab.values()].map((value) => JSON.parse(value))).toEqual([
+    expect.objectContaining({ stagedId: STAGED }),
+  ]);
 });
 
 it('shows the original source and disables a new split of its staged duplicate', async () => {

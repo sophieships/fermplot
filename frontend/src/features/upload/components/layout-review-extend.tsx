@@ -12,6 +12,7 @@ import { boundRefusal, CommandError, previewReason, ReasonedButton } from './lay
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { ruleControls } from './layout-review-rules';
 import { LayoutReviewSeries, type SeriesAssignments, seriesReview } from './layout-review-series';
+import { SourceReviewProgress } from './source-review-progress';
 
 /**
  * Reviews selected channels in the next revision of an existing profile.
@@ -96,6 +97,7 @@ export default function LayoutReviewExtend({
       aria-labelledby={repair ? undefined : 'layout-extend-heading'}
       className="mt-6 space-y-5"
     >
+      {repair && <SourceReviewProgress id={stagedId} />}
       {!repair && (
         <h3 id="layout-extend-heading" className="text-lg font-medium">
           {editable.length ? 'New columns' : 'Review layout'} for {profile.name}
