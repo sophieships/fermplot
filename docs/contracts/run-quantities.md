@@ -85,3 +85,8 @@ or explicitly use only the run's feed or sample records. Saved channel bindings
 survive editing. The preview and saved result distinguish these sources. The
 net formation editor accepts a closing bound. Its reported interval starts at
 the evidenced opening and ends at the last usable observation up to that bound.
+
+The editor plots both inputs to yield and specific rates against the same
+time axis. A drag on either plot changes the shared window. Productivity
+results name the measured matrix. Supernatant, production phase and whole
+cycle declarations can be recomputed but the run editor cannot change them.

@@ -136,13 +136,16 @@ function balanceMethod(value: Balance) {
       return 'Net amount formed divided by substrate consumed';
     case 'net_formation:v1':
       return 'Change in vessel amount minus feed plus withdrawals';
-    case 'volumetric_productivity:v1':
-      return {
+    case 'volumetric_productivity:v1': {
+      const matrix = calc.product_matrix === 'supernatant' ? 'Supernatant' : 'Broth';
+      const method = {
         culture_average: 'Net product formed per liter-hour of culture',
         final_pre_harvest: 'Product formed per final liter per hour to harvest',
         whole_cycle: `Product formed per final liter per cycle hour, including ${calc.parameters.turnaround_hours} h turnaround`,
         production_phase: 'Product formed per final liter per hour of the production phase',
       }[calc.parameters.variant];
+      return `${matrix} · ${method}`;
+    }
     case 'specific_rate:v1':
       return 'Slope of net ' + calc.parameters.direction + ' against cumulative biomass exposure';
     case 'mean_specific_rate:v1':
@@ -157,6 +160,7 @@ function balanceMethod(value: Balance) {
 function BalanceResult({ value }: { value: Balance }) {
   const { result, interval, inputs } = value;
   const display = balanceDisplay(result);
+  const usesWithdrawals = result.method !== 'viable_cell_integrals:v1';
   const counters =
     result.method === 'yield:v1'
       ? [
@@ -193,7 +197,9 @@ function BalanceResult({ value }: { value: Balance }) {
           count.
         </div>
       )}
-      {result.withdrawal_source === 'samples' && <div>Withdrawals use run samples only.</div>}
+      {usesWithdrawals && result.withdrawal_source === 'samples' && (
+        <div>Withdrawals use run samples only.</div>
+      )}
       {start != null && end != null && (
         <div>
           {start} to {end} h
@@ -209,7 +215,7 @@ function BalanceResult({ value }: { value: Balance }) {
         <div>Maximum gap · {value.spec.calculation.parameters.max_bracket_gap_hours} h</div>
         <div>Quality · {value.spec.selection.quality.join(', ')}</div>
         {result.volume_source && <div>Volume · {humanizeCode(result.volume_source)}</div>}
-        {result.withdrawal_source && (
+        {usesWithdrawals && result.withdrawal_source && (
           <div>Withdrawals · {humanizeCode(result.withdrawal_source)}</div>
         )}
         {Object.entries(inputs).map(([role, input]) => (

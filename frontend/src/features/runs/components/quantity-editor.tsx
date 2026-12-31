@@ -391,28 +391,34 @@ function QuantityForm({
     else if (reason.payload)
       save({ action: 'edit', ...definition, current_job_id: row.job_id, ...reason.payload });
   }
+  const plotBounds: Bounds =
+    reviewed && (all || phaseId || closingOnly)
+      ? resolvedBounds(reviewed.value, method === 'yield:v1' ? 'formed_concentration' : null)
+      : all
+        ? ['', '']
+        : bounds;
+  function selectWindow(next: Bounds) {
+    setPhaseId('');
+    setAll(false);
+    setBounds(next);
+  }
   return (
     <>
       <QuantityPlot
         series={item}
+        alignWith={partner}
         fixedStart={closingOnly ? inoculation : null}
-        bounds={
-          reviewed && (all || phaseId || closingOnly)
-            ? resolvedBounds(reviewed.value)
-            : all
-              ? ['', '']
-              : bounds
-        }
-        onChange={
-          fixed
-            ? undefined
-            : (next) => {
-                setPhaseId('');
-                setAll(false);
-                setBounds(next);
-              }
-        }
+        bounds={plotBounds}
+        onChange={fixed ? undefined : selectWindow}
       />
+      {partner && (
+        <QuantityPlot
+          series={partner}
+          alignWith={item}
+          bounds={plotBounds}
+          onChange={selectWindow}
+        />
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">
           Name

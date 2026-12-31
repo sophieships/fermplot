@@ -139,7 +139,8 @@ export function RunQuantities({
             const calc = row.spec.calculation;
             const unsupported =
               calc.method === 'volumetric_productivity:v1' &&
-              (calc.parameters.variant === 'whole_cycle' ||
+              (calc.product_matrix === 'supernatant' ||
+                calc.parameters.variant === 'whole_cycle' ||
                 calc.parameters.variant === 'production_phase');
             return (
               <li key={id} className="space-y-1 py-3 first:pt-0 last:pb-0">

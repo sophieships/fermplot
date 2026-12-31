@@ -85,6 +85,7 @@ class RunAssayObservation:
     unit_id: UUID | None
     unit: str | None
     method: str | None
+    source_unit_id: UUID | None
     time_hours: float | None
     value: float | None
     quality: MeasurementQuality
@@ -239,6 +240,7 @@ def read_run_assay_observations(
             effective_unit.symbol,
             AssayResult.method,
             AssayResult.censoring,
+            AssayResult.unit_id,
             Sample.sample_time_hours,
             Sample.sample_ts_utc,
             AssayResult.canonical_value_numeric,
@@ -256,6 +258,7 @@ def read_run_assay_observations(
         unit,
         method,
         censoring,
+        source_unit_id,
         hours,
         instant,
         value,
@@ -271,6 +274,7 @@ def read_run_assay_observations(
             unit=unit,
             method=method,
             censoring=censoring,
+            source_unit_id=source_unit_id,
             time_hours=sample_run_hours(hours, instant, origin),
             value=value,
             quality=validate_quality_value(quality),

@@ -46,7 +46,9 @@ and moments in exact rationals before a single final binary64 rounding.
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
   refuse). A reported detection limit at the closest eligible time withholds the
   result as `result_censored`. The saved evidence preserves its direction and limit.
-  A genuinely absent value can still leave an earlier reading within tolerance.
+  A missing conversion partner withholds a selected limit. A genuinely absent
+  value can still leave an earlier reading within tolerance. Manual and imported
+  samples use the same run clock.
 - **Growth-window suggestion and run comparison:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
@@ -152,12 +154,18 @@ consumed, and ratios of concentration differences are not yields.
   above a declared acceptance limit refuses (`repeats_disagree`) per
   [FDA OOS Guidance (May 2022), §§IV.C.1, V.B.2][fda-oos], and without a limit emits an
   advisory above 10%.
-- **Product limits and sample records:** a censored formed-product assay within
-  the yield window withholds the result. A censored last product reading before
-  harvest cannot be replaced by an older quantitative reading for productivity.
-  A partial analytical draw list cannot erase known withdrawals. Supply the
-  missing times and volumes or an eligible cumulative sampling channel.
-  A wholly unrecorded draw stream remains labeled as excluded on the result.
+- **Product limits and sample records:** the first timed final harvest bounds
+  the run. A product reporting limit that determines either endpoint withholds
+  formation, yield, a specific formation rate or productivity. If production
+  starts between readings, neither side of its interpolation may be a limit.
+  A measured value at induction takes precedence over neighboring limits.
+  Include measured harvests independently of the analytical sampling channel.
+  Check withdrawals between the actual readings, in the declared sample order.
+  An unplaced withdrawal may affect any interval. Incomplete harvests in the
+  interval withhold the result or leave a partial mass ledger. Mixed measured
+  and incomplete analytical withdrawals require the missing times and volumes
+  or a cumulative sampling channel. Where the method permits omitted sampling,
+  a wholly unrecorded stream remains labeled as excluded.
 - **Left-censored substrate assays (`< LLOQ`):** evaluated across exact `[0, LLOQ]`
   interval endpoints rather than substituting `0` or `LLOQ/2`, following
   [Helsel, *Statistics for Censored Environmental Data*][helsel-2012] and
@@ -235,18 +243,8 @@ consumed, and ratios of concentration differences are not yields.
 
 ## Reproducibility and version constants
 
-- Active analysis guarantees and defaults live in `backend/app/core/analysis_choices.py`
-  (`GET /api/analysis-choices`).
-- Scientific results pin SHA-256 digests of explicit version constants, catalog
-  definitions, and active pilot plan approvals. Changing a scientific regression baseline
-  requires bumping the matching constant (`make ci-scientific-versions`):
-  `EVALUATOR_VERSION` (`services/scientific_methods.py`), `RESOLVER_VERSION`
-  (`services/retained_execution.py`), `BALANCE_METHODS` versions
-  (`services/balance/evaluator/methods.py`), `BALANCE_RESOLVER_VERSION`
-  (`services/balance/retained/resolve.py`), or `INDEPENDENT_MODEL_VERSION` /
-  `STUDY_MODEL_VERSION` (`services/effects/fit/model.py`).
-- Numerical baselines and R cross-checks are pinned in `@pytest.mark.reference` tests
-  under `backend/tests/` and `backend/scripts/effects_reference/`.
+See [scientific versions](contracts/scientific-versions.md) for the rules that
+keep stored results tied to the calculation and input versions they used.
 
 [hall-2014]: https://doi.org/10.1093/molbev/mst187
 [dlmf-3-3-14]: https://dlmf.nist.gov/3.3.E14

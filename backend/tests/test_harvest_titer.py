@@ -29,6 +29,32 @@ from tests.retained_replay import replay_retained_scalar
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.reference
+@pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
+def test_harvest_cannot_use_an_older_titer_when_the_final_limit_lacks_dry_weight(scalar_fixture):
+    _titer_run(
+        scalar_fixture,
+        "cell_content",
+        [(26, 0.41), (30, 0.01)],
+        partner={0: 20},
+        limits={1: "left"},
+    )
+    prepared, _ = prepare(scalar_fixture)
+    result = prepared.context.result
+    # The earlier 0.41 g/g × 20 g/L = 8.2 g/L does not convert the harvest limit.
+    assert result.value is None
+    assert result.reason == "titer_partner_missing"
+    assert [partner.sample_code for partner in result.titer_partners] == ["sample-2"]
+
+
+@pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
+def test_manual_assay_uses_the_harvest_clock(scalar_fixture):
+    _titer_run(scalar_fixture, "concentration", [(29, 3.1)], manual=True)
+    prepared, _ = prepare(scalar_fixture)
+    result = prepared.context.result
+    assert (result.value, result.time_hours, result.distance_hours) == (3.1, 29, 1)
+
+
 def test_mass_fraction_plan_stales_when_its_output_conversion_changes(responses):
     client, engine, _, _ = responses
     with Session(engine) as db, db.begin():
@@ -75,7 +101,9 @@ def test_mass_fraction_plan_stales_when_its_output_conversion_changes(responses)
     }
 
 
-def _titer_run(fixture, basis, observations, *, partner=None, density=None):
+def _titer_run(
+    fixture, basis, observations, *, partner=None, density=None, limits=None, manual=False
+):
     primary_code, primary_symbol = {
         "concentration": ("product_concentration", "g/L"),
         "cell_content": ("product_cell_content", "g/g"),
@@ -156,8 +184,9 @@ def _titer_run(fixture, basis, observations, *, partner=None, density=None):
                         resolver=resolver,
                         catalogue_fingerprint=fingerprints[str(metric.id)],
                         value_numeric=measured,
-                        data_source_id=source.id,
-                        acquisition_source_segment=segment,
+                        censoring=(limits or {}).get(index) if metric.id == primary.id else None,
+                        data_source_id=None if manual else source.id,
+                        acquisition_source_segment=None if manual else segment,
                         result_metadata={"analysis_time_hours": 35},
                     )
         db.add(

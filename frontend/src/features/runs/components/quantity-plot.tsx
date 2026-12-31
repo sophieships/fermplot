@@ -28,11 +28,13 @@ export function resolvedBounds(
 
 export function QuantityPlot({
   series,
+  alignWith,
   bounds,
   fixedStart,
   onChange,
 }: {
   series: Pick<QuantitySeries, 'name' | 'points' | 'reading_count' | 'unit' | 'limits'>;
+  alignWith?: Pick<QuantitySeries, 'points' | 'limits'>;
   bounds: Bounds;
   fixedStart?: number | null;
   onChange?: (next: Bounds) => void;
@@ -41,6 +43,7 @@ export function QuantityPlot({
   const { points, limits } = series;
   const readings = [...points, ...limits];
   const times = readings.map(([t]) => t);
+  if (alignWith) times.push(...[...alignWith.points, ...alignWith.limits].map(([time]) => time));
   const [start, end] = bounds.map((v) => (v.trim() ? Number(v) : NaN));
   const valid = Number.isFinite(start) && Number.isFinite(end) && start <= end;
   if (fixedStart != null) times.push(fixedStart);

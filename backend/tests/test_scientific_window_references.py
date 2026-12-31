@@ -16,8 +16,8 @@ from test_scientific_methods import (
 )
 
 from app.services.balance.kernel import Channel, Series, cumulative_from_rate
+from app.services.observation_accounting import RateObservationAccounting
 from app.services.scientific_methods import (
-    RateObservationAccounting,
     RateScalarResult,
     ResolvedInterval,
     evaluate,

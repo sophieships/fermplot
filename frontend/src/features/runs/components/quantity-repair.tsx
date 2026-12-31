@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { components } from '@/lib/api/generated/openapi';
+import { excludesAnalyticalSamples } from '@/lib/results-display';
 import { RunOpeningAmountsDialog } from './run-opening-amounts-dialog';
 import { RunSolutionsDialog } from './run-solutions-dialog';
 import { RunVolumeDialog } from './run-volume-dialog';
@@ -17,7 +18,10 @@ export function QuantityRepair({
   const { reason } = value.result;
   if (
     reason === 'analytical_withdrawal_missing' ||
-    ('inputs' in value && !reason && value.result.withdrawal_source === 'not_supplied')
+    reason === 'final_harvest_withdrawal_missing' ||
+    ('inputs' in value &&
+      (value.result.role === 'partial_harvest' ||
+        (!reason && excludesAnalyticalSamples(value.result))))
   ) {
     return (
       <Link

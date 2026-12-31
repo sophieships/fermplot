@@ -115,6 +115,7 @@ def _evaluate(
     operation_mode="batch",
     harvest=True,
     closing_hours=None,
+    induction_hours=10,
     extra_readings=(),
     limits=(),
     liquid_fraction=None,
@@ -162,7 +163,7 @@ def _evaluate(
             facts, volume=facts.volume.model_copy(update={"liquid_fraction": liquid_fraction})
         )
     interval = (
-        ResolvedInterval(None, 10, end, (INDUCTION_ID, HARVEST_ID))
+        ResolvedInterval(None, induction_hours, end, (INDUCTION_ID, HARVEST_ID))
         if variant == "production_phase"
         else None
     )
@@ -217,6 +218,15 @@ def test_productivity_reference_values(case, variant, expected, sample_share):
         assert (result.actual_start_hours, result.actual_end_hours) == (10, 40)
         assert result.productivity.start_event_id == INDUCTION_ID
         assert result.productivity.start_event_kind == "induction"
+
+
+@pytest.mark.reference
+def test_supernatant_productivity_uses_the_liquid_fraction_of_the_harvest():
+    # 10 g/L over 20 h gives 0.5 g/(L·h) in broth and 0.4 at 80% liquid.
+    broth = _evaluate(BATCH, liquid_fraction=0.8)
+    supernatant = _evaluate(BATCH, liquid_fraction=0.8, matrix="supernatant")
+    assert balance_value(broth) == pytest.approx(0.5)
+    assert balance_value(supernatant) == pytest.approx(0.4)
 
 
 @pytest.mark.reference
@@ -343,6 +353,28 @@ def test_a_censored_harvest_cannot_be_replaced_by_an_earlier_product_reading():
     result = _evaluate(case, extra_readings=[(36, 8.2)], limits=[limit])
     assert (result.value, result.reason, result.time_hours) == (None, "result_censored", 40)
     assert "<0.1" in result.message
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("time", [11, 12, 13])
+def test_production_phase_cannot_interpolate_across_a_limit_at_induction(time):
+    case = (
+        [(0, 1), (12, 1), (24, 1), (40, 1)],
+        [
+            (0, 0, 0, "analytical_sample"),
+            (24, 4, 0, "analytical_sample"),
+            (40, 8.2, 1, "final_harvest"),
+        ],
+    )
+    # Ignoring the limit interpolates 2 g/L at 12 h and reports (8.2 - 2) / 28.
+    limit = Observation("induction", ACQUISITION, "good", 0.1, time, censoring="left")
+    result = _evaluate(case, "production_phase", induction_hours=12, limits=[limit])
+    assert (result.value, result.reason, result.time_hours) == (None, "result_censored", time)
+    if time != 12:
+        exact = _evaluate(
+            case, "production_phase", induction_hours=12, extra_readings=[(12, 1.2)], limits=[limit]
+        )
+        assert balance_value(exact) == pytest.approx(0.25)
 
 
 def test_harvest_uses_prior_assay_and_liquid_fraction_and_subtracts_feed():

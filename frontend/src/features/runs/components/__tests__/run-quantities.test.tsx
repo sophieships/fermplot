@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { stubApiFetch } from '@/__tests__/fetch-stub';
+import { balanceResult } from '@/__tests__/fixtures/response';
 import { renderApp } from '@/__tests__/test-app';
 import type { QuantityRead, QuantitySeries } from '@/lib/api/endpoints/runs';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
@@ -135,7 +136,14 @@ it('proposes distinct product and substrate series and requires a reviewed gap',
   const { api, user } = await openQuantities([
     series,
     { ...series, metric_id: 'product', name: 'Product', species: 'product' },
-    { ...series, metric_id: 'glucose', name: 'Glucose', species: 'glucose' },
+    {
+      ...series,
+      metric_id: 'glucose',
+      name: 'Glucose',
+      species: 'glucose',
+      limits: [[6, 0.1, 'left']],
+      reading_count: 6,
+    },
     {
       ...series,
       metric_id: 'feed',
@@ -155,6 +163,14 @@ it('proposes distinct product and substrate series and requires a reviewed gap',
   ]);
   await user.click(await screen.findByRole('button', { name: 'Add quantity' }));
   await user.selectOptions(await screen.findByRole('combobox', { name: 'Quantity' }), 'yield:v1');
+  expect(screen.getByRole('img', { name: /Glucose over time/ })).toBeVisible();
+  expect(screen.getByText(/6 h · <0.1 g/)).toBeInTheDocument();
+  await user.click(screen.getByLabelText('All readings'));
+  const end = screen.getByLabelText('End (h)');
+  await user.clear(end);
+  await user.type(end, '4');
+  expect(screen.getAllByRole('img', { name: /window from 1 to 4 hours/ })).toHaveLength(2);
+  await user.click(screen.getByLabelText('All readings'));
   expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
   await user.type(screen.getByLabelText('Maximum gap (h)'), '4');
   expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
@@ -224,7 +240,7 @@ it('anchors a net formation cutoff at inoculation', async () => {
   );
 });
 
-it('keeps the delivery counter when editing and protects a whole-cycle definition', async () => {
+it('keeps the delivery counter when editing and protects unsupported productivity definitions', async () => {
   const product = { ...series, name: 'Ethanol', metric_id: 'ethanol', species: 'ethanol' };
   const delivered = {
     ...product,
@@ -241,7 +257,13 @@ it('keeps the delivery counter when editing and protects a whole-cycle definitio
       bindings: [{ run_id: runId, acquisition_id: series.acquisition.id }],
     },
   });
-  const rows: QuantityRead[] = (['whole_cycle', 'culture_average'] as const).map((variant) => ({
+  const rows: QuantityRead[] = (
+    [
+      ['whole_cycle', 'broth'],
+      ['culture_average', 'broth'],
+      ['final_pre_harvest', 'supernatant'],
+    ] as const
+  ).map(([variant, product_matrix]) => ({
     id: variant,
     name: variant,
     job_id: variant,
@@ -259,6 +281,7 @@ it('keeps the delivery counter when editing and protects a whole-cycle definitio
       inputs: { concentration: binding('ethanol'), delivered: binding('fed') },
       calculation: {
         method: 'volumetric_productivity:v1',
+        product_matrix,
         parameters: {
           variant,
           max_bracket_gap_hours: 5,
@@ -267,8 +290,33 @@ it('keeps the delivery counter when editing and protects a whole-cycle definitio
       },
     },
   }));
+  for (const row of rows) {
+    if (row.spec.schema_version !== 2) throw new Error('Expected balance');
+    row.published = {
+      analysis_result_id: row.id,
+      analysis_run_id: row.job_id,
+      computed_at: '2026-01-01T00:00:00Z',
+      manifest_id: row.id,
+      stale_reasons: [],
+      value: {
+        spec: row.spec,
+        inputs: {},
+        convention_version: 1,
+        doubling_time_hours: null,
+        interval: null,
+        result: balanceResult({
+          method: 'volumetric_productivity:v1',
+          run_id: runId,
+          unit: 'g/(L·h)',
+          basis: null,
+        }),
+      },
+    };
+  }
   const { user, api } = await openQuantities([product, delivered], rows);
-  expect(await screen.findByText(/cannot be edited here/)).toBeVisible();
+  expect(await screen.findAllByText(/cannot be edited here/)).toHaveLength(2);
+  expect(screen.getByText(/Supernatant · Product formed per final liter/)).toBeVisible();
+  expect(screen.getByText(/Broth · Net product formed/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   expect(await screen.findByLabelText('Delivered')).toHaveDisplayValue(/Ethanol added/);
   await user.click(screen.getByRole('button', { name: 'Preview' }));

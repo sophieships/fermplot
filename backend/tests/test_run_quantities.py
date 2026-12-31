@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.models.domain import AnalysisRun, ResponseJob, ScientificInputManifest
+from app.models.domain import AnalysisRun, ResponseJob, Run, ScientificInputManifest
 from app.workers.response_control import QUANTITY_KIND
 from tests.response_fixtures import _spec, claim_response, publish_next_response, run_claimed
 from tests.response_fixtures import responses as responses
@@ -72,6 +72,24 @@ def test_same_retained_result_on_run_and_experiment(
     with zipfile.ZipFile(io.BytesIO(workspace.content)) as archive:
         document = json.loads(archive.read(f"runs/{study.run_id}/run.json"))
     assert document["quantities"] == [exported]
+
+
+def test_same_spec_needs_a_new_review_after_the_run_changes(retained_study, monkeypatch):
+    study = retained_study
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(study.root))
+    path = f"/api/runs/{study.run_id}/quantities"
+    spec = _spec(study.catalogue, "sample_mean:v1")
+    review = study.client.post(path + "/preview", json=spec).json()["review"]
+    with Session(study.engine) as db, db.begin():
+        db.get_one(Run, study.run_id).data_revision += 1
+    response = study.client.post(
+        path,
+        json={"action": "declare", "name": "Mean", "spec": spec, "review": review},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "quantity_review_changed"
+    assert study.client.get(path).json() == []
 
 
 def test_removed_declaration_fences_a_claim(retained_study, monkeypatch):

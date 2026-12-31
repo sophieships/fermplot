@@ -36,7 +36,6 @@ from app.schemas.retained_inputs import (
     ScalarSourceEvidence,
 )
 from app.schemas.run_gas import GAS_SOURCE_MISSING
-from app.schemas.series import CollectionOrigin
 from app.services import retained_records
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plans import current_analysis_plan
@@ -47,6 +46,7 @@ from app.services.balance.evaluator import (
     BalanceResult,
     effective_spec,
     gas_source_conflict,
+    is_product_input,
     retain_balance_result,
 )
 from app.services.balance.retained.observations import (
@@ -96,7 +96,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
 
-BALANCE_RESOLVER_VERSION = 8
+BALANCE_RESOLVER_VERSION = 9
 
 
 def balance_resolver_digest() -> str:
@@ -220,8 +220,7 @@ def stream_balance(
             basis,
             factor,
             allow_censored,
-            review_product_limits=key == "formed_concentration"
-            or (key == "concentration" and spec.calculation.method == "volumetric_productivity:v1"),
+            review_product_limits=is_product_input(spec, key, substrate=allow_censored),
         )
         reader = (
             ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
@@ -333,18 +332,10 @@ def stream_balance(
     quality = frozenset(spec.selection.quality)
     for key, (view, reader, _, approval, metric) in pending.items():
         acquisition, acq_reason, eligible = acquisitions[key]
-        frame = acquisition.native_origin if acquisition else None
         alignment = alignments.get(key)
-        window_acquisition = acquisition
-        if acquisition is not None and frame is not None and frame.kind == "manual_entry":
-            window_acquisition = acquisition.model_copy(
-                update={
-                    "native_origin": CollectionOrigin(kind="sample_collection", schema_version=1)
-                }
-            )
-        window = resolve_window(db, run, window_acquisition, spec.selection.window)
+        window = resolve_window(db, run, acquisition, spec.selection.window)
         harvest = (
-            resolve_window(db, run, window_acquisition, HARVEST_TITER.window)
+            resolve_window(db, run, acquisition, HARVEST_TITER.window)
             if spec.calculation.method == "volumetric_productivity:v1" and key == "concentration"
             else None
         )
