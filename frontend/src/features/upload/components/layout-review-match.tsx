@@ -33,6 +33,7 @@ function NewHeaders({ match }: { match: SourceProfileMatch }) {
 export function LayoutReviewMatch({
   matches,
   ambiguousDate,
+  action,
   busy,
   blockedReason,
   stagedId,
@@ -43,6 +44,7 @@ export function LayoutReviewMatch({
 }: {
   matches: readonly SourceProfileMatch[];
   ambiguousDate: boolean;
+  action: string;
   busy: boolean;
   blockedReason: string | null;
   stagedId: string;
@@ -57,6 +59,7 @@ export function LayoutReviewMatch({
   const { scopeKey } = useCurrentUser();
   const profile = exact ? picked?.profile : undefined;
   const revision = useSourceProfileRevision(profile?.id, profile?.revision.id);
+  const selected = asRecord(revision.data?.layout.series)?.select;
   const preview = useQuery(
     previewOptions(
       scopeKey,
@@ -135,6 +138,9 @@ export function LayoutReviewMatch({
           {formatTimestampIn(last, timezone || 'UTC')}
         </p>
       )}
+      {typeof selected === 'string' && (
+        <div className="text-sm font-medium break-words">Selected series: {selected}</div>
+      )}
       {bound ? (
         <LayoutRefusalAlert title="Too large to preview" refusal={bound} />
       ) : failed ? (
@@ -149,13 +155,7 @@ export function LayoutReviewMatch({
       ) : null}
       <ReasonedButton
         label={
-          exact
-            ? busy
-              ? 'Uploading…'
-              : 'Upload'
-            : review
-              ? 'Review columns'
-              : 'Review new columns'
+          exact ? (busy ? 'Uploading…' : action) : review ? 'Review columns' : 'Review new columns'
         }
         busy={busy}
         reason={blockedReason ?? reason}

@@ -6,11 +6,13 @@ import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function RunDataEmptyState({
+  draft,
   runId,
   failedJobId,
   hasVariables,
   withheld,
 }: {
+  draft: boolean;
   runId: string;
   failedJobId: string | null;
   hasVariables: boolean;
@@ -44,6 +46,8 @@ export function RunDataEmptyState({
           'Readings were withheld. Open the notice above for the affected measurements and check their units in Mappings.'
         ) : hasVariables ? (
           'The reactor export has not been ingested, or every point was curated out.'
+        ) : draft ? (
+          'Upload a file to add measurements to this draft.'
         ) : (
           'This run produced no mapped columns.'
         )
@@ -56,7 +60,9 @@ export function RunDataEmptyState({
                 Review column mapping
               </Link>
             ) : (
-              <Link to="/upload">{failed ? 'Try another upload' : 'Upload run data'}</Link>
+              <Link to="/upload" search={failed && !draft ? {} : { run_id: runId }}>
+                {failed ? 'Try another upload' : 'Upload run data'}
+              </Link>
             )}
           </Button>
         )

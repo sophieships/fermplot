@@ -40,7 +40,7 @@ export function inspectionOptions(scopeKey: string, stagedId: string | null, tar
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
  */
-export function useLayoutReview(file: File, timezone: string) {
+export function useLayoutReview(file: File, timezone: string, existingId?: string) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const signature = commandSignature('source_files.stage', [
@@ -68,7 +68,7 @@ export function useLayoutReview(file: File, timezone: string) {
       }
     },
   });
-  const stagedId = stage.receipt?.result.id ?? null;
+  const stagedId = existingId ?? stage.receipt?.result.id ?? null;
   const [choice, setChoice] = useState<TableChoice>(PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
   const [route, setRoute] = useState<MatchRoute>('matches');

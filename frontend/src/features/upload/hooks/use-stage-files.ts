@@ -12,7 +12,7 @@ const UNCONFIRMED = 'The result could not be confirmed. Stage again to recover i
  * keeps its key, so staging it again replays the first attempt. Leaving the page, or its
  * workspace, stops the files not yet sent.
  */
-export function useStageFiles() {
+export function useStageFiles(afterStage?: (file: File, id: string) => Promise<void>) {
   const keys = useRef(new Map<number, string>());
   const staged = useRef(new Set<number>());
   const [failures, setFailure] = useState<ReadonlyMap<number, string | null>>(new Map());
@@ -34,7 +34,8 @@ export function useStageFiles() {
       const key = keys.current.get(id) ?? newIdempotencyKey();
       keys.current.set(id, key);
       try {
-        await sourceFilesAPI.stage(file, key, { retry: STAGE_RETRY });
+        const receipt = await sourceFilesAPI.stage(file, key, { retry: STAGE_RETRY });
+        if (live.current) await afterStage?.(file, receipt.result.id);
         staged.current.add(id);
         setFailure((current) => new Map(current).set(id, null));
       } catch (error) {
@@ -48,7 +49,12 @@ export function useStageFiles() {
 
   /** Undefined until the file is sent, null once it is staged, else why it was not. */
   const outcomeOf = (file: File) => failures.get(fileIdentity(file));
-  return { stage, busy, outcomeOf };
+  function restage(file: File) {
+    const id = fileIdentity(file);
+    if (staged.current.delete(id)) keys.current.delete(id);
+    return stage([file]);
+  }
+  return { stage, restage, busy, outcomeOf };
 }
 
 export type FileStaging = ReturnType<typeof useStageFiles>;
