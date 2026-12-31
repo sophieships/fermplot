@@ -4,6 +4,7 @@ import { DatasetCitation } from '@/components/dataset-citation';
 import { LoadError } from '@/components/load-error';
 import { Notes } from '@/components/notes/notes';
 import { PageContainer } from '@/components/page-container';
+import { ScaleScope } from '@/components/scale-columns';
 import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
 import { RunDetailSkeleton, RunNotFound } from '@/features/runs/components/run-detail-states';
 import { RunHeader } from '@/features/runs/components/run-header';
@@ -67,33 +68,35 @@ export default function RunDetailView() {
   }
 
   return (
-    <PageContainer className="min-w-0 space-y-4" data-testid="run-detail-page">
-      <RunHeader
-        run={run}
-        workspaceRole={workspaceRole}
-        onArchived={() => void navigate({ to: '/runs' })}
-      />
-      <DatasetCitation citation={run.dataset_citation} />
-      <SeedTrain key={runId} runId={runId} />
-
-      {run.status === RunStatus.ARCHIVED && (
-        <ArchivedRunBanner run={run} workspaceRole={workspaceRole} />
-      )}
-
-      {chartEvents.error && (
-        <LoadError error={chartEvents.error} onRetry={() => void chartEvents.refetch()} />
-      )}
-
-      <Notes subject="run" id={runId} run={run}>
-        <RunTabs
+    <ScaleScope key={runId}>
+      <PageContainer className="min-w-0 space-y-4" data-testid="run-detail-page">
+        <RunHeader
           run={run}
-          activeTab={activeTab}
           workspaceRole={workspaceRole}
-          onTabChange={selectTab}
-          events={chartEvents.data}
-          onRunDataChanged={refreshData}
+          onArchived={() => void navigate({ to: '/runs' })}
         />
-      </Notes>
-    </PageContainer>
+        <DatasetCitation citation={run.dataset_citation} />
+        <SeedTrain key={runId} runId={runId} />
+
+        {run.status === RunStatus.ARCHIVED && (
+          <ArchivedRunBanner run={run} workspaceRole={workspaceRole} />
+        )}
+
+        {chartEvents.error && (
+          <LoadError error={chartEvents.error} onRetry={() => void chartEvents.refetch()} />
+        )}
+
+        <Notes subject="run" id={runId} run={run}>
+          <RunTabs
+            run={run}
+            activeTab={activeTab}
+            workspaceRole={workspaceRole}
+            onTabChange={selectTab}
+            events={chartEvents.data}
+            onRunDataChanged={refreshData}
+          />
+        </Notes>
+      </PageContainer>
+    </ScaleScope>
   );
 }

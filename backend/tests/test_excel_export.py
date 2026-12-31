@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.kernel.refusals import Refusal
-from app.models.domain import AssayResult, AuditAction, AuditLog, Run, RunEvent, TargetType
+from app.models.domain import AssayResult, AuditAction, AuditLog, Run, RunEvent, TargetType, Vessel
 from app.schemas.runs import RunComparisonRequest
 from app.services import excel, excel_selection
 from app.services.excel import ExcelData
@@ -31,10 +31,12 @@ from tests.unit_resolution_support import ingest_auth as ingest_auth
 pytestmark = pytest.mark.integration
 
 
-def _workbook(fixture, selection=None):
+def _workbook(fixture, selection=None, *, omit_scale=None):
     with closing(sqlite3.connect("")) as spool:
         data = ExcelData(spool, "test")
-        collect_excel(data, fixture.db, fixture.actor, selection or [fixture.run.id])
+        collect_excel(
+            data, fixture.db, fixture.actor, selection or [fixture.run.id], omit_scale=omit_scale
+        )
         path = data.save()
         try:
             return load_workbook(path)
@@ -84,6 +86,48 @@ def test_series_stay_in_their_own_columns_in_runs_and_comparisons(export_run):
             (10, None, 7),
             (12, 11, 9),
         }
+
+
+def test_excel_equipment_columns_use_the_saved_run_window_in_both_downloads(export_run):
+    vessel = Vessel(
+        workspace_id=export_run.run.workspace_id,
+        name="Bench vessel",
+        total_volume_l=3,
+        tank_diameter_m=0.13,
+        impeller_type="rushton_turbine",
+        impeller_count=2,
+        impeller_diameter_m=0.06,
+        power_number=5,
+        power_number_origin="vendor_sheet",
+        power_number_reference="Vendor sheet, p. 2",
+        baffle_count=4,
+        sparger_type="ring",
+    )
+    export_run.add(vessel)
+    export_run.run.vessel_id = vessel.id
+    export_run.channel([0, 1, 4, 5], [400, 800, 800, 0], code="agitation", unit="RPM")
+    assert "Equipment start (h)" not in next(_workbook(export_run)["Summary"].values)
+    export_run.run.scale_window = {
+        "start_hours": 0,
+        "end_hours": 4,
+        "volume_l": 2,
+        "viscosity_cp": 3,
+    }
+    export_run.db.flush()
+    comparison = RunComparisonRequest(
+        series_representation="acquisition-v2",
+        event_anchor_kind=None,
+        run_ids=[str(export_run.run.id)],
+    )
+    for selection in (None, comparison):
+        book = _workbook(export_run, selection, omit_scale=["tip_speed"])
+        header, values = book["Summary"].values
+        row = dict(zip(header, values, strict=True))
+        assert "Tip speed (m/s)" not in row
+        assert row["Equipment end (h)"] == 4
+        assert row["Ungassed power per volume (W/m³)"] == pytest.approx(8208)
+        assert row["Gas flow per volume (vvm)"] == "Airflow missing"
+        assert "8,000" in row["Equipment warning"]
 
 
 def test_censoring_and_bad_readings_are_not_presented_as_measurements(export_run):
@@ -164,7 +208,9 @@ def test_workbook_selection_requires_every_run(client, ingest_auth):
     url = "/api/runs/export.xlsx"
     assert client.post(url, json=[*ids, str(uuid4())], headers=headers).status_code == 404
     for selection in [ids, {"series_representation": "acquisition-v2", "run_ids": ids}]:
-        response = client.post(url, json=selection, headers=headers)
+        response = client.post(
+            url, params={"omit_scale": ["tip_speed", "vvm"]}, json=selection, headers=headers
+        )
         assert response.status_code == 200, response.text
         book = load_workbook(BytesIO(response.content))
         assert [row[0] for row in list(book["Summary"].values)[1:]] == ["+One", "-Two"]
@@ -179,7 +225,9 @@ def test_workbook_selection_requires_every_run(client, ingest_auth):
         assert sorted(
             row.after_json["filename"]
             for row in records
-            if row.after_json is not None and row.after_json.get("run_ids") == ids
+            if row.after_json is not None
+            and row.after_json.get("run_ids") == ids
+            and row.after_json.get("omit_scale") == ["tip_speed", "vvm"]
         ) == ["fermplot-comparison.xlsx", "fermplot-runs.xlsx"]
 
 

@@ -94136,6 +94136,26 @@
         "operationId": "export_excel_api_runs_export_xlsx_post",
         "parameters": [
           {
+            "in": "query",
+            "name": "omit_scale",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ScaleMetric"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Omit Scale"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Workspace-ID",
             "required": false,

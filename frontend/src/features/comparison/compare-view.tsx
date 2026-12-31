@@ -3,6 +3,7 @@ import { EligibilityExclusionNotice } from '@/components/charts/eligibility-excl
 import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { LoadError } from '@/components/load-error';
+import { ScaleScope } from '@/components/scale-columns';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -76,6 +77,14 @@ const ComparePca = dynamic(() => import('./components/compare-pca'), {
 });
 
 export default function CompareView() {
+  return (
+    <ScaleScope>
+      <Compare />
+    </ScaleScope>
+  );
+}
+
+function Compare() {
   const params = useComparisonParams();
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
   const {
@@ -195,14 +204,13 @@ export default function CompareView() {
     return { label: recentCohortLabel(runs), runNames: runs.map((run) => run.name) };
   }, [selectedRunIds, runNames, runsById]);
 
-  // The label is held in a ref, synced in its own effect declared first, so a name arriving
-  // later from the run library does not re-run the remember effect and reorder the list.
+  // Late run names must not reorder remembered cohorts.
   const recentEntryRef = useRef(recentEntry);
   useEffect(() => {
     recentEntryRef.current = recentEntry;
   }, [recentEntry]);
 
-  // Remembered once something has drawn, not on every URL change; both arrays are memoised on the raw query strings.
+  // Remember only after the cohort draws.
   useEffect(() => {
     if (!comparison || selectedRunIds.length < 2) return;
     setRecent(

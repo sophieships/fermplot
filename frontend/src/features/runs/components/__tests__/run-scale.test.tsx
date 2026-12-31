@@ -128,3 +128,76 @@ it('suggests the active window, saves edits and links a withheld value to its in
   await user.click(screen.getByRole('button', { name: 'Edit window and conditions' }));
   expect(screen.getByLabelText('Absolute pressure (atm)')).toBeVisible();
 });
+
+it('opens a missing power reference on the assigned vessel and preserves its limits', async () => {
+  const api = stubApiFetch();
+  const user = userEvent.setup();
+  const vessel = {
+    id: 'v1',
+    name: 'Bench vessel',
+    record_revision: '7',
+    created_at: '2026-12-01T00:00:00Z',
+    total_volume_l: 3,
+    tank_diameter_m: 0.13,
+    impeller_diameter_m: 0.06,
+    impeller_count: 1,
+    impeller_type: 'rushton_turbine' as const,
+    baffle_count: 4,
+    sparger_type: 'ring',
+    max_agitation_rpm: 1300,
+    max_airflow_l_min: null,
+    max_head_pressure_kpa: null,
+    power_number: null,
+    power_number_origin: null,
+    power_number_reference: null,
+  };
+  api.on('get', '/api/vessels', { items: [vessel], next_cursor: null });
+  api.on('get', '/api/runs/{run_id}/scale', {
+    vessel_id: 'v1',
+    vessel_name: 'Bench vessel',
+    has_channels: true,
+    window: { start_hours: 0, end_hours: 4 },
+    points: [],
+    reading_count: 0,
+    suggested: null,
+    warning: null,
+    assumptions: [],
+    means: [
+      {
+        label: 'Ungassed power per volume',
+        metric: 'power_per_volume',
+        value: null,
+        reason: 'Power number missing',
+        repair: 'vessel',
+        unit: 'W/m³',
+        readings: 0,
+        skipped: 0,
+      },
+    ],
+  });
+  api.on('put', '/api/vessels/{vessel_id}', {
+    operation: 'vessels.update',
+    receipt_id: runId,
+    idempotency_key: 'ui-key',
+    committed_at: '2026-12-31T00:00:00Z',
+    status_code: 200,
+    result: { kind: 'vessel', id: 'v1', record_revision: '8' },
+  });
+  await renderApp(
+    <RunScalePanel runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} canEdit />
+  );
+  await user.click(await screen.findByText('Equipment scale'));
+  await user.click(await screen.findByRole('button', { name: 'Review vessel' }));
+  await user.type(await screen.findByLabelText('Power number'), '5');
+  await user.selectOptions(screen.getByLabelText('Source'), 'vendor_sheet');
+  await user.type(screen.getByLabelText('Power number reference'), 'Sheet 3');
+  await user.click(screen.getByRole('button', { name: 'Update vessel for all linked runs' }));
+  const [request] = api.requestsTo('put', '/api/vessels/{vessel_id}');
+  expect(request.headers.get('If-Match')).toBe('"vessel:v1:7"');
+  expect(request.body).toMatchObject({
+    power_number: 5,
+    power_number_origin: 'vendor_sheet',
+    power_number_reference: 'Sheet 3',
+    max_agitation_rpm: 1300,
+  });
+});
