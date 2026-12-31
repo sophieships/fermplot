@@ -78,7 +78,9 @@ def oidc_start_rate_key(request: Request) -> str:
 
 limiter = Limiter(key_func=_request_budget_key)
 
-UPLOAD_LIMIT = os.getenv("RATE_LIMIT_UPLOAD", "5/minute")
+# Only colleagues reach a lab install. They import folders of files and zoom through long runs.
+_LAB = os.getenv("FERMPLOT_LAB_INSTALL") == "1"
+UPLOAD_LIMIT = os.getenv("RATE_LIMIT_UPLOAD", "60/minute" if _LAB else "5/minute")
 STAGE_LIMIT = os.getenv("RATE_LIMIT_STAGE", "120/minute")
 DATA_LIMIT = os.getenv("RATE_LIMIT_DATA", "100/minute")
 WRITE_LIMIT = os.getenv("RATE_LIMIT_WRITE", "30/minute")
@@ -90,7 +92,7 @@ LOGIN_LIMIT = os.getenv("RATE_LIMIT_LOGIN", "10/minute")
 ACCESS_REQUEST_LIMIT = os.getenv("RATE_LIMIT_ACCESS_REQUEST", "5/minute")
 # Each forgot-password request may send a mail; a free budget floods one inbox.
 PASSWORD_RESET_LIMIT = os.getenv("RATE_LIMIT_PASSWORD_RESET", "5/minute")
-QUERY_LIMIT = os.getenv("RATE_LIMIT_QUERY", "20/minute")
+QUERY_LIMIT = os.getenv("RATE_LIMIT_QUERY", "120/minute" if _LAB else "20/minute")
 EXPORT_LIMIT = os.getenv("RATE_LIMIT_EXPORT", "10/minute")
 
 for name, value in [
