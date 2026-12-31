@@ -14,10 +14,16 @@ from app.schemas.auth import Principal
 from app.schemas.series import AcquisitionRead
 from app.services.channel_points import ChannelPoints
 from app.services.channel_series import read_channel_series
-from app.services.growth_suggestion import SuggestionPoint
 from app.services.run_companions import RunAssayObservation, read_run_assay_observations
 
 BIOMASS_SPECIES = ("biomass", "viable_cells")
+
+
+@dataclass(slots=True)
+class PlotReading:
+    time_hours: float | None
+    value: float | None
+    quality: str
 
 
 @dataclass(slots=True)
@@ -25,15 +31,15 @@ class _SuggestionSeries:
     acquisition: AcquisitionRead
     unit_id: UUID | None
     unit: str | None
-    points: ChannelPoints | list[SuggestionPoint]
+    points: ChannelPoints | list[PlotReading]
     assay_method: str | None = None
 
-    def suggestion_points(self) -> list[SuggestionPoint]:
+    def suggestion_points(self) -> list[PlotReading]:
         points = self.points
         if isinstance(points, list):
             return points
         return [
-            SuggestionPoint(time, value if numeric else None, CHANNEL_QUALITY_CODES[quality])
+            PlotReading(time, value if numeric else None, CHANNEL_QUALITY_CODES[quality])
             for time, value, numeric, quality in zip(
                 points.time_hours.tolist(),
                 points.value.tolist(),
@@ -47,12 +53,12 @@ class _SuggestionSeries:
 def _assay_series(
     observations: Iterable[RunAssayObservation],
 ) -> list[tuple[UUID, _SuggestionSeries]]:
-    groups: dict[tuple[UUID, UUID, int | None, UUID | None, str | None], list[SuggestionPoint]] = {}
+    groups: dict[tuple[UUID, UUID, int | None, UUID | None, str | None], list[PlotReading]] = {}
     series: list[tuple[UUID, _SuggestionSeries]] = []
     for row in observations:
         key = (row.metric_id, row.acquisition.id, row.metric_version, row.unit_id, row.method)
         if key not in groups:
-            points: list[SuggestionPoint] = []
+            points: list[PlotReading] = []
             groups[key] = points
             series.append(
                 (
@@ -60,7 +66,7 @@ def _assay_series(
                     _SuggestionSeries(row.acquisition, row.unit_id, row.unit, points, row.method),
                 )
             )
-        groups[key].append(SuggestionPoint(row.time_hours, row.value, row.quality))
+        groups[key].append(PlotReading(row.time_hours, row.value, row.quality))
     return series
 
 

@@ -32,6 +32,7 @@ const series: QuantitySeries = {
     [5, 16],
   ],
   reading_count: 5,
+  nonpositive_excluded: 0,
   budget_exceeded: false,
   starts_at_first_reading: true,
   od_valid_max: null,
@@ -71,6 +72,7 @@ it('asks before choosing between dry weight and optical density', async () => {
     quantity_kind: 'optical_density',
     species: null,
     od_valid_max: 2,
+    nonpositive_excluded: 1,
   };
   const { user } = await openQuantities([series, od]);
   await user.click(await screen.findByRole('button', { name: 'Add growth rate' }));
@@ -78,6 +80,7 @@ it('asks before choosing between dry weight and optical density', async () => {
   expect(select).toHaveValue('');
   await user.selectOptions(select, screen.getByRole('option', { name: /Optical density/ }));
   expect(await screen.findByText(/exceeds the declared maximum of 2/)).toBeVisible();
+  expect(screen.getByText(/Nonpositive readings excluded from the search · 1/)).toBeVisible();
 });
 
 it('reviews a typed window with the plotted acquisition and quality before saving', async () => {

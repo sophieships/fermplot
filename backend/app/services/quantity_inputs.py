@@ -99,6 +99,7 @@ def quantity_inputs(
                     assay_method=item.assay_method,
                     log_rate=rates[0] if len(rates) == 1 else None,
                     suggested=suggested,
+                    nonpositive_excluded=window.nonpositive_excluded if window is not None else 0,
                     budget_exceeded=window is not None and window.budget_exceeded,
                     starts_at_first_reading=window is not None and window.starts_at_first_reading,
                     od_valid_max=(
