@@ -1,16 +1,20 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
+import type { TreatmentComparisonPayload } from '@/lib/validation/treatment-comparison.schema';
 import { comparisonRequestFixture, runListItemFixture } from './run';
 
 const id = (group: number, index: number) =>
   `${String(group).padStart(8, '0')}-0000-4000-8000-${String(index).padStart(12, '0')}`;
 
-const TITER_PANEL = '1'.repeat(64);
-const GLUCOSE_PANEL = '2'.repeat(64);
+export const TITER_PANEL = '1'.repeat(64);
+export const GLUCOSE_PANEL = '2'.repeat(64);
 const TITER = 'product_concentration';
 const GLUCOSE = 'glucose';
 const RUNS = [1, 2, 3, 4, 5].map((index) => ({
   id: id(1, index),
   name: `FP-510-R0${index}`,
+  acquisition: id(2, index),
+  source: id(3, index),
 }));
 const [control, high] = [RUNS.slice(0, 3), RUNS.slice(3)];
 const ids = (runs: typeof RUNS) => runs.map((run) => run.id);
@@ -46,7 +50,7 @@ function line(panel_id: string, treatment_id: string, run_ids: string[], mean: n
  * A grouped answer with a sensor chart, an assay chart that leaves one run out, and a titer
  * read at 10 h that one run has no value near.
  */
-function reviewedTreatments(): RunComparisonResponse {
+export function reviewedTreatments(): RunComparisonResponse {
   return {
     series_representation: 'acquisition-v2',
     input_revisions: RUNS.map((run) => ({ run_id: run.id, data_revision: '7' })),
@@ -185,5 +189,111 @@ export function titerByMethod(count: number): RunComparisonResponse {
     })),
     treatment_series: repeated(live.treatment_series!),
     treatment_summaries: repeated(live.treatment_summaries!),
+  };
+}
+
+type Display = TreatmentComparisonPayload['display'];
+
+/** What the server stores for `live`: its own numbers, and the run values behind the table. */
+export function frozenTreatments(
+  live = reviewedTreatments(),
+  display: Partial<Display> = {}
+): Record<string, unknown> {
+  const { request } = live;
+  const kept: Partial<typeof live> = { ...live };
+  delete kept.series;
+  delete kept.assay_series;
+  delete kept.series_representation;
+  delete kept.events;
+  return {
+    ...kept,
+    kind: 'treatment_comparison:v1',
+    schema_version: 1,
+    request: {
+      run_ids: request.run_ids,
+      metrics: request.metrics,
+      alignment: 'relative',
+      event_anchor_kind: request.event_anchor_kind,
+      quality: request.quality,
+      max_points_per_series: request.max_points_per_series,
+      compatibility_mode: request.compatibility_mode,
+      at_times: request.at_times,
+    },
+    display: {
+      spread: 'sd',
+      units: 'strict',
+      view: 'grid',
+      panel_ids: [TITER_PANEL, GLUCOSE_PANEL],
+      summary_columns: [
+        { metric_code: TITER, aggregation: 'last' },
+        { metric_code: TITER, aggregation: 'at_t', requested_hours: 10 },
+      ],
+      ...display,
+    },
+    catalog_rows_fingerprint: 'c'.repeat(64),
+    catalogue_epoch: '45',
+    experiment: { id: id(5, 1), name: 'FP-510', context_revision: '4' },
+    anchor_origin: null,
+    occurrence_origin: null,
+    runs: RUNS.map((run) => ({
+      id: run.id,
+      name: run.name,
+      data_revision: '7',
+      origin_ts_utc: '2026-08-18T06:30:00Z',
+      origin_kind: 'recorded',
+      view: { ...fixtureDescriptor(run.id).view, run_origin_ts_utc: '2026-08-18T06:30:00Z' },
+    })),
+    retained_point_count: (live.treatment_series ?? []).reduce(
+      (total, { mean }) => total + mean.length,
+      0
+    ),
+    summary_inputs: PANELS.map(({ panel_id }) => ({
+      panel_id,
+      members: (live.treatment_series ?? [])
+        .filter((entry) => entry.panel_id === panel_id)
+        .flatMap(({ run_ids }) => run_ids)
+        .map((run_id, index) => ({
+          run_id,
+          acquisition_id: RUNS.find((run) => run.id === run_id)!.acquisition,
+          summary: { last: 4.25 + index, min: 1, max: 9.5, mean: 5, last_tie_count: 1 },
+        })),
+    })),
+    time_inputs: [
+      {
+        metric_code: TITER,
+        requested_hours: 10,
+        identities: [
+          {
+            source_kind: 'timeseries',
+            metric_version: 1,
+            unit_id: null,
+            method: null,
+            basis: null,
+          },
+        ],
+        cells: RUNS.map((run, index) => {
+          const far = run === high[1];
+          return {
+            run_id: run.id,
+            series_count: 1,
+            acquisition_id: run.acquisition,
+            unit: 'g/L',
+            value: far ? null : 3.25 + index / 2,
+            observation_hours: far ? 16.5 : 9.75,
+            distance_hours: far ? 6.5 : 0.25,
+            tie_count: 1,
+            reason: far ? 'out_of_tolerance' : null,
+            identity: far ? null : 0,
+          };
+        }),
+      },
+    ],
+    acquisitions: RUNS.map((run) => ({
+      ...fixtureDescriptor(run.id).acquisition,
+      id: run.acquisition,
+      data_source_ids: [run.source],
+      manual_entry_ids: [],
+    })),
+    sources: RUNS.map((run) => ({ data_source_id: run.source, sha256: 'd'.repeat(64) })),
   };
 }

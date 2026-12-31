@@ -1,0 +1,1000 @@
+{
+  "acquisitions": [
+    {
+      "channel_label": null,
+      "data_source_ids": [
+        "00000000-0000-4000-8000-000000000022"
+      ],
+      "id": "00000000-0000-4000-8000-000000000012",
+      "identity_status": "recorded",
+      "instrument_label": null,
+      "manual_entry_ids": [],
+      "native_origin": {
+        "kind": "absolute_utc",
+        "schema_version": 1
+      },
+      "run_id": "00000000-0000-4000-8000-000000000001",
+      "source_kind": "timeseries",
+      "technical_replicate_label": null
+    },
+    {
+      "channel_label": null,
+      "data_source_ids": [
+        "00000000-0000-4000-8000-000000000020"
+      ],
+      "id": "00000000-0000-4000-8000-000000000013",
+      "identity_status": "recorded",
+      "instrument_label": null,
+      "manual_entry_ids": [],
+      "native_origin": {
+        "kind": "absolute_utc",
+        "schema_version": 1
+      },
+      "run_id": "00000000-0000-4000-8000-000000000002",
+      "source_kind": "timeseries",
+      "technical_replicate_label": null
+    },
+    {
+      "channel_label": null,
+      "data_source_ids": [
+        "00000000-0000-4000-8000-000000000021"
+      ],
+      "id": "00000000-0000-4000-8000-000000000014",
+      "identity_status": "recorded",
+      "instrument_label": null,
+      "manual_entry_ids": [],
+      "native_origin": {
+        "kind": "absolute_utc",
+        "schema_version": 1
+      },
+      "run_id": "00000000-0000-4000-8000-000000000003",
+      "source_kind": "timeseries",
+      "technical_replicate_label": null
+    },
+    {
+      "channel_label": null,
+      "data_source_ids": [
+        "00000000-0000-4000-8000-000000000023"
+      ],
+      "id": "00000000-0000-4000-8000-000000000015",
+      "identity_status": "recorded",
+      "instrument_label": null,
+      "manual_entry_ids": [],
+      "native_origin": {
+        "kind": "absolute_utc",
+        "schema_version": 1
+      },
+      "run_id": "00000000-0000-4000-8000-000000000004",
+      "source_kind": "timeseries",
+      "technical_replicate_label": null
+    },
+    {
+      "channel_label": null,
+      "data_source_ids": [
+        "00000000-0000-4000-8000-000000000024"
+      ],
+      "id": "00000000-0000-4000-8000-000000000016",
+      "identity_status": "recorded",
+      "instrument_label": null,
+      "manual_entry_ids": [],
+      "native_origin": {
+        "kind": "sample_collection",
+        "schema_version": 1
+      },
+      "run_id": "00000000-0000-4000-8000-000000000001",
+      "source_kind": "assay",
+      "technical_replicate_label": null
+    },
+    {
+      "channel_label": null,
+      "data_source_ids": [
+        "00000000-0000-4000-8000-000000000019"
+      ],
+      "id": "00000000-0000-4000-8000-000000000017",
+      "identity_status": "recorded",
+      "instrument_label": null,
+      "manual_entry_ids": [],
+      "native_origin": {
+        "kind": "sample_collection",
+        "schema_version": 1
+      },
+      "run_id": "00000000-0000-4000-8000-000000000002",
+      "source_kind": "assay",
+      "technical_replicate_label": null
+    },
+    {
+      "channel_label": null,
+      "data_source_ids": [],
+      "id": "00000000-0000-4000-8000-000000000018",
+      "identity_status": "recorded",
+      "instrument_label": null,
+      "manual_entry_ids": [
+        "00000000-0000-4000-8000-000000000025"
+      ],
+      "native_origin": {
+        "assay_set": {
+          "measurement_type_id": "00000000-0000-4000-8000-000000000009",
+          "method": ""
+        },
+        "kind": "manual_entry",
+        "schema_version": 1
+      },
+      "run_id": "00000000-0000-4000-8000-000000000003",
+      "source_kind": "assay",
+      "technical_replicate_label": null
+    }
+  ],
+  "alignment": {
+    "interpolation": "linear_bracketed",
+    "mode": "relative",
+    "sparse": true,
+    "x_field": "times"
+  },
+  "anchor_origin": null,
+  "at_time_results": [
+    {
+      "excluded_runs": [],
+      "max": 6.0,
+      "mean": 4.5,
+      "metric_code": "synthetic_artifact_titer",
+      "min": 3.0,
+      "n": 2,
+      "requested_hours": 1.0,
+      "sd": 2.1213203435596424,
+      "treatment_id": "164ccb5ef210ec949361bb6c33e69e1d1c57ba8f40b13153c95ee92d4cf64ed8",
+      "unit": "g/L-report"
+    },
+    {
+      "excluded_runs": [],
+      "max": 10.0,
+      "mean": 9.0,
+      "metric_code": "synthetic_artifact_titer",
+      "min": 8.0,
+      "n": 2,
+      "requested_hours": 1.0,
+      "sd": 1.4142135623730951,
+      "treatment_id": "031c2c45dd62a8bfff6d06c64226161bb56e0043da72978fc828ae7718c60997",
+      "unit": "g/L-report"
+    },
+    {
+      "excluded_runs": [],
+      "max": 12.0,
+      "mean": 9.0,
+      "metric_code": "glucose",
+      "min": 6.0,
+      "n": 2,
+      "requested_hours": 1.0,
+      "sd": 4.242640687119285,
+      "treatment_id": "164ccb5ef210ec949361bb6c33e69e1d1c57ba8f40b13153c95ee92d4cf64ed8",
+      "unit": "g/L"
+    },
+    {
+      "excluded_runs": [
+        {
+          "reason": "no_value",
+          "run_id": "00000000-0000-4000-8000-000000000004"
+        }
+      ],
+      "max": null,
+      "mean": 3.0,
+      "metric_code": "glucose",
+      "min": null,
+      "n": 1,
+      "requested_hours": 1.0,
+      "sd": null,
+      "treatment_id": "031c2c45dd62a8bfff6d06c64226161bb56e0043da72978fc828ae7718c60997",
+      "unit": "g/L"
+    }
+  ],
+  "calculation_version": 1,
+  "catalog_fingerprint": "9e1170b469db41bc9e5db0811705d18b98df459891e5cdd2a5096376e12046d9",
+  "catalog_rows_fingerprint": "9e1170b469db41bc9e5db0811705d18b98df459891e5cdd2a5096376e12046d9",
+  "catalogue_epoch": "1919",
+  "display": {
+    "panel_ids": [
+      "1fe58188b8407f9b066b98e486f069b3316665cf80d51de479281103aba9c549",
+      "d2534acb87484d7c7ab95da6833585ecc57d8163d32155b3673605a7a526eb18"
+    ],
+    "spread": "ci",
+    "summary_columns": [
+      {
+        "aggregation": "last",
+        "metric_code": "synthetic_artifact_titer"
+      },
+      {
+        "aggregation": "mean",
+        "metric_code": "glucose"
+      },
+      {
+        "aggregation": "at_t",
+        "metric_code": "glucose",
+        "requested_hours": 1.0
+      }
+    ],
+    "units": "warn",
+    "view": "grid"
+  },
+  "eligibility_exclusions": [],
+  "event_alignment": null,
+  "experiment": {
+    "context_revision": "5",
+    "id": "00000000-0000-4000-8000-000000000005",
+    "name": "Artifact study"
+  },
+  "fingerprint": "634534f18198403bbbb472758524efad3af4cb3533d0b481c79540f63dfc2769",
+  "input_revisions": [
+    {
+      "data_revision": "1",
+      "run_id": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "data_revision": "1",
+      "run_id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "data_revision": "2",
+      "run_id": "00000000-0000-4000-8000-000000000003"
+    },
+    {
+      "data_revision": "0",
+      "run_id": "00000000-0000-4000-8000-000000000004"
+    }
+  ],
+  "kind": "treatment_comparison:v1",
+  "metrics": [
+    {
+      "measurement_category": "offline_assay",
+      "run_ids": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "units": [
+        "g/L"
+      ],
+      "variable_display_name": "Glucose concentration",
+      "variable_name": "glucose"
+    },
+    {
+      "measurement_category": null,
+      "run_ids": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "units": [
+        "g/L-report"
+      ],
+      "variable_display_name": "Synthetic artifact titer",
+      "variable_name": "synthetic_artifact_titer"
+    }
+  ],
+  "missing_series": [],
+  "occurrence_origin": null,
+  "quality_exclusions": [
+    {
+      "count": 1,
+      "descriptor": {
+        "acquisition": {
+          "channel_label": null,
+          "id": "00000000-0000-4000-8000-000000000017",
+          "identity_status": "recorded",
+          "instrument_label": null,
+          "native_origin": {
+            "kind": "sample_collection",
+            "schema_version": 1
+          },
+          "run_id": "00000000-0000-4000-8000-000000000002",
+          "source_kind": "assay",
+          "technical_replicate_label": null
+        },
+        "basis": null,
+        "catalog_fingerprint": "9e1170b469db41bc9e5db0811705d18b98df459891e5cdd2a5096376e12046d9",
+        "method": null,
+        "metric_id": "00000000-0000-4000-8000-000000000009",
+        "metric_version": 1,
+        "unit_id": "00000000-0000-4000-8000-000000000008",
+        "unit_symbol": "g/L",
+        "view": {
+          "anchor_event_id": null,
+          "anchor_event_type": null,
+          "anchor_ts_utc": null,
+          "frame": "run_relative",
+          "run_origin_kind": "declared",
+          "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+        }
+      },
+      "quality": "bad",
+      "run_id": "00000000-0000-4000-8000-000000000002",
+      "unit": "g/L",
+      "variable_name": "glucose"
+    }
+  ],
+  "quality_filter": [
+    "good",
+    "suspect"
+  ],
+  "request": {
+    "alignment": "relative",
+    "at_times": [
+      {
+        "metric_code": "synthetic_artifact_titer",
+        "requested_hours": 1.0
+      },
+      {
+        "metric_code": "glucose",
+        "requested_hours": 1.0
+      }
+    ],
+    "compatibility_mode": "warn",
+    "event_anchor_kind": null,
+    "max_points_per_series": 1000,
+    "metrics": null,
+    "phase_filter": null,
+    "quality": null,
+    "requested_unit": null,
+    "run_ids": [
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+      "00000000-0000-4000-8000-000000000003",
+      "00000000-0000-4000-8000-000000000004"
+    ]
+  },
+  "retained_point_count": 10,
+  "runs": [
+    {
+      "data_revision": "1",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Artifact run 0",
+      "origin_kind": "declared",
+      "origin_ts_utc": "2026-01-01T00:00:00Z",
+      "view": {
+        "anchor_event_id": null,
+        "anchor_event_type": null,
+        "anchor_ts_utc": null,
+        "frame": "run_relative",
+        "run_origin_kind": "declared",
+        "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "data_revision": "1",
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Artifact run 1",
+      "origin_kind": "declared",
+      "origin_ts_utc": "2026-01-01T00:00:00Z",
+      "view": {
+        "anchor_event_id": null,
+        "anchor_event_type": null,
+        "anchor_ts_utc": null,
+        "frame": "run_relative",
+        "run_origin_kind": "declared",
+        "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "data_revision": "2",
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "Artifact run 2",
+      "origin_kind": "declared",
+      "origin_ts_utc": "2026-01-01T00:00:00Z",
+      "view": {
+        "anchor_event_id": null,
+        "anchor_event_type": null,
+        "anchor_ts_utc": null,
+        "frame": "run_relative",
+        "run_origin_kind": "declared",
+        "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "data_revision": "0",
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "Artifact run 3",
+      "origin_kind": "declared",
+      "origin_ts_utc": "2026-01-01T00:00:00Z",
+      "view": {
+        "anchor_event_id": null,
+        "anchor_event_type": null,
+        "anchor_ts_utc": null,
+        "frame": "run_relative",
+        "run_origin_kind": "declared",
+        "run_origin_ts_utc": "2026-01-01T00:00:00Z"
+      }
+    }
+  ],
+  "schema_version": 1,
+  "sources": [
+    {
+      "data_source_id": "00000000-0000-4000-8000-000000000019",
+      "sha256": "064d71f5e127e2fa0b259542c6baf91e4f38e645d44ae3c769b46321633c2303"
+    },
+    {
+      "data_source_id": "00000000-0000-4000-8000-000000000020",
+      "sha256": "0de732a17dcb06389d9a81854a7a0e8a217b28bd625aad1b1b06073adea7cd88"
+    },
+    {
+      "data_source_id": "00000000-0000-4000-8000-000000000021",
+      "sha256": "4933d66eec9a3797e0ec0e971c55da2f370da58421e72736471fc51b2bed75c4"
+    },
+    {
+      "data_source_id": "00000000-0000-4000-8000-000000000022",
+      "sha256": "715f0ccdda9ed00559ad445968d47eae3a259c40b60ce1b3ddf7087904dd4847"
+    },
+    {
+      "data_source_id": "00000000-0000-4000-8000-000000000023",
+      "sha256": "329edf9fee1741d6dfc3a5516a7bddbe2b2388d4a79f759ff0f0da7e9feb6a5d"
+    },
+    {
+      "data_source_id": "00000000-0000-4000-8000-000000000024",
+      "sha256": "1546bf79fd317e9dcac2eaf3d685d6f7d6392bcc602204cb04ca18c9e3e0d7d3"
+    }
+  ],
+  "summary_inputs": [
+    {
+      "members": [
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000012",
+          "run_id": "00000000-0000-4000-8000-000000000001",
+          "summary": {
+            "last": 5.0,
+            "last_tie_count": 1,
+            "max": 5.0,
+            "mean": 3.0,
+            "min": 1.0
+          }
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000013",
+          "run_id": "00000000-0000-4000-8000-000000000002",
+          "summary": {
+            "last": 10.0,
+            "last_tie_count": 1,
+            "max": 10.0,
+            "mean": 6.0,
+            "min": 2.0
+          }
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000014",
+          "run_id": "00000000-0000-4000-8000-000000000003",
+          "summary": {
+            "last": 12.0,
+            "last_tie_count": 1,
+            "max": 12.0,
+            "mean": 8.666666666666666,
+            "min": 4.0
+          }
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000015",
+          "run_id": "00000000-0000-4000-8000-000000000004",
+          "summary": {
+            "last": 8.0,
+            "last_tie_count": 1,
+            "max": 8.0,
+            "mean": 7.5,
+            "min": 7.0
+          }
+        }
+      ],
+      "panel_id": "1fe58188b8407f9b066b98e486f069b3316665cf80d51de479281103aba9c549"
+    },
+    {
+      "members": [
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000016",
+          "run_id": "00000000-0000-4000-8000-000000000001",
+          "summary": {
+            "last": 6.0,
+            "last_tie_count": 1,
+            "max": 10.0,
+            "mean": 8.0,
+            "min": 6.0
+          }
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000017",
+          "run_id": "00000000-0000-4000-8000-000000000002",
+          "summary": {
+            "last": 12.0,
+            "last_tie_count": 1,
+            "max": 12.0,
+            "mean": 12.0,
+            "min": 12.0
+          }
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000018",
+          "run_id": "00000000-0000-4000-8000-000000000003",
+          "summary": {
+            "last": 3.0,
+            "last_tie_count": 1,
+            "max": 3.0,
+            "mean": 3.0,
+            "min": 3.0
+          }
+        }
+      ],
+      "panel_id": "d2534acb87484d7c7ab95da6833585ecc57d8163d32155b3673605a7a526eb18"
+    }
+  ],
+  "t_quantiles": {
+    "2": 12.706204736174694
+  },
+  "time_inputs": [
+    {
+      "cells": [
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000012",
+          "distance_hours": 0.0,
+          "identity": 0,
+          "observation_hours": 1.0,
+          "reason": null,
+          "run_id": "00000000-0000-4000-8000-000000000001",
+          "series_count": 1,
+          "tie_count": 1,
+          "unit": "g/L-report",
+          "value": 3.0
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000013",
+          "distance_hours": 0.0,
+          "identity": 0,
+          "observation_hours": 1.0,
+          "reason": null,
+          "run_id": "00000000-0000-4000-8000-000000000002",
+          "series_count": 1,
+          "tie_count": 1,
+          "unit": "g/L-report",
+          "value": 6.0
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000014",
+          "distance_hours": 0.0,
+          "identity": 0,
+          "observation_hours": 1.0,
+          "reason": null,
+          "run_id": "00000000-0000-4000-8000-000000000003",
+          "series_count": 1,
+          "tie_count": 1,
+          "unit": "g/L-report",
+          "value": 10.0
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000015",
+          "distance_hours": 0.0,
+          "identity": 0,
+          "observation_hours": 1.0,
+          "reason": null,
+          "run_id": "00000000-0000-4000-8000-000000000004",
+          "series_count": 1,
+          "tie_count": 1,
+          "unit": "g/L-report",
+          "value": 8.0
+        }
+      ],
+      "identities": [
+        {
+          "basis": null,
+          "method": null,
+          "metric_version": 1,
+          "source_kind": "timeseries",
+          "unit_id": "00000000-0000-4000-8000-000000000006"
+        }
+      ],
+      "metric_code": "synthetic_artifact_titer",
+      "requested_hours": 1.0
+    },
+    {
+      "cells": [
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000016",
+          "distance_hours": 0.0,
+          "identity": 0,
+          "observation_hours": 1.0,
+          "reason": null,
+          "run_id": "00000000-0000-4000-8000-000000000001",
+          "series_count": 1,
+          "tie_count": 1,
+          "unit": "g/L",
+          "value": 6.0
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000017",
+          "distance_hours": 1.0,
+          "identity": 0,
+          "observation_hours": 0.0,
+          "reason": null,
+          "run_id": "00000000-0000-4000-8000-000000000002",
+          "series_count": 1,
+          "tie_count": 1,
+          "unit": "g/L",
+          "value": 12.0
+        },
+        {
+          "acquisition_id": "00000000-0000-4000-8000-000000000018",
+          "distance_hours": 0.0,
+          "identity": 0,
+          "observation_hours": 1.0,
+          "reason": null,
+          "run_id": "00000000-0000-4000-8000-000000000003",
+          "series_count": 1,
+          "tie_count": 1,
+          "unit": "g/L",
+          "value": 3.0
+        },
+        {
+          "acquisition_id": null,
+          "distance_hours": null,
+          "identity": null,
+          "observation_hours": null,
+          "reason": "no_value",
+          "run_id": "00000000-0000-4000-8000-000000000004",
+          "series_count": 0,
+          "tie_count": 0,
+          "unit": null,
+          "value": null
+        }
+      ],
+      "identities": [
+        {
+          "basis": null,
+          "method": null,
+          "metric_version": 1,
+          "source_kind": "assay",
+          "unit_id": "00000000-0000-4000-8000-000000000008"
+        }
+      ],
+      "metric_code": "glucose",
+      "requested_hours": 1.0
+    }
+  ],
+  "treatment_grids": [
+    {
+      "panel": {
+        "basis": null,
+        "frame": "run_relative",
+        "method": null,
+        "metric_code": "synthetic_artifact_titer",
+        "metric_id": "00000000-0000-4000-8000-000000000007",
+        "metric_version": 1,
+        "source_kind": "timeseries",
+        "unit_id": "00000000-0000-4000-8000-000000000006",
+        "unit_symbol": "g/L-report"
+      },
+      "panel_id": "1fe58188b8407f9b066b98e486f069b3316665cf80d51de479281103aba9c549",
+      "times": [
+        0.0,
+        1.0,
+        2.0
+      ]
+    },
+    {
+      "panel": {
+        "basis": null,
+        "frame": "run_relative",
+        "method": null,
+        "metric_code": "glucose",
+        "metric_id": "00000000-0000-4000-8000-000000000009",
+        "metric_version": 1,
+        "source_kind": "assay",
+        "unit_id": "00000000-0000-4000-8000-000000000008",
+        "unit_symbol": "g/L"
+      },
+      "panel_id": "d2534acb87484d7c7ab95da6833585ecc57d8163d32155b3673605a7a526eb18",
+      "times": [
+        0.0,
+        1.0
+      ]
+    }
+  ],
+  "treatment_series": [
+    {
+      "excluded_runs": [],
+      "max": [
+        2.0,
+        6.0,
+        10.0
+      ],
+      "mean": [
+        1.5,
+        4.5,
+        7.5
+      ],
+      "min": [
+        1.0,
+        3.0,
+        5.0
+      ],
+      "n": [
+        2,
+        2,
+        2
+      ],
+      "panel_id": "1fe58188b8407f9b066b98e486f069b3316665cf80d51de479281103aba9c549",
+      "run_ids": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "sd": [
+        0.7071067811865476,
+        2.1213203435596424,
+        3.5355339059327378
+      ],
+      "treatment_id": "164ccb5ef210ec949361bb6c33e69e1d1c57ba8f40b13153c95ee92d4cf64ed8"
+    },
+    {
+      "excluded_runs": [],
+      "max": [
+        7.0,
+        10.0,
+        null
+      ],
+      "mean": [
+        5.5,
+        9.0,
+        12.0
+      ],
+      "min": [
+        4.0,
+        8.0,
+        null
+      ],
+      "n": [
+        2,
+        2,
+        1
+      ],
+      "panel_id": "1fe58188b8407f9b066b98e486f069b3316665cf80d51de479281103aba9c549",
+      "run_ids": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "sd": [
+        2.1213203435596424,
+        1.4142135623730951,
+        null
+      ],
+      "treatment_id": "031c2c45dd62a8bfff6d06c64226161bb56e0043da72978fc828ae7718c60997"
+    },
+    {
+      "excluded_runs": [],
+      "max": [
+        12.0,
+        null
+      ],
+      "mean": [
+        11.0,
+        6.0
+      ],
+      "min": [
+        10.0,
+        null
+      ],
+      "n": [
+        2,
+        1
+      ],
+      "panel_id": "d2534acb87484d7c7ab95da6833585ecc57d8163d32155b3673605a7a526eb18",
+      "run_ids": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ],
+      "sd": [
+        1.4142135623730951,
+        null
+      ],
+      "treatment_id": "164ccb5ef210ec949361bb6c33e69e1d1c57ba8f40b13153c95ee92d4cf64ed8"
+    },
+    {
+      "excluded_runs": [
+        {
+          "reason": "no_readings",
+          "run_id": "00000000-0000-4000-8000-000000000004"
+        }
+      ],
+      "max": [
+        null,
+        null
+      ],
+      "mean": [
+        null,
+        3.0
+      ],
+      "min": [
+        null,
+        null
+      ],
+      "n": [
+        0,
+        1
+      ],
+      "panel_id": "d2534acb87484d7c7ab95da6833585ecc57d8163d32155b3673605a7a526eb18",
+      "run_ids": [
+        "00000000-0000-4000-8000-000000000003"
+      ],
+      "sd": [
+        null,
+        null
+      ],
+      "treatment_id": "031c2c45dd62a8bfff6d06c64226161bb56e0043da72978fc828ae7718c60997"
+    }
+  ],
+  "treatment_summaries": [
+    {
+      "last": {
+        "max": 10.0,
+        "mean": 7.5,
+        "min": 5.0,
+        "n": 2,
+        "sd": 3.5355339059327378
+      },
+      "max": {
+        "max": 10.0,
+        "mean": 7.5,
+        "min": 5.0,
+        "n": 2,
+        "sd": 3.5355339059327378
+      },
+      "mean": {
+        "max": 6.0,
+        "mean": 4.5,
+        "min": 3.0,
+        "n": 2,
+        "sd": 2.1213203435596424
+      },
+      "min": {
+        "max": 2.0,
+        "mean": 1.5,
+        "min": 1.0,
+        "n": 2,
+        "sd": 0.7071067811865476
+      },
+      "panel_id": "1fe58188b8407f9b066b98e486f069b3316665cf80d51de479281103aba9c549",
+      "treatment_id": "164ccb5ef210ec949361bb6c33e69e1d1c57ba8f40b13153c95ee92d4cf64ed8"
+    },
+    {
+      "last": {
+        "max": 12.0,
+        "mean": 10.0,
+        "min": 8.0,
+        "n": 2,
+        "sd": 2.8284271247461903
+      },
+      "max": {
+        "max": 12.0,
+        "mean": 10.0,
+        "min": 8.0,
+        "n": 2,
+        "sd": 2.8284271247461903
+      },
+      "mean": {
+        "max": 8.666666666666666,
+        "mean": 8.083333333333332,
+        "min": 7.5,
+        "n": 2,
+        "sd": 0.8249579113843051
+      },
+      "min": {
+        "max": 7.0,
+        "mean": 5.5,
+        "min": 4.0,
+        "n": 2,
+        "sd": 2.1213203435596424
+      },
+      "panel_id": "1fe58188b8407f9b066b98e486f069b3316665cf80d51de479281103aba9c549",
+      "treatment_id": "031c2c45dd62a8bfff6d06c64226161bb56e0043da72978fc828ae7718c60997"
+    },
+    {
+      "last": {
+        "max": 12.0,
+        "mean": 9.0,
+        "min": 6.0,
+        "n": 2,
+        "sd": 4.242640687119285
+      },
+      "max": {
+        "max": 12.0,
+        "mean": 11.0,
+        "min": 10.0,
+        "n": 2,
+        "sd": 1.4142135623730951
+      },
+      "mean": {
+        "max": 12.0,
+        "mean": 10.0,
+        "min": 8.0,
+        "n": 2,
+        "sd": 2.8284271247461903
+      },
+      "min": {
+        "max": 12.0,
+        "mean": 9.0,
+        "min": 6.0,
+        "n": 2,
+        "sd": 4.242640687119285
+      },
+      "panel_id": "d2534acb87484d7c7ab95da6833585ecc57d8163d32155b3673605a7a526eb18",
+      "treatment_id": "164ccb5ef210ec949361bb6c33e69e1d1c57ba8f40b13153c95ee92d4cf64ed8"
+    },
+    {
+      "last": {
+        "max": null,
+        "mean": 3.0,
+        "min": null,
+        "n": 1,
+        "sd": null
+      },
+      "max": {
+        "max": null,
+        "mean": 3.0,
+        "min": null,
+        "n": 1,
+        "sd": null
+      },
+      "mean": {
+        "max": null,
+        "mean": 3.0,
+        "min": null,
+        "n": 1,
+        "sd": null
+      },
+      "min": {
+        "max": null,
+        "mean": 3.0,
+        "min": null,
+        "n": 1,
+        "sd": null
+      },
+      "panel_id": "d2534acb87484d7c7ab95da6833585ecc57d8163d32155b3673605a7a526eb18",
+      "treatment_id": "031c2c45dd62a8bfff6d06c64226161bb56e0043da72978fc828ae7718c60997"
+    }
+  ],
+  "treatments": [
+    {
+      "factor_values": [
+        {
+          "dimensionless": true,
+          "factor_id": "00000000-0000-4000-8000-000000000010",
+          "factor_name": "Setpoint",
+          "factor_version_id": "00000000-0000-4000-8000-000000000011",
+          "unit_id": null,
+          "unit_symbol": null,
+          "value_categorical": null,
+          "value_numeric": "1"
+        }
+      ],
+      "id": "164ccb5ef210ec949361bb6c33e69e1d1c57ba8f40b13153c95ee92d4cf64ed8",
+      "kind": "planned",
+      "label": "Setpoint 1",
+      "run_ids": [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002"
+      ]
+    },
+    {
+      "factor_values": [
+        {
+          "dimensionless": true,
+          "factor_id": "00000000-0000-4000-8000-000000000010",
+          "factor_name": "Setpoint",
+          "factor_version_id": "00000000-0000-4000-8000-000000000011",
+          "unit_id": null,
+          "unit_symbol": null,
+          "value_categorical": null,
+          "value_numeric": "2"
+        }
+      ],
+      "id": "031c2c45dd62a8bfff6d06c64226161bb56e0043da72978fc828ae7718c60997",
+      "kind": "planned",
+      "label": "Setpoint 2",
+      "run_ids": [
+        "00000000-0000-4000-8000-000000000003",
+        "00000000-0000-4000-8000-000000000004"
+      ]
+    }
+  ],
+  "warnings": []
+}

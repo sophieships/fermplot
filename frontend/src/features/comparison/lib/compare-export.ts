@@ -6,7 +6,7 @@ import type { TreatmentExclusion } from '@/lib/treatment-exclusions';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortRunSeries } from './compare-cohort';
-import type { LiveComparisonSnapshot } from './comparison-provenance';
+import type { ComparisonProvenance } from './comparison-provenance';
 import {
   type TreatmentQuantiles,
   type TreatmentSpread,
@@ -137,7 +137,7 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
 export function cohortPanelCsv(
   panel: CohortPanel,
   alignment: CompareAlignment,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): string {
   const unit = formatUnitSymbol(panel.unit);
   const content = csvTable(
@@ -155,7 +155,7 @@ export function cohortPanelCsv(
 export function cohortBundleCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): string {
   const content = csvTable(
     csvTimeColumn(alignment),
@@ -176,7 +176,7 @@ export function cohortBundleCsv(
 export function cohortBundleLongCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): string {
   const time = csvTimeColumn(alignment);
   const header = [
@@ -243,7 +243,7 @@ function csvFilename(name: string): string {
   return `cohort-${slug(name)}-${new Date().toISOString().slice(0, 10)}.csv`;
 }
 
-function withProvenance(content: string, provenance?: LiveComparisonSnapshot): string {
+function withProvenance(content: string, provenance?: ComparisonProvenance): string {
   return provenance
     ? `# fermplot_provenance,${sanitizeCsvCell(JSON.stringify(provenance))}\n${content}`
     : content;
@@ -253,7 +253,7 @@ function treatmentCsv(
   columns: string[],
   rows: (string | number | null)[][],
   spread: TreatmentSpread,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): string {
   const header = [
     'time',
@@ -296,7 +296,7 @@ function exclusionsCell(exclusions: readonly TreatmentExclusion[] | undefined): 
 export function treatmentSeriesCsv(
   panels: readonly CohortPanel[],
   spread: TreatmentSpread,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): string {
   const rows = panels.flatMap(({ treatment }) =>
     treatment
@@ -337,7 +337,7 @@ export function treatmentSummaryCsv(
   columns: readonly TreatmentSummaryColumn[],
   spread: TreatmentSpread,
   quantiles: TreatmentQuantiles,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): string {
   const rows = treatments.flatMap(({ id, label, run_ids }) =>
     columns.map(({ column, panelId, cells }) => {
@@ -381,7 +381,7 @@ export function downloadTreatmentCsv(content: string, label: string): void {
 export function downloadCohortPanelCsv(
   panel: CohortPanel,
   alignment: CompareAlignment,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): void {
   downloadFile(
     new Blob([cohortPanelCsv(panel, alignment, provenance)], CSV_BLOB_OPTIONS),
@@ -398,7 +398,7 @@ export function downloadCohortBundleCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
   label: string,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): void {
   downloadFile(
     new Blob([cohortBundleCsv(panels, alignment, provenance)], CSV_BLOB_OPTIONS),
@@ -411,7 +411,7 @@ export function downloadCohortLongCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
   label: string,
-  provenance?: LiveComparisonSnapshot
+  provenance?: ComparisonProvenance
 ): void {
   downloadFile(
     new Blob([cohortBundleLongCsv(panels, alignment, provenance)], CSV_BLOB_OPTIONS),

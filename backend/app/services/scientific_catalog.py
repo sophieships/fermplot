@@ -224,7 +224,8 @@ def run_data_catalog_fingerprint(
     )
 
 
-def _adopting_metrics(db: Session) -> dict[str, str]:
+def adopted_units(db: Session) -> dict[str, str]:
+    """Map each metric whose absent unit the active plan adopts to its canonical unit."""
     plan = active_plan(db)
     if plan is None:
         return {}
@@ -377,7 +378,7 @@ def _read_unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
             through_species[metric_id] = digest
     return UnitFingerprints(
         fingerprints,
-        adopt_canonical=_adopting_metrics(db),
+        adopt_canonical=adopted_units(db),
         through_species=through_species,
         formulas=formulas,
         gas_flow_metric_ids={

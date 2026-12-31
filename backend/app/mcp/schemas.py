@@ -177,6 +177,8 @@ BINDINGS_DESCRIPTION = (
 SPEC_DESCRIPTION = (
     "The artifact definition; `kind` selects timeseries:v1 (a series query overlay), "
     "response_table:v1 (a study matrix page), kpi:v1 (one statistic of one response), "
-    "effects:v1 (the Effects outcome of one experiment response), or "
+    "effects:v1 (the Effects outcome of one experiment response), "
+    "treatment_comparison:v1 (grouped results a person reviewed in Compare, named by the "
+    "fingerprint, catalog and run revisions Compare reported), or "
     "markdown:v1 (a narrative whose citation nodes name materializations)."
 )

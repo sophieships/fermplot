@@ -1,3 +1,4 @@
+import type { EvidenceOption } from '@/features/artifacts/index';
 import { SaveEvidenceDialog } from '@/features/boards';
 import type { CohortPanel } from '../lib/compare-cohort';
 import {
@@ -5,29 +6,82 @@ import {
   compareEvidenceDraft,
   compareEvidenceLimitReason,
 } from '../lib/compare-evidence';
+import { overlayChosenPanels } from '../lib/compare-overlay-option';
+import {
+  requestedTimesLoaded,
+  type TreatmentSelection,
+  treatmentEvidenceDraft,
+  treatmentEvidenceLimitReason,
+} from '../lib/treatment-evidence';
 
 export function CompareSaveSelection({
   comparison,
-  panels,
-  ...selection
-}: Omit<CompareSelection, 'comparison'> & {
+  loading,
+  overlayCodes,
+  ...view
+}: Omit<TreatmentSelection, 'comparison' | 'drawn' | 'metricNames'> & {
   comparison: CompareSelection['comparison'] | null;
-  panels: readonly CohortPanel[];
+  loading: boolean;
+  overlayCodes: readonly string[] | null;
 }) {
+  const { panels, metrics, columns } = view;
+  const selection = { ...view, metricNames: metrics.map(({ name }) => name) };
   const hasChannelPanel = panels.some(({ treatment, offline }) =>
     treatment ? treatment.grid.panel.source_kind === 'timeseries' : !offline
   );
-  const disabledReason =
+  const runsReason =
     compareEvidenceLimitReason(selection.runIds.length) ??
     (comparison && panels.length > 0 && !hasChannelPanel
       ? 'Saved selections hold sensor channels only.'
       : undefined);
+
+  if (comparison?.request.group_by !== 'treatment') {
+    return (
+      <SaveEvidenceDialog
+        variant="default"
+        disabled={!comparison || !hasChannelPanel || !!runsReason}
+        disabledReason={runsReason}
+        build={() => (comparison ? compareEvidenceDraft({ ...selection, comparison }) : null)}
+      />
+    );
+  }
+
+  const chosen = new Set<string>(
+    selection.viewMode === 'overlay'
+      ? overlayChosenPanels(panels, overlayCodes).map(({ code }) => code)
+      : panels.map(({ code }) => code)
+  );
+  const drawn: readonly CohortPanel[] = panels.filter(({ code }) => chosen.has(code));
+  const treatmentReason = treatmentEvidenceLimitReason(drawn.length);
+  const build = (): EvidenceOption[] => {
+    const runs = runsReason ? null : compareEvidenceDraft({ ...selection, comparison });
+    return [
+      {
+        label: 'Treatment comparison',
+        ...(treatmentReason
+          ? { unavailable: treatmentReason }
+          : { handoff: treatmentEvidenceDraft({ ...selection, comparison, drawn }) }),
+      },
+      {
+        label: 'Individual runs',
+        ...(runs
+          ? { handoff: runs }
+          : { unavailable: runsReason ?? 'The individual runs are not loaded.' }),
+      },
+    ];
+  };
+  const disabledReason = treatmentReason && runsReason && `${treatmentReason} ${runsReason}`;
   return (
     <SaveEvidenceDialog
       variant="default"
-      disabled={!comparison || !hasChannelPanel || !!disabledReason}
+      disabled={
+        loading ||
+        panels.length === 0 ||
+        !requestedTimesLoaded(comparison, metrics, columns) ||
+        !!disabledReason
+      }
       disabledReason={disabledReason}
-      build={() => (comparison ? compareEvidenceDraft({ ...selection, comparison }) : null)}
+      build={build}
     />
   );
 }

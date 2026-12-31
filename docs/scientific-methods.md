@@ -53,6 +53,23 @@ and moments in exact rationals before a single final binary64 rounding.
   cell value. `COMPARISON_CALCULATION_VERSION`
   (`backend/app/services/comparison_collectors.py`) enters each comparison fingerprint and
   export, so a link saved under another calculation asks for a refresh.
+- **Saved treatment comparison (`treatment_comparison:v1`):** a grouped comparison is saved
+  with the numbers Compare displayed, from the same calculation, never resampled. A
+  comparison that has changed since it was reviewed, or that is over a size limit, is
+  refused.
+  - *Saved results:* each panel's exact time grid and lines (`n`, mean, sample SD, minimum
+    and maximum), the summary and requested-time statistics, and the t quantile for each
+    sample size.
+  - *Saved inputs:* the run summary behind each summary statistic, one cell per run for each
+    requested time (its nearest reading, or the reason it has none), and the source or manual
+    entry of every contributing acquisition.
+  - *Saved exclusions:* the reason each run is left out of a panel's line or a requested
+    time, and the number of readings withheld from each run by quality and by eligibility
+    reason. Individual withheld readings are not listed.
+  - *What the payload verifies alone:* the summary and requested-time tables, recomputed from
+    their saved inputs, and the drawn intervals, from the saved `n`, mean, SD and t quantile.
+    It holds no interpolated line per run, so recomputing the grid statistics themselves
+    needs the original readings.
 
 ## Reactor material balances
 

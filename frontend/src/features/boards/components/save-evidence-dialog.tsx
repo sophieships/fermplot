@@ -11,9 +11,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import type { PendingSave } from '@/features/artifacts/components/save-view-form';
 import type { SavedArtifact } from '@/features/artifacts/hooks/use-artifact-save';
 import { isOpenRequest, useArtifactRequests } from '@/features/artifacts/hooks/use-artifacts';
-import type { EvidenceHandoff } from '@/features/artifacts/lib/save-evidence';
+import type { EvidenceHandoff, EvidenceOption } from '@/features/artifacts/lib/save-evidence';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
 import { dynamic } from '@/lib/dynamic';
 import { cn } from '@/lib/utils';
@@ -90,9 +92,62 @@ function SavedNotice({ saved }: { saved: SavedArtifact }) {
   );
 }
 
+function OptionPicker({
+  options,
+  chosen,
+  disabled,
+  onChoose,
+}: {
+  options: readonly EvidenceOption[];
+  chosen: EvidenceOption | null;
+  disabled: boolean;
+  onChoose: (option: EvidenceOption) => void;
+}) {
+  const reasonId = useId();
+  return (
+    <div className="space-y-2">
+      <ToggleGroup
+        type="single"
+        variant="segmented"
+        aria-label="What to save"
+        disabled={disabled}
+        value={chosen?.label ?? ''}
+        onValueChange={(label) => {
+          const next = options.find((option) => option.label === label);
+          if (next) onChoose(next);
+        }}
+      >
+        {options.map((option, index) => (
+          <ToggleGroupItem
+            key={option.label}
+            value={option.label}
+            disabled={option.unavailable !== undefined}
+            aria-describedby={option.unavailable ? `${reasonId}-${index}` : undefined}
+          >
+            {option.label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {options.map(
+        (option, index) =>
+          option.unavailable && (
+            <p
+              key={option.label}
+              id={`${reasonId}-${index}`}
+              className="text-muted-foreground text-xs"
+            >
+              {option.unavailable}
+            </p>
+          )
+      )}
+    </div>
+  );
+}
+
 /**
  * Save what is on screen as an artifact. The handoff is built when the dialog opens, so
- * the definition carries the selection the reader is actually looking at.
+ * the definition carries the selection the reader is actually looking at. A view that can be
+ * saved in several ways returns one option for each, the first one it can use being chosen.
  */
 export function SaveEvidenceDialog({
   build,
@@ -100,15 +155,18 @@ export function SaveEvidenceDialog({
   disabledReason,
   variant = 'secondary',
 }: {
-  build: () => EvidenceHandoff | null;
+  build: () => EvidenceHandoff | EvidenceOption[] | null;
   disabled?: boolean;
   disabledReason?: string;
   variant?: 'default' | 'secondary';
 }) {
   const disabledReasonId = useId();
   const [open, setOpen] = useState(false);
-  const [handoff, setHandoff] = useState<EvidenceHandoff | null>(null);
+  const [options, setOptions] = useState<readonly EvidenceOption[]>([]);
+  const [chosen, setChosen] = useState<EvidenceOption | null>(null);
   const [saved, setSaved] = useState<SavedArtifact | null>(null);
+  const [pending, setPending] = useState<PendingSave>(null);
+  const handoff = chosen?.handoff;
   const wide = handoff?.summary != null && saved === null;
   const { principal } = useCurrentUser();
 
@@ -118,10 +176,13 @@ export function SaveEvidenceDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (pending === 'running') return;
         if (next) {
           const built = build();
           if (!built) return;
-          setHandoff(built);
+          const offered = Array.isArray(built) ? built : [{ label: '', handoff: built }];
+          setOptions(offered);
+          setChosen(offered.find((option) => option.handoff) ?? null);
           setSaved(null);
         }
         setOpen(next);
@@ -151,14 +212,25 @@ export function SaveEvidenceDialog({
             Form to save this view as an artifact.
           </DialogDescription>
         </DialogHeader>
+        {options.length > 1 && !saved && (
+          <OptionPicker
+            options={options}
+            chosen={chosen}
+            disabled={pending !== null}
+            onChoose={setChosen}
+          />
+        )}
         {saved ? (
           <SavedNotice saved={saved} />
         ) : handoff?.summary ? (
           <SaveViewForm
+            key={chosen?.label}
             initial={handoff.draft}
             summary={handoff.summary}
             refusals={handoff.refusals}
+            saveLabel={options.length > 1 ? `Save ${chosen?.label.toLowerCase()}` : 'Save'}
             onSaved={setSaved}
+            onPending={setPending}
             onCancel={() => setOpen(false)}
           />
         ) : handoff ? (

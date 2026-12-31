@@ -28,7 +28,6 @@ import {
 } from '@/features/comparison/lib/compare-cohort';
 import {
   buildCompareOverlayOption,
-  MAX_OVERLAY_METRICS,
   nearestOverlayHours,
   OVERLAY_CHART_HEIGHT_PX,
   type OverlayMetricChoice,
@@ -45,7 +44,7 @@ import { plotLabelWithRange } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatUnitSymbol } from '@/lib/units';
-import type { ComparisonGroup } from '@/lib/validation/runs.schema';
+import { type ComparisonGroup, MAX_OVERLAY_METRICS } from '@/lib/validation/runs.schema';
 
 echarts.use([
   TooltipComponent,
@@ -61,6 +60,8 @@ echarts.use([
 
 const AXIS_SIDES = ['left', 'right'] as const;
 
+type OverlayChoice = readonly [readonly string[] | null, (codes: readonly string[]) => void];
+
 interface CompareOverlayProps {
   panels: readonly CohortPlot[];
   cohortRunCount: number;
@@ -71,6 +72,10 @@ interface CompareOverlayProps {
   eventBands: readonly MetricPanelEventBand[];
   slotColor: (slot: number) => string;
   highlightRunId: string | null;
+  /** The picked metrics, held by a caller that also saves them. Null until the user picks. */
+  choice?: OverlayChoice;
+  /** A saved overlay draws exactly the charts it was saved with. */
+  fixed?: boolean;
 }
 
 export function CompareOverlay({
@@ -83,6 +88,8 @@ export function CompareOverlay({
   eventBands,
   slotColor,
   highlightRunId,
+  choice,
+  fixed = false,
 }: CompareOverlayProps) {
   const member = group === 'treatment' ? 'treatment' : 'run';
   const theme = useChartTheme();
@@ -92,7 +99,8 @@ export function CompareOverlay({
   const plotRef = useRef<HTMLDivElement>(null);
 
   // Null until the user picks: the default then follows the cohort's metrics as they change.
-  const [chosenCodes, setChosenCodes] = useState<readonly string[] | null>(null);
+  const ownChoice = useState<readonly string[] | null>(null);
+  const [chosenCodes, setChosenCodes] = choice ?? ownChoice;
   const chosen = useMemo(() => overlayChosenPanels(panels, chosenCodes), [panels, chosenCodes]);
   const choices = overlayMetricChoices(panels, chosen);
   const axes = useMemo(() => overlayAxisGroup(chosen), [chosen]);
@@ -251,7 +259,9 @@ export function CompareOverlay({
           </span>
         ))}
       </header>
-      {panels.length > 1 && <OverlayMetricPicker choices={choices} onChange={setChosenCodes} />}
+      {!fixed && panels.length > 1 && (
+        <OverlayMetricPicker choices={choices} onChange={setChosenCodes} />
+      )}
       <div
         ref={plotRef}
         className="mt-1"

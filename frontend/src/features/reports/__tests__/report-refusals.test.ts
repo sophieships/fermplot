@@ -12,13 +12,13 @@ describe('report refusals', () => {
       detail: { code: 'publication_too_large', budget: 'sources' },
     });
     expect(reportRefusal(error)).toContain(
-      '24 chart panels, 96,000 retained points, 1,024 distinct source files and 16 MiB'
+      '24 chart panels, 96,000 retained points, 512 runs, 12 experiments, 1,024 distinct source files and 16 MiB'
     );
   });
 
   it.each([
     [409, 'publication_inputs_changed', 'Reload the board and review every item again'],
-    [409, 'publication_item_empty', 'no retained points, or a KPI has no eligible result'],
+    [409, 'publication_item_empty', 'a treatment comparison has no mean to draw'],
     [
       409,
       'publication_items_incoherent',

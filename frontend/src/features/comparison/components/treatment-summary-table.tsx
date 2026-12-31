@@ -2,7 +2,6 @@ import { IconX } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import { ColumnValue } from '@/components/column-value';
 import { Button } from '@/components/ui/button';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { decimalPlaces, NO_VALUE } from '@/lib/format-measurement';
 import { exclusionReasonLabels } from '@/lib/treatment-exclusions';
@@ -11,6 +10,7 @@ import { anchorEventName } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { type CompareColumn, columnKey } from '../lib/compare-summary';
 import {
+  type TreatmentComparison,
   type TreatmentSpread,
   type TreatmentStatistics,
   treatmentText,
@@ -73,11 +73,12 @@ function TreatmentExclusionNotice({ groups }: { groups: readonly TreatmentExclus
 }
 
 interface TreatmentSummaryTableProps {
-  comparison: RunComparisonResponse;
+  comparison: TreatmentComparison;
   panels: readonly CohortPanel[];
   metrics: readonly TreatmentSummaryMetric[];
   columns: readonly CompareColumn[];
-  onColumnsChange: (columns: readonly CompareColumn[]) => void;
+  /** Absent on a saved comparison, whose columns cannot change. */
+  onColumnsChange?: (columns: readonly CompareColumn[]) => void;
   spread: TreatmentSpread;
 }
 
@@ -115,12 +116,14 @@ export function TreatmentSummaryTable({
     <section className="mt-4 rounded-lg border bg-card" aria-label="Treatment summary">
       <header className="flex h-10 items-center justify-between gap-2 border-b px-3">
         <h2 className="text-sm font-medium">Treatment summary</h2>
-        <AddColumnPopover
-          metrics={metrics}
-          columns={columns}
-          anchorEvent={anchorEventName(comparison)}
-          onAdd={(column) => onColumnsChange([...columns, column])}
-        />
+        {onColumnsChange && (
+          <AddColumnPopover
+            metrics={metrics}
+            columns={columns}
+            anchorEvent={anchorEventName(comparison)}
+            onAdd={(column) => onColumnsChange([...columns, column])}
+          />
+        )}
       </header>
       <div className="overflow-auto">
         <table className="w-full border-separate border-spacing-0 text-sm">
@@ -136,19 +139,21 @@ export function TreatmentSummaryTable({
                 <th key={id} scope="col" className="border-b px-2.5 text-right font-medium">
                   <span className="inline-flex items-center gap-1 whitespace-nowrap">
                     {heading}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-5"
-                      aria-label={`Remove ${heading}`}
-                      onClick={() =>
-                        onColumnsChange(
-                          columns.filter((entry) => columnKey(entry) !== columnKey(column))
-                        )
-                      }
-                    >
-                      <IconX aria-hidden="true" />
-                    </Button>
+                    {onColumnsChange && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-5"
+                        aria-label={`Remove ${heading}`}
+                        onClick={() =>
+                          onColumnsChange(
+                            columns.filter((entry) => columnKey(entry) !== columnKey(column))
+                          )
+                        }
+                      >
+                        <IconX aria-hidden="true" />
+                      </Button>
+                    )}
                   </span>
                 </th>
               ))}

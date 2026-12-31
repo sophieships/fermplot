@@ -18,6 +18,7 @@ import {
 } from './compare-cohort';
 import { bandsInDomain } from './compare-events';
 import {
+  type TreatmentComparison,
   type TreatmentGrid,
   type TreatmentLine,
   type TreatmentQuantiles,
@@ -37,7 +38,9 @@ export function treatmentExperimentId(comparison: RunComparisonResponse): string
   return comparison.runs.find(({ id }) => id === homeRun)?.experiment_id ?? undefined;
 }
 
-export function cohortTreatments(comparison: RunComparisonResponse): CohortTreatment[] {
+export function cohortTreatments(
+  comparison: Pick<TreatmentComparison, 'treatments'>
+): CohortTreatment[] {
   const treatments = comparison.treatments ?? [];
   const ids = treatments.map(({ id }) => id);
   const styles = assignRunStyles(ids, new Map(ids.map((id, index) => [id, index])), new Map());
@@ -49,7 +52,7 @@ export function cohortTreatments(comparison: RunComparisonResponse): CohortTreat
   }));
 }
 
-function panelMembers(comparison: RunComparisonResponse, { panel }: TreatmentGrid) {
+function panelMembers(comparison: TreatmentComparison, { panel }: TreatmentGrid) {
   const names = comparisonRunNames(comparison);
   return comparisonPlotSeries(comparison)
     .filter(
@@ -143,7 +146,9 @@ export function treatmentPanels(
     metricCodes,
     runIds,
     units,
-  }: Pick<CohortPanelInput, 'comparison' | 'metricCodes' | 'runIds' | 'units'>,
+  }: Pick<CohortPanelInput, 'metricCodes' | 'runIds' | 'units'> & {
+    comparison: TreatmentComparison;
+  },
   treatments: readonly CohortTreatment[],
   spread: TreatmentSpread = 'sd',
   showMembers = false

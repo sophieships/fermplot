@@ -26,7 +26,7 @@ function isExclusion(reason: RunComparisonMissingReason): reason is ComparisonEx
 
 /** Series excluded from the aligned result, grouped by reason; a pair with no numeric rows is not one. */
 export function comparisonExclusions(
-  comparison: RunComparisonResponse
+  comparison: Pick<RunComparisonResponse, 'missing_series'>
 ): ComparisonExclusionGroup[] {
   const groups = new Map<ComparisonExclusionReason, ComparisonExclusionGroup>();
   for (const entry of comparison.missing_series) {

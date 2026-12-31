@@ -10,7 +10,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { ArtifactKindName, ArtifactSpec } from '@/lib/validation/artifacts.schema';
+import type { ArtifactSpec, AuthoredKindName } from '@/lib/validation/artifacts.schema';
 import { type ArtifactCommandReceipt, useArtifactCommand } from '../hooks/use-artifact-command';
 import { useReviewedRevision } from '../hooks/use-reviewed-revision';
 import {
@@ -34,13 +34,11 @@ export function ArtifactVersionDialog({
   onReceipt,
 }: {
   artifactId: string;
-  kind: ArtifactKindName;
   liveEtag: string | null;
-  spec: ArtifactSpec | null;
   disabled: boolean;
   disabledReasonId?: string;
   onReceipt?: (receipt: ArtifactCommandReceipt) => void;
-}) {
+} & ({ kind: ArtifactSpec['kind']; spec: ArtifactSpec } | { kind: AuthoredKindName; spec: null })) {
   const [{ open, draft }, setEditor] = useState(() => ({
     open: false,
     draft: spec ? specToDraft(spec) : emptyDraft(kind),
@@ -121,7 +119,9 @@ export function ArtifactVersionDialog({
               onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             />
           </label>
-          <ArtifactFormBody draft={draft} onChange={setDraft} />
+          {draft.kind !== 'treatment_comparison:v1' && (
+            <ArtifactFormBody draft={draft} onChange={setDraft} />
+          )}
           {errors.length > 0 ? (
             <Alert variant="error">
               <AlertDescription>

@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import NamedTuple
 from uuid import UUID
 
 import numpy as np
@@ -148,8 +149,21 @@ class TreatmentAssayReadings(AssayReadings):
 type _Readings = _ChannelReadings | TreatmentAssayReadings
 
 
+class RunContribution(NamedTuple):
+    """The one native series a run adds to a panel's lines, and that series' summary."""
+
+    acquisition_id: UUID
+    summary: SeriesSummary | None
+
+
 class ComparisonTreatments:
-    """Collect full-resolution native series before reducing any plots."""
+    """Collect full-resolution native series before reducing any plots.
+
+    Attributes:
+        treatments: The groups the runs belong to.
+        design: The experiment and the revision of its design that set the groups.
+        contributions: Contributing runs by panel ID, available after ``results``.
+    """
 
     def __init__(
         self,
@@ -160,6 +174,7 @@ class ComparisonTreatments:
         self.treatments = treatments
         self.design = design
         self.include_members = request.include_members
+        self.contributions: dict[str, dict[UUID, RunContribution]] = {}
         self._metrics = None if request.metrics is None else set(request.metrics)
         self._anchors: frozenset[str] | None = None
         self._panels: dict[TreatmentPanel, dict[UUID, dict[UUID, _Readings]]] = defaultdict(
@@ -238,11 +253,11 @@ class ComparisonTreatments:
 
     def _trace(
         self, run_id: UUID, series: dict[UUID, _Readings], *, assay: bool
-    ) -> tuple[BracketedArray, SeriesSummary | None] | TreatmentExclusionReason:
+    ) -> tuple[BracketedArray, RunContribution] | TreatmentExclusionReason:
         if self._anchors is not None and str(run_id) not in self._anchors:
             return "no_anchor"
         usable = None
-        for readings in series.values():
+        for acquisition_id, readings in series.items():
             times, values = (
                 readings.columns()
                 if isinstance(readings, TreatmentAssayReadings)
@@ -253,7 +268,7 @@ class ComparisonTreatments:
                 continue
             if usable is not None:
                 return "multiple_series"
-            usable = trace, readings.summary
+            usable = trace, RunContribution(acquisition_id, readings.summary)
         return usable if usable is not None else "no_readings"
 
     def results(self, budget: int, time_counts: set[int]) -> TreatmentLines:
@@ -274,6 +289,7 @@ class ComparisonTreatments:
             grid = np.asarray(times, dtype=np.float64)
             panel_id = canonical_digest(panel.model_dump(mode="json"), ASCII_COMPACT)
             grids.append(TreatmentGrid(panel_id=panel_id, panel=panel, times=times))
+            contributions = self.contributions[panel_id] = {}
             for treatment in self.treatments:
                 members, excluded, run_summaries = {}, [], []
                 for run_id in treatment.run_ids:
@@ -281,9 +297,9 @@ class ComparisonTreatments:
                     if trace is None:
                         trace = self._trace(run_id, {}, assay=assay)
                     if isinstance(trace, tuple):
-                        members[run_id], summary = trace
-                        if summary is not None:
-                            run_summaries.append(summary)
+                        members[run_id], contributions[run_id] = trace
+                        if (run_summary := contributions[run_id].summary) is not None:
+                            run_summaries.append(run_summary)
                     else:
                         excluded.append(TreatmentExclusion(run_id=run_id, reason=trace))
                 lines.append(treatment_series(panel_id, treatment.id, grid, members, excluded))

@@ -20,7 +20,7 @@ export interface CohortMetrics {
   reload: () => void;
 }
 
-function metricOption(metric: RunComparisonResponse['metrics'][number]): PlottableMetric {
+export function metricOption(metric: RunComparisonResponse['metrics'][number]): PlottableMetric {
   return {
     code: metric.variable_name,
     name: metricNameWithoutUnit(metric.variable_display_name, metric.units[0] ?? null),

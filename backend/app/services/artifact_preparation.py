@@ -19,6 +19,7 @@ class ArtifactEvidenceExtras(TypedDict):
     warnings: list[dict[str, object]]
     cells: NotRequired[list[FrozenCell]]
     effects: NotRequired[StudyEffectsRead]
+    reviewed_catalog: NotRequired[str]
 
 
 type ArtifactEvidence = tuple[
@@ -28,7 +29,11 @@ type ArtifactEvidence = tuple[
 
 @dataclass(frozen=True)
 class PreparedArtifact:
-    """Detached artifact evidence ready to fence and publish."""
+    """Detached artifact evidence ready to fence and publish.
+
+    ``reviewed_catalog`` is the whole catalog the reader reviewed a comparison with, when the
+    evidence may only be saved while that catalog is current.
+    """
 
     kind: ArtifactKindName
     payload: dict[str, Any]
@@ -51,6 +56,7 @@ class PreparedArtifact:
     captured_at: datetime
     cells: tuple[FrozenCell, ...] = ()
     effects: StudyEffectsRead | None = None
+    reviewed_catalog: str | None = None
 
     @property
     def renderer_profile(self) -> str:

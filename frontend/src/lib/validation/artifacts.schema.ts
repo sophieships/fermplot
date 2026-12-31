@@ -25,6 +25,11 @@ import {
   RunEventSummarySchema,
   SourceEvidenceSchema,
 } from './series-evidence.schema';
+import {
+  TREATMENT_COMPARISON_KIND,
+  TreatmentComparisonDefinitionSchema,
+  TreatmentComparisonPayloadSchema,
+} from './treatment-comparison.schema';
 
 /**
  * The shared fixtures under `docs/contracts/fixtures/artifact-payloads/` are validated by
@@ -51,7 +56,10 @@ export const ArtifactKindNameSchema = z.enum([
   'kpi:v1',
   'markdown:v1',
   'effects:v1',
+  TREATMENT_COMPARISON_KIND,
 ]);
+/** The kinds a person can define from fields; a treatment comparison is only saved from Compare. */
+export const AuthoredKindNameSchema = ArtifactKindNameSchema.exclude([TREATMENT_COMPARISON_KIND]);
 export const KpiStatisticSchema = z.enum([
   'run_count',
   'minimum',
@@ -183,6 +191,12 @@ const EffectsSpecSchema = z.strictObject({
   response_id: UuidSchema,
 });
 
+const TreatmentComparisonSpecSchema = TreatmentComparisonDefinitionSchema.extend({
+  kind: z.literal(TREATMENT_COMPARISON_KIND),
+  schema_version: z.literal(1).default(1),
+  title: TitleSchema,
+});
+
 const MarkdownSpecSchema = z
   .object({
     kind: z.literal('markdown:v1'),
@@ -199,8 +213,27 @@ export const ArtifactSpecSchema = z
     KpiSpecObjectSchema,
     MarkdownSpecSchema,
     EffectsSpecSchema,
+    TreatmentComparisonSpecSchema,
   ])
   .superRefine((spec, ctx) => {
+    if (spec.kind === TREATMENT_COMPARISON_KIND) {
+      const requested = spec.request.at_times ?? [];
+      const reviewed = spec.capture.at_times ?? [];
+      if (
+        requested.length !== reviewed.length ||
+        requested.some(
+          ({ metric_code, requested_hours }, index) =>
+            metric_code !== reviewed[index].metric_code ||
+            requested_hours !== reviewed[index].requested_hours
+        )
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['capture', 'at_times'],
+          message: 'The requested times differ from the comparison that was reviewed.',
+        });
+      }
+    }
     if (spec.kind === 'kpi:v1') {
       if (spec.sample_role !== null && COUNT_STATISTICS.includes(spec.statistic)) {
         ctx.addIssue({
@@ -449,6 +482,7 @@ export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   KpiPayloadSchema,
   MarkdownPayloadSchema,
   EffectsPayloadSchema,
+  TreatmentComparisonPayloadSchema,
 ]);
 
 export const ArtifactAttributionSchema = z.object({
@@ -475,6 +509,7 @@ export const TerminalArtifactRequestStateSchema = ArtifactRequestStateSchema.ext
   'cancelled',
 ]);
 
+export type AuthoredKindName = z.infer<typeof AuthoredKindNameSchema>;
 export type ArtifactKindName = z.infer<typeof ArtifactKindNameSchema>;
 export type KpiStatistic = z.infer<typeof KpiStatisticSchema>;
 export type NarrativeInline = z.infer<typeof NarrativeInlineSchema>;

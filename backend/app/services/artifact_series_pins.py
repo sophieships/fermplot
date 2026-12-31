@@ -1,4 +1,4 @@
-"""Catalogue scopes and sources pinned by artifacts that read native series."""
+"""Pins shared by the artifact kinds that read native series: catalogue scopes and sources."""
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -49,6 +49,7 @@ class AcquisitionPins:
 
     edges: list[dict[str, Any]]
     sources: list[SourceEvidence]
+    source_ids: dict[UUID, list[UUID]]
 
 
 def pin_acquisitions(
@@ -66,7 +67,7 @@ def pin_acquisitions(
     """
     ordered = sorted(set(acquisitions), key=lambda pair: str(pair[0]))
     if not ordered:
-        return AcquisitionPins([], [])
+        return AcquisitionPins([], [], {})
     edges: list[dict[str, Any]] = [
         {
             "edge_kind": ArtifactEdgeKind.ACQUISITION.value,
@@ -77,25 +78,35 @@ def pin_acquisitions(
     ]
     segment = AcquisitionSourceSegment
     rows = db.execute(
-        select(DataSource.id, DataSource.checksum)
-        .join(segment, segment.data_source_id == DataSource.id)
+        select(segment.acquisition_id, DataSource.id, DataSource.checksum)
+        .join(DataSource, segment.data_source_id == DataSource.id)
         .where(
             segment.acquisition_id.in_([acquisition_id for acquisition_id, _ in ordered]),
             segment.workspace_id == workspace_id,
         )
         .distinct()
-        .order_by(DataSource.id)
+        .order_by(DataSource.id, segment.acquisition_id)
     ).all()
-    sources: list[SourceEvidence] = []
-    for source_id, checksum in rows:
+    checksums: dict[UUID, str] = {}
+    source_ids: dict[UUID, list[UUID]] = {acquisition_id: [] for acquisition_id, _ in ordered}
+    for acquisition_id, source_id, checksum in rows:
         if checksum is None:
             raise Refusal(RefusalKind.INVALID, "artifact_source_unverified", headers=NO_STORE)
-        edges.append(
-            {
-                "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,
-                "data_source_id": source_id,
-                "source_sha256": checksum,
-            }
-        )
-        sources.append(SourceEvidence(data_source_id=source_id, sha256=checksum))
-    return AcquisitionPins(edges, sources)
+        checksums[source_id] = checksum
+        source_ids[acquisition_id].append(source_id)
+    edges.extend(
+        {
+            "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,
+            "data_source_id": source_id,
+            "source_sha256": checksum,
+        }
+        for source_id, checksum in checksums.items()
+    )
+    return AcquisitionPins(
+        edges,
+        [
+            SourceEvidence(data_source_id=source_id, sha256=checksum)
+            for source_id, checksum in checksums.items()
+        ],
+        source_ids,
+    )

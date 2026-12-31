@@ -31,6 +31,7 @@ export const RunComparisonMissingSeriesSchema = z.object({
     'no_numeric_measurements',
     'missing_anchor',
     'missing_absolute_timestamps',
+    'missing_relative_time',
     'ineligible_observations',
   ]),
 });

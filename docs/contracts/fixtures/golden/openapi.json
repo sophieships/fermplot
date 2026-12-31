@@ -2161,7 +2161,8 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input",
+                "treatment_comparison:v1": "#/components/schemas/TreatmentComparisonSpec-Input"
               },
               "propertyName": "kind"
             },
@@ -2180,6 +2181,9 @@
               },
               {
                 "$ref": "#/components/schemas/EffectsSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/TreatmentComparisonSpec-Input"
               }
             ],
             "title": "Spec"
@@ -2533,7 +2537,8 @@
               "response_table:v1",
               "kpi:v1",
               "markdown:v1",
-              "effects:v1"
+              "effects:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -2664,7 +2669,8 @@
             "enum": [
               "series_selection:v1",
               "prepared_study:v1",
-              "citations:v1"
+              "citations:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Manifest Kind",
             "type": "string"
@@ -2917,7 +2923,8 @@
               "response_table:v1",
               "kpi:v1",
               "markdown:v1",
-              "effects:v1"
+              "effects:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -2981,7 +2988,8 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input",
+                "treatment_comparison:v1": "#/components/schemas/TreatmentComparisonSpec-Input"
               },
               "propertyName": "kind"
             },
@@ -3000,6 +3008,9 @@
               },
               {
                 "$ref": "#/components/schemas/EffectsSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/TreatmentComparisonSpec-Input"
               }
             ],
             "title": "Spec"
@@ -3080,7 +3091,8 @@
               "response_table:v1",
               "kpi:v1",
               "markdown:v1",
-              "effects:v1"
+              "effects:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -3289,7 +3301,8 @@
               "response_table:v1",
               "kpi:v1",
               "markdown:v1",
-              "effects:v1"
+              "effects:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -3472,7 +3485,8 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input",
+                "treatment_comparison:v1": "#/components/schemas/TreatmentComparisonSpec-Input"
               },
               "propertyName": "kind"
             },
@@ -3491,6 +3505,9 @@
               },
               {
                 "$ref": "#/components/schemas/EffectsSpec-Input"
+              },
+              {
+                "$ref": "#/components/schemas/TreatmentComparisonSpec-Input"
               }
             ],
             "title": "Spec"
@@ -3572,7 +3589,8 @@
               "response_table:v1",
               "kpi:v1",
               "markdown:v1",
-              "effects:v1"
+              "effects:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -3584,7 +3602,8 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Output",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Output",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Output",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Output"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Output",
+                "treatment_comparison:v1": "#/components/schemas/TreatmentComparisonSpec-Output"
               },
               "propertyName": "kind"
             },
@@ -3603,6 +3622,9 @@
               },
               {
                 "$ref": "#/components/schemas/EffectsSpec-Output"
+              },
+              {
+                "$ref": "#/components/schemas/TreatmentComparisonSpec-Output"
               }
             ],
             "title": "Spec"
@@ -6298,7 +6320,8 @@
               "response_table:v1",
               "kpi:v1",
               "markdown:v1",
-              "effects:v1"
+              "effects:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -52019,7 +52042,8 @@
               "response_table:v1",
               "kpi:v1",
               "markdown:v1",
-              "effects:v1"
+              "effects:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -52089,7 +52113,8 @@
               "response_table:v1",
               "kpi:v1",
               "markdown:v1",
-              "effects:v1"
+              "effects:v1",
+              "treatment_comparison:v1"
             ],
             "title": "Kind",
             "type": "string"
@@ -52683,6 +52708,488 @@
         "title": "TotalsGas",
         "type": "object"
       },
+      "TreatmentComparisonCapture": {
+        "additionalProperties": false,
+        "description": "The identity of the comparison the reader reviewed, as the live response reported it.\n\n``fingerprint`` leaves out the requested times, so ``at_times`` repeats them.",
+        "properties": {
+          "at_times": {
+            "items": {
+              "$ref": "#/components/schemas/RunComparisonTimeRequest"
+            },
+            "maxItems": 32,
+            "title": "At Times",
+            "type": "array"
+          },
+          "catalog_fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Catalog Fingerprint",
+            "type": "string"
+          },
+          "fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "input_revisions": {
+            "items": {
+              "$ref": "#/components/schemas/QueryRevision"
+            },
+            "maxItems": 48,
+            "minItems": 1,
+            "title": "Input Revisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "catalog_fingerprint",
+          "input_revisions"
+        ],
+        "title": "TreatmentComparisonCapture",
+        "type": "object"
+      },
+      "TreatmentComparisonDisplay": {
+        "additionalProperties": false,
+        "description": "How Compare drew the reviewed treatment results.\n\n``panel_ids`` lists the drawn panels in order. The saved results keep every computed\npanel, so a panel left out here was computed and not drawn.",
+        "properties": {
+          "panel_ids": {
+            "items": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "maxItems": 24,
+            "minItems": 1,
+            "title": "Panel Ids",
+            "type": "array"
+          },
+          "spread": {
+            "enum": [
+              "sd",
+              "ci",
+              "range"
+            ],
+            "title": "Spread",
+            "type": "string"
+          },
+          "summary_columns": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentSummaryColumn"
+            },
+            "maxItems": 64,
+            "title": "Summary Columns",
+            "type": "array"
+          },
+          "units": {
+            "enum": [
+              "strict",
+              "warn"
+            ],
+            "title": "Units",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "grid",
+              "overlay"
+            ],
+            "title": "View",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spread",
+          "units",
+          "view",
+          "panel_ids",
+          "summary_columns"
+        ],
+        "title": "TreatmentComparisonDisplay",
+        "type": "object"
+      },
+      "TreatmentComparisonRequest-Input": {
+        "additionalProperties": false,
+        "description": "The treatment comparison Compare requested, without its transport fields.\n\nCompare validates and normalizes every field, so a saved request can name nothing the\nlive comparison refuses.",
+        "properties": {
+          "alignment": {
+            "const": "relative",
+            "default": "relative",
+            "title": "Alignment",
+            "type": "string"
+          },
+          "at_times": {
+            "items": {
+              "$ref": "#/components/schemas/RunComparisonTimeRequest"
+            },
+            "maxItems": 32,
+            "title": "At Times",
+            "type": "array"
+          },
+          "compatibility_mode": {
+            "default": "warn",
+            "enum": [
+              "warn",
+              "strict"
+            ],
+            "title": "Compatibility Mode",
+            "type": "string"
+          },
+          "event_anchor_kind": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Anchor Kind"
+          },
+          "max_points_per_series": {
+            "default": 1000,
+            "maximum": 10000.0,
+            "minimum": 10.0,
+            "title": "Max Points Per Series",
+            "type": "integer"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "fifth",
+                  "sixth",
+                  "seventh",
+                  "eighth",
+                  "ninth",
+                  "tenth",
+                  "last"
+                ],
+                "type": "string"
+              },
+              {
+                "maximum": 999999999.0,
+                "minimum": 11.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
+          },
+          "phase_filter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Filter"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "good",
+                    "suspect",
+                    "bad"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "requested_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Unit"
+          },
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 48,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids"
+        ],
+        "title": "TreatmentComparisonRequest",
+        "type": "object"
+      },
+      "TreatmentComparisonRequest-Output": {
+        "additionalProperties": false,
+        "description": "The treatment comparison Compare requested, without its transport fields.\n\nCompare validates and normalizes every field, so a saved request can name nothing the\nlive comparison refuses.",
+        "properties": {
+          "alignment": {
+            "const": "relative",
+            "default": "relative",
+            "title": "Alignment",
+            "type": "string"
+          },
+          "at_times": {
+            "items": {
+              "$ref": "#/components/schemas/RunComparisonTimeRequest"
+            },
+            "maxItems": 32,
+            "title": "At Times",
+            "type": "array"
+          },
+          "compatibility_mode": {
+            "default": "warn",
+            "enum": [
+              "warn",
+              "strict"
+            ],
+            "title": "Compatibility Mode",
+            "type": "string"
+          },
+          "event_anchor_kind": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Anchor Kind"
+          },
+          "max_points_per_series": {
+            "default": 1000,
+            "maximum": 10000.0,
+            "minimum": 10.0,
+            "title": "Max Points Per Series",
+            "type": "integer"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "fifth",
+                  "sixth",
+                  "seventh",
+                  "eighth",
+                  "ninth",
+                  "tenth",
+                  "last"
+                ],
+                "type": "string"
+              },
+              {
+                "maximum": 999999999.0,
+                "minimum": 11.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
+          },
+          "phase_filter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Filter"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "good",
+                    "suspect",
+                    "bad"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "requested_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Unit"
+          },
+          "run_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 48,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids",
+          "metrics",
+          "alignment",
+          "max_points_per_series",
+          "quality",
+          "phase_filter",
+          "requested_unit",
+          "compatibility_mode"
+        ],
+        "title": "TreatmentComparisonRequest",
+        "type": "object"
+      },
+      "TreatmentComparisonSpec-Input": {
+        "additionalProperties": false,
+        "description": "A reviewed treatment comparison, how it was drawn and the inputs it was drawn from.",
+        "properties": {
+          "capture": {
+            "$ref": "#/components/schemas/TreatmentComparisonCapture"
+          },
+          "display": {
+            "$ref": "#/components/schemas/TreatmentComparisonDisplay"
+          },
+          "kind": {
+            "const": "treatment_comparison:v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/TreatmentComparisonRequest-Input"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "request",
+          "display",
+          "capture"
+        ],
+        "title": "TreatmentComparisonSpec",
+        "type": "object"
+      },
+      "TreatmentComparisonSpec-Output": {
+        "additionalProperties": false,
+        "description": "A reviewed treatment comparison, how it was drawn and the inputs it was drawn from.",
+        "properties": {
+          "capture": {
+            "$ref": "#/components/schemas/TreatmentComparisonCapture"
+          },
+          "display": {
+            "$ref": "#/components/schemas/TreatmentComparisonDisplay"
+          },
+          "kind": {
+            "const": "treatment_comparison:v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/TreatmentComparisonRequest-Output"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "schema_version",
+          "title",
+          "request",
+          "display",
+          "capture"
+        ],
+        "title": "TreatmentComparisonSpec",
+        "type": "object"
+      },
       "TreatmentExclusion": {
         "description": "One treatment member that cannot contribute to a panel.",
         "properties": {
@@ -53194,6 +53701,45 @@
           "mean"
         ],
         "title": "TreatmentSummary",
+        "type": "object"
+      },
+      "TreatmentSummaryColumn": {
+        "additionalProperties": false,
+        "description": "One statistic column of the comparison's summary table.",
+        "properties": {
+          "aggregation": {
+            "enum": [
+              "last",
+              "min",
+              "max",
+              "mean",
+              "at_t"
+            ],
+            "title": "Aggregation",
+            "type": "string"
+          },
+          "metric_code": {
+            "minLength": 1,
+            "title": "Metric Code",
+            "type": "string"
+          },
+          "requested_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Hours"
+          }
+        },
+        "required": [
+          "metric_code",
+          "aggregation"
+        ],
+        "title": "TreatmentSummaryColumn",
         "type": "object"
       },
       "TreatmentTimeExclusion": {
@@ -57928,7 +58474,8 @@
                     "response_table:v1",
                     "kpi:v1",
                     "markdown:v1",
-                    "effects:v1"
+                    "effects:v1",
+                    "treatment_comparison:v1"
                   ],
                   "type": "string"
                 },

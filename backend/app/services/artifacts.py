@@ -63,6 +63,7 @@ from app.services.artifact_input_pins import (
     CatalogueScope,
     CatalogueUnits,
     Cell,
+    ComparisonPins,
     ConditionKeys,
     Edges,
     EffectsCohort,
@@ -96,6 +97,7 @@ from app.services.response_dependencies import (
 from app.services.response_input_digests import ResponseInputDigests
 from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_catalog import (
+    adopted_units,
     locked_catalog_epoch,
     read_catalog_epoch,
     run_data_catalog_fingerprint,
@@ -140,7 +142,8 @@ class InputVector:
     """Current identities of inputs consumed by one or more materializations.
 
     ``results`` maps ``(response_id, run_id)`` to the currently published result;
-    ``uncomputed`` maps ``manifest_id`` to cells that had no result when pinned.
+    ``uncomputed`` maps ``manifest_id`` to cells that had no result when pinned;
+    ``comparisons`` maps it to the pins of a treatment comparison.
     """
 
     run_revisions: dict[UUID, int]
@@ -162,6 +165,8 @@ class InputVector:
     condition_pins: dict[UUID, ConditionKeys]
     condition_keys: ConditionKeys
     unlocked_condition_runs: set[str]
+    comparisons: dict[UUID, ComparisonPins]
+    adopted_units: dict[str, str]
 
 
 def _pinned(edges: Edges, attribute: str, also: Sequence[UUID] = ()) -> list[UUID]:
@@ -181,13 +186,14 @@ def read_input_vector(
 
     With lock=True, lock studies before runs to match condition and membership writers.
     Include the current homes of runs with condition pins, then lock response definitions
-    and versions. With lock_plan=True, lock the active plan next, because switching it
-    leaves the catalog epoch unchanged. Take the catalog epoch lock last.
+    and versions. With lock_plan=True, or for a comparison that pins unit adoptions, lock
+    the active plan next, because switching it leaves the catalog epoch unchanged. Take the
+    catalog epoch lock last.
 
     Raises:
         InputsChanged: When ``lock=True`` and the catalog epoch changed during the read.
     """
-    uncomputed, condition_pins, catalogue_units, cohorts = read_manifest_pins(
+    uncomputed, condition_pins, catalogue_units, cohorts, comparisons = read_manifest_pins(
         db, workspace_id, edges
     )
     condition_runs = {
@@ -285,7 +291,8 @@ def read_input_vector(
             ).all()
         )
     active_effects, captured_effects = effects_revisions(db, workspace_id, edges)
-    if lock_plan:
+    pins_adoptions = any(pins.unit_adoptions for pins in comparisons.values())
+    if lock_plan or (lock and pins_adoptions):
         active_plan(db, lock=True)
     epoch = read_catalog_epoch(db)
     digests = CurrentResponseDigests(
@@ -319,6 +326,8 @@ def read_input_vector(
         condition_pins=condition_pins,
         condition_keys={str(run_id): value.key for run_id, value in conditions.items()},
         unlocked_condition_runs={str(run_id) for run_id in unlocked},
+        comparisons=comparisons,
+        adopted_units=adopted_units(db) if pins_adoptions else {},
     )
 
 
@@ -422,6 +431,8 @@ def compare_input_vector(
     for manifest_id in {edge.manifest_id for edge in edges}:
         for response_id, run_id in current.uncomputed.get(manifest_id, ()):
             reasons |= cell_reasons(current, response_id, run_id, None)
+        if comparison := current.comparisons.get(manifest_id):
+            reasons |= comparison.changes(current.adopted_units)
     if unavailable or "source_removed" in reasons:
         return "unavailable", sorted(reasons)
     return ("stale" if reasons else "fresh"), sorted(reasons)
@@ -823,23 +834,29 @@ def fence_input_vector(
     *,
     expected_capture: CompareCapture | None = None,
 ) -> None:
-    """Fence one prepared artifact's inputs and any comparison capture it was pinned to.
+    """Fence one prepared artifact's inputs and any comparison it was reviewed in.
 
-    A capture pins the whole catalog and the active plan, while the input edges pin only
-    the plotted metrics.
+    A review pins the whole catalog and the active plan, while the input edges pin only
+    the plotted metrics. ``expected_capture`` is the review of a time series, whose saved
+    definition drops it; a treatment comparison carries its own.
 
     Raises:
-        CompareCaptureChanged: Inputs, catalog or active plan changed under a capture pin.
-        InputsChanged: Inputs changed and there is no capture pin.
+        CompareCaptureChanged: Inputs, catalog or active plan changed since a review.
+        InputsChanged: Inputs changed and there was no review.
     """
-    if expected_capture is None:
+    reviewed_catalog = (
+        expected_capture.catalog_fingerprint
+        if expected_capture is not None
+        else prepared.reviewed_catalog
+    )
+    if reviewed_catalog is None:
         fence_prepared(db, workspace_id, [prepared])
         return
     try:
         fence_prepared(db, workspace_id, [prepared], lock_plan=True)
     except InputsChanged as exc:
         raise CompareCaptureChanged() from exc
-    if run_data_catalog_fingerprint(db) != expected_capture.catalog_fingerprint:
+    if run_data_catalog_fingerprint(db) != reviewed_catalog:
         raise CompareCaptureChanged()
 
 

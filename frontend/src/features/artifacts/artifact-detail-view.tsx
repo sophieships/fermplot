@@ -26,8 +26,8 @@ import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { humanizeCode } from '@/lib/status';
 import * as storage from '@/lib/storage';
 import {
-  ArtifactKindNameSchema,
   ArtifactSpecSchema,
+  AuthoredKindNameSchema,
   RENDERER_PROFILE,
 } from '@/lib/validation/artifacts.schema';
 import { CountSchema, UuidSchema } from '@/lib/validation/common.schema';
@@ -219,8 +219,13 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
 
   const artifact = detail.artifact;
   const archived = artifact.state === 'archived';
-  const kind = ArtifactKindNameSchema.safeParse(artifact.kind);
+  const authored = AuthoredKindNameSchema.safeParse(artifact.kind);
   const spec = ArtifactSpecSchema.safeParse(detail.head_version?.spec);
+  const definition = spec.success
+    ? { kind: spec.data.kind, spec: spec.data }
+    : authored.success && !detail.head_version
+      ? { kind: authored.data, spec: null }
+      : null;
   const readOnly = artifact.state !== 'active';
 
   function setQueuedCommand(queued: z.infer<typeof QueuedCommandSchema>) {
@@ -261,14 +266,13 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
           actions={
             canEdit ? (
               <div className="flex flex-wrap gap-2">
-                {kind.success && (!detail.head_version || spec.success) && (
+                {definition && (
                   <ArtifactVersionDialog
                     artifactId={artifactId}
-                    kind={kind.data}
+                    {...definition}
                     liveEtag={query.data?.etag ?? null}
                     disabled={readOnly || jobsOpen || command.busy}
                     disabledReasonId={jobsOpen ? preparationReasonId : undefined}
-                    spec={spec.data ?? null}
                     onReceipt={reviewVersionReceipt}
                   />
                 )}

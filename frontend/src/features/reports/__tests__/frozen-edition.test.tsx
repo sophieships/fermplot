@@ -1,8 +1,9 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
+import { frozenTreatments } from '@/__tests__/fixtures/treatment-comparison';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
@@ -16,6 +17,7 @@ const EDITION = '/api/report-publications/{publication_id}';
 const artifactReads = () => api.requestsTo('get', /^\/api\/artifact/);
 let api: ReturnType<typeof stubApiFetch>;
 
+vi.mock('echarts-for-react/lib/core', () => ({ default: () => <div data-testid="echarts" /> }));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -184,3 +186,25 @@ it.each(['narrative-only', 'repeated-materialization'])(
     else expect(manifest.items[0].materialization_id).toBe(manifest.items[1].materialization_id);
   }
 );
+
+it('draws a published treatment comparison from the edition alone', async () => {
+  const manifest = manifestFixture();
+  const edition = PublicationManifestSchema.parse({
+    ...manifest,
+    items: manifest.items.map((item) =>
+      item.payload.kind === 'timeseries:v1'
+        ? { ...item, kind: 'treatment_comparison:v1', payload: frozenTreatments() }
+        : item
+    ),
+  });
+  await renderWithProviders(<FrozenEdition manifest={edition} />, { auth: signedInAs });
+
+  const item = within(screen.getByRole('region', { name: 'timeseries-v1 1' }));
+  await waitFor(() => expect(item.getAllByTestId('echarts')).toHaveLength(2));
+  const table = within(item.getByRole('region', { name: 'Treatment summary' }));
+  expect(table.getByRole('row', { name: /^High feed 2/ })).toHaveTextContent('5.25 g/L');
+  await userEvent.click(item.getByText('Show data: Readings at requested times'));
+  expect(item.getByRole('row', { name: /FP-510-R05.*Nearest value too far/ })).toBeVisible();
+  expect(artifactReads()).toHaveLength(0);
+  expect(api.requestsTo('post', '/api/runs/compare')).toHaveLength(0);
+});

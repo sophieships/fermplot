@@ -47,6 +47,14 @@ const EffectsEvidence = dynamic(
   { loading: () => <Skeleton className="h-40 w-full" /> }
 );
 
+const TreatmentComparisonEvidence = dynamic(
+  () =>
+    import('@/features/comparison/index').then(
+      ({ SavedTreatmentComparison }) => SavedTreatmentComparison
+    ),
+  { loading: () => <Skeleton className="h-80 w-full" /> }
+);
+
 export function StatusPill({ status }: { status: RenderStatus }) {
   return (
     <Badge variant="status" tone={status.tone} title={status.detail ?? undefined}>
@@ -427,6 +435,9 @@ export function ArtifactEvidence({
     <div className="space-y-6">
       <EvidenceNotices notices={rendering.notices} />
       {rendering.effects && <EffectsEvidence effects={{ responses: [rendering.effects] }} />}
+      {rendering.treatmentComparison && (
+        <TreatmentComparisonEvidence payload={rendering.treatmentComparison} />
+      )}
 
       {rendering.kpi ? (
         <section aria-label="Reported statistic" className="space-y-1">
@@ -480,13 +491,13 @@ export function ArtifactEvidence({
         <EvidenceChart key={chart.key} chart={chart} render={render} />
       ))}
 
-      {rendering.charts.length > 0
-        ? rendering.charts.map((chart, index) => (
-            <details key={chart.key} className="text-sm">
+      {rendering.charts.length > 0 || rendering.treatmentComparison
+        ? rendering.tables.map((table, index) => (
+            <details key={rendering.charts[index]?.key ?? table.caption} className="text-sm">
               <summary className="cursor-pointer py-2 font-medium">
-                Show data: {chart.metricLabel}
+                Show data: {rendering.charts[index]?.metricLabel ?? table.caption}
               </summary>
-              <EvidenceTable table={rendering.tables[index]} locale={render.locale} />
+              <EvidenceTable table={table} locale={render.locale} />
             </details>
           ))
         : rendering.tables.map((table) => (

@@ -1,19 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentProps } from 'react';
 import { expect, it } from 'vitest';
 import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
 
-type Handoff = NonNullable<ReturnType<ComponentProps<typeof SaveEvidenceDialog>['build']>>;
-
-const draft: Handoff['draft'] = { kind: 'markdown:v1', title: 'Titer', blocks: [], citations: [] };
+const draft = { kind: 'markdown:v1' as const, title: 'Titer', blocks: [], citations: [] };
 const summary = { runs: ['A', 'B'], metrics: ['Titer'], alignment: 'Clock time', window: null };
 
 // Each form loads once per file, so each case must stay the only one that opens its form.
-it.each<{ form: string; summary: Handoff['summary']; role: string; name: string }>([
+it.each([
   { form: 'view', summary, role: 'textbox', name: 'Title' },
   { form: 'editor', summary: null, role: 'combobox', name: 'Kind' },
 ])(

@@ -31,7 +31,9 @@ export interface TreatmentExclusion {
 
 export function comparisonRunNames({
   runs,
-}: Pick<RunComparisonResponse, 'runs'>): ReadonlyMap<string, string> {
+}: {
+  runs: readonly { id: string; name: string }[];
+}): ReadonlyMap<string, string> {
   return new Map(runs.map(({ id, name }) => [id, name]));
 }
 

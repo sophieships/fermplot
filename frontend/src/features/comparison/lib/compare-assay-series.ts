@@ -23,7 +23,9 @@ export interface CohortSample {
 
 type ComparisonPlotSeries = RunComparisonSeries | RunComparisonAssaySeries;
 
-export function comparisonPlotSeries(comparison: RunComparisonResponse): ComparisonPlotSeries[] {
+export function comparisonPlotSeries(
+  comparison: Pick<RunComparisonResponse, 'series' | 'assay_series'>
+): ComparisonPlotSeries[] {
   return [...comparison.series, ...(comparison.assay_series ?? [])];
 }
 

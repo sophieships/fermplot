@@ -55,7 +55,7 @@ export function compareAlignmentOption(
 
 /** The event an aligned comparison counts its hours from, in lower case; null when hours are elapsed time. */
 export function anchorEventName(
-  comparison: RunComparisonResponse | null | undefined
+  comparison: Pick<RunComparisonResponse, 'alignment' | 'event_alignment'> | null | undefined
 ): string | null {
   if (!comparison || comparison.alignment.mode === 'absolute') return null;
   const { event_kind: kind, occurrence, label } = comparison.event_alignment ?? {};

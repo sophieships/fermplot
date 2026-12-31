@@ -5,7 +5,12 @@ from typing import Literal
 TITLE_MAX = 200
 
 ArtifactKindName = Literal[
-    "timeseries:v1", "response_table:v1", "kpi:v1", "markdown:v1", "effects:v1"
+    "timeseries:v1",
+    "response_table:v1",
+    "kpi:v1",
+    "markdown:v1",
+    "effects:v1",
+    "treatment_comparison:v1",
 ]
 EffectsCaptureCause = Literal["completion", "plan_revision", "artifact"]
 ArtifactState = Literal["active", "archived"]
@@ -18,7 +23,9 @@ ArtifactEdgeKindName = Literal[
     "materialization",
     "effects_capture",
 ]
-ArtifactManifestKindName = Literal["series_selection:v1", "prepared_study:v1", "citations:v1"]
+ArtifactManifestKindName = Literal[
+    "series_selection:v1", "prepared_study:v1", "citations:v1", "treatment_comparison:v1"
+]
 AttributionPrincipalType = Literal["user", "service"]
 AttributionCredentialKind = Literal["session", "development", "delegated"]
 

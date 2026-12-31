@@ -62,6 +62,12 @@ REPAIR_HINTS: dict[str, str] = {
     "artifact_narrative_too_large": "The narrative exceeds 16 KiB; shorten it.",
     "artifact_payload_too_large": "The evidence exceeds the payload ceiling; choose fewer "
     "runs, metrics or points.",
+    "compare_capture_inputs_changed": "A run, the study design or the catalog changed after "
+    "the comparison was reviewed; review it in Compare again and save the new one.",
+    "artifact_too_many_inputs": "The comparison reads more acquisitions and sources than one "
+    "artifact can pin; choose fewer runs or metrics.",
+    "artifact_comparison_panel_unavailable": "display.panel_ids names a panel the comparison "
+    "did not compute; use panel_id values from its treatment_grids.",
     "artifact_archived": "An archived artifact cannot be newly placed; place an active one.",
     "invalid_board_request": "The board breaks a rule checked across fields: a repeated "
     "item_key, a pinned item without exactly one pinned_materialization_id (or a current "
