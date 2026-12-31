@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import codecs
-import re
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -28,20 +27,14 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
-from app.core.layout_profile.sections import Section, named_header, sections
+from app.core.layout_profile.sections import Section, looks_valued, named_header, sections
 from app.core.layout_profile.units import marks_units_row
-from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
 SAMPLE_LINES = 2_000
 DATA_RUN = 4
 DATA_SHARE = 3
 UNIT_TOKEN_CHARS = 24
-TIMEISH = re.compile(
-    r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}(?:[ T]+\d{1,2}:\d{2}\S*(?: ?[AaPp][Mm])?)?"
-    r"|\d+:\d{2}(?::\d{2})?(?:\.\d+)?",
-    re.ASCII,
-)
 
 
 @dataclass(frozen=True)
@@ -99,17 +92,6 @@ def _not_tabular(message: str, reason: str) -> LayoutRefusal:
     return LayoutRefusal(LAYOUT_NOT_TABULAR, message, {"reason": reason})
 
 
-def looks_valued(text: str) -> bool:
-    """Return whether a cell reads as a number under either decimal, or looks like a time."""
-    token = text.strip()
-    if read_cell(token)[0] is CellReading.FINITE:
-        return True
-    if "," in token and "." not in token:
-        if read_cell(token.replace(",", "."))[0] is CellReading.FINITE:
-            return True
-    return TIMEISH.fullmatch(token) is not None
-
-
 def _decoded(data: bytes) -> tuple[Encoding, str]:
     if data.startswith(codecs.BOM_UTF8):
         return "utf-8", decode(data, "utf-8")
@@ -155,7 +137,15 @@ def _header(lines: list[str], char: str, width: int) -> int:
         if len(cells) == width and not reading and named_header(cells)
     )
     for n, (index, cells) in enumerate(rows[:-1]):
-        if not data[n] and data[n + 1] and names[tuple(c.strip() for c in cells)] > 1:
+        if (
+            not data[n]
+            and data[n + 1]
+            and names[tuple(c.strip() for c in cells)] > 1
+            and all(
+                name.strip() or not value.strip()
+                for name, value in zip(cells, rows[n + 1][1], strict=True)
+            )
+        ):
             return index
     for start in range(len(rows)):
         run = data[start : start + DATA_RUN]

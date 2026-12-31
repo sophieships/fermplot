@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.sections import looks_valued
 from app.core.layout_profile.sniff import (
     DATA_RUN,
     DATA_SHARE,
     UNIT_TOKEN_CHARS,
-    looks_valued,
 )
 from app.core.layout_profile.time_typing import type_time
 from app.core.layout_profile.units import marks_units_row
