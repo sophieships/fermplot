@@ -18,6 +18,7 @@ from app.core.layout_profile import (
     cell_refusal,
     echo,
     execute,
+    header_parts,
     trailing_unit,
 )
 from app.core.record_producers import (
@@ -218,7 +219,7 @@ class ProfiledTableProducer:
         self, column_name: str, resolve_header: HeaderResolver
     ) -> HeaderResolution:
         """Resolve a header, or a long table's tag, the way a plain CSV header resolves."""
-        return resolve_header(column_name)
+        return resolve_header(header_parts(column_name)[0])
 
     def column_label(self, column_name: str) -> str:
         """Return the header text or tag, which is already the channel's own name."""

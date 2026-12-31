@@ -166,7 +166,7 @@ def test_a_series_select_reads_only_the_selected_vessel():
 @pytest.mark.parametrize(
     ("data", "code", "cell"),
     [
-        (b"S1,0,10.00%,1,\n", "value_not_numeric", (2, "Glucose (g/L)", "value", "10.00%")),
+        (b"S1,0,10.00%,1,\n", "layout_display_scaled", (2, "Glucose (g/L)", "value", "10.00%")),
         (b",0,5.1,1,\n", "layout_sample_code_missing", (2, "Sample", "sample_code", "")),
         (b"S1,,5.1,,\n", "time_missing", (2, "Time (h)", "time_hours", "")),
         (b"S1,1 h,5.1,,\n", "time_not_numeric", (2, "Time (h)", "time_hours", "1 h")),
@@ -433,3 +433,31 @@ def test_a_storage_label_cell_is_its_text_whatever_its_type(cell, label):
 
 def test_a_storage_label_number_matching_a_missing_marker_stays_missing():
     assert _conditions(2.5, 0, LABEL, missing=("0",)) == (2.5, None)
+
+
+def test_nondetects_stay_in_the_sample_report_without_becoming_zero():
+    data = b"Sample,Time (h),Glucose (g/L),Lactate (g/L)\nS1,0,n.d.,1\nS2,1,<LOD,2\nS3,2,0.1,3\n"
+    layout = _samples(
+        ["Sample", "Time (h)", "Glucose (g/L)", "Lactate (g/L)"],
+        [SAMPLE_CODE, HOURS, analyte("glucose"), analyte("lactate_conc")],
+    )
+    assay = read_samples(data, layout, timezone=None)
+    assert [row.value for row in assay.rows] == [1, 2, 0.1, 3]
+    (group,) = assay.omissions
+    assert [(item["cell"], item["text"]) for item in group["items"]] == [
+        ("R2C3", "n.d."),
+        ("R3C3", "<LOD"),
+    ]
+
+
+def test_early_non_detects_count_as_read_and_declared_markers_take_priority():
+    data = b"Sample,Time (h),Glucose (g/L)\nA,0,n.d.\nB,1,n.d.\nC,2,0.9\n"
+    for missing in [(), ("n.d.",)]:
+        layout = _samples(
+            ["Sample", "Time (h)", "Glucose (g/L)"],
+            [SAMPLE_CODE, HOURS, analyte("glucose")],
+            missing=missing,
+        )
+        assay = read_samples(data, layout, timezone=None)
+        assert [r.value for r in assay.rows] == [0.9]
+        assert [g["count"] for g in assay.omissions] == ([] if missing else [2])

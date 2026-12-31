@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { archive } from '@/__tests__/archive-fixtures';
 import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
@@ -66,7 +67,25 @@ let api: ApiFetchStub;
 
 async function openWith(name: string): Promise<File> {
   await renderUpload();
-  const [file] = await selectFiles(new File(['report'], name));
+  const [file] = await selectFiles(
+    name.endsWith('.zip')
+      ? await archive(
+          [
+            ['VariableIdentifiers.txt', 'keys'],
+            ['ambr250 Experiment.txt', 'station'],
+          ],
+          name
+        )
+      : new File(['report'], name)
+  );
+  await screen.findByText(name);
+  if (name.endsWith('.zip')) {
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('group', { name: 'Channels' }) ?? screen.queryByRole('alert')
+      ).toBeInTheDocument()
+    );
+  }
   return file;
 }
 

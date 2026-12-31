@@ -4,6 +4,7 @@
   "agitation",
   "airflow_lpm",
   "airflow_setpoint",
+  "airflow_vvm",
   "amino_acids",
   "amino_acids_delivered",
   "ammonia_conc",

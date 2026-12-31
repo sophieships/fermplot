@@ -88,7 +88,7 @@ function abortError(signal: AbortSignal): Error {
     : new DOMException('Request aborted', 'AbortError');
 }
 
-function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
+export function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(abortError(signal));
   return new Promise((resolve, reject) => {
     const timeoutId = setTimeout(() => {
@@ -241,14 +241,14 @@ class APIClient {
         throw error;
       }
       if (sentNoSession(error) || !(await refreshSession())) {
-        redirectToLogin();
+        redirectToLogin(this.activeWorkspaceId !== null);
         throw error;
       }
       try {
         return await this.attemptRequest(url, config, timeout);
       } catch (retryError) {
         if (retryError instanceof APIError && retryError.status === 401) {
-          redirectToLogin();
+          redirectToLogin(this.activeWorkspaceId !== null);
         }
         throw retryError;
       }

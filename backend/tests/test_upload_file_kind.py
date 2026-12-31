@@ -39,6 +39,8 @@ def test_a_header_that_fits_one_parser_names_that_kind(
 @pytest.mark.parametrize(
     "content",
     [
+        "Time (h),Temp (°C)\n0,37\n".encode("cp1252"),
+        "Time (h);pH\n0;7,1\n".encode("utf-16"),
         b"batch,pH,OD600\nB1,7.0,0.1\n",
         b"sample_code,analyte,value,unit\nS-1,glucose,12.5,g/L\n",
         b"Time (h),sample_code,sample_time_hours,analyte,value,unit\n",
@@ -93,3 +95,10 @@ def test_reader_selected_from_report_bytes(api_client, principal_factory, filena
 def test_unknown_report_version_only_suggests_reader(api_client, principal_factory):
     response = _infer(api_client, principal_factory, b"Vi-CELL XR 3.0\n")
     assert response.json() == {"file_kind": None, "suggestion": "vi_cell_xr"}
+
+
+def test_large_cedex_report_ignores_incomplete_last_record(api_client, principal_factory):
+    report = Path(__file__).parent / "fixtures" / "analysers" / "roche_cedex_bioht_example04.txt"
+    header, row, *_ = report.read_bytes().splitlines(keepends=True)
+    response = _infer(api_client, principal_factory, header + row * 700)
+    assert response.json() == {"file_kind": None, "reader": "cedex_bio_ht"}

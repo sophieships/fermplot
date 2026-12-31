@@ -297,8 +297,16 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         return True
     if case.operation.path.endswith("/quantities/readings"):
         return "analysis_id" in query
-    if case.operation.path.startswith("/api/reference-sets") and case.method in {"POST", "PUT"}:
-        return any(key not in set(map(str, study.run_ids)) for key in case.body["run_ids"])
+    runs = set(map(str, study.run_ids))
+    named_runs = ("/api/reference-sets", "/api/runs/export.xlsx")
+    if case.operation.path.startswith(named_runs) and case.method in {"POST", "PUT"}:
+        return not runs.issuperset(
+            case.body if isinstance(case.body, list) else case.body["run_ids"]
+        )
+    if case.operation.path.endswith("/seed-links"):
+        links = case.body.get("add") or [{}]
+        named = {link.get(key) for link in links for key in ("run_id", "source_run_id")} - {None}
+        return case.path_parameters["run_id"] not in named or not named <= runs
     if case.method == "POST" and case.operation.path in ("/api/runs", "/api/run-templates"):
         source = case.body["source"]
         model = Run if source["kind"] == "run" else RunTemplate

@@ -567,6 +567,7 @@ from app.models.species import (
 from app.models.species import (
     SpeciesRevision as SpeciesRevision,
 )
+from app.models.staged_sources import SourcePreviewJob as SourcePreviewJob
 from app.models.staged_sources import (
     StagedSourceFile as StagedSourceFile,
 )

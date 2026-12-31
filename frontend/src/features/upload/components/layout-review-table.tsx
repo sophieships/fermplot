@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,6 @@ import type {
   WorkbookTable,
 } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { importText } from '@/lib/import-message';
 import { cn } from '@/lib/utils';
 import { InspectionChoiceRefusalSchema } from '@/lib/validation/source-files.schema';
@@ -274,9 +274,7 @@ export function LayoutReviewTable({
       )}
       {refused && <LayoutRefusalAlert title={refused.title} refusal={refused.refusal} />}
       {review.choiceError && !refused && (
-        <Alert variant="error">
-          <AlertDescription>{getApiErrorMessage(review.choiceError)}</AlertDescription>
-        </Alert>
+        <LoadError error={review.choiceError} onRetry={review.retryChoice} />
       )}
     </div>
   );

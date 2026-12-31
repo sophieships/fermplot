@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.services.initiating_authority import host_operator
+from app.services.jobs import wake_on_commit
 from app.workers.ingestion import INGESTION_JOB_KIND, enqueue_ingestion_job
-from app.workers.job_wake import APPLICATION_NAME, JobWake, wake_on_commit
+from app.workers.job_wake import APPLICATION_NAME, JobWake
 from tests.ingestion_job_fixtures import (
     _add_timeseries_source,
     _enqueue_timeseries_job,

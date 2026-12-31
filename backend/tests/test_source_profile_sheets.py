@@ -254,7 +254,7 @@ def test_approval_replay_queues_one_job_and_a_repeat_scan_keeps_the_same_tables(
     assert replayed.headers["Command-Replayed"] == "true"
     assert file_id not in _listed(client, revision_id)
     with Session(engine) as db:
-        job = db.scalars(select(Job)).one()
+        job = db.scalars(select(Job).where(Job.kind == "source_profile_tables")).one()
         receipt = db.get_one(CommandReceipt, UUID(approved.headers["Command-Receipt-ID"]))
         assert (job.state, job.payload, job.dedupe_key) == (
             "queued",
@@ -303,7 +303,10 @@ def test_retiring_a_profile_before_its_approval_job_skips_the_scan(splitting):
 
     assert _table_ids(engine) == before
     with Session(engine) as db:
-        assert db.scalars(select(Job)).one().state == "succeeded"
+        assert (
+            db.scalars(select(Job).where(Job.kind == "source_profile_tables")).one().state
+            == "succeeded"
+        )
 
 
 def test_a_database_error_requeues_the_job_without_recording_tables(splitting, monkeypatch):
@@ -322,7 +325,7 @@ def test_a_database_error_requeues_the_job_without_recording_tables(splitting, m
     assert _table_ids(engine) == before
     assert file_id not in _listed(client, revision_id)
     with Session(engine) as db:
-        job = db.scalars(select(Job)).one()
+        job = db.scalars(select(Job).where(Job.kind == "source_profile_tables")).one()
         assert (job.state, job.attempt_count) == ("queued", 1)
         assert job.run_after > job.created_at
 
