@@ -128,7 +128,9 @@ describe('FileUpload durable ingestion progress', () => {
 
     const kind = readAs();
     expect(kind).toHaveDisplayValue('Another layout, reviewed');
-    expect(screen.getByRole('button', { name: 'Review layout' })).toBeEnabled();
+    expect(
+      await vi.waitFor(() => screen.getByRole('button', { name: 'Review layout' }))
+    ).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
 
     fireEvent.change(kind, { target: { value: 'assay' } });
@@ -152,7 +154,8 @@ describe('FileUpload durable ingestion progress', () => {
       refusal(422, { extension, code: 'layout_workbook_format_unsupported', message })
     );
     await openWithFile(`export${extension}`);
-    await press('Review layout');
+    fireEvent.click(await vi.waitFor(() => screen.getByRole('button', { name: 'Review layout' })));
+    await settle();
 
     expect(
       screen.getByText(

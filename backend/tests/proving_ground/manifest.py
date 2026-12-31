@@ -1,11 +1,23 @@
 import tomllib
 from pathlib import Path
+from tempfile import mkdtemp
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveFloat, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveFloat,
+    model_validator,
+)
+
+from scripts.synth_data.run_table import split_unit
 
 LABS = Path(__file__).with_name("labs")
 OUTPUT = LABS.parents[2] / "generated-data" / "proving-ground"
+CEDEX = {"GLC3B": "Glucose", "LAC2B": "Lactate"}
 Text = Annotated[str, Field(min_length=1)]
 Fault = Literal[
     "decimal_comma",
@@ -27,13 +39,26 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
 
 
+def trial_folder() -> Path:
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    return Path(mkdtemp(prefix="trial-", dir=OUTPUT))
+
+
 class Source(Model):
     kind: Literal["controller", "offline", "hplc", "cedex", "notes"]
+    vessel: Text | None = None
     columns: list[Text] = []
     faults: set[Fault] = set()
+    report_mg_l: set[Text] = set()
+
+    @property
+    def reported(self) -> list[str]:
+        return [c.replace("(g/L)", "(mg/L)") if c in self.report_mg_l else c for c in self.columns]
 
     @model_validator(mode="after")
     def check_format(self) -> Self:
+        if any(c not in self.columns or not c.endswith(" (g/L)") for c in self.report_mg_l):
+            raise ValueError("report_mg_l requires a listed g/L column")
         if self.kind in {"notes", "cedex"}:
             if self.columns or self.faults:
                 raise ValueError("Notes and Cedex have fixed formats")
@@ -56,8 +81,19 @@ class Source(Model):
         return self
 
 
+class Operand(Model):
+    vessel: Text
+    metric: Text
+    time: float | None = None
+
+
 class Target(Model):
     metric: Text
+    code: Text | None = None
+    label: Text | None = None
+    time: float | None = None
+    calculation: Text | None = None
+    inputs: list[Text | Operand] = Field(default_factory=list)
     unit: Text
     tolerance: Annotated[float, Field(ge=0)]
 
@@ -69,20 +105,98 @@ class Target(Model):
 class Omission(Model, frozen=True):
     file: Text
     at: Text
-    reason: Literal["duplicate sample", "missing time", "comment", "repeated header"]
+    reason: Text
 
 
-class Lab(Model):
+class Metric(Model):
+    code: Text | None
+    label: Text
+    unit: Text | None
+
+
+class Instrument(BaseModel):
+    """Read just the shared fields of a validated instrument-specific recipe."""
+
+    kind: Text
+    columns: list[Text] = []
+    report_mg_l: set[Text] = set()
+    vessel: Text | None = None
+
+
+class Job(BaseModel):
+    job: Text
+
+
+class Recipe[File: (Source, Instrument)](Model):
     story: Text
     job: Text
+    duration_h: PositiveFloat
+    start: AwareDatetime | None = None
+    vessels: Annotated[int, Field(ge=1)] = 1
+    vessel_labels: list[Text] = Field(default_factory=list)
+    files: dict[Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._ -]*$")], File]
+    answers: list[Target] = Field(default_factory=list)
+    metrics: dict[Text, Text] = Field(default_factory=dict)
+
+    @property
+    def names(self) -> list[str]:
+        return self.vessel_labels or [f"V{i + 1:02}" for i in range(self.vessels)]
+
+    def catalog(self, truth=None) -> dict[str, Metric]:
+        """Include fixed-format instruments and derived outputs with no input column."""
+        from app.db.seeds.metrics import get_metrics
+
+        seeds = {m["code"]: m for m in get_metrics()}
+        aliases = {}
+        for code, metric in seeds.items():
+            for alias in [metric["name"], code, *metric["alternative_names"]]:
+                aliases.setdefault(alias.casefold(), set()).add(code)
+        columns = {}
+        for file in self.files.values():
+            for col in file.columns:
+                label, unit = split_unit(col)
+                columns[label] = unit or label
+            if file.kind == "cedex":
+                columns.update(dict.fromkeys(CEDEX.values(), "g/L"))
+        overrides = dict(self.metrics)
+        display = {}
+        if truth:
+            for points in truth.readings.values():
+                for p in points:
+                    columns.setdefault(p.metric, p.unit)
+                    if p.code:
+                        overrides[p.metric] = p.code
+        for target in [*self.answers, *(truth.answers if truth else [])]:
+            columns[target.metric] = target.unit
+            if target.code:
+                overrides[target.metric] = target.code
+            if target.label:
+                display[target.metric] = target.label
+        catalog = {}
+        for label, unit in columns.items():
+            code = overrides.get(label)
+            if not code:
+                options = aliases.get(f"{label} ({unit})".casefold()) or aliases.get(
+                    label.casefold(), set()
+                )
+                if len(options) > 1:
+                    raise ValueError(f"Specify the catalog code for {label!r} in [metrics]")
+                code = next(iter(options), None)
+            name = seeds[code]["name"] if code in seeds else label
+            catalog[label] = Metric(code=code, label=display.get(label, name), unit=unit)
+        return catalog
+
+
+class Package(Recipe[Instrument]):
+    model_config = ConfigDict(extra="ignore")
+    steps: list[Job] = Field(default_factory=list)
+
+
+class Lab(Recipe[Source]):
     seed: NonNegativeInt
     model: Literal["ecoli_recombinant", "yeast_ethanol", "cho_fed_batch"]
     scale_l: PositiveFloat
-    duration_h: PositiveFloat
     feed_start_h: PositiveFloat | None = None
-    vessels: Annotated[int, Field(ge=1)] = 1
-    files: dict[Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._ -]*$")], Source]
-    answers: list[Target] = Field(min_length=1)
     left_out: list[Omission]
 
     @model_validator(mode="after")
@@ -90,6 +204,12 @@ class Lab(Model):
         extensions = dict(
             controller=".csv", offline=".xlsx", hplc=".csv", cedex=".txt", notes=".txt"
         )
+        if (
+            not self.answers
+            or len(set(self.names)) != self.vessels
+            or len(self.names) != self.vessels
+        ):
+            raise ValueError("Supply answers and a distinct name for each vessel")
         available = set()
         if self.feed_start_h is not None and self.feed_start_h >= self.duration_h:
             raise ValueError("Feeding must begin before harvest")
@@ -98,14 +218,18 @@ class Lab(Model):
                 raise ValueError(f"{name} needs {extensions[source.kind]}")
             if source.kind == "notes":
                 continue
-            if (self.vessels > 1) != ("several_vessels" in source.faults):
+            if source.vessel and source.vessel not in self.names:
+                raise ValueError(f"Unknown vessel for {name}")
+            if (self.vessels > 1 and not source.vessel) != ("several_vessels" in source.faults):
                 raise ValueError(f"Check vessel count for {name}")
             available.update(source.columns)
             if source.kind == "cedex":
-                available.update(["Glucose (g/L)", "Lactate (g/L)"])
-        if len({a.metric for a in self.answers}) != len(self.answers):
+                available.update([f"{label} (g/L)" for label in CEDEX.values()])
+        if len({(a.metric, a.time) for a in self.answers}) != len(self.answers):
             raise ValueError("Use distinct answer metrics")
         for target in self.answers:
+            if target.calculation:
+                raise ValueError("A calculation requires an independently supplied answer key")
             if target.column not in available:
                 raise ValueError(f"No source for {target.column}")
         if any(item.file not in self.files for item in self.left_out):

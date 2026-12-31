@@ -50,6 +50,9 @@ export type RunEligibilityExclusion = Schemas['RunEligibilityExclusion'];
 export type RunEventSummary = Schemas['RunEventSummary'];
 export type KindedRunEventSummary = Schemas['KindedRunEventSummary'];
 export type ClassifiedRunEvent = Schemas['ClassifiedRunEventRead'];
+export type EventFile = Schemas['EventFile'];
+export type EventConfirmation = Schemas['EventConfirmation'];
+export type EventPreview = Schemas['EventPreview'];
 export type RunEventUpdate = Schemas['RunEventUpdate'];
 export type RunOperationModeUpdate = Schemas['RunOperationModeUpdate'];
 export type RunEventsResponse = Schemas['RunEventsResponse'];
@@ -231,6 +234,18 @@ export const runsAPI = {
       { params: { path: { run_id: runId } } },
       config
     ),
+
+  previewEvents: (runId: string, body: EventFile) =>
+    openapiRequest('post', '/api/runs/{run_id}/event-import/preview', {
+      params: { path: { run_id: runId } },
+      body,
+    }),
+
+  importEvents: (runId: string, body: EventConfirmation, key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/event-import', {
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+      body,
+    }),
 
   eventKinds: (config: RequestConfig = {}) => openapiRequest('get', '/api/event-kinds', {}, config),
 

@@ -416,6 +416,8 @@ from app.models.organisms import Organism as Organism
 from app.models.preparation import (
     ScientificPreparationAdmission as ScientificPreparationAdmission,
 )
+from app.models.reference_sets import ReferenceMember as ReferenceMember
+from app.models.reference_sets import ReferenceSet as ReferenceSet
 from app.models.reports import (
     _REPORT_PUBLISHER as _REPORT_PUBLISHER,
 )
@@ -528,6 +530,7 @@ from app.models.runs import (
 from app.models.runs import (
     RunOriginKind as RunOriginKind,
 )
+from app.models.runs import RunTemplate as RunTemplate
 from app.models.runs import (
     SeedLink as SeedLink,
 )

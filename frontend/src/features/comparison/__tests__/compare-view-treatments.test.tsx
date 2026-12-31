@@ -254,6 +254,9 @@ describe('Compare treatment mean lines', () => {
     ).toThrow('mean must contain 2 points');
     await renderView(<CompareView />, search);
     expect(within(await screen.findByTestId('treatment-strip')).getByText('n = 1')).toBeVisible();
+    expect(screen.getByTestId('treatment-strip')).toHaveTextContent(
+      'One run per treatment · Spread unavailable'
+    );
     expect(plotted().means).toHaveLength(1);
     expect(plotted().bands).toHaveLength(0);
   });

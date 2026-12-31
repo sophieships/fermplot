@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from itertools import islice
-from typing import Any, get_args
+from typing import Any, Literal
 
 from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, read_time, read_value
 from app.core.layout_profile.columns import (
@@ -30,12 +30,16 @@ _TIME_NAME = re.compile(
 )
 _STAMP_NAME = re.compile(r"stamp|date|datum|clock|uhrzeit", re.IGNORECASE)
 _HMS = re.compile(r"(\d{1,7}):([0-5]\d):([0-5]\d)(?:\.\d+)?", re.ASCII)
-_FORMATS = get_args(TimestampFormat)
-_ORDER_LABELS = {
+_ORDER_LABELS: dict[TimestampFormat, tuple[str, str]] = {
     "dd.mm.yyyy hh:mm:ss": ("dd.mm.yyyy", "mm.dd.yyyy"),
     "mm/dd/yyyy hh:mm:ss am/pm": ("dd/mm/yyyy", "mm/dd/yyyy"),
     "mm/dd/yyyy hh:mm": ("dd/mm/yyyy", "mm/dd/yyyy"),
 }
+_FORMATS: tuple[TimestampFormat, ...] = ("iso8601", *_ORDER_LABELS)
+_LOCAL_ORDERS = (
+    Timestamp(kind="timestamp", format="day_first"),
+    Timestamp(kind="timestamp", format="month_first"),
+)
 _Shown = tuple[Cell, ...]
 
 
@@ -106,6 +110,14 @@ def _fits(encoding: TimeEncoding, cells: Cells, decimal: str) -> int:
             continue
         fitting += 1
     return fitting
+
+
+def decisive_date_order(cell: tuple[int, str]) -> Literal["day_first", "month_first"] | None:
+    """Return an order only when just one calendar reading is possible."""
+    left, right = (_fits(choice, [cell], ".") for choice in _LOCAL_ORDERS)
+    if left == right:
+        return None
+    return "day_first" if left else "month_first"
 
 
 def _swapped_fits(form: TimestampFormat, cells: Cells) -> bool:

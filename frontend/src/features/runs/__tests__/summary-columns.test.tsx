@@ -173,10 +173,10 @@ describe('summary columns', () => {
     expect(router.state.location.href).toBe('/runs/run-1?tab=quality');
   });
 
-  it('reads Clean when a run has no suspect or bad measurements', async () => {
+  it('reads No flags when a run has no suspect or bad measurements', async () => {
     await renderTable([run(1)], [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]);
 
-    expect(metricCell(dataRows()[0], 'Quality')).toHaveTextContent('Clean');
+    expect(metricCell(dataRows()[0], 'Quality')).toHaveTextContent('No flags');
   });
 
   it('says why a run has no measurements instead of counting to zero', async () => {
@@ -268,13 +268,13 @@ describe('summary columns', () => {
     expect(metricCell(dataRows()[1])).toHaveTextContent('4.00');
   });
 
-  it('says "Clean so far" while a run is still running', async () => {
+  it('says "No flags so far" while a run is still running', async () => {
     await renderTable(
       [run(1, { status: RunStatus.RUNNING })],
       [entry(1, { quality: { good: 100, suspect: 0, bad: 0 } })]
     );
 
-    expect(metricCell(dataRows()[0], 'Quality')).toHaveTextContent('Clean so far');
+    expect(metricCell(dataRows()[0], 'Quality')).toHaveTextContent('No flags so far');
   });
 
   it('draws fifty sparklines as inline SVG and no canvases at all', async () => {

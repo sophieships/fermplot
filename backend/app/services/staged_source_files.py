@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
+from app.core.ingestion_status import UploadedFileStatus
 from app.core.layout_profile import WorkbookContainer
 from app.core.listing import keyset_page
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
@@ -220,16 +221,27 @@ def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[DataSou
 
 
 def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead | None:
-    """Return the newest source in the staged file's workspace with the same bytes."""
-    source = db.scalar(
+    """Prefer an imported copy to a failed attempt, even if the failure is newer."""
+    match = db.execute(
         _matching_sources(row.workspace_id, {row.sha256})
-        .order_by(DataSource.created_at.desc(), DataSource.id.desc())
+        .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
+        .add_columns(UploadedFile.status)
+        .order_by(
+            (UploadedFile.status == UploadedFileStatus.FAILED).asc().nulls_last(),
+            DataSource.ingested_at.desc().nulls_last(),
+            DataSource.created_at.desc(),
+            DataSource.id.desc(),
+        )
         .limit(1)
-    )
-    if source is None:
+    ).first()
+    if match is None:
         return None
+    source, status = match
     return IngestedSourceRead(
-        id=source.id, name=source.source_name or source.source_type, run_id=source.run_id
+        id=source.id,
+        name=source.source_name or source.source_type,
+        run_id=source.run_id,
+        status=status,
     )
 
 

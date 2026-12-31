@@ -44,6 +44,7 @@ from app.api.endpoints import (
     curation,
     data,
     docs,
+    event_import,
     experiment_analysis_plans,
     experiment_design,
     experiment_duplicate,
@@ -66,6 +67,7 @@ from app.api.endpoints import (
     oidc,
     organisms,
     profile_library,
+    reference_sets,
     report_publications,
     response_input_discovery,
     response_preview,
@@ -75,6 +77,7 @@ from app.api.endpoints import (
     run_gas,
     run_opening_amounts,
     run_pca,
+    run_setups,
     run_solutions,
     run_volumes,
     runs,
@@ -379,10 +382,12 @@ app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(run_pca.router, prefix="/api", tags=["runs"])
 app.include_router(run_export.router, prefix="/api", tags=["runs"])
+app.include_router(event_import.router, prefix="/api", tags=["runs"])
 app.include_router(run_facts.router, prefix="/api", tags=["runs"])
 app.include_router(run_gas.router, prefix="/api", tags=["runs"])
 app.include_router(run_volumes.router, prefix="/api", tags=["runs"])
 app.include_router(vessels.router, prefix="/api", tags=["vessels"])
+app.include_router(run_setups.router, prefix="/api", tags=["runs"])
 app.include_router(run_solutions.router, prefix="/api", tags=["runs"])
 app.include_router(run_calibrations.router, prefix="/api", tags=["runs"])
 app.include_router(seed_links.router, prefix="/api", tags=["runs"])
@@ -391,6 +396,7 @@ app.include_router(run_opening_amounts.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
 app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
 app.include_router(artifact_requests.router, prefix="/api", tags=["artifacts"])
+app.include_router(reference_sets.router, prefix="/api", tags=["runs"])
 app.include_router(boards.router, prefix="/api", tags=["boards"])
 app.include_router(artifact_templates.router, prefix="/api", tags=["templates"])
 app.include_router(report_publications.router, prefix="/api", tags=["reports"])

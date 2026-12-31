@@ -46,6 +46,9 @@
   "bio_ht_title_invalid": "This file lacks a Cedex report heading.\nChoose the original Cedex Bio HT export.",
   "bio_ht_unit_missing": "A Cedex result lacks a unit.\nExport the report with units.",
   "bio_ht_version_unsupported": "This Cedex version is unsupported.\nExport the results as an assay CSV.",
+  "drop_empty": "No files found.\nChoose a folder with data files.",
+  "drop_open_failed": "Cannot open this item.\nCheck file permissions.",
+  "drop_remove_failed": "Could not remove the staged file.\nTry again.",
   "report_format_unknown": "The report does not match this analyzer.\nChoose the correct analyzer or an assay CSV.",
   "report_key_missing": "A required field is missing.\nExport the complete analyzer report.",
   "report_key_repeated": "A report field appears twice.\nCheck whether the file contains multiple reports.",
@@ -53,5 +56,17 @@
   "report_line_invalid": "A report line is incomplete.\nExport the original report again.",
   "report_result_unmapped": "A result lacks a matching measurement.\nMap the result or exclude it.",
   "report_unit_missing": "A result has no unit.\nExport the report with units.",
-  "report_value_unexpected": "A reported value is invalid.\nCheck the value in the original report."
+  "report_value_unexpected": "A reported value is invalid.\nCheck the value in the original report.",
+  "zip_damaged": "Cannot read the ZIP.\nCreate a new archive and try again.",
+  "zip_empty": "The ZIP contains no files.\nChoose a different archive.",
+  "zip_encrypted": "A file in the ZIP is encrypted.\nRemove the password and try again.",
+  "zip_expanded_size": "The ZIP expands beyond 128 MiB.\nSplit the archive.",
+  "zip_link": "Links and special files cannot be imported.\nInclude the actual file.",
+  "zip_member_count": "More than 1,000 ZIP entries.\nSplit the archive.",
+  "zip_member_damaged": "Damaged ZIP entry.\nExport this file again.",
+  "zip_member_size": "This file exceeds 50 MiB.\nSplit it into smaller files.",
+  "zip_nested": "The ZIP contains a nested archive.\nExtract it first.",
+  "zip_ratio": "Compression exceeds 100 to 1.\nUpload the file directly.",
+  "zip_size": "The ZIP exceeds 50 MiB.\nSplit it into smaller archives.",
+  "zip_unsafe_path": "Unsafe path.\nUse relative file names."
 }
