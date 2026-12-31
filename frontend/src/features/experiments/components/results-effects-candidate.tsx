@@ -84,16 +84,17 @@ function PredictionCell({
   confidence,
   unit,
   limit,
+  format,
 }: {
   prediction: Prediction;
   sizes: RunsPerUnit;
   confidence: string;
   unit?: string | null;
   limit?: Limit;
+  format: MeasurementFormatter;
 }) {
   const singleBound = limit && (limit.lower === null || limit.upper === null);
   const bounds = singleBound ? prediction.one_sided : prediction.prediction;
-  const format = comparisonFormatter(predictionComparisons({ prediction, limit }));
   return (
     <>
       <div className="font-mono tabular-nums">{format(prediction.estimate, unit)}</div>
@@ -276,6 +277,9 @@ function Candidates({ fit, response, onCheck, sizes }: CandidateProps & { sizes:
                         sizes={sizes}
                         confidence={confidence}
                         unit={response.output_unit?.symbol}
+                        format={comparisonFormatter(
+                          predictionComparisons({ prediction: candidate.prediction })
+                        )}
                       />
                     </td>
                     {candidate.limits.length > 0 && (
@@ -285,53 +289,53 @@ function Candidates({ fit, response, onCheck, sizes }: CandidateProps & { sizes:
                     )}
                   </tr>
                 )}
-                {candidate.limits.map((limit) => (
-                  <tr key={limit.response_id}>
-                    <th scope="row" className="px-3 py-2 font-medium">
-                      {limit.label}
-                    </th>
-                    <td className="px-3 py-2">
-                      {limit.prediction ? (
-                        <PredictionCell
-                          prediction={limit.prediction}
-                          sizes={
-                            limit.response_id === response.response_id
-                              ? sizes
-                              : limit.prediction.runs_per_unit
-                          }
-                          confidence={confidence}
-                          unit={limit.unit}
-                          limit={limit}
-                        />
-                      ) : (
-                        <span className="text-muted-foreground">
-                          {limit.reason && humanizeCode(limit.reason)}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 font-mono tabular-nums">
-                      {limitText(limit, limit.unit)}
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="capitalize">
-                        {limit.prediction && outsideSupport(limit.prediction.support)
-                          ? 'Outside model support'
-                          : limit.verdict}
-                      </div>
-                      {limit.bounds && (
-                        <div className="font-mono tabular-nums">
-                          {boundsText(
-                            limit.bounds,
-                            limit.unit,
-                            comparisonFormatter(
-                              predictionComparisons({ prediction: limit.prediction, limit })
-                            )
-                          )}
+                {candidate.limits.map((limit) => {
+                  const format = comparisonFormatter(
+                    predictionComparisons({ prediction: limit.prediction, limit })
+                  );
+                  return (
+                    <tr key={limit.response_id}>
+                      <th scope="row" className="px-3 py-2 font-medium">
+                        {limit.label}
+                      </th>
+                      <td className="px-3 py-2">
+                        {limit.prediction ? (
+                          <PredictionCell
+                            prediction={limit.prediction}
+                            sizes={
+                              limit.response_id === response.response_id
+                                ? sizes
+                                : limit.prediction.runs_per_unit
+                            }
+                            confidence={confidence}
+                            unit={limit.unit}
+                            limit={limit}
+                            format={format}
+                          />
+                        ) : (
+                          <span className="text-muted-foreground">
+                            {limit.reason && humanizeCode(limit.reason)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 font-mono tabular-nums">
+                        {limitText(limit, limit.unit)}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="capitalize">
+                          {limit.prediction && outsideSupport(limit.prediction.support)
+                            ? 'Outside model support'
+                            : limit.verdict}
                         </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        {limit.bounds && (
+                          <div className="font-mono tabular-nums">
+                            {boundsText(limit.bounds, limit.unit, format)}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
