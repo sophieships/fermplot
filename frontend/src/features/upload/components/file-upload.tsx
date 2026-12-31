@@ -3,9 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
+import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
 import {
@@ -28,7 +30,6 @@ import {
   ResolutionStatusDisplay,
   UploadCompleteAlert,
 } from './plain-upload-outcome';
-import { SpecifiedSchemaReview } from './specified-schema-review';
 import { StageFiles } from './stage-files';
 import type { DestinationSelection } from './upload-destination-picker';
 import {
@@ -39,6 +40,11 @@ import {
 import { type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
+
+const SpecifiedSchemaReview = dynamic(
+  () => import('./specified-schema-review').then((module) => module.SpecifiedSchemaReview),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
 
 const REVIEW_UNIT_REASON =
   'A reviewed layout uploads as a new run on its own, not into a planned unit.';
