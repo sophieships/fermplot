@@ -61,6 +61,7 @@ def register_pilot_plan(
     operator: str,
     activate: bool,
     audit: AuditContext | None = None,
+    previous: PilotCatalogueRegistration | None = None,
 ) -> tuple[PilotCatalogueRegistration, dict[str, Any]]:
     """Validate, register and optionally activate a reviewed plan in the caller's transaction.
 
@@ -91,7 +92,8 @@ def register_pilot_plan(
     if not report["ready"]:
         raise PlanRegistrationError(report)
     _, units, aliases, _, _ = catalogue
-    approved_catalogue = ResponseCatalogue(db, units, aliases).plan_dependencies(plan)
+    scope = ResponseCatalogue(db, units, aliases)
+    approved_catalogue = scope.plan_dependencies(plan, previous=previous)
     payload, digest = canonical_plan(plan)
     registration_key = signed_lock_key(f"pilot-catalogue-registration:{digest}:{epoch}".encode())
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": registration_key})

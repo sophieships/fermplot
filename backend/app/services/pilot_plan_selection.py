@@ -83,9 +83,7 @@ def plan_changes(
         return {}
     scope = catalogue or ResponseCatalogue.load(db)
     plan = registered_plan(registration)
-    current = scope.plan_dependencies(
-        plan, legacy="owners" not in approved, reviewed=approved["rows"]["units"]
-    )
+    current = scope.plan_dependencies(plan, legacy="owners" not in approved, previous=registration)
     if current["digest"] == approved["digest"]:
         return {}
     claims: dict[str, set[UUID]] = {}
@@ -126,23 +124,24 @@ def current_plan(
     *,
     catalogue: ResponseCatalogue | None = None,
     adoption: bool = False,
-    renewing: MeasurementType | None = None,
+    renewing: UUID | None = None,
 ) -> PilotCataloguePlan:
     """Return only the still-approved inputs and their rate pins for this read."""
     changes = plan_changes(db, registration, epoch, catalogue=catalogue)
     plan = registered_plan(registration)
     if not changes:
         return plan
-    # Old hashes included editorial fields. Adoption still checks the live default ID.
-    legacy_adoption = adoption and "owners" not in registration.approved_catalogue
+    # A legacy metric hash includes editorial changes. Preserve adoption only for the same default.
+    legacy = "owners" not in registration.approved_catalogue and (adoption or renewing is not None)
     for entry in plan.metrics:
-        if legacy_adoption or (
-            renewing is not None
-            and renewing.id == entry.metric_id
-            and renewing.default_unit_id == entry.canonical_unit_id
-        ):
-            if all(row["table"] == "measurement_types" for row in changes.get(entry.metric_id, ())):
-                changes.pop(entry.metric_id, None)
+        key = entry.metric_id
+        if key != renewing and not (legacy and entry.absent_unit == "adopt_canonical"):
+            continue
+        if key in changes and all(row["table"] == "measurement_types" for row in changes[key]):
+            metric = db.get(MeasurementType, key)
+            if metric is not None and metric.default_unit_id == entry.canonical_unit_id:
+                if metric.is_active and metric.is_reviewed and metric.data_type == "numeric":
+                    changes.pop(key)
     metrics = [m for m in plan.metrics if m.metric_id not in changes]
     outputs = {rate.output_unit_id for m in metrics for rate in m.rate_approvals or ()}
     pins = [pin for pin in plan.rate_units or () if pin.output_unit_id in outputs]

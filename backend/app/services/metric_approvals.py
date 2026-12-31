@@ -51,6 +51,8 @@ def calculation_review(db: Session, metric: MeasurementType, epoch: int) -> Calc
             (m for m in current_plan(db, registration, epoch).metrics if m.metric_id == metric.id),
             None,
         )
+    registration_id = registration.id if registration is not None else None
+    eligible = metric.is_active and metric.is_reviewed and metric.data_type == "numeric"
     return CalculationReview(
         status="approved" if approved else "pending",
         unit=unit.symbol,
@@ -61,19 +63,9 @@ def calculation_review(db: Session, metric: MeasurementType, epoch: int) -> Calc
         else None,
         absent_unit=approved.absent_unit if approved else None,
         review_digest=canonical_digest(
-            [
-                metric.id,
-                metric.current_version,
-                unit_id,
-                epoch,
-                registration.id if registration is not None else None,
-            ],
-            ASCII_COMPACT_STR,
+            [metric.id, metric.current_version, unit_id, epoch, registration_id], ASCII_COMPACT_STR
         )
-        if not approved
-        and metric.is_active
-        and metric.is_reviewed
-        and metric.data_type == "numeric"
+        if not approved and eligible
         else None,
     )
 
@@ -89,11 +81,9 @@ def approve_metric(
     unit_id = metric.default_unit_id
     if choice.review_digest != review.review_digest or unit_id is None:
         raise Refusal(RefusalKind.CONFLICT, "metric_review_changed")
-    registration = active_plan_registration(db)
-    previous = (
-        current_plan(db, registration, epoch, renewing=metric) if registration is not None else None
-    )
-    carry = {m.metric_id: m for m in previous.metrics} if previous else {}
+    prior = active_plan_registration(db)
+    retained = current_plan(db, prior, epoch, renewing=metric.id) if prior is not None else None
+    carry = {m.metric_id: m for m in retained.metrics} if retained else {}
     original = carry.pop(metric.id, None)
     approval = PilotMetricApproval(
         metric_id=metric.id,
@@ -113,9 +103,11 @@ def approve_metric(
             reviewer=audit.actor_name,
             reviewed_at=utc_now(),
             metrics=[*carry.values(), approval],
-            rate_units=previous.rate_units if previous else None,
+            rate_units=retained.rate_units if retained else None,
         )
-        register_pilot_plan(db, plan=plan, operator=audit.actor_name, activate=True, audit=audit)
+        register_pilot_plan(
+            db, plan=plan, operator=audit.actor_name, activate=True, audit=audit, previous=prior
+        )
         fence_catalog_epoch(db, epoch)
     except (CatalogueTooLarge, PlanRegistrationError) as exc:
         raise Refusal(RefusalKind.CONFLICT, "metric_approval_invalid") from exc

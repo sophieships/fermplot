@@ -22,6 +22,7 @@ from app.services.balance.retained.run_channels import (
 from app.services.balance.run_facts import RunFacts, read_run_facts
 from app.services.pilot_catalogue_plans import approval_refusal, plan_admission_refusal
 from app.services.pilot_plan_selection import plan_changes
+from app.services.response_input_digests import reviewed_units
 
 
 class BalanceRunInputs:
@@ -60,7 +61,7 @@ class ResponsePlanAdmission:
         strict: bool = False,
     ) -> None:
         self.plan = registration.plan
-        self.units = registration.approved_catalogue["rows"]["units"]
+        self.registration = registration
         self.changes = plan_changes(db, registration, epoch)
         self.strict = strict
         self.missing_code: str | None = None
@@ -100,10 +101,9 @@ class ResponsePlanAdmission:
                 if metric_id is None or self._missing(metric_id):
                     self.missing_code = partner
                     return "metric_not_approved", None
-            if (
-                spec.input.titer_basis in {"mass_fraction", "cell_content"}
-                and str(spec.output.unit_id) not in self.units
-            ):
+            if spec.input.titer_basis in {"mass_fraction", "cell_content"} and str(
+                spec.output.unit_id
+            ) not in reviewed_units(self.registration, spec.input.metric_id):
                 return "output_conversion_not_approved", None
             code = plan_admission_refusal(self.plan, spec=spec)
             return (code, None) if code is not None else None

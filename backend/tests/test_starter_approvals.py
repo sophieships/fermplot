@@ -35,6 +35,7 @@ from app.services.response_input_digests import ResponseCatalogue
 from app.services.response_preview import check_preview_plan
 from app.services.retained_catalogue import load_catalogue
 from app.services.scientific_catalog import read_catalog_epoch, unit_evidence_fingerprints
+from tests.factories.catalogue_metrics import approve_copper
 from tests.factories.platform_admins import commit_platform_admin
 from tests.factories.users import OPERATOR_EMAIL, OPERATOR_PASSWORD
 
@@ -286,33 +287,66 @@ def test_balance_target_conversion_is_checked_for_a_lab_metric(installed, api_cl
     assert client.get(url).json()["calculation"]["status"] == "pending"
 
 
+def _activate_legacy(db, codes):
+    original = active_plan(db)
+    assert original is not None
+    registration = original.registration
+    plan = registered_plan(registration)
+    ids = set(db.scalars(select(MeasurementType.id).where(MeasurementType.code.in_(codes))))
+    metrics = [m for m in plan.metrics if m.metric_id in ids]
+    plan = plan.model_copy(update={"metrics": metrics, "rate_units": None})
+    # Old registrations covered the approved source trees, without balance targets.
+    sources = {uid for m in metrics for uid in m.source_unit_ids}
+    scope = ResponseCatalogue(
+        db,
+        db.scalars(select(Unit).where(Unit.id.in_(sources))),
+        db.scalars(select(UnitAlias).where(UnitAlias.unit_id.in_(sources))),
+    )
+    dependencies = scope.plan_dependencies(plan, legacy=True)
+    old = PilotCatalogueRegistration(
+        plan=plan.model_dump(mode="json"),
+        plan_digest="a" * 64,
+        catalogue_digest=registration.catalogue_digest,
+        catalogue_epoch=registration.catalogue_epoch,
+        approved_catalogue={"digest": dependencies["digest"], "rows": dependencies["rows"]},
+        reviewer=registration.reviewer,
+        reviewed_at=registration.reviewed_at,
+        operator_actor="Earlier operator",
+        audit_log_id=registration.audit_log_id,
+    )
+    db.add(old)
+    db.flush()
+    activate_registration(
+        db, old, operator="Earlier release", active=db.get_one(ActivePilotCataloguePlan, 1)
+    )
+    db.commit()
+    return old
+
+
+def test_partial_legacy_plan_keeps_its_percent_and_molar_inputs(installed):
+    with SessionLocal() as db:
+        old = _activate_legacy(db, ["inlet_o2_percent", "ammonia_conc"])
+        db.add(Unit(symbol="local", name="Local count", unit_type="count"))
+        db.commit()
+        metrics, _, _, _, plan, _ = load_catalogue(db, old.id)
+        assert {metrics[m.metric_id].code for m in plan.metrics} == {
+            "inlet_o2_percent",
+            "ammonia_conc",
+        }
+        db.scalars(select(Unit).filter_by(symbol="%")).one().unit_type = "changed"
+        db.commit()
+        kept = current_plan(db, old, read_catalog_epoch(db))
+        assert [metrics[m.metric_id].code for m in kept.metrics] == ["ammonia_conc"]
+
+
 @pytest.mark.parametrize("legacy", [False, True])
-def test_editorial_changes_preserve_missing_unit_adoption(installed, legacy):
+def test_editorial_changes_preserve_missing_unit_adoption(installed, legacy, api_client):
     with SessionLocal() as db:
         metric = db.scalars(select(MeasurementType).where(MeasurementType.code == "ph")).one()
+        if legacy:
+            _activate_legacy(db, ["ph"])
         plan = active_plan(db)
         assert plan is not None
-        if legacy:
-            original = plan.registration
-            dependencies = ResponseCatalogue.load(db).plan_dependencies(
-                registered_plan(original), legacy=True
-            )
-            old = PilotCatalogueRegistration(
-                plan=original.plan,
-                plan_digest="a" * 64,
-                catalogue_digest=original.catalogue_digest,
-                catalogue_epoch=original.catalogue_epoch,
-                approved_catalogue={"digest": dependencies["digest"], "rows": dependencies["rows"]},
-                reviewer=original.reviewer,
-                reviewed_at=original.reviewed_at,
-                operator_actor=original.operator_actor,
-                audit_log_id=original.audit_log_id,
-            )
-            db.add(old)
-            db.flush()
-            activate_registration(
-                db, old, operator="Earlier release", active=db.get_one(ActivePilotCataloguePlan, 1)
-            )
         metric.description = "Read before sampling"
         metric.valid_range_max = Decimal(10)
         db.commit()
@@ -324,6 +358,11 @@ def test_editorial_changes_preserve_missing_unit_adoption(installed, legacy):
                 m.metric_id == metric.id
                 for m in current_plan(db, plan.registration, read_catalog_epoch(db)).metrics
             )
+        copper_unit = db.scalars(select(Unit.id).where(Unit.symbol == "mg/L")).one()
+        approve_copper(api_client, copper_unit)
+        assert unit_evidence_fingerprints(db).adopt_canonical[str(metric.id)] == str(
+            metric.default_unit_id
+        )
         db.get_one(Unit, metric.default_unit_id).unit_type = "changed"
         db.commit()
         assert str(metric.id) not in unit_evidence_fingerprints(db).adopt_canonical
@@ -360,3 +399,14 @@ def test_renewal_preserves_reviewed_sources_and_growth_fit(installed, api_client
         assert plan is not None
         admission = ResponsePlanAdmission(db, plan.registration, read_catalog_epoch(db))
         assert admission.spec_refusal(spec) is None
+
+
+def test_legacy_adoption_is_not_carried_to_a_different_default(installed, api_client):
+    with SessionLocal() as db:
+        _activate_legacy(db, ["ph"])
+        ph = db.scalars(select(MeasurementType).filter_by(code="ph")).one()
+        unit = db.scalars(select(Unit.id).filter_by(symbol="mg/L")).one()
+        ph.default_unit_id = unit
+        db.commit()
+        approve_copper(api_client, unit)
+        assert str(ph.id) not in unit_evidence_fingerprints(db).adopt_canonical

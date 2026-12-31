@@ -20,6 +20,7 @@ from app.core.quantity_kinds import (
 from app.db.scientific_read import UNIT_EVIDENCE_FIELDS, read_catalog_epoch
 from app.models.domain import (
     MeasurementType,
+    PilotCatalogueRegistration,
     ScientificRateUnit,
     Species,
     SpeciesPart,
@@ -70,6 +71,15 @@ def _row_key(row: CatalogueRow) -> tuple[str, ...]:
 
 def _ordered_rows(rows: Iterable[CatalogueRow]) -> list[dict[str, object]]:
     return [_row_content(row) for row in sorted(rows, key=_row_key)]
+
+
+def reviewed_units(registration: PilotCatalogueRegistration, metric_id: UUID) -> Collection[str]:
+    """Older registrations stored only the union of the reviewed unit trees."""
+    approved = registration.approved_catalogue
+    if "owners" not in approved:
+        return approved["rows"]["units"]
+    owners = approved["owners"]["units"]
+    return {key for key, ids in owners.items() if str(metric_id) in ids}
 
 
 class ResponseCatalogue:
@@ -239,7 +249,7 @@ class ResponseCatalogue:
         plan: PilotCataloguePlan,
         *,
         legacy: bool = False,
-        reviewed: Collection[str] | None = None,
+        previous: PilotCatalogueRegistration | None = None,
     ) -> CatalogueDependencies:
         """Hash the union of the catalogue rows covered by every reviewed approval."""
         metrics = self.db.scalars(
@@ -260,16 +270,10 @@ class ResponseCatalogue:
         by_id = {metric.id: metric for metric in metrics}
         by_output = {rate.output_unit_id: rate for rate in rates}
         species, parts = self._species_rows(metrics, ())
-        tables = (
-            "measurement_types",
-            "units",
-            "unit_aliases",
-            "species",
-            "species_parts",
-            "scientific_rate_units",
-        )
-        hashes: dict[str, dict[str, str]] = {table: {} for table in tables}
-        owners: dict[str, dict[str, list[str]]] = {table: {} for table in tables}
+        by_symbol = {unit.symbol: unit.id for unit in self.units.values()}
+        models = (MeasurementType, Unit, UnitAlias, Species, SpeciesPart, ScientificRateUnit)
+        hashes: dict[str, dict[str, str]] = {model.__tablename__: {} for model in models}
+        owners: dict[str, dict[str, list[str]]] = {table: {} for table in hashes}
 
         def include(row: CatalogueRow, owner: UUID) -> None:
             table = row.__tablename__
@@ -277,15 +281,10 @@ class ResponseCatalogue:
             if key not in hashes[table]:
                 content = _row_content(row)
                 if isinstance(row, MeasurementType) and not legacy:
-                    fields = (
-                        *UNIT_EVIDENCE_FIELDS,
-                        "quantity_kind",
-                        "species",
-                        "reported_as",
-                        "is_active",
-                        "is_reviewed",
-                    )
-                    content = {field: content[field] for field in fields}
+                    fields = (*UNIT_EVIDENCE_FIELDS, "quantity_kind", "species", "reported_as")
+                    content = {
+                        field: content[field] for field in (*fields, "is_active", "is_reviewed")
+                    }
                 hashes[table][key] = canonical_digest(content, ASCII_COMPACT_FINITE_STR)
             owners[table].setdefault(key, []).append(str(owner))
 
@@ -308,17 +307,24 @@ class ResponseCatalogue:
                 if part.species_code in codes:
                     include(part, metric_id)
             seeds: set[UUID | None] = {approval.canonical_unit_id, *approval.source_unit_ids}
-            kind = metric.quantity_kind
-            if (symbol := BALANCE_INPUT_UNITS.get(kind or "")) is not None:
-                seeds.update(unit.id for unit in self.units.values() if unit.symbol == symbol)
-            paired = kind is not None and kind in PAIRED_TITER_SOURCE_UNITS
-            if paired and kind is not None:
+            kind = metric.quantity_kind or ""
+            paired = kind in PAIRED_TITER_SOURCE_UNITS
+            reviewed = (
+                reviewed_units(previous, metric_id)
+                if previous is not None and (legacy or paired)
+                else None
+            )
+            if paired:
                 symbols = {
                     TITER_MASS_CONCENTRATION_UNIT,
                     PAIRED_TITER_SOURCE_UNITS[kind],
                     PAIRED_TITER_PARTNER_UNITS[kind],
                 }
-                seeds.update(unit.id for unit in self.units.values() if unit.symbol in symbols)
+                seeds.update(by_symbol.get(symbol) for symbol in symbols)
+            elif kind in BALANCE_INPUT_UNITS:
+                target = by_symbol.get(BALANCE_INPUT_UNITS[kind])
+                if not legacy or str(target) in (reviewed or ()):
+                    seeds.add(target)
             for rate in approval.rate_approvals or ():
                 seeds.add(rate.output_unit_id)
                 if (relation := by_output.get(rate.output_unit_id)) is not None:

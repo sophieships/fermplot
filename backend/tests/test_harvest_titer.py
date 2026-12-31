@@ -16,6 +16,7 @@ from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.system_recompute import check_recompute
 from app.services.unit_resolution import load_unit_resolver
+from tests.factories.catalogue_metrics import approve_copper
 from tests.response_fixtures import (
     _activate_plan,
     _experiment_with_runs,
@@ -33,8 +34,11 @@ from tests.retained_replay import replay_retained_scalar
 pytestmark = pytest.mark.integration
 
 
-def test_mass_fraction_plan_stales_when_its_output_conversion_changes(responses):
-    client, engine, _, _ = responses
+@pytest.mark.parametrize("copper_uses_new_unit", [False, True])
+def test_mass_fraction_plan_stales_when_its_output_conversion_changes(
+    responses, api_client, copper_uses_new_unit
+):
+    client, engine, actor, _ = responses
     with Session(engine) as db, db.begin():
         metric = db.scalars(
             select(MeasurementType).where(MeasurementType.code == "product_mass_fraction")
@@ -71,18 +75,28 @@ def test_mass_fraction_plan_stales_when_its_output_conversion_changes(responses)
             name="Micrograms per litre",
             unit_type="concentration",
             base_unit_id=db.scalar(select(Unit.id).where(Unit.symbol == "g/L")),
-            conversion_factor_numerator=1,
-            conversion_factor_denominator=1000000,
+            conversion_factor_numerator=2,
+            conversion_factor_denominator=1,
         )
         db.add(micro)
         db.flush()
-        new_output = str(micro.id)
-    unreviewed = client.post(
-        f"/api/experiments/{experiment}/responses/preview",
-        json={"run_id": str(runs[0]), "spec": {**spec, "output": {"unit_id": new_output}}},
-    )
-    assert unreviewed.status_code == 409, unreviewed.text
-    assert unreviewed.json()["detail"]["code"] == "output_conversion_not_approved"
+        new_output = micro.id
+
+    def assert_unreviewed():
+        unreviewed = client.post(
+            f"/api/experiments/{experiment}/responses/preview",
+            json={"run_id": str(runs[0]), "spec": {**spec, "output": {"unit_id": str(new_output)}}},
+        )
+        assert unreviewed.status_code == 409, unreviewed.text
+        assert unreviewed.json()["detail"]["code"] == "output_conversion_not_approved"
+
+    assert_unreviewed()
+    approve_copper(api_client, new_output if copper_uses_new_unit else kg)
+    api_client(principal=actor, client=client)
+    assert_unreviewed()
+    if copper_uses_new_unit:
+        with Session(engine) as db, db.begin():
+            db.get_one(Unit, new_output).conversion_factor_numerator = 3
     admitted = _recompute(client, experiment, selection)
     assert admitted.status_code == 202, admitted.text
 
