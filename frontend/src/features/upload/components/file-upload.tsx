@@ -24,7 +24,7 @@ import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { FileDropZone } from './file-drop-zone';
-import { LayoutReview } from './layout-review';
+import { LazyLayoutReview } from './lazy-layout-review';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
@@ -421,7 +421,7 @@ export default function FileUpload({
       )}
 
       {firstFile && readAs === 'layout' && (
-        <LayoutReview
+        <LazyLayoutReview
           key={`${scopeKey}:${fileIdentity(firstFile)}`}
           file={firstFile}
           timezone={selectedTimezone}

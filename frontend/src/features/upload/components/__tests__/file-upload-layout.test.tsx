@@ -59,7 +59,8 @@ async function openLayout(file: File, scopeKey = SCOPE) {
   api.on('post', FILE_KIND, { file_kind: null });
   const view = await renderUpload({ scopeKey }, { scopeKey });
   await selectFiles(file);
-  await press('Review layout');
+  fireEvent.click(await screen.findByRole('button', { name: 'Review layout' }));
+  await settle();
   return view;
 }
 
