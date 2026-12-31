@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key
 from sqlalchemy import select
 
 from app.auth import JWT_ACCESS_COOKIE
+from app.core.rate_limit import LOGIN_LIMIT, limiter
 from app.core.tokens import issue_access_token
 from app.db.bootstrap_admin import main as account_command
 from app.db.database import SessionLocal
@@ -32,6 +33,7 @@ from tests.factories.credentials import (
     LOGOUT,
     PASSWORD,
     REFRESH,
+    REPLACEMENT,
     account,
     recovery_token,
     redeem,
@@ -60,6 +62,7 @@ def institution(monkeypatch, login_mode):
     codes = {}
 
     class Provider(BaseHTTPRequestHandler):
+        issuer: ClassVar[str]
         key = _key()
         kid = "one"
         overrides: ClassVar[dict] = {}
@@ -148,6 +151,7 @@ def institution(monkeypatch, login_mode):
     with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         issuer = f"http://127.0.0.1:{server.server_port}"
         monkeypatch.setenv("ALLOWED_ORIGINS", ORIGIN)
+        Provider.issuer = issuer
         monkeypatch.setenv("OIDC_ISSUER", issuer)
         monkeypatch.setenv("OIDC_CLIENT_ID", "lab")
         monkeypatch.setenv("OIDC_CLIENT_SECRET", secret)
@@ -161,10 +165,11 @@ def institution(monkeypatch, login_mode):
             thread.join(5)
 
 
-def _begin(client, link=False, prompt="login"):
+def _begin(client, link=False, prompt="login", password=PASSWORD):
     response = client.post(
         START,
         params={"link": link, "next": "//outside.example"},
+        data={"password": password} if link else None,
         headers={"Origin": ORIGIN},
         follow_redirects=False,
     )
@@ -172,7 +177,9 @@ def _begin(client, link=False, prompt="login"):
     destination = response.headers["location"]
     assert destination.startswith("http://127.0.0.1:"), destination
     if link:
-        assert parse_qs(urlsplit(destination).query)["prompt"] == [prompt]
+        params = parse_qs(urlsplit(destination).query)
+        assert params.get("prompt") == ([prompt] if prompt else None)
+        assert "password" not in params
     approved = requests.get(destination, timeout=3, allow_redirects=False)
     assert approved.status_code == 302
     return urlsplit(approved.headers["Location"]).query
@@ -334,7 +341,7 @@ def test_approved_invitation_can_bootstrap_a_link_when_passwords_are_restricted(
     owner = account(password=None)
     invitation = recovery_token("invite", owner)
     assert redeem(client, "invite", invitation).status_code == 200
-    assert _finish(client, _begin(client, link=True)) == "/login?oidc=linked"
+    assert _finish(client, _begin(client, link=True, password=REPLACEMENT)) == "/login?oidc=linked"
     client.post(LOGOUT)
     assert redeem(client, "invite", invitation).status_code == 400
     assert _finish(client, _begin(client)) == "/runs"
@@ -411,7 +418,7 @@ def test_unfinished_link_can_be_reinvited_only_until_linked(
     token = parse_qs(urlsplit(response.json()["invite_url"]).query)["token"][0]
     client.post(LOGOUT)
     assert redeem(client, "invite", token).status_code == 200
-    assert _finish(client, _begin(client, link=True)) == "/login?oidc=linked"
+    assert _finish(client, _begin(client, link=True, password=REPLACEMENT)) == "/login?oidc=linked"
     client.post(LOGOUT)
     assert _login(client, "admin@example.com").status_code == 200
     assert client.post(user_path(owner, "/invite")).status_code == 409
@@ -434,3 +441,48 @@ def test_refusal_logs_only_stage_and_reason(institution, credential_client, capl
         "OIDC refused stage=resolve reason=unverified_or_missing_email",
         "OIDC refused stage=authorize reason=HTTPError",
     ]
+
+
+def test_link_requires_current_password_and_reports_the_stored_identity(
+    institution, credential_client, caplog
+):
+    client = credential_client
+    account()
+    assert _login(client).status_code == 200
+    for data in ({}, {"password": "incorrect"}):
+        response = client.post(
+            START + "?link=true", data=data, headers={"Origin": ORIGIN}, follow_redirects=False
+        )
+        assert response.headers["location"] == FAILED
+        assert "set-cookie" not in response.headers
+    assert caplog.text.count("reason=invalid_link_password") == 2
+    with SessionLocal() as db:
+        assert db.scalar(select(OidcAttempt.digest)) is None
+
+    institution.metadata["prompt_values_supported"] = ["none", "consent"]
+    assert _finish(client, _begin(client, link=True, prompt=None)) == "/login?oidc=linked"
+    assert "oidc_identity" not in client.get("/api/auth/me").json()
+    assert client.get("/api/auth/me?include_oidc=true").json()["oidc_identity"] == {
+        "issuer": institution.issuer,
+        "subject": "subject",
+    }
+
+
+def test_link_and_local_login_share_the_password_budget(
+    institution, credential_client, monkeypatch
+):
+    client = credential_client
+    account()
+    assert _login(client).status_code == 200
+    limiter.reset()
+    monkeypatch.setattr(limiter, "enabled", True)
+    for _ in range(int(LOGIN_LIMIT.split("/")[0])):
+        response = client.post(
+            START + "?link=true",
+            data={"password": "incorrect"},
+            headers={"Origin": ORIGIN},
+            follow_redirects=False,
+        )
+        assert response.headers["location"] == FAILED
+    assert _login(client).status_code == 429
+    assert client.post(START, headers={"Origin": ORIGIN}, follow_redirects=False).status_code == 303

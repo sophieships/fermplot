@@ -6803,6 +6803,25 @@
         "title": "Body_stage_source_file",
         "type": "object"
       },
+      "Body_start_oidc_api_auth_oidc_start_post": {
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "title": "Body_start_oidc_api_auth_oidc_start_post",
+        "type": "object"
+      },
       "Body_upload_file_api_upload_post": {
         "properties": {
           "ambr_options": {
@@ -21351,6 +21370,24 @@
         "title": "LibraryPage",
         "type": "object"
       },
+      "LinkedIdentity": {
+        "properties": {
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issuer",
+          "subject"
+        ],
+        "title": "LinkedIdentity",
+        "type": "object"
+      },
       "ListNode-Input": {
         "additionalProperties": false,
         "description": "One ordered or unordered list of literal inline items.",
@@ -28461,6 +28498,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "oidc_identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LinkedIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "platform_roles": {
             "items": {
@@ -61548,6 +61595,16 @@
         "operationId": "get_current_principal_api_auth_me_get",
         "parameters": [
           {
+            "in": "query",
+            "name": "include_oidc",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Oidc",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Workspace-ID",
             "required": false,
@@ -61770,9 +61827,28 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_start_oidc_api_auth_oidc_start_post"
+              }
+            }
+          }
+        },
         "responses": {
           "303": {
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "404": {
             "content": {

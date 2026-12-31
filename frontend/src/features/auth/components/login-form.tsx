@@ -36,14 +36,21 @@ export function LoginForm(): React.ReactElement {
   const search = loginRoute.useSearch();
   const next = safeNextPath(search.next);
   const institution = oidcMode();
+  const identity = principal?.oidc_identity;
 
   useEffect(() => {
     if (!isAuthenticated || (institution && principal?.demo)) return;
-    if (institution && search.oidc === 'linked') toast.success('Institution account linked.');
-    if (institution && search.oidc === 'failed')
-      toast.error('Could not link your account. Try again or contact your administrator.');
+    if (institution && search.oidc === 'linked' && identity) {
+      toast.success('Institution account linked.', {
+        description: `Account ${identity.subject} at ${identity.issuer}`,
+      });
+    } else if (institution && (search.oidc === 'failed' || search.oidc === 'linked')) {
+      toast.error(
+        'Could not confirm the link. Check your fermPlot password or contact your administrator.'
+      );
+    }
     void navigate({ href: next, replace: true });
-  }, [institution, isAuthenticated, principal?.demo, next, navigate, search.oidc]);
+  }, [institution, isAuthenticated, principal?.demo, identity, next, navigate, search.oidc]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

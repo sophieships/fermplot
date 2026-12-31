@@ -67,20 +67,21 @@ class Provider:
             default_timeout=5,
         )
 
-    def _link_prompt(self, metadata: dict[str, Any]) -> str:
+    def _link_prompt(self, metadata: dict[str, Any]) -> str | None:
         prompts = metadata.get("prompt_values_supported")
         if prompts is None:
             return "select_account" if self.issuer == "https://accounts.google.com" else "login"
-        return next(prompt for prompt in ("login", "select_account") if prompt in prompts)
+        return next((prompt for prompt in ("login", "select_account") if prompt in prompts), None)
 
     def authorize(self, nonce: str, verifier: str, *, link: bool) -> tuple[str, str]:
         metadata = self._discover()
+        prompt = self._link_prompt(metadata) if link else None
         with self._client(metadata) as client:
             return client.create_authorization_url(
                 _endpoint(metadata["authorization_endpoint"]),
                 nonce=nonce,
                 code_verifier=verifier,
-                **({"prompt": self._link_prompt(metadata)} if link else {}),
+                **({"prompt": prompt} if prompt is not None else {}),
             )
 
     def exchange(self, code: str, nonce: str, verifier: str) -> CodeIDToken:

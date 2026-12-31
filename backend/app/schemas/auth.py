@@ -60,6 +60,11 @@ class AuthModeResponse(BaseModel):
     oidc: Literal["enabled", "admin_password_only"] | None = None
 
 
+class LinkedIdentity(BaseModel):
+    issuer: str
+    subject: str
+
+
 class Principal(ResponseModel):
     """Authenticated principal shared across human and service actors."""
 
@@ -76,6 +81,9 @@ class Principal(ResponseModel):
     example_workspace_id: UUID | None = None
     context_required: bool = False
     demo: bool = False
+    oidc_identity: LinkedIdentity | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     credential_type: Literal["session", "delegated", "system"] | None = Field(
         default=None, exclude=True
     )

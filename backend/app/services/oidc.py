@@ -12,6 +12,7 @@ from app.auth import session_live
 from app.core.demo_access import is_demo_address
 from app.core.emails import normalize_email
 from app.core.oidc import Provider
+from app.core.passwords import verify_password
 from app.models.domain import (
     AccessRequest,
     AuditAction,
@@ -47,7 +48,9 @@ def _active(user: User | None) -> User:
     return user
 
 
-def link_owner(db: Session, cookie: str | None, expected: UUID | None = None) -> tuple[User, UUID]:
+def link_owner(
+    db: Session, cookie: str | None, expected: UUID | None = None, *, password: str | None = None
+) -> tuple[User, UUID]:
     """Lock the owner before the session, as for password replacement and revocation."""
     claims = session_from_refresh_cookie(cookie)
     if claims is None or claims.session_id is None or (expected and claims.session_id != expected):
@@ -65,6 +68,9 @@ def link_owner(db: Session, cookie: str | None, expected: UUID | None = None) ->
     )
     if session_id is None or claims.expired:
         raise SignInDenied("invalid_link_session")
+    # Only the callback has a session ID from a previously verified, single-use attempt.
+    if expected is None and (password is None or not verify_password(password, user.password_hash)):
+        raise SignInDenied("invalid_link_password")
     return user, session_id
 
 

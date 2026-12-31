@@ -6,6 +6,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -38,7 +39,7 @@ from app.core.demo_access import (
     demo_session_lifetime,
     is_demo_address,
 )
-from app.core.identity_reads import AuthServiceBusy, auth_service_unavailable
+from app.core.identity_reads import AuthServiceBusy, auth_service_unavailable, identity_read
 from app.core.oidc import provider
 from app.core.passwords import (
     MIN_PASSWORD_LENGTH,
@@ -47,11 +48,11 @@ from app.core.passwords import (
     needs_rehash,
     verify_password,
 )
-from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
+from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, PASSWORD_SCOPE, limiter
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
-from app.models.domain import SessionRevocationReason, User
-from app.schemas.auth import AuthModeResponse, DemoAvailability, Principal
+from app.models.domain import OidcIdentity, SessionRevocationReason, User
+from app.schemas.auth import AuthModeResponse, DemoAvailability, LinkedIdentity, Principal
 from app.schemas.auth_credentials import LoginRequest
 from app.services.global_commands import CommittedRefusal, run_global_command
 from app.services.sessions import (
@@ -104,10 +105,20 @@ def read_auth_mode(request: Request) -> AuthModeResponse:
 @limiter.limit(AUTH_LIMIT)
 def get_current_principal(
     request: Request,
+    include_oidc: bool = False,
     current_principal: Principal = Depends(get_authorization_context),
     db: Session = Depends(get_db),
 ) -> Principal:
     """Return the resolved principal for the current request."""
+    if include_oidc and current_principal.credential_type == "session" and provider():
+        with identity_read("Could not read institutional login"):
+            identity = db.scalar(
+                select(OidcIdentity).where(OidcIdentity.user_id == current_principal.id)
+            )
+        if identity is not None:
+            current_principal.oidc_identity = LinkedIdentity(
+                issuer=identity.issuer, subject=identity.subject
+            )
     return current_principal
 
 
@@ -116,7 +127,7 @@ def get_current_principal(
     response_model=Principal,
     responses=SESSION_MODE_RESPONSES,
 )
-@limiter.limit(LOGIN_LIMIT)
+@limiter.shared_limit(LOGIN_LIMIT, scope=PASSWORD_SCOPE)
 def login(
     request: Request,
     response: Response,

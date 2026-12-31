@@ -19,7 +19,9 @@ OIDC_CLIENT_ID=fermplot
 ```
 
 Sign in by password or invitation. Choose **Link institution account** in the
-profile menu. Matching emails never link accounts. Sign out of fermPlot and test
+profile menu. Enter your current fermPlot password, including the one you set
+when accepting an invitation. Check the provider and account ID shown after
+linking. Matching emails never link accounts. Sign out of fermPlot and test
 **Sign in with your institution**. Provider sessions remain active after logout.
 
 ## Admission
@@ -44,8 +46,9 @@ absent, the list admits nobody. Invite people and have them link instead.
 
 After linking, optionally set `OIDC_ADMIN_PASSWORD_ONLY=true` and restart the API
 to reserve password login and resets for platform administrators. For unfinished
-linking, choose **Resend invite** on the approved request. Check the API log for
-`OIDC refused`. Disable departing users locally.
+linking, choose **Resend invite** on the approved request. For accounts created
+through `POST /api/users`, use `POST /api/users/{user_id}/invite` instead.
+Check the API log for `OIDC refused`. Disable departing users locally.
 
 Password resets preserve institutional logins. To remove a wrong link or
 change issuers, verify the fermPlot user UUID and run

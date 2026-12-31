@@ -6,9 +6,10 @@ from secrets import token_urlsafe
 from uuid import UUID
 
 from authlib.common.errors import AuthlibBaseError
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from joserfc.errors import JoseError
+from pydantic import SecretStr
 from requests import RequestException
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
@@ -24,7 +25,7 @@ from app.api.session_cookies import (
 from app.core.clock import statement_time
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.oidc import Provider, provider
-from app.core.rate_limit import LOGIN_LIMIT, limiter
+from app.core.rate_limit import LOGIN_LIMIT, PASSWORD_SCOPE, limiter, oidc_start_rate_key
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import OidcAttempt
@@ -77,15 +78,19 @@ def _failed(stage: str, reason: str) -> RedirectResponse:
 
 
 def _digest(config: Provider, state: str, browser: str) -> str:
+    # Invalidate in-flight attempts created before local password confirmation.
     return canonical_digest(
-        [config.issuer, config.client_id, config.origin, state, browser], ARTIFACT_V1
+        ["oidc-v2", config.issuer, config.client_id, config.origin, state, browser], ARTIFACT_V1
     )
 
 
 @router.post("/start", response_class=RedirectResponse, status_code=303)
-@limiter.limit(LOGIN_LIMIT)
+@limiter.shared_limit(LOGIN_LIMIT, scope=PASSWORD_SCOPE, key_func=oidc_start_rate_key)
 def start_oidc(
-    request: Request, link: bool = False, db: Session = Depends(get_db)
+    request: Request,
+    link: bool = False,
+    password: SecretStr | None = Form(None),
+    db: Session = Depends(get_db),
 ) -> RedirectResponse:
     config = _configured()
     if request.headers.get("origin") != config.origin:
@@ -108,7 +113,9 @@ def start_oidc(
     def begin(_deadline: float) -> None:
         session_id = None
         if link:
-            _, session_id = link_owner(db, refresh)
+            _, session_id = link_owner(
+                db, refresh, password=password.get_secret_value() if password is not None else None
+            )
         db.execute(delete(OidcAttempt).where(OidcAttempt.expires_at <= statement_time()))
         db.add(
             OidcAttempt(

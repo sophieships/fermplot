@@ -21,7 +21,13 @@ async function institution(page: Page, session: 'anonymous' | 'expired' | 'demo'
         return route.fulfill({ json: principal });
       case '/api/auth/me': {
         const detail = session === 'expired' ? 'Invalid session token' : 'Missing session token';
-        return route.fulfill(signedIn ? { json: principal } : { status: 401, json: { detail } });
+        if (!signedIn) return route.fulfill({ status: 401, json: { detail } });
+        const include = new URL(route.request().url()).searchParams.get('include_oidc');
+        const oidc_identity =
+          include === 'true'
+            ? { issuer: 'https://login.example.org', subject: 'lab-member' }
+            : undefined;
+        return route.fulfill({ json: { ...principal, oidc_identity } });
       }
       case '/api/auth/oidc/start':
         return route.fulfill({ status: 204 });
@@ -50,6 +56,11 @@ async function expectStart(page: Page, link: boolean) {
     ? page.getByRole('menuitem', { name: 'Link institution account' })
     : page.getByRole('button', { name: 'Sign in with your institution' });
   await action.click();
+  if (link) {
+    await page.getByLabel('Current fermPlot password').fill('a-long-sample-password');
+    await page.getByRole('button', { name: 'Continue to institution' }).click();
+    expect((await request).postDataJSON()).toEqual({ password: 'a-long-sample-password' });
+  }
   expect((await request).method()).toBe('POST');
   expect((await request).headers().origin).toBe(origin);
   expect(new URL((await request).url()).search).toBe(link ? '?link=true' : '');
@@ -87,8 +98,11 @@ for (const result of ['linked', 'failed']) {
     await institution(page, 'expired');
     await page.goto(`/login?oidc=${result}`);
     const notice =
-      result === 'linked' ? 'Institution account linked.' : 'Could not link your account.';
+      result === 'linked' ? 'Institution account linked.' : 'Could not confirm the link.';
     await expect(page.getByText(notice, { exact: false })).toBeVisible();
+    if (result === 'linked') {
+      await expect(page.getByText('Account lab-member at https://login.example.org')).toBeVisible();
+    }
     await expect(page).toHaveURL(/\/runs$/);
   });
 }

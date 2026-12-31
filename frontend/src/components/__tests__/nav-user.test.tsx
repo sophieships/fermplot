@@ -191,23 +191,20 @@ describe('NavUser', () => {
     await user.click(screen.getByRole('menuitemradio', { name: 'Company Scientist' }));
     expect(selectDevPersona).toHaveBeenCalledWith('company-scientist');
   });
-  it('starts linking only when the owner chooses the account action', async () => {
+  it('asks the owner for their current password before linking', async () => {
     setAuthMode('jwt', 'enabled');
     signedInAs = developer;
     const user = userEvent.setup();
     await renderNav();
-    const submit = vi
-      .spyOn(HTMLFormElement.prototype, 'requestSubmit')
-      .mockImplementation(() => {});
-    try {
-      await user.click(screen.getByRole('button', { name: /developer@fermplot.local/ }));
-      expect(submit).not.toHaveBeenCalled();
-      await user.click(screen.getByRole('menuitem', { name: 'Link institution account' }));
-      expect(submit.mock.contexts[0]).toHaveAttribute('method', 'post');
-      expect(submit.mock.contexts[0]).toHaveAttribute('action', '/api/auth/oidc/start?link=true');
-    } finally {
-      submit.mockRestore();
-    }
+    await user.click(screen.getByRole('button', { name: /developer@fermplot.local/ }));
+    await user.click(screen.getByRole('menuitem', { name: 'Link institution account' }));
+    const password = await screen.findByLabelText('Current fermPlot password');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toBeRequired();
+    expect(password).toHaveValue('');
+    await user.type(password, 'test-password');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('offers Sign out at the bottom of the menu under jwt mode', async () => {

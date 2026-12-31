@@ -42,6 +42,12 @@ export function isAuthRoute(pathname: string): boolean {
   );
 }
 
+export function oidcResult(): string | null {
+  if (!oidcMode() || typeof window === 'undefined' || window.location.pathname !== '/login')
+    return null;
+  return new URLSearchParams(window.location.search).get('oidc');
+}
+
 /**
  * Whether a 401 from this URL triggers one refresh-and-retry. Matched on the path suffix:
  * `baseURL` may be relative (`/api`) or absolute, and tests pass either.
@@ -52,12 +58,7 @@ export function shouldAttemptRefresh(url: string): boolean {
   const { pathname } = new URL(url, PLACEHOLDER_ORIGIN);
   // Linking returns to login with a live session even if the access token expired at the provider.
   if (typeof window !== 'undefined' && isAuthRoute(window.location.pathname)) {
-    return Boolean(
-      oidcMode() &&
-        window.location.pathname === '/login' &&
-        new URLSearchParams(window.location.search).has('oidc') &&
-        pathname.endsWith('/auth/me')
-    );
+    return oidcResult() !== null && pathname.endsWith('/auth/me');
   }
   return !NO_REFRESH_ENDPOINTS.some((endpoint) => pathname.endsWith(endpoint));
 }

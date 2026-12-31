@@ -1,8 +1,17 @@
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
-import { useRef } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,6 +22,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -37,7 +48,7 @@ function initials(displayName: string): string {
 
 export function NavUser(): React.ReactElement {
   const { isMobile } = useSidebar();
-  const linkForm = useRef<HTMLFormElement>(null);
+  const [linking, setLinking] = useState(false);
   const {
     activeDevPersona,
     devPersonaSelectionEnabled,
@@ -134,7 +145,31 @@ export function NavUser(): React.ReactElement {
     <SidebarMenu>
       <SidebarMenuItem>
         {canLink && (
-          <form hidden method="post" action="/api/auth/oidc/start?link=true" ref={linkForm} />
+          <Dialog open={linking} onOpenChange={setLinking}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Link institution account</DialogTitle>
+                <DialogDescription className="sr-only">
+                  Confirm your current password before continuing to your institution.
+                </DialogDescription>
+              </DialogHeader>
+              <form className="grid gap-4" method="post" action="/api/auth/oidc/start?link=true">
+                <div className="grid gap-2">
+                  <Label htmlFor="link-password">Current fermPlot password</Label>
+                  <Input
+                    id="link-password"
+                    type="password"
+                    name="password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="submit">Continue to institution</Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -267,7 +302,7 @@ export function NavUser(): React.ReactElement {
               <>
                 <DropdownMenuSeparator />
                 {canLink && (
-                  <DropdownMenuItem onSelect={() => linkForm.current?.requestSubmit()}>
+                  <DropdownMenuItem onSelect={() => setLinking(true)}>
                     Link institution account
                   </DropdownMenuItem>
                 )}
