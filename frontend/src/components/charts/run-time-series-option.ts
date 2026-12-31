@@ -99,25 +99,30 @@ function entryValue(entry: RunTooltipEntry): number | null {
   return typeof raw === 'number' ? raw : null;
 }
 
-/** Raw values a log axis left out, by series id and then by data index. */
-export type RunOmittedBySeriesId = ReadonlyMap<string, ReadonlyMap<number, number>>;
+// ECharts reports the same null for a line break, an omitted log reading and a missing value.
+type OmittedPoint = number | 'placeholder';
 
 /** Axis tooltip: the elapsed time, then one row per reading with its unit. */
 export function formatRunTooltip(
   params: RunTooltipEntry | RunTooltipEntry[],
   unitBySeriesId: ReadonlyMap<string, string | null>,
   assaysBySeriesId: ReadonlyMap<string, readonly MetricPanelAssayPoint[]> = new Map(),
-  omittedBySeriesId: RunOmittedBySeriesId = new Map()
+  omittedBySeriesId: ReadonlyMap<string, ReadonlyMap<number, OmittedPoint>> = new Map()
 ): string {
   const entries = Array.isArray(params) ? params : [params];
   const axisValue = entries[0]?.axisValue;
   const header = escapeHtml(formatElapsedHours(typeof axisValue === 'number' ? axisValue : null));
-  const rows = entries.map((entry) => {
+  const rows = entries.flatMap((entry) => {
     const marker = typeof entry.marker === 'string' ? entry.marker : '';
     const name = entry.seriesName ?? '';
     const id = entry.seriesId ?? '';
     const unit = unitBySeriesId.get(id) ?? null;
     const value = entryValue(entry);
+    const omitted =
+      value === null && entry.dataIndex !== undefined
+        ? omittedBySeriesId.get(id)?.get(entry.dataIndex)
+        : undefined;
+    if (omitted === 'placeholder') return [];
     const assay =
       entry.dataIndex === undefined ? undefined : assaysBySeriesId.get(id)?.[entry.dataIndex];
     const reported = assay?.reported;
@@ -127,12 +132,6 @@ export function formatRunTooltip(
       reported && (reported.value !== value || reported.unit !== unit)
         ? ` (reported ${formatMeasurement(reported.value, reported.unit, censoring)})`
         : '';
-    // A null the log axis made: the reading exists, so printing the no-value dash would
-    // report a gap the record does not have.
-    const omitted =
-      value === null && entry.dataIndex !== undefined
-        ? omittedBySeriesId.get(id)?.get(entry.dataIndex)
-        : undefined;
     const text =
       omitted === undefined
         ? formatMeasurement(value, unit, censoring)
@@ -162,36 +161,40 @@ export interface RunTimeSeriesOptionInput {
 
 interface LogAdjustedSeries {
   series: RunChartSeries[];
-  omitted: Map<string, Map<number, number>>;
+  omitted: Map<string, Map<number, OmittedPoint>>;
   /** For a scatter that lost points, the stored index of each point it still draws. */
   keptBySeriesId: Map<string, number[]>;
   drawnByAxisIndex: number[];
 }
 
 /**
- * Nonpositive points removed from every series on a log axis, and what was removed.
+ * Track line breaks on both scales and remove nonpositive points on log axes.
  * New arrays throughout: the series data is the stored reading.
  */
 function applyLogScales(
   series: readonly RunChartSeries[],
   scaleByAxisIndex: readonly YAxisScale[]
 ): LogAdjustedSeries {
-  const omitted = new Map<string, Map<number, number>>();
+  const omitted = new Map<string, Map<number, OmittedPoint>>();
   const keptBySeriesId = new Map<string, number[]>();
   const drawnByAxisIndex = scaleByAxisIndex.map(() => 0);
   const adjusted = series.map((entry) => {
     const axisIndex = entry.yAxisIndex;
-    if (scaleByAxisIndex[axisIndex] !== 'log') return entry;
+    const log = scaleByAxisIndex[axisIndex] === 'log';
     if (entry.type === 'line') {
+      if (!log && entry.placeholderIndices.length === 0) return entry;
+      const dropped = new Map<number, OmittedPoint>();
+      for (const index of entry.placeholderIndices) dropped.set(index, 'placeholder');
+      omitted.set(entry.id, dropped);
+      if (!log) return entry;
       const safe = logSafeSeries(entry.data);
-      const dropped = new Map<number, number>();
       entry.data.forEach(([, value], index) => {
         if (value !== null && safe.points[index][1] === null) dropped.set(index, value);
       });
-      if (dropped.size > 0) omitted.set(entry.id, dropped);
       drawnByAxisIndex[axisIndex] += safe.points.filter(([, value]) => value !== null).length;
       return { ...entry, data: safe.points };
     }
+    if (!log) return entry;
     // Every scatter this module builds holds `[hours, value]` pairs.
     const data = entry.data as [number, number][];
     const kept = data.flatMap(([, value], index) => (isLogDrawable(value) ? [index] : []));
