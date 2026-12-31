@@ -257,27 +257,25 @@ describe('a profile revision', () => {
   });
 });
 
-it('stages several selected files at once and keeps the single-file upload', async () => {
+it('switches to batch staging when more files are added', async () => {
   await renderUpload();
   const one = await selectFiles('one.csv');
   expect(await screen.findByRole('button', { name: 'Upload' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Stage / })).toBeNull();
   const others = await selectFiles('two.csv', 'three.csv');
-  fireEvent.click(await screen.findByRole('button', { name: 'Stage 3 files' }));
 
   await waitFor(() => expect(screen.getByText('3 of 3 staged')).toBeInTheDocument());
   expectStaged(api, [...one, ...others]);
-  expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Files to import' })).toBeVisible();
 });
 
 it('keeps a staged file staged when the selection goes down to one file and back', async () => {
   await renderUpload();
   const first = await selectFiles('a.csv', 'b.csv');
-  fireEvent.click(await screen.findByRole('button', { name: 'Stage 2 files' }));
+
   await screen.findByText('2 of 2 staged');
   fireEvent.click(screen.getByRole('button', { name: 'Remove a.csv' }));
   const added = await selectFiles('c.csv');
-  fireEvent.click(await screen.findByRole('button', { name: 'Stage 2 files' }));
 
   await screen.findByText('2 of 2 staged');
   expectStaged(api, [...first, ...added]);
@@ -422,4 +420,20 @@ it('shows the source and its run link when the server refuses a split from a sta
     'href',
     `/runs/${STAGED}?tab=mappings#data-source-${original.id}`
   );
+});
+
+it('keeps folder paths and continues after an unreadable file', async () => {
+  api.on('get', INSPECTION, inspectionReply(inspectionOf()));
+  api.on('post', STAGE, inTurn(refusal(413, { code: 'upload_too_large' }), stagedReceipt()));
+  await renderUpload();
+  const files = ['A', 'B'].map((folder) => {
+    const file = textFile('offline.csv');
+    Object.defineProperty(file, 'webkitRelativePath', { value: folder + '/offline.csv' });
+    return file;
+  });
+  fireEvent.change(screen.getByLabelText('Browse for folder'), { target: { files } });
+  expect(await screen.findByText('Ready')).toBeVisible();
+  expect(screen.getByText('A/offline.csv')).toBeVisible();
+  expect(screen.getByText('B/offline.csv')).toBeVisible();
+  expect(screen.getByText(/Not readable · This file exceeds/)).toBeVisible();
 });

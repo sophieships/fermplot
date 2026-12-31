@@ -4,6 +4,7 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { type DropItem, ExperimentDrop } from '@/features/upload-batch';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
@@ -16,7 +17,6 @@ import {
 } from '../hooks/use-destination-upload-section';
 import { usePlainUpload } from '../hooks/use-plain-upload';
 import { isAssayReader, useReadChoices } from '../hooks/use-read-choices';
-import { useStageFiles } from '../hooks/use-stage-files';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { fileIdentity } from '../lib/upload-destination';
 import { AmbrStationOptions } from './ambr-station-options';
@@ -30,7 +30,7 @@ import {
   ResolutionStatusDisplay,
   UploadCompleteAlert,
 } from './plain-upload-outcome';
-import { StageFiles } from './stage-files';
+
 import type { DestinationSelection } from './upload-destination-picker';
 import {
   DestinationUnconfirmedAlert,
@@ -87,7 +87,8 @@ export default function FileUpload({
   const [timezoneAttempt, setTimezoneAttempt] = useState(0);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
   const plainUpload = usePlainUpload();
-  const staging = useStageFiles();
+  const [batch, setBatch] = useState({ scopeKey, items: [] as DropItem[] });
+  const drop = batch.scopeKey === scopeKey ? batch.items : [];
   const dismissUploadFailure = plainUpload.dismiss;
   const onUploadCompleteRef = useRef(onUploadComplete);
   const onUploadQueuedRef = useRef(onUploadQueued);
@@ -176,8 +177,20 @@ export default function FileUpload({
     suggestion,
   } = useReadChoices(firstFile);
 
+  function addBatch(items: DropItem[]) {
+    setBatch({
+      scopeKey,
+      items: [...drop, ...selectedFiles.map((file) => ({ file, path: file.name })), ...items],
+    });
+    setSelectedFiles([]);
+    setUploadMessage(null);
+    dismissUploadFailure();
+  }
+
   function addFiles(files: File[]): void {
-    setSelectedFiles((prev) => [...prev, ...files]);
+    if (selectedFiles.length || drop.length)
+      addBatch(files.map((file) => ({ file, path: file.name })));
+    else setSelectedFiles(files);
     setUploadMessage(null);
     dismissUploadFailure();
   }
@@ -257,7 +270,14 @@ export default function FileUpload({
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
-      <FileDropZone readOnlyReason={readOnlyReason} onFiles={addFiles} />
+      <FileDropZone readOnlyReason={readOnlyReason} onFiles={addFiles} onBatch={addBatch} />
+      {drop.length > 0 && !readOnlyReason && (
+        <ExperimentDrop
+          key={scopeKey}
+          items={drop}
+          remove={(item) => setBatch({ scopeKey, items: drop.filter((row) => row !== item) })}
+        />
+      )}
 
       {selectedFiles.length > 0 && (
         <div className="mt-6">
@@ -286,9 +306,6 @@ export default function FileUpload({
               </li>
             ))}
           </ul>
-          {selectedFiles.length > 1 && readOnlyReason === null && (
-            <StageFiles files={selectedFiles} staging={staging} />
-          )}
         </div>
       )}
 
@@ -388,11 +405,9 @@ export default function FileUpload({
           timezone={timezoneStatus === 'loading' ? '' : selectedTimezone}
           busy={isUploading}
           blockedReason={
-            selectedFiles.length > 1
-              ? 'Select one file for a specified schema.'
-              : destinationActive
-                ? 'Choose “A new run on its own” to upload with a specified schema.'
-                : null
+            destinationActive
+              ? 'Choose “A new run on its own” to upload with a specified schema.'
+              : null
           }
           resetConflict={plainUpload.previewConflict ? dismissUploadFailure : null}
           onUpload={(stagedId, options) =>

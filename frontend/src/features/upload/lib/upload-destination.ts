@@ -100,6 +100,7 @@ export const REJECTION_MESSAGES: Readonly<Record<string, string>> = {
     'A planned-unit upload always creates a new run; it cannot target an existing run.',
   invalid_upload_destination: 'The chosen destination could not be sent. Choose it again.',
   retained_capacity_exhausted: 'The server is out of storage for uploads.',
+  source_file_type_unsupported: 'Save as CSV, TSV, TXT or XLSX and try again.',
   upload_too_large: 'This file exceeds the upload size limit.',
 };
 
