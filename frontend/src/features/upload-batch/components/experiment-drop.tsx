@@ -53,12 +53,11 @@ export function ExperimentDrop({
         {items.map((item, index) => {
           const file = 'file' in item ? item.file : null;
           const read = file ? readings.get(file) : null;
+          const original = file && duplicates.get(file);
+          const duplicateOf =
+            original && items.find((entry) => 'file' in entry && entry.file === original)?.path;
           const problem =
-            'error' in item
-              ? item.error
-              : duplicates.has(item.file)
-                ? importText('duplicate_staged')
-                : (staging.outcomeOf(item.file) ?? read?.error);
+            'error' in item ? item.error : (staging.outcomeOf(item.file) ?? read?.error);
           return (
             <li
               className="flex items-start justify-between gap-2 py-3 text-sm"
@@ -70,10 +69,13 @@ export function ExperimentDrop({
                   <p role="alert">{importText('drop_remove_failed')}</p>
                 )}
                 {read && !read.duplicate && <div>{readingLabel(read)}</div>}
-                {problem ? (
+                {duplicateOf ? (
+                  <p>Duplicate of {duplicateOf}</p>
+                ) : problem ? (
                   <p className="text-destructive">Not readable · {problem}</p>
                 ) : read?.duplicate ? (
                   <Link className="underline" to="/runs/$id" params={{ id: read.duplicate }}>
+                    Duplicate of {read.duplicateName} ·{' '}
                     {read.processing ? 'Import in progress' : 'Already imported'} · View run
                   </Link>
                 ) : !read ? (
@@ -97,7 +99,7 @@ export function ExperimentDrop({
           );
         })}
       </ul>
-      {files.length > 0 && <StageFiles files={files} staging={staging} />}
+      {files.length > 0 && <StageFiles files={files} staging={staging} automatic />}
     </section>
   );
 }
