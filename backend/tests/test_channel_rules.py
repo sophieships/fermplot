@@ -254,9 +254,7 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     assert source["channels"] == Counter()
 
 
-def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_without_a_rule(
-    profiling, client
-):
+def test_a_unit_the_reader_cuts_binds_no_unit_and_leaves_display_only_readings(profiling, client):
     headers = profiling.session()
     kelvin = _temperatures(f"{CUT}K", 310.15)
     staged_id = _staged(client, headers, "kelvin.csv", kelvin)
@@ -279,7 +277,10 @@ def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_with
         None,
     )
     assert source["mappings"] == {TEMP: ("exact", "temperature", None, False, None)}
-    assert source["channels"] == Counter()
+    assert source["channels"] == {TEMP: 2}
+    (reported,) = data["reported_variables"]
+    assert reported["values"] == [310.15, 310.15]
+    assert reported["display_only_reason"] == "reported_unit_unresolved"
     assert (data["variables"], warnings.get("unit_unresolved")) == (
         [],
         [{"column_name": TEMP, "unit_symbol": CUT, "row_count": 2, "reason": "unresolved"}],
