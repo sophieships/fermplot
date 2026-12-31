@@ -479,7 +479,9 @@ raise SystemExit(gate.run_all())
     assert result.returncode == 0, result.stderr
 
 
-def test_make_routes_preserve_scientific_evidence_and_isolate_performance(tmp_path):
+def test_make_routes_preserve_scientific_evidence_and_isolate_performance(tmp_path, monkeypatch):
+    # test_changed.py can export this empty, which would defeat the TEST_PATHS default.
+    monkeypatch.delenv("UNIT_TEST_PATHS", raising=False)
     probe = tmp_path / "uv"
     probe.write_text(
         f"#!{sys.executable}\n"
@@ -525,6 +527,8 @@ with open(os.environ['CAPTURE'], 'a') as output:
                 else [arg]
             )
         ]
+        if target == "test-unit":
+            assert [arg for arg in args if arg.startswith("tests/")] == ["tests/probe.py"]
         assert unit["database"] is None
         assert args[args.index("-m") + 1] == markers.get(
             target, "not integration and not performance"
