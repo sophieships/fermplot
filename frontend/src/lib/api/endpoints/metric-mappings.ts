@@ -14,6 +14,7 @@ interface MetricMappingUpdateBody {
   unit_id?: string;
   unit_symbol?: string;
   clear_unit?: boolean;
+  dismiss?: boolean;
   confirm?: boolean;
 }
 

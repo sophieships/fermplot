@@ -143,7 +143,7 @@ def test_a_preview_without_rules_resolves_as_before_and_the_digest_covers_the_ru
     ).json()
 
     methods = {item["channel"]: (item["binding"] or {}).get("method") for item in plain["series"]}
-    assert methods[GLUCOSE] == "fuzzy"
+    assert methods[GLUCOSE] == "unresolved"
     assert len({plain["preview_digest"], ruled["preview_digest"], ignored["preview_digest"]}) == 3
 
 
@@ -267,23 +267,15 @@ def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_with
     _ingest()
 
     source = source_state(job_id)
-    data = client.get(
-        f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v2",
-        headers=profiling.admin,
-    ).json()
-    warnings = {warning["code"]: warning.get("detail") for warning in data["warnings"]}
     binding = series["binding"]
-    assert (binding["metric"]["code"], binding["unit_resolution"], binding["unit"]) == (
-        "temperature",
+    assert (binding["metric"], binding["unit_resolution"], binding["unit"]) == (
+        None,
         "explicit_unresolved",
         None,
     )
-    assert source["mappings"] == {TEMP: ("exact", "temperature", None, False, None)}
+    assert binding["candidates"] == ["temperature"]
+    assert source["mappings"] == {TEMP: ("unresolved", None, None, False, None)}
     assert source["channels"] == Counter()
-    assert (data["variables"], warnings.get("unit_unresolved")) == (
-        [],
-        [{"column_name": TEMP, "unit_symbol": CUT, "row_count": 2, "reason": "unresolved"}],
-    )
 
 
 UNKNOWN = "is not in the unit catalog, so it cannot be matched to 'C'"

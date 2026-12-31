@@ -7,13 +7,13 @@ from rapidfuzz import fuzz
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.feed_rates import FEED_RATES
 from app.core.gas_references import excluded_quantity_kinds, is_gas_volume_rate
 from app.core.layout_profile import trailing_unit
 from app.core.quantity_kinds import CUMULATIVE_KINDS, GAS_FLOW_KINDS
-from app.core.record_producers import COMMA_UNIT, TRAILING_HEADER_UNIT
+from app.core.record_producers import NEUTRAL, REACTOR_TERMS, header_parts
 from app.models.domain import MeasurementType, Species, Unit
-from app.services.unit_conversion import units_share_dimension
+from app.services.species_conversion import paired_root
+from app.services.unit_conversion import conversion_root
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 # Seeding never replaces a lab's existing catalogue rows. Index export spellings
@@ -27,6 +27,14 @@ _EXPORT_TERMS: dict[str, tuple[str, ...]] = {
         "溶存酸素飽和率",
         "O2 Saturation",
         "OPC_DO2",
+        "DOT",
+        "Dissolved oxygen tension",
+        "O2 dissous",
+        "Opløst ilt",
+        "Gelöstsauerstoff",
+        "Sauerstoffsättigung",
+        "Sauerstoffpartialdruck",
+        "pO2",
     ),
     "temperature": (
         "Temperatur",
@@ -36,6 +44,11 @@ _EXPORT_TERMS: dict[str, tuple[str, ...]] = {
         "Vessel Temperature",
         "OPC_Temperature",
         "media_temp",
+        "Temp.",
+        "Reactor temperature",
+        "Broth temperature",
+        "Culture temp",
+        "T",
     ),
     "agitation": (
         "Stir speed",
@@ -44,10 +57,53 @@ _EXPORT_TERMS: dict[str, tuple[str, ...]] = {
         "Velocidad de agitación",
         "撹拌速度",
         "OPC_AgitatorSpeed",
+        "Stirrer",
+        "Stirring",
+        "Stirring speed",
+        "Agitator",
+        "Agitator speed",
+        "Agitation speed",
+        "Impeller speed",
+        "Rührer",
+        "Drehzahl",
+        "Rührgeschwindigkeit",
+        "Omrøring",
+        "Omrøringshastighed",
+        "Vitesse d'agitation",
+        "Agitación",
+        "N",
     ),
-    "glucose": ("Gluc", "Glukose", "Glucosa", "グルコース"),
-    "vessel_volume": ("Liquid volume", "Reactor volume"),
-    "total_cell_density": ("Total Cell Conc.", "TCD Mean", "Total"),
+    "glucose": (
+        "Gluc",
+        "Glukose",
+        "Glucosa",
+        "グルコース",
+        "D-Glucose",
+        "Residual glucose",
+        "Glucose conc.",
+        "Dextrose",
+        "Glucose résiduel",
+    ),
+    "vessel_volume": (
+        "Liquid volume",
+        "Reactor volume",
+        "Volume",
+        "V",
+        "Working volume",
+        "Culture volume",
+        "Broth volume",
+        "Volumen",
+        "Volume réacteur",
+    ),
+    "total_cell_density": (
+        "Total Cell Conc.",
+        "TCD Mean",
+        "Total",
+        "TCD",
+        "Total cells/mL",
+        "Total cells",
+        "Gesamtzellzahl",
+    ),
     "dead_cell_density": ("Dead Cell Conc.", "Dead"),
     "viable_cell_density": (
         "Viable Density",
@@ -61,57 +117,154 @@ _EXPORT_TERMS: dict[str, tuple[str, ...]] = {
         "Live",
         "Viable cells",
         "Live Cell Count",
+        "Xv",
+        "VCC",
+        "Viable cells/mL",
+        "Lebendzellzahl",
     ),
-    "viability_percent": ("Viability Mean", "Viabilité", "Viabilidad", "Zellviabilität", "生存率"),
-    "lactate_conc": ("Lac", "Laktat", "Lactato", "乳酸"),
-    "osmolality": ("Osm",),
+    "viability_percent": (
+        "Viability Mean",
+        "Viabilité",
+        "Viabilidad",
+        "Zellviabilität",
+        "生存率",
+        "Viable",
+        "Viab.",
+        "Viabilitet",
+        "Viabilität",
+        "Viabilidad celular",
+        "Viabilité cellulaire",
+    ),
+    "lactate_conc": ("Lac", "Laktat", "Lactato", "乳酸", "L-Lactate", "Milchsäure"),
+    "osmolality": ("Osm", "Osmo", "Osmolalité", "Osmolalität", "Osmolalidad"),
     "cell_diameter": (
         "Average diameter",
         "Estimated cell diameter",
         "Avg Diameter",
         "Avg. diameter Mean",
+        "Avg. cell size",
+        "Cell size",
     ),
-    "dry_cell_weight": ("CDW",),
-    "o2_percent": ("O2%", "OPC_O2_offgas"),
-    "co2_percent": ("CO2%", "OPC_CO2_offgas"),
+    "dry_cell_weight": (
+        "CDW",
+        "DW",
+        "Dry weight",
+        "Cell dry weight",
+        "BTM",
+        "Biotrockenmasse",
+        "Biomasse",
+        "Biomasa",
+        "Tørvægt",
+        "Matière sèche",
+        "Trockenmasse",
+        "Peso seco",
+        "X",
+    ),
+    "o2_percent": (
+        "O2%",
+        "OPC_O2_offgas",
+        "Offgas O2",
+        "Off gas O2",
+        "O2 offgas",
+        "Exhaust O2",
+        "Abgas O2",
+        "Abgas-O2",
+    ),
+    "co2_percent": (
+        "CO2%",
+        "OPC_CO2_offgas",
+        "Offgas CO2",
+        "Off gas CO2",
+        "CO2 offgas",
+        "Exhaust CO2",
+        "Abgas CO2",
+        "Abluft CO2",
+    ),
     "inlet_o2_percent": ("O2 fraction inlet",),
     "inlet_co2_percent": ("CO2 fraction inlet",),
-    "ammonia_conc": ("NH4+",),
+    "ammonia_conc": ("NH4+", "Ammonium", "NH4"),
+    "od_600": (
+        "OD600nm",
+        "OD 600 nm",
+        "Optische Dichte",
+        "Densité optique",
+        "Densidad óptica",
+        "DO600",
+        "DO 600 nm",
+    ),
+    "acetate_conc": ("Acetat", "Essigsäure", "Acétate", "Acetato", "Eddikesyre"),
+    "ethanol_conc": ("Etanol", "Éthanol"),
+    "glycerol_conc": ("Glycerin",),
+    "glutamine_conc": ("Glutamin",),
+    "product_concentration": ("Titer", "Titre"),
+    "cer": ("CPR",),
+    "vessel_weight": ("Reactor weight", "Reaktorgewicht"),
+    "feed_volume_rate": ("Feed rate", "Feed pump"),
+    "feed_mass_rate": ("Feed rate", "Feed pump"),
+    "airflow_lpm": (
+        "Aeration",
+        "Aeration rate",
+        "Luftflow",
+        "Débit d'air",
+        "Begasung",
+        "Luft",
+        "Luftstrom",
+        "Flujo de aire",
+        "FAir",
+    ),
 }
 _SUBSCRIPTS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
-_ROLES = (
-    r"out|output|cv|control(?:ler)?|actuator",
-    r"mode|state|status",
-    r"minimum|maximum",
-    r"sd|std|stdev|stddev|standard deviation|sem|variance|stderr|σ",
-    r"raw|signal|rfu|na|mv",
-    r"setpoint|set point|sp|sollwert|consigne|target",
-)
+
+
+_REACTOR = rf"(?:{'|'.join(REACTOR_TERMS)})\s*\d+"
+_PREFIX = re.compile(rf"^(?:{_REACTOR}|\d+)[ ._:-]+")
+_SUFFIX = re.compile(rf"[ ._:-]+{_REACTOR}$")
+_NEUTRAL = "|".join(NEUTRAL - {"-"})
+_TAG = re.compile(rf"^(?:{_NEUTRAL})[ ./_-]+|[ ._-]+(?:{_NEUTRAL}|act)$")
+_LOOP = re.compile(r"^(ph|do|temp|temperature|fair|t|v|n)[ _]?\d{1,2}$")
 _GASES = {"oxygen": "o2", "do": "o2", "do2": "o2", "carbon dioxide": "co2"}
-_CELL_NAMES = {"live", "viable cells", "live cell count", "total", "dead"}
-_CELL_DENSITY = re.compile(r"(?:cells?|10\^6)\s*/\s*[mμµ]?l\b", re.I)
-
-
-def _terms(metric: MeasurementType) -> tuple[str, ...]:
-    return (
-        metric.code,
-        metric.name,
-        *(metric.alternative_names or []),
-        *_EXPORT_TERMS.get(metric.code, ()),
-    )
+# These units identify a quantity but still require a catalogue entry to convert values.
+_UNCONVERTED = {
+    "K": "C",
+    "mg/dL": "g/L",
+    "grams/L": "g/L",
+    "gDW/L": "g/L",
+    "gCDW/L": "g/L",
+    "mbar": "kPa",
+    "bar": "kPa",
+    "Pa": "kPa",
+    "ppm": "%",
+    "percent": "%",
+    "mol/L/h": "mmol/L*hr",
+    "g/mL": "kg/L",
+    "Pa·s": "cP",
+    "mOsm": "mOsm/kg",
+    "Rpm": "RPM",
+    "ml/min": "L/h",
+    "mL/min": "L/h",
+}
+_SATURATION = {"%do", "% sat", "%sat", "% air sat", "% air sat.", "% a.s.", "% air saturation"}
+_DISPUTED = {"mv", "na", "rfu", "cells", "count", "counts", "% vol", "au"}
+_DENSITY = {"live", "dead", "total", "viable cells", "live cell count", "total cells"}
+_REQUIRED = {"t": "C", "n": "RPM", "x": "g/L", "v": "L", "viable": "%"}
 
 
 def _fold(text: str) -> str:
     return " ".join(text.translate(_SUBSCRIPTS).casefold().split())
 
 
-def _name(header: str) -> str:
-    base = TRAILING_HEADER_UNIT.sub("", COMMA_UNIT.sub("", header))
-    return _fold(re.sub(r"^\d+ - ", "", base))
+def _name(text: str) -> str:
+    base = _fold(text)
+    if re.fullmatch(r"v\d+\.(pv|value)", base):
+        return "v"
+    base = _SUFFIX.sub("", _PREFIX.sub("", base))
+    if not re.fullmatch(r"probe [a-z0-9]+", base):
+        base = _TAG.sub("", base)
+    return _LOOP.sub(r"\1", base)
 
 
-def _words(label: str) -> str:
-    return re.sub(r"[\W_]+", " ", _fold(label)).strip()
+def _words(text: str) -> str:
+    return re.sub(r"[\W_]+", " ", _fold(text)).strip()
 
 
 def _gases(words: str) -> set[str]:
@@ -121,52 +274,38 @@ def _gases(words: str) -> set[str]:
     }
 
 
-def _conflicts(label: str, metric: MeasurementType, symbol: str) -> bool:
-    words = _words(label)
+def _contradicts(term: str, metric: MeasurementType, species: set[str]) -> bool:
+    """An explicit lab synonym may itself describe another species or role."""
+    words = _words(term)
     target = _words(f"{metric.code} {metric.name} {metric.species or ''}")
-    if any(
-        bool(re.search(rf"\b({role})\b", words)) != bool(re.search(rf"\b({role})\b", target))
-        for role in _ROLES
-    ):
-        return True
-    if (
-        "au" in words.split()
-        and "od" not in target.split()
-        and "optical density" not in target
-        and "au ml" not in words
-    ):
-        return True
+    if (term, metric.code) in {("ammonium", "ammonia_conc"), ("do 600 nm", "od_600")}:
+        return False
     if _gases(words) - _gases(target):
         return True
-    kind = metric.quantity_kind or ""
-    if "diameter" in target and "viable" in words and "viable" not in target:
+    if metric.species is not None and set(words.split()) & species - {
+        metric.species,
+        metric.reported_as,
+    }:
         return True
-    if "gas_fraction" in kind and re.search(r"\b(?:dissolved|sat|saturation|do|do2|flow)\b", words):
+    for role in (
+        r"sd|std|stdev|standard deviation|sem",
+        r"sp|setpoint|set point|soll",
+        r"output|out|controller|state",
+        r"signal|raw|mv|na|rfu",
+    ):
+        if bool(re.search(rf"\b({role})\b", words)) != bool(re.search(rf"\b({role})\b", target)):
+            return True
+    if "dissolved" in target and re.search(r"\b(off ?gas|inlet|outlet|exhaust)\b", words):
         return True
-    if "inlet" in kind and re.search(r"\b(?:off ?gas|exhaust|outlet)\b", words):
-        return True
-    if "outlet" in kind and re.search(r"\b(?:inlet|sparging)\b", words):
-        return True
-    if "dissolved" in target and re.search(r"\b(?:off ?gas|exhaust|inlet|outlet|vol|v v)\b", words):
-        return True
-    if (kind in GAS_FLOW_KINDS or kind in FEED_RATES) and re.search(
-        r"\b(?:total volume|cumulative|delivered)\b", words
+    if "gas_fraction" in (metric.quantity_kind or "") and re.search(
+        r"\b(do|dissolved|saturation|flow)\b", words
     ):
         return True
-    if "count" in target.split() and (_CELL_DENSITY.search(symbol) or "density" in words):
+    if metric.quantity_kind in GAS_FLOW_KINDS and "total volume" in words:
         return True
-    if (kind == "volume" or kind in CUMULATIVE_KINDS) and re.search(r"\b(?:flow|rate)\b", words):
-        return True
-    if (
-        "count" not in target
-        and re.search(r"\b(?:counts?|viable cells|live cells)\b", words)
-        and not _CELL_DENSITY.search(symbol)
-    ):
-        return True
-    if metric.code == "ammonia_conc" and "nh4" in words and metric.reported_as != "ammonium":
-        return True
-    wavelengths = re.findall(r"(\d+)\s*nm\b", words)
-    return bool(wavelengths and "600" in target and set(wavelengths) != {"600"})
+    if metric.quantity_kind == "volume" or metric.quantity_kind in CUMULATIVE_KINDS:
+        return bool(re.search(r"\b(flow|rate)\b", words))
+    return "count" in target.split() and "density" in words
 
 
 @dataclass
@@ -179,153 +318,215 @@ class ResolveResult:
 
 
 class MetricResolver:
-    """Resolve unique catalogue terms. Similarity orders suggestions for review."""
+    """Match whole catalogue terms. Similarity only orders the review picker."""
 
     def __init__(self, db: Session, units: UnitResolver | None = None) -> None:
         self._units = units or load_unit_resolver(db)
-        self._metrics = db.query(MeasurementType).filter(MeasurementType.is_active.is_(True)).all()
+        metrics = db.query(MeasurementType).filter(MeasurementType.is_active.is_(True)).all()
+        self._prefix: dict[str, set[MeasurementType]] = {}
         self._exact: dict[str, set[MeasurementType]] = {}
+        self._terms: dict[MeasurementType, set[str]] = {}
         self._dimensions: dict[str, Unit] = {}
-        self._hints: dict[str, Unit] = {}
-        # A lab may measure lactose without having a maltose metric.
+        self._conflicts: set[tuple[str, MeasurementType]] = set()
         self._species = {code for code in db.scalars(select(Species.code)) if code.isalpha()}
-        for metric in self._metrics:
-            for term in _terms(metric):
-                key = _fold(term)
-                self._exact.setdefault(key, set()).add(metric)
-                suffix = trailing_unit(term)
-                if suffix is None:
-                    continue
-                if (unit := self._units.resolve(suffix).unit) is not None:
-                    self._exact.setdefault(_name(term), set()).add(metric)
-                    self._hints.setdefault(metric.code, unit)
-                elif is_gas_volume_rate(suffix):
-                    self._exact.setdefault(_name(term), set()).add(metric)
+        for metric in metrics:
             if (unit := self._units.binding_by_id(metric.default_unit_id)) is not None:
                 self._dimensions[metric.code] = unit
+            terms: set[str] = set()
+            self._terms[metric] = terms
+            self._prefix.setdefault(_fold(metric.name).split(" ")[0], set()).add(metric)
+            for term in (
+                metric.code,
+                metric.name,
+                *(metric.alternative_names or []),
+                *_EXPORT_TERMS.get(metric.code, ()),
+            ):
+                key = _fold(term)
+                suffix = trailing_unit(term)
+                if suffix is not None:
+                    unit = self._units.resolve_stated(suffix).unit
+                    if unit is not None:
+                        self._dimensions.setdefault(metric.code, unit)
+                    if unit is not None or is_gas_volume_rate(suffix):
+                        key = _fold(header_parts(term)[0])
+                if not key:
+                    continue
+                terms.add(key)
+                self._exact.setdefault(key, set()).add(metric)
+                if _contradicts(key, metric, self._species):
+                    self._conflicts.add((key, metric))
 
-    def _compatible(self, metric: MeasurementType, symbol: str) -> bool:
+    def _root(self, symbol: str) -> str | None:
+        unit = self._units.resolve_stated(symbol).unit
+        return conversion_root(unit).symbol if unit is not None else _UNCONVERTED.get(symbol)
+
+    def _known_symbol(self, symbol: str) -> bool:
+        return (
+            self._root(symbol) is not None
+            or is_gas_volume_rate(symbol)
+            or symbol in {"vvm", "SLPM"}
+            or symbol.casefold() in _DISPUTED
+        )
+
+    def csv_unit(self, header: str, raw: str | None) -> str | None:
+        """Keep raw input in the source, but never offer a qualifier as a unit."""
+        _, parts = header_parts(header)
+        if not parts or (raw is not None and raw not in parts):
+            return raw
+        return next((s for s in parts if self._known_symbol(s)), None)
+
+    def _compatible(self, metric: MeasurementType, name: str, symbol: str) -> bool:
+        code = metric.code
+        root = self._root(symbol)
+        if (name, metric) in self._conflicts:
+            return False
+        if code == "foam_proxy" and symbol:
+            return False
+        if name in _REQUIRED:
+            return root == _REQUIRED[name]
+        if len(name) == 1 and not symbol:
+            return False
+        if name in _DENSITY or ("count" in name.split() and "count" not in _words(metric.name)):
+            return root in {"10^6 cells/mL", "cells/L"}
+        if (name in {"ammonium", "nh4", "nh4+"} or (name == "glu" and symbol)) and root != "mM":
+            return False
+        if (
+            (name == "oxygen" and code == "o2_percent")
+            or name in {"o2 in", "co2 in"}
+            or (name == "product" and not symbol)
+        ):
+            return False
+        if name == "po2":
+            return root == ("%" if code == "do" else "kPa")
+        if name in {"feed rate", "feed pump"}:
+            return root == ("g/h" if code == "feed_mass_rate" else "L/h")
         if not symbol:
             return True
-        if is_gas_volume_rate(symbol) and metric.quantity_kind in GAS_FLOW_KINDS:
-            return True
-        canonical = self._dimensions.get(metric.code) or self._hints.get(metric.code)
-        stated = self._units.resolve_stated(symbol).unit
-        if stated is not None and metric.quantity_kind in GAS_FLOW_KINDS:
-            return self._units.is_gas_unit(stated.id)
-        if stated is not None and canonical is not None:
-            return units_share_dimension(stated, canonical)
-        if is_gas_volume_rate(symbol):
-            return metric.quantity_kind == "vessel_volume_feed_rate"
-        if symbol.casefold() in {"mv", "na", "rfu", "au", "cells", "count", "counts"}:
-            return symbol == "AU" and (
-                metric.quantity_kind == "optical_density" or "od" in _words(metric.code).split()
+        if symbol.casefold() in _SATURATION:
+            return code == "do"
+        if "vol" in symbol.casefold() and "%" in symbol:
+            return "gas_fraction" in (metric.quantity_kind or "")
+        if metric.quantity_kind in GAS_FLOW_KINDS:
+            return is_gas_volume_rate(symbol) or root == "mol/h" or symbol in {"vvm", "SLPM"}
+        if root is None or symbol.casefold() in _DISPUTED - {"au"}:
+            return False
+        canonical = self._dimensions.get(code)
+        if canonical is None:
+            return (
+                root != "AU"
+                or "od" in _words(code).split()
+                or metric.quantity_kind == "optical_density"
             )
-        return True
+        expected = conversion_root(canonical).symbol
+        return root == expected or (metric.species is not None and paired_root(expected) == root)
 
     def resolve(
         self, column_name: str, unit_symbol: str | None = None, *, source_header: str | None = None
     ) -> ResolveResult:
-        """Resolve a source label with any separate unit cell and long-table value header."""
-        name = _name(column_name)
-        comma = COMMA_UNIT.search(column_name)
-        inline = comma[1].strip() if comma else trailing_unit(column_name.strip())
-        symbol = unit_symbol or inline or ""
-        value_unit = trailing_unit(source_header) if source_header is not None else None
-        label = f"{column_name} {source_header or ''} {symbol}"
-        matches = self._exact.get(name, set()) | self._exact.get(_fold(column_name), set())
-        score = 100.0
-        if not matches and len(name) <= 255:
-            # A repeated keystroke keeps the same letters in order. A substitution
-            # or deletion could turn ethanal into ethanol or CO2 into O2.
-            for duplicate in re.finditer(r"([a-z])\1", name):
-                term = name[: duplicate.start()] + name[duplicate.start() + 1 :]
-                if len(term) >= 5:
-                    matches.update(
+        """Consume every annotation before matching a channel or long-table tag."""
+        base, parts = header_parts(column_name)
+        if re.search(r"[])]\s+[^[(,]+$", column_name.strip()):
+            return ResolveResult()
+        name = _fold(base) if _fold(base) in self._exact else _name(base)
+        if source_header is not None and source_header != column_name:
+            value, annotations = header_parts(source_header)
+            if _words(value) not in {
+                "value",
+                "values",
+                "reading",
+                "measurement",
+                "result",
+                "measured value",
+            }:
+                return self._question(self._exact.get(name, set()))
+            parts.extend(annotations)
+        separate = not parts and unit_symbol is not None
+        if unit_symbol is not None and unit_symbol.casefold() not in NEUTRAL:
+            parts.append(unit_symbol)
+        symbols = set(parts)
+        if name in {
+            "od",
+            "od 600",
+            "od600",
+            "optical density",
+            "optische dichte",
+            "densidad óptica",
+            "absorbance",
+            "d.o.",
+        }:
+            wavelengths = {s for s in symbols if re.fullmatch(r"600\s*(nm)?", s, re.I)}
+            if wavelengths and name in {"absorbance", "d.o."}:
+                name = "od600"
+            symbols -= wavelengths
+        if not symbols and name in {"volume", "od"} and _fold(base) != name:
+            return ResolveResult()
+        matches = self._exact.get(name, set())
+        if not matches:
+            if name in {"dissolved co2", "dissolved carbon dioxide"}:
+                return self._question(
+                    {
                         m
-                        for m in self._exact.get(term, ())
-                        if m.quantity_kind not in CUMULATIVE_KINDS
-                    )
-                    score = fuzz.ratio(name, term)
-        allowed = sorted(matches, key=lambda m: m.code)
-        candidates = [(metric, score) for metric in allowed]
-        if not candidates:
-            return ResolveResult(candidates=self._suggest(name, symbol))
-        if len(allowed) == 1:
-            metric = allowed[0]
-            species = set(_words(label).split()) & self._species
-            if (
-                not _conflicts(label, metric, symbol)
-                and (metric.species is None or not species - {metric.species, metric.reported_as})
-                and (
-                    not metric.code.endswith("cell_density")
-                    or name not in _CELL_NAMES
-                    or _CELL_DENSITY.search(symbol)
+                        for m in self._terms
+                        if m.code in {"pco2", "inlet_co2_percent", "co2_percent"}
+                    }
                 )
-                and self._compatible(metric, symbol)
-                and all(
-                    self._compatible(metric, extra)
-                    for extra in (inline, value_unit)
-                    if extra is not None and extra != symbol
+            if re.fullmatch(r"probe [a-z0-9]+", name):
+                return self._question(
+                    {
+                        m
+                        for m in self._terms
+                        if symbols
+                        and m.code in self._dimensions
+                        and all(self._compatible(m, name, s) for s in symbols)
+                    }
                 )
-            ):
-                return ResolveResult(metric, score, candidates)
-            if not self._compatible(metric, symbol):
-                candidates.extend(self._by_unit(symbol))
-        return ResolveResult(candidates=candidates, confidence=score)
+            return self._suggest(name)
+        for symbol in symbols:
+            if not self._known_symbol(symbol):
+                return self._question(matches) if separate else ResolveResult()
+        if len(symbols) > 1:
+            # Sharing a dimension does not resolve two different scales for one value.
+            supplied = {self._units.resolve_stated(s).unit for s in symbols}
+            if len(supplied) != 1 or None in supplied:
+                return self._question(matches)
+        valid = [m for m in matches if all(self._compatible(m, name, s) for s in symbols or {""})]
+        if len(valid) == 1 and (len(matches) == 1 or name in {"po2", "feed rate", "feed pump"}):
+            return ResolveResult(valid[0], 100.0, [(valid[0], 100.0)])
+        return self._question(matches)
 
-    def _suggest(self, name: str, symbol: str) -> list[tuple[MeasurementType, float]]:
-        gases = _gases(_words(name))
-        if gases and "%" in symbol and "dissolved" in name:
-            return sorted(
-                (
-                    (m, 0.0)
-                    for m in self._metrics
-                    if m.quantity_kind in {"outlet_gas_fraction", "inlet_gas_fraction"}
-                    and _gases(_words(m.name)) == gases
-                ),
-                key=lambda pair: pair[0].code,
-            )
-        by_unit = self._by_unit(symbol)
-        if by_unit and not _conflicts(name, by_unit[0][0], symbol):
-            return by_unit
-        near = [
-            (metric, score)
-            for metric, score in self.ranked(name, 3)
-            if score >= 90 and _words(metric.name).startswith(_words(name) + " ")
-        ]
-        return near if len(near) > 1 else []
+    @staticmethod
+    def _question(matches: set[MeasurementType]) -> ResolveResult:
+        return ResolveResult(
+            candidates=[(m, 100.0) for m in sorted(matches, key=lambda m: m.code)], confidence=100.0
+        )
 
-    def _by_unit(self, symbol: str) -> list[tuple[MeasurementType, float]]:
-        unit = self._units.resolve_stated(symbol).unit
-        if unit is None:
-            return []
-        compatible = [
-            (m, 0.0)
-            for m in self._metrics
-            if (default := self._dimensions.get(m.code)) is not None
-            and units_share_dimension(unit, default)
-        ]
-        return compatible if len(compatible) == 1 else []
+    def _suggest(self, name: str) -> ResolveResult:
+        prefix = self._prefix.get(name, set())
+        if len(prefix) > 1:
+            return self._question(prefix)
+        for duplicate in re.finditer(r"([a-z])\1", name):
+            term = name[: duplicate.start()] + name[duplicate.start() + 1 :]
+            if len(term) >= 5 and term in self._exact:
+                return self._question(
+                    {m for m in self._exact[term] if m.quantity_kind not in CUMULATIVE_KINDS}
+                )
+        return ResolveResult()
 
     def ranked(self, column_name: str, limit: int) -> list[tuple[MeasurementType, float]]:
-        """Rank suggestions for the picker without using a similarity score to bind."""
-        name = _name(column_name)
+        """Rank pre-folded suggestions without using similarity to bind."""
+        name = _name(header_parts(column_name)[0])
         excluded = excluded_quantity_kinds(column_name)
-        gases = _gases(_words(name))
         exact = self._exact.get(name, set())
         scored = []
-        for metric in self._metrics:
-            if metric.quantity_kind in excluded or gases - _gases(
-                _words(f"{metric.code} {metric.name}")
-            ):
+        for metric, terms in self._terms.items():
+            if metric.quantity_kind in excluded:
                 continue
             if metric in exact:
                 score = 100.0
             elif metric.quantity_kind in CUMULATIVE_KINDS:
                 continue
             else:
-                score = max(fuzz.ratio(name, _fold(t)) for t in _terms(metric))
+                score = max(fuzz.ratio(name, t) for t in terms)
             scored.append((metric, score))
         scored.sort(key=lambda candidate: (-candidate[1], candidate[0].code))
         return scored[:limit]

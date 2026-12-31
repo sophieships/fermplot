@@ -47,7 +47,7 @@ def test_only_bounded_name_and_unit_corrections_get_suggestions():
         ("temperature", "C", "Temperature [°C]"),
         ("temperature", "C", "Temperature [°C]"),
         ("temperature", "C", "Temperature [°C]"),
-        ("glucose", "g/L", "Glucose concentration [g/L]"),
+        ("glucose", "g/L", None),
         ("glucose", "mg/L", "Glucose concentration [mg/L]"),
         None,
         None,

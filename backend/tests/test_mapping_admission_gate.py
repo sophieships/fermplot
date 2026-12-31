@@ -5,7 +5,7 @@ from uuid import UUID
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementChannel, MeasurementType
+from app.models.domain import MeasurementChannel
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.workers.ingestion import IngestionWorker
 from tests.channel_eligibility_fixtures import channel_point_reasons
@@ -53,25 +53,16 @@ def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(auth, client):
     assert detail["status"] == "completed", detail
 
     mapping = mapping_for(run_id, FUZZY_HEADER)
-    with SessionLocal() as db:
-        assert db.get_one(MeasurementType, mapping.measurement_type_id).code == "glucose"
-    assert (mapping.resolution_method, mapping.is_confirmed) == ("fuzzy", False)
-    assert run_data_admission(client, auth, run_id) == (
-        {},
-        [("glucose", "mapping_unconfirmed", 1)],
-    )
-
-    confirmed = client.post(
-        f"/api/metric-mappings/{mapping.id}/confirm",
-        json=None,
+    assert mapping.measurement_type_id is None
+    assert mapping.candidates_json == ["glucose"]
+    assert not channel_rows(run_id, FUZZY_HEADER)
+    confirmed = client.patch(
+        f"/api/metric-mappings/{mapping.id}",
+        json={"measurement_type_code": "glucose", "confirm": True},
         headers=keyed({"Authorization": auth}),
     )
     assert confirmed.status_code == 200, confirmed.text
-    assert run_data_admission(client, auth, run_id) == (
-        {},
-        [("glucose", "mapping_unconfirmed", 1)],
-    )
-
+    assert not channel_rows(run_id, FUZZY_HEADER)
     _reprocess(client, auth, detail["data_source_id"])
     assert run_data_admission(client, auth, run_id) == ({"glucose": [1.0]}, [])
 
@@ -92,3 +83,37 @@ def test_evidence_without_a_resolution_method_proves_no_exact_match(
         db.commit()
 
     assert _reasons(run_id) == [expected]
+
+
+def test_plain_csv_offers_the_previous_answer_without_binding_again(auth, client):
+    first = create_run("first answer")
+    column = "Temperature, jacket"
+    text = f'Time (h),"{column}",Temperature (°C),Temperature (ambient)\n0,18,37,21\n'
+    detail = ingest(client, auth, "jacket.csv", text, first)
+    assert detail["status"] == "completed"
+    assert list(channel_rows(first, "Temperature (°C)")[0].value) == [37]
+    mapping = mapping_for(first, column)
+    assert mapping.measurement_type_id is None
+    assert mapping.unit_symbol_raw is None
+    assert mapping_for(first, "Temperature (ambient)").unit_symbol_raw is None
+    assigned = client.patch(
+        f"/api/metric-mappings/{mapping.id}",
+        json={"measurement_type_code": "temperature", "confirm": True},
+        headers=keyed({"Authorization": auth}),
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    second = create_run("second answer")
+    ingest(client, auth, "next.csv", text.replace("18,37", "19,36"), second)
+    question = mapping_for(second, column)
+    assert question.measurement_type_id is None
+    assert question.candidates_json == ["temperature"]
+    declined = client.patch(
+        f"/api/metric-mappings/{question.id}",
+        json={"dismiss": True},
+        headers=keyed({"Authorization": auth}),
+    )
+    assert declined.status_code == 200, declined.text
+    _reprocess(client, auth, question.data_source_id)
+    kept = mapping_for(second, column)
+    assert kept.is_confirmed and not kept.candidates_json and kept.measurement_type_id is None

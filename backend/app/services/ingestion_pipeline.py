@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, undefer
 
 from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
+from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
@@ -540,7 +541,11 @@ class IngestionPipeline:
         code = empty_ingestion_code(rows_parsed, int(normalize.get("rows_normalized") or 0))
         if code == EMPTY_PARSE_CODE:
             return self._unparsed_ingestion_failure(job)
-        if code is None or normalize.get("resolution_status", {}).get("ambiguous"):
+        if (
+            code is None
+            or normalize.get("resolution_status", {}).get("ambiguous")
+            or normalize.get("dismissed_columns")
+        ):
             return None
 
         catalog_size = self._db.query(MeasurementType).count()
@@ -1006,6 +1011,27 @@ class IngestionPipeline:
         )
         return parsed_origin, parsed_points
 
+    def _previous_answers(
+        self, source: DataSource, columns: list[str]
+    ) -> dict[tuple[str, str | None], str]:
+        """Offer a confirmed choice only for the same plain CSV channel in this workspace."""
+        rows = self._db.execute(
+            select(MetricMapping.column_name, MetricMapping.unit_symbol_raw, MeasurementType.code)
+            .join(DataSource, DataSource.id == MetricMapping.data_source_id)
+            .join(MeasurementType, MeasurementType.id == MetricMapping.measurement_type_id)
+            .where(
+                DataSource.workspace_id == source.workspace_id,
+                DataSource.parser_version == source.parser_version,
+                DataSource.id != source.id,
+                MetricMapping.column_name.in_(columns),
+                MetricMapping.is_confirmed.is_(True),
+                MetricMapping.resolution_method == "manual",
+                MeasurementType.is_active.is_(True),
+            )
+            .order_by(MetricMapping.updated_at, MetricMapping.id)
+        )
+        return {(name, unit): code for name, unit, code in rows}
+
     def _source_and_run(self, data_source_id: str) -> tuple[DataSource, Run]:
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
@@ -1051,6 +1077,11 @@ class IngestionPipeline:
         gas_flow_stamps: dict[str, GasFlowStamp | None] = {}
         retained_mappings: dict[str, MetricMapping] = {}
 
+        answers = (
+            self._previous_answers(data_source, column_names)
+            if isinstance(producer, CSVProcessor)
+            else {}
+        )
         for col_name in column_names:
             existing = (
                 self._db.query(MetricMapping)
@@ -1069,7 +1100,9 @@ class IngestionPipeline:
                 continue
 
             unit_raw = column_units[col_name]
-            if isinstance(producer, ProfiledTableProducer):
+            if isinstance(producer, CSVProcessor):
+                unit_raw = resolver.csv_unit(col_name, unit_raw)
+            elif isinstance(producer, ProfiledTableProducer):
                 unit_raw = producer.binding_unit(col_name, unit_raw)
             try:
                 resolved = bind_channel(
@@ -1093,6 +1126,10 @@ class IngestionPipeline:
                 ) from exc
             if resolved is None:
                 continue
+            candidates = resolved.candidates
+            prior = answers.get((col_name, unit_raw))
+            if resolved.metric is None and prior is not None:
+                candidates = list(dict.fromkeys([prior, *(candidates or [])]))
             mapping = MetricMapping(
                 id=uuid4(),
                 data_source_id=data_source_id,
@@ -1104,7 +1141,7 @@ class IngestionPipeline:
                 unit_symbol_raw=unit_raw,
                 resolution_method=resolved.method,
                 confidence=resolved.confidence,
-                candidates_json=resolved.candidates,
+                candidates_json=candidates,
                 is_confirmed=False,
                 ignore_reason=resolved.ignore_reason,
             )
@@ -1233,6 +1270,11 @@ class IngestionPipeline:
             step,
             t0,
             {
+                "dismissed_columns": [
+                    name
+                    for name, mapping in mapping_cache.items()
+                    if mapping.is_confirmed and mapping.measurement_type_id is None
+                ],
                 "columns_resolved": len(mapping_cache),
                 "columns_matched": (
                     len(mapping_cache) - len(unresolved_columns) - len(ignored_columns)

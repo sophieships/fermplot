@@ -34,7 +34,7 @@ def test_fresh_airflow_withholds_rows_without_an_exact_measured_reference(
         **{f"Air Flow [{symbol}]": symbol for symbol in volumetric},
     }
     setpoints = {
-        "Air Flow (setpoint) [SL/min 20°C 1 atm]": "setpoint",
+        "Air Flow (setpoint) [SL/min 20°C 1 atm]": "SL/min 20°C 1 atm",
         "Air Flow [SL/min 20°C 1 atm] SP": "SL/min 20°C 1 atm",
     }
     run_id = create_run("fresh airflow")

@@ -160,3 +160,24 @@ def test_catalogue_aliases_cannot_change_the_quantity_or_control_role(catalog):
         assert result.metric is None and result.candidates, column
     assert resolver.resolve("DO Sensor", "mV").metric is None
     assert resolver.resolve("DO Sensor", "%", source_header="Controller output").metric is None
+
+
+def test_partial_pressure_and_saturation_share_a_tag_but_not_a_unit(requires_postgres):
+    with SessionLocal() as db:
+        resolver = MetricResolver(db)
+        bare = resolver.resolve("pO₂")
+        assert bare.metric is None
+        assert {metric.code for metric, _ in bare.candidates} == {"do", "po2"}
+        for header, code in {
+            "pO₂ (mmHg)": "po2",
+            "pO₂ (% a.s.)": "do",
+            "Acetat [g/L]": "acetate_conc",
+            "Glutamin [mM]": "glutamine_conc",
+            "Etanol (g/L)": "ethanol_conc",
+            "Biomasse [g/L]": "dry_cell_weight",
+            "Off gas O2 (%)": "o2_percent",
+            "Feed rate [g/h]": "feed_mass_rate",
+            "Feed pump [mL/h]": "feed_volume_rate",
+        }.items():
+            result = resolver.resolve(header)
+            assert result.metric is not None and result.metric.code == code, header

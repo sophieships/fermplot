@@ -1,0 +1,578 @@
+common	OD		od_600
+common	OD600 [-]		od_600
+common	OD_600		od_600
+common	OD600nm		od_600
+common	OD 600 nm		od_600
+common	OD (600 nm)		od_600
+common	OD(600)		od_600
+common	OD600 (offline)		od_600
+common	Offline OD600		od_600
+common	pO2 [%]		do
+common	pO2		do
+common	pO2 (% air sat.)		do
+common	pO2	%	do
+common	DOT		do
+common	DOT [%]		do
+common	DO [% sat]		do
+common	DO (% a.s.)		do
+common	DO (%sat)		do
+common	DO %		do
+common	DO2 [%]		do
+common	Dissolved oxygen tension (%)		do
+common	Dissolved Oxygen (% air saturation)		do
+common	Stirrer		agitation
+common	Stirrer [rpm]		agitation
+common	Stirring [rpm]		agitation
+common	Stirring speed (rpm)		agitation
+common	Agitator (rpm)		agitation
+common	Agitator speed		agitation
+common	Agitation speed [1/min]		agitation
+common	Impeller speed (rpm)		agitation
+common	N		agitation
+common	N [rpm]		agitation
+common	N [1/min]		agitation
+common	Speed (rpm)		agitation
+common	T		temperature
+common	T [°C]		temperature
+common	T (C)		temperature
+common	Temp.		temperature
+common	Temp. [°C]		temperature
+common	Temp (degC)		temperature
+common	Temp °C		temperature
+common	Temperature [K]		temperature
+common	Reactor temperature (°C)		temperature
+common	Broth temperature [°C]		temperature
+common	Culture temp (°C)		temperature
+common	pH [-]		ph
+common	pH (-)		ph
+common	pH (offline)		ph
+common	pH online		ph
+common	Online pH		ph
+common	pH probe		ph
+common	pH value		ph
+common	Glc [g/l]		glucose
+common	Glucose [g/l]		glucose
+common	Glucose (mM)		glucose
+common	Glucose [mmol/L]		glucose
+common	Glucose (mg/dL)		glucose
+common	D-Glucose (g/L)		glucose
+common	Residual glucose (g/L)		glucose
+common	Glucose conc. (g/L)		glucose
+common	Dextrose (g/L)		glucose
+common	S [g/L]		none
+common	Lac [g/L]		lactate_conc
+common	Lactate (mM)		lactate_conc
+common	L-Lactate (g/L)		lactate_conc
+common	Lac (mmol/L)		lactate_conc
+common	Lactic acid (g/L)		lactate_conc
+common	Acetic acid [g/L]		acetate_conc
+common	Acetate (mM)		acetate_conc
+common	Ac [g/L]		none
+common	HAc (g/L)		acetate_conc
+common	EtOH [g/L]		ethanol_conc
+common	Ethanol (% v/v)		ethanol_conc
+common	Ethanol [% (v/v)]		ethanol_conc
+common	MeOH (g/L)		methanol_conc
+common	Glycerin [g/L]		glycerol_conc
+common	Gly (g/L)		none
+common	Gln (mM)		glutamine_conc
+common	Gln [mmol/L]		glutamine_conc
+common	Glutamine (g/L)		glutamine_conc
+common	Glu (mM)		glutamate_conc
+common	Glu (g/L)		none
+common	NH4 (mM)		ammonia_conc
+common	NH4+ (mmol/L)		ammonia_conc
+common	NH3 (mM)		ammonia_conc
+common	Ammonium (g/L)		ammonia_conc
+common	NH4-N [mg/L]		none
+common	Amm		ammonia_conc
+common	CDW		dry_cell_weight
+common	CDW [g/l]		dry_cell_weight
+common	DCW (g/L)		dry_cell_weight
+common	DCW (gDW/L)		dry_cell_weight
+common	DW (g/L)		dry_cell_weight
+common	Dry weight (g/L)		dry_cell_weight
+common	Cell dry weight (g/L)		dry_cell_weight
+common	Biomass (g/L)		dry_cell_weight
+common	Biomass (gCDW/L)		dry_cell_weight
+common	X		none
+common	X [g/L]		dry_cell_weight
+common	WCW (g/L)		none
+common	Wet cell weight (g/L)		none
+common	Feed rate		feed_volume_rate
+common	Feed rate (mL/h)		feed_volume_rate
+common	Feed rate [g/h]		feed_mass_rate
+common	Feed rate (ml/min)		feed_volume_rate
+common	Feed pump (mL/h)		feed_volume_rate
+common	Feed pump (%)		none
+common	Feed (g)		feed_delivered
+common	Feed (mL)		none
+common	Total feed (g)		feed_delivered
+common	Feed weight (g)		none
+common	Base added		base_weight
+common	Base added (mL)		none
+common	Base (g)		base_weight
+common	Acid pump		none
+common	Acid pump [%]		none
+common	Base pump [%]		none
+common	Acid added (mL)		none
+common	OUR		our
+common	OUR (mmol/L/h)		our
+common	OUR [mmol/(L·h)]		our
+common	OUR [mol/L/h]		our
+common	CER [mmol/L/h]		cer
+common	CER		cer
+common	CPR [mmol/L/h]		cer
+common	RQ		rq
+common	RQ [-]		rq
+common	RQ (mol/mol)		rq
+common	Respiratory quotient (-)		rq
+common	kLa		none
+common	kLa [1/h]		none
+common	Air [sL/min]		airflow_lpm
+common	Air [L/min]		airflow_lpm
+common	Air flow (SLPM)		airflow_lpm
+common	Air flow [NL/min]		airflow_lpm
+common	Airflow (sccm)		airflow_lpm
+common	Air flow (vvm)		airflow_lpm
+common	Aeration (vvm)		airflow_lpm
+common	Aeration rate (L/min)		airflow_lpm
+common	Aeration [sL/h]		airflow_lpm
+common	Gas flow (L/min)		none
+common	O2 flow (sL/h)		o2_flow
+common	CO2 flow (mL/min)		co2_flow
+common	N2 flow (sL/h)		none
+common	Off-gas CO2		co2_percent
+common	Off-gas CO2 (%)		co2_percent
+common	Offgas CO2 [%]		co2_percent
+common	Offgas O2 [%]		o2_percent
+common	Off gas O2 (%)		o2_percent
+common	CO2 offgas (vol%)		co2_percent
+common	CO2 [Vol%]		co2_percent
+common	CO2 [vol.-%]		co2_percent
+common	O2 [Vol.-%]		o2_percent
+common	Exhaust CO2 (%)		co2_percent
+common	Exhaust O2 (%)		o2_percent
+common	Exhaust CO2 [ppm]		co2_percent
+common	Off-gas flow (L/min)		off_gas_flow
+common	Volume		vessel_volume
+common	Volume (L)		vessel_volume
+common	V [L]		vessel_volume
+common	Working volume (L)		vessel_volume
+common	Broth volume (mL)		vessel_volume
+common	Culture volume (L)		vessel_volume
+common	Reactor weight (kg)		vessel_weight
+common	Weight (kg)		vessel_weight
+common	Pressure (mbar)		none
+common	Foam level		none
+common	Foam		foam_proxy
+common	Antifoam (mL)		none
+common	Titer (g/L)		product_concentration
+common	Titer (mg/L)		product_concentration
+common	IgG (g/L)		product_concentration
+common	mAb titer (g/L)		product_concentration
+common	Product (g/L)		product_concentration
+common	Product (mg/L)		product_concentration
+common	Osmolality (mOsm)		osmolality
+common	Osmo (mOsm/kg)		osmolality
+common	Osmolarity (mOsm/L)		none
+common	Viability		viability_percent
+common	Viab. (%)		viability_percent
+common	Viable (%)		viability_percent
+common	VCD (1e6 cells/mL)		viable_cell_density
+common	VCD [10^6/mL]		viable_cell_density
+common	VCD (x10^6 cells/mL)		viable_cell_density
+common	VCD (e6/mL)		viable_cell_density
+common	Xv (10^6 cells/mL)		viable_cell_density
+common	Xv		viable_cell_density
+common	VCC (10^6 cells/mL)		viable_cell_density
+common	TCD (cells/mL)		total_cell_density
+common	TCD		total_cell_density
+common	Total cells (cells/mL)		total_cell_density
+common	Total cells/mL		total_cell_density
+common	Viable cells/mL		viable_cell_density
+common	Cell density (cells/mL)		none
+common	Diameter (µm)		cell_diameter
+common	Avg. cell size (µm)		cell_diameter
+common	Cell size [µm]		cell_diameter
+common	IVCD		ivcd
+common	qP (pg/cell/day)		cell_specific_productivity
+common	pCO2 (mmHg)		pco2
+common	pCO2 [mbar]		pco2
+common	pCO2 [kPa]		pco2
+common	pO2 (mmHg)		po2
+common	pO2 (mbar)		po2
+vessel	R1_pH		ph
+vessel	R1 pH		ph
+vessel	R1.pH		ph
+vessel	R1_Temp		temperature
+vessel	R1_DO		do
+vessel	R2 DO [%]		do
+vessel	R2_Temp [°C]		temperature
+vessel	F3 DO		do
+vessel	F3 pH		ph
+vessel	F3 Temp (°C)		temperature
+vessel	BR01 pH		ph
+vessel	BR01_DO		do
+vessel	BR01 Agitation (rpm)		agitation
+vessel	Bioreactor 1 pH		ph
+vessel	Vessel 2 - pH		ph
+vessel	Reactor 1: Temperature		temperature
+vessel	pH_1		ph
+vessel	pH1		ph
+vessel	pH 1		ph
+vessel	DO_1 [%]		do
+vessel	DO1		do
+vessel	Temp1 [°C]		temperature
+vessel	OD600_R1		od_600
+vessel	Glucose_R1 (g/L)		glucose
+vessel	1_pH		ph
+vessel	Unit 1 pH		ph
+vessel	pH.PV		ph
+vessel	pH1.PV [pH]		ph
+vessel	pH PV		ph
+vessel	pH_PV		ph
+vessel	DO1.PV [%DO]		do
+vessel	T1.PV [°C]		temperature
+vessel	N1.PV [rpm]		agitation
+vessel	FAir1.PV [sL/h]		airflow_lpm
+vessel	XO21.PV [%]		none
+vessel	V1.PV [mL]		vessel_volume
+vessel	OUR1.PV [mMol/h]		none
+vessel	DO.Value		do
+vessel	Temp.PV		temperature
+vessel	TEMP_PV		temperature
+vessel	PH_ACT		ph
+vessel	pH actual		ph
+vessel	AI_pH		ph
+vessel	Offline / OD600		od_600
+vessel	HPLC (g/L) / Glucose		glucose
+vessel	Metabolites / Lactate (g/L)		lactate_conc
+german	Temperatur (Ist) [°C]		temperature
+german	Temperatur Ist		temperature
+german	Drehzahl		agitation
+german	Drehzahl [1/min]		agitation
+german	Drehzahl [rpm]		agitation
+german	Rührer [rpm]		agitation
+german	Rührerdrehzahl [U/min]		agitation
+german	Rührgeschwindigkeit [rpm]		agitation
+german	Gelöstsauerstoff [%]		do
+german	Sauerstoffsättigung [%]		do
+german	Sauerstoff [%]		none
+german	Sauerstoffpartialdruck [%]		do
+german	Begasung [L/min]		airflow_lpm
+german	Luft [L/min]		airflow_lpm
+german	Luftstrom [NL/min]		airflow_lpm
+german	Abluft CO2 [%]		co2_percent
+german	Abgas CO2 [%]		co2_percent
+german	Abgas-O2 [%]		o2_percent
+german	BTM [g/L]		dry_cell_weight
+german	Biotrockenmasse [g/L]		dry_cell_weight
+german	Trockenmasse (g/l)		dry_cell_weight
+german	Biomasse [g/L]		dry_cell_weight
+german	Laktat [g/l]		lactate_conc
+german	Milchsäure (g/L)		lactate_conc
+german	Essigsäure [g/L]		acetate_conc
+german	Acetat [g/L]		acetate_conc
+german	Glycerin (g/l)		glycerol_conc
+german	Ammonium [mmol/l]		ammonia_conc
+german	Glutamin [mM]		glutamine_conc
+german	Viabilität [%]		viability_percent
+german	Vitalität (%)		viability_percent
+german	Lebendzellzahl [Zellen/mL]		viable_cell_density
+german	Gesamtzellzahl (Zellen/ml)		total_cell_density
+german	Optische Dichte		od_600
+german	Optische Dichte (600 nm)		od_600
+german	Osmolalität [mOsm/kg]		osmolality
+german	Volumen [L]		vessel_volume
+german	Reaktorgewicht [kg]		vessel_weight
+german	Ethanol [g/l]		ethanol_conc
+french	Glucose résiduel (g/L)		glucose
+french	Température (°C) cuve		temperature
+french	pH cuve		ph
+french	Agitation (tr/min)		agitation
+french	Vitesse d'agitation (rpm)		agitation
+french	O2 dissous (%)		do
+french	pO2 (%)		do
+french	Oxygène dissous (% sat)		do
+french	DO 600 nm		od_600
+french	DO600		od_600
+french	D.O. (600nm)		od_600
+french	Densité optique		od_600
+french	Débit d'air (L/min)		airflow_lpm
+french	Lactate (g/l)		lactate_conc
+french	Acétate (g/L)		acetate_conc
+french	Éthanol (g/L)		ethanol_conc
+french	Biomasse (g/L)		dry_cell_weight
+french	Viabilité cellulaire (%)		viability_percent
+french	Volume réacteur (L)		vessel_volume
+french	Osmolalité (mOsm/kg)		osmolality
+french	Matière sèche (g/L)		dry_cell_weight
+spanish	Temperatura (°C) reactor		temperature
+spanish	Agitación (rpm)		agitation
+spanish	Oxígeno disuelto (%)		do
+spanish	OD (%)		do
+spanish	Glucosa (g/l)		glucose
+spanish	Lactato (mM)		lactate_conc
+spanish	Acetato (g/L)		acetate_conc
+spanish	Etanol (g/L)		ethanol_conc
+spanish	Biomasa (g/L)		dry_cell_weight
+spanish	Peso seco (g/L)		dry_cell_weight
+spanish	Densidad óptica (600 nm)		od_600
+spanish	Viabilidad celular (%)		viability_percent
+spanish	Flujo de aire (L/min)		airflow_lpm
+spanish	Volumen (L)		vessel_volume
+spanish	Osmolalidad (mOsm/kg)		osmolality
+danish	Temperatur [°C]		temperature
+danish	Omrøring [rpm]		agitation
+danish	Omrøringshastighed (rpm)		agitation
+danish	Opløst ilt [%]		do
+danish	Ilt [%]		none
+danish	Laktat (g/l)		lactate_conc
+danish	Glukose (g/l)		glucose
+danish	Tørvægt (g/L)		dry_cell_weight
+danish	Celletæthed (celler/mL)		none
+danish	Luftflow (L/min)		airflow_lpm
+danish	Viabilitet (%)		viability_percent
+danish	Eddikesyre (g/L)		acetate_conc
+units	Temperature, degC		temperature
+units	Glucose, g/l		glucose
+units	Glucose, mM		glucose
+units	Stirrer	rpm	agitation
+units	T	°C	temperature
+units	OD600	-	od_600
+units	pH	-	ph
+units	Glucose	g/l	glucose
+units	DO	% sat	do
+units	Volume	mL	vessel_volume
+units	Air	sL/min	airflow_lpm
+units	Lactate	mmol/L	lactate_conc
+units	VCD	10^6 cells/mL	viable_cell_density
+units	Viable cells	10^6 cells/mL	viable_cell_density
+units	Total cells	cells/mL	total_cell_density
+units	Biomass	g/L	dry_cell_weight
+role	Temperatur (Soll)		none
+role	Temperatur (Soll)	°C	none
+role	Temp (Soll) [°C]		none
+role	Temperatur Soll [°C]		none
+role	Temperatur (Sollwert)	°C	none
+role	pH (Soll)		none
+role	pH (Soll)	pH	none
+role	pO2 Soll [%]		none
+role	pH (consigna)		none
+role	Temperatura (consigna)	°C	none
+role	Température (consigne)	°C	none
+role	Température (cons.)	°C	none
+role	Temperatur (sætpunkt)	°C	none
+role	Temperature (target)	°C	none
+role	pH setpoint		none
+role	pH.SP		none
+role	SP pH		none
+role	pH_SP		none
+role	pH (set)	pH	none
+role	DO (set)	%	none
+role	Temperature (set)	°C	none
+role	Temp set (°C)		none
+role	Agitation (setting)	rpm	none
+role	Agitation (%)		none
+role	DO (out)	%	none
+role	DO (controller)	%	none
+role	DO (ctrl out)	%	none
+role	Temperature (heater)	%	none
+role	Temperature (max)	°C	none
+role	Temperature (min)	°C	none
+role	pH (max)		none
+role	Temperature (high alarm)	°C	none
+role	Temperature (deviation)	°C	none
+role	DO (error)	%	none
+role	Glucose (SE)	g/L	none
+role	Glucose (SEM)	g/L	none
+role	Glucose (error)	g/L	none
+role	Glucose (± SD)	g/L	none
+role	Glucose (s.d.)	g/L	none
+role	Glucose (CV)	%	none
+role	Glucose (RSD)	%	none
+role	VCD (CI95)	cells/mL	none
+role	Lactate (st. dev.)	g/L	none
+role	Lactate_SD		none
+role	Glucose (LOD)	g/L	none
+role	Glucose (Standardabweichung)	g/L	none
+role	Glucose (écart-type)	g/L	none
+role	OD600 (stdev)		none
+role	pH slope		none
+role	DO sensor current (nA)		none
+role	pH (mV) raw		none
+quantity	Temperature (jacket)		none
+quantity	Temperature (jacket)	°C	none
+quantity	Temperature, jacket	°C	none
+quantity	Temperature (°C) (jacket)		none
+quantity	Temperature (condenser)	°C	none
+quantity	Temperature (ambient)	°C	none
+quantity	Temperature (feed)	°C	none
+quantity	Jacket temperature (°C)		none
+quantity	Exhaust temperature (°C)		none
+quantity	Room temperature (°C)		none
+quantity	Glucose (feed)		none
+quantity	Glucose (feed)	g/L	none
+quantity	Glucose, feed	g/L	none
+quantity	Glucose (g/L) (feed)		none
+quantity	Glucose (feed bottle)	g/L	none
+quantity	Glucose (consumed)	g/L	none
+quantity	Glucose (added)	g/L	none
+quantity	Glucose (media)	g/L	none
+quantity	Glucose (g/gDW/h)		none
+quantity	Glucose (mmol/gDW/h)		none
+quantity	Glucose (g/l/h)		none
+quantity	Glucose uptake rate (g/L/h)		none
+quantity	Glucose (area)		none
+quantity	Glucose (Peak Area)		none
+quantity	Glucose (RT)	min	none
+quantity	Glucose (mAU*min)		none
+quantity	Glucose (nRIU*min)		none
+quantity	Glucose (Height)		none
+quantity	Glucose peak area		none
+quantity	Acetate (yield)	g/g	none
+quantity	Glycerol (C-mol/L)		none
+quantity	Ethanol (vapor)	%	none
+quantity	Ethanol (off-gas)	ppm	none
+quantity	Lactose (feed)	g/L	none
+quantity	OD (420 nm)		none
+quantity	OD (420)		none
+quantity	OD (450)		none
+quantity	OD [595]		none
+quantity	OD 420		none
+quantity	OD595		none
+quantity	OD (blank)		none
+quantity	OD600 (blank)	AU	none
+quantity	OD600 (dilution)		none
+quantity	OD600 (dilution factor)		none
+quantity	Biomass (pF/cm)		none
+quantity	Biomass (a.u.)		none
+quantity	Biomass (wet)	g/L	none
+quantity	Biomass (WCW)	g/L	none
+quantity	Biomass (yield)	g/g	none
+quantity	Biomass (OD)		none
+quantity	Density (10^6/mL)		none
+quantity	Density (1e6/mL)		none
+quantity	Density (cells/ml)		none
+quantity	Density [x10^6 cells/mL]		none
+quantity	Density (OD)		none
+quantity	Density (g/mL)		broth_density
+quantity	Product (mg/l)		none
+quantity	Product (g/l)		none
+quantity	Product [µg/mL]		none
+quantity	Product		none
+quantity	Product (area)		none
+quantity	Product (purity)	%	none
+quantity	Acidity (g/l)		none
+quantity	Acidity (g/L)		none
+quantity	Acidity (titratable)	g/L	none
+quantity	Productivity (mg/gDW/h)		none
+quantity	Viscosity (Pa·s)		broth_viscosity
+quantity	O2 (mg/l)		none
+quantity	O2 (mg/L)		none
+quantity	O2 [% a.s.]		none
+quantity	O2 (mbar)		none
+quantity	O2 (in)	%	none
+quantity	O2 (feed gas)	%	none
+quantity	O2 (mmol/l/h)		none
+quantity	O2 (mmol/h)		none
+quantity	O2 (l/min)		none
+quantity	O2 (bar)		none
+quantity	Oxygen (%)		none
+quantity	Oxygen (mg/l)		none
+quantity	Oxygen (µM)		none
+quantity	Oxygen		none
+quantity	CO2 (mbar)		none
+quantity	CO2 (mmHg)		none
+quantity	CO2 (g/l)		none
+quantity	CO2 (mmol/l/h)		none
+quantity	CO2 (mmol/h)		none
+quantity	CO2 (aq)		none
+quantity	CO2 (in)	%	none
+quantity	CO2 (headspace)	%	none
+quantity	CO2 (incubator)	%	none
+quantity	CO2 In (%)		inlet_co2_percent
+quantity	O2 In (%)		inlet_o2_percent
+quantity	CO2 Out (%)		co2_percent
+quantity	O2 Out (%)		o2_percent
+quantity	O2 In		none
+quantity	OUR (mmol/h)		none
+quantity	OUR (mol/h)		none
+quantity	OUR (mmol/gDW/h)		none
+quantity	CER (mmol/h)		none
+quantity	CER (g/h)		none
+quantity	CER (mmol/gDW/h)		none
+quantity	Air (bar)		none
+quantity	Air (%)		none
+quantity	Air (inlet pressure)	bar	none
+quantity	Air (valve)	%	none
+quantity	Air temperature (°C)		none
+quantity	Air flow (total)	L	none
+quantity	Vessel weight (tare)	kg	none
+quantity	Vessel volume (initial)	L	none
+quantity	Vessel volume (max)	L	none
+quantity	Dead (%)		none
+quantity	Live (%)		none
+quantity	Total (g)		none
+quantity	Total (€)		none
+quantity	Yield (g/g)		yield
+quantity	Foam (mL)		none
+quantity	Galactose (g/L)		none
+quantity	Sucrose (g/L)		none
+quantity	Fructose (g/L)		none
+quantity	Xylose (g/L)		none
+quantity	Mannitol (g/L)		none
+quantity	Formate (g/L)		none
+quantity	Succinate (g/L)		none
+quantity	Pyruvate (g/L)		none
+quantity	Butanol (g/L)		none
+quantity	Isopropanol (g/L)		none
+quantity	Gluconate (g/L)		none
+quantity	Glucosamine (g/L)		none
+quantity	Galactonate (g/L)		none
+quantity	Glycine (mM)		none
+quantity	Phosphate (mM)		none
+quantity	LDH (U/L)		none
+quantity	Conductivity (mS/cm)		none
+quantity	Turbidity (NTU)		none
+quantity	Turbidity (AU)		none
+quantity	Capacitance (pF/cm)		none
+quantity	Redox (mV)		none
+quantity	A280 (AU)		none
+quantity	A600		none
+quantity	UV 280 nm (AU)		none
+quantity	Absorbance (600 nm)		od_600
+quantity	Fluorescence (RFU)		none
+quantity	GFP (RFU)		none
+quantity	Harvest rate (mL/h)		none
+quantity	Bleed rate (mL/h)		none
+quantity	Perfusion rate (VVD)		none
+quantity	Base pump (mL/h)		none
+quantity	Acid flow (mL/h)		none
+quantity	Base (mL)		none
+quantity	Growth rate (1/h)		none
+quantity	mu (1/h)		none
+quantity	Peltier (°C)		none
+quantity	Light intensity (µE)		none
+quantity	Time (h)		none
+extra	Temperature, ambient		none
+extra	Temperature, jacket		none
+extra	Glucose, feed		none
+extra	Glucose, consumed		none
+extra	pH, offline		ph
+extra	Temperature (C) (jacket)		none
+extra	Glucose (g/L) (SE)		none
+extra	Glucose (g/L) (consumed)		none
+extra	Lactate (g/L) (error)		none
+extra	Viability (%) (SE)		none
+extra	Product Concentration (g/L) (theoretical)		none
+extra	CO2 (%) (inlet)		none
+extra	CO2 (%) (headspace)		none
+extra	O2 (%) (in)		none
+extra	VCD (cells/mL) (CV)		none
+extra	DO (%) (Soll)		none
+extra	Glucose (g/L) (1:10 diluted)		none
+extra	Glucose [g/L] (feed)		none
+extra	Vessel Weight (kg) (tare)		none
+extra	Feed Balance (g)		feed_bottle_mass

@@ -21,12 +21,11 @@ from app.core.layout_profile import (
     trailing_unit,
 )
 from app.core.record_producers import (
-    COMMA_UNIT,
     OriginKind,
     ParseResult,
     RawRecord,
+    header_unit,
     implements,
-    stated_unit,
     unsupported_interpretation_result,
 )
 from app.core.source_file import SourceFileError, read_source_bytes
@@ -233,8 +232,7 @@ class ProfiledTableProducer:
         corrected = self._profile.header_corrections.get(column_name)
         if corrected is not None:
             return trailing_unit(corrected)
-        comma = COMMA_UNIT.search(column_name)
-        return stated_unit(comma[1]) if comma and raw is None else raw
+        return header_unit(column_name) if raw is None else raw
 
     def channel_header(self, column_name: str) -> str:
         """Return the value column's header for a wide channel or long-table tag."""

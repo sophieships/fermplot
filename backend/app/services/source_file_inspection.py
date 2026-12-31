@@ -32,6 +32,7 @@ from app.core.layout_profile import (
     read_sheet,
     survey_workbook,
 )
+from app.core.record_producers import REACTOR_TERMS
 from app.core.source_interpretation import current_interpretation
 from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
@@ -47,7 +48,6 @@ from app.schemas.source_files import (
     TableRead,
 )
 from app.services.assay_csv import AssayCSVError, header_has_assay_columns, parse_assay_csv
-from app.services.file_kind_inference import REACTOR_TERMS
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables

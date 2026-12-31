@@ -21,12 +21,11 @@ from app.core.parse_refusal_codes import (
     VALUE_NOT_NUMERIC,
 )
 from app.core.record_producers import (
-    COMMA_UNIT,
     OriginKind,
     ParseResult,
     RawRecord,
+    header_unit,
     implements,
-    stated_unit,
     unsupported_interpretation_result,
 )
 from app.core.source_file import read_source_bytes
@@ -499,5 +498,4 @@ class CSVProcessor:
 
         Normalized via ``stated_unit`` (trimmed and truncated to DB column width), or None.
         """
-        match = COMMA_UNIT.search(column_name) or HEADER_UNIT.search(column_name)
-        return stated_unit(match.group(1) or match.group(2)) if match else None
+        return header_unit(column_name)

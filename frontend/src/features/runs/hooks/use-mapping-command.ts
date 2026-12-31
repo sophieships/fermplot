@@ -13,6 +13,13 @@ export function useMappingCommand() {
 
   return {
     ...command,
+    answer: (mappingId: string, code: string | null) => {
+      const choice =
+        code === null ? { dismiss: true } : { measurement_type_code: code, confirm: true };
+      return run(commandSignature('metric_mapping.update', [mappingId, choice]), (key) =>
+        metricMappingsAPI.update(mappingId, choice, key)
+      );
+    },
     assignMetric: (mappingId: string, measurementTypeCode: string) =>
       run(commandSignature('metric_mapping.update', [mappingId, measurementTypeCode]), (key) =>
         metricMappingsAPI.update(mappingId, { measurement_type_code: measurementTypeCode }, key)

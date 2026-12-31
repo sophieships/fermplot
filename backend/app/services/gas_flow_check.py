@@ -167,7 +167,11 @@ def check_channel_binding(
         )
 
     gas_flow = kind in GAS_FLOW_KINDS
-    stated = units.resolve_stated(proposed.stated_symbol)
+    stated = units.resolve_stated(
+        "pH"
+        if metric is not None and metric.code == "ph" and proposed.stated_symbol == "-"
+        else proposed.stated_symbol
+    )
     chosen = proposed.chosen_unit
     admissible, conflicting_symbol = _check_source_statements(
         stated,

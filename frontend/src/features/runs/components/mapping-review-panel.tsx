@@ -151,16 +151,36 @@ function UnitConfirm({
 function MetricCell({
   mapping,
   disabled,
+  onAnswer,
   onAssign,
 }: {
   mapping: MetricMapping;
   disabled: boolean;
+  onAnswer: (code: string | null) => void;
   onAssign: (code: string) => void;
 }): React.ReactElement {
   return (
     <div className="space-y-1">
       {mapping.current_metric && (
         <div className="text-xs text-muted-foreground">{mapping.current_metric.code}</div>
+      )}
+      {!mapping.current_metric && !mapping.is_confirmed && mapping.candidates.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {mapping.candidates.map((candidate) => (
+            <Button
+              key={candidate.code}
+              variant="outline"
+              size="sm"
+              disabled={disabled}
+              onClick={() => onAnswer(candidate.code)}
+            >
+              {candidate.display_name ?? humanizeCode(candidate.code)}
+            </Button>
+          ))}
+          <Button size="sm" variant="outline" disabled={disabled} onClick={() => onAnswer(null)}>
+            None of these
+          </Button>
+        </div>
       )}
       <MetricPicker
         className="min-w-[12rem]"
@@ -196,7 +216,7 @@ function MappingState({
     ) : null;
   }
   if (mapping.current_metric === null) {
-    return <Badge variant="outline">Needs mapping</Badge>;
+    return <Badge variant="outline">{mapping.is_confirmed ? 'Left out' : 'Needs mapping'}</Badge>;
   }
   if (mapping.is_confirmed) {
     return (
@@ -396,6 +416,15 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                     <MetricCell
                       mapping={mapping}
                       disabled={!canReview || pendingId !== null}
+                      onAnswer={(code) =>
+                        void applyToRow(
+                          mapping,
+                          () => command.answer(mapping.id, code),
+                          code === null
+                            ? `${mapping.original_column} left out.`
+                            : `${mapping.original_column} confirmed. Reprocess the source to update existing data and plots.`
+                        )
+                      }
                       onAssign={(code) =>
                         void applyToRow(
                           mapping,

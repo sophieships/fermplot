@@ -77,6 +77,7 @@ from app.core.layout_profile import (
 from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import profiled_interpretation
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
+from app.core.record_producers import REACTOR_TERMS
 from app.core.source_interpretation import (
     current_interpretation,
 )
@@ -92,7 +93,6 @@ from app.services import upload_storage
 from app.services.audit import resolve_audit_actor_name
 from app.services.file_kind_inference import (
     FILE_KIND_SAMPLE_BYTES,
-    REACTOR_TERMS,
     FileKindInference,
     infer_upload,
 )

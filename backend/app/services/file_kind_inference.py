@@ -86,20 +86,6 @@ def infer_reader(data: bytes) -> tuple[AssayReaderName | None, bool]:
 
 
 FILE_KIND_SAMPLE_BYTES = 64 * 1024
-REACTOR_TERMS = (
-    "br",
-    "r",
-    "v",
-    "f",
-    "run",
-    "vessel",
-    "reactor",
-    "bioreactor",
-    "fermenter",
-    "tank",
-    "ferm",
-    "unit",
-)
 
 
 class FileKindInference(BaseModel):

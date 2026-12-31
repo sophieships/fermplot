@@ -182,8 +182,7 @@ def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previe
     exact = series[cumulative_alias]["binding"]
     assert (exact["method"], exact["metric"]["code"]) == ("exact", "sampled_volume")
     fuzzy = series[fuzzy_glucose]["binding"]
-    assert (fuzzy["method"], fuzzy["metric"]["code"]) == ("fuzzy", "glucose")
-    assert series[fuzzy_glucose]["withheld"] == "mapping_unconfirmed"
+    assert (fuzzy["metric"], fuzzy["candidates"]) == (None, ["glucose"])
 
     inspection = client.get(f"/api/source-files/{staged_id}/inspection", headers=previewing)
     assert inspection.status_code == 200, inspection.text

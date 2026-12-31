@@ -175,7 +175,9 @@ def resolution_status(
     unresolved: list[str] = []
     ambiguous = {}
     for name, mapping in mappings.items():
-        if mapping.ignore_reason is not None:
+        if mapping.ignore_reason is not None or (
+            mapping.is_confirmed and mapping.measurement_type_id is None
+        ):
             continue
         metric = metrics.get(mapping.measurement_type_id) if mapping.measurement_type_id else None
         if mapping.candidates_json and (metric is None or mapping.resolution_method == "fuzzy"):

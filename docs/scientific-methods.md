@@ -8,24 +8,10 @@ services and their `@pytest.mark.reference` tests.
 
 ## Matching imported time series
 
-CSV headers, layout channels and ambr VariableKeys use one matcher. It compares
-active metric codes, names, synonyms and instrument spellings after case,
-whitespace and subscript normalization. It recognizes a numbered vessel prefix,
-a bracketed or comma-separated unit and a separate unit cell. A single match
-must pass the same species, quantity, controller role and unit checks. Unit
-dimensions use the catalogue conversion roots. Gas flow still requires a
-reference state. An unknown symbol remains subject to unit review.
-
-A disagreement or a tie leaves the metric blank and lists candidates. A unique
-unit dimension can suggest a metric. RapidFuzz ranks suggestions, while a single
-repeated letter can produce an unconfirmed mapping that requires review.
-Approved layout rules take precedence and retain their catalogue and unit checks.
-Specified-schema corrections require confirmation. Assay readers use their
-explicit analyte maps and separate conversion checks.
-
-Resolver version 13 changes which new columns bind. It changes no stored value or
-binding on upgrade. Explicit reprocessing retains confirmed mappings and can
-re-evaluate unconfirmed ones. See the [header sources and scoring](../backend/tests/fixtures/instrument-headers.md).
+[Column matching](column-matching.md) checks a header and its unit before
+assigning a metric. A disputed column stays unbound while clear columns import.
+Changing the matcher leaves stored bindings, values and the retained scientific
+resolver version unchanged.
 
 ## Scalar methods
 

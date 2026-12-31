@@ -39,16 +39,35 @@ units and qualifiers in the conflict group, not additional instrument exports.
 - conflict pairs labels and units from those groups, W68 and DAS. Probe A and
   Probe B have deliberately opaque names to test suggestions by unit alone.
 
-## Resolver comparison
+## Additional checks
 
-Replaying the 699 labels through the CSV reader and column resolver with the
-same canonical unit plans gave the following counts. The 408 public headers
-include repeated measurements on different vessels. The other 291 are adapted.
+The review table adds 578 distinct header and separate-unit pairs. These are
+constructed examples covering common instruments, translations, vessel tags,
+units, other quantities and controller or statistical roles. It includes the
+407 supplied problem cases and the 171 other cases from the same two runs.
+The holdout table contains 100 new cases written with their expected outcomes
+after implementing the matcher and before running it on those cases.
 
-| Version | Correct binding | Asked | Wrong binding | No match |
-| --- | ---: | ---: | ---: | ---: |
-| 12 | 114 | 4 | 46 | 535 |
-| 13 | 372 | 46 | 0 | 281 |
+For these two tables a metric code identifies the intended binding. `none`
+means no metric is safe. A question counts against the question budget in
+either case. An incorrect binding fails immediately. The checks require
+at least 85% of intended metric bindings and at most 10% questions.
+The original table additionally checks the exact question and non-match
+outcomes. A wrong binding counts even if unit review would withhold it.
 
-All 114 previously correct bindings stayed correct. The count of wrong bindings
-includes ones a later unit check would have withheld from calculations.
+## Results
+
+| Cases | Intended bindings | Correct bindings | Asked | Wrong bindings | No match |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 372 | 372 | 32 | 0 | 295 |
+| Review | 333 | 299 | 52 | 0 | 227 |
+| Holdout, first pass | 65 | 62 | 8 | 0 | 30 |
+| Holdout, final | 65 | 63 | 8 | 0 | 29 |
+
+The original table now expects a question for unitless PO₂ and recognizes
+ammonium on a molar basis. Controller and statistical qualifiers without a
+matching metric, and unknown labels with only a rate unit, stay unassigned.
+The review denominator includes unitless pO₂, where a question is deliberate.
+The review case V1.PV led to a fix that also recognized V5.PV in the holdout.
+The two other missed holdout labels use a hyphen inside the reactor tag and
+a Japanese reading qualifier.

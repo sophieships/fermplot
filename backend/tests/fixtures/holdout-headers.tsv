@@ -1,0 +1,100 @@
+holdout	R05_pH.PV [pH]		ph
+holdout	BR3 - pH Ist		ph
+holdout	Vessel 4: pH online		ph
+holdout	pH_R04	-	ph
+holdout	pH7.Value		ph
+holdout	R12_Temp.Value, °C		temperature
+holdout	BR-03 Temperature, °C		temperature
+holdout	T7.PV	C	temperature
+holdout	Temperatur_R8 [deg C]		temperature
+holdout	Bioreactor 5 Température [°C]		temperature
+holdout	F7 Temperatura (°C)		temperature
+holdout	温度 (オンライン) [°C]		temperature
+holdout	R3_DOT [% sat]		do
+holdout	Tank 4 - pO₂ [%]		do
+holdout	DO6.Value	%DO	do
+holdout	Oxygène dissous_R2 [%]		do
+holdout	Opløst ilt, % a.s.		do
+holdout	F8 溶存酸素飽和率 [%]		do
+holdout	pO₂_R1 [kPa]		po2
+holdout	BR2 pCO₂ [mmHg]		pco2
+holdout	Fermenter 8: Agitator [rpm]		agitation
+holdout	Rührer Ist, 1/min		agitation
+holdout	N3.PV (rpm)		agitation
+holdout	Impeller speed_R13	RPM	agitation
+holdout	F2 Stirring speed [rpm]		agitation
+holdout	Omrøring, rpm		agitation
+holdout	R10_Gluc [mg/l]		glucose
+holdout	R3 D-Glucose (g/l)		glucose
+holdout	Offline Glucosa [mg/L]		glucose
+holdout	Glukose_R2	g/l	glucose
+holdout	Vessel 4 - Glucose (measured) [mM]		glucose
+holdout	グルコース, mg/L		glucose
+holdout	Lactato_R4 (g/l)		lactate_conc
+holdout	R9_L-Lactate, mg/l		lactate_conc
+holdout	Milchsäure (offline) [g/L]		lactate_conc
+holdout	Acetat.Value [g/l]		acetate_conc
+holdout	Tank 1 Essigsäure	g/L	acetate_conc
+holdout	Glutamin_R3 (mmol/L)		glutamine_conc
+holdout	R4_Etanol [g/l]		ethanol_conc
+holdout	Glycerin, mg/L		glycerol_conc
+holdout	R12_OD600nm (AU)		od_600
+holdout	OD_600_R3		od_600
+holdout	Optische Dichte (600nm) [AU]		od_600
+holdout	Absorbance [600 nm] (AU)		od_600
+holdout	R3 CDW, g/l		dry_cell_weight
+holdout	F3_BTM [g/L]		dry_cell_weight
+holdout	Vessel 5 X (mg/L)		dry_cell_weight
+holdout	Biomasse_R3	g/L	dry_cell_weight
+holdout	R4 VCC [10^6/mL]		viable_cell_density
+holdout	Xv_R9 (cells/mL)		viable_cell_density
+holdout	TCD_R12	cells/ml	total_cell_density
+holdout	BR05 Viabilité [%]		viability_percent
+holdout	Viable_R6 (%)		viability_percent
+holdout	R4 Working volume, ml		vessel_volume
+holdout	V5.PV [L]		vessel_volume
+holdout	Reactor weight_R3 [g]		vessel_weight
+holdout	Feed pump_R1 [mL/h]		feed_volume_rate
+holdout	BR2 - Feed rate [kg/h]		feed_mass_rate
+holdout	Abgas O₂_R3 [Vol%]		o2_percent
+holdout	Exhaust CO₂ [Vol%]		co2_percent
+holdout	Air flow_R12 [mol/h]		airflow_lpm
+holdout	Osmo_R1	mOsm/kg	osmolality
+holdout	Titre_R1 (g/L)		product_concentration
+holdout	R1_CPR	mmol/L/h	cer
+holdout	Vessel 11 - OUR [mmol/L/h]		our
+holdout	pO₂_R7		ask
+holdout	V4 pH (mV)		ask
+holdout	BR2 DO [RFU]		ask
+holdout	R9 Stirring, L		ask
+holdout	Glucose_R5 (rpm)		ask
+holdout	T5.PV		ask
+holdout	Xv_R1 (%)		ask
+holdout	R4 Temperature (kg)		ask
+holdout	R1_DOT.SP [%]		none
+holdout	BR02_Temp.Out (°C)		none
+holdout	Temperatur (Bad) [°C]		none
+holdout	Température, enveloppe		none
+holdout	R1 pH, offset		none
+holdout	R2_pH (calibration)		none
+holdout	F5 pO2 (reference) [%]		none
+holdout	DO6 [nA] (zero)		none
+holdout	R1_CO2 (inlet valve)		none
+holdout	Off-gas O₂ (dry correction) [%]		none
+holdout	Vessel 2 - Glucose (feed reservoir) [g/L]		none
+holdout	Glucose, blank		none
+holdout	D-Glucose (AUC)		none
+holdout	Glucose (mM) (95% CI)		none
+holdout	Ethanol (cumulative carbon)		none
+holdout	CDW [g/L] (SE)		none
+holdout	Biomasse (kg/kg)		none
+holdout	OD (540 nm) [AU]		none
+holdout	OD600, path length		none
+holdout	Viability (lower bound) [%]		none
+holdout	VCC (total events)		none
+holdout	Dead cell count_R4		none
+holdout	N5.Out [rpm]		none
+holdout	Speed (pump shaft) [rpm]		none
+holdout	Working volume (target) [L]		none
+holdout	Acid pump_R1 (mL/h)		none
+holdout	O2 valve opening [%]		none

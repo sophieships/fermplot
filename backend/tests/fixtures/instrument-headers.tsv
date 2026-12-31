@@ -24,7 +24,7 @@ BLU	Dilution		none
 FLEX	Na+		none
 FLEX	K+		none
 FLEX	Ca++		none
-FLEX	PO2		po2
+FLEX	PO2		ask
 FLEX	PCO2		pco2
 FLEX	Total Density		none
 FLEX	Avg. Live Diameter		none
@@ -135,13 +135,13 @@ DAS	DO2.SP [%DO]		none
 DAS	F2.Out [sL/h]		none
 DAS	F2.PV [sL/h]		none
 DAS	F2.SP [sL/h]		none
-DAS	FA2.PV [mL/h]		ask
+DAS	FA2.PV [mL/h]		none
 DAS	FA2.SP [mL/h]		none
-DAS	FB2.PV [mL/h]		ask
+DAS	FB2.PV [mL/h]		none
 DAS	FB2.SP [mL/h]		none
-DAS	FC2.PV [mL/h]		ask
+DAS	FC2.PV [mL/h]		none
 DAS	FC2.SP [mL/h]		none
-DAS	FD2.PV [mL/h]		ask
+DAS	FD2.PV [mL/h]		none
 DAS	FD2.SP [mL/h]		none
 DAS	N2.SP [rpm]		none
 DAS	N2.TStirPV [mNm]		none
@@ -241,11 +241,11 @@ CHO	O2 fraction inlet (%)		inlet_o2_percent
 CHO	CO2 fraction inlet (%)		inlet_co2_percent
 CHO	Liquid volume (L)		vessel_volume
 CHO	Lactate (g/L)		lactate_conc
-CHO	Ammonium (mM)		none
+CHO	Ammonium (mM)		ammonia_conc
 XY	Reactor volume (mL)		vessel_volume
 XY	Feed / Feed vessel (g)		none
 XY	Feed / Feed added (mL)		none
-XY	Feed / Feed rate (mL/h)		ask
+XY	Feed / Feed rate (mL/h)		none
 XY	Biomass / sem		none
 XY	HPLC data (g/L) / Pyruvate		none
 XY	HPLC data (g/L) / Xylose		none
@@ -364,16 +364,16 @@ conflict	Dissolved CO2 (%)		ask
 conflict	Dissolved CO₂ [%]		ask
 conflict	Live Cell Count		ask
 conflict	Live Cell Count (cells)		ask
-conflict	DO (setpoint)		ask
-conflict	Temperature (Output)		ask
-conflict	Viability (SD)		ask
-conflict	Glucose [Std Dev]		ask
-conflict	pH (controller state)		ask
-conflict	Temperature (SP)		ask
-conflict	Agitation (mode)		ask
-conflict	Dissolved Oxygen (raw)		ask
-conflict	OD (450nm)		ask
-conflict	OD 600 (700nm)		ask
+conflict	DO (setpoint)		none
+conflict	Temperature (Output)		none
+conflict	Viability (SD)		none
+conflict	Glucose [Std Dev]		none
+conflict	pH (controller state)		none
+conflict	Temperature (SP)		none
+conflict	Agitation (mode)		none
+conflict	Dissolved Oxygen (raw)		none
+conflict	OD (450nm)		none
+conflict	OD 600 (700nm)		none
 conflict	Glutathione		none
 conflict	Glutamine SD		none
 conflict	Glucose output		none
