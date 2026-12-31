@@ -32,7 +32,9 @@ Select files up to 11 MiB with at most 5,000 nonblank rows. The API request limi
 
 - Timestamps with offsets keep their instant. Supply an IANA time zone for local clocks.
   Choose day first or month first for local dates. A date that requires the opposite
-  order stops the entire import. Ambiguous and nonexistent local times are skipped.
+  order stops the entire import. For these formats, check the original dates before
+  converting a mixed column to all text or all Excel dates. Ambiguous and nonexistent
+  local times are skipped.
   Hour 0 is the start of the run. Negative hours are allowed. Elapsed events follow the
   run origin and can plot before the run has an absolute origin.
 - Exact catalog names, codes and aliases are matched without regard to case or surrounding
@@ -47,7 +49,9 @@ Select files up to 11 MiB with at most 5,000 nonblank rows. The API request limi
 - Check changes and removals before confirming. Runs omitted from the file keep their
   events. Hand edits and links to phases, samples and saved responses are protected.
   A new row matching the kind and time of a manual event or another log keeps the
-  existing event. Invalid rows prevent removals. Empty notes alone do not.
+  existing event. Unassigned events also have to match the label. If another source
+  already records an inoculation at a different time, check both times in the preview.
+  Invalid rows prevent removals. Empty notes alone do not.
 - Each imported event records the file hash, name, sheet and row. Keep the original file
   because event imports do not store a copy of its bytes.
 

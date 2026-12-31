@@ -60,6 +60,15 @@ function serve() {
   return api;
 }
 
+async function readColumns(file: File) {
+  await renderApp(<EventsTab runId="run-a" dataRevision="1" canEdit />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Import events' }));
+  await userEvent.upload(await screen.findByLabelText('CSV or Excel file'), file);
+  await userEvent.click(screen.getByRole('button', { name: 'Read columns' }));
+  await userEvent.selectOptions(await screen.findByLabelText('Time column'), '0');
+  await userEvent.selectOptions(screen.getByLabelText('Event label'), '1');
+}
+
 describe('EventsTab', () => {
   it("shows the newly selected run's events after a run switch", async () => {
     serve();
@@ -163,15 +172,7 @@ describe('EventsTab', () => {
       inTurn<EventPreview>(table, result('unassigned'), result('feed_start'))
     );
     api.on('post', apply, commandReceipt('run.event.import', 'run', 'run-a', '2'));
-    await renderApp(<EventsTab runId="run-a" dataRevision="1" canEdit />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Import events' }));
-    await userEvent.upload(
-      await screen.findByLabelText('CSV or Excel file'),
-      new File(['Time,Event\n2,Pump'], 'events.csv', { type: 'text/csv' })
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Read columns' }));
-    await userEvent.selectOptions(await screen.findByLabelText('Time column'), '0');
-    await userEvent.selectOptions(screen.getByLabelText('Event label'), '1');
+    await readColumns(new File(['Time,Event\n2,Pump'], 'events.csv', { type: 'text/csv' }));
     const format = screen.getByLabelText('Time format');
     await userEvent.selectOptions(format, 'Day first (DD/MM/YYYY or DD.MM.YYYY)');
     expect(screen.getByLabelText('Time zone for local times')).toBeInTheDocument();
@@ -187,6 +188,61 @@ describe('EventsTab', () => {
       kinds: { Pump: 'feed_start' },
       columns: { time: 0, label: 1, clock: { kind: 'elapsed', unit: 'h' } },
     });
+  });
+
+  it('shows the original file and time beside a proposed second inoculation', async () => {
+    const api = serve();
+    const table = { sheets: [], header: ['Time', 'Event'] };
+    const source = {
+      filename: 'log.csv',
+      sheet: null,
+      row: 2,
+      sha256: 'a'.repeat(64),
+      multiple: false,
+      hours: 0,
+    };
+    const current = eventsFor('run-a', 'Inoculation');
+    const event = { ...current.events[0], event_kind: 'inoculation', source };
+    api.on('get', RUN_EVENTS, { ...current, events: [event] });
+    api.on('get', '/api/event-kinds', [kind('inoculation', 'Inoculation', 1)]);
+    api.on(
+      'post',
+      '/api/runs/{run_id}/event-import/preview',
+      inTurn<EventPreview>(table, {
+        ...table,
+        digest: 'review',
+        kinds: { Inoculation: 'inoculation' },
+        changes: [
+          {
+            run_id: 'run-a',
+            run_name: 'Vessel A',
+            event_id: null,
+            action: 'new',
+            keep: null,
+            before: null,
+            existing_inoculation: event,
+            affects_calculations: true,
+            after: {
+              label: 'Inoculation',
+              kind: 'inoculation',
+              raw: '0.5',
+              instant: null,
+              timezone: null,
+              source: { ...source, filename: 'log (1).csv', hours: 0.5 },
+            },
+          },
+        ],
+      })
+    );
+    await readColumns(
+      new File(['Time,Event\n0.5,Inoculation'], 'log (1).csv', { type: 'text/csv' })
+    );
+    await userEvent.selectOptions(screen.getByLabelText('Time format'), 'Elapsed hours');
+    await userEvent.click(screen.getByRole('button', { name: 'Preview events' }));
+    const row = await screen.findByRole('row', { name: /Adds another inoculation/ });
+    expect(row).toHaveTextContent('Inoculation · 0 h');
+    expect(row).toHaveTextContent('log.csv · row 2');
+    expect(row).toHaveTextContent('Inoculation · 0.5 h');
   });
 
   it('says so when the run has no events', async () => {

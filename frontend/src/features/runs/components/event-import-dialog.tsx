@@ -30,6 +30,7 @@ import {
   runsAPI,
 } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { eventSourceLabel } from '@/lib/event-source';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -66,6 +67,23 @@ function eventText(value: Change['after']) {
   return [value.label, value.label === kind ? null : kind, time].filter(Boolean).join(' · ');
 }
 
+function currentEvent(change: Change) {
+  const event = change.existing_inoculation;
+  if (!event) return eventText(change.before);
+  const time =
+    event.source?.hours != null
+      ? `${event.source.hours} h`
+      : (event.event_ts_utc ?? 'Time unknown');
+  return (
+    <>
+      {event.event_type} · {time}
+      <div className="text-muted-foreground">
+        {event.source ? eventSourceLabel(event.source) : humanizeCode(event.time_source)}
+      </div>
+    </>
+  );
+}
+
 function ReviewTable({ changes }: { changes: Change[] }) {
   return (
     <Table className="max-sm:block">
@@ -87,16 +105,20 @@ function ReviewTable({ changes }: { changes: Change[] }) {
               <span className="sm:hidden">Row </span>
               {change.after?.source.row ?? change.before?.source.row}
             </TableCell>
-            <TableCell className="max-sm:col-span-2 max-sm:whitespace-normal">
+            <TableCell className="whitespace-normal max-sm:col-span-2 sm:w-1/3">
               <span className="font-medium capitalize">{change.action}</span>
               {change.keep && <div>{change.keep}</div>}
               {change.affects_calculations && (
-                <div className="font-medium text-destructive">May affect calculations</div>
+                <div className="font-medium text-destructive">
+                  {change.existing_inoculation
+                    ? 'Adds another inoculation. Some calculations require exactly one.'
+                    : 'May affect calculations'}
+                </div>
               )}
             </TableCell>
             <TableCell className="break-words whitespace-normal max-sm:col-span-2">
               <span className="sm:hidden">Current event · </span>
-              {eventText(change.before)}
+              {currentEvent(change)}
             </TableCell>
             <TableCell className="break-words whitespace-normal max-sm:col-span-2">
               <span className="sm:hidden">From file · </span>
