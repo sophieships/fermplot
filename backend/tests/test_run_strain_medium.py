@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
-from app.models.domain import Run
+from app.models.domain import DataSource, IngestionJob, Run
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
@@ -82,3 +82,43 @@ def test_all_recorded_strains_and_media_are_available_beyond_the_facet_limit(
     development_db.commit()
     fields = api_client().get("/api/runs/facets").json()["facets"]
     assert len(fields["strain"]["buckets"]) == len(fields["medium"]["buckets"]) == 51
+
+
+def test_failed_drops_stay_out_of_explicit_draft_filters_and_counts(development_db, api_client):
+    for name in ("Failed drop", "Manual"):
+        run = Run(
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            name=name,
+            status="draft",
+            organism_code="escherichia_coli",
+            strain="MG1655",
+            run_metadata={"medium": "M9", "drop_created": name == "Failed drop"},
+        )
+        development_db.add(run)
+        development_db.flush()
+        if name == "Failed drop":
+            source = DataSource(
+                workspace_id=run.workspace_id,
+                run_id=run.id,
+                source_kind="timeseries",
+                source_type="csv_upload",
+            )
+            development_db.add(source)
+            development_db.flush()
+            development_db.add(
+                IngestionJob(
+                    data_source_id=source.id,
+                    status="failed",
+                    completed_at=datetime(2026, 10, 2, tzinfo=UTC),
+                )
+            )
+    development_db.commit()
+
+    client = api_client()
+    params = {"status": "draft", "strain": "MG1655", "medium": "M9"}
+    page = client.get("/api/runs", params=params).json()
+    assert [item["name"] for item in page["runs"]] == ["Manual"]
+    facets = client.get("/api/runs/facets", params={"status": "draft"}).json()
+    assert facets["total"] == page["total"] == 1
+    for field in ("strain", "medium"):
+        assert [item["count"] for item in facets["facets"][field]["buckets"]] == [1]

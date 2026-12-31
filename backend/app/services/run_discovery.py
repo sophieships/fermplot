@@ -314,11 +314,10 @@ def apply_run_discovery_filters[Statement: _Filterable](
         query = query.filter(Run.id.in_(matches))
     if filters.ids:
         query = query.filter(Run.id.in_(filters.ids))
-    if filters.statuses:
-        query = query.filter(Run.status.in_(filters.statuses))
-    else:
-        # Archived runs are hidden from the list and facets unless a caller names the status.
-        query = query.filter(Run.status != ARCHIVED_RUN_STATUS, ~failed_drop_draft())
+    query = query.filter(
+        ~failed_drop_draft(),
+        Run.status.in_(filters.statuses) if filters.statuses else Run.status != ARCHIVED_RUN_STATUS,
+    )
     if filters.experiment_id is not None:
         query = query.filter(Run.experiment_id == filters.experiment_id)
     if filters.unassigned:
