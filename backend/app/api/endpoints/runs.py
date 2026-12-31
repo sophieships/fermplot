@@ -237,6 +237,7 @@ def list_runs(
             scope_workspace_query(db.query(Run), Run.workspace_id, actor),
             filters,
             delegated_allowed_run_ids(actor),
+            search_notes=actor.delegated is None,
         )
         total = total_query.count()
         summary_query = apply_run_discovery_filters(
@@ -247,6 +248,7 @@ def list_runs(
             ),
             filters,
             delegated_allowed_run_ids(actor),
+            search_notes=actor.delegated is None,
         )
         rows = (
             summary_query.order_by(*run_sort_criteria(sort, order))

@@ -9,6 +9,7 @@ import tempfile
 import zipfile
 from collections.abc import Buffer, Iterator
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import IO, Literal
 from typing import cast as type_cast
@@ -44,6 +45,7 @@ from app.portable.fermplot.workspace_bundle_models import (
 from app.portable.fermplot.workspace_bundle_schemas import bundle_json_schemas
 from app.schemas.auth import Principal
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
+from app.services.notes import export_notes
 from app.services.run_detail import export_run_detail
 from app.services.run_export import (
     BundleTooLarge,
@@ -484,6 +486,9 @@ def _iter_workspace_members(
             )
 
         if include_audit:
+            notes = export_notes(db, workspace.id)
+            if (first := next(notes, None)) is not None:
+                yield from _write_json_lines(archive, buffer, "notes.jsonl", chain([first], notes))
             yield from _write_json_lines(
                 archive,
                 buffer,
