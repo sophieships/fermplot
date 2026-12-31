@@ -57,6 +57,8 @@ class Header(GrammarModel):
 
     find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
 
+    repeat: bool = Field(default=False, exclude_if=lambda v: not v)
+
     @field_validator("find")
     @classmethod
     def _trimmed(cls, find: tuple[str, ...]) -> tuple[str, ...]:
@@ -277,6 +279,19 @@ class LayoutProfile(TableLayout):
                 raise ValueError(f"value column {index} names column {column.time_column}: no time")
         if len(self.positions("series_key")) > 1:
             raise ValueError("more than one column has the series_key role")
+        if (
+            (self.header.repeat or (self.blocks and self.blocks.source == "headers"))
+            and isinstance(self.container, WorkbookContainer)
+            and self.container.header_rows != 1
+        ):
+            raise ValueError("repeated tables require a single header row")
+        if self.header.repeat and (
+            self.blocks
+            or self.unread_rows
+            or self.units == "row_below_header"
+            or self.target != "timeseries"
+        ):
+            raise ValueError("joined tables require one header row and no other row rules")
         if self.blocks is not None:
             self._blocks_fit(self.blocks)
         labels = self.labels()
@@ -330,7 +345,9 @@ class LayoutProfile(TableLayout):
             )
 
     def _blocks_fit(self, blocks: Blocks) -> None:
-        if self.container.kind != "delimited" or self.target != "timeseries":
+        if (
+            self.container.kind != "delimited" and blocks.source is None
+        ) or self.target != "timeseries":
             raise ValueError("blocks are read only from a delimited file for a timeseries target")
         if self.positions("series_key") or self.labels():
             raise ValueError("blocks name the series, so no column has a series_key or label")

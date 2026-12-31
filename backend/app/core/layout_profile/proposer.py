@@ -12,6 +12,7 @@ from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.draft_rows import Filled
 from app.core.layout_profile.numbers import decimal_evidence, looks_measured
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
+from app.core.layout_profile.sections import section_question
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.time_typing import (
@@ -393,7 +394,11 @@ class _Draft:
             if p not in keyed and len(self.filled[p]) == complete
         ]
         labels = [p for p in candidates if p in texts]
-        question = series_question(self.sheet, clocks, self.decimal, tag, candidates, labels)
+        question = (
+            section_question(self.sheet.sections, units is not None)
+            if self.sheet.sections
+            else series_question(self.sheet, clocks, self.decimal, tag, candidates, labels)
+        )
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
