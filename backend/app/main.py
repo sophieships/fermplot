@@ -77,6 +77,7 @@ from app.api.endpoints import (
     runs,
     samples,
     scientific_queries,
+    seed_links,
     settings,
     source_file_batches,
     source_file_preview,
@@ -370,6 +371,7 @@ app.include_router(run_volumes.router, prefix="/api", tags=["runs"])
 app.include_router(vessels.router, prefix="/api", tags=["vessels"])
 app.include_router(run_solutions.router, prefix="/api", tags=["runs"])
 app.include_router(run_calibrations.router, prefix="/api", tags=["runs"])
+app.include_router(seed_links.router, prefix="/api", tags=["runs"])
 app.include_router(run_opening_amounts.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
 app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])

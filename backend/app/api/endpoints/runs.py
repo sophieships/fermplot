@@ -1,5 +1,6 @@
 """Endpoints for run-centric data access."""
 
+import json
 import logging
 from typing import Annotated, cast
 from uuid import UUID
@@ -127,6 +128,7 @@ from app.services.run_discovery import (
     run_sort_criteria,
     run_summary_query,
 )
+from app.services.run_export_sources import delegated_allowed_run_ids
 from app.services.run_series_wire import (
     pack_run_assay_groups,
     pack_run_data_variable,
@@ -234,6 +236,7 @@ def list_runs(
         total_query = apply_run_discovery_filters(
             scope_workspace_query(db.query(Run), Run.workspace_id, actor),
             filters,
+            delegated_allowed_run_ids(actor),
         )
         total = total_query.count()
         summary_query = apply_run_discovery_filters(
@@ -243,6 +246,7 @@ def list_runs(
                 actor,
             ),
             filters,
+            delegated_allowed_run_ids(actor),
         )
         rows = (
             summary_query.order_by(*run_sort_criteria(sort, order))
@@ -300,7 +304,12 @@ def list_run_facets(
         if missing:
             missing_counts[field] = count
             continue
-        buckets[field].append(RunFacetBucket(value=facet_value(field, value), count=count))
+        if field == "seed_source":
+            key, name, bank, lot = json.loads(value)
+            label = f"{name} · {key[:8]}" if name else f"{bank} · lot {lot}" if lot else bank
+            buckets[field].append(RunFacetBucket(value=key, label=label, count=count))
+        else:
+            buckets[field].append(RunFacetBucket(value=facet_value(field, value), count=count))
     for field in DISCOVERY_FACET_FIELDS:
         buckets[field].sort(key=lambda bucket: (-bucket.count, bucket.value))
         buckets[field] = buckets[field][:50]

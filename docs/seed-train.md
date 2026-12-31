@@ -1,0 +1,16 @@
+# Decision record for seed trains
+
+We use directed inoculation links between runs. A flask, a seed vessel and a production
+vessel are three runs with two links. Each vessel keeps its own clock and readings.
+Compare and experiments still use individual runs. There is no continuous train clock.
+
+A link records the source, recipient and any known transfer instant (with UTC offset)
+and volume in mL. The seed train shows the run's existing strain. An unrecorded vial or
+bank can be named with a lot and passage. The seed source filter matches the direct
+source run or the same bank name and lot. Passage describes the transfer.
+These records do not set an event time or change calculations or replicate assignments.
+
+PostgreSQL checks both ends against the workspace and rejects cycles. Archiving keeps
+links readable. Restore archived stages before editing their links. Both run and
+workspace bundles carry direct links in each linked run's `run.json`, restricted to
+runs the reader may export.

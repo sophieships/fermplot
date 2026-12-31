@@ -46,6 +46,8 @@ flowchart LR
   `docs/contracts/workspace-route-permissions.json` and
   `docs/contracts/workspace-read-scopes/`.
 
+See the [seed train decision](seed-train.md) for inoculation links between runs.
+
 ## Reads, data revisions, and snapshots
 
 Each run carries a monotonic integer `data_revision` incremented once per committed

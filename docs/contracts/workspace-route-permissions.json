@@ -71,6 +71,8 @@
   "GET /api/experiments/{experiment_id}": "workspace_viewer",
   "GET /api/activity": "workspace_viewer",
   "GET /api/catalogue-status": "workspace_viewer",
+  "GET /api/seed-links": "workspace_viewer",
+  "POST /api/runs/{run_id}/seed-links": "workspace_scientist",
   "GET /api/runs": "workspace_viewer",
   "GET /api/runs/facets": "workspace_viewer",
   "GET /api/runs/summary": "workspace_viewer",

@@ -203,3 +203,48 @@ class Run(Base):
 
 
 guard_state_column(Run.status, RUN_STATUS)
+
+
+class SeedLink(Base):
+    """One inoculation into a run from a recorded run or a named external bank."""
+
+    __tablename__ = "seed_links"
+    __table_args__ = (
+        *(
+            ForeignKeyConstraint(
+                [column, "workspace_id"],
+                ["runs.id", "runs.workspace_id"],
+                name=f"seed_links_{column}_fkey",
+                ondelete="CASCADE",
+            )
+            for column in ("run_id", "source_run_id")
+        ),
+        CheckConstraint(
+            "(source_run_id IS NULL AND bank IS NOT NULL AND btrim(bank) <> '') OR "
+            "(source_run_id IS NOT NULL AND bank IS NULL AND lot IS NULL AND passage IS NULL)",
+            name="chk_seed_link_source",
+        ),
+        CheckConstraint(
+            "passage >= 0 AND volume_ml > 0 AND volume_ml < 'Infinity'", name="chk_seed_link_values"
+        ),
+        UniqueConstraint(
+            "run_id",
+            "source_run_id",
+            "bank",
+            "lot",
+            "passage",
+            name="uq_seed_link",
+            postgresql_nulls_not_distinct=True,
+        ),
+        Index("idx_seed_links_source", "workspace_id", "source_run_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    workspace_id: Mapped[uuid.UUID]
+    run_id: Mapped[uuid.UUID]
+    source_run_id: Mapped[uuid.UUID | None]
+    bank: Mapped[str | None] = mapped_column(String(200))
+    lot: Mapped[str | None] = mapped_column(String(200))
+    passage: Mapped[int | None]
+    transferred_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    volume_ml: Mapped[float | None]

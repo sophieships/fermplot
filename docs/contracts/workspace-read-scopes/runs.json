@@ -2,6 +2,7 @@
   "POST /api/upload/file-kind": {"scope": "global", "owner": "upload parser header rules", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/upload/limits": {"scope": "global", "owner": "upload route constants", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/activity": {"scope": "workspace", "owner": "Run.workspace_id + AnalysisRun.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
+  "GET /api/seed-links": {"scope": "workspace", "owner": "Run.workspace_id + SeedLink.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/runs": {"scope": "workspace", "owner": "Run.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/runs/facets": {"scope": "workspace", "owner": "Run.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/runs/summary": {"scope": "workspace", "owner": "Run.workspace_id -> MeasurementChannel.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},

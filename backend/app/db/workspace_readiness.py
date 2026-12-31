@@ -49,6 +49,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "measurement_channels",
         "measurement_point_overrides",
         "runs",
+        "seed_links",
         "uploaded_files",
         "vessels",
         "scientific_storage_budgets",
