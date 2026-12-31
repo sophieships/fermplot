@@ -78,6 +78,10 @@ def _validate_series_columns(series: "RunDataVariable | RunComparisonSeries") ->
 class RunDataVariable(DescribedSeries):
     """Sparse time series data for a single variable within a run."""
 
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("display_only_reason")
+    )
+    display_only_reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
     variable_name: str
     variable_display_name: str
     unit: str | None = None

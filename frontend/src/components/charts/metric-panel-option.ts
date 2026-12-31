@@ -487,7 +487,7 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
     type: 'line',
     data: entry.points.map(([hours, value]) => [hours, value]),
     // ECharts uses the line symbol for the cursor dot even with showSymbol false.
-    showSymbol: false,
+    showSymbol: entry.points.length === 1,
     symbol: 'circle',
     symbolSize: LINE_SYMBOL_SIZE_PX,
     lineStyle: dash

@@ -30,6 +30,7 @@ from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VA
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.profiled_table import ProfiledTableProducer
 from app.core.quality import ValidationFlag, build_validation_flag
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.core.record_producer_registry import (
     is_current,
     record_producer,
@@ -132,7 +133,6 @@ from app.services.unit_conversion import (
     NonFiniteValueError,
 )
 from app.services.unit_resolution import (
-    UNCURATABLE_UNIT_STATES,
     UNIT_INCOMPATIBLE_CODE,
     UNIT_NOTICE_REASONS,
     UNIT_VALUE_NOT_FINITE_CODE,
@@ -652,8 +652,7 @@ class IngestionPipeline:
     ) -> NormalizedPoint:
         """Build a suspect normalized point with no unit when the supplied symbol did not resolve.
 
-        Never adopt the metric's default unit here (#634); the curate step excludes
-        ``EXPLICIT_UNRESOLVED`` points from stored channels.
+        An unknown symbol cannot use the metric default, even for display.
         """
         supplied = mapping.unit_symbol_raw or raw.unit_raw
         return NormalizedPoint(
@@ -1333,7 +1332,10 @@ class IngestionPipeline:
         type_map = {t.id: t for t in types}
         groups: dict[tuple[object, object, object, str], list[NormalizedPoint]] = {}
         for norm in norm_rows:
-            if norm.value_numeric is None:
+            if (
+                norm.value_numeric is None
+                or norm.unit_resolution == UnitResolutionState.EXPLICIT_UNRESOLVED
+            ):
                 continue
             if norm.acquisition_id is None:
                 raise ValueError("A new quality evaluation requires a recorded acquisition")
@@ -1452,10 +1454,8 @@ class IngestionPipeline:
         if workspace_id is None:
             raise ValueError("Workspace snapshot is required for curation")
 
-        # A unit that did not resolve, and a unit on another dimension, never enter a
-        # stored plot channel (docs/contracts/metric-identity.md, "Unit resolution").
         curatable = [
-            norm for norm in norm_rows if norm.unit_resolution not in UNCURATABLE_UNIT_STATES
+            norm for norm in norm_rows if norm.unit_resolution != UnitResolutionState.INCOMPATIBLE
         ]
 
         type_ids = {n.measurement_type_id for n in curatable}
@@ -1472,9 +1472,18 @@ class IngestionPipeline:
 
         run_uuid = UUID(str(run_id))
         channel_points: list[ChannelPoint] = []
+        resolver = None
         for norm in curatable:
             mt = type_map.get(norm.measurement_type_id)
-            unit_symbol = unit_map.get(norm.unit_id) if norm.unit_id else None
+            unit_symbol = (
+                unit_map.get(norm.unit_id)
+                if norm.unit_id
+                else (norm.norm_metadata or {}).get("source_unit_symbol")
+            )
+            if norm.unit_resolution == UnitResolutionState.EXPLICIT_UNRESOLVED and mt is not None:
+                resolver = resolver or load_unit_resolver(self._db)
+                if mt.quantity_kind in GAS_FLOW_KINDS or resolver.is_gas_unit(mt.default_unit_id):
+                    continue
             channel_points.append(
                 ChannelPoint(
                     workspace_id=workspace_id,

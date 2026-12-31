@@ -195,3 +195,30 @@ test('compares two runs on the same chart', async ({ page, expectResponseDuring 
     await expect(tooltip.getByText(run.name, { exact: true })).toBeVisible();
   }
 });
+
+test('plots known and unreviewed readings on first upload', async ({
+  page,
+  expectResponseDuring,
+}) => {
+  await expectResponseDuring('Open sign-in while signed out', '/api/auth/me', 401, () =>
+    openSignIn(page)
+  );
+  await signIn(page);
+  await page.goto('/upload');
+  await page.getByLabel(/Browse for files/).setInputFiles({
+    name: 'first-culture.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'Time (h),Temperature (°C),pH (pH),DO (%),OD600 (AU),Glucose (g/L),Agitation\n0,25,7,50,0.1,10,300\n1,26,7.1,51,0.2,9,310\n'
+    ),
+  });
+  await page.getByLabel('Read file as').selectOption({ label: 'Time-series measurements' });
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  const complete = page.getByRole('status').filter({ hasText: 'Ingestion complete' });
+  await complete.getByRole('link', { name: 'View run', exact: true }).click({ timeout: 20000 });
+  await page.getByRole('tab', { name: 'Data', exact: true }).click();
+  await expect(page.getByRole('img', { name: /against elapsed hours$/ })).toHaveCount(6);
+  await expect(page.getByText(/Agitation · As reported · No unit in file/)).toBeVisible();
+  await page.getByRole('link', { name: 'Review mapping', exact: true }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Agitation' })).toBeVisible();
+});

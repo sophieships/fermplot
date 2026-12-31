@@ -112,7 +112,7 @@ def test_entrypoint_seeds_metric_catalog_outside_development(
     assert calls == [
         "-",
         "-m alembic upgrade head",
-        "-m app.db.seeds.runner metrics",
+        "-m app.db.seeds.runner metrics --install",
         "-m app.db.workspace_readiness",
     ]
     assert "-m app.db.seeds.runner development" not in calls
@@ -192,7 +192,7 @@ def test_entrypoint_runs_exact_development_data_profile(
     assert calls == [
         "-",
         "-m alembic upgrade head",
-        "-m app.db.seeds.runner metrics",
+        "-m app.db.seeds.runner metrics --install",
         "-m app.db.workspace_readiness",
         *(
             f"-m app.db.adopt_canonical_units --plan {plan} --actor Dev --apply --fill"

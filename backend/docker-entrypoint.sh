@@ -77,9 +77,9 @@ fi
 # migrations. The seed inserts missing metrics and never changes an existing one.
 echo "Ensuring the global bioprocess metric catalog..."
 if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
-  DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics
+  DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics --install
 else
-  python -m app.db.seeds.runner metrics
+  python -m app.db.seeds.runner metrics --install
 fi
 
 echo "Validating workspace enforcement schema through DATABASE_URL..."

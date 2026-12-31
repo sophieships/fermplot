@@ -871,7 +871,8 @@ class IngestionWorker:
                 rows = sum(column.get("row_count") or 0 for column in uncurated)
                 if rows:
                     warnings.append(
-                        f"Left {rows} rows in {len(uncurated)} columns uncurated: {sentence}"
+                        f"Excluded {rows} rows in {len(uncurated)} columns "
+                        f"from calculations because {sentence}"
                     )
         replay = _step(details, "curation_replay")
         orphaned_action_ids = replay.get("orphaned_action_ids")

@@ -145,6 +145,7 @@ class PreparedSeries:
     original_point_count: int
     frame: SeriesFrame
     anchor_event_type: str | None
+    display_only_reason: str | None = None
 
     @property
     def retained_point_count(self) -> int:
@@ -380,6 +381,7 @@ def prepare_series(
     selection: SeriesSelection,
     *,
     include_summary: bool = False,
+    include_reported: bool = False,
     collector: ComparisonCollectors | None = None,
     growth_metric_codes: frozenset[str] = frozenset(),
 ) -> PreparedSeriesRead:
@@ -423,6 +425,7 @@ def prepare_series(
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
         quality_breaks=treatments is not None,
+        include_reported=include_reported,
     )
     growth_anchor_metrics = tuple(
         sorted(
@@ -597,7 +600,11 @@ def prepare_series(
             if anchor_ts is not None
             else "run_relative"
         )
-        span = ph_span(variable_name, runs_by_id[run_id].ph_calibration_buffers)
+        span = (
+            None
+            if item.display_only_reason is not None
+            else ph_span(variable_name, runs_by_id[run_id].ph_calibration_buffers)
+        )
         reading_notes = (
             {
                 position: [note]
@@ -614,6 +621,7 @@ def prepare_series(
                 run_id=run_id,
                 variable_name=variable_name,
                 variable_display_name=item.variable_display_name,
+                display_only_reason=item.display_only_reason,
                 unit=identity.unit,
                 source_unit_ids=frozenset(
                     source.source_unit_id

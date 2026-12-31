@@ -33,6 +33,19 @@ RESULT_CENSORED = "result_censored"
 GAS_FLOW_CHECK_KEY = "gas_flow_check"
 GAS_FLOW_UNCHECKED = "gas_flow_unchecked"
 
+# Only the single-run plot and reported-value exports use this set. An explicit
+# withholding, incompatible dimension or missing gas check still blocks display.
+REPORTABLE_REASONS = frozenset(
+    {
+        MAPPING_UNCONFIRMED,
+        "reported_unit_missing",
+        "reported_unit_unresolved",
+        "canonical_unit_missing",
+        "unit_evidence_unreviewed",
+        "evidence_unresolved",
+    }
+)
+
 
 class UnitFingerprints(dict[str, str]):
     """Each metric's unit-evidence fingerprint, keyed by metric id.

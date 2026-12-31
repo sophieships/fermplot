@@ -21,6 +21,7 @@ from app.models.domain import (
     MeasurementChannel,
     MeasurementPointOverride,
     MeasurementType,
+    MetricMapping,
     Run,
     Unit,
 )
@@ -102,6 +103,7 @@ class StoredChannel:
     quality: NDArray[np.int16]
     quality_action_ids: dict[int, UUID]
     unavailable: NDArray[np.bool_]
+    reported_unit: str | None = None
 
 
 class _PointOverride(NamedTuple):
@@ -305,6 +307,7 @@ def _stored_channel_metadata_statement(
     str | None,
     str | None,
     str,
+    str | None,
 ]:
     """Select channel metadata, acquisition, metric, and run origin without point arrays."""
     filters = [
@@ -334,8 +337,10 @@ def _stored_channel_metadata_statement(
             MeasurementType.method,
             MeasurementType.basis,
             CHANNEL_UNIT_SYMBOL,
+            MetricMapping.unit_symbol_raw,
         )
         .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+        .outerjoin(MetricMapping, MetricMapping.id == MeasurementChannel.metric_mapping_id)
         .join(Acquisition, Acquisition.id == MeasurementChannel.acquisition_id)
         .join(Run, Run.id == MeasurementChannel.run_id)
         .outerjoin(Unit, Unit.id == MeasurementChannel.unit_id)
@@ -369,6 +374,7 @@ def stored_channel_statement(
     str | None,
     str | None,
     str,
+    str | None,
     bytes,
     *tuple[object, ...],
 ]:
@@ -459,6 +465,7 @@ def fetch_stored_channels(
         method,
         basis,
         unit,
+        raw_unit,
     ) in rows:
         decoded = arrays_by_id.get(channel.id)
         if decoded is None:
@@ -484,6 +491,14 @@ def fetch_stored_channels(
             StoredChannel(
                 channel=channel,
                 acquisition=acquisition,
+                reported_unit=raw_unit
+                if raw_unit is not None
+                else (
+                    unit
+                    if channel.source_unit_id == channel.unit_id
+                    and channel.unit_resolution not in ("absent", "absent_default")
+                    else None
+                ),
                 metric_code=code,
                 metric_code_rank=rank,
                 metric_name=name,
@@ -508,3 +523,16 @@ def fetch_stored_channels(
             )
         )
     return stored
+
+
+def reported_values(stored: StoredChannel) -> NDArray[np.float64] | None:
+    """Return every point's value as the source reported it, NaN where it held no number.
+
+    A channel whose source unit differs from its unit stores the reported values; any other
+    reports the value ingestion stored. None means the unit differs and the row predates
+    the writer of reported values (``docs/contracts/measurement-rw.md``).
+    """
+    channel = stored.channel
+    if channel.unit_id is not None and channel.source_unit_id not in (None, channel.unit_id):
+        return stored.source_value
+    return np.where(stored.unavailable, np.nan, stored.stored_value)

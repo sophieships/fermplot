@@ -192,7 +192,7 @@ export function LayoutReviewPreview({
                   </span>
                   {series.withheld && (
                     <span className="text-warning block text-xs">
-                      Withheld: {humanizeCode(series.withheld)}
+                      Excluded from calculations · {humanizeCode(series.withheld)}
                     </span>
                   )}
                 </TableCell>

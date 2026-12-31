@@ -7,12 +7,14 @@ import click
 from sqlalchemy import select
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
+from app.db.seeds.initial import approve_initial_catalogue, initial_units
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.species import seed_species
 from app.db.seeds.workspaces import PERSONAS, WORKSPACES, PersonaSeed, membership_id
 from app.models.domain import (
     MeasurementType,
     Role,
+    Run,
     User,
     UserRole,
     Workspace,
@@ -28,13 +30,14 @@ def cli() -> None:
 
 @cli.command()
 @click.option("--dry-run", is_flag=True, help="Show what would be created without making changes")
-def metrics(dry_run: bool) -> None:
+@click.option("--install", is_flag=True, help="Activate shipped decisions on a new installation")
+def metrics(dry_run: bool, install: bool) -> None:
     """Seed the species catalogue and the common bioprocess metrics."""
     from app.db.database import SessionLocal
 
     db = SessionLocal()
     try:
-        seed_metrics(db, dry_run)
+        seed_metrics(db, dry_run, install=install)
     except Exception as e:  # CLI boundary: roll back, report, exit 1
         db.rollback()
         click.echo(f"Error seeding metrics: {e}", err=True)
@@ -247,13 +250,21 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         click.echo("(dry-run mode - no changes made)")
 
 
-def seed_metrics(db: Session, dry_run: bool = False) -> None:
+def seed_metrics(db: Session, dry_run: bool = False, *, install: bool = False) -> None:
     """Insert the seeded species, then the seeded metrics, that are missing.
 
     Every existing species and metric is left unchanged.
     """
     seed_species(db, dry_run)
     existing = set(db.scalars(select(MeasurementType.code)))
+    fresh = (
+        install
+        and not dry_run
+        and not any(m["code"] in existing for m in get_metrics())
+        and db.scalar(select(User.id).limit(1)) is None
+        and db.scalar(select(Run.id).limit(1)) is None
+    )
+    targets = initial_units(db) if fresh else {}
     created = kept = 0
 
     for metric_data in get_metrics():
@@ -264,7 +275,9 @@ def seed_metrics(db: Session, dry_run: bool = False) -> None:
         created += 1
         click.echo(f"  [CREATE] {code}")
         if not dry_run:
-            db.add(MeasurementType(**metric_data))
+            db.add(MeasurementType(**metric_data, default_unit_id=targets.get(code)))
+    if fresh:
+        approve_initial_catalogue(db)
 
     if not dry_run:
         db.commit()

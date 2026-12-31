@@ -503,7 +503,7 @@ def _manifest(
             "qualities": list(QUALITY_VALUES),
             "resolution": "full",
             "frame": "run_relative",
-            "ineligible_values": "withheld",
+            "ineligible_values": "reported_with_reason_when_available",
         },
         "generated_at": utc_now().isoformat(),
         "run": {"id": str(run.id), "name": run.name},

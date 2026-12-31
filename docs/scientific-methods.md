@@ -6,6 +6,15 @@ design-of-experiments methods live in [`docs/statistical-methods.md`](statistica
 Authoritative input schemas, refusal codes, and edge-case rules live in the backend
 services and their `@pytest.mark.reference` tests.
 
+## Reported readings
+
+The single-run plot can show a source number in the source unit while its mapping or
+unit is pending review. The export includes that number with its exclusion reason.
+These readings never supply a canonical result, conversion, comparison, rate or balance.
+Explicit withholding, incompatible units and failed gas checks still apply. On first
+install the distribution approves its canonical units and conversions within their
+shipped families. A missing unit never inherits that approval.
+
 ## Scalar methods
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric

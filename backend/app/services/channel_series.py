@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import UUID
 
@@ -26,10 +26,12 @@ from app.services.acquisitions import (
 from app.services.channel_fetch import (
     StoredChannel,
     fetch_stored_channels,
+    reported_values,
 )
 from app.services.channel_points import ChannelPoints, ChannelSource
 from app.services.channel_windows import in_phase, phase_windows, within
 from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_eligibility import REPORTABLE_REASONS
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
 
 
@@ -46,6 +48,7 @@ class ChannelSeriesIdentity:
     unit: str | None
     method: str | None
     basis: str | None
+    reported_segment_id: UUID | None = None
 
     @property
     def key(self) -> ChannelSeriesKey[str]:
@@ -65,6 +68,7 @@ class ChannelSeriesIdentity:
             acquisition=self.acquisition,
             metric_id=self.measurement_type_id,
             metric_version=self.measurement_type_version,
+            reported_segment_id=self.reported_segment_id,
             unit_id=self.unit_id,
             unit_symbol=self.unit,
             method=self.method,
@@ -97,6 +101,7 @@ class ChannelSeries:
     eligible: bool
     non_numeric_count: int
     plottable_count: int
+    display_only_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -149,6 +154,7 @@ class _Gathered:
     eligible: bool = False
     non_numeric_count: int = 0
     plottable_count: int = 0
+    display_only_reason: str | None = None
 
 
 def point_reasons(stored: StoredChannel, unit_fingerprints: dict[str, str]) -> NDArray:
@@ -206,6 +212,7 @@ def read_channel_series(
     end_hours: float | None = None,
     phase_type: str | None = None,
     quality_breaks: bool = False,
+    include_reported: bool = False,
 ) -> ChannelSeriesRead:
     """Read the native series of the actor's runs from channel rows, without decimation.
 
@@ -224,6 +231,7 @@ def read_channel_series(
         start_hours: Earliest elapsed hour to keep.
         end_hours: Latest elapsed hour to keep.
         phase_type: Keep only the points inside a declared phase of this type.
+        include_reported: Include separately flagged source readings for a single run plot.
         quality_breaks: Keep quality-excluded points as unavailable timestamps.
     """
     channels = fetch_stored_channels(
@@ -234,7 +242,7 @@ def read_channel_series(
         acquisition_ids=acquisition_ids,
         start_hours=start_hours,
         end_hours=end_hours,
-        include_source_value=False,
+        include_source_value=include_reported,
     )
     unit_fingerprints = unit_evidence_fingerprints(db)
     windows = None if phase_type is None else phase_windows(db, run_ids, phase_type)
@@ -245,6 +253,7 @@ def read_channel_series(
     )
     descriptors: dict[UUID, AcquisitionRead] = {}
     gathered: dict[ChannelSeriesKey[str], _Gathered] = {}
+    reported: dict[tuple[UUID, str], _Gathered] = {}
     excluded: dict[SeriesQualityKey, int] = {}
     ineligible: dict[SeriesEligibilityKey, int] = {}
     ineligible_order: dict[SeriesEligibilityKey, SeriesEligibilityOrder]
@@ -329,42 +338,58 @@ def read_channel_series(
         series.plottable_count += int((selected & admitted & ~missing).sum())
         unavailable = unavailable | ~selected if quality_breaks else unavailable
         kept = admitted & (selected | unavailable) & (~missing | unavailable)
-        if not kept.any():
+        _append_points(
+            series,
+            stored,
+            inside,
+            kept,
+            value,
+            quality,
+            unavailable,
+            stored.metric_name or channel.variable_display_name or stored.metric_code,
+        )
+        if not include_reported or admitted.all():
             continue
-        time_hours = stored.time_hours[inside][kept]
-        numbered = ~missing[kept] & ~unavailable[kept]
-        if numbered.any():
-            series.display_names.append(
-                (
-                    float(time_hours[numbered].min()),
-                    stored.metric_name or channel.variable_display_name or stored.metric_code,
-                )
+        raw = reported_values(stored)
+        if raw is None:
+            continue
+        for reason in sorted(REPORTABLE_REASONS.intersection(reasons.tolist())):
+            mask = selected & (reasons == reason) & np.isfinite(raw[inside])
+            if not mask.any():
+                continue
+            group_key = (channel.acquisition_source_segment_id, reason)
+            group = reported.setdefault(
+                group_key,
+                _Gathered(
+                    identity=replace(
+                        identity,
+                        unit=stored.reported_unit,
+                        unit_id=channel.source_unit_id,
+                        reported_segment_id=channel.acquisition_source_segment_id,
+                    ),
+                    order=series.order,
+                    display_only_reason=reason,
+                ),
             )
-        series.parts.append(
-            (
-                np.full(time_hours.size, len(series.sources), dtype=np.intp),
-                stored.row_index[inside][kept],
-                time_hours,
-                value[kept],
-                quality[kept],
-                unavailable[kept],
-                stored.instants[inside][kept],
+            group.selected_count += int(mask.sum())
+            group.plottable_count += int(mask.sum())
+            _append_points(
+                group,
+                stored,
+                inside,
+                mask | (unavailable & (reasons == reason)),
+                raw[inside],
+                quality,
+                unavailable,
+                channel.variable_display_name or channel.column_name,
             )
-        )
-        series.sources.append(
-            ChannelSource(
-                ingestion_job_id=channel.ingestion_job_id,
-                data_source_id=channel.data_source_id,
-                column_name=channel.column_name,
-                source_unit_id=channel.source_unit_id,
-            )
-        )
 
     identities = {key: item.identity for key, item in gathered.items()}
     return ChannelSeriesRead(
         series=tuple(
             ChannelSeries(
                 identity=item.identity,
+                display_only_reason=item.display_only_reason,
                 variable_display_name=min(item.display_names, key=lambda name: name[0])[1]
                 if item.display_names
                 else item.identity.variable_name,
@@ -374,7 +399,9 @@ def read_channel_series(
                 non_numeric_count=item.non_numeric_count,
                 plottable_count=item.plottable_count,
             )
-            for item in sorted(gathered.values(), key=lambda item: item.order)
+            for item in sorted(
+                (*gathered.values(), *reported.values()), key=lambda item: item.order
+            )
             if item.selected_count or (quality_breaks and item.parts)
         ),
         quality_exclusions=tuple(
@@ -410,4 +437,47 @@ def read_channel_series(
                 reason,
             ), count in sorted(ineligible.items(), key=lambda item: ineligible_order[item[0]])
         ),
+    )
+
+
+def _append_points(
+    series: _Gathered,
+    stored: StoredChannel,
+    inside: NDArray,
+    kept: NDArray,
+    value: NDArray,
+    quality: NDArray,
+    unavailable: NDArray,
+    label: str,
+) -> None:
+    channel = stored.channel
+    if not kept.any():
+        return
+    time_hours = stored.time_hours[inside][kept]
+    numbered = ~np.isnan(value[kept]) & ~unavailable[kept]
+    if numbered.any():
+        series.display_names.append(
+            (
+                float(time_hours[numbered].min()),
+                label,
+            )
+        )
+    series.parts.append(
+        (
+            np.full(time_hours.size, len(series.sources), dtype=np.intp),
+            stored.row_index[inside][kept],
+            time_hours,
+            value[kept],
+            quality[kept],
+            unavailable[kept],
+            stored.instants[inside][kept],
+        )
+    )
+    series.sources.append(
+        ChannelSource(
+            ingestion_job_id=channel.ingestion_job_id,
+            data_source_id=channel.data_source_id,
+            column_name=channel.column_name,
+            source_unit_id=channel.source_unit_id,
+        )
     )

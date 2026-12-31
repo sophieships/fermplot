@@ -554,6 +554,10 @@ class RunAssayPlotGroup(ResponseModel):
     metric_display_name: str
     canonical_status: CanonicalStatus
     unit_symbol: str | None
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("display_only_reason")
+    )
+    display_only_reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
     positions: list[int]
     ids: list[UUID]
     sample_ids: list[UUID]
@@ -586,6 +590,18 @@ class RunDataResponse(ResponseModel):
     origin_ts_utc: Optional[datetime] = None
     origin_kind: Optional[OriginKind] = None
     unified_time: list[FiniteFloat]
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(
+            "reported_variables", "reported_assays", "reported_assay_total"
+        )
+    )
+    reported_variables: list[RunDataVariable] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    reported_assays: list[RunAssayPlotGroup] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    reported_assay_total: int = Field(default=0, ge=0, exclude_if=lambda n: n == 0)
     variables: list[RunDataVariable]
     quality_filter: list[MeasurementQuality]
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
@@ -602,7 +618,7 @@ class RunDataResponse(ResponseModel):
         if not self.quality_filter:
             raise ValueError("quality_filter must name at least one quality value")
         allowed = set(self.quality_filter)
-        for variable in self.variables:
+        for variable in (*self.variables, *self.reported_variables):
             qualities = variable.qualities
             excluded = set(qualities if isinstance(qualities, list) else [qualities]) - allowed
             if excluded:
@@ -611,13 +627,15 @@ class RunDataResponse(ResponseModel):
                     + ", ".join(sorted(excluded))
                 )
 
-        if self.downsampled != any(variable.downsampled for variable in self.variables):
+        if self.downsampled != any(
+            variable.downsampled for variable in (*self.variables, *self.reported_variables)
+        ):
             raise ValueError("downsampled must reflect the per-variable flags")
         if self.downsampled != (self.downsample_method is not None):
             raise ValueError("downsample_method is set when and only when downsampled is true")
 
         unified_times = set(self.unified_time)
-        for variable in self.variables:
+        for variable in (*self.variables, *self.reported_variables):
             missing_times = set(variable.times) - unified_times
             if missing_times:
                 missing = ", ".join(str(time_point) for time_point in sorted(missing_times))

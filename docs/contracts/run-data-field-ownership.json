@@ -85,7 +85,8 @@
     "qualities": "data_revision",
     "reported_values": "data_revision",
     "sample_ids": "data_revision",
-    "unit_symbol": "data_revision+catalog_fingerprint"
+    "unit_symbol": "data_revision+catalog_fingerprint",
+    "display_only_reason": "data_revision+catalog_fingerprint+request"
   },
   "RunDataResponse": {
     "assay_censored_results": "data_revision+catalog_fingerprint+request",
@@ -113,7 +114,10 @@
     "series_representation": "request",
     "unified_time": "data_revision+catalog_fingerprint+request",
     "variables": "data_revision+catalog_fingerprint+request",
-    "warnings": "data_revision"
+    "warnings": "data_revision",
+    "reported_variables": "data_revision+catalog_fingerprint+request",
+    "reported_assays": "data_revision+catalog_fingerprint+request",
+    "reported_assay_total": "data_revision+catalog_fingerprint+request"
   },
   "RunDataUnresolvedUnit": {
     "column_name": "data_revision",
@@ -137,7 +141,8 @@
     "values": "data_revision+catalog_fingerprint+request",
     "variable_display_name": "data_revision+catalog_fingerprint",
     "variable_name": "data_revision+catalog_fingerprint",
-    "reading_notes": "data_revision+catalog_fingerprint+request"
+    "reading_notes": "data_revision+catalog_fingerprint+request",
+    "display_only_reason": "data_revision+catalog_fingerprint+request"
   },
   "RunDataWarning": {
     "code": "data_revision",
@@ -216,6 +221,7 @@
     "method": "data_revision+catalog_fingerprint+request",
     "metric_id": "data_revision+catalog_fingerprint+request",
     "metric_version": "data_revision+catalog_fingerprint+request",
+    "reported_segment_id": "data_revision",
     "unit_id": "data_revision+catalog_fingerprint+request",
     "unit_symbol": "data_revision+catalog_fingerprint+request",
     "view": "data_revision+catalog_fingerprint+request"
