@@ -4,6 +4,7 @@ import { MethodNameSchema, TiterBasisSchema } from './experiment-responses.schem
 
 export const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
 export const ReasonCodeSchema = z.enum([
+  'series_limit',
   'zero_divisor',
   'output_unit_incompatible',
   'acquisition_none_eligible',
@@ -104,6 +105,7 @@ export const RateIntervalSchema = z.object({
 });
 
 const ReadingSchema = z.object({
+  instant: z.string().optional(),
   hours: z.number().finite().nullable(),
   value: z.number().finite().nullable(),
   sample: UuidSchema.nullable(),
@@ -128,6 +130,7 @@ export const RetainedScalarResultSchema = z
         formula: z.string(),
         left: z.array(ReadingSchema),
         right: z.array(ReadingSchema),
+        series: z.array(ReadingSchema).optional(),
         omitted: CountSchema,
       })
       .optional(),
@@ -200,6 +203,7 @@ export const RetainedBalanceResultSchema = z
         formula: z.string(),
         left: z.array(ReadingSchema),
         right: z.array(ReadingSchema),
+        series: z.array(ReadingSchema).optional(),
         omitted: CountSchema,
       })
       .optional(),

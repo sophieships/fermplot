@@ -6715,6 +6715,18 @@
                 "title": "Input Unit Id",
                 "type": "string"
               },
+              "intercept": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Intercept"
+              },
               "left_name": {
                 "maxLength": 100,
                 "minLength": 1,
@@ -6726,7 +6738,10 @@
                   "sum:v1",
                   "difference:v1",
                   "ratio:v1",
-                  "scale:v1"
+                  "scale:v1",
+                  "series_ratio:v1",
+                  "series_difference:v1",
+                  "linear:v1"
                 ],
                 "title": "Operation",
                 "type": "string"

@@ -141,7 +141,7 @@ it('copies the two reviewed definitions and asks for a unitless ratio', async ()
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Add quantity' }));
   await user.selectOptions(await screen.findByLabelText('Copy a quantity definition'), 'Peak');
-  await user.selectOptions(screen.getByLabelText('After summarizing'), 'ratio:v1');
+  await user.selectOptions(screen.getByLabelText('Calculation step'), 'ratio:v1');
   await user.selectOptions(screen.getByLabelText('Second quantity'), 'Low');
   await user.click(screen.getByRole('button', { name: 'Preview' }));
   await waitFor(() =>

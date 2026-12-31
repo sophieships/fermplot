@@ -7225,6 +7225,20 @@
             },
             "title": "Right",
             "type": "array"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FormulaReading"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
           }
         },
         "required": [
@@ -19125,6 +19139,17 @@
             "title": "Input Unit Id",
             "type": "string"
           },
+          "intercept": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intercept"
+          },
           "left_name": {
             "maxLength": 100,
             "minLength": 1,
@@ -19136,7 +19161,10 @@
               "sum:v1",
               "difference:v1",
               "ratio:v1",
-              "scale:v1"
+              "scale:v1",
+              "series_ratio:v1",
+              "series_difference:v1",
+              "linear:v1"
             ],
             "title": "Operation",
             "type": "string"
@@ -19173,6 +19201,18 @@
               }
             ],
             "title": "Hours"
+          },
+          "instant": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instant"
           },
           "reason": {
             "anyOf": [
@@ -31201,6 +31241,7 @@
       "ReasonCode": {
         "description": "Closed stable codes explaining every non-value outcome.",
         "enum": [
+          "series_limit",
           "zero_divisor",
           "insufficient_rate_observations",
           "degenerate_rate_time",
@@ -56586,6 +56627,17 @@
             "title": "Input Unit Id",
             "type": "string"
           },
+          "intercept": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intercept"
+          },
           "left_name": {
             "maxLength": 100,
             "minLength": 1,
@@ -56597,7 +56649,10 @@
               "sum:v1",
               "difference:v1",
               "ratio:v1",
-              "scale:v1"
+              "scale:v1",
+              "series_ratio:v1",
+              "series_difference:v1",
+              "linear:v1"
             ],
             "title": "Operation",
             "type": "string"

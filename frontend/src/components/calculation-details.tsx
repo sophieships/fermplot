@@ -16,14 +16,18 @@ export function CalculationDetails({
         <summary className="cursor-pointer">Inputs and exclusions</summary>
         {open && (
           <div className="max-h-64 overflow-auto">
-            {[evidence.left, evidence.right].map(
+            {[evidence.left, evidence.right, evidence.series ?? []].map(
               (rows, i) =>
                 rows.length > 0 && (
-                  <table key={i === 0 ? 'first' : 'second'} className="w-full text-left text-xs">
-                    <caption>{i === 0 ? 'First input' : 'Second input'}</caption>
+                  <table
+                    key={['first', 'second', 'calculated'][i]}
+                    className="w-full text-left text-xs"
+                  >
+                    <caption>{['First input', 'Second input', 'Calculated readings'][i]}</caption>
                     <thead>
                       <tr>
                         <th>Hours</th>
+                        <th>UTC</th>
                         <th>Sample</th>
                         <th>Reading</th>
                         <th>Excluded</th>
@@ -33,6 +37,7 @@ export function CalculationDetails({
                       {rows.map((row, j) => (
                         <tr key={`${row.sample}-${row.hours}-${j}`}>
                           <td>{row.hours ?? '—'}</td>
+                          <td>{row.instant ?? '—'}</td>
                           <td>{row.sample ?? '—'}</td>
                           <td>{row.value ?? '—'}</td>
                           <td>{row.reason ? humanizeCode(row.reason) : '—'}</td>

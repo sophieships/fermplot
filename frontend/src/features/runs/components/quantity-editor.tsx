@@ -245,6 +245,14 @@ export function QuantityEditor(props: EditorProps) {
         <QuantityForm
           key={method + seriesKey(selected) + suspect + copy?.id}
           copy={copy}
+          series={query.data.series.map((s) => ({
+            input: inputFor(s, runId),
+            name: seriesLabel(s).slice(0, 100),
+            method: 'last:v1',
+            unit_id: s.unit_id,
+            quality: suspect ? ['good', 'suspect'] : ['good'],
+            window: { kind: 'all' },
+          }))}
           operands={props.quantities.flatMap((q) => operand(q.name, q.spec))}
           units={query.data.calculation_units ?? {}}
           method={method}
@@ -261,6 +269,7 @@ export function QuantityEditor(props: EditorProps) {
 function QuantityForm({
   copy,
   operands,
+  series,
   units,
   method,
   harvest,
@@ -274,6 +283,7 @@ function QuantityForm({
 }: EditorProps & {
   copy?: QuantityRead;
   operands: Operand[];
+  series: Operand[];
   units: Record<string, string | undefined>;
   item: QuantitySeries;
   suspect: boolean;
@@ -438,6 +448,7 @@ function QuantityForm({
       {!growth && !titer && (
         <FormulaFields
           draft={formula}
+          series={series}
           choices={operands}
           basis={item.unit_id}
           name={copy?.name ?? item.name}

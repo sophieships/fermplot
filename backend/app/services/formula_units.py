@@ -43,7 +43,7 @@ def compatible_result_unit(
         return False
     if formula.right and formula.right.unit_id != basis.id:
         return False
-    if formula.operation == "ratio:v1":
+    if formula.operation in {"ratio:v1", "series_ratio:v1"}:
         return target.symbol == "1" and target.base_unit_id is None
     if formula.factor_unit == "g/L per OD":
         return (

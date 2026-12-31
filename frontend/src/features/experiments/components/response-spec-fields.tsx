@@ -253,6 +253,8 @@ export function ResponseSpecFields({
         (!draft.titerBasis || draft.titerBasis === 'concentration') && (
           <FormulaFields
             draft={draft.formula ?? formulaDraft()}
+            source={draft.sourceKind}
+            suspect={draft.includeSuspect}
             choices={operands}
             basis={draft.outputChoice}
             name={metric?.display_name ?? 'First summary'}

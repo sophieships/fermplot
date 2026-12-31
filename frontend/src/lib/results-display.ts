@@ -69,6 +69,7 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 
 const REASON_LABELS: Record<ReasonCode, string> = {
   balance_role_invalid: 'the input does not meet the requirements for this role',
+  series_limit: 'too many readings. Choose a shorter series (up to 4,096 readings per input)',
   zero_divisor: 'the divisor is zero. Choose a nonzero quantity',
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',

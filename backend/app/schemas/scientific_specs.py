@@ -365,16 +365,27 @@ class Operand(Closed):
 class Formula(Closed):
     """A single operation with explicit observation units and no nesting."""
 
-    operation: Literal["sum:v1", "difference:v1", "ratio:v1", "scale:v1"]
+    operation: Literal[
+        "sum:v1",
+        "difference:v1",
+        "ratio:v1",
+        "scale:v1",
+        "series_ratio:v1",
+        "series_difference:v1",
+        "linear:v1",
+    ]
     input_unit_id: UUID
     left_name: Annotated[Label, Field(max_length=100)]
     right: Operand | None = None
+    intercept: FiniteNumber | None = Field(default=None, exclude_if=lambda v: v is None)
     factor: FiniteNumber | None = None
     factor_unit: Literal["1", "g/L per OD"] | None = None
 
     @model_validator(mode="after")
     def _operands(self) -> Formula:
-        if self.operation == "scale:v1":
+        if (self.operation == "linear:v1") != (self.intercept is not None):
+            raise ValueError("Enter an intercept for a linear conversion, including zero.")
+        if self.operation in {"scale:v1", "linear:v1"}:
             if self.right or self.factor is None or not self.factor_unit:
                 raise ValueError("Choose a factor and its unit.")
         elif self.right is None or self.factor is not None or self.factor_unit is not None:

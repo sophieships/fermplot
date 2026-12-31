@@ -13,17 +13,24 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedWindow,
 )
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.scientific_specs import ScientificSpecV1, SpecSelection
+from app.schemas.series import AcquisitionRead
+from app.services.calculated_series import linear_series, paired_series
 from app.services.formula_units import compatible_result_unit
 from app.services.retained_records import resolved_window_instance
 from app.services.scientific_methods import (
+    Observation,
     ObservationAccounting,
+    ResolvedAcquisition,
+    RunEvaluationInput,
     ScalarResult,
+    evaluate,
     selection_bounds,
 )
 from app.services.scientific_outcomes import REASON_OUTCOME, Outcome, ReasonCode
 
-_PREVIEW_LIMIT = 512
+_PREVIEW_LIMIT = 4096
+_SERIES = {"series_ratio:v1", "series_difference:v1", "linear:v1"}
 
 
 @dataclass
@@ -40,6 +47,9 @@ class Readings:
     ) -> Iterator[RetainedObservation]:
         bounds = selection_bounds(spec, resolved_window_instance(window))
         for record in records:
+            if record.exclusion == "acquisition_not_selected":
+                yield record.model_copy(update={"input_key": side})
+                continue
             time = record.evaluation_time_hours.decode()
             if time is not None and not math.isfinite(time):
                 time = None
@@ -54,7 +64,13 @@ class Readings:
                 reason = reason or "outside_window"
             if len(self.rows) < _PREVIEW_LIMIT:
                 self.rows.append(
-                    FormulaReading(hours=time, value=value, sample=record.sample_id, reason=reason)
+                    FormulaReading(
+                        instant=record.timestamp_utc,
+                        hours=time,
+                        value=value,
+                        sample=record.sample_id,
+                        reason=reason,
+                    )
                 )
             else:
                 self.omitted += 1
@@ -78,6 +94,55 @@ def arithmetic(operation: str, x: float, y: float) -> float | ReasonCode:
     return value if math.isfinite(value) else ReasonCode.NON_FINITE_VALUE
 
 
+def _series_value(
+    spec: ScientificSpecV1,
+    run_id: UUID,
+    acquisition: AcquisitionRead,
+    partner: AcquisitionRead | None,
+    unit: str,
+    output: str,
+    evidence: CalculationEvidence,
+) -> float | ReasonCode:
+    formula = spec.formula
+    assert formula
+    if formula.operation == "linear:v1":
+        series = linear_series(formula, evidence.left, unit, output)
+    else:
+        assert partner and formula.right
+        first, second = acquisition.native_origin, partner.native_origin
+        by_sample = spec.input.source_kind == formula.right.input.source_kind == "assay_results"
+        same_clock = first == second or (
+            first.kind != "source_relative" and second.kind != "source_relative"
+        )
+        series = paired_series(
+            formula,
+            evidence.left,
+            evidence.right,
+            unit,
+            by_sample=by_sample,
+            same_clock=same_clock,
+            use_utc=acquisition.id != partner.id and "absolute_utc" in {first.kind, second.kind},
+        )
+    evidence.series = series.rows
+    evidence.formula = series.description
+    if series.reason is not None:
+        return series.reason
+    summary = spec.model_copy(update={"formula": None, "selection": SpecSelection()})
+    points = (
+        Observation(str(i), acquisition.id, "good", row.value, row.hours)
+        for i, row in enumerate(series.rows)
+    )
+    result = evaluate(
+        summary,
+        RunEvaluationInput(
+            run_id, ResolvedAcquisition(acquisition.id), spec.output.unit_id, points
+        ),
+    )
+    if result.value is None:
+        return result.reason or ReasonCode.NO_ELIGIBLE_OBSERVATIONS
+    return result.value
+
+
 def calculate(
     spec: ScientificSpecV1,
     units: dict[UUID, Unit],
@@ -86,15 +151,17 @@ def calculate(
     right: ScalarResult | None,
     a: Readings,
     b: Readings,
+    acquisition: AcquisitionRead | None,
+    partner: AcquisitionRead | None,
 ) -> RetainedScalarResult:
     """Combine two frozen summary values and retain the operands of the calculation."""
     formula = spec.formula
     assert formula
     basis = units.get(formula.input_unit_id)
     unit = basis.symbol if basis is not None else "?"
-    symbol = {"ratio:v1": "÷", "sum:v1": "+", "difference:v1": "−", "scale:v1": "×"}[
-        formula.operation
-    ]
+    symbol = {"ratio:v1": "÷", "sum:v1": "+", "difference:v1": "−", "scale:v1": "×"}.get(
+        formula.operation, ""
+    )
     x = left.value
     y = right.value if right else formula.factor
     factor_unit = "unitless" if formula.factor_unit == "1" else formula.factor_unit
@@ -111,12 +178,36 @@ def calculate(
             }
         )
     description = f"{formula.left_name} ({x if x is not None else '—'} {unit}) {symbol} {rhs}"
+    if not symbol:
+        description = f"{formula.left_name} · {formula.operation}"
     evidence = CalculationEvidence(
         formula=description, left=a.rows, right=b.rows, omitted=a.omitted + b.omitted
     )
     outcome: float | ReasonCode
-    if not compatible_result_unit(formula, spec.output.unit_id, units, kind):
+    if not spec.output.unit_id or not compatible_result_unit(
+        formula, spec.output.unit_id, units, kind
+    ):
         outcome = ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+    elif formula.operation in _SERIES:
+        evidence.formula = f"{formula.left_name} · {formula.operation}"
+        if evidence.omitted:
+            outcome = ReasonCode.SERIES_LIMIT
+        elif not acquisition or (formula.right and not partner):
+            outcome = (
+                left.reason
+                or (right.reason if right else None)
+                or ReasonCode.NO_ELIGIBLE_OBSERVATIONS
+            )
+        else:
+            outcome = _series_value(
+                spec,
+                left.run_id,
+                acquisition,
+                partner,
+                unit,
+                units[spec.output.unit_id].symbol,
+                evidence,
+            )
     elif x is None or y is None:
         outcome = (
             left.reason or (right.reason if right else None) or ReasonCode.NO_ELIGIBLE_OBSERVATIONS

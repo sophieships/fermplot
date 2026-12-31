@@ -71,25 +71,16 @@ and moments in exact rationals before a single final binary64 rounding.
     It holds no interpolated line per run, so recomputing the grid statistics themselves
     needs the original readings.
 
-### Arithmetic on declared summaries
+### Calculations on declared quantities
 
-A formula copies its named definitions and evaluates them together at the current
-run revision. Recompute reads corrections. Editing or deleting a source declaration
-does not edit a copy. Each operand uses its own approved acquisition, quality and
-window. Only observations admitted by the selected summary contribute. Exclusions
-stay in the input manifest. The displayed evidence lists up to 512 readings per
-operand and states how many additional rows the manifest holds.
+See [calculation evidence, examples and limits](quantity-calculations.md).
+In the following definitions x and y have the same reviewed unit. Division by zero refuses.
 
-For two summaries in the **same catalog unit**, `sum:v1` is x + y,
-`difference:v1` is x − y and `ratio:v1` is x / y in catalog unit 1.
-Zero divisors, incompatible units, nonfinite results, pH and absolute Celsius
-temperatures refuse. `scale:v1` multiplies the summary by the declared factor.
-A unitless factor preserves its unit. For optical density the factor may instead be
-grams per litre per OD unit, giving g/L. These operations use the rounded scalar
-values. For example, 10 g/L divided by 4 g/L gives 2.5. It does not correct
-for sampling or volume changes and must not be interpreted as a reactor yield.
-The maximum change to existing reported values is zero. New declarations have no
-fixed magnitude bound apart from finite binary64 representation.
+| Operation | Definition |
+| --- | --- |
+| `sum:v1`, `difference:v1`, `ratio:v1` | x + y, x − y, x / y on two named summaries. |
+| `scale:v1`, `linear:v1` | f x on a summary, f x + b on each reading. |
+| `series_ratio:v1`, `series_difference:v1` | x / y or x − y on exact sample or time pairs. |
 
 ## Reactor material balances
 

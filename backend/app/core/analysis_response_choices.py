@@ -170,6 +170,7 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
                     "left_name",
                     "factor",
                     "factor_unit",
+                    "intercept",
                     "right.name",
                     "right.unit_id",
                     "right.quality",
