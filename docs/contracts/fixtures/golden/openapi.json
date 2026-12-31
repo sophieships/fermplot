@@ -7273,6 +7273,106 @@
         "title": "BrowserErrorReport",
         "type": "object"
       },
+      "CalculationReview": {
+        "properties": {
+          "absent_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "withhold",
+                  "adopt_canonical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Absent Unit"
+          },
+          "conversion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversion"
+          },
+          "dimension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimension"
+          },
+          "review_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Digest"
+          },
+          "source_units": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Units"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "pending",
+              "needs_unit",
+              "invalid_unit",
+              "operator_review"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "status",
+          "unit",
+          "dimension",
+          "conversion",
+          "source_units",
+          "absent_unit",
+          "review_digest"
+        ],
+        "title": "CalculationReview",
+        "type": "object"
+      },
       "CapabilityState": {
         "additionalProperties": false,
         "description": "Whether this build and server permit new work in a capability.",
@@ -7297,7 +7397,7 @@
         "type": "object"
       },
       "CatalogueStatus": {
-        "description": "Withheld observations in the workspace and whether the global pilot plan admits work.\n\n``stale`` is true when curated observations in the workspace carry superseded unit\nevidence. ``pilot_plan`` is ``none`` with no active registration, ``stale`` when the\nactive registration's approved catalogue rows have changed, it has no approved\ncatalogue digest, or its plan schema is earlier than this release admits.\nOtherwise it is ``current``.",
+        "description": "Withheld observations in the workspace and whether the global pilot plan admits work.\n\n``stale`` is true when curated observations in the workspace carry superseded unit\nevidence. ``pilot_plan`` is ``none`` with no active registration, ``stale`` when the\nactive registration has no remaining current approvals or its plan schema\nis earlier than this release admits.\nOtherwise it is ``current``.",
         "properties": {
           "pilot_plan": {
             "enum": [
@@ -23146,6 +23246,30 @@
         "title": "MembershipAssignRequest",
         "type": "object"
       },
+      "MetricApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "absent_unit": {
+            "enum": [
+              "withhold",
+              "adopt_canonical"
+            ],
+            "title": "Absent Unit",
+            "type": "string"
+          },
+          "review_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Review Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_digest",
+          "absent_unit"
+        ],
+        "title": "MetricApproval",
+        "type": "object"
+      },
       "MetricCandidateRead": {
         "additionalProperties": false,
         "description": "A metric a channel's name resembles, with its score and canonical unit.",
@@ -23686,6 +23810,13 @@
       "MetricListResponse": {
         "description": "Paginated list of metrics.",
         "properties": {
+          "approved_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approved Codes",
+            "type": "array"
+          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -24517,6 +24648,16 @@
               }
             ],
             "title": "Basis"
+          },
+          "calculation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalculationReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "code": {
             "title": "Code",
@@ -87685,7 +87826,7 @@
     },
     "/api/metrics/{code}/review": {
       "post": {
-        "description": "Mark a metric as reviewed.",
+        "description": "Review the definition or approve the displayed calculation unit.",
         "operationId": "review_metric_api_metrics__code__review_post",
         "parameters": [
           {
@@ -87714,6 +87855,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MetricApproval"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Approval"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -87724,6 +87882,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "403": {
             "content": {
@@ -87772,6 +87940,46 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_review_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_approval_invalid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/CommandBusy"
                     },
                     {
@@ -87786,7 +87994,9 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "command_busy"
+                                      "command_busy",
+                                      "metric_approval_invalid",
+                                      "metric_review_changed"
                                     ]
                                   }
                                 }
@@ -87800,7 +88010,7 @@
                 }
               }
             },
-            "description": "The request conflicts with the current state, or was busy",
+            "description": "Approval conflict",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying a busy command",
