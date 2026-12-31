@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.core.digests import sha256_hex
+from app.core.digests import payload_digest, sha256_hex
 from app.portable.fermplot.cli import main
 from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from app.portable.fermplot.workspace_bundle_models import (
@@ -683,6 +683,14 @@ def _write_complete_outputs_bundle(
     plan_id = uuid4()
     snap_id = uuid4()
     digest = "b" * 64
+    # Values whose JSON spelling differs between Python, PostgreSQL and pydantic.
+    effects_payload = {
+        "kind": "effects:v1",
+        "model_version": 48,
+        "estimates": [1.0, 1e-07, 0.1 + 0.2, 1e16, None],
+        "unit": "µmol/L",
+    }
+    notes_payload = {"kind": "markdown:v1"}
     author = BundleAttribution(
         principal_id=uuid4(),
         principal_type="user",
@@ -808,9 +816,9 @@ def _write_complete_outputs_bundle(
                     id=materialization_id,
                     version_id=version_id,
                     input_manifest_id=manifest_id,
-                    payload={"kind": kind, **payload},
+                    payload=payload,
                     payload_bytes=42,
-                    payload_hash=digest,
+                    payload_hash=payload_digest(payload),
                     presentation_hash=digest,
                     input_vector_hash=digest,
                     dedup_key=digest,
@@ -838,7 +846,7 @@ def _write_complete_outputs_bundle(
         (art_id, ver_id, mat_id, man_id),
         "effects:v1",
         "prepared_study:v1",
-        {"model_version": 48},
+        effects_payload,
         ArtifactDependencyRecord(
             ordinal=0,
             edge_kind="effects_capture",
@@ -851,7 +859,7 @@ def _write_complete_outputs_bundle(
         (note_id, note_ver_id, note_mat_id, note_man_id),
         "markdown:v1",
         "citations:v1",
-        {},
+        notes_payload,
         ArtifactDependencyRecord(
             ordinal=0, edge_kind="materialization", materialization_id=mat_id, digest=digest
         ),
@@ -901,7 +909,7 @@ def _write_complete_outputs_bundle(
                             cited_artifact_id=art_id,
                             cited_version_id=ver_id,
                             cited_materialization_id=mat_id,
-                            cited_payload_hash=digest,
+                            cited_payload_hash=payload_digest(effects_payload),
                             created_at=NOW,
                         )
                     ],
@@ -923,7 +931,14 @@ def _write_complete_outputs_bundle(
             chart_panel_count=0,
             retained_point_count=0,
             catalogue_epoch=1,
-            manifest={"schema_version": 1, "manifest_kind": "publication:v1"},
+            manifest={
+                "schema_version": 1,
+                "manifest_kind": "publication:v1",
+                "items": [
+                    {"item_key": "effects", "payload": effects_payload},
+                    {"item_key": "notes", "payload": notes_payload},
+                ],
+            },
             manifest_bytes=56,
             manifest_hash=digest,
             renderer_profile="publication-v1",
@@ -945,7 +960,7 @@ def _write_complete_outputs_bundle(
                     input_manifest_id=man_id,
                     kind="effects:v1",
                     definition_hash=digest,
-                    payload_hash=digest,
+                    payload_hash=payload_digest(effects_payload),
                     presentation_hash=digest,
                     input_vector_hash=digest,
                     payload_bytes=42,
@@ -961,7 +976,7 @@ def _write_complete_outputs_bundle(
                     input_manifest_id=note_man_id,
                     kind="markdown:v1",
                     definition_hash=digest,
-                    payload_hash=digest,
+                    payload_hash=payload_digest(notes_payload),
                     presentation_hash=digest,
                     input_vector_hash=digest,
                     payload_bytes=42,
@@ -976,7 +991,7 @@ def _write_complete_outputs_bundle(
                     cited_artifact_id=art_id,
                     cited_version_id=ver_id,
                     cited_materialization_id=mat_id,
-                    cited_payload_hash=digest,
+                    cited_payload_hash=payload_digest(effects_payload),
                 )
             ],
         )
