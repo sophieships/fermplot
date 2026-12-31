@@ -85,6 +85,7 @@ from app.api.endpoints import (
     scientific_queries,
     seed_links,
     settings,
+    source_changes,
     source_file_batches,
     source_file_preview,
     source_file_split,
@@ -408,6 +409,7 @@ app.include_router(balance_methods.router, prefix="/api", tags=["balance-methods
 app.include_router(analysis_conventions.router, prefix="/api", tags=["analysis-conventions"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings"])
+app.include_router(source_changes.router, prefix="/api", tags=["data-sources"])
 app.include_router(clock_alignment.router, prefix="/api", tags=["data-sources"])
 app.include_router(channel_rules.router, prefix="/api", tags=["data-sources"])
 app.include_router(response_input_discovery.metric_router, prefix="/api", tags=["metrics"])

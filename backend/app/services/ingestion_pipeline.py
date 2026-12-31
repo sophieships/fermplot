@@ -87,6 +87,7 @@ from app.services.assay_samples import (
     create_imported_sample,
     group_endpoint_readings,
     reconcile_assay_sample,
+    reported_sample_fields,
     sample_metadata_snapshot,
     stage_sample_import,
 )
@@ -1677,6 +1678,7 @@ class IngestionPipeline:
                     .filter(Sample.run_id == run_id, Sample.sample_code == row.sample_code)
                     .one_or_none()
                 )
+                reported = reported_sample_fields(self._db, sample, sample_metadata)
                 try:
                     if sample is not None:
                         self._reconcile_assay_sample(
@@ -1706,7 +1708,12 @@ class IngestionPipeline:
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
                 stage_sample_import(
-                    self._db, sample, job.id, data_source_id, endpoints.get(row.sample_code)
+                    self._db,
+                    sample,
+                    job.id,
+                    data_source_id,
+                    reported,
+                    endpoints.get(row.sample_code),
                 )
                 samples_by_code[row.sample_code] = sample
 

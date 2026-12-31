@@ -1,5 +1,22 @@
 # Reading time-series exports
 
+## Unassigned channels
+
+A channel without an assigned metric belongs to the same workspace, source
+mapping and acquisition as any other channel. Its private column label never enters
+the shared catalog. PostgreSQL requires the source mapping and forbids a metric
+version, unit binding, review or evidence until reprocessing assigns the metric.
+Only the run plot and export include those channels. A saved layout decision is
+scoped to the source workspace and the parser, header, column and units.
+
+## Untimed sample readings
+
+Untimed sample or well readings stay on the sample import association with their
+original source rows, labels and units. This scopes replacement to a single source
+generation. Another file that dates the same physical sample cannot turn the untimed
+values into timed results. The run snapshot bounds the table like other companions
+and the export streams all readings.
+
 ## Coverage and calculation gaps
 
 A reviewed layout keeps each usable reading on its own clock. When a cell cannot be
@@ -53,6 +70,14 @@ elapsed hours do not wrap at midnight.
 Single-segment, tab-separated LabVIEW exports with a relative time axis use elapsed
 seconds. Comments remain in the source report. A disconnected probe marked `-9999`
 in this format supplies no numeric value.
+
+## Withdrawing and restoring files
+
+Taking out or restoring a file recomputes derived time zero from the earliest remaining
+timestamped source. Elapsed-only measurements and declared origins stay fixed. Other
+timestamped readings and sample times shift by the full difference between origins.
+If no timestamped source remains, the derived zero is cleared. Saved results retain
+their original input revision. See [source history](architecture.md#ingestion-layers-channel-rows-and-curation).
 
 ## Repeated sample results
 

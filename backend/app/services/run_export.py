@@ -58,8 +58,8 @@ from app.services.run_detail import export_run_detail
 from app.services.run_export_sources import (
     Source,
     SourceSelection,
-    curation_action_in_scope,
     delegated_allowed_run_ids,
+    live_curation_actions,
     resolve_sources,
 )
 from app.services.run_export_timeseries import (
@@ -803,9 +803,8 @@ def _curation_actions(
         CurationAction.workspace_id == run.workspace_id,
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
     )
-    for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
-        if not curation_action_in_scope(action, allowed_run_ids):
-            continue
+    actions = _keyset_rows(query, CurationAction.created_at, CurationAction.id)
+    for action in live_curation_actions(db, run, actions, allowed_run_ids):
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}
 
 

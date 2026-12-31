@@ -356,3 +356,22 @@ class MeasurementPointOverride(Base):
     row_index: Mapped[int] = mapped_column(Integer, primary_key=True)
     quality: Mapped[str | None] = mapped_column(String(20), nullable=True)
     value: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class RemovedSourceRow(Base):
+    """A row held outside the live generation until its file is put back."""
+
+    __tablename__ = "removed_source_rows"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["data_source_id", "workspace_id"],
+            ["data_sources.id", "data_sources.workspace_id"],
+            name="fk_removed_source_owner",
+            ondelete="CASCADE",
+        ),
+    )
+    data_source_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    row_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    workspace_id: Mapped[uuid.UUID]
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)

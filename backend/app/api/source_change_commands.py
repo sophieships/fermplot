@@ -1,0 +1,305 @@
+"""Review and publish changes to imported files."""
+
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.ingestion_queue import active_ingestion_job
+from app.api.version_input import Promotion, import_again, read_version
+from app.core.digests import payload_digest
+from app.core.run_status import RunStatus
+from app.core.source_interpretation import stored_interpretation
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.models.domain import AuditAction, DataSource, DataSourceKind, Run, TargetType, UploadedFile
+from app.schemas.source_changes import ConfirmSourceChange, SourceChange, SourceImpact, SourceReview
+from app.services.audit import stage_required_audit
+from app.services.audit_context import AuditContext
+from app.services.clock_alignment import visible_data_source
+from app.services.command_receipts import CommandContext, CommandResult
+from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_status_moves import publish_run_status
+from app.services.source_impact import live_metrics, sample_count, source_impact
+from app.services.source_removal import put_back, refresh_frame, take_out
+from app.services.source_versions import compare_source_versions
+
+__all__ = ["publish_change", "stage_change"]
+
+
+def _newer(source: DataSource) -> Refusal:
+    return Refusal(
+        RefusalKind.CONFLICT,
+        "newer_source_exists",
+        message=f"Restore the most recent version of {source.source_name} first.",
+    )
+
+
+def _changed() -> Refusal:
+    return Refusal(
+        RefusalKind.CONFLICT,
+        "source_review_changed",
+        message="The file or run changed. Review the change again.",
+    )
+
+
+def _move(
+    db: Session,
+    source: DataSource,
+    change: SourceChange,
+    runs: dict[UUID, Run],
+    audit: AuditContext,
+) -> tuple[Run, SourceImpact]:
+    name = (change.new_run_name or "").strip()
+    if bool(name) == (change.destination_id is not None) or change.destination_id == source.run_id:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "move_destination_required",
+            message="Choose another run or name a new one.",
+        )
+    if change.destination_id is not None:
+        destination = runs[change.destination_id]
+    else:
+        destination = Run(
+            workspace_id=source.workspace_id, name=name, timezone=source.interpretation_timezone
+        )
+        db.add(destination)
+        db.flush()
+        stage_required_audit(
+            db,
+            ctx=audit,
+            action=AuditAction.CREATE,
+            target_type=TargetType.RUN,
+            target_id=str(destination.id),
+            workspace_id=source.workspace_id,
+            after={"name": name},
+        )
+    if source.checksum is None or source.uploaded_file_id is None:
+        raise NotVisible()
+    upload = db.get_one(UploadedFile, source.uploaded_file_id)
+    origin = destination.origin_ts_utc
+    count = sample_count(db, destination)
+    new = import_again(
+        db,
+        destination,
+        upload,
+        source.checksum,
+        stored_interpretation(source),
+        source.source_profile_revision_id,
+        audit,
+        earlier=source,
+        rules_id=source.channel_rules_revision_id,
+    )
+    source.replaced_by_id = new.id
+    refresh_frame(db, destination)
+    impact = source_impact(db, destination, new)
+    return destination, impact.model_copy(
+        update={
+            "origin_before": origin,
+            "origin_after": destination.origin_ts_utc,
+            "samples": sample_count(db, destination) - count,
+        }
+    )
+
+
+def _idle(db: Session, source_id: UUID) -> None:
+    if active_ingestion_job(db, source_id) is not None:
+        raise Refusal(
+            RefusalKind.CONFLICT, "ingestion_already_active", message="Wait for import to finish."
+        )
+
+
+def stage_change(
+    db: Session,
+    workspace: UUID,
+    source_id: UUID,
+    change: SourceChange,
+    audit: AuditContext,
+    promotions: list[Promotion] | None = None,
+) -> tuple[Run, SourceReview, Run | None]:
+    source = visible_data_source(db, workspace, source_id)
+    if source.source_kind == DataSourceKind.EVENTS and change.action not in ("remove", "restore"):
+        raise NotVisible()
+    _idle(db, source_id)
+    swap_id = source.replaced_by_id
+    swap = visible_data_source(db, workspace, swap_id) if swap_id is not None else None
+    ids = {source.run_id}
+    if swap is not None:
+        ids.add(swap.run_id)
+    if change.action == "move" and change.destination_id is not None:
+        ids.add(change.destination_id)
+    runs = {
+        row.id: row
+        for row in db.scalars(
+            select(Run)
+            .where(Run.workspace_id == workspace, Run.id.in_(ids))
+            .order_by(Run.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    }
+    if runs.keys() != ids or (
+        source.uploaded_file_id is None and source.source_kind != DataSourceKind.EVENTS
+    ):
+        raise NotVisible()
+    run = runs[source.run_id]
+    if any(row.status == RunStatus.ARCHIVED for row in runs.values()):
+        raise Refusal(RefusalKind.CONFLICT, "run_archived", message="Restore this run first.")
+    db.refresh(source, with_for_update=True)
+    _idle(db, source_id)
+    if source.replaced_by_id != swap_id:
+        raise _changed()
+    restoring = change.action == "restore"
+    if restoring != (source.removed_at is not None):
+        raise _changed()
+    before = live_metrics(db, run)
+    samples = sample_count(db, run)
+    displaced = []
+    other = run
+    if restoring:
+        if swap is not None:
+            db.refresh(swap, with_for_update=True)
+            _idle(db, swap.id)
+            if swap.replaced_by_id is not None:
+                raise _newer(swap)
+            other = runs[swap.run_id]
+            if swap.removed_at is None:
+                metrics = live_metrics(db, other)
+                total = sample_count(db, other)
+                lost = source_impact(db, other, swap)
+                lost = lost.with_cleared_fields(*take_out(db, swap))
+                if other is not run:
+                    refresh_frame(db, other)
+                displaced.append(
+                    lost.model_copy(
+                        update={
+                            "samples": total - sample_count(db, other),
+                            "empty_metrics": sorted(metrics - live_metrics(db, other)),
+                            "origin_after": other.origin_ts_utc,
+                        }
+                    )
+                )
+            swap.replaced_by_id = source.id
+            source.replaced_by_id = None
+        put_back(db, source)
+    impact = source_impact(db, run, source)
+    destination = other if other is not run else None
+    receiving = None
+    if change.action == "move":
+        destination, receiving = _move(db, source, change, runs, audit)
+    comparison = None
+    if change.action in ("replace", "keep_both"):
+        if change.staged_file_id is None:
+            raise Refusal(
+                RefusalKind.INVALID, "version_file_required", message="Choose the new file."
+            )
+        new = read_version(db, run, source, change.staged_file_id, audit, promotions)
+        if change.action == "replace":
+            source.replaced_by_id = new.id
+        comparison = compare_source_versions(
+            db, source, new, carry=audit if change.action == "replace" else None
+        )
+        stage_required_audit(
+            db,
+            ctx=audit,
+            action=AuditAction.CREATE,
+            target_type=TargetType.UPLOAD,
+            target_id=str(new.uploaded_file_id),
+            workspace_id=workspace,
+            after={
+                "data_source_id": str(new.id),
+                "earlier_source_id": str(source.id),
+                "action": change.action,
+            },
+        )
+    if change.action in ("remove", "replace", "move"):
+        impact = impact.with_cleared_fields(*take_out(db, source))
+    refresh_frame(db, run)
+    impact = impact.model_copy(
+        update={
+            "origin_after": run.origin_ts_utc,
+            "samples": abs(sample_count(db, run) - samples),
+            "empty_metrics": sorted(before - live_metrics(db, run)),
+        }
+    )
+    if displaced and other is run:
+        displaced[0] = displaced[0].model_copy(
+            update={"empty_metrics": impact.empty_metrics, "origin_after": run.origin_ts_utc}
+        )
+    review = payload_digest(
+        [
+            source_id,
+            change.model_dump(include=set(SourceChange.model_fields)),
+            impact.model_dump(),
+            swap_id,
+            [item.model_dump() for item in displaced],
+            comparison.model_dump() if comparison else None,
+            receiving.model_dump() if receiving else None,
+        ]
+    )
+    return (
+        run,
+        SourceReview(
+            displaced=displaced,
+            impact=impact,
+            review=review,
+            comparison=comparison,
+            destination=receiving,
+        ),
+        destination,
+    )
+
+
+def publish_change(
+    db: Session,
+    ctx: CommandContext,
+    source_id: UUID,
+    change: ConfirmSourceChange,
+    promotions: list[Promotion],
+) -> CommandResult:
+    run, review, destination = stage_change(
+        db, ctx.workspace_id, source_id, change, ctx.audit, promotions
+    )
+    if review.review != change.review:
+        raise _changed()
+    removing = change.action in ("remove", "replace", "move")
+    publish_run_status(
+        db,
+        run,
+        ctx.audit,
+        source=RunStatus.COMPLETED if removing else RunStatus.DRAFT,
+        target=RunStatus.DRAFT if removing else RunStatus.COMPLETED,
+    )
+    touched = [run.id]
+    if destination is not None:
+        touched.append(destination.id)
+        publish_run_status(
+            db,
+            destination,
+            ctx.audit,
+            source=RunStatus.COMPLETED if change.action == "restore" else RunStatus.DRAFT,
+            target=RunStatus.DRAFT if change.action == "restore" else RunStatus.COMPLETED,
+        )
+    revisions = {
+        item.run_id: item.data_revision
+        for item in bump_run_data_revisions(db, workspace_id=ctx.workspace_id, run_ids=touched)
+    }
+    stage_required_audit(
+        db,
+        ctx=ctx.audit,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.DATA_SOURCE,
+        target_id=str(source_id),
+        workspace_id=ctx.workspace_id,
+        before={"removed": change.action == "restore"},
+        after={
+            "run_id": str(run.id),
+            "removed": removing,
+            "destination": str(destination.id) if destination is not None else None,
+            "action": change.action,
+            "displaced": [item.model_dump(mode="json") for item in review.displaced],
+            **review.impact.model_dump(mode="json"),
+        },
+    )
+    if destination is not None:
+        return CommandResult(200, "run", destination.id, revisions[destination.id], None)
+    return CommandResult(200, "data_source", source_id, revisions[run.id], None)

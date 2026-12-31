@@ -38,6 +38,7 @@ from app.models.domain import (
     AuditAction,
     CommandReceipt,
     DataSource,
+    DataSourceKind,
     IngestionJob,
     Run,
     TargetType,
@@ -136,7 +137,8 @@ def _job_detail(
         failure_kind=getattr(job, "failure_kind", None),
         error_code=_error_code(job),
         safe_error_message=_safe_error_message(job),
-        retry_allowed=_retry_allowed(job, principal),
+        removed=data_source.removed_at is not None,
+        retry_allowed=data_source.removed_at is None and _retry_allowed(job, principal),
         result=result,
         curation_action_id=(job.step_details or {}).get("worker", {}).get("curation_action_id"),
         job_attempt=getattr(job, "job_attempt", 0) or 0,
@@ -381,7 +383,7 @@ def _visible_source(db: Session, principal: Principal, source_id: UUID) -> DataS
         .filter(DataSource.id == source_id)
         .first()
     )
-    if data_source is None:
+    if data_source is None or data_source.source_kind == DataSourceKind.EVENTS:
         raise workspace_not_found()
     return data_source
 
