@@ -442,7 +442,7 @@ def test_nondetects_stay_in_the_sample_report_without_becoming_zero():
         [SAMPLE_CODE, HOURS, analyte("glucose"), analyte("lactate_conc")],
     )
     assay = read_samples(data, layout, timezone=None)
-    assert [row.value for row in assay.rows] == [1, 2, 0.1, 3]
+    assert [row.value for row in assay.rows] == [None, 1, None, 2, 0.1, 3]
     (group,) = assay.omissions
     assert [(item["cell"], item["text"]) for item in group["items"]] == [
         ("R2C3", "n.d."),
@@ -459,5 +459,5 @@ def test_early_non_detects_count_as_read_and_declared_markers_take_priority():
             missing=missing,
         )
         assay = read_samples(data, layout, timezone=None)
-        assert [r.value for r in assay.rows] == [0.9]
+        assert [r.value for r in assay.rows] == ([0.9] if missing else [None, None, 0.9])
         assert [g["count"] for g in assay.omissions] == ([] if missing else [2])

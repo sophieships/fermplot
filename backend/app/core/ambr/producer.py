@@ -20,6 +20,7 @@ from app.core.ambr.package import StationPackage
 from app.core.ambr.refusal import AmbrRefusal, echo
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin
+from app.core.layout_profile import LayoutRefusal, RecordingClock
 from app.core.record_producers import (
     HeaderResolution,
     HeaderResolver,
@@ -34,6 +35,7 @@ from app.core.source_file import SourceFileError, read_source_bytes
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import (
     TIMESTAMP_FORMAT_INVALID,
+    ParsedTimestamp,
     TimestampParseError,
     localize_strict,
 )
@@ -69,6 +71,7 @@ class Ambr250Producer:
         origin_kind: OriginKind | None = None,
     ) -> None:
         self.interpretation = interpretation
+        self.uploaded_at: datetime | None = None
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
         self._descriptors: dict[str, dict[str, str | None]] | None = None
@@ -180,7 +183,7 @@ class Ambr250Producer:
         except AmbrRefusal as e:
             logger.error("ambr250 parse refused the station ZIP: %s", e)
             return _failure(e.code, e.message, e.context)
-        except (TimestampParseError, DuplicateTimestampError) as e:
+        except (TimestampParseError, DuplicateTimestampError, LayoutRefusal) as e:
             logger.error("ambr250 parse rejected a timestamp: %s", e)
             return _failure(e.code, str(e), e.context)
 
@@ -189,6 +192,7 @@ class Ambr250Producer:
         instants: list[datetime] = []
         variables: list[dict[str, Any]] = []
         total_rows = 0
+        clock = RecordingClock(b"", None, self.uploaded_at)
         for descriptor in plan.members:
             path = str(descriptor["path"])
             variable_key = str(descriptor["variable_key"])
@@ -229,6 +233,10 @@ class Ambr250Producer:
                     row_number=record.ordinal + HEADER_LINES + 1,
                     column_name=shown_key,
                 )
+                if self.uploaded_at is not None:
+                    clock.place(
+                        ParsedTimestamp(ts_utc, timezone, None), record.ordinal + HEADER_LINES + 1
+                    )
                 earlier = first_at_instant.get(ts_utc)
                 if earlier is not None:
                     first_index, first_token = earlier
