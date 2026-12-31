@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
+from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
+from app.core.layout_profile.clock_review import FIRST_YEAR
 from app.core.layout_profile.column_names import (
     CORRECTED,
     INSTRUMENT,
@@ -25,7 +27,10 @@ from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import Cells
+from app.core.strict_timestamp import ParsedTimestamp
 
+_NO_MARKERS: frozenset[str] = frozenset()
+Clock = tuple[int, str | None]
 _REJECTED = re.compile(
     r"^(?:rejected|invalid|rejet[ée]e?|verworfen|ungültig|repeat(?:ed)? injection"
     r"|fail(?:ed)?|excluded)\b",
@@ -36,6 +41,47 @@ _REFERENCE = re.compile(
     r"|solvent blank|media blank)(?:[ _-]*\d+)?$",
     re.I,
 )
+
+
+_SEED = re.compile(r"(?<![a-z])(?:seed|inoculum|pre[ _-]?culture|n[ _-]?1)(?![a-z0-9])", re.I)
+
+
+def sample_prefix(label: str) -> str:
+    return re.sub(r"\d+$", "", label)
+
+
+def seed_stage(label: str) -> bool:
+    return bool(_SEED.search(label))
+
+
+def instants(
+    clocks: Mapping[int, TimeEncoding],
+    decimal: str,
+    tag: int | None,
+    index: int,
+    cells: Sequence[str],
+) -> Iterator[tuple[Clock, float]]:
+    for position, encoding in clocks.items():
+        text = cells[position]
+        if is_missing(text, _NO_MARKERS):
+            continue
+        if isinstance(encoding, Timestamp) and encoding.clock_column is not None:
+            text = join_clock(text, cells[encoding.clock_column])
+        try:
+            when = read_time(
+                encoding,
+                text,
+                decimal=decimal,
+                zone="UTC",
+                row_number=index + 1,
+                column_name="",
+            )
+        except CellRejected:
+            continue
+        # A reset reaches clock review before it can be mistaken for a second vessel.
+        if isinstance(when, ParsedTimestamp) and when.utc.year < FIRST_YEAR:
+            continue
+        yield (position, None if tag is None else cells[tag].strip()), moment(when)
 
 
 def _disposition(text: str) -> str | None:
@@ -185,16 +231,25 @@ def changed_labels(layout: LayoutProfile, rows: Iterable[Sequence[str]]) -> bool
         and c.reason == "text"
         and not c.repeated
     }
-    clocks = _clock_fields({i: c.time for i, c in enumerate(layout.columns) if c.role == "time"})
-    constants = {
+    times = {i: c.time for i, c in enumerate(layout.columns) if c.role == "time"}
+    clocks = _clock_fields(times)
+    one_run = {
         p
+        for p in columns
+        if isinstance(c := layout.columns[p], UnreadColumn) and c.one_run and layout.series is None
+    }
+    tag = next(iter(layout.positions("tag")), None)
+    previous: dict[Clock, float] = {}
+    prefixes: dict[int, str] = {}
+    constants = {
+        p: c.unit_text
         for p in columns
         if isinstance(c := layout.columns[p], UnreadColumn) and c.reason == "constant"
     }
     first: dict[int, str] = {}
     if not columns:
         return False
-    for cells in rows:
+    for index, cells in enumerate(rows):
         if (
             layout.unread_rows
             and layout.unread_rows.reading is not None
@@ -211,9 +266,22 @@ def changed_labels(layout: LayoutProfile, rows: Iterable[Sequence[str]]) -> bool
                 return True
         if any(rule.holds(cells[rule.column]) for rule in rules):
             continue
+        if one_run and any(cells[c].strip() for c in times):
+            for clock, when in instants(times, layout.number.decimal, tag, index, cells):
+                if clock in previous and when <= previous[clock]:
+                    return True
+                previous[clock] = when
+            for p in one_run:
+                value = cells[p].strip()
+                if p in samples and value:
+                    prefix = sample_prefix(value)
+                    if prefixes.setdefault(p, prefix) != prefix:
+                        return True
+                elif seed_stage(value):
+                    return True
         instant = tuple(cells[c].strip() for c in clocks) if samples else ()
         for p, seen in samples.items():
             value = cells[p].strip()
             if value and seen.setdefault(value, instant) != instant:
                 return True
-    return False
+    return any(unit is not None and first.get(p) != unit for p, unit in constants.items())

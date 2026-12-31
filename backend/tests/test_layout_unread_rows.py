@@ -40,7 +40,13 @@ TEXT = {"role": "unread", "reason": "text"}
 FEED = {"column": 1, "texts": ["BC12_Feed"]}
 STALE = {"column": 1, "texts": ["BC13_Feed", "BC12_Feed"]}
 CSV_FIND = ["Strain", "Sample", "Time (h)", "Glucose (g/L)", "Ethanol (g/L)"]
-CSV_COLUMNS = [{"role": "unread", "reason": "constant"}, TEXT, HOURS, value(2), value(2)]
+CSV_COLUMNS = [
+    {"role": "unread", "reason": "constant"},
+    {**TEXT, "one_run": True},
+    HOURS,
+    value(2),
+    value(2),
+]
 CSV_ROWS = [
     "BC12,BC12_1,0,40.1,0",
     "BC12,BC12_2,24,30.5,4.2",
@@ -310,22 +316,24 @@ def test_a_draft_asks_to_leave_out_the_rows_with_readings_and_no_time(kind):
 
 
 @pytest.mark.parametrize(
-    ("rows", "refusal"),
+    ("rows", "refusal", "questions"),
     [
-        ([*CSV_ROWS[:2], ",BC12_Feed,,,", *CSV_ROWS[3:5]], None),
-        ([*CSV_ROWS, "BC12,BC12_Feed,96,10,15"], "time_missing"),
-        ([*CSV_ROWS[:5], ",,,400,0"], "time_missing"),
-        ([*CSV_ROWS[:5], ",99,,400,0"], "time_missing"),
+        ([*CSV_ROWS[:2], ",BC12_Feed,,,", *CSV_ROWS[3:5]], None, []),
+        ([*CSV_ROWS, "BC12,BC12_Feed,96,10,15"], "time_missing", ["series"]),
+        ([*CSV_ROWS[:5], ",,,400,0"], "time_missing", []),
+        ([*CSV_ROWS[:5], ",99,,400,0"], "time_missing", []),
     ],
     ids=["no reading without a time", "text of a timed row", "unlabelled", "numeric label"],
 )
-def test_no_rows_are_offered_unread_unless_one_text_column_labels_only_them(rows, refusal):
+def test_no_rows_are_offered_unread_unless_one_text_column_labels_only_them(
+    rows, refusal, questions
+):
     data = _csv(rows)
     proposal = propose(data)
 
     result = execute(data, _answered(proposal, "unread"), timezone=None)
 
-    assert not proposal.questions
+    assert [q.kind for q in proposal.questions] == questions
     groups = result["metadata"]["accounting"].get("omissions", [])
     assert [group["code"] for group in groups] == ([refusal] if refusal else [])
 

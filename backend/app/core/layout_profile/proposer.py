@@ -396,6 +396,10 @@ class _Draft:
         )
         if question is not None:
             self.questions.append(question)
+        for decision in labels.defaults:
+            for p in decision.columns:
+                path = f"columns.{p}"
+                self.fields[path] = {**self.fields[path], "one_run": True}
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
         unread = labels.question or unread_question(self.sheet, drafted, clocks, self.decimal)
         if unread is not None:
@@ -419,7 +423,13 @@ def propose_sheet(sheet: Sheet) -> Proposal:
     """Draft a table from parsed cells."""
     builder = _Draft(sheet)
     if sheet.header_index < 0:
-        return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)
+        return unnamed_proposal(
+            builder.fields,
+            builder.questions,
+            builder.filled,
+            builder.decimal,
+            builder.formats.defaults,
+        )
     if sheet.end_row is not None:
         builder.fields["header.end_row"] = sheet.end_row
     if sheet.tables:

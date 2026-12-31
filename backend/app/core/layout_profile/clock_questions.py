@@ -83,7 +83,7 @@ def clocks_for(position: int, clocks: list[int]) -> list[int]:
 def preferred_clock(
     sheet: Sheet, filled: list[Cells], typings: dict[int, TimeTyping], decimal: str
 ) -> int | None:
-    """Prefer a complete named clock when the other is sparse or gives the same times."""
+    """Prefer a complete named clock when every shared time agrees."""
     if len(typings) != 2:
         return None
     left, right = sorted(typings)
@@ -135,6 +135,4 @@ def preferred_clock(
                 point = next(spare, None)
         except CellRejected:
             return None
-    if equivalent or (len(filled[other]) < count and not names_clock(sheet.header[other])):
-        return primary
-    return None
+    return primary if equivalent else None
