@@ -27,6 +27,7 @@ _PARTITION_MODULES = (
     "run_calibrations",
     "run_gas",
     "run_opening_amounts",
+    "run_quantities",
     "run_events",
     "run_solutions",
     "run_volumes",

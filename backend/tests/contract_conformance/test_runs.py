@@ -37,6 +37,12 @@ OPENING = {"species": "product", "reason": "Absent at inoculation"}
 SOLUTION = {"name": "Feed", "lines": []}
 REASON = {"change_reason": "correction"}
 BODIES = {
+    "POST /api/runs/{run_id}/quantities": {"action": "recompute", "current_job_id": str(uuid4())},
+    "POST /api/runs/{run_id}/quantities/preview": {
+        "input": {"source_kind": "measurements", "metric_id": str(uuid4())},
+        "output": {"unit_id": str(uuid4())},
+        "calculation": {"method": "last:v1"},
+    },
     "PATCH /api/runs/{run_id}": {"description": None, **REASON},
     "PUT /api/runs/{run_id}/operation-mode": {"operation_mode": None, **REASON},
     "POST /api/runs/{run_id}/events": {"event_type": ""},

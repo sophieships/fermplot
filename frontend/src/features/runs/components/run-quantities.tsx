@@ -22,7 +22,7 @@ function windowLabel(window: Value['window']) {
   return `${window.start_hours} to ${window.end_hours} h`;
 }
 
-export function QuantityResult({ value }: { value: Value }) {
+function QuantityResult({ value }: { value: Value }) {
   const { result, spec, unit, interval, window } = value;
   const display = scalarDisplay(result, { symbol: unit, dimensionless: spec.output.dimensionless });
   const method =
