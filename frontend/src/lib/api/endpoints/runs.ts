@@ -184,6 +184,9 @@ export const runsAPI = {
       { ...config, params: undefined }
     ),
 
+  comparisonMetrics: (runIds: string[], config: RequestConfig = {}) =>
+    openapiRequest('post', '/api/runs/compare/metrics', { body: { run_ids: runIds } }, config),
+
   compare: async (
     request: Omit<RunComparisonRequest, 'series_representation'>,
     config: RequestConfig = {}

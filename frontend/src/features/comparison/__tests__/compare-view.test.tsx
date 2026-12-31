@@ -16,6 +16,7 @@ import {
   comparison,
   fakeTimerUser,
   followUrl,
+  METRICS,
   plottedRequests,
   RUN_A,
   RUN_B,
@@ -78,7 +79,7 @@ describe('CompareView', () => {
   });
 
   it('shows a metrics failure and retries the catalog request', async () => {
-    api.on('post', COMPARE, refusal(503, 'metrics unavailable'));
+    api.on('post', METRICS, refusal(503, 'metrics unavailable'));
     await renderView(<CompareView />);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('metrics unavailable');
@@ -119,7 +120,7 @@ describe('CompareView', () => {
 
   it('reserves the panels the catalog resolved to, not a fixed four', async () => {
     serveCompare(api, (body) =>
-      body.max_points_per_series === 10
+      !body.series_representation
         ? comparison([series(RUN_A), series(RUN_B)])
         : new Promise(() => undefined)
     );
@@ -216,7 +217,7 @@ describe('CompareView', () => {
   });
 
   describe('reconnecting with an expired metric list that lost the plotted metric', () => {
-    const metricLists = () => compared(api).filter((body) => body.max_points_per_series === 10);
+    const metricLists = () => api.requestsTo('post', METRICS);
 
     async function openPinnedLink() {
       await renderWithProviders(<CompareView />, {
@@ -228,7 +229,7 @@ describe('CompareView', () => {
     function loseMetric() {
       const respond = comparison([series(RUN_A), series(RUN_B)]);
       serveCompare(api, (body) =>
-        body.max_points_per_series === 10 ? { ...respond, metrics: [] } : respond
+        !body.series_representation ? { ...respond, metrics: [] } : respond
       );
     }
 
@@ -293,7 +294,7 @@ describe('CompareView', () => {
     await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     serveCompare(api, (body) =>
-      body.max_points_per_series === 10
+      !body.series_representation
         ? refusal(503, 'metrics unavailable')
         : comparison([series(RUN_A), series(RUN_B)])
     );

@@ -279,7 +279,7 @@ def test_runs(
 
 
 def _names_missing_target(case, response, identifiers, acquisition_ids, study):
-    if case.operation.path == "/api/runs/compare/pca":
+    if case.operation.path in ("/api/runs/compare/pca", "/api/runs/compare/metrics"):
         return response.json() == {"detail": {"code": "comparison_runs_not_found"}} and any(
             key not in {str(run) for run in study.run_ids} for key in case.body["run_ids"]
         )
@@ -371,6 +371,19 @@ def run_requests(series_study, authed_client, principal_factory):
         "job_id": str(uuid4()),
     }
     return client, headers, rows
+
+
+def test_compare_metric_list_matches_the_elapsed_plot(series_study, authed_client):
+    client = authed_client(series_study)
+    headers = authorized_headers(series_study.actor)
+    body = {"run_ids": list(map(str, series_study.run_ids))}
+    catalog = send(client, headers, "POST /api/runs/compare/metrics", body=body)
+    plotted = send(
+        client, headers, "POST /api/runs/compare", body={**body, **V2, "event_anchor_kind": None}
+    )
+    assert catalog.status_code == plotted.status_code == 200
+    assert catalog.json()["metrics"]
+    assert catalog.json() == {key: plotted.json()[key] for key in ("metrics", "events", "runs")}
 
 
 def test_seed_transfer_appears_in_workspace_links(series_study, authed_client):
