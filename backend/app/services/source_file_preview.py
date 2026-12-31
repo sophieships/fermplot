@@ -407,9 +407,6 @@ def _read_preview(
         accounting=AccountingRead(
             total_rows=metadata["total_rows"],
             omissions=omission_page(metadata["accounting"].get("omissions", []), omission_offset),
-            missing_channels=sorted(
-                set(metadata["accounting"].get("omitted_channels", ())) - gathered.keys()
-            ),
             first_column=metadata["first_column"],
             preamble_sample=metadata["preamble_sample"],
             selected_sample=_selected_sample(

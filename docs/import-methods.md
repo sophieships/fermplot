@@ -9,7 +9,9 @@ Blank rows and rows outside the selection provide no evidence of coverage. A clo
 restart or a change of vessel still requires a corrected layout.
 
 The preview, run sources and every export manifest list omitted readings by reason with their
-original text and coordinates. A missing timestamp cannot be localized to a calculation
+original text and coordinates. When a time is known, an unreadable value retains
+its time and original text with no number. For an unreadable clock, increasing
+neighboring times bound its possible interval. A missing timestamp cannot be localized to a calculation
 window. The affected channel is therefore withheld across its full span from response and
 balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
 An omitted peak could otherwise lower a maximum by the entire observed range. No value
@@ -29,7 +31,8 @@ percentage points in unit `%`. Text such as `29%` already states percentage poin
 Plain cells among percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
-numeric censoring bounds and list non-detects. Compare warns when any sample of the metric was omitted.
+numeric censoring bounds. A non-detect or explicit missing marker such as `#N/A`
+keeps its text and time. An empty cell supplies no endpoint candidate. Compare warns when any sample of the metric was omitted.
 
 ## Dates and elapsed time
 
@@ -72,7 +75,7 @@ Two results compete only when the sample, time and every other label match
 and both rows hold a number for the same analyte. Complementary columns contribute
 their own results. Different detectors or methods retain separate readings.
 Assays without repeat labels use source order to distinguish these results.
-The reader keeps the first copy of an identical result. A conflict
+The reader keeps the first copy of an identical row, including rows with missing or censored results. A conflict
 requires a choice among the source rows. The choice is tied to the recorded rows and
 their contents. A changed result needs a new decision.
 

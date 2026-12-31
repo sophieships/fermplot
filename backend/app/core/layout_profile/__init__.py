@@ -46,7 +46,7 @@ from app.core.layout_profile.grammar import (
 )
 from app.core.layout_profile.matching import Known, match, unreviewed_quality
 from app.core.layout_profile.named_columns import schema_header
-from app.core.layout_profile.numbers import header_parts
+from app.core.layout_profile.numbers import NONDETECTS, header_parts
 from app.core.layout_profile.proposal import Proposal, QuestionKind, answer
 from app.core.layout_profile.proposer import propose, propose_sheet
 from app.core.layout_profile.quality_proposal import quality_signal
@@ -123,6 +123,7 @@ __all__ = [
     "MAX_SHEET_NAME_CHARS",
     "METRIC_CODE_CHARS",
     "NUL",
+    "NONDETECTS",
     "NumberFormat",
     "Omissions",
     "Proposal",
