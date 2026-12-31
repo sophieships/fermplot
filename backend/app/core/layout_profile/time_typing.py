@@ -16,8 +16,7 @@ from app.core.layout_profile.columns import (
     TimestampFormat,
 )
 from app.core.layout_profile.proposal import Cell, QuestionKind
-from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME
-from app.core.layout_profile.sniff import TIMEISH
+from app.core.layout_profile.sections import STAMP_NAME, TIME_NAME, TIMEISH
 from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
 
 EVIDENCE_CELLS = 3
