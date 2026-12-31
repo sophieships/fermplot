@@ -214,3 +214,25 @@ def test_csv_serial_dates_offer_the_excel_epoch_before_elapsed_units():
     layout = answer(draft, {q.id: q.options[0].id})
     rows = execute(data, layout, timezone="UTC")["raw_records"]
     assert rows[0]["ts_utc"] == datetime.fromisoformat("2023-03-15T12:00:00Z")
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["IVCD (10^6 cell day/mL)", "Productivity (g/L/hour)", "Rate [g/(L day)]", "Day 3", "mL/day"],
+)
+def test_a_time_word_in_a_measured_unit_does_not_start_a_new_clock(header):
+    data = f"Time (h),{header},Diameter (um)\n0,0.5,15\n24,0.9,16\n".encode()
+    records = execute(data, answer(propose(data), {}), timezone="UTC")["raw_records"]
+    assert [(row["time_hours"], row["value_numeric"]) for row in records] == [
+        (0, 0.5),
+        (0, 15),
+        (24, 0.9),
+        (24, 16),
+    ]
+
+
+@pytest.mark.parametrize("header", ["Culture day", "Age (days)", "Days post inoculation", "Tag"])
+def test_a_day_column_is_the_clock(header):
+    data = f"{header},pH\n0,7\n1.5,6.8\n".encode()
+    records = execute(data, answer(propose(data), {}), timezone="UTC")["raw_records"]
+    assert [row["time_hours"] for row in records] == [0, 36]
