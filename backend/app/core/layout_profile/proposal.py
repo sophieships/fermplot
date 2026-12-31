@@ -229,6 +229,8 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
         raise _invalid(f"No question has the id {echo(unknown[0])!r}", question=echo(unknown[0]))
     fields = dict(proposal.fields)
     for question in proposal.questions:
+        if question.options[0].id == "unplaced" and fields.get("series") is None:
+            continue
         if question.id not in answers:
             raise _invalid(f"Question {question.id} is not answered", question=question.id)
         fields.update(_applied(question, answers[question.id]))
