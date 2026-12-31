@@ -19,6 +19,7 @@ from app.core.layout_profile.container import (
     loose_cells,
     split_lines,
 )
+from app.core.layout_profile.draft_rows import PackedRows
 from app.core.layout_profile.grammar import (
     DelimitedContainer,
     Delimiter,
@@ -35,6 +36,7 @@ from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
 SAMPLE_LINES = 2_000
+DRAFT_ROWS = 2_000
 DATA_RUN = 4
 DATA_SHARE = 3
 UNIT_TOKEN_CHARS = 24
@@ -54,7 +56,9 @@ class Sheet:
         header_index: The zero-based line of the header row, or of a two-row header's names.
         header: The header cells, trimmed.
         units: The units row's cells, when the header has one below it.
-        rows: Each non-blank data row's zero-based line and cells.
+        rows: Non-blank rows with zero-based line numbers, limited to the display sample
+            when the full table is held in packed columns.
+        packed: Replayable columns for larger delimited drafts.
         typed: The lines of each header position's cells a workbook stores as numbers.
         times: The time encoding of each column whose stored cell types settle it.
         groups: A two-row header's group label over each position.
@@ -82,6 +86,11 @@ class Sheet:
     stray: frozenset[int] = frozenset()
     label: Callable[[int, int], str] | None = None
     leading: tuple[tuple[int, list[str]], ...] = ()
+
+    packed: PackedRows | None = None
+
+    def all_rows(self) -> Iterator[tuple[int, list[str]]]:
+        return iter(self.rows if self.packed is None else self.packed)
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
@@ -199,9 +208,17 @@ def _units_row(lines: list[str], char: str, width: int, found: int) -> tuple[int
 
 
 def read_sheet(
-    data: bytes, header_row: int | None = None, *, draft: bool = False, stop: Event | None = None
+    data: bytes,
+    header_row: int | None = None,
+    *,
+    draft: bool = False,
+    header_only: bool = False,
+    stop: Event | None = None,
 ) -> Sheet:
     """Return the table a delimited export holds, its header at ``header_row`` when given.
+
+    For a draft, larger tables keep their complete data in replayable columns.
+    Header-only matching checks the same rows and discards their contents.
 
     Raises:
         LayoutRefusal: ``layout_not_tabular`` when the bytes are not text or hold no
@@ -229,13 +246,21 @@ def read_sheet(
     units = None
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
-    # Bound proposal inference by both rows and cells, but validate every line.
+    packed = None
     body = []
-    limit = min(SAMPLE_LINES, 100_000 // width) if draft else len(lines)
+    limit = min(DRAFT_ROWS, 100_000 // width) if draft else len(lines)
     for index, cells in rows:
         if stop and stop.is_set():
             raise CancelledError
-        if cells is not None and len(body) < limit:
+        if cells is None or header_only:
+            continue
+        if len(body) < limit:
             body.append((index, cells))
+            continue
+        if packed is None:
+            packed = PackedRows(width, stop)
+            for i, row in body:
+                packed.append(i, row)
+        packed.append(index, cells)
     container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
-    return Sheet(container, header_index, header, units, tuple(body))
+    return Sheet(container, header_index, header, units, tuple(body), packed=packed)
