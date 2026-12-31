@@ -8,7 +8,7 @@ from typing import Any, get_args
 
 from app.core.layout_profile.cells import is_missing, join_clock, trailing_unit
 from app.core.layout_profile.columns import Timestamp
-from app.core.layout_profile.numbers import looks_measured, number_formats
+from app.core.layout_profile.numbers import decimal_evidence, looks_measured
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -109,31 +109,12 @@ class _Draft:
         return tuple(Cell(index + 1, position, text) for index, text in cells)
 
     def _decimal(self) -> str:
-        comma_count = point_count = 0
-        commas: list[Cell] = []
-        points: list[Cell] = []
-        for position, cells in enumerate(self.filled):
-            typed = self.sheet.typed.get(position, frozenset())
-            for index, text in cells:
-                if index in typed:
-                    continue
-                if not ("," in text or "." in text):
-                    continue
-                comma, point = number_formats(text)
-                if not (comma or point):
-                    continue
-                if comma and point:
-                    evidence = commas if "," in text else points
-                elif comma:
-                    comma_count += 1
-                    evidence = commas
-                else:
-                    point_count += 1
-                    evidence = points
-                if len(evidence) < EVIDENCE_CELLS:
-                    evidence.append(Cell(index + 1, position, text))
+        comma_count, point_count, ambiguous, commas, points = decimal_evidence(
+            self.filled, self.sheet.typed, EVIDENCE_CELLS
+        )
         decimal = "," if comma_count > point_count else "."
         self.shown = tuple(commas + points)
+        self.ambiguous = ambiguous
         self.mixed = bool(comma_count and point_count)
         if self.mixed:
             return decimal
@@ -142,10 +123,29 @@ class _Draft:
             other = "." if commas else ","
             options = [
                 Option(decimal, f"Decimal {decimal!r}", {"number.decimal": decimal}),
-                Option("grouping", "Digit grouping", {"number.decimal": other}),
+                Option(
+                    "grouping", "Digit grouping", {"number.decimal": other, "number.grouping": True}
+                ),
             ]
             self._ask("decimal", (), options, self.shown)
         else:
+            mark = "," if decimal == "." else "."
+            if mark in ambiguous:
+                self._ask(
+                    "decimal",
+                    (),
+                    [
+                        Option(
+                            "omit",
+                            f"Leave out ambiguous {mark!r} values",
+                            {"number.grouping": False},
+                        ),
+                        Option(
+                            "grouping", f"Use {mark!r} for thousands", {"number.grouping": True}
+                        ),
+                    ],
+                    (ambiguous[mark],),
+                )
             self.fields["number.decimal"] = decimal
             self.evidence["number.decimal"] = self.shown
         return decimal
@@ -164,7 +164,16 @@ class _Draft:
             self.decimal, f"Decimal {self.decimal!r}", {"number.decimal": self.decimal}
         )
         options = [drafted, Option(other, f"Decimal {other!r}", sets)]
-        self._ask("decimal", (), options, self.shown)
+        for mark in self.ambiguous:
+            separator = "." if mark == "," else ","
+            options.append(
+                Option(
+                    f"group_{mark}",
+                    f"Decimal {separator!r}, thousands {mark!r}",
+                    {"number.decimal": separator, "number.grouping": True},
+                )
+            )
+        self._ask("decimal", (), options, tuple(self.ambiguous.values()) + self.shown)
 
     def _clock_option(
         self, option_id: str, label: str, chosen: list[int], values: list[int], clocks: list[int]

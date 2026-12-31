@@ -239,6 +239,7 @@ class SourceFilePreviewRequest(Closed):
     """The layout profile and channel rules to read a staged file under, and its zone."""
 
     layout_profile: dict[str, Any]
+    omission_offset: int = Field(default=0, ge=0, strict=True)
     channels: ChannelRules = Field(default_factory=dict)
     timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
 
@@ -309,7 +310,14 @@ class OmittedReading(Closed):
     time_text: str
 
 
+class OmissionCount(Closed):
+    channel: str
+    text: str
+    count: int
+
+
 class ImportOmission(Closed):
+    common: list[OmissionCount] = Field(default_factory=list, exclude_if=lambda v: not v)
     code: str
     reason: str
     sheet: str | None
@@ -333,6 +341,7 @@ class AccountingRead(Closed, ResponseModel):
     header_row: int
     units_row: int | None
     omissions: list[ImportOmission] = Field(default_factory=list, exclude_if=lambda v: not v)
+    missing_channels: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     rows_lost: int = Field(default=0, exclude_if=lambda v: not v)
     rows_read: int
     rows_excluded: int
@@ -394,6 +403,8 @@ class SourceFileSeriesRead(Closed):
 
 class SpecifiedSchemaRequest(Closed):
     """A worksheet choice and explicit, per-header acceptances for this file."""
+
+    omission_offset: int = Field(default=0, ge=0, strict=True)
 
     timezone: str = Field(min_length=1, max_length=TIMEZONE_CHARS)
     sheet: str | None = Field(default=None, min_length=1, max_length=31)

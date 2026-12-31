@@ -1,7 +1,9 @@
 """Decimal and digit-grouping evidence for reviewed tables."""
 
 import re
+from collections.abc import Mapping
 
+from app.core.layout_profile.proposal import Cell
 from app.core.numeric_cells import CellReading, read_cell
 
 _GROUPED = {
@@ -13,6 +15,16 @@ _GROUPED = {
     for decimal, other in ((".", ","), (",", "."))
 }
 NONDETECTS = frozenset({"nd", "n.d.", "n.d", "not detected", "b.d.l.", "bdl", "<lod", "<loq"})
+
+
+def single_group(text: str, decimal: str) -> bool:
+    token = measurement_token(text).lstrip("<>≤≥").strip()
+    separator = "," if decimal == "." else "."
+    return (
+        decimal not in token
+        and token.count(separator) == 1
+        and _GROUPED[decimal].fullmatch(token) is not None
+    )
 
 
 def ungroup(text: str, decimal: str) -> str:
@@ -50,3 +62,35 @@ def looks_measured(text: str, decimal: str) -> bool:
         return True
     comma, point = number_formats(text)
     return point if decimal == "." else comma
+
+
+def decimal_evidence(
+    filled: list[list[tuple[int, str]]], typed_cells: Mapping[int, frozenset[int]], limit: int
+) -> tuple[int, int, dict[str, Cell], list[Cell], list[Cell]]:
+    comma_count = point_count = 0
+    ambiguous: dict[str, Cell] = {}
+    commas: list[Cell] = []
+    points: list[Cell] = []
+    for position, cells in enumerate(filled):
+        typed = typed_cells.get(position, frozenset())
+        for index, text in cells:
+            if index in typed:
+                continue
+            if not ("," in text or "." in text):
+                continue
+            comma, point = number_formats(text)
+            if not (comma or point):
+                continue
+            if comma and point:
+                mark = "," if "," in text else "."
+                ambiguous.setdefault(mark, Cell(index + 1, position, text))
+                evidence = commas if mark == "," else points
+            elif comma:
+                comma_count += 1
+                evidence = commas
+            else:
+                point_count += 1
+                evidence = points
+            if len(evidence) < limit:
+                evidence.append(Cell(index + 1, position, text))
+    return comma_count, point_count, ambiguous, commas, points

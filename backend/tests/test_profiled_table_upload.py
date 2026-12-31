@@ -245,7 +245,12 @@ def test_a_wrong_decimal_reaches_the_job_without_losing_other_readings(ingest_en
     _run_worker()
     detail = _job(client, ingest_env, response.json()["job_id"])
     assert detail["status"] == "completed"
-    (group,) = detail["step_details"]["parse"]["omissions"]
+    assert detail["result"]["omitted_readings"] == 1
+    assert "omissions" not in detail["step_details"]["parse"]
+    sources = client.get(
+        f"/api/runs/{run_id}/data-sources", headers={"Authorization": ingest_env}
+    ).json()
+    (group,) = sources["data_sources"][0]["omissions"]
     assert group["items"][0]["text"] == "37.1"
     assert [r[2] for r in _records(detail["id"]) if r[1] == TEMP] == [37.0, 37.2]
 

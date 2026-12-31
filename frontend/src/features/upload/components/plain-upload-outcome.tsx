@@ -5,6 +5,7 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
 import type { FileUploadResponse } from '@/lib/api/endpoints/upload';
+import { countLabel } from '@/lib/count-label';
 import {
   type QueuedUpload,
   type UploadCompletion,
@@ -83,9 +84,13 @@ export function UploadCompleteAlert({
   profile?: SourceProfileReference | null;
 }): React.ReactElement {
   return (
-    <Alert variant="success" size="lg" className="mt-4">
+    <Alert variant={response.omitted_readings ? 'warning' : 'success'} size="lg" className="mt-4">
       <AlertTitle className="mb-2">
-        {response.is_duplicate ? 'Duplicate upload recognized' : 'Ingestion complete'}
+        {response.omitted_readings
+          ? `Imported with ${countLabel(response.omitted_readings, 'reading')} left out`
+          : response.is_duplicate
+            ? 'Duplicate upload recognized'
+            : 'Ingestion complete'}
       </AlertTitle>
       <AlertDescription size="sm" className="block">
         {response.is_duplicate ? (

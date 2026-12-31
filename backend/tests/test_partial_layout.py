@@ -1,6 +1,7 @@
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.proposer import propose
-from tests.layout_profile_fixtures import HOURS, profile, value
+from tests.layout_profile_fixtures import HOURS, profile, timestamp, value
+from tests.workbook_fixtures import Cell, one_sheet, sheet_profile
 
 
 def test_partial_layout_keeps_siblings_and_groups_original_text():
@@ -31,3 +32,32 @@ def test_most_rows_unreadable_refuses_even_with_many_blank_lines():
     result = execute(b"Time (h),pH\n0,7\n,8\n\n\n\n2,error\n", layout, timezone=None)
     assert result["raw_records"] == []
     assert result["error_context"]["rows_lost"] == 2
+
+
+def test_an_impossible_month_refuses_a_whole_column_of_plausible_swapped_dates():
+    data = b"Date,pH\n10/05/2026 01:00,6\n11/05/2026 01:00,7\n13/05/2026 01:00,8\n"
+    layout = profile(["Date", "pH"], [timestamp("mm/dd/yyyy hh:mm"), value()])
+    result = execute(data, layout, timezone="UTC")
+    assert result["raw_records"] == []
+    assert (result["error_code"], result["error_context"]["row"]) == (
+        "timestamp_calendar_invalid",
+        4,
+    )
+
+
+def test_workbook_errors_and_uncached_formulas_leave_their_neighbors_intact():
+    rows = [
+        ["Time (h)", "pH", "DO"],
+        [0, 7, Cell("#N/A", error=True)],
+        [1, Cell(formula="7*2"), 35],
+        [2, Cell("#DIV/0!", error=True), 33],
+    ]
+    layout = sheet_profile(["Time (h)", "pH", "DO"], [HOURS, value(), value()])
+    result = execute(one_sheet(rows), layout, timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 35, 33]
+    errors, formulas = result["metadata"]["accounting"]["omissions"]
+    assert [(item["cell"], item["text"]) for item in errors["items"]] == [
+        ("'Vessel 1'!C2", "#N/A"),
+        ("'Vessel 1'!B4", "#DIV/0!"),
+    ]
+    assert formulas["items"][0]["text"] == "=7*2"

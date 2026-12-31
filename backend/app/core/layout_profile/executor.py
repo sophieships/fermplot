@@ -23,9 +23,9 @@ from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
 from app.core.layout_profile.records import place_records, raw_record
 from app.core.layout_profile.refusal import (
-    LAYOUT_DISPLAY_SCALED,
+    LAYOUT_CELL_ERROR,
+    LAYOUT_FORMULA_UNCACHED,
     LAYOUT_IDENTIFIER_CHANGED,
-    LAYOUT_PROFILE_INVALID,
     LAYOUT_SERIES_KEY_MISSING,
     LAYOUT_SEVERAL_SERIES,
     LAYOUT_TAG_MISSING,
@@ -37,7 +37,13 @@ from app.core.layout_profile.refusal import (
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Omissions, Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
-from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, measurement
+from app.core.layout_profile.workbook_cells import (
+    Cell,
+    cell_text,
+    cell_time,
+    check_epoch,
+    measurement,
+)
 from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
@@ -76,7 +82,7 @@ class _Execution:
         self.unit_position = next(iter(profile.positions("unit")), None)
         self.units = wide_units(profile, table, self.missing)
         self.records: list[RawRecord] = []
-        self.implicit_percent: dict[str, bool] = {}
+        self.percents = table.percents if isinstance(table, SheetTable) else set()
         self.clocks: dict[object, tuple[int, str, float]] = {}
         self.first_at_instant: dict[tuple[str, datetime], int] = {}
         self.identifiers: dict[int, tuple[int, str]] = {}
@@ -84,6 +90,9 @@ class _Execution:
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
         self.omissions = Omissions()
         self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
+
+    def read_count(self) -> int:
+        return len(self.records)
 
     def _value_column(self, position: int) -> ValueColumn:
         column = self.profile.columns[position]
@@ -149,11 +158,11 @@ class _Execution:
             elif self.unread.holds(index, cells):
                 self.counts["rows_unread"] += 1
             elif self._selected(index, cells):
-                before, lost = len(self.records), self.omissions.count
+                before, lost = self.read_count(), self.omissions.count
                 for day, clock in pairs.items():
                     cells[day] = join_clock(cell_text(cells[day]), cell_text(cells[clock]))
                 self._read_row(index, cells)
-                if len(self.records) > before:
+                if self.read_count() > before:
                     self.omissions.kept_rows += 1
                 elif self.omissions.count > lost:
                     self.omissions.lost_rows += 1
@@ -219,12 +228,27 @@ class _Execution:
             )
         return True
 
+    def _fault(self, index: int, position: int, text: str, field: str) -> LayoutRefusal:
+        if text.startswith("="):
+            return self._refuse(
+                LAYOUT_FORMULA_UNCACHED,
+                "is a formula with no cached value",
+                index,
+                position,
+                text,
+                field,
+            )
+        return self._refuse(LAYOUT_CELL_ERROR, "is an Excel error", index, position, text, field)
+
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         tag = self._tag(index, cells) if self.long else None
         times: dict[int, When | LayoutRefusal | None] = {}
         for position in self.times:
             cell = cells[position]
             text = cell_text(cell)
+            if self.table.flagged(index, position):
+                times[position] = self._fault(index, position, text, self._time_field(position))
+                continue
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 times[position] = None
                 continue
@@ -233,6 +257,7 @@ class _Execution:
                     self._time_column(position).time,
                     cell,
                     decimal=self.profile.number.decimal,
+                    grouping=self.profile.number.grouping,
                     zone=clock_zone(self._time_column(position).time, self.find, self.timezone),
                     row_number=index + 1,
                     column_name=self.find[position],
@@ -313,6 +338,8 @@ class _Execution:
                 self._time_field(time_position),
                 value_column=echo(self.find[position]),
             )
+        if self.table.flagged(index, position):
+            when = self._fault(index, position, text, "value")
         if isinstance(when, LayoutRefusal):
             self.omissions.add(
                 when, name, text, position, self.table.where(index, position), time_text
@@ -325,20 +352,13 @@ class _Execution:
             value = None
         else:
             try:
-                value, measured_unit = measurement(cell, self.profile.number.decimal, unit)
-                if unit is None:
-                    percent = measured_unit == "%"
-                    if self.implicit_percent.setdefault(name, percent) != percent:
-                        raise self._refuse(
-                            LAYOUT_DISPLAY_SCALED,
-                            "mixes percentages and unlabeled numbers. "
-                            "Label the column with its unit",
-                            index,
-                            position,
-                            text,
-                            "value",
-                        )
-                unit = measured_unit
+                value, unit = measurement(
+                    cell,
+                    self.profile.number.decimal,
+                    unit,
+                    grouping=self.profile.number.grouping,
+                    percent_column=position in self.percents,
+                )
             except CellRejected as exc:
                 error = self._refuse(exc.code, exc.rule, index, position, text, "value")
                 self.omissions.add(
@@ -442,18 +462,7 @@ def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
     container = profile.container
     if isinstance(container, WorkbookContainer):
         sheet = read_sheet(data, profile, container)
-        other = "excel_1900" if sheet.parts.date1904 else "excel_1904"
-        for column in profile.columns:
-            if (
-                isinstance(column, TimeColumn)
-                and isinstance(column.time, Timestamp)
-                and column.time.format == other
-            ):
-                raise LayoutRefusal(
-                    LAYOUT_PROFILE_INVALID,
-                    "This workbook counts dates from a different year. Review its dates again.",
-                    {"sheet": container.sheet},
-                )
+        check_epoch(profile, sheet.parts.date1904, container.sheet)
         return sheet
     return read_table(data, profile, container)
 

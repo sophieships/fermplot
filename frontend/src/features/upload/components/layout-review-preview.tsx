@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ExcelTimeNote } from '@/components/excel-time-note';
-import { ImportOmissions } from '@/components/import-omissions';
+import { ImportOmissions, type LoadOmissions } from '@/components/import-omissions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   Table,
@@ -110,13 +110,24 @@ function Reading({
   );
 }
 
-function Selection({ accounting }: { accounting: NonNullable<SourceFilePreview['accounting']> }) {
+function Selection({
+  accounting,
+  load,
+}: {
+  accounting: NonNullable<SourceFilePreview['accounting']>;
+  load?: LoadOmissions;
+}) {
   const { sheet, preamble_sample, selected_sample } = accounting;
   return (
     <div className="mb-3 space-y-1 text-sm">
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
       <ExcelTimeNote rows={accounting.excel_time_rows} />
-      <ImportOmissions groups={accounting.omissions} />
+      {accounting.missing_channels?.length ? (
+        <p className="text-warning">
+          No readings kept for {accounting.missing_channels.join(', ')}
+        </p>
+      ) : null}
+      <ImportOmissions groups={accounting.omissions} load={load} />
       {[
         { label: 'Preamble', cells: preamble_sample },
         { label: 'Selected readings', cells: selected_sample },
@@ -144,6 +155,7 @@ const EVERY_SERIES = () => true;
 
 export function LayoutReviewPreview({
   preview,
+  loadOmissions,
   zone,
   stale,
   rule,
@@ -151,6 +163,7 @@ export function LayoutReviewPreview({
   preambleOnly,
 }: {
   preview: SourceFilePreview;
+  loadOmissions?: LoadOmissions;
   zone: string;
   stale: boolean;
   rule?: (series: PreviewSeries) => ReactNode;
@@ -163,12 +176,22 @@ export function LayoutReviewPreview({
   );
   if (refused && preview.series.length === 0) return refused;
   if (preambleOnly)
-    return accounting && <Selection accounting={{ ...accounting, selected_sample: [] }} />;
+    return (
+      accounting && (
+        <Selection
+          key={preview.preview_digest}
+          load={loadOmissions}
+          accounting={{ ...accounting, selected_sample: [] }}
+        />
+      )
+    );
   return (
     <>
       {refused}
       <section aria-label="Readings" aria-busy={stale} className={stale ? 'opacity-50' : undefined}>
-        {accounting && <Selection accounting={accounting} />}
+        {accounting && (
+          <Selection key={preview.preview_digest} load={loadOmissions} accounting={accounting} />
+        )}
         <Table>
           <TableHeader>
             <TableRow>

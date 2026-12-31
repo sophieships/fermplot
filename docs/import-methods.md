@@ -8,7 +8,7 @@ nonblank measurements. A tie or minority may describe a different part of the ru
 Blank rows and rows outside the selection provide no evidence of coverage. A clock
 restart or a change of vessel still requires a corrected layout.
 
-The preview, run sources and source manifest list omitted readings by reason with their
+The preview, run sources and every export manifest list omitted readings by reason with their
 original text and coordinates. A missing timestamp cannot be localized to a calculation
 window. The affected channel is therefore withheld across its full span from response and
 balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
@@ -18,13 +18,13 @@ is imputed. Unaffected channels retain their original values.
 ## Numbers and limits
 
 Reviewed layouts accept groups of three digits before the declared decimal separator.
-A single ambiguous group such as `1,234` requires a choice unless another cell resolves it.
+A single group like `1,234` needs explicit approval before the separator is removed.
 Excel stores a percentage as a fraction. A stored 0.29 displayed as 29% contributes 29
 percentage points in unit `%`. Text such as `29%` already states percentage points.
-A column mixing percent cells with plain numbers needs an explicit unit. In time series,
+Plain cells among Excel percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
-numeric censoring bounds as described in [scientific methods](scientific-methods.md).
+non-detect evidence and numeric censoring bounds as described in [scientific methods](scientific-methods.md).
 
 ## Dates and elapsed time
 

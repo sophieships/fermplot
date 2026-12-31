@@ -181,6 +181,8 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
         if not 1 <= hour <= 12:
             raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has an hour outside 1 to 12 with AM/PM")
         hour = hour % 12 + (12 if meridiem.casefold() == "pm" else 0)
+    if hour > 23 or int(parts["minute"]) > 59 or int(parts.get("second") or 0) > 59:
+        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside the clock range")
     fraction = parts.get("fraction") or ""
     try:
         stamp = datetime(  # noqa: DTZ001 - a wall time the declared timezone places later
@@ -193,7 +195,10 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
             int(fraction[1:].ljust(6, "0")) if fraction else 0,
         )
     except ValueError:
-        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "names no real date and time") from None
+        raise CellRejected(
+            "timestamp_calendar_invalid",
+            "is not a calendar date and time in this order. Check the date order",
+        ) from None
     return stamp
 
 

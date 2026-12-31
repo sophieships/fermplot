@@ -68,6 +68,7 @@ class Header(GrammarModel):
 
 class NumberFormat(GrammarModel):
     decimal: Literal[".", ","]
+    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
     missing: tuple[str, ...] = ()
 
     @field_validator("missing")

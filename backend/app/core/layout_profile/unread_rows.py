@@ -81,7 +81,7 @@ class Omissions:
     """Group lost readings without truncating their evidence or inventing timestamps."""
 
     def __init__(self) -> None:
-        self.groups: dict[str, dict[str, Any]] = {}
+        self.groups: dict[tuple[str, str], dict[str, Any]] = {}
         self.first: LayoutRefusal | None = None
         self.lost_rows = 0
         self.kept_rows = 0
@@ -101,7 +101,7 @@ class Omissions:
         self.count += 1
         context = error.context
         group = self.groups.setdefault(
-            error.code,
+            (error.code, str(context["rule"])),
             {
                 "code": error.code,
                 "reason": context["rule"],

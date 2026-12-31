@@ -1744,6 +1744,20 @@ class IngestionPipeline:
             {
                 "rows_parsed": len(rows),
                 **(
+                    {
+                        "omissions": parsed.omissions,
+                        "omitted_metrics": sorted(
+                            {
+                                item["channel"]
+                                for group in parsed.omissions
+                                for item in group["items"]
+                            }
+                        ),
+                    }
+                    if parsed.omissions
+                    else {}
+                ),
+                **(
                     {"excel_time_rows": parsed.excel_time_rows}
                     if parsed.excel_time_rows is not None
                     else {}

@@ -257,6 +257,7 @@ export function LayoutReview({
       {draft.profile && preview.data && (
         <LayoutReviewPreview
           preview={preview.data.preview}
+          loadOmissions={preview.data.loadOmissions}
           zone={timezone}
           stale={stale}
           rule={ruleControls(review.rules, channels, working)}

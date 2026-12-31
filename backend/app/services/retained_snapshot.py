@@ -109,6 +109,7 @@ def eligibility(
     unit_ok = (base.c.canonical_unit_id == approval.canonical_unit_id) & source_ok
     return case(
         (base.c.projection, "projection_alias"),
+        (base.c.import_gap, "import_gap"),
         (base.c.unit_reason.is_not(None), base.c.unit_reason),
         (unit_ok.is_not(True), "source_unit_not_approved"),
         (base.c.source_unit_id.in_(log_incompatible), "log_unit_incompatible"),

@@ -100,6 +100,7 @@ class SplitSeriesRead(Closed):
     status: IngestionJobStatus
     destination: UploadDestination | None
     failure: SplitFailureRead | None
+    omitted_readings: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
 
 
 class SplitFailureGroupRead(Closed):

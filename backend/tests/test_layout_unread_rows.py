@@ -164,7 +164,9 @@ def test_a_blank_time_in_a_row_not_listed_is_reported(kind):
 def test_a_workbook_cell_check_refuses_no_unread_row(cell, code):
     data = _xlsx([*XLSX_ROWS[:2], [None, "BC12_Feed", None, cell, 0], *XLSX_ROWS[3:]])
 
-    refused, context = _refused(data, _layout("xlsx"))
+    read = execute(data, _layout("xlsx"), timezone=None)
+    group = read["metadata"]["accounting"]["omissions"][0]
+    refused, context = group["code"], group["items"][0]
     result = execute(data, _layout("xlsx", unread_rows=FEED), timezone=None)
 
     assert (refused, context["cell"]) == (code, "'Vessel 1'!D5")
