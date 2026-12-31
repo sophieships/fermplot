@@ -21,6 +21,7 @@ from app.api.upload_files import (
     promote_upload,
     publish_uploaded_file,
 )
+from app.api.upload_options import check_questions
 from app.api.upload_sources import (
     attach_to_existing_run,
     create_run_and_datasource,
@@ -129,7 +130,7 @@ def _place(
         if run is None:
             raise NotVisible()
         if (
-            find_duplicate_datasource(db, str(run.id), staged.checksum, interpretation.fingerprint)
+            find_duplicate_datasource(db, run, staged.checksum, interpretation.fingerprint)
             is not None
         ):
             raise Refusal(RefusalKind.CONFLICT, "source_already_in_run")
@@ -138,9 +139,7 @@ def _place(
     elif file.new_run_name is not None and taken_names(db, workspace_id, {file.new_run_name}):
         raise Refusal(RefusalKind.CONFLICT, "run_name_taken")
     run_name = file.new_run_name or new_run_name(db, staged.safe_name, revision.id, claimed)
-    if claimed is not None:
-        db.delete(claimed)
-    uploaded = new_uploaded_file(db, staged, workspace_id, file.timezone)
+    uploaded = new_uploaded_file(db, staged, workspace_id, file.timezone, claimed)
     if run is None:
         run, source = create_run_and_datasource(
             db,
@@ -304,6 +303,11 @@ def _ingest_file(
         )
 
         def queue(streamed: StreamedUpload) -> tuple[None, Path | None]:
+            if staged_source.reservation_id is not None:
+                try:
+                    check_questions(streamed.sample, layout, file.timezone)
+                except Refusal as exc:
+                    return None, _run_file_command(request, db, actor, file, None, _code(exc))
             staged = StagedUpload(
                 file_id=str(staged_source.id),
                 safe_name=Path(staged_source.name).name,

@@ -180,7 +180,7 @@ function Discussion({ subject, id, children, run }: NotesProps) {
           {note.column_name && (
             <span>
               {note.column_name} · row {note.row_index}
-              {note.time_hours === null && ' · Reading unavailable'}
+              {note.time_hours === null && ' · Reading no longer in the run'}
             </span>
           )}
         </div>

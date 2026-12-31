@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from alembic import op
 
 revision = "run_scale_window_20261231"
-down_revision = "run_quantities_20261231"
+down_revision = "two_point_units_20261231"
 branch_labels = None
 depends_on = None
 

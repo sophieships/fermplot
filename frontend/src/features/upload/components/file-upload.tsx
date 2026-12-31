@@ -3,12 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { type DropItem, ExperimentDrop, LastDrop } from '@/features/upload-batch';
+import { type DropItem, ExperimentDrop, FolderInbox, LastDrop } from '@/features/upload-batch';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { useSavedReview } from '../hooks/source-review';
+import { type SavedLayout, useSavedReview } from '../hooks/source-review';
 import {
   type DestinationAccess,
   useDestinationUploadSection,
@@ -44,6 +44,7 @@ const REVIEW_UNIT_REASON =
 const ONE_FILE_PER_RUN = 'Select one file at a time for this run.';
 
 interface FileUploadProps {
+  review?: SavedLayout;
   target?: {
     run: ChosenRun | null;
     fixed: boolean;
@@ -68,6 +69,7 @@ type PlainUploadEntry = { key: string; scope: string } & (
 );
 
 export default function FileUpload({
+  review,
   target,
   onUploadComplete,
   onUploadQueued,
@@ -184,7 +186,7 @@ export default function FileUpload({
   } = useReadChoices(firstFile);
 
   const dropNumber = useRef(0);
-  const { resume, clearReview, schema, layoutFile } = useSavedReview(firstFile, readAs);
+  const { resume, clearReview, schema, layoutFile } = useSavedReview(firstFile, readAs, review);
   const reviewKey = firstFile ? `${scopeKey}:${fileIdentity(firstFile)}` : resume?.stagedId;
   const layoutTimezone = resume?.timezone ?? selectedTimezone;
 
@@ -331,6 +333,15 @@ export default function FileUpload({
         onBatch={addBatch}
       />
       {!drop.length && !readOnlyReason && <LastDrop key={scopeKey} scopeKey={scopeKey} />}
+      {!resume &&
+        !run &&
+        !target?.fixed &&
+        !readOnlyReason &&
+        !firstFile &&
+        !drop.length &&
+        !destinationActive &&
+        !destinationLocked &&
+        !isUploading && <FolderInbox key={'inbox-' + scopeKey} onReview={addBatch} />}
       <SkippedFiles skipped={skipped} />
       {drop.length > skipped.length && !readOnlyReason && (
         <ExperimentDrop
@@ -488,6 +499,8 @@ export default function FileUpload({
           timezone={layoutTimezone}
           busy={isUploading}
           blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
+          onLeaveOut={() => removeFile(layoutFile.name)}
+          lastReading={run?.run_end_ts_utc}
           onUpload={(stagedId, revisionId, fileKind) =>
             void sendPlain(layoutFile.name, () =>
               plainUpload.promote(layoutFile, stagedId, revisionId, fileKind, layoutTimezone)

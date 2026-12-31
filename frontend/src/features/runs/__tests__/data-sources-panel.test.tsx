@@ -60,6 +60,26 @@ async function renderPanel(
 }
 
 describe('DataSourcesPanel', () => {
+  it('shows where a corrected clock begins and the recorded and corrected dates', async () => {
+    await renderPanel([
+      source(stampedId, 'restart.csv', {
+        clock_review: {
+          column: 0,
+          row: 5,
+          sha256: 'a'.repeat(64),
+          recorded_at: '2000-01-01T00:00:10Z',
+          start_at: '2026-01-01T00:02:00Z',
+          shift_seconds: 820540910,
+        },
+      }),
+    ]);
+    expect(
+      await screen.findByText(
+        'Clock corrected from row 5. 1 Jan 2000, 00:00:10 UTC → 1 Jan 2026, 00:02:00 UTC (820540910 s).'
+      )
+    ).toBeVisible();
+  });
+
   it('shows the original cell and time in the source omission report', async () => {
     await renderPanel([
       source(elapsedId, 'vessel.xlsx', {
@@ -233,4 +253,125 @@ it('shows an unrecognized clock alignment without a change control', async () =>
 
   expect(await screen.findByText('Unknown clock alignment')).toBeVisible();
   expect(screen.queryByRole('checkbox', { name: CLAIM })).toBeNull();
+});
+
+it('reviews a removal and puts the same file back within reach', async () => {
+  const file = source(elapsedId, 'daily.csv');
+  const { api, onRunDataChanged } = await renderPanel([file], { role: 'scientist' });
+  const change = '/api/data-sources/{data_source_id}/change';
+  api.on('post', '/api/data-sources/{data_source_id}/change/preview', {
+    review: 'checked',
+    impact: {
+      run_name: 'Batch 7',
+      revision: '3',
+      readings: 440,
+      samples: 0,
+      results: 0,
+      empty_metrics: ['ph'],
+      cleared_samples: 1,
+      cleared_fields: ['volume_ml', 'sample_ts_utc'],
+      mappings: 1,
+      alignments: 0,
+      gas_bindings: [],
+      pins: 0,
+      events: 0,
+      corrections: 2,
+      exclusions: 1,
+      notes: 0,
+      retained_results: 1,
+      reports: ['Day 2 (edition 1)'],
+      origin_before: null,
+      origin_after: null,
+    },
+  });
+  api.on('post', change, () => {
+    api.on('get', SOURCES, listing({ ...file, removed: true }));
+    return commandReceipt('data_source.change', 'data_source', elapsedId, '4');
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Take out of run' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/440 readings/)).toBeVisible();
+  expect(dialog.getByText(/1 · volume \(mL\), timestamp/)).toBeVisible();
+  expect(dialog.getByText(/Metrics left empty — ph/)).toBeVisible();
+  expect(dialog.getByText('Day 2 (edition 1)')).toBeVisible();
+  const confirm = dialog.getByRole('button', { name: 'Take out of run' });
+  expect(confirm).toBeDisabled();
+  await userEvent.click(dialog.getByText('Correction'));
+  await userEvent.click(confirm);
+  expect(await screen.findByRole('button', { name: 'Put back in run' })).toBeVisible();
+  expect(onRunDataChanged).toHaveBeenCalledWith('4');
+});
+
+it('checks changed and missing readings without publishing until the scientist decides', async () => {
+  const { api } = await renderPanel([source(elapsedId, 'daily.csv')], { role: 'scientist' });
+  api.on(
+    'post',
+    '/api/source-files',
+    commandReceipt('source_files.stage', 'staged_source_file', stampedId)
+  );
+  const preview = '/api/data-sources/{data_source_id}/change/preview';
+  api.on('post', preview, {
+    review: 'checked',
+    impact: {
+      run_name: 'Batch 7',
+      revision: '3',
+      readings: 3,
+      samples: 0,
+      results: 0,
+      empty_metrics: [],
+      mappings: 1,
+      alignments: 0,
+      gas_bindings: [],
+      pins: 0,
+      events: 0,
+      corrections: 1,
+      exclusions: 0,
+      notes: 0,
+      retained_results: 0,
+      reports: [],
+      origin_before: null,
+      origin_after: null,
+    },
+    comparison: {
+      same: 1,
+      added: 2,
+      missing: 1,
+      changed_count: 1,
+      changed: [{ column: 'pH', time: '1 h', old: 6.9, new: 7 }],
+      left_behind: ['edit_value · pH, row 2'],
+    },
+  });
+  await userEvent.upload(
+    await screen.findByLabelText('New export'),
+    new File(['example'], 'second.csv')
+  );
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(await dialog.findByText(/1 unchanged · 2 new · 1 changed · 1 missing/)).toBeVisible();
+  await userEvent.click(dialog.getByText('Changed readings'));
+  expect(dialog.getByText(/pH at 1 h — 6.9 → 7/)).toBeVisible();
+  expect(dialog.getByText(/Stay with the earlier file/)).toBeVisible();
+  await userEvent.click(dialog.getByRole('button', { name: 'Keep both instead' }));
+  await waitFor(() =>
+    expect(api.lastRequest('post', preview).body).toMatchObject({
+      action: 'keep_both',
+      staged_file_id: stampedId,
+    })
+  );
+  expect(api.requestsTo('post', '/api/data-sources/{data_source_id}/change')).toHaveLength(0);
+});
+
+it('shows replacement progress and offers a failed source its way back', async () => {
+  await renderPanel(
+    [
+      source(elapsedId, 'pending.csv', { removed: true, replacing: true }),
+      source(stampedId, 'before.csv', { removed: true, replacement_error: 'Missing time column.' }),
+    ],
+    { role: 'scientist' }
+  );
+  expect(await screen.findByText(/Importing the new version/)).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'The new version could not be imported. Missing time column.'
+  );
+  expect(await screen.findByRole('button', { name: 'Put the old version back' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Put back in run' })).toBeNull();
 });

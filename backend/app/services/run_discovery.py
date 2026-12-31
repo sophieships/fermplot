@@ -43,7 +43,7 @@ from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.models.domain import DataSource, Experiment, Note, Organism, Run, SeedLink
 from app.schemas.runs import MAX_SEED, MIN_SEED, RunSortField, RunSortOrder
 from app.services.flagged_channel_points import holds_flagged_point
-from app.services.staged_source_files import active_source
+from app.services.source_matches import active_source
 
 DISCOVERY_STRING_FIELDS = (
     "program",

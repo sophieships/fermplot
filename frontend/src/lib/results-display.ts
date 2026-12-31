@@ -70,6 +70,15 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 
 const REASON_LABELS: Record<ReasonCode, string> = {
   balance_role_invalid: 'the input does not meet the requirements for this role',
+  threshold_not_reached: 'no observed reading met this condition',
+  calculation_gap:
+    'the gap exceeds the declared limit. Choose a shorter interval or review the limit',
+  incomplete_sequence: 'a reading is missing, untimed or withheld. Choose a complete interval',
+  endpoint_missing: 'a selected time has no eligible reading. Choose exact reading times',
+  positive_endpoints_required: 'both readings must be positive for a log change',
+  series_limit: 'too many readings. Choose a shorter interval (up to 100,000 readings per input)',
+  calculation_censored: 'a detection limit can change this calculation',
+  zero_divisor: 'the divisor is zero. Choose a nonzero quantity',
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',
   acquisition_ambiguous: 'more than one acquisition matched this definition',
@@ -106,7 +115,7 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   no_volume_channel: 'no working volume was recorded',
   no_online_bracket: 'no online readings bracket the selected time',
   bracket_too_wide: 'the readings bracketing the selected time are too far apart',
-  insufficient_observations: 'too few observations passed the selection',
+  insufficient_observations: 'at least two readings are needed in this interval',
   no_shared_interval: 'the inputs do not cover a shared time interval',
   inoculation_event_missing: 'no inoculation event was recorded',
   opening_amount_missing: 'the opening amount is missing',
@@ -316,6 +325,7 @@ export function scalarDisplay(
     | 'titer_partners'
     | 'censoring'
     | 'reporting_limit'
+    | 'calculated'
   >,
   output: { symbol: string | null; dimensionless: boolean; unknownReason?: string },
   format: MeasurementFormatter = formatMeasurement
@@ -338,7 +348,7 @@ export function scalarDisplay(
   return {
     outcome: 'value',
     text: format(scalar.value, output.symbol),
-    detail: output.dimensionless ? 'dimensionless' : null,
+    detail: scalar.calculated ? 'Calculated' : output.dimensionless ? 'dimensionless' : null,
   };
 }
 

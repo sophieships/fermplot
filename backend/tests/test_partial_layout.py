@@ -14,12 +14,14 @@ def test_partial_layout_keeps_siblings_and_groups_original_text():
     assert [(r["row_index"], r["value_numeric"]) for r in result["raw_records"]] == [
         (1, 7),
         (1, 28),
+        (2, None),
         (2, 30),
         (4, 6),
         (4, 32),
     ]
     accounting = result["metadata"]["accounting"]
     assert (accounting["rows_read"], accounting["rows_lost"]) == (3, 1)
+    assert accounting["gap_intervals"] == {"pH": [(1, 2)], "DO": [(1, 2)]}
     comment, missing = accounting["omissions"]
     assert comment["items"] == [
         {"row": 3, "cell": "R3C2", "channel": "pH", "text": " note ", "time_text": "1"}
@@ -55,7 +57,7 @@ def test_workbook_errors_and_uncached_formulas_leave_their_neighbors_intact():
     ]
     layout = sheet_profile(["Time (h)", "pH", "DO"], [HOURS, value(), value()])
     result = execute(one_sheet(rows), layout, timezone=None)
-    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 35, 33]
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, None, None, 35, None, 33]
     errors, formulas = result["metadata"]["accounting"]["omissions"]
     assert [(item["cell"], item["text"]) for item in errors["items"]] == [
         ("'Vessel 1'!C2", "#N/A"),

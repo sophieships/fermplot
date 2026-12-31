@@ -8,6 +8,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from itertools import chain, islice
 
 from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
+from app.core.layout_profile.clock_review import FIRST_YEAR
 from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
 from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
@@ -17,6 +18,7 @@ from app.core.layout_profile.label_review import Labels
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
+from app.core.strict_timestamp import ParsedTimestamp
 
 MAX_CANDIDATES = 12
 _GROUP = re.compile(r"^(?:site|block|strain|replicate)(?:[ _-]?(?:id|no|number))?$", re.I)
@@ -56,6 +58,9 @@ def series_question(
                 )
             except CellRejected:
                 continue
+            # A reset reaches clock review before it can be mistaken for a second vessel.
+            if isinstance(when, ParsedTimestamp) and when.utc.year < FIRST_YEAR:
+                continue
             yield (position, None if tag is None else cells[tag].strip()), moment(when)
 
     identifiers = [
@@ -65,12 +70,21 @@ def series_question(
     last: dict[Clock, tuple[float, list[str]]] = {}
     shown: dict[Clock, list[Cell]] = {}
     explained: Counter[int] = Counter()
-    count = breaks = 0
-    restart = False
+    samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c].split(" / ")[-1])}
+    returns = set(identifiers)
+    first: dict[tuple[int, str], tuple[str, ...]] = {}
+    breaks = 0
+    restart = None
     for index, cells in sheet.all_rows():
         if index in labels.excluded or (clocks and not any(cells[p].strip() for p in clocks)):
             continue
-        count += 1
+        if samples:
+            instant = tuple(cells[p] for p in clocks)
+            for c in samples - returns:
+                label = cells[c].strip()
+                if label and len(distinct[c]) <= MAX_LABELS:
+                    if first.setdefault((c, label), instant) != instant:
+                        returns.add(c)
         for c, values in distinct.items():
             if len(values) <= MAX_LABELS:
                 values[cells[c].strip()] = None
@@ -81,7 +95,8 @@ def series_question(
                     raise too_many_labels()
                 shown[clock] = []
             elif when <= previous[0]:
-                restart |= when < previous[0]
+                if when < previous[0] and restart is None:
+                    restart = index + 1
                 breaks += 1
                 if len(shown[clock]) < EVIDENCE_BREAKS:
                     shown[clock].append(Cell(index + 1, clock[0], cells[clock[0]]))
@@ -115,13 +130,14 @@ def series_question(
         for c in candidates
         if VESSEL_NAME.fullmatch(header[c].split(" / ")[-1]) and len(distinct[c]) > 1
     }
-    samples = {c for c in candidates if SAMPLE_NAME.fullmatch(header[c])}
     grouping = named.union(c for c in labels.columns if len(distinct[c].keys() - {""}) > 1)
     pool = [
         c
         for c in candidates
         if c in grouping or ("" not in distinct[c] and 1 < len(distinct[c]) <= breaks + 1)
     ]
+    if samples:
+        pool = [c for c in pool if c in returns]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):
         raise too_many_labels()
     if len(grouping) > MAX_CANDIDATES:
@@ -143,11 +159,9 @@ def series_question(
                     raise too_many_labels()
         return True
 
-    viable = [c for c in pool if clean([c]) or (c in grouping and not restart)]
+    viable = [c for c in pool if (c in grouping and restart is None) or clean([c])]
     pool = [c for c in pool if c not in samples or c in viable]
-    if named.intersection(viable):
-        viable = [c for c in viable if c not in samples or len(distinct[c]) < count]
-    if not viable and not restart:
+    if not viable and restart is None:
         return None
     options: list[Option] = []
     for c in viable:
@@ -162,14 +176,18 @@ def series_question(
     if not viable:
         for c in pool:
             options.append(Option(f"{c}", header[c], {}, explained[c]))
-    options.append(
-        Option(
-            "none",
-            "No column names the series" if restart else "Read these labels as one series",
-            {} if restart else {"series": None},
+    if restart is None:
+        options.append(Option("none", "Read these labels as one series", {"series": None}, 0))
+    elif not viable:
+        options.insert(
             0,
+            Option(
+                "split",
+                f"Time goes back at row {restart}. "
+                "Split the file there or add a column that names the run.",
+                {},
+            ),
         )
-    )
     columns = tuple(sorted(viable or pool))
     evidence = tuple(islice(chain.from_iterable(shown.values()), EVIDENCE_BREAKS))
     if not evidence:

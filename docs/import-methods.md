@@ -9,7 +9,9 @@ Blank rows and rows outside the selection provide no evidence of coverage. A clo
 restart or a change of vessel still requires a corrected layout.
 
 The preview, run sources and every export manifest list omitted readings by reason with their
-original text and coordinates. A missing timestamp cannot be localized to a calculation
+original text and coordinates. When a time is known, an unreadable value retains
+its time and original text with no number. For an unreadable clock, increasing
+neighboring times bound its possible interval. A missing timestamp cannot be localized to a calculation
 window. The affected channel is therefore withheld across its full span from response and
 balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
 An omitted peak could otherwise lower a maximum by the entire observed range. No value
@@ -29,7 +31,8 @@ percentage points in unit `%`. Text such as `29%` already states percentage poin
 Plain cells among percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
-numeric censoring bounds and list non-detects. Compare warns when any sample of the metric was omitted.
+numeric censoring bounds. A non-detect or explicit missing marker such as `#N/A`
+keeps its text and time. An empty cell supplies no endpoint candidate. Compare warns when any sample of the metric was omitted.
 
 ## Dates and elapsed time
 
@@ -53,3 +56,81 @@ elapsed hours do not wrap at midnight.
 Single-segment, tab-separated LabVIEW exports with a relative time axis use elapsed
 seconds. Comments remain in the source report. A disconnected probe marked `-9999`
 in this format supplies no numeric value.
+
+## Withdrawing and restoring files
+
+Taking out or restoring a file recomputes derived time zero from the earliest remaining
+timestamped source. Elapsed-only measurements and declared origins stay fixed. Other
+timestamped readings and sample times shift by the full difference between origins.
+If no timestamped source remains, the derived zero is cleared. Saved results retain
+their original input revision. See [source history](architecture.md#ingestion-layers-channel-rows-and-curation).
+
+## Comparing daily exports
+
+A scientist can check a newer time-series file against an existing source. Matching
+requires the same interpretation, columns, metrics and units. The comparison uses each
+column's original instant or elapsed hour and its reported value before curation.
+Repeated times in one column cannot be paired unambiguously. The review counts
+additions, omissions and changes, and shows old and new values for the first 200 changes. Confirmation either
+keeps both acquisitions or withdraws the earlier generation and reapplies point edits,
+quality marks and deviation notes only to unchanged readings. Kept column mappings
+follow the interpretation. A declared clock alignment stays with the old source.
+Restoring a replaced file withdraws its replacement in the same command.
+
+Moving a file locks both runs in ID order, imports the original bytes with the stored
+interpretation into the destination and withdraws the original generation. Both run
+revisions change together. The original source keeps its run-specific curation.
+Restoring it reverses the move across both runs.
+
+Reading a source again with a different approved profile or time zone reuses the
+retained upload. Its new interpretation has a separate identity. The old generation
+and its corrections stay recoverable. For a small file, a failed read rolls the change back.
+A time zone change includes other assay files connected through shared samples, so
+the affected files can be read and restored together.
+
+For a large file the review warns that confirmation withdraws the original and
+queues a normal ingestion job in the same transaction. Growing exports are estimated
+at the earlier file's readings per byte. Kept mappings follow the same layout.
+Corrections, exclusions, notes, pins and alignment stay with the earlier source.
+After the worker finishes or fails the scientist can restore the previous generation.
+The interim revision has no readings from either version.
+
+## Repeated sample results
+
+A sample ID that recurs at different times can name a series. For example,
+alternating rows for Flask A and Flask B at hours 0 and 2 prompt a series choice.
+A different sample ID at every time needs no such choice.
+
+Two results compete only when the sample, time and every other label match
+and both rows hold a number for the same analyte. Complementary columns contribute
+their own results. Different detectors or methods retain separate readings.
+Assays without repeat labels use source order to distinguish these results.
+The reader keeps the first copy of an identical row, including rows with missing or censored results. A conflict
+requires a choice among the source rows. The choice is tied to the recorded rows and
+their contents. A changed result needs a new decision.
+
+A repeated row is listed separately from a measurement gap because its replacement
+is known. Replicates with distinct labels and samples with distinct IDs retain their
+own readings. Different anonymous readings at one time also remain separate. Excel
+dates so close that they round to the same instant still require a more precise export.
+
+## Reset controller clocks
+
+A controller date before 1 January 2005 on the instrument or an instant more than
+24 hours after upload requires review. The scientist can confirm the original dates,
+leave the file out or supply a start in the upload time zone for the first affected row. The last reading
+of a selected run is a reference only. A daylight-saving change within these bounds
+does not trigger this review.
+
+Subtracting the recorded instant from the supplied start gives one offset in seconds.
+It applies to each affected clock column until its recorded dates are plausible
+again, separately for each tag or vessel. The review uses the same upload cutoff
+even if the import runs later. Split the file at a second reset. For elapsed times
+that restart or ordinary dates that go backward, split at the indicated row or
+use a column that names the run.
+For samples and ambr files, correct the export before importing. Earlier readings,
+the source text and intervals within the shifted segment are preserved. The corrected
+clock must still be chronological. A changed interval across the reset can change
+which readings enter a calculation window by the full range of the data. The decision
+belongs to the original file checksum. Run sources and the export manifest show the
+anchor, corrected start and shift, including a zero shift for confirmed dates.

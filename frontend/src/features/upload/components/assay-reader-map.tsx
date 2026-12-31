@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import type { AssayReaderName, AssayReaderOptions } from '@/lib/api/endpoints/source-files';
 import { useAssayReader } from '../hooks/use-assay-reader';
+import type { ReviewFile } from '../lib/upload-destination';
 
 const BLOCKED_REASON = 'An analyser file uploads into a run, not into a planned unit.';
 const UNCHOSEN_REASON = 'Choose a metric or Not read for every key.';
@@ -27,7 +28,7 @@ export function AssayReaderMap({
   onUpload,
 }: {
   fixedRun?: boolean;
-  file: File;
+  file: ReviewFile;
   existingId?: string;
   reader: AssayReaderName;
   ready: boolean;

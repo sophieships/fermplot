@@ -33,9 +33,10 @@ function Reason({ group, load }: { group: Group; load?: LoadOmissions }) {
         </p>
       ))}
       <ul className="max-h-56 overflow-auto font-mono text-xs">
-        {(page.data?.items ?? group.items).map(({ cell, text, channel, time_text }) => (
+        {(page.data?.items ?? group.items).map(({ cell, text, channel, time_text, note }) => (
           <li className="border-t py-1 whitespace-pre-wrap break-all" key={cell}>
-            {cell} · {channel} · “{text}” · Time {time_text || 'missing'}
+            {cell}
+            {note && ` · ${note}`} · {channel} · “{text}” · Time {time_text || 'missing'}
           </li>
         ))}
       </ul>

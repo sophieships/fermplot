@@ -10,6 +10,7 @@ from app.core.quality import MeasurementQuality
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import FiniteFloat, ResponseModel, allow_omitted_response_fields
 from app.schemas.ph_calibration import ReadingNotes
+from app.schemas.samples import CanonicalStatus
 from app.schemas.series import (
     ObservationOrigin,
     SeriesDescriptor,
@@ -21,6 +22,29 @@ from app.schemas.series import (
 LIVE_SERIES_REPRESENTATION = "acquisition-v2"
 LiveSeriesRepresentation = Literal["acquisition-v2"]
 RunComparisonSeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
+
+
+class RunAssayPlotGroup(ResponseModel):
+    """Columns for independent assay results sharing one plot descriptor."""
+
+    descriptor: SeriesDescriptor
+    acquisition_id: UUID
+    metric_code: str
+    metric_display_name: str
+    canonical_status: CanonicalStatus
+    unit_symbol: str | None
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("display_only_reason")
+    )
+    display_only_reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
+    positions: list[int]
+    ids: list[UUID]
+    sample_ids: list[UUID]
+    observation_origins: list[ObservationOrigin | None]
+    reported_values: list[FiniteFloat | None]
+    canonical_values: list[FiniteFloat | None]
+    qualities: list[MeasurementQuality]
+    censoring: list[Literal["left", "right"] | None]
 
 
 class DescribedSeries(ResponseModel):
@@ -78,6 +102,10 @@ def _validate_series_columns(series: "RunDataVariable | RunComparisonSeries") ->
 class RunDataVariable(DescribedSeries):
     """Sparse time series data for a single variable within a run."""
 
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("display_only_reason")
+    )
+    display_only_reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
     variable_name: str
     variable_display_name: str
     unit: str | None = None

@@ -11,11 +11,43 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.refusals import refusal_response
 from app.auth import resolve_delegated_request, selects_delegated_authentication
+from app.db.database import SessionLocal
 from app.kernel.refusals import Refusal
 from app.kernel.wire import NO_STORE
+from app.models.domain import AuditAction, TargetType
+from app.schemas.auth import Principal
+from app.services.audit import stage_required_audit
+from app.services.audit_context import AuditContext
+from app.services.global_commands import run_global_command
 
 DELEGATED_PRINCIPAL_STATE = "delegated_principal"
 WEBSOCKET_POLICY_VIOLATION = 1008
+
+
+def _admit(request: Request) -> Principal:
+    admitted = False
+    try:
+        actor = resolve_delegated_request(request)
+        admitted = True
+        return actor
+    finally:
+        # Replays, refusals and failed transfers have no command commit to carry a use record.
+        if use := getattr(request.state, "folder_audit", None):
+            principal, grant, operation = use
+            with SessionLocal() as db:
+                run_global_command(
+                    db,
+                    "credential",
+                    handler=lambda _: stage_required_audit(
+                        db,
+                        ctx=AuditContext.from_request(request, principal),
+                        action=AuditAction.UPLOAD if admitted else AuditAction.REFUSE,
+                        target_type=TargetType.DELEGATED_CREDENTIAL,
+                        target_id=str(grant.credential_id),
+                        workspace_id=grant.workspace_id,
+                        after={"fingerprint": grant.fingerprint, "operation": operation},
+                    ),
+                )
 
 
 class DelegatedPolicyMiddleware:
@@ -49,7 +81,7 @@ class DelegatedPolicyMiddleware:
             return
         state = scope.setdefault("state", {})
         try:
-            principal = await run_in_threadpool(resolve_delegated_request, Request(scope))
+            principal = await run_in_threadpool(_admit, Request(scope))
         except HTTPException as refusal:
             response = JSONResponse(
                 status_code=refusal.status_code,

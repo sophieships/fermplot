@@ -19,7 +19,7 @@ import CompareView from '../compare-view';
 import {
   COMPARE,
   charted,
-  compared,
+  METRICS,
   renderView,
   serveCompare,
   stubCompareApi,
@@ -98,13 +98,15 @@ describe('a saved treatment comparison', () => {
     expect(rows).toHaveLength(3);
     view.unmount();
     charted.options = [];
-    const asked = compared(api).length;
+    expect(api.requestsTo('post', COMPARE)).toHaveLength(1);
+    expect(api.requestsTo('post', METRICS)).toHaveLength(1);
 
     const saved = await openSaved();
     expect(tableText(saved)).toEqual(rows);
     await waitFor(() => expect(screen.getAllByTestId('echarts')).toHaveLength(2));
     expect(marks().slice(-2)).toEqual(drawn);
-    expect(api.requestsTo('post', COMPARE)).toHaveLength(asked);
+    expect(api.requestsTo('post', COMPARE)).toHaveLength(1);
+    expect(api.requestsTo('post', METRICS)).toHaveLength(1);
   });
 
   it('cannot be edited', async () => {

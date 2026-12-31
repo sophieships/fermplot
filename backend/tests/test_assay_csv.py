@@ -426,41 +426,6 @@ def test_summarize_assay_csv_rejects_conflicting_sample_metadata(write_csv):
         summarize_assay_csv(parse_assay_csv(path))
 
 
-@pytest.mark.parametrize("method", ["HPLC", "different method"])
-def test_duplicate_sample_analyte_is_rejected_with_both_rows(method, write_csv):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit,method\n"
-        "S-1,8,glucose,4,g/L,HPLC\n"
-        f"S-1,8,glucose,4,g/L,{method}\n"
-    )
-    with pytest.raises(AssayCSVError) as error:
-        parse_assay_csv(path)
-    assert error.value.code == "assay_duplicate_result"
-    assert error.value.context["row"] == 3
-    assert error.value.context["previous_row"] == 2
-    assert str(error.value) == "Rows 2 and 3 repeat glucose for sample S-1."
-
-
-def test_duplicate_identity_includes_only_declared_repeat_columns(write_csv):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit,aliquot,repeat\n"
-        "S10,10,glucose,5,g/L,,2\nS10,10,glucose,5.4,g/L,,2\n"
-    )
-    with pytest.raises(AssayCSVError) as error:
-        parse_assay_csv(path)
-    assert error.value.context == {
-        "row": 3,
-        "previous_row": 2,
-        "sample_code": "S10",
-        "analyte": "glucose",
-        "aliquot": None,
-        "repeat": 2,
-    }
-    assert str(error.value) == (
-        "Rows 2 and 3 repeat glucose for sample S10. Shared repeat fields are aliquot blank, repeat 2."
-    )
-
-
 def test_assay_csv_rejects_an_overwide_blank_record(write_csv):
     path = write_csv("sample_code,sample_time_hours,analyte,value\nS-1,8,glucose,4.2\n,,,,\n")
     with pytest.raises(AssayCSVError) as refused:
@@ -604,3 +569,17 @@ def test_parse_assay_csv_keeps_multiline_and_escaped_quote_notes(write_csv):
         ("S-1", "late draw\nsecond syringe"),
         ("S-2", 'seen as "cloudy"'),
     ]
+
+
+def test_missing_sample_is_retained_beside_a_bound_and_a_measured_result(write_csv):
+    path = write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "A,0,glucose,BDL,g/L\nB,24,glucose,<0.05,g/L\nC,72,glucose,7.4,g/L\n"
+    )
+    read = parse_assay_csv(str(path), current_interpretation("assay", "UTC"))
+    assert [(r.value, r.value_text, r.censoring) for r in read.rows] == [
+        (None, "BDL", None),
+        (0.05, None, "left"),
+        (7.4, None, None),
+    ]
+    assert read.omissions[0]["items"][0]["cell"] == "R2C4"

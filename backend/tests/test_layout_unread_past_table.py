@@ -31,31 +31,6 @@ FEED_QUESTION = (
     (1,),
     ["Leave out rows labelled BC12_Feed", "Read rows labelled BC12_Feed"],
 )
-SAMPLE_QUESTION = (
-    "series",
-    (1,),
-    [
-        "Sample = BC12_1",
-        "Sample = BC12_2",
-        "Sample = BC12_3",
-        "Sample = BC12_4",
-        "Read these labels as one series",
-    ],
-)
-SIX_SAMPLES = (
-    "series",
-    (0,),
-    [
-        "Sample = S1",
-        "Sample = S2",
-        "Sample = S3",
-        "Sample = S4",
-        "Sample = S5",
-        "Sample = S6",
-        "Read these labels as one series",
-    ],
-)
-
 HEAD = ["Sample", "Time (h)", "pH", "Temperature (C)", "Comment", "Note", "Remark"]
 SIX = [[f"S{i + 1}", i, 7.1 + i / 10, 20.1 + i / 10] for i in range(6)]
 SIX_ROLES = [TEXT, HOURS, value(1), value(1), NOTE, NOTE, NOTE]
@@ -72,7 +47,7 @@ RUNS = [
     ["S5", "Run2", 1, 7.6],
     [None, "Run2", None, 8.4, "probe", "manual"],
 ]
-SERIES = ("series", (1,), ["Vessel = Run1", "Vessel = Run2", "No column names the series"])
+SERIES = ("series", (1,), ["Vessel = Run1", "Vessel = Run2"])
 FEED = ("unread_rows", (0,), ["Leave out rows labelled Feed", "Read rows labelled Feed"])
 
 
@@ -82,8 +57,6 @@ def _by_run(first: object, second: object) -> dict[str, object]:
         "1:Run1,read": UNREADABLE,
         "1:Run2,unread": second,
         "1:Run2,read": UNREADABLE,
-        "none,unread": UNREADABLE,
-        "none,read": UNREADABLE,
     }
 
 
@@ -166,7 +139,7 @@ CASES = {
         ],
         SIX_ROLES,
         [],
-        {"": (8, 13, [])},
+        {"": (8, 14, [])},
     ),
     "a footer of totals": (
         [
@@ -258,7 +231,7 @@ def test_a_feed_row_with_notes_past_the_drafted_table_is_asked_about_and_left_un
 
     result = execute(data, answer(proposal, _answers(proposal, "none")), timezone=None)
 
-    assert _questions(proposal) == [SAMPLE_QUESTION, FEED_QUESTION]
+    assert _questions(proposal) == [FEED_QUESTION]
     assert [(cell.row, cell.text) for cell in feed.evidence] == [(6, "BC12_Feed")]
     assert feed.options[0].sets == {"unread_rows": {"column": 1, "texts": ["BC12_Feed"]}}
     assert result["success"], result.get("error")
@@ -273,15 +246,7 @@ def test_rows_past_the_table_that_no_label_leaves_out_draft_and_read_as_before(
     data = one_sheet(rows)
     proposal = _draft(data)
 
-    if "Vessel" not in rows[0]:
-        questions = [*questions, SIX_SAMPLES]
-        outcomes = {f"{key},none" if key else "none": result for key, result in outcomes.items()}
-    choices = product(
-        *(
-            ["none"] if q.kind == "series" and q.columns == (0,) else [o.id for o in q.options]
-            for q in proposal.questions
-        )
-    )
+    choices = product(*([o.id for o in q.options] for q in proposal.questions))
     results = {",".join(choice): _outcome(data, proposal, choice) for choice in choices}
 
     assert proposal.fields["header.find"] == rows[0]
@@ -297,7 +262,7 @@ def test_feed_rows_in_and_past_the_table_are_left_out_by_one_label():
 
     result = execute(data, answer(proposal, _answers(proposal, "none")), timezone=None)
 
-    assert _questions(proposal) == [SAMPLE_QUESTION, FEED_QUESTION]
+    assert _questions(proposal) == [FEED_QUESTION]
     assert [cell.row for cell in proposal.questions[-1].evidence] == [3, 7]
     assert result["metadata"]["accounting"]["unread_row_numbers"] == [3, 7]
     assert _read_rows(result) == [2, 4, 5, 6, 8]
@@ -323,7 +288,7 @@ def test_a_feed_row_past_the_table_with_a_cell_outside_its_columns_is_not_asked_
 
     result = execute(data, answer(proposal, _answers(proposal, "none")), timezone=None)
 
-    assert _questions(proposal) == [SAMPLE_QUESTION]
+    assert _questions(proposal) == []
     assert (result["error_code"], result["error_context"]["cell"]) == (
         "layout_cell_outside_table",
         "'Vessel 1'!H6",
@@ -437,8 +402,8 @@ def test_a_row_past_the_table_holding_a_timed_reading_is_not_asked_about():
     )
     proposal = _draft(data)
 
-    assert _questions(proposal) == [SIX_SAMPLES]
-    result = execute(data, answer(proposal, {"q1": "none"}), timezone=None)
+    assert _questions(proposal) == []
+    result = execute(data, answer(proposal, {}), timezone=None)
     assert len(result["raw_records"]) == 14
     (group,) = result["metadata"]["accounting"]["omissions"]
     assert [(r["cell"], r["text"]) for r in group["items"]] == [("'Vessel 1'!C9", "8.3")]
@@ -449,8 +414,8 @@ def test_a_row_past_the_table_whose_time_is_an_uncached_formula_is_not_asked_abo
     data = one_sheet([FEED_HEADER, *FEED_ROWS[:4], feed, FEED_ROWS[5]])
     proposal = _draft(data)
 
-    assert _questions(proposal) == [SAMPLE_QUESTION]
-    result = execute(data, answer(proposal, {"q1": "none"}), timezone=None)
+    assert _questions(proposal) == []
+    result = execute(data, answer(proposal, {}), timezone=None)
     (group,) = result["metadata"]["accounting"]["omissions"]
     assert group["code"] == "layout_formula_uncached"
     assert [(r["row"], r["time_text"], r["text"]) for r in group["items"]] == [(6, "=60", "400")]

@@ -11,9 +11,11 @@ import {
   LazyLayoutReview,
   LazyLayoutReviewSplit,
   type ReadAs,
+  type ReviewFile,
   readAsLabel,
   readChoices,
   SELECT_CLASS,
+  SourceReviewProgress,
   StageFiles,
 } from '@/features/upload';
 import { importText } from '@/lib/import-message';
@@ -24,6 +26,7 @@ import { readingLabel } from '../lib/drop-reading';
 import { freshName } from '../lib/experiment-runs';
 import { AssignRun } from './assign-run';
 import { DropJob } from './drop-job';
+import { PreviousImport } from './folder-inbox';
 
 export function ExperimentDrop({
   items,
@@ -49,7 +52,7 @@ export function ExperimentDrop({
     ...rows.map((row) => row.name.trim()).filter(Boolean),
   ]);
   const locked = busy || staging.busy;
-  async function discard(item: DropItem, file: File | null) {
+  async function discard(item: DropItem, file: ReviewFile | null) {
     if (!file || (await plan.discard(file))) remove(item);
   }
   function answer(text: string, action: () => void, blocked = false) {
@@ -132,6 +135,8 @@ export function ExperimentDrop({
               ? readChoices(file, limits.data).filter((value) => value !== 'specified_schema')
               : [];
           const target = read?.duplicate ?? read?.queued;
+          const progressId = plan.inspecting?.file === file ? plan.inspecting.id : read?.id;
+          const waiting = file && 'staged' in file && !read?.queued && !read?.splitId;
           const open = file !== null && editing === file;
           const label = read ? readingLabel(read) : '';
           const split = file
@@ -154,6 +159,17 @@ export function ExperimentDrop({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 [overflow-wrap:anywhere]">
                   <strong>{item.path}</strong>
+                  {file && 'staged' in file && file.staged.inbox && (
+                    <>
+                      <span> · Version {file.staged.inbox.version}</span>
+                      {!read?.duplicate && file.staged.inbox.previous && (
+                        <PreviousImport reading={file.staged.inbox} />
+                      )}
+                    </>
+                  )}
+                  {progressId && !open && !read?.splitId && locked && (
+                    <SourceReviewProgress id={progressId} reading={!read} />
+                  )}
                   {file && staging.failure === file && (
                     <p role="alert">{importText('drop_remove_failed')}</p>
                   )}
@@ -162,7 +178,7 @@ export function ExperimentDrop({
                   ) : problem ? (
                     <p className="text-destructive">Not readable · {problem}</p>
                   ) : !read ? (
-                    <p>Reading…</p>
+                    !progressId && <p>Reading…</p>
                   ) : read.splitId ? (
                     <span> · Split submitted</span>
                   ) : target ? (
@@ -173,7 +189,9 @@ export function ExperimentDrop({
                           id={read.jobId}
                           rejected={read.rejected}
                           locked={locked || !!editing}
-                          onReview={() => void plan.reviewFailed(file, read)}
+                          onReview={
+                            'staged' in file ? undefined : () => void plan.reviewFailed(file, read)
+                          }
                         />
                       )}
                       {read.duplicateName && <span>Duplicate of {read.duplicateName}</span>}
@@ -197,14 +215,19 @@ export function ExperimentDrop({
                     </p>
                   )}
                 </div>
+                {waiting &&
+                  answer('Keep in inbox', () => {
+                    if (open) plan.setEditing(null);
+                    remove(item);
+                  })}
                 <Button
                   variant="ghost"
                   size="sm"
                   disabled={locked}
-                  aria-label={'Remove ' + item.path}
+                  aria-label={(waiting ? 'Delete from inbox ' : 'Remove ') + item.path}
                   onClick={() => void discard(item, file)}
                 >
-                  Remove
+                  {waiting ? 'Delete from inbox' : 'Remove'}
                 </Button>
               </div>
               {file && read && !target && !problem && !read.splitId && (
@@ -354,6 +377,7 @@ export function ExperimentDrop({
               )}
               {file && (open || read?.splitId) && read?.kind === 'layout' && (
                 <LazyLayoutReview
+                  onLeaveOut={() => void discard(item, file)}
                   key={read.id}
                   file={file}
                   existingId={read.id}

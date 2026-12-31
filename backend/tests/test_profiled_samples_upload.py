@@ -429,7 +429,7 @@ def test_nondetects_reach_the_run_source_without_a_numeric_result(ingest_env, cl
     (group,) = sources["data_sources"][0]["omissions"]
     assert (group["code"], group["items"][0]["text"]) == ("not_detected", "n.d.")
     _, values = _read_back(client, ingest_env, run_id)
-    assert values["S1"] == {"lactate_conc": (2, "g/L")}
+    assert values["S1"] == {"glucose": (None, "g/L"), "lactate_conc": (2, "g/L")}
 
 
 def test_compare_warns_when_a_later_sample_is_not_detected(ingest_env, client):

@@ -11,8 +11,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, undefer
 
+from app.core.ambr.producer import Ambr250Producer
 from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
+from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
@@ -25,11 +27,12 @@ from app.core.ingestion_status import (
     IngestionActor,
     IngestionJobStatus,
 )
-from app.core.layout_profile import LayoutRefusal, fingerprint_layout
+from app.core.layout_profile import LayoutRefusal, RecordingClock, fingerprint_layout
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.profiled_table import ProfiledTableProducer
 from app.core.quality import ValidationFlag, build_validation_flag
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.core.record_producer_registry import (
     is_current,
     record_producer,
@@ -44,6 +47,7 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 from app.core.state_machine import transition
+from app.core.strict_timestamp import ParsedTimestamp
 from app.kernel.refusals import CodedError
 from app.models.domain import (
     AssayResult,
@@ -85,6 +89,7 @@ from app.services.assay_samples import (
     AssaySampleRefused,
     create_imported_sample,
     reconcile_assay_sample,
+    reported_sample_fields,
     sample_metadata_snapshot,
 )
 from app.services.attempt_lease import AttemptProgress
@@ -132,7 +137,6 @@ from app.services.unit_conversion import (
     NonFiniteValueError,
 )
 from app.services.unit_resolution import (
-    UNCURATABLE_UNIT_STATES,
     UNIT_INCOMPATIBLE_CODE,
     UNIT_NOTICE_REASONS,
     UNIT_VALUE_NOT_FINITE_CODE,
@@ -652,8 +656,7 @@ class IngestionPipeline:
     ) -> NormalizedPoint:
         """Build a suspect normalized point with no unit when the supplied symbol did not resolve.
 
-        Never adopt the metric's default unit here (#634); the curate step excludes
-        ``EXPLICIT_UNRESOLVED`` points from stored channels.
+        An unknown symbol cannot use the metric default, even for display.
         """
         supplied = mapping.unit_symbol_raw or raw.unit_raw
         return NormalizedPoint(
@@ -917,6 +920,13 @@ class IngestionPipeline:
         profile = interpretation or current_interpretation("timeseries", None)
         if is_current(profile):
             producer = record_producer(profile, run.origin_ts_utc, run.origin_kind)
+            if isinstance(producer, (CSVProcessor, ProfiledTableProducer, Ambr250Producer)):
+                upload = (
+                    self._db.get(UploadedFile, data_source.uploaded_file_id)
+                    if data_source.uploaded_file_id is not None
+                    else None
+                )
+                producer.uploaded_at = upload.created_at if upload is not None else job.created_at
             result = producer.parse_to_raw(file_path, expected_checksum=data_source.checksum)
         else:
             result = unsupported_interpretation_result(profile)
@@ -1013,7 +1023,7 @@ class IngestionPipeline:
                 ),
                 **{
                     k: accounting[k]
-                    for k in ("excel_time_rows", "omissions", "source_marks")
+                    for k in ("excel_time_rows", "omissions", "source_marks", "clock_review")
                     if k in accounting
                 },
                 "total_rows": result["metadata"].get("total_rows", 0),
@@ -1203,7 +1213,10 @@ class IngestionPipeline:
             ):
                 instant_key = (raw.acquisition_id, measurement_type.id, raw.ts_utc)
                 previous = first_row_at_instant.get(instant_key)
-                if previous is not None:
+                if previous is not None and (
+                    not isinstance(producer, ProfiledTableProducer)
+                    or previous.acquisition_source_segment_id != raw.acquisition_source_segment_id
+                ):
                     self._fail_duplicate_metric_instant(job, step, previous, raw, measurement_type)
                 first_row_at_instant[instant_key] = raw
 
@@ -1362,7 +1375,10 @@ class IngestionPipeline:
         type_map = {t.id: t for t in types}
         groups: dict[tuple[object, object, object, str], list[NormalizedPoint]] = {}
         for norm in norm_rows:
-            if norm.value_numeric is None:
+            if (
+                norm.value_numeric is None
+                or norm.unit_resolution == UnitResolutionState.EXPLICIT_UNRESOLVED
+            ):
                 continue
             if norm.acquisition_id is None:
                 raise ValueError("A new quality evaluation requires a recorded acquisition")
@@ -1483,10 +1499,8 @@ class IngestionPipeline:
         if workspace_id is None:
             raise ValueError("Workspace snapshot is required for curation")
 
-        # A unit that did not resolve, and a unit on another dimension, never enter a
-        # stored plot channel (docs/contracts/metric-identity.md, "Unit resolution").
         curatable = [
-            norm for norm in norm_rows if norm.unit_resolution not in UNCURATABLE_UNIT_STATES
+            norm for norm in norm_rows if norm.unit_resolution != UnitResolutionState.INCOMPATIBLE
         ]
 
         type_ids = {n.measurement_type_id for n in curatable}
@@ -1503,9 +1517,18 @@ class IngestionPipeline:
 
         run_uuid = UUID(str(run_id))
         channel_points: list[ChannelPoint] = []
+        resolver = None
         for norm in curatable:
             mt = type_map.get(norm.measurement_type_id)
-            unit_symbol = unit_map.get(norm.unit_id) if norm.unit_id else None
+            unit_symbol = (
+                unit_map.get(norm.unit_id)
+                if norm.unit_id
+                else (norm.norm_metadata or {}).get("source_unit_symbol")
+            )
+            if norm.unit_resolution == UnitResolutionState.EXPLICIT_UNRESOLVED and mt is not None:
+                resolver = resolver or load_unit_resolver(self._db)
+                if mt.quantity_kind in GAS_FLOW_KINDS or resolver.is_gas_unit(mt.default_unit_id):
+                    continue
             channel_points.append(
                 ChannelPoint(
                     workspace_id=workspace_id,
@@ -1539,7 +1562,7 @@ class IngestionPipeline:
                 )
             )
 
-        write_generation_channels(self._db, job.id, channel_points)
+        write_generation_channels(self._db, job.id, channel_points, instants_validated=True)
         self._record_step(job, step, t0, {"rows_curated": len(channel_points)})
 
     def _step_assay_ingest(
@@ -1566,7 +1589,24 @@ class IngestionPipeline:
                 profile,
                 expected_checksum=expected_checksum,
             )
-        except (AssayCSVError, SourceFileError) as exc:
+            source, _ = self._source_and_run(data_source_id)
+            upload = (
+                self._db.get(UploadedFile, source.uploaded_file_id)
+                if source.uploaded_file_id is not None
+                else None
+            )
+            clock = RecordingClock(
+                b"", None, upload.created_at if upload is not None else job.created_at
+            )
+            for result in parsed.rows:
+                if result.sample_ts_utc is not None:
+                    clock.place(
+                        ParsedTimestamp(
+                            result.sample_ts_utc, result.timestamp_timezone, result.source_offset
+                        ),
+                        result.row_number,
+                    )
+        except (AssayCSVError, SourceFileError, LayoutRefusal) as exc:
             context = _naming_source(exc.code, exc.context, data_source_id)
             self._fail_step(job, step, str(exc), code=exc.code, context=context)
             raise CodedIngestionInputError(
@@ -1599,9 +1639,6 @@ class IngestionPipeline:
 
         origin = frame.origin_ts_utc
         origin_declared = frame.origin_kind == RunOriginKind.DECLARED
-        source = self._db.get(DataSource, data_source_id)
-        if source is None:
-            raise ValueError("Assay ingestion requires its recorded data source")
         segment = ensure_source_segment(
             self._db,
             source,
@@ -1655,6 +1692,7 @@ class IngestionPipeline:
                     .filter(Sample.run_id == run_id, Sample.sample_code == row.sample_code)
                     .one_or_none()
                 )
+                reported = reported_sample_fields(self._db, sample, sample_metadata)
                 try:
                     if sample is not None:
                         self._reconcile_assay_sample(
@@ -1683,7 +1721,7 @@ class IngestionPipeline:
                     raise AssayRowResolutionError(
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
-                self._stage_sample_import(sample, job, data_source_id)
+                self._stage_sample_import(sample, job, data_source_id, reported)
                 samples_by_code[row.sample_code] = sample
 
             correction = corrected.get((sample.id, metric.id, row.repeat_identity))
@@ -1714,6 +1752,7 @@ class IngestionPipeline:
                     catalogue_fingerprint=unit_fingerprints[str(metric.id)],
                     species_fingerprints=unit_fingerprints,
                     value_numeric=row.value,
+                    value_text=row.value_text,
                     censoring=row.censoring,
                     method=row.method,
                     aliquot=row.aliquot,
@@ -1773,6 +1812,7 @@ class IngestionPipeline:
                             {
                                 item["channel"]
                                 for group in parsed.omissions
+                                if group["code"] not in {"duplicate_sample", "sample_choice"}
                                 for item in group["items"]
                             }
                         ),
@@ -1792,10 +1832,13 @@ class IngestionPipeline:
             },
         )
 
-    def _stage_sample_import(self, sample: Sample, job: IngestionJob, data_source_id: str) -> None:
+    def _stage_sample_import(
+        self, sample: Sample, job: IngestionJob, data_source_id: str, reported: dict[str, Any]
+    ) -> None:
         """Persist the association without transferring ownership of the physical sample."""
         self._db.add(
             SampleImport(
+                reported=reported,
                 sample_id=sample.id,
                 data_source_id=data_source_id,
                 ingestion_job_id=job.id,
