@@ -73,13 +73,7 @@ def _duplicate_time_warnings(job_details: Sequence[dict[str, Any]]) -> list[RunD
 
 
 def _unresolved_unit_warnings(job_details: Sequence[dict[str, Any]]) -> list[RunDataWarning]:
-    """Warn about columns whose unit the pipeline could not use.
-
-    A symbol that resolved to nothing and a unit on another dimension are both
-    normalized with their reported unit intact and never curated, so they are absent
-    from the response and would otherwise be invisible (#634, #637). Each detail entry
-    carries the reason.
-    """
+    """Warn about columns whose unit the pipeline could not use."""
     unresolved_rows = 0
     detail: list[RunDataUnresolvedUnit] = []
     for step_details in job_details:
@@ -95,7 +89,7 @@ def _unresolved_unit_warnings(job_details: Sequence[dict[str, Any]]) -> list[Run
             code="unit_unresolved",
             message=(
                 f"{unresolved_rows} rows in {len(detail)} columns report a unit the "
-                "pipeline could not use, and are not plotted"
+                "pipeline could not use for calculations"
             ),
             count=unresolved_rows,
             detail=detail,

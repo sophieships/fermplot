@@ -3,25 +3,17 @@
 See also [statistical methods and experimental design](statistical-methods.md).
 Backend services and their `reference` tests define input and refusal rules.
 
+## Measurement eligibility
+
+A single run can display source readings that calculations exclude. See
+[reported values and calculation approvals](measurement-eligibility.md) for
+unit decisions and the distinction between unreviewed and omitted readings.
+
 ## Incomplete time-series imports
 
 Calculations withhold channels with missing readings identified during layout import.
 See [import methods](import-methods.md) for coverage, number formats, date order,
 elapsed time and how omissions affect reported results.
-
-## Calculation approvals
-
-An approval binds a metric to its canonical unit, permitted source units and missing-unit
-decision. New installations adopt a missing unit only for pH and OD600. A label that
-does not resolve is never a missing unit. Only the reviewed fit, input basis and output
-unit can produce a rate. See [installation and review](ops/scientific-readiness.md#first-install-and-upgrades).
-
-The active plan checks each input against the reviewed metric definition, conversion
-chains, ambiguous symbol claims, species and rate relationships. Balance target units
-and same-sample titer partners also need approval. New units, unambiguous spellings,
-descriptions and plausible ranges leave existing inputs approved. Older operator
-registrations keep their missing-unit choice across metric-only edits when the live
-default still matches. Review never rewrites older observations or repairs their evidence.
 
 ## Scalar methods
 

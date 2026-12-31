@@ -57,6 +57,7 @@ import {
 import { processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { readingInspector } from './reading-inspector';
+import { ReportedNotice } from './reported-notice';
 
 const RunOverlayChart = dynamic(
   () => import('./run-overlay-chart').then((module) => module.RunOverlayChart),
@@ -354,7 +355,14 @@ export function DataTab({
           </Alert>
         )}
 
-        <UnitResolutionNotice warnings={data.warnings} excludedAssays={assayOverlay.excluded} />
+        <UnitResolutionNotice
+          warnings={data.warnings}
+          excludedAssays={assayOverlay.excluded}
+          displayedColumns={data.reported_variables?.flatMap((variable) => {
+            const first = variable.observation_origins[0];
+            return first?.kind === 'source_cell' ? [first.column_name] : [];
+          })}
+        />
 
         <MetricChipBar
           metrics={metrics}
@@ -419,9 +427,27 @@ export function DataTab({
           </div>
         )}
 
-        <EligibilityExclusionNotice exclusions={availableExclusions} />
+        <ReportedNotice data={data} runId={runId} />
         <EligibilityExclusionNotice
-          exclusions={data.assay_eligibility_exclusions}
+          exclusions={availableExclusions.filter(
+            (entry) =>
+              !data.reported_variables?.some(
+                (v) =>
+                  v.acquisition_id === entry.acquisition_id &&
+                  v.display_only_reason === entry.ineligibility_reason
+              )
+          )}
+        />
+        <EligibilityExclusionNotice
+          exclusions={data.assay_eligibility_exclusions.filter(
+            (entry) =>
+              !data.reported_assays?.some(
+                (v) =>
+                  v.acquisition_id === entry.acquisition_id &&
+                  v.metric_code === entry.variable_name &&
+                  v.display_only_reason === entry.ineligibility_reason
+              )
+          )}
           noun="assay observations"
         />
         <QualityExclusionNotice

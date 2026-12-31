@@ -57,7 +57,11 @@ const NO_OVERLAY: RunOverlayState = {
 };
 
 function plottedAssays(dataset: RunDataResponse): RunAssayResult[] {
-  return [...dataset.assay_results, ...dataset.assay_censored_results];
+  return [
+    ...dataset.assay_results,
+    ...dataset.assay_censored_results,
+    ...(dataset.reported_assays ?? []),
+  ];
 }
 
 export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
@@ -160,9 +164,18 @@ export function useRunData(
   useEffect(() => {
     lastPair.current = pair;
   });
-  const dataset = pair?.dataset;
-  const error = query.error ?? manifest.error;
   const snapshot = pair?.manifest;
+  const dataset = useMemo(() => {
+    const read = pair?.dataset;
+    return read?.reported_variables
+      ? { ...read, variables: [...read.variables, ...read.reported_variables] }
+      : read;
+  }, [pair?.dataset]);
+  const availableVariables = useMemo(
+    () => [...(snapshot?.variables ?? []), ...(snapshot?.reported_variables ?? [])],
+    [snapshot]
+  );
+  const error = query.error ?? manifest.error;
   const results = useMemo(() => (dataset ? plottedAssays(dataset) : []), [dataset]);
   const availableAssays = useMemo(() => (snapshot ? plottedAssays(snapshot) : []), [snapshot]);
   const overlay: RunOverlayState = dataset
@@ -170,9 +183,13 @@ export function useRunData(
         ...NO_OVERLAY,
         results,
         samples: dataset.samples,
-        resultTotal: dataset.assay_result_total + dataset.assay_censored_total,
+        resultTotal:
+          dataset.assay_result_total +
+          dataset.assay_censored_total +
+          (dataset.reported_assay_total ?? 0),
         sampleTotal: dataset.sample_total,
         resultsTruncated:
+          (dataset.reported_assays?.length ?? 0) < (dataset.reported_assay_total ?? 0) ||
           dataset.assay_results.length < dataset.assay_result_total ||
           dataset.assay_censored_results.length < dataset.assay_censored_total,
         samplesTruncated: dataset.samples.length < dataset.sample_total,
@@ -181,7 +198,7 @@ export function useRunData(
 
   return {
     data: dataset ?? null,
-    availableVariables: pair?.manifest.variables ?? [],
+    availableVariables,
     availableExclusions: pair?.manifest.eligibility_exclusions ?? [],
     availableAssayExclusions: pair?.manifest.assay_eligibility_exclusions ?? [],
     availableAssays,

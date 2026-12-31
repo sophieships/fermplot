@@ -62,7 +62,7 @@ from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
 from app.schemas.data_revision import parse_data_revision_wire
-from app.schemas.run_series import LiveSeriesRepresentation, RunDataVariable
+from app.schemas.run_series import LiveSeriesRepresentation, RunAssayPlotGroup, RunDataVariable
 from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.schemas.runs import (
     RUN_DETAIL_REPRESENTATION,
@@ -72,7 +72,6 @@ from app.schemas.runs import (
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseUpdate,
-    RunAssayPlotGroup,
     RunCommandReceiptRead,
     RunComparisonRequest,
     RunComparisonResponse,
@@ -645,10 +644,11 @@ def get_run_data(
                 start_hours=start_hours,
                 end_hours=end_hours,
             ),
+            include_reported=True,
         )
         phase.annotate(row_count=prepared.hydrated_measurement_count)
         warnings = run_data_warnings(db, actor, run_id)
-        companions, assay_rows, censored_rows = read_run_companions(
+        companions, assay_rows, censored_rows, reported_rows = read_run_companions(
             db,
             run.id,
             run=run,
@@ -661,12 +661,16 @@ def get_run_data(
         metric_definitions = scientific_metric_definitions(db)
 
     transformation = performance_phase("python_transform")
-    variables = [pack_run_data_variable(item) for item in prepared.series]
+    variables = [
+        pack_run_data_variable(item) for item in prepared.series if item.display_only_reason is None
+    ]
     assay_groups = pack_run_assay_groups(assay_rows)
     censored_groups = pack_run_assay_groups(censored_rows)
 
     units_by_metric: dict[str, set[str | None]] = {}
     for variable in prepared.series:
+        if variable.display_only_reason is not None:
+            continue
         units_by_metric.setdefault(variable.variable_name, set()).add(variable.unit)
     mixed = {metric: units for metric, units in units_by_metric.items() if len(units) > 1}
     if mixed:
@@ -718,6 +722,15 @@ def get_run_data(
             origin_ts_utc=run.origin_ts_utc,
             origin_kind=run.origin_kind,
             unified_time=unified_time,
+            reported_variables=[
+                RunDataVariable.model_validate(pack_run_data_variable(item))
+                for item in prepared.series
+                if item.display_only_reason is not None
+            ],
+            reported_assays=[
+                RunAssayPlotGroup.model_validate(group)
+                for group in pack_run_assay_groups(reported_rows)
+            ],
             variables=[RunDataVariable.model_validate(variable) for variable in variables],
             quality_filter=list(allowed_qualities),
             quality_exclusions=list(prepared.quality_exclusions),

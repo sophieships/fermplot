@@ -215,6 +215,7 @@ class SeriesDescriptor(Closed):
     acquisition: AcquisitionRead
     metric_id: UUID
     metric_version: int | None
+    reported_segment_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     unit_id: UUID | None
     unit_symbol: str | None
     method: str | None

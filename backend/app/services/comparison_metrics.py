@@ -18,7 +18,8 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.runs import ComparisonMetricList, RunComparisonMetric
-from app.services.channel_fetch import channel_overrides, stored_channel_metadata_statement
+from app.services.channel_fetch import stored_channel_metadata_statement
+from app.services.channel_overrides import read_overrides
 from app.services.run_companions import (
     admitted_assays,
     assay_selection,
@@ -44,13 +45,13 @@ def comparison_channel_metrics(
             row.quality.is_(None), row.value_condition.is_(None), row.row_index[1]
         )
     ).all()
-    overrides = channel_overrides(
+    overrides = read_overrides(
         db, workspace_id, {(r[0].data_source_id, r[0].column_name) for r in rows}
     )
     available = {}
     gaps = set()
     mixed = {}
-    for channel, _, _, code, _, _, _, _, unit, gap, good, finite, first in rows:
+    for channel, _, _, code, _, _, _, _, unit, _, gap, good, finite, first in rows:
         key = (
             channel.run_id,
             channel.acquisition_id,

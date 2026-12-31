@@ -40736,6 +40736,17 @@
           "descriptor": {
             "$ref": "#/components/schemas/SeriesDescriptor"
           },
+          "display_only_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Only Reason"
+          },
           "ids": {
             "items": {
               "format": "uuid",
@@ -42635,6 +42646,26 @@
             "title": "Quality Filter",
             "type": "array"
           },
+          "reported_assay_total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Reported Assay Total",
+            "type": "integer"
+          },
+          "reported_assays": {
+            "items": {
+              "$ref": "#/components/schemas/RunAssayPlotGroup"
+            },
+            "title": "Reported Assays",
+            "type": "array"
+          },
+          "reported_variables": {
+            "items": {
+              "$ref": "#/components/schemas/RunDataVariable"
+            },
+            "title": "Reported Variables",
+            "type": "array"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -42961,6 +42992,17 @@
           },
           "descriptor": {
             "$ref": "#/components/schemas/SeriesDescriptor"
+          },
+          "display_only_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Only Reason"
           },
           "downsampled": {
             "default": false,
@@ -48418,6 +48460,18 @@
               }
             ],
             "title": "Metric Version"
+          },
+          "reported_segment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported Segment Id"
           },
           "unit_id": {
             "anyOf": [
