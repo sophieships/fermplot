@@ -163,8 +163,14 @@ def test_a_source_column_keeps_its_review_reason_and_its_omitted_cell(previewing
         cells = list(csv.DictReader(archive.read("timeseries.csv").decode().splitlines()))
     assert manifest["import_omissions"][0]["omissions"] == [omission]
     assert [
-        (float(r["value"]), r["ineligibility_reason"]) for r in cells if r["unit"] == "RFU"
-    ] == [(47, "mapping_unconfirmed"), (51, "mapping_unconfirmed")]
+        (float(r["time_hours"]), r["value"] and float(r["value"]), r["ineligibility_reason"])
+        for r in cells
+        if r["unit"] == "RFU"
+    ] == [
+        (0, 47, "mapping_unconfirmed"),
+        (1, "", "mapping_unconfirmed"),
+        (2, 51, "mapping_unconfirmed"),
+    ]
 
 
 def test_private_column_across_matching_layouts(requires_postgres, monkeypatch, tmp_path, client):

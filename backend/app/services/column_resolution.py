@@ -4,7 +4,7 @@ import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -90,6 +90,47 @@ class ColumnResolution:
     ignore_reason: ChannelIgnoreReason | None = None
     gas_flow_stamp: GasFlowStamp | None = None
     binding_refused: bool = False
+
+    def mapping(
+        self,
+        data_source_id: str,
+        col_name: str,
+        unit_raw: str | None,
+        layout_key: str,
+        choice: MetricMapping | None,
+    ) -> MetricMapping:
+        """Reuse a saved layout choice only for an unresolved, permitted binding."""
+        mapping = MetricMapping(
+            id=uuid4(),
+            data_source_id=data_source_id,
+            column_name=col_name,
+            column_layout=None if self.binding_refused else layout_key,
+            measurement_type_id=self.metric.id if self.metric is not None else None,
+            unit_id=self.unit_id,
+            unit_origin=self.unit_origin,
+            unit_resolution=self.unit_state.value,
+            unit_symbol_raw=unit_raw,
+            resolution_method=self.method,
+            confidence=self.confidence,
+            candidates_json=self.candidates,
+            is_confirmed=False,
+            ignore_reason=self.ignore_reason,
+        )
+        if (
+            choice is not None
+            and self.metric is None
+            and self.method == "unresolved"
+            and not self.binding_refused
+            and self.ignore_reason is None
+            and choice.unit_symbol_raw == unit_raw
+        ):
+            mapping.measurement_type_id = choice.measurement_type_id
+            mapping.unit_id = choice.unit_id
+            mapping.unit_origin = "mapping"
+            mapping.unit_resolution = UnitResolutionState.RESOLVED.value
+            mapping.resolution_method = "manual"
+            mapping.is_confirmed = True
+        return mapping
 
 
 def resolve_column(

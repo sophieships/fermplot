@@ -160,11 +160,13 @@ class ProfiledTableProducer:
         origin_ts_utc: datetime | None = None,
         origin_kind: OriginKind | None = None,
         max_records: int = MAX_RECORDS,
+        uploaded_at: datetime | None = None,
     ) -> None:
         self.interpretation = interpretation
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
         self.max_records = max_records
+        self.uploaded_at = uploaded_at
 
     @classmethod
     def for_interpretation(
@@ -206,6 +208,7 @@ class ProfiledTableProducer:
             origin_ts_utc=self.origin_ts_utc,
             origin_kind=self.origin_kind,
             max_records=self.max_records,
+            uploaded_at=self.uploaded_at,
             batch=batch,
         )
         if not result["success"]:

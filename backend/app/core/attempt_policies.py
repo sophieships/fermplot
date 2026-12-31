@@ -174,6 +174,8 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "assay_header_duplicate": MALFORMED_INPUT,
         "assay_header_empty": MALFORMED_INPUT,
         "assay_unit_incompatible": MALFORMED_INPUT,
+        "clock_review_required": MALFORMED_INPUT,
+        "clock_reset_repeated": MALFORMED_INPUT,
         "clock_restart": MALFORMED_INPUT,
         "csv_column_before_time": MALFORMED_INPUT,
         "csv_parse_invalid": MALFORMED_INPUT,

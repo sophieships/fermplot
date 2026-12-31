@@ -11,8 +11,8 @@ from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.column_names import SAMPLE_NAME
 from app.core.layout_profile.columns import TimeColumn, Timestamp
 from app.core.layout_profile.container import Table
-from app.core.layout_profile.grammar import LayoutProfile
-from app.core.layout_profile.numbers import number_formats
+from app.core.layout_profile.grammar import LayoutProfile, Selection
+from app.core.layout_profile.numbers import NONDETECTS, number_formats
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
@@ -74,6 +74,13 @@ def _groups(
     for items in seen.values():
         if len(items) < 2:
             continue
+        copies: dict[tuple[str, ...], list[tuple[int, tuple[str, ...]]]] = {}
+        for item in items:
+            copies.setdefault(item[1], []).append(item)
+        for same in copies.values():
+            if len(same) > 1:
+                yield SampleGroup(same[0][1][samples[0]], same, values)
+        items = [same[0] for same in copies.values()]
         overlaps: dict[tuple[int, ...], list[int]] = {}
         for p in values:
             present = tuple(i for i, (_, row) in enumerate(items) if _reading(row[p]))
@@ -126,13 +133,16 @@ class ReviewedRows:
 
 
 def review_rows(
-    profile: LayoutProfile, table: Table | SheetTable, omissions: Omissions
+    profile: LayoutProfile,
+    table: Table | SheetTable,
+    omissions: Omissions,
+    selected: Selection | None = None,
 ) -> ReviewedRows:
     names = profile.read_header()
     samples = profile.positions("sample_code") or _sample_columns(names)
     if not samples:
         return ReviewedRows({}, [])
-    selected = profile.outside_selection()
+    selected = selected or profile.outside_selection()
     times = [p for p in profile.positions("time") if p not in selected.unread]
     for p in times.copy():
         column = profile.columns[p]
@@ -209,6 +219,18 @@ def unique_assay_rows(
             kept.append(reading)
             continue
         previous = first.setdefault(tuple(text.items()), number)
+        if previous == number and reading.value_text is not None:
+            report.record(
+                ("not_detected", "Not detected")
+                if reading.value_text.strip().casefold() in NONDETECTS
+                else ("value_not_numeric", "Missing value"),
+                number,
+                reading.analyte,
+                reading.value_text,
+                list(text).index("value"),
+                {},
+                str(time),
+            )
         if previous == number:
             kept.append(reading)
             continue

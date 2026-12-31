@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -12,7 +13,13 @@ from app.core.ingestion_status import IngestionJobStatus
 from app.models.domain import IngestionJob
 
 
-def import_omissions(db: Session, sources: Iterable[UUID]) -> dict[UUID, list[dict[str, Any]]]:
+@dataclass(frozen=True)
+class ImportReport:
+    omissions: list[dict[str, Any]]
+    clock: dict[str, Any] | None
+
+
+def import_reports(db: Session, sources: Iterable[UUID]) -> dict[UUID, ImportReport]:
     ids = set(sources)
     if not ids:
         return {}
@@ -20,13 +27,14 @@ def import_omissions(db: Session, sources: Iterable[UUID]) -> dict[UUID, list[di
         IngestionJob.step_details["parse"]["omissions"],
         IngestionJob.step_details["assay_ingest"]["omissions"],
     )
+    clock = IngestionJob.step_details["parse"]["clock_review"]
     return {
-        source: groups
-        for source, groups in db.execute(
-            select(IngestionJob.data_source_id, report).where(
+        source: ImportReport(groups or [], correction)
+        for source, groups, correction in db.execute(
+            select(IngestionJob.data_source_id, report, clock).where(
                 IngestionJob.data_source_id.in_(ids),
                 IngestionJob.status == IngestionJobStatus.COMPLETED,
-                report.is_not(None),
+                report.is_not(None) | clock.is_not(None),
             )
         )
     }

@@ -164,6 +164,13 @@ def test_parse_untimed_assay_csv(write_csv):
     assert row.sample_code == "S-1" and row.value == 4.2
 
 
+@pytest.mark.parametrize("reading", ["ND", "<4"])
+def test_untimed_results_require_a_number(write_csv, reading):
+    path = write_csv(f"sample_code,analyte,value,unit\nS-1,glucose,{reading},g/L\n")
+    with pytest.raises(AssayCSVError, match="Row 2: value"):
+        parse_assay_csv(path)
+
+
 def test_parse_assay_csv_empty_data_rows(write_csv):
     path = write_csv("sample_code,sample_time_hours,analyte,value,unit\n")
 
@@ -571,3 +578,17 @@ def test_parse_assay_csv_keeps_multiline_and_escaped_quote_notes(write_csv):
         ("S-1", "late draw\nsecond syringe"),
         ("S-2", 'seen as "cloudy"'),
     ]
+
+
+def test_missing_sample_is_retained_beside_a_bound_and_a_measured_result(write_csv):
+    path = write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "A,0,glucose,BDL,g/L\nB,24,glucose,<0.05,g/L\nC,72,glucose,7.4,g/L\n"
+    )
+    read = parse_assay_csv(str(path), current_interpretation("assay", "UTC"))
+    assert [(r.value, r.value_text, r.censoring) for r in read.rows] == [
+        (None, "BDL", None),
+        (0.05, None, "left"),
+        (7.4, None, None),
+    ]
+    assert read.omissions[0]["items"][0]["cell"] == "R2C4"
