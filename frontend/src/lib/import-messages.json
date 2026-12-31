@@ -152,6 +152,7 @@
   "time_missing": "A reading has no time.\nSupply its recorded time.",
   "time_not_numeric": "An elapsed time is not a number.\nEnter the recorded number in the column’s own time unit, or delete the row if it holds only units.",
   "timestamp_ambiguous_local_time": "The clock repeats this hour.\nInclude the UTC offset for each timestamp.",
+  "timestamp_calendar_invalid": "A date is invalid.\nCheck the day and month order.",
   "timestamp_format_invalid": "A timestamp is unreadable.\nExport the original file again or correct the layout’s time format.",
   "timestamp_locale_ambiguous": "The month and day could be reversed.\nUse year-month-day dates.",
   "timestamp_nonexistent_local_time": "The clock skipped this local time.\nCheck the time zone and the original timestamp.",

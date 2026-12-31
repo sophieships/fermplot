@@ -19,6 +19,7 @@ from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
+from app.core.layout_profile.record_batch import RecordBatch, RecordBuffer
 from app.core.layout_profile.records import raw_record
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
@@ -49,8 +50,6 @@ MAX_RECORDS = 2_000_000
 
 
 class _Execution:
-    """One pass over one file: its clocks, first values, row counts and records."""
-
     def __init__(
         self,
         profile: LayoutProfile,
@@ -74,9 +73,9 @@ class _Execution:
         self.tag_position = next(iter(profile.positions("tag")), None)
         self.unit_position = next(iter(profile.positions("unit")), None)
         self.units = wide_units(profile, table, self.missing)
-        self.records: list[RawRecord] = []
+        self.buffer = RecordBuffer(table.header_index + 1)
         self.clocks: dict[object, tuple[int, str, float]] = {}
-        self.first_at_instant: dict[tuple[str, datetime], int] = {}
+        self.first_at_instant: dict[str, tuple[datetime, int]] = {}
         self.identifiers: dict[int, tuple[int, str]] = {}
         self.first_key: tuple[int, str] | None = None
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
@@ -115,8 +114,10 @@ class _Execution:
             **extra,
         )
 
-    def run(self) -> None:
-        """Account for every data row, or raise the refusal of the first one that does not fit."""
+    def run(self, batch: RecordBatch | None = None) -> None:
+        self.buffer.batch = batch
+        if batch is not None:
+            self.omissions.offset = batch.omission_offset
         check_time_units(self.profile, self.table, self.times, self.missing)
         if self.profile.series is None:
             require_one_series(self.table.series_rows)
@@ -141,9 +142,9 @@ class _Execution:
             elif self.unread.holds(index, cells):
                 self.counts["rows_unread"] += 1
             elif self._selected(index, cells):
-                before, lost = len(self.records), self.omissions.count
+                before, lost = self.buffer.count, self.omissions.count
                 self._read_row(index, cells)
-                if len(self.records) > before:
+                if self.buffer.count > before:
                     self.omissions.kept_rows += 1
                 elif self.omissions.count > lost:
                     self.omissions.lost_rows += 1
@@ -154,8 +155,9 @@ class _Execution:
         self.unread.require_texts()
         self.omissions.require_majority()
 
+        self.buffer.finish()
+
     def series_key(self, index: int, cells: Sequence[Cell]) -> str | None:
-        """Return the row's series key, None without one, checking its identifier columns."""
         for position in self.identifier_positions:
             text = cell_text(cells[position])
             if is_missing(text, self.missing):
@@ -337,7 +339,9 @@ class _Execution:
                 )
                 return
         if isinstance(when, ParsedTimestamp):
-            first = self.first_at_instant.setdefault((name, when.utc), index)
+            previous = self.first_at_instant.get(name)
+            first = previous[1] if previous is not None and previous[0] == when.utc else index
+            self.first_at_instant[name] = (when.utc, first)
             context = {}
             if isinstance(self.table, SheetTable):
                 context = self.table.timestamp_context(index, time_position, first)
@@ -355,12 +359,13 @@ class _Execution:
                     previous_row=first + 1,
                     **context,
                 )
-        if len(self.records) >= self.max_records:
-            raise bound_refusal("records", self.max_records, len(self.records) + 1, row=index + 1)
+        count = self.buffer.count
+        if count >= self.max_records:
+            raise bound_refusal("records", self.max_records, count + 1, row=index + 1)
         unit = self.units[position]
         if tag is not None and self.unit_position is not None:
             unit = self._unit(cell_text(cells[self.unit_position]))
-        self.records.append(
+        self.buffer.append(
             raw_record(
                 self.profile,
                 self.table,
@@ -392,13 +397,15 @@ class _Execution:
     def result(self, origin_ts_utc: datetime | None, origin_kind: OriginKind | None) -> ParseResult:
         """Place every record on the run's elapsed axis and report the file's accounting."""
         declared = origin_kind == "declared"
-        instants = [record["ts_utc"] for record in self.records if record["ts_utc"] is not None]
+        instants = [
+            record["ts_utc"] for record in self.buffer.records if record["ts_utc"] is not None
+        ]
         origin = elapsed_origin(origin_ts_utc, instants, declared=declared)
         relative = not any(
             isinstance(self._time_column(position).time, Timestamp) for position in self.times
         )
         per_channel: dict[str, int] = {}
-        for record in self.records:
+        for record in self.buffer.records:
             per_channel[record["column_name"]] = per_channel.get(record["column_name"], 0) + 1
             ts_utc = record["ts_utc"]
             if ts_utc is not None:
@@ -415,7 +422,7 @@ class _Execution:
         )
         return {
             "success": True,
-            "raw_records": self.records,
+            "raw_records": self.buffer.records,
             "metadata": {
                 "total_rows": self.table.total_rows,
                 "preamble_sample": list(islice(preamble, 20)),
@@ -439,7 +446,7 @@ class _Execution:
                     **self.omissions.accounting(),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,
-                    "records_per_channel": per_channel,
+                    "records_per_channel": self.buffer.counts or per_channel,
                     **self.table.accounting(),
                 },
             },
@@ -466,20 +473,12 @@ def execute(
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
+    batch: RecordBatch | None = None,
 ) -> ParseResult:
-    """Read usable records and account for omissions under the selected profile.
-
-    Args:
-        data: File bytes.
-        profile: Validated layout.
-        timezone: IANA zone for naive timestamps.
-        origin_ts_utc: Run origin, if known.
-        origin_kind: Whether the origin was declared or derived.
-        max_records: Maximum readings before refusal.
-    """
+    """Read the full selection, retaining only the requested evidence during preview."""
     try:
         execution = _Execution(profile, read_file(data, profile), timezone, max_records)
-        execution.run()
+        execution.run(batch)
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:
         return {

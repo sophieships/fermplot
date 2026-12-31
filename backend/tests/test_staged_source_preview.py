@@ -42,6 +42,12 @@ VESSEL = ["Time (h)", "Temp (°C)", "pH"]
 VESSEL_PROFILE = sheet_profile(VESSEL, [HOURS, value(), value()])
 VESSEL_ROWS = [[hour, round(36.5 + hour / 20, 2), round(7.2 - hour / 100, 2)] for hour in range(40)]
 CASES = {
+    "multi_batch": (
+        "long.csv",
+        b"Time (h),pH\n" + b"".join(f"{i / 60},7.1\n".encode() for i in range(5000)),
+        parse_profile(json.dumps(document(["Time (h)", "pH"], [HOURS, value()]))),
+        "UTC",
+    ),
     "csv": ("export.csv", stress_bytes("controller_semicolon_german.csv"), GERMAN, "Europe/Berlin"),
     "xlsx": ("Run 7.xlsx", one_sheet([VESSEL, *VESSEL_ROWS]), VESSEL_PROFILE, "UTC"),
 }
@@ -457,30 +463,38 @@ def test_an_expired_staged_file_is_not_found_to_inspect_or_preview(
     assert (preview.status_code, preview.json()) == (404, not_found)
 
 
-def test_empty_channel_keeps_a_summary_and_pages_the_same_evidence_after_import(previewing, client):
-    data = one_sheet([VESSEL, *[[hour, 37, "---"] for hour in range(55)]])
-    staged = _staged(client, previewing, "blank.xlsx", data)
-    preview = _previewed(client, previewing, staged, VESSEL_PROFILE, "UTC")
-    assert preview["accounting"]["missing_channels"] == ["pH"]
-    (group,) = preview["accounting"]["omissions"]
-    assert group["common"] == [{"channel": "pH", "text": "---", "count": 55}]
-    assert len(group["items"]) == 50
-    page = client.post(
-        f"/api/source-files/{staged}/preview",
+def test_a_preview_counts_readings_across_batches_and_keeps_the_last_cell(previewing, client):
+    data = b"Time (h),pH\n" + b"".join(f"{i},7.2\n".encode() for i in range(5000))
+    staged = _staged(client, previewing, "controller.csv", data)
+    layout = document(["Time (h)", "pH"], [HOURS, value()])
+
+    shown = _previewed(client, previewing, staged, layout, "UTC")
+    (series,) = shown["series"]
+    assert series["record_count"] == 5000
+    assert (series["first"]["row"], series["last"]["row"]) == (2, 5001)
+    assert series["last"]["time_hours"] == 4999
+    assert [cell["row"] for cell in shown["accounting"]["selected_sample"]] == [2, 2, 3, 3, 4, 4]
+
+
+@pytest.mark.parametrize("second", [6.1, "n.d."])
+def test_a_gap_in_another_source_prevents_a_misleading_nearest_value(previewing, client, second):
+    run = create_run("competing pH")
+    for name, values in [("one", [7, 7.1, 7.2]), ("two", ["n.d.", "n.d.", second])]:
+        data = one_sheet(
+            [VESSEL, *[[hour, 37, value] for hour, value in zip((0, 5, 10), values, strict=True)]]
+        )
+        staged = _staged(client, previewing, name + ".xlsx", data)
+        _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run)
+        _ingest()
+    response = client.post(
+        "/api/runs/compare",
         headers=previewing,
         json={
-            "layout_profile": VESSEL_PROFILE.model_dump(mode="json"),
-            "timezone": "UTC",
-            "omission_offset": 50,
+            "series_representation": "acquisition-v2",
+            "run_ids": [run],
+            "at_times": [{"metric_code": "ph", "requested_hours": 10}],
         },
     )
-    assert page.status_code == 200, page.text
-    last = page.json()["accounting"]["omissions"][0]
-    assert [r["row"] for r in last["items"]] == [52, 53, 54, 55, 56]
-    run_id = create_run("empty channel")
-    _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run_id)
-    _ingest()
-    sources = client.get(
-        f"/api/runs/{run_id}/data-sources?omission_offset=50", headers=previewing
-    ).json()
-    assert sources["data_sources"][0]["omissions"] == [last]
+    assert response.status_code == 200, response.text
+    assert response.json()["at_time_results"][0]["value"] is None
+    assert any(w["code"] == "import_gap" for w in response.json()["warnings"])

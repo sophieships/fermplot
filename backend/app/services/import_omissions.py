@@ -1,6 +1,5 @@
 """Read omissions from the published ingestion generation of each selected source."""
 
-from collections import Counter
 from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
@@ -34,11 +33,29 @@ def omission_page(groups: list[dict[str, Any]], offset: int) -> list[dict[str, A
     page = []
     for group in groups:
         items = group["items"]
-        counts = Counter((item["channel"], item["text"]) for item in items)
-        common = [
-            {"channel": channel, "text": text[:100], "count": count}
-            for (channel, text), count in counts.most_common(10)
-            if count > 1
-        ]
-        page.append({**group, "items": items[offset : offset + 50], "common": common})
+        shown = []
+        index = 0
+        for item in items:
+            first = item["row"]
+            n = item.get("end_row", first) - first + 1
+            for i in range(max(0, offset - index), min(n, offset - index + 50)):
+                cell = item["cell"]
+                row = first + i
+                if i:
+                    cell = (
+                        cell.removesuffix(str(first)) + str(row)
+                        if group["sheet"]
+                        else cell.replace(f"R{first}C", f"R{row}C")
+                    )
+                shown.append(
+                    dict(
+                        row=row,
+                        cell=cell,
+                        channel=item["channel"],
+                        text=item["text"],
+                        time_text=item["times"][i] if "times" in item else item["time_text"],
+                    )
+                )
+            index += n
+        page.append({**group, "items": shown})
     return page

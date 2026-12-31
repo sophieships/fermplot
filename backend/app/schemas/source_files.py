@@ -313,14 +313,7 @@ class OmittedReading(Closed):
     time_text: str
 
 
-class OmissionCount(Closed):
-    channel: str
-    text: str
-    count: int
-
-
 class ImportOmission(Closed):
-    common: list[OmissionCount] = Field(default_factory=list, exclude_if=lambda v: not v)
     code: str
     reason: str
     sheet: str | None

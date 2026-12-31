@@ -19706,13 +19706,6 @@
             "title": "Code",
             "type": "string"
           },
-          "common": {
-            "items": {
-              "$ref": "#/components/schemas/OmissionCount"
-            },
-            "title": "Common",
-            "type": "array"
-          },
           "count": {
             "title": "Count",
             "type": "integer"
@@ -24644,30 +24637,6 @@
           "location"
         ],
         "title": "NulCharacterRefusal",
-        "type": "object"
-      },
-      "OmissionCount": {
-        "additionalProperties": false,
-        "properties": {
-          "channel": {
-            "title": "Channel",
-            "type": "string"
-          },
-          "count": {
-            "title": "Count",
-            "type": "integer"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "channel",
-          "text",
-          "count"
-        ],
-        "title": "OmissionCount",
         "type": "object"
       },
       "OmittedReading": {

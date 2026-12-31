@@ -27,11 +27,6 @@ function Reason({ group, load }: { group: Group; load?: LoadOmissions }) {
         {formatCount(group.count)} · {group.sheet && `${group.sheet} · `}
         {group.reason}
       </summary>
-      {group.common?.map(({ channel, count, text }) => (
-        <p key={JSON.stringify([channel, text])}>
-          {channel} · {formatCount(count)} cells “{text}”
-        </p>
-      ))}
       <ul className="max-h-56 overflow-auto font-mono text-xs">
         {(page.data?.items ?? group.items).map(({ cell, text, channel, time_text }) => (
           <li className="border-t py-1 whitespace-pre-wrap break-all" key={cell}>
