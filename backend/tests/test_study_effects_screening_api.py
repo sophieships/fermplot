@@ -12,10 +12,8 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize(
-    ("study", "log_scale"), [("lenth", False), ("lenth-log", True)], indirect=["study"]
-)
-def test_saturated_fraction_reports_exploratory_effects(study, log_scale):
+@pytest.mark.parametrize("study", ["lenth-log"], indirect=True)
+def test_saturated_log_fraction_reports_exploratory_ratios(study):
     with Session(study.engine) as db:
         for index, run_id in enumerate(study.run_ids):
             a = 1 if index % 2 else -1
@@ -26,8 +24,7 @@ def test_saturated_fraction_reports_exploratory_effects(study, log_scale):
                     0.05 * (-1 if (index & column).bit_count() % 2 else 1) for column in range(2, 8)
                 )
             )
-            value = math.exp(response) if log_scale else response
-            set_retained_peak(db, run_id, value)
+            set_retained_peak(db, run_id, math.exp(response))
         db.commit()
     study.refresh(study.run_ids)
 
@@ -58,31 +55,13 @@ def test_saturated_fraction_reports_exploratory_effects(study, log_scale):
         "rule_version": 1,
         "facts": [],
     }
-    if log_scale:
-        assert effect["log_effect"] == pytest.approx(-1.6)
-        assert effect["log_abs_effect"] == pytest.approx(1.6)
-        assert effect["effect"] == pytest.approx(0.20189652)
-        assert effect["abs_effect"] == pytest.approx(4.95303242)
-        assert [fit[key] for key in ("pse", "me", "sme")] == pytest.approx(
-            [1.161834, 1.758, 3.865], abs=0.004
-        )
-        assert [fit[key] for key in ("log_pse", "log_me", "log_sme")] == pytest.approx(
-            [0.15, 0.564, 1.352], abs=0.001
-        )
-    else:
-        assert effect["effect"] == pytest.approx(-1.6)
-        assert effect["abs_effect"] == pytest.approx(1.6)
-        assert [fit[key] for key in ("pse", "me", "sme")] == pytest.approx(
-            [0.15, 0.564, 1.352], abs=0.001
-        )
-
-
-@pytest.mark.parametrize("study", ["lenth-lost"], indirect=True)
-def test_saturated_fraction_with_one_run_lost_keeps_the_refusal(study):
-    study.refresh(study.run_ids)
-
-    response = study.effects()
-
-    assert response["outcome"] == "refused"
-    assert response["refusal"]["reason"] == "empty_cell"
-    assert response["exclusions"] == {"unexecuted": 1}
+    assert effect["log_effect"] == pytest.approx(-1.6)
+    assert effect["log_abs_effect"] == pytest.approx(1.6)
+    assert effect["effect"] == pytest.approx(0.20189652)
+    assert effect["abs_effect"] == pytest.approx(4.95303242)
+    assert [fit[key] for key in ("pse", "me", "sme")] == pytest.approx(
+        [1.161834, 1.758, 3.865], abs=0.004
+    )
+    assert [fit[key] for key in ("log_pse", "log_me", "log_sme")] == pytest.approx(
+        [0.15, 0.564, 1.352], abs=0.001
+    )

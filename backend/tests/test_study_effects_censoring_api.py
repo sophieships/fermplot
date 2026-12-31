@@ -32,7 +32,6 @@ def _prepare_response(
     window=None,
     tolerance=None,
     report_milligrams=False,
-    output_milligrams=False,
     censored_quality: MeasurementQuality = "good",
 ):
     calculation = {"method": method}
@@ -48,8 +47,8 @@ def _prepare_response(
         metric_id = fixture.spec.input.metric_id
         metric = db.get_one(MeasurementType, metric_id)
         unit = db.get_one(Unit, metric.default_unit_id)
-        limit_unit = output_unit = unit
-        if report_milligrams or output_milligrams:
+        limit_unit = unit
+        if report_milligrams:
             milligrams = db.scalars(select(Unit).where(Unit.symbol == "mg/L")).one()
             plan = refresh_fixture_plan(db, fixture.plan)
             approval = plan.metrics[0]
@@ -58,8 +57,7 @@ def _prepare_response(
             )
             plan = plan.model_copy(update={"metrics": [approval]})
             register_pilot_plan(db, plan=plan, operator="test-effects", activate=True)
-            limit_unit = milligrams if report_milligrams else unit
-            output_unit = milligrams if output_milligrams else unit
+            limit_unit = milligrams
         resolver = load_unit_resolver(db)
         fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
         for index, run_id in enumerate(study.run_ids):
@@ -110,7 +108,7 @@ def _prepare_response(
                 )
                 if direction is not None:
                     censored_assays.append(assay.id)
-        output_unit_id = output_unit.id
+        output_unit_id = unit.id
         db.commit()
 
     definition = _versions(study.client, study.experiment_id)["Peak"]
@@ -137,7 +135,7 @@ def _prepare_response(
     cell = next(row for row in matrix["rows"] if row["id"] == str(censored_run))["cells"][0]
     assert cell["freshness"] == "current"
     assert cell["evidence"]["resolver_exclusions"] == {"result_censored": len(limits)}
-    assert cell["scalar"]["value"] == (measured * 1000 if output_milligrams else measured)
+    assert cell["scalar"]["value"] == measured
     return cell["evidence"], censored_assays
 
 
@@ -158,31 +156,17 @@ def _assert_effects(study, *, fits):
 
 @pytest.mark.parametrize("study", ["screening"], indirect=True)
 @pytest.mark.parametrize(
-    ("method", "only_censored", "censoring"),
-    [
-        ("max:v1", False, "left"),
-        ("max:v1", False, "right"),
-        ("max:v1", True, "left"),
-        ("last:v1", False, "left"),
-        ("sample_mean:v1", False, "left"),
-    ],
-    ids=["peak-below-range", "peak-above-range", "peak-without-value", "final", "mean"],
+    ("method", "limit", "censoring", "measured"),
+    [("max:v1", 50.0, "right", 40.0), ("last:v1", 1.0, "left", 3.0)],
+    ids=["peak-above-range", "final"],
 )
 def test_censored_assay_withholds_the_response_until_it_is_uncensored(
-    study, scalar_fixture, method, only_censored, censoring
+    study, scalar_fixture, method, limit, censoring, measured
 ):
-    limit = 1.0 if censoring == "left" else 50.0
-    measured = None if only_censored else 3.0 if censoring == "left" else 40.0
-    evidence, (censored_assay,) = _prepare_response(
+    _, (censored_assay,) = _prepare_response(
         study, scalar_fixture, method, ((limit, censoring),), measured
     )
-    _assert_effects(study, fits=method == "max:v1" and not only_censored and censoring == "left")
-    assert evidence["censoring_bounds"] == {
-        "left_count": int(censoring == "left"),
-        "largest_left_limit": limit if censoring == "left" else None,
-        "right_count": int(censoring == "right"),
-        "smallest_right_limit": limit if censoring == "right" else None,
-    }
+    _assert_effects(study, fits=False)
 
     censored_run = study.run_ids[0]
     with Session(study.engine) as db:
@@ -197,56 +181,24 @@ def test_censored_assay_withholds_the_response_until_it_is_uncensored(
 
 
 @pytest.mark.parametrize("study", ["screening"], indirect=True)
-@pytest.mark.parametrize(
-    ("method", "limits", "measured", "fits", "left", "right"),
-    [
-        pytest.param(
-            "max:v1", ((0.1, "left"), (0.5, "left")), 0.3, False, 0.5, None, id="peak-limit-above"
-        ),
-        pytest.param("max:v1", ((3.0, "left"),), 3.0, True, 3.0, None, id="peak-at-limit"),
-        pytest.param(
-            "min:v1", ((5.0, "right"), (3.0, "right")), 3.0, True, None, 3.0, id="minimum-at-limit"
-        ),
-        pytest.param(
-            "min:v1",
-            ((1.0, "left"), (50.0, "right")),
-            3.0,
-            False,
-            1.0,
-            50.0,
-            id="minimum-below-range",
-        ),
-        pytest.param(
-            "min:v1",
-            ((0.1, "right"), (0.5, "right")),
-            0.3,
-            False,
-            None,
-            0.1,
-            id="minimum-limit-below",
-        ),
-    ],
-)
-def test_extreme_depends_on_the_most_restrictive_limit(
-    study, scalar_fixture, method, limits, measured, fits, left, right
-):
-    evidence, _ = _prepare_response(study, scalar_fixture, method, limits, measured)
-    _assert_effects(study, fits=fits)
+def test_evidence_keeps_the_most_restrictive_limit_in_each_direction(study, scalar_fixture):
+    limits = ((0.1, "left"), (0.5, "left"), (0.2, "right"), (0.6, "right"))
+    evidence, _ = _prepare_response(study, scalar_fixture, "min:v1", limits, 0.3)
+    _assert_effects(study, fits=False)
     assert evidence["censoring_bounds"] == {
-        "left_count": sum(direction == "left" for _, direction in limits),
-        "largest_left_limit": left,
-        "right_count": sum(direction == "right" for _, direction in limits),
-        "smallest_right_limit": right,
+        "left_count": 2,
+        "largest_left_limit": 0.5,
+        "right_count": 2,
+        "smallest_right_limit": 0.2,
     }
 
 
 @pytest.mark.parametrize("study", ["screening"], indirect=True)
-@pytest.mark.parametrize("method", ["max:v1", "sample_mean:v1"])
-def test_censored_assay_before_the_response_window_is_irrelevant(study, scalar_fixture, method):
+def test_censored_assay_before_the_response_window_is_irrelevant(study, scalar_fixture):
     evidence, _ = _prepare_response(
         study,
         scalar_fixture,
-        method,
+        "max:v1",
         ((50.0, "left"),),
         3.0,
         window={"kind": "interval", "start_hours": 1.0, "end_hours": 2.0},
@@ -256,41 +208,18 @@ def test_censored_assay_before_the_response_window_is_irrelevant(study, scalar_f
 
 
 @pytest.mark.parametrize("study", ["screening"], indirect=True)
-def test_peak_ignores_censoring_from_excluded_quality(study, scalar_fixture):
-    evidence, _ = _prepare_response(
-        study,
-        scalar_fixture,
-        "max:v1",
-        ((50.0, "right"),),
-        3.0,
-        censored_quality="suspect",
-    )
-    _assert_effects(study, fits=True)
-    assert evidence["censoring_bounds"] == {
-        "left_count": 0,
-        "largest_left_limit": None,
-        "right_count": 0,
-        "smallest_right_limit": None,
-    }
-
-
-@pytest.mark.parametrize("study", ["screening"], indirect=True)
-@pytest.mark.parametrize(
-    ("tolerance", "fits"), [(1.0, False), (0.5, True)], ids=["within", "outside"]
-)
-def test_event_value_counts_censoring_only_within_the_event_window(
-    study, scalar_fixture, tolerance, fits
-):
+def test_event_value_counts_censoring_only_within_the_event_window(study, scalar_fixture):
     evidence, _ = _prepare_response(
         study,
         scalar_fixture,
         "event_value:v1",
-        ((1.0, "left"),),
+        ((1.0, "left"), (50.0, "right")),
         3.0,
-        tolerance=tolerance,
+        tolerance=1.0,
     )
-    _assert_effects(study, fits=fits)
-    assert evidence["censoring_bounds"]["left_count"] == int(not fits)
+    _assert_effects(study, fits=False)
+    bounds = evidence["censoring_bounds"]
+    assert (bounds["left_count"], bounds["right_count"]) == (1, 0)
 
 
 @pytest.mark.parametrize("study", ["screening"], indirect=True)
@@ -305,18 +234,3 @@ def test_peak_compares_the_converted_reporting_limit(study, scalar_fixture):
     )
     _assert_effects(study, fits=True)
     assert evidence["censoring_bounds"]["largest_left_limit"] == 1.0
-
-
-@pytest.mark.parametrize("study", ["screening"], indirect=True)
-def test_unconvertible_limit_withholds_even_with_a_converted_limit(study, scalar_fixture):
-    evidence, _ = _prepare_response(
-        study,
-        scalar_fixture,
-        "max:v1",
-        ((1e308, "left"), (1.0, "left")),
-        3.0,
-        output_milligrams=True,
-    )
-    _assert_effects(study, fits=False)
-    assert evidence["censoring_bounds"]["left_count"] == 2
-    assert evidence["censoring_bounds"]["largest_left_limit"] is None

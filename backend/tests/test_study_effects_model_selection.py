@@ -15,7 +15,7 @@ from app.services.effects.fit import (
     effects_coding_defaults,
     fit_study_effects,
 )
-from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.prepared_design import ActiveFactor, effects_suggestions
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.designs import box_behnken, plackett_burman
 from tests.prepared_study_fixtures import EFFECTS_PLAN
@@ -396,3 +396,64 @@ def test_coding_defaults_accept_a_center_point_before_any_corner(corners, expect
     assert not shape.response_surface
     assert not shape.definitive_screening
     assert numeric == expected
+
+
+def _surface(prepared_studies, inputs, omitted, *, archived=False):
+    """Return a design whose omitted unit has an archived run, or no run."""
+    names = [item["name"] for item in inputs["factors"]]
+    factors = [ActiveFactor(uuid4(), name, 1, "numeric") for name in names]
+    response = prepared_studies.response()
+    planned, runs = [], []
+    for index, row in enumerate(inputs["units"]):
+        center = row["levels"] == ["1.95", "0.35", "3.75"][: len(names)]
+        levels = dict(zip(names, row["levels"], strict=True))
+        planned.append(StudyUnit(str(index), None, levels, (), True, center=center))
+        runs.append(
+            prepared_studies.run(
+                {response.id: row["response"]},
+                {factor.id: levels[factor.name] for factor in factors},
+                block_label=None,
+                design_role="center_point" if center else "factorial",
+                archived=archived and index == omitted,
+            )
+        )
+    unexecuted = () if archived else (runs.pop(omitted).unit,)
+    study = prepared_studies.study([response], runs)
+    read, _, _ = study_effects(
+        study,
+        factors,
+        prepared_studies.raw(study),
+        EFFECTS_PLAN,
+        planned_units=planned,
+        unexecuted_units=unexecuted,
+    )
+    suggestion, numeric = effects_suggestions(
+        runs, factors, {}, None, {}, planned_units=planned, model_factor_ids=()
+    )
+    assert suggestion is not None
+    assert (suggestion.model, suggestion.reason) == ("full_quadratic", "supports_full_quadratic")
+    assert numeric == set(names)
+    (result,) = read.responses
+    return result
+
+
+def test_an_archived_box_behnken_edge_keeps_the_quadratic(prepared_studies):
+    result = _surface(prepared_studies, _fixture("F")["inputs"], 0, archived=True)
+    assert isinstance(result.fit, EffectsFit)
+    assert (result.fit.model, result.fit.residual_df) == ("full_quadratic", 4)
+    assert result.exclusions == {"archived": 1}
+
+
+def test_an_unexecuted_axial_unit_refuses_while_no_other_unit_covers_its_setting(prepared_studies):
+    inputs = _fixture("E")["inputs"]
+    refused = _surface(prepared_studies, inputs, 4)
+    assert refused.refusal is not None
+    assert (refused.refusal.reason, refused.refusal.factors) == ("empty_cell", ["A"])
+    assert refused.exclusions == {"unexecuted": 1}
+
+    repeated = {**inputs, "units": [*inputs["units"], inputs["units"][4]]}
+    result = _surface(prepared_studies, repeated, 4)
+    assert isinstance(result.fit, EffectsFit)
+    assert (result.fit.model, result.fit.residual_df) == ("full_quadratic", 7)
+    assert float(result.fit.factor_coding["A"].half_range) == pytest.approx(1.30)
+    assert len(result.fit.design_points) == 14

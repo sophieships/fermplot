@@ -22,8 +22,8 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("enable_effects_artifacts")]
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_export_to_example_to_native_previews(study, tmp_path):
-    study.refresh(study.run_ids)
     matrix = study.client.get(
         study.root + "/export",
         params={"representation": "matrix", "limit": 200, "condition_kind": "planned"},
@@ -97,8 +97,8 @@ def _review(study, body):
     return result.json()
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_reviews_keep_the_original_execution_after_two_reruns(study):
-    study.refresh(study.run_ids)
     draft = _planned_draft(study)
     spec = json.loads(draft["draft_json"])["requests"]["means"]["spec"]
     saved = _detail(study, _created_artifact(study, spec))["head_materialization"]
@@ -120,8 +120,8 @@ def test_reviews_keep_the_original_execution_after_two_reruns(study):
         assert "Retained result" in row["changes"]
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_unavailable_original_run_keeps_the_current_condition_source(study):
-    study.refresh(study.run_ids)
     draft = _planned_draft(study)
     study.write("POST", f"/runs/{study.run_ids[-1]}/unassign", {"reason": "Wrong execution"})
     review = _review(study, draft)
@@ -251,8 +251,8 @@ def test_reordering_factors_keeps_the_cited_versions_and_treatment(study):
     ]
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_saved_selection_requires_explicit_whole_study_preview(study):
-    study.refresh(study.run_ids)
     requests = comparison_requests(study.experiment_id, UUID(study.effects()["response_id"]))
     spec = KpiSpec.model_validate(requests["means"]["spec"]).model_dump(mode="json")
     selected = [str(run) for run in study.run_ids[:2]]
@@ -289,8 +289,8 @@ def test_saved_selection_requires_explicit_whole_study_preview(study):
     assert whole.json()["condition_kind"] == "planned"
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_stale_input_withholds_fit_but_shows_remaining_evidence(study):
-    study.refresh(study.run_ids)
     saved = _detail(study, _created_artifact(study, effects_artifact_spec(study)))
     with Session(study.engine) as db, db.begin():
         db.get_one(Run, study.run_ids[0]).data_revision += 1
@@ -306,8 +306,8 @@ def test_stale_input_withholds_fit_but_shows_remaining_evidence(study):
     assert "Run data" in changed["changes"]
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 def test_review_cannot_switch_condition_source_when_a_partial_plan_appears(study):
-    study.refresh(study.run_ids)
     matrix = study.client.get(study.root + "/export", params={"representation": "matrix"})
     draft = Study.model_validate_json(matrix.content).compare(
         study.effects()["response_id"], question="Compare the planned levels"
