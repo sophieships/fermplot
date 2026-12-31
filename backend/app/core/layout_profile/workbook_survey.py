@@ -13,6 +13,7 @@ from app.core.layout_profile.sniff import (
     DATA_SHARE,
     UNIT_TOKEN_CHARS,
     looks_valued,
+    unnamed_header,
 )
 from app.core.layout_profile.time_typing import type_time
 from app.core.layout_profile.units import marks_units_row
@@ -84,6 +85,7 @@ class Candidate:
     unit_cells: tuple[str, ...] | None
     groups: tuple[str, ...] | None
     across: bool = False
+    unnamed: bool = False
 
     @property
     def data_start(self) -> int:
@@ -131,7 +133,8 @@ class SheetCells:
 
     def _unitish(self, row: int, names: int, left: int, right: int) -> bool:
         filled = self.filled(row)
-        if not filled or len(filled) > len(self.filled(names)):
+        named = {p for header in range(names, row) for p in self.filled(header)}
+        if not filled or len(filled) > len(named):
             return False
         if any(not left <= column <= right for column in filled):
             return False
@@ -194,7 +197,7 @@ class SheetCells:
         if not columns:
             return None
         left, right = columns[0], columns[-1]
-        units = self._unitish(names + 1, names, left, right)
+        units = self._unitish(names + 1, top, left, right)
         start = names + 1 + units
         first = next((row for row in range(start, self.height) if self.filled(row)), None)
         if first is not None:
@@ -279,6 +282,28 @@ class SheetCells:
                         )
                     )
                     break
+        if (
+            not found
+            and self.height >= 2
+            and self.width >= 2
+            and len(self.filled(0)) == self.width
+            and all(_blank(value) or _valued(value) for row in self.grid.rows for value in row)
+        ):
+            found.append(
+                Candidate(
+                    0,
+                    1,
+                    False,
+                    0,
+                    self.width - 1,
+                    self.height - 1,
+                    False,
+                    unnamed_header(self.width),
+                    None,
+                    None,
+                    unnamed=True,
+                )
+            )
         return tuple(sorted(found, key=lambda candidate: candidate.header_row))
 
     def empty(self) -> bool:

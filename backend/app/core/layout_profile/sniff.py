@@ -261,6 +261,26 @@ def _across(
     return None
 
 
+def unnamed_header(width: int) -> tuple[str, ...]:
+    return tuple(f"Column {p + 1}" for p in range(width))
+
+
+def _unnamed(
+    lines: list[str], char: str, width: int, container: DelimitedContainer
+) -> Sheet | None:
+    first = loose_cells(lines[0], char)
+    if len(first) != width or not all(looks_valued(t) for t in first):
+        return None
+    if not all(
+        all(not t.strip() or looks_valued(t) for t in loose_cells(line, char)) for line in lines[1:]
+    ):
+        return None
+    rows = tuple((i, cells) for i, cells in data_rows(lines, 0, char, width) if cells is not None)
+    if len(rows) < 2:
+        return None
+    return Sheet(container, -1, unnamed_header(width), None, rows)
+
+
 def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     """Return the table a delimited export holds, its header at ``header_row`` when given.
 
@@ -284,6 +304,9 @@ def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
     if across is not None:
         return across
     if header_row is None:
+        unnamed = _unnamed(lines, char, width, container)
+        if unnamed is not None:
+            return unnamed
         header_index, units_index = _units_row(lines, char, width, _header(lines, char, width))
     else:
         header_index, width = _chosen(lines, char, header_row)

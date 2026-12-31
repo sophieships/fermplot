@@ -12,6 +12,8 @@ import {
   UNIT_HOURS,
 } from '../lib/layout-answers';
 
+import { SELECT_CLASS } from './upload-read-options';
+
 type Evidence = LayoutQuestion['evidence'];
 
 function OptionHint({
@@ -59,6 +61,27 @@ export function LayoutReviewQuestion({
   spanOf: (column: number) => ElapsedSpan | null;
 }) {
   const heading = reviewHeading(question);
+  if (question.kind === 'time_column' && !question.columns.length && question.options.length > 1) {
+    return (
+      <label className="grid max-w-sm gap-2 text-sm font-medium">
+        Which column holds time, starting in row 1?
+        <select
+          className={SELECT_CLASS}
+          value={answers[question.id] ?? ''}
+          onChange={(event) => onAnswer(question.id, event.target.value)}
+        >
+          <option value="" disabled>
+            Choose a column and time unit
+          </option>
+          {question.options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
   const slots = answerSlots(question);
   return (heading === undefined && slots.length === 0 ? [null] : slots).map((column) => {
     const key = answerKey(question, column);

@@ -39,6 +39,9 @@ Exact request/response schemas and `422` refusal codes live in OpenAPI (`/docs`)
   If times run across the columns, confirm the time row above the named channels.
   The selected readings show the original row and column of each cell. Each column
   of times and measurements counts as one record row in the preview totals.
+  For a numeric table without a header, choose the time column and scale. Row 1 is
+  a measurement. The column numbers identify the channels for mapping. For a table
+  with notes, check the header row, expanded group names, and any units below them.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

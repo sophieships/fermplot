@@ -74,6 +74,8 @@ def _sample(sheet: Sheet) -> list[SampleRowRead]:
 
 def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
     """Name each channel the draft reads or offers to read, with the column it is named in."""
+    if proposal.fields.get("header.unnamed"):
+        return [(name, p) for p, name in enumerate(sheet.header[:CANDIDATE_CHANNELS])]
     roles: dict[int, set[str]] = defaultdict(set)
     offered = [proposal.fields, *(o.sets for q in proposal.questions for o in q.options)]
     for sets in offered:
@@ -186,7 +188,7 @@ class _Inspected:
             id=self.row.id,
             sha256=self.row.sha256,
             container=container,
-            header_row=table.header_index + 2 - rows,
+            header_row=None if table.header_index < 0 else table.header_index + 2 - rows,
             sheets=self.sheets,
             groups=self.groups,
             sample=_sample(table),

@@ -184,6 +184,20 @@ def _drafted(
         )
     else:
         candidate = chosen.primary
+    if candidate.unnamed:
+        container = WorkbookContainer(kind="workbook", sheet=chosen.name, header_rows=1)
+        body = tuple(
+            (row, [shown(value) for value in values])
+            for row, values in enumerate(grid.rows)
+            if cells.filled(row)
+        )
+        typed = {
+            p: frozenset(
+                i for i, values in enumerate(grid.rows) if isinstance(values[p], int | float)
+            )
+            for p in range(cells.width)
+        }
+        return candidate, Sheet(container, -1, candidate.header, None, body, typed=typed), []
     if candidate.across:
         source = grid_matrix(grid, candidate.header_row)
         assert source is not None

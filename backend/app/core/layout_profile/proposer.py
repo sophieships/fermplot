@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from dataclasses import replace
-from typing import Any, get_args
+from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Timestamp
+from app.core.layout_profile.headerless import unnamed_proposal
 from app.core.layout_profile.proposal import (
     Cell,
     Option,
@@ -15,6 +15,7 @@ from app.core.layout_profile.proposal import (
     Question,
     QuestionKind,
     across_question,
+    numbered,
 )
 from app.core.layout_profile.sections import section_question
 from app.core.layout_profile.series import series_question
@@ -40,7 +41,6 @@ _COMMENT_NAME = re.compile(r"comment|note|remark|bemerkung|kommentar", re.IGNORE
 _COMMA_NUMBER = re.compile(r"[+-]?\d*,\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _POINT_NUMBER = re.compile(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _GROUP_DIGITS = 3
-_ORDER = get_args(QuestionKind)
 _FRAMES = (
     ("elapsed", "Each elapsed time column, for the columns after it", False),
     ("timestamp", "Each timestamp column, for the columns after it", True),
@@ -392,9 +392,7 @@ class _Draft:
         if (unread := unread_question(self.sheet, drafted, clocks, self.decimal)) is not None:
             self.questions.append(unread)
         self._units(long)
-        ordered = sorted(self.questions, key=lambda question: _ORDER.index(question.kind))
-        numbered = tuple(replace(q, id=f"q{n}") for n, q in enumerate(ordered, start=1))
-        return Proposal(dict(self.fields), numbered, dict(self.evidence))
+        return Proposal(dict(self.fields), numbered(self.questions), dict(self.evidence))
 
 
 def propose(data: bytes, header_row: int | None = None) -> Proposal:
@@ -418,7 +416,10 @@ def propose(data: bytes, header_row: int | None = None) -> Proposal:
 
 def propose_sheet(sheet: Sheet) -> Proposal:
     """Return the draft ``propose`` gives for a table already read from a file's bytes."""
-    draft = _Draft(sheet).proposal()
+    builder = _Draft(sheet)
+    if sheet.header_index < 0:
+        return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)
+    draft = builder.proposal()
     if sheet.across is not None:
         return across_question(draft, sheet.across)
     return draft

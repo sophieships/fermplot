@@ -9,7 +9,7 @@ function rowLabel(
   units: number | null,
   unread: ReadonlySet<number>
 ): string | null {
-  if (row === header) return 'Header';
+  if (row === header) return row === 0 ? 'Columns' : 'Header';
   if (row === units) return 'Units';
   return unread.has(row) ? 'Unread' : null;
 }

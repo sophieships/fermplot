@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection
-from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks, ReadBlock
-from app.core.layout_profile.columns import AnalyteColumn, Column, TimeColumn, ValueColumn
+from app.core.layout_profile.columns import (
+    AnalyteColumn,
+    Column,
+    Selection,
+    TimeColumn,
+    ValueColumn,
+)
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
@@ -51,6 +56,7 @@ class Header(GrammarModel):
 
     find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
 
+    unnamed: bool = Field(default=False, exclude_if=lambda v: not v)
     across: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
     repeat: bool = Field(default=False, exclude_if=lambda v: not v)
 
@@ -124,27 +130,6 @@ class UnreadRows(GrammarModel):
 
     def holds(self, text: str) -> bool:
         return text.strip() in self.texts
-
-
-@dataclass(frozen=True)
-class Selection:
-    """Column positions left unread (exempt from cell rules) when reading selected series.
-
-    Attributes:
-        unread: Positions skipped in every row (unselected value/time columns under series labels).
-        key: Series-key column position when filtering rows by key, or None.
-        series: Series keys whose rows are read.
-        elsewhere: Positions skipped in non-matching rows (all except key, identifier, unread_rows).
-    """
-
-    unread: frozenset[int] = frozenset()
-    key: int | None = None
-    series: frozenset[str] = frozenset()
-    elsewhere: frozenset[int] = frozenset()
-
-    def outside(self, key: str) -> frozenset[int]:
-        """Return the positions unread in a row whose trimmed series key is ``key``."""
-        return self.unread if key in self.series else self.elsewhere
 
 
 class LayoutProfile(GrammarModel):
@@ -227,6 +212,17 @@ class LayoutProfile(GrammarModel):
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
+        if self.header.unnamed and (
+            self.header.repeat
+            or self.header.across is not None
+            or self.blocks
+            or self.units != "none"
+            or self.shape != "wide"
+            or self.target != "timeseries"
+            or self.unread_rows
+            or (isinstance(self.container, WorkbookContainer) and self.container.header_rows != 1)
+        ):
+            raise ValueError("headerless data needs a single wide table without units")
         if self.header.across is not None and (
             self.header.repeat
             or self.unread_rows

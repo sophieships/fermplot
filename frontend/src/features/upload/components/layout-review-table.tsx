@@ -210,7 +210,12 @@ export function LayoutReviewTable({
         ? container.sheet
         : review.choice.sheet;
   const entries =
-    unknownContainer || requireSheet ? [] : tableEntries(inspection, sheet, review.tableQuestion);
+    unknownContainer ||
+    requireSheet ||
+    inspection.proposal?.fields['header.unnamed'] ||
+    typeof inspection.proposal?.fields['header.across'] === 'number'
+      ? []
+      : tableEntries(inspection, sheet, review.tableQuestion);
   const refused = choiceRefusal(review.choiceError);
   const isChosen = (entry: TableEntry) =>
     choosing
