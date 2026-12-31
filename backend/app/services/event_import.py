@@ -3,15 +3,25 @@
 from collections import defaultdict, deque
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
 from app.core.digests import payload_digest, sha256_hex
 from app.core.elapsed import project_instant
 from app.core.layout_profile import EventRow, LayoutRefusal, event_table
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.strict_timestamp import ParsedTimestamp
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AuditAction, ProcessPhase, Run, RunEvent, Sample, TargetType
+from app.models.domain import (
+    AuditAction,
+    ExperimentResponseSpecVersion,
+    ProcessPhase,
+    Run,
+    RunEvent,
+    Sample,
+    TargetType,
+)
 from app.models.run_events import EventKind, event_kind_from_label
 from app.schemas.event_import import (
     EventChange,
@@ -26,15 +36,6 @@ from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import person_origin
 from app.services.run_data_revisions import bump_run_data_revisions
-
-_ANCHORS = {
-    "inoculation",
-    "feed_start",
-    "induction",
-    "production_start",
-    "partial_harvest",
-    "final_harvest",
-}
 
 
 def _invalid(message: str) -> Refusal:
@@ -52,11 +53,19 @@ def _old_value(event: RunEvent) -> EventValue:
     )
 
 
-def _match(previous: list[RunEvent], incoming: list[tuple[Run, EventValue]]) -> dict[int, RunEvent]:
+def _match(
+    previous: list[RunEvent],
+    incoming: list[tuple[Run, EventValue]],
+    protected: dict[UUID, str],
+    *,
+    use_rows: bool,
+) -> dict[int, RunEvent]:
     """Reserve exact occurrences first so insertions cannot take a later event's ID."""
     remaining = {event.id: event for event in previous}
     matches = {}
     for by in ("exact", "label", "row"):
+        if by == "row" and not use_rows:
+            break
 
         def key(run_id: UUID, value: EventValue, field: str = by) -> tuple[object, ...]:
             if field == "exact":
@@ -65,6 +74,8 @@ def _match(previous: list[RunEvent], incoming: list[tuple[Run, EventValue]]) -> 
 
         lookup = defaultdict(deque)
         for event in remaining.values():
+            if by == "row" and event.id in protected:
+                continue
             lookup[key(event.run_id, _old_value(event))].append(event)
         for i, (run, value) in enumerate(incoming):
             if i not in matches and (queue := lookup.get(key(run.id, value))):
@@ -73,47 +84,79 @@ def _match(previous: list[RunEvent], incoming: list[tuple[Run, EventValue]]) -> 
     return matches
 
 
+def _protections(db: Session, workspace_id: UUID, previous: list[RunEvent]) -> dict[UUID, str]:
+    if not previous:
+        return {}
+    ids = {e.id for e in previous}
+    reasons = {}
+    for column in (Sample.run_event_id, ProcessPhase.start_event_id, ProcessPhase.end_event_id):
+        for identity in db.scalars(select(column).where(column.in_(ids))):
+            if identity is not None:
+                reasons[identity] = "Kept link to a phase or sample"
+    # Saved versions can refer to a run after it moves to another experiment.
+    version = ExperimentResponseSpecVersion
+    bound = func.jsonb_path_query(
+        version.spec, cast("$.selection.window.*.bindings[*].event_id", JSONPATH)
+    )
+    for identity in db.scalars(select(bound).where(version.workspace_id == workspace_id)):
+        event_id = UUID(identity)
+        if event_id in ids:
+            reasons[event_id] = "Kept link to a saved response"
+    for event in previous:
+        if event.import_source is not None and event.import_source["edited"]:
+            reasons[event.id] = "Kept manual edit"
+    return reasons
+
+
 def _changes(
-    db: Session,
     runs: dict[UUID, Run],
     previous: list[RunEvent],
     incoming: list[tuple[Run, EventValue]],
     preview: EventPreview,
+    protected: dict[UUID, str],
+    other: list[RunEvent],
+    *,
+    incomplete: bool,
 ) -> None:
-    matches = _match(previous, incoming)
+    matches = _match(previous, incoming, protected, use_rows=not preview.skipped)
     matched = set(matches.values())
-    referenced = set(
-        db.scalars(
-            select(Sample.run_event_id).where(
-                Sample.run_id.in_(runs), Sample.run_event_id.is_not(None)
+    recorded = set()
+    source_rows = set()
+    for existing in other:
+        hours = None
+        if existing.import_source is not None:
+            source = EventSource.model_validate(existing.import_source)
+            hours = source.hours
+            source_rows.add(
+                (existing.run_id, source.sha256, source.sheet, source.row, existing.event_type)
             )
-        )
-    )
-    for start, end in db.execute(
-        select(ProcessPhase.start_event_id, ProcessPhase.end_event_id).where(
-            ProcessPhase.run_id.in_(runs)
-        )
-    ):
-        referenced.update((start, end))
+        when = existing.event_ts_utc if existing.event_ts_utc is not None else hours
+        if when is not None:
+            recorded.add((existing.run_id, existing.event_kind, when))
 
     def add(run: Run, event: RunEvent | None, after: EventValue | None) -> None:
         before = _old_value(event) if event is not None else None
         keep = None
         if before is None:
+            assert after is not None
             action = "new"
+            when = after.instant if after.instant is not None else after.source.hours
+            location = after.source
+            if (run.id, location.sha256, location.sheet, location.row, after.label) in source_rows:
+                keep = "Kept this file row already imported from another source"
+            elif (run.id, after.kind, when) in recorded:
+                keep = "Kept existing event of this kind at the same time from another source"
         elif after is None:
             action = "gone"
-            if preview.skipped:
+            if incomplete:
                 keep = "Kept because some rows were skipped"
         else:
             # A new workbook hash alone does not change a row or its original evidence.
             exclude = {"source": {"sha256"}}
             same = before.model_dump(exclude=exclude) == after.model_dump(exclude=exclude)
             action = "unchanged" if same else "changed"
-        if before and before.source.edited:
-            keep = "Kept manual edit"
-        elif event is not None and event.id in referenced and action != "unchanged":
-            keep = "Kept link to a phase or sample"
+        if event is not None and action != "unchanged":
+            keep = protected.get(event.id, keep)
         preview.changes.append(
             EventChange(
                 run_id=run.id,
@@ -123,9 +166,7 @@ def _changes(
                 before=before,
                 after=after,
                 keep=keep,
-                affects_calculations=not keep
-                and action != "unchanged"
-                and any(v.kind in _ANCHORS for v in (before, after) if v),
+                affects_calculations=keep is None and action != "unchanged",
             )
         )
 
@@ -155,19 +196,38 @@ def _review(
         source["multiple"].as_boolean() == multiple,
     )
     target = Run.id == run_id
+    names = {r.run for r in rows if r.run is not None and len(r.run) <= 255}
     if multiple:
-        names = {r.run for r in rows if r.run is not None and len(r.run) <= 255}
         target = target | Run.name.in_(names) | Run.id.in_(same.with_only_columns(RunEvent.run_id))
-    query = select(Run).where(Run.workspace_id == workspace_id, target).order_by(Run.id)
+    query = (
+        select(Run)
+        .where(Run.workspace_id == workspace_id, target, Run.status != ARCHIVED_RUN_STATUS)
+        .order_by(Run.id)
+    )
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
     runs = {run.id: run for run in db.scalars(query)}
+    if run_id not in runs:
+        raise _invalid("Open an active run to import events.")
     by_name = defaultdict(list)
     for run in runs.values():
         by_name[run.name].append(run)
     previous = list(
         db.scalars(
             same.where(RunEvent.run_id.in_(runs)).order_by(source["row"].as_integer(), RunEvent.id)
+        )
+    )
+    protected = _protections(db, workspace_id, previous)
+    named = {run_id}
+    if multiple:
+        named = {by_name[name][0].id for name in names if len(by_name[name]) == 1}
+        for event in previous:
+            if event.run_id not in named:
+                protected[event.id] = "Kept because this run is not in the file"
+    prior_ids = {e.id for e in previous}
+    other = list(
+        db.scalars(
+            select(RunEvent).where(RunEvent.run_id.in_(named), RunEvent.id.not_in(prior_ids))
         )
     )
     kinds = list(db.scalars(select(EventKind).where(EventKind.retired_at.is_(None))))
@@ -182,16 +242,19 @@ def _review(
     saved = {}
     for event in previous:
         if (
-            event.import_source is not None
+            event.run_id in named
+            and event.import_source is not None
             and not event.import_source["edited"]
             and event.event_kind in active
         ):
             saved[event.event_type] = event.event_kind
     digest = sha256_hex(file.content)
     incoming = []
+    incomplete = False
     for row in rows:
         candidates = by_name[row.run] if row.run is not None else [runs[run_id]]
         if row.problem is not None or len(candidates) != 1:
+            incomplete |= bool(row.label.strip())
             reason = (
                 row.problem
                 or f"Use a unique run name. Found {len(candidates)} matches for {row.run!r}."
@@ -206,9 +269,12 @@ def _review(
         else:
             hours = row.when
             try:
-                if run.origin_ts_utc:
-                    instant = project_instant(hours, run.origin_ts_utc)
+                # Check representability before an origin exists, without inventing an instant.
+                projected = project_instant(hours, run.origin_ts_utc or run.created_at)
+                if run.origin_ts_utc is not None:
+                    instant = projected
             except OverflowError:
+                incomplete = True
                 preview.skipped.append(SkippedEvent(row=row.row, reason="Time is out of range"))
                 continue
         kind = file.kinds.get(
@@ -236,7 +302,7 @@ def _review(
                 ),
             )
         )
-    _changes(db, runs, previous, incoming, preview)
+    _changes(runs, previous, incoming, preview, protected, other, incomplete=incomplete)
     return payload_digest(
         {
             "file": digest,
