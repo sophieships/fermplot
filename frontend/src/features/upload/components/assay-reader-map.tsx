@@ -17,6 +17,7 @@ const SELECT_CLASS =
 type Choice = { id: string; code: string; label: string } | null | undefined;
 
 export function AssayReaderMap({
+  fixedRun,
   file,
   existingId,
   reader,
@@ -25,6 +26,7 @@ export function AssayReaderMap({
   blocked,
   onUpload,
 }: {
+  fixedRun?: boolean;
   file: File;
   existingId?: string;
   reader: AssayReaderName;
@@ -116,7 +118,7 @@ export function AssayReaderMap({
           </tbody>
         </table>
       )}
-      {!existingId && (
+      {!fixedRun && !existingId && (
         <div className="space-y-1">
           <Label htmlFor="assay-reader-run">Add to run</Label>
           <select

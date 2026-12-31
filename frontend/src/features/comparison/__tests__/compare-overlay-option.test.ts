@@ -481,6 +481,7 @@ describe('buildCompareOverlayOption', () => {
     expect(gapped.markArea?.data).toEqual([
       [
         {
+          name: 'Data gap',
           xAxis: 1,
           itemStyle: {
             color: withAlpha(panelSlotColor(3, TEST_CHART_THEME), GAP_SPAN_ALPHA),

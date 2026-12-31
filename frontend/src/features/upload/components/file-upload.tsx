@@ -10,7 +10,6 @@ import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpo
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { formatFileSize } from '@/lib/format-number';
 import {
   type DestinationAccess,
   useDestinationUploadSection,
@@ -18,18 +17,22 @@ import {
 import { usePlainUpload } from '../hooks/use-plain-upload';
 import { isAssayReader, useReadChoices } from '../hooks/use-read-choices';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
+import type { ChosenRun } from '../lib/layout-split';
 import { fileIdentity } from '../lib/upload-destination';
 import { AmbrStationOptions } from './ambr-station-options';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
-import { FileDropZone, isSystemFile } from './file-drop-zone';
+import { ExistingRunChoice } from './existing-run-choice';
+import { FileDropZone, isSystemFile, SkippedFiles } from './file-drop-zone';
 import { LazyAssayReaderMap, LazyLayoutReview } from './lazy-readers';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
   UploadCompleteAlert,
+  UploadProgress,
 } from './plain-upload-outcome';
 
+import { SelectedFiles } from './selected-files';
 import type { DestinationSelection } from './upload-destination-picker';
 import {
   DestinationUnconfirmedAlert,
@@ -47,8 +50,15 @@ const SpecifiedSchemaReview = dynamic(
 
 const REVIEW_UNIT_REASON =
   'A reviewed layout uploads as a new run on its own, not into a planned unit.';
+const ONE_FILE_PER_RUN = 'Select one file at a time for this run.';
 
 interface FileUploadProps {
+  target?: {
+    run: ChosenRun | null;
+    fixed: boolean;
+    check: () => Promise<string | null>;
+    choose: (run: ChosenRun | null) => void;
+  };
   onUploadComplete?: (success: boolean, fileName?: string) => void;
   onUploadQueued?: (fileName: string) => void;
   scopeKey?: string;
@@ -67,6 +77,7 @@ type PlainUploadEntry = { key: string; scope: string } & (
 );
 
 export default function FileUpload({
+  target,
   onUploadComplete,
   onUploadQueued,
   onStatusUnavailableChange,
@@ -76,16 +87,19 @@ export default function FileUpload({
   onDestinationBound,
   readOnlyReason = null,
 }: FileUploadProps): React.ReactElement {
+  const run = target?.run;
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
-  const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
-  const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>('loading');
+  const [selectedTimezone, setSelectedTimezone] = useState<string>(run?.timezone ?? 'UTC');
+  const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>(
+    run?.timezone ? 'ready' : 'loading'
+  );
   const [timezoneError, setTimezoneError] = useState<unknown>(null);
   const [timezoneAttempt, setTimezoneAttempt] = useState(0);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
-  const plainUpload = usePlainUpload();
+  const plainUpload = usePlainUpload(run?.id);
   const [batch, setBatch] = useState({ scopeKey, items: [] as DropItem[] });
   const drop = batch.scopeKey === scopeKey ? batch.items : [];
   const skipped = drop.filter(({ path }) => isSystemFile(path));
@@ -120,7 +134,7 @@ export default function FileUpload({
   } = ingestion;
   const destinationState = useDestinationUploadSection({
     scopeKey,
-    destinationAccess,
+    destinationAccess: run ? undefined : destinationAccess,
     initialDestination,
     selectedTimezone,
     ingestion,
@@ -137,6 +151,7 @@ export default function FileUpload({
   } = destinationState;
 
   useEffect(() => {
+    if (run?.timezone) return;
     let cancelled = false;
 
     apiClient
@@ -161,7 +176,7 @@ export default function FileUpload({
     return () => {
       cancelled = true;
     };
-  }, [timezoneAttempt]);
+  }, [timezoneAttempt, run?.timezone]);
 
   const retryTimezone = useCallback(() => {
     setTimezoneStatus('loading');
@@ -179,6 +194,10 @@ export default function FileUpload({
 
   const dropNumber = useRef(0);
   function addBatch(items: DropItem[]) {
+    if (run) {
+      setUploadMessage(ONE_FILE_PER_RUN);
+      return;
+    }
     const dropId = ++dropNumber.current;
     setBatch({
       scopeKey,
@@ -194,6 +213,10 @@ export default function FileUpload({
   }
 
   function addFiles(files: File[]): void {
+    if (run && selectedFiles.length + files.length > 1) {
+      setUploadMessage(ONE_FILE_PER_RUN);
+      return;
+    }
     if (selectedFiles.length || drop.length)
       addBatch(files.map((file) => ({ file, path: file.name })));
     else setSelectedFiles(files);
@@ -201,11 +224,32 @@ export default function FileUpload({
     dismissUploadFailure();
   }
 
+  function chooseRun(next: ChosenRun | null) {
+    setUploadMessage(null);
+    if (next?.timezone) {
+      setSelectedTimezone(next.timezone);
+      setTimezoneStatus('ready');
+    } else if (run?.timezone) {
+      setSelectedTimezone('');
+      setTimezoneStatus('loading');
+      setTimezoneAttempt(0);
+    }
+    target?.choose(next);
+  }
+
   async function sendPlain(name: string, send: () => Promise<FileUploadOutcome | null>) {
     setIsUploading(true);
     setUploadProgress(0);
     setUploadMessage(null);
 
+    if (target?.run) {
+      const warning = await target.check();
+      if (warning) {
+        setIsUploading(false);
+        setUploadMessage(warning);
+        return;
+      }
+    }
     const data = await send();
     setIsUploading(false);
     setUploadProgress(100);
@@ -214,6 +258,7 @@ export default function FileUpload({
       return;
     }
     setSelectedFiles([]);
+    if (run) chooseRun(null);
     const result = classifyPlainUpload(data);
     if (result.kind === 'file') {
       const { response } = result;
@@ -237,7 +282,11 @@ export default function FileUpload({
     } else {
       setPlainUploads((prev) => [
         ...prev,
-        { key: `unavailable-${data.data_source_id}`, scope: scopeKey, unavailable: true },
+        {
+          key: `unavailable-${data.data_source_id}`,
+          scope: scopeKey,
+          unavailable: true,
+        },
       ]);
     }
   }
@@ -276,18 +325,14 @@ export default function FileUpload({
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
-      <FileDropZone readOnlyReason={readOnlyReason} onFiles={addFiles} onBatch={addBatch} />
+      <FileDropZone
+        multiple={!run}
+        readOnlyReason={readOnlyReason}
+        onFiles={addFiles}
+        onBatch={addBatch}
+      />
       {!drop.length && !readOnlyReason && <LastDrop key={scopeKey} scopeKey={scopeKey} />}
-      {skipped.length > 0 && (
-        <details className="mt-3 text-sm">
-          <summary>Skipped system files ({skipped.length})</summary>
-          <ul>
-            {skipped.map((item, index) => (
-              <li key={item.path + index}>{item.path}</li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <SkippedFiles skipped={skipped} />
       {drop.length > skipped.length && !readOnlyReason && (
         <ExperimentDrop
           key={scopeKey}
@@ -304,36 +349,22 @@ export default function FileUpload({
         />
       )}
 
-      {selectedFiles.length > 0 && (
-        <div className="mt-6">
-          <h3 className="text-lg font-medium text-foreground mb-2">Selected Files:</h3>
-          <ul className="space-y-2">
-            {selectedFiles.map((file) => (
-              <li
-                key={`${file.name}-${file.size}-${file.lastModified}`}
-                className="flex justify-between items-center p-3 bg-muted rounded-md shadow-sm"
-              >
-                <div>
-                  <p className="text-sm font-medium text-foreground">{file.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatFileSize(file.size)} - {file.type}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => removeFile(file.name)}
-                  disabled={destinationLocked}
-                  className="text-destructive hover:text-destructive/80 font-semibold text-sm transition-colors disabled:opacity-50"
-                  aria-label={`Remove ${file.name}`}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <SelectedFiles files={selectedFiles} locked={destinationLocked} onRemove={removeFile} />
 
+      {target &&
+        !drop.length &&
+        !target.fixed &&
+        !readOnlyReason &&
+        !destinationActive &&
+        selectedFiles.length <= 1 &&
+        (run || !isAssayReader(readAs)) && (
+          <ExistingRunChoice
+            key={scopeKey}
+            run={target.run}
+            disabled={isUploading || destinationLocked}
+            onChange={chooseRun}
+          />
+        )}
       {!drop.length && (
         <DestinationUploadSection
           destinationState={destinationState}
@@ -411,6 +442,7 @@ export default function FileUpload({
 
       {firstFile && isAssayReader(readAs) && (
         <LazyAssayReaderMap
+          fixedRun={!!run}
           key={`${scopeKey}:${fileIdentity(firstFile)}`}
           file={firstFile}
           reader={readAs}
@@ -462,18 +494,7 @@ export default function FileUpload({
         />
       )}
 
-      {isUploading && (
-        <div className="mt-6">
-          <p className="text-sm font-medium text-foreground mb-1">Uploading...</p>
-          <div className="w-full bg-muted rounded-full h-4 overflow-hidden">
-            <div
-              className="bg-primary h-4 rounded-full transition-all duration-300 ease-in-out"
-              style={{ width: `${uploadProgress}%` }}
-            ></div>
-          </div>
-          <p className="text-xs text-muted-foreground text-right mt-1">{uploadProgress}%</p>
-        </div>
-      )}
+      {isUploading && <UploadProgress uploadProgress={uploadProgress} />}
 
       {isProcessing && pollError !== null && (
         <div className="mt-4">

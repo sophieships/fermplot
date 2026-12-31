@@ -7,11 +7,27 @@ export function isSystemFile(path: string) {
   return /(?:^|\/)(?:__MACOSX(?:\/|$)|\.DS_Store$|Thumbs\.db$|~\$)/i.test(path);
 }
 
+export function SkippedFiles({ skipped }: { skipped: DropItem[] }) {
+  if (!skipped.length) return null;
+  return (
+    <details className="mt-3 text-sm">
+      <summary>Skipped system files ({skipped.length})</summary>
+      <ul>
+        {skipped.map((item, index) => (
+          <li key={item.path + index}>{item.path}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function FileDropZone({
+  multiple,
   readOnlyReason,
   onFiles,
   onBatch,
 }: {
+  multiple: boolean;
   readOnlyReason: string | null;
   onFiles: (files: File[]) => void;
   onBatch: (items: DropItem[]) => void;
@@ -74,7 +90,7 @@ export function FileDropZone({
     >
       <input
         type="file"
-        multiple
+        multiple={multiple}
         onChange={(event) => {
           void select(Array.from(event.target.files ?? []));
           event.target.value = '';
@@ -91,7 +107,9 @@ export function FileDropZone({
             ? 'Reading files…'
             : dragging
               ? 'Release to drop files'
-              : 'Drop files, a folder or a ZIP here'}
+              : multiple
+                ? 'Drop files, a folder or a ZIP here'
+                : 'Drag and drop a file here'}
         </p>
       )}
       <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -103,27 +121,31 @@ export function FileDropZone({
         >
           Browse for files
         </Button>
-        <input
-          ref={folder}
-          hidden
-          aria-label="Browse for folder"
-          type="file"
-          webkitdirectory=""
-          multiple
-          disabled={!allowed}
-          onChange={(event) => {
-            void select(Array.from(event.target.files ?? []));
-            event.target.value = '';
-          }}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!allowed}
-          onClick={() => folder.current?.click()}
-        >
-          Browse for folder
-        </Button>
+        {multiple && (
+          <>
+            <input
+              ref={folder}
+              hidden
+              aria-label="Browse for folder"
+              type="file"
+              webkitdirectory=""
+              multiple
+              disabled={!allowed}
+              onChange={(event) => {
+                void select(Array.from(event.target.files ?? []));
+                event.target.value = '';
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!allowed}
+              onClick={() => folder.current?.click()}
+            >
+              Browse for folder
+            </Button>
+          </>
+        )}
       </div>
       {readOnlyReason && <p className="text-muted-foreground mt-3 text-sm">{readOnlyReason}</p>}
     </div>

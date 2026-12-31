@@ -15,7 +15,7 @@ import {
   saveInBackground,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
-import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { sessionCapabilities, writableArtifacts } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
@@ -88,7 +88,7 @@ async function openDialog(alignment: CompareAlignment = 'inoculation', edited = 
     />,
     { auth: signedInAs }
   );
-  await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
+  await user.click(await screen.findByRole('button', { name: 'Save as artifact' }));
   const dialog = await screen.findByRole('dialog', { name: 'Save as artifact' });
   await within(dialog).findByRole('button', { name: 'Cancel' });
   return { user, dialog };
@@ -96,7 +96,11 @@ async function openDialog(alignment: CompareAlignment = 'inoculation', edited = 
 
 beforeEach(() => {
   api = stubApiFetch();
-  api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+  api.on(
+    'get',
+    '/api/capabilities',
+    sessionCapabilities({ workspaceId: 'w', capabilities: { artifacts: writableArtifacts } })
+  );
   api.on('get', '/api/runs', { limit: 50, offset: 0, runs: [], total: 0 });
   api.on(
     'get',
@@ -187,7 +191,7 @@ describe('saving a Compare view as an artifact', () => {
       />,
       { auth: signedInAs }
     );
-    await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
+    await user.click(await screen.findByRole('button', { name: 'Save as artifact' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));
     const save = await dialog.findByRole('button', { name: 'Save' });
     await user.click(save);
