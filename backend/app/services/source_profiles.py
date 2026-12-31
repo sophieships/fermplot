@@ -183,7 +183,8 @@ def check_upload_revision(
                 layout, read_file(path.read_bytes(), layout)
             )
         except LayoutRefusal:
-            review = True
+            # Let ingestion report the precise refusal under the approved layout.
+            return revision
     if review:
         raise Refusal(
             RefusalKind.CONFLICT,

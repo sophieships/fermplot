@@ -294,7 +294,7 @@ def match_staged_file(
             )
         )
     drafted = None
-    if draft is not None and not quality_signal(draft.header, (row for _, row in draft.rows)):
+    if draft is not None and not quality_signal(draft.header, (row for _, row in draft.all_rows())):
         drafted = fingerprint_layout(
             draft_signature(
                 draft.container,
