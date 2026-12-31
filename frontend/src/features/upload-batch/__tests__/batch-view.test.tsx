@@ -59,7 +59,11 @@ describe('BatchView planning', () => {
     expect(runName('F2_b.csv')).toHaveValue('F2');
     expect(destination('F3_c.csv')).toHaveValue('none');
     expect(destination('notes.csv')).toHaveValue('none');
-    expect(screen.getByText('Skipped: Already ingested')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Skipped: This file was already imported. Check the data library for the original.'
+      )
+    ).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Destination of done.csv' })).toBeNull();
     expect(ingestButton()).toBeDisabled();
     expect(ingestButton()).toHaveAccessibleDescription('2 files need a destination.');
@@ -143,8 +147,12 @@ describe('BatchView planning', () => {
     fireEvent.change(destination('b.csv'), { target: { value: 'new' } });
     fireEvent.change(runName('b.csv'), { target: { value: 'a' } });
 
-    expect(destination('a.csv')).toHaveAccessibleDescription('Another row names this new run.');
-    expect(destination('b.csv')).toHaveAccessibleDescription('Another row names this new run.');
+    expect(destination('a.csv')).toHaveAccessibleDescription(
+      'Another row names this new run. Give each run a different name.'
+    );
+    expect(destination('b.csv')).toHaveAccessibleDescription(
+      'Another row names this new run. Give each run a different name.'
+    );
     expect(ingestButton()).toBeDisabled();
     expect(ingestButton()).toHaveAccessibleDescription('2 files share a new run name.');
     expect(plans(api)).toEqual([]);
@@ -169,7 +177,9 @@ describe('BatchView planning', () => {
     expect(
       await screen.findByText('The marked rows were refused. Nothing was ingested.')
     ).toBeVisible();
-    expect(destination('F2_b.csv')).toHaveAccessibleDescription('A run already has this name.');
+    expect(destination('F2_b.csv')).toHaveAccessibleDescription(
+      'A run already has this name. Choose another name.'
+    );
     expect(destination('F1_a.csv')).toHaveAccessibleDescription('');
     expect(ingestButton()).toHaveAccessibleDescription('Fix the marked rows.');
     fireEvent.change(runName('F2_b.csv'), { target: { value: 'F2 again' } });
@@ -310,8 +320,16 @@ it('submits only the ingestible file when the page also has known and unknown du
   api.on('get', STAGED_FILES, page);
   await openBatch();
 
-  expect(await screen.findByText('Skipped: Unknown duplicate status')).toBeVisible();
-  expect(screen.getByText('Skipped: Already ingested')).toBeVisible();
+  expect(
+    await screen.findByText(
+      'Skipped: The match is unclear. Check the data library before retrying.'
+    )
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      'Skipped: This file was already imported. Check the data library for the original.'
+    )
+  ).toBeVisible();
   fireEvent.change(destination('new.csv'), { target: { value: 'new' } });
   fireEvent.click(ingestButton());
 

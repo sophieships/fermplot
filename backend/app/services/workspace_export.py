@@ -16,13 +16,14 @@ from typing import cast as type_cast
 from uuid import UUID
 
 from pydantic import BaseModel
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import Sha256Stream
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditLog, Experiment, Run, Workspace
+from app.models.domain import AuditLog, Experiment, MeasurementChannel, Run, Workspace
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
     AUDIT_MEMBER,
@@ -31,6 +32,7 @@ from app.portable.fermplot.workspace_bundle_models import (
     PHASES_HEADER,
     RUN_BUNDLE_FORMAT_VERSION,
     SAMPLES_HEADER,
+    TIMESERIES_HEADER,
     WORKSPACE_BUNDLE_FORMAT_VERSION,
     WORKSPACE_BUNDLE_MAX_BYTES,
     WORKSPACE_MEMBER,
@@ -320,6 +322,16 @@ def _iter_workspace_members(
     include_superseded_snapshots: bool = False,
     include_audit: bool = True,
 ) -> Iterator[bytes]:
+    # Every stored point, even a withheld value, writes one row. The separators and
+    # CRLF alone can exceed the uncompressed budget before any arrays are fetched.
+    points = db.scalar(
+        select(func.sum(MeasurementChannel.point_count)).where(
+            MeasurementChannel.workspace_id == workspace.id
+        )
+    )
+    if (points or 0) * (len(TIMESERIES_HEADER) - 1 + 2) > buffer.max_bytes:
+        raise BundleTooLarge()
+
     artifact_report_bytes, effects_bytes = preflight_output_bytes(db, workspace.id)
     if artifact_report_bytes + effects_bytes > buffer.max_bytes:
         raise BundleTooLarge()
