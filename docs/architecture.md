@@ -117,6 +117,12 @@ read-only PostgreSQL snapshot returning points, companions, and revisions cohere
 Browser query keys include `data_revision` so cache invalidation never serves stale series
 data across writes.
 
+Compare lists metrics at default quality on the elapsed-time axis through
+`POST /api/runs/compare/metrics`. Discovery checks channel metadata and eligible
+numeric assays. Where a review or a quality edit can change availability it checks
+row identifiers and sparse status flags together. It never loads time or value
+arrays. The plotted comparison reports exclusions and computes summaries.
+
 ## Command runners, receipts, and audit trail
 
 Workspace mutations execute through `run_scoped_command`

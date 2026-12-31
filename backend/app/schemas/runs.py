@@ -658,6 +658,16 @@ class RunComparisonMetric(ResponseModel):
     run_ids: list[str]
 
 
+class ComparisonMetricSelection(ResponseModel):
+    run_ids: list[UUID] = Field(min_length=1, max_length=12)
+
+
+class ComparisonMetricList(ResponseModel):
+    runs: list[RunSummary]
+    events: dict[str, list["KindedRunEventSummary"]]
+    metrics: list[RunComparisonMetric]
+
+
 class RunComparisonMissingSeries(ResponseModel):
     """Requested or discovered run/metric pair the response does not plot, and why."""
 
