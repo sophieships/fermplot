@@ -144,7 +144,15 @@ def series_question(
         if c in grouping or ("" not in distinct[c] and 1 < len(distinct[c]) <= breaks + 1)
     ]
     if samples:
-        pool = [c for c in pool if c in returns or (c in samples and restart is None)]
+        # A specimen code does not disqualify a separate label that explains a clock reset.
+        pool = [
+            c
+            for c in pool
+            if c in returns
+            or (c in labels.columns and header[c].casefold() == "unit")
+            or (restart is not None and c in grouping and c not in samples)
+            or (restart is None and (c in samples or STATE_NAME.fullmatch(header[c])))
+        ]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):
         raise too_many_labels()
     if len(grouping) > MAX_CANDIDATES:
