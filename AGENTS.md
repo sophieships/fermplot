@@ -86,9 +86,9 @@ allowlist (lowered in the same commit that removes sites), and a tracking issue 
 - **#128 (Coded refusals):** `make lint-http-exceptions` rejects new `HTTPException` raises
   in `backend/app`; prune `backend/http-exception-allowlist.txt` as scopes convert to
   `Refusal`.
-- **#659 (Shared test helpers):** `make metrics-ratchet` rejects new imports of a
-  `backend/tests/test_*.py` module by another test or support file. Put a shared helper in a
-  focused `*_fixtures.py` or `*_support.py` module, and lower
+- **#659 (Shared test helpers):** `make metrics-ratchet` rejects a net increase in lines
+  that import `backend/tests/test_*.py` modules from other tests or support files. Put
+  shared helpers in focused `*_fixtures.py` or `*_support.py` modules and lower
   `backend.test_module_imports` with `make metrics-baseline`.
 
 ## Core invariants
