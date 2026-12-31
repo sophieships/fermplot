@@ -240,6 +240,16 @@ consumed, and ratios of concentration differences are not yields.
 | Superficial gas velocity `u_s` (m/s) | `Q_vessel / (π · T² / 4)` (`Q_vessel` at `T_vessel`, `1 atm`) | [Garcia-Ochoa and Gomez (2009)][garcia-ochoa] |
 | Impeller Reynolds number `Re` | `ρ · N · D² / μ` | [Oldshue (1966)][oldshue], [Nienow (2006)][nienow] |
 
+For a saved equipment window the run evaluates each descriptor at its own
+reading times, including the number of independent impellers in total power.
+It clips the derived trace to the selected edges and divides its
+[trapezoidal integral](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.trapezoid.html)
+by elapsed time. With 576, 4,608 and 4,608 W/m³ at hours 0, 1 and 4 this gives
+4,104 W/m³. Vessel pressure must be stated for gas velocity. Water assumptions
+are labeled. A minimum Re at or below 10,000 flags the turbulent power estimate
+(McCabe, Smith and Harriott, *Unit Operations of Chemical Engineering*, 5th ed.,
+p. 253, baffled tanks).
+
 ## Reproducibility and version constants
 
 See [scientific versions](contracts/scientific-versions.md) for the rules that

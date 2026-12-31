@@ -263,12 +263,9 @@ def _geometry(vessel: Vessel) -> VesselGeometry:
     )
 
 
-def read_scale_descriptors(
-    db: Session, actor: Principal, run: Run, *, gas_source: RunGasSource | None
-) -> RunScaleDescriptors:
-    """Read one bounded set of descriptor values in the run detail snapshot."""
-    if run.vessel_id is None:
-        return derive_scale_descriptors(None)
+def volume_inputs(
+    db: Session, run: Run, gas_source: RunGasSource | None
+) -> tuple[float | None, RunVolumeSource | None, list[str]]:
     volume_codes: list[str] = []
     fixed = (
         None
@@ -289,6 +286,16 @@ def read_scale_descriptors(
         volume_codes.extend(
             db.scalars(select(MeasurementType.code).where(MeasurementType.id.in_(metric_ids)))
         )
+    return fixed, source, volume_codes
+
+
+def read_scale_descriptors(
+    db: Session, actor: Principal, run: Run, *, gas_source: RunGasSource | None
+) -> RunScaleDescriptors:
+    """Read one bounded set of descriptor values in the run detail snapshot."""
+    if run.vessel_id is None:
+        return derive_scale_descriptors(None)
+    fixed, source, volume_codes = volume_inputs(db, run, gas_source)
     primary = [_AGITATION, _AIRFLOW]
     _, stats = channel_stats(
         db,

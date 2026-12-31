@@ -295,6 +295,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "DELETE /api/runs/{run_id}/solutions/{solution_id}",
         "POST /api/runs/{run_id}/solutions/{solution_id}/additions",
         "DELETE /api/runs/{run_id}/solutions/{solution_id}/additions/{addition_id}",
+        "GET /api/runs/{run_id}/scale",
         "PUT /api/runs/{run_id}/vessel",
         "GET /api/vessels",
         "POST /api/vessels",

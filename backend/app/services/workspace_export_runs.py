@@ -73,6 +73,7 @@ def build_run_declarations(db: Session, run: Run) -> RunDeclarationsRecord:
             else None
         ),
         do_calibration=run.do_calibration,
+        scale_window=run.scale_window,
         calibrations=[
             {
                 "id": str(c.id),

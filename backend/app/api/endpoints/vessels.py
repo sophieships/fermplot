@@ -23,6 +23,7 @@ from app.kernel.wire import NO_STORE, versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.runs import RunCommandReceiptRead
 from app.schemas.vessels import (
+    RunScaleRead,
     RunVesselSet,
     VesselFields,
     VesselPage,
@@ -38,6 +39,7 @@ from app.services.command_receipts import (
     command_body,
 )
 from app.services.run_commands import visible_run
+from app.services.scale_windows import read_scale_window
 
 router = APIRouter()
 _Viewer = Annotated[Principal, Depends(require_workspace_viewer)]
@@ -233,8 +235,16 @@ def set_run_vessel(
         target=("run_id", run_id),
         minimum_role="scientist",
         visible=visible,
-        body=command_body(assignment),
-        handler=lambda ctx, scoped_id: vessels.set_run_vessel(
-            db, ctx, scoped_id, assignment.vessel_id
-        ),
+        body=command_body(assignment, partial=True),
+        handler=lambda ctx, scoped_id: vessels.set_run_vessel(db, ctx, scoped_id, assignment),
     )
+
+
+@router.get("/runs/{run_id}/scale")
+@limiter.limit(DATA_LIMIT)
+def run_scale(
+    request: Request, response: Response, run_id: UUID, actor: _Viewer, db: _ScientificDb
+) -> RunScaleRead:
+    response.headers.update(NO_STORE)
+    run = visible_run(db, active_workspace(actor).id, run_id)
+    return read_scale_window(db, actor, run)

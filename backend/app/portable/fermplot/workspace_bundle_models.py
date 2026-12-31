@@ -345,6 +345,7 @@ class RunDeclarationsRecord(_StrictModel):
     operation_mode_origin: dict[str, Any] | None = None
     ph_calibration_buffers: list[str] | None = None
     do_calibration: dict[str, Any] | None = None
+    scale_window: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
     calibrations: list[dict[str, Any]] = Field(default_factory=list)
     gas_source: dict[str, Any] | None = None
     opening_amounts: list[dict[str, Any]] = Field(default_factory=list)
