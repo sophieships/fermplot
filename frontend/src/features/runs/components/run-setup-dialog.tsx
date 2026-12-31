@@ -43,20 +43,32 @@ import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { invalidateRunListings } from '../lib/run-listings';
 import { commandRefusal } from '../lib/run-write';
-import { cellError, columns, readFields, setupRow } from '../lib/setup-rows';
-import { type PasteError, SetupGrid } from './setup-grid';
+import { cellError, columns, parseTags, readFields, setupRow } from '../lib/setup-rows';
+import { FollowUps } from './follow-ups';
+import { type PasteError, SamplingTimes, SetupGrid } from './setup-grid';
 
 interface DialogProps {
+  runIds?: readonly string[];
+  experimentId?: string;
   title: string;
   runId?: string;
   close: () => void;
   reload?: () => void;
 }
 
-export default function RunSetupDialog({ title, runId, close, reload }: DialogProps) {
+export default function RunSetupDialog({
+  title,
+  runId,
+  close,
+  reload,
+  runIds,
+  experimentId,
+}: DialogProps) {
   const { scopeKey } = useCurrentUser();
   const [busy, setBusy] = useState(false);
+  const [follow, setFollow] = useState(!!(runIds || experimentId));
   const query = useQuery({
+    enabled: !follow,
     queryKey: runKeys.setup(scopeKey, runId),
     queryFn: async ({ signal }) =>
       runId ? [await runSetupsAPI.preview(runId, signal)] : runSetupsAPI.templates(signal),
@@ -73,23 +85,41 @@ export default function RunSetupDialog({ title, runId, close, reload }: DialogPr
     >
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader reserveCloseSpace>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>{follow ? 'Plan follow-ups' : title}</DialogTitle>
           <DialogDescription className="sr-only">
             Check the copied settings before saving a template or starting drafts.
           </DialogDescription>
         </DialogHeader>
-        {query.isPending ? (
-          <div role="status">Loading settings…</div>
-        ) : !query.data || isAccessRefusal(query.error) ? (
-          <LoadError error={query.error} onRetry={() => void query.refetch()} />
-        ) : (
-          <SetupPicker
-            initial={query.data}
-            busy={busy}
+        {follow ? (
+          <FollowUps
+            copiedSettings={(preview, medium) => (
+              <CopiedSettings preview={preview} medium={medium} />
+            )}
+            ids={runIds ?? (runId ? [runId] : [])}
+            experimentId={experimentId}
             setBusy={setBusy}
             close={close}
             reload={reload}
           />
+        ) : query.isPending ? (
+          <div role="status">Loading settings…</div>
+        ) : !query.data || isAccessRefusal(query.error) ? (
+          <LoadError error={query.error} onRetry={() => void query.refetch()} />
+        ) : (
+          <>
+            {runId && (
+              <Button variant="outline" disabled={busy} onClick={() => setFollow(true)}>
+                Plan follow-ups
+              </Button>
+            )}
+            <SetupPicker
+              initial={query.data}
+              busy={busy}
+              setBusy={setBusy}
+              close={close}
+              reload={reload}
+            />
+          </>
         )}
       </DialogContent>
     </Dialog>
@@ -142,12 +172,14 @@ function SetupPicker({
   );
 }
 
-function CopiedSettings({ preview }: { preview: SetupPreview }) {
+function CopiedSettings({ preview, medium }: { preview: SetupPreview; medium?: string | null }) {
   const { setup, vessel } = preview;
-  const recipes = Object.values(setup.recipes);
+  const omitted =
+    medium !== undefined && medium !== setup.fields.medium ? (preview.medium_recipes ?? []) : [];
+  const recipes = Object.values(setup.recipes).filter((r) => !omitted.includes(r.name));
   const facts = [
     ['Organism', setup.organism_code && humanizeCode(setup.organism_code)],
-    ['Vessel', vessel],
+    [medium === undefined ? 'Vessel' : 'Source vessel', vessel],
     ['Mode', setup.operation_mode && humanizeCode(setup.operation_mode)],
     ['Time zone', setup.timezone],
     ['Solutions', recipes.map((recipe) => recipe.name).join(', ')],
@@ -163,6 +195,7 @@ function CopiedSettings({ preview }: { preview: SetupPreview }) {
           </div>
         ))}
       </dl>
+      {omitted.length > 0 && <div>Medium changed. Recipes left out: {omitted.join(', ')}</div>}
       {recipes.length > 0 && (
         <details>
           <summary className="cursor-pointer">Recipe details</summary>
@@ -187,7 +220,9 @@ function CopiedSettings({ preview }: { preview: SetupPreview }) {
         samples, bottle changes, declared volume and gas sources, calibrations, opening amounts and
         solution lots
       </div>
-      <div>Drafts start unassigned. Experiment factors take precedence in analysis.</div>
+      {medium === undefined && (
+        <div>Drafts start unassigned. Experiment factors take precedence in analysis.</div>
+      )}
     </div>
   );
 }
@@ -214,6 +249,7 @@ function SetupForm({
     ).padStart(2, '0');
   const [name, setName] = useState(() => `${defaultPrefix} ${number(0)}`);
   const [templateName, setTemplateName] = useState(preview.name);
+  const [times, setTimes] = useState(setup.fields.planned_sampling_times ?? '');
   const [feeds, setFeeds] = useState(setup.fields.planned_feeds ?? '');
   const [tags, setTags] = useState(setup.fields.tags.join('\n'));
   const [rows, setRows] = useState(() => [setupRow(setup.fields)]);
@@ -225,10 +261,7 @@ function SetupForm({
   const names = values.map((_, i) =>
     many ? `${prefix.trim()} ${number(i)}` : saving ? templateName.trim() : name.trim()
   );
-  const tagList = tags
-    .split('\n')
-    .map((tag) => tag.trim())
-    .filter(Boolean);
+  const tagList = parseTags(tags);
   const invalidName = names.some((next) => !next || next.length > 255) || (many && !prefix.trim());
   const invalidTag = tagList.some((tag) => tag.length > 255);
   const invalid =
@@ -262,7 +295,7 @@ function SetupForm({
 
   async function submit() {
     if (invalid || command.busy) return;
-    const fields = values.map((row) => readFields(row, tagList, feeds));
+    const fields = values.map((row) => readFields(row, tagList, feeds, times));
     setBusy(true);
     try {
       if (saving) {
@@ -347,7 +380,7 @@ function SetupForm({
           organism={setup.organism_code}
           onChange={many ? setBatch : setRows}
         />
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5">
             <Label htmlFor="setup-feeds">Planned feeds</Label>
             <textarea
@@ -359,6 +392,7 @@ function SetupForm({
               onChange={(event) => setFeeds(event.target.value)}
             />
           </div>
+          <SamplingTimes value={times} onChange={setTimes} />
           <div className="grid gap-1.5">
             <Label htmlFor="setup-tags">Tags · one per line</Label>
             <textarea
