@@ -43,7 +43,7 @@ export function useCohortMetrics(
     selection: string;
     metrics: PlottableMetric[];
     signal: AbortSignal;
-    checked?: readonly string[];
+    checked?: string;
   }>();
   const query = useQuery({
     queryKey: ['cohort-metrics', scopeKey, runIds],
@@ -61,7 +61,7 @@ export function useCohortMetrics(
       // Even ten plot points require reading the entire channel for its summary. Check
       // the selected metrics first on large cohorts that fit in one request.
       if (
-        runIds.length > MAX_COMPARISON_RUNS / 2 &&
+        runIds.length >= MAX_COMPARISON_RUNS / 2 &&
         runIds.length <= MAX_COMPARISON_RUNS &&
         requested.length > 0 &&
         requested.length <= MAX_PLOTTED_METRICS &&
@@ -74,7 +74,7 @@ export function useCohortMetrics(
           selection,
           metrics: page.metrics.map(metricOption),
           signal,
-          checked: requested,
+          checked: JSON.stringify(requested),
         });
       }
       // Serial discovery leaves the second demo slot free for the plotted comparison.
@@ -109,11 +109,9 @@ export function useCohortMetrics(
     firstPage?.selection === selection &&
     !firstPage.signal.aborted &&
     requested.length > 0 &&
-    requested.every((code) =>
-      firstPage.checked
-        ? firstPage.checked.includes(code)
-        : firstPage.metrics.some((metric) => metric.code === code)
-    )
+    (firstPage.checked
+      ? firstPage.checked === JSON.stringify(requested)
+      : requested.every((code) => firstPage.metrics.some((metric) => metric.code === code)))
       ? firstPage.metrics
       : [];
   const metrics = query.data?.metrics ?? earlyMetrics;
