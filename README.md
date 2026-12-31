@@ -9,8 +9,8 @@
 [![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsophieships%2Ffermplot%2Fmain%2Fbackend%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python)](backend/pyproject.toml)
 
 fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel). Upload
-online bioreactor exports and offline lab assays; review the table layout, source cells, and rows
-left out before importing. Retained source files, ingested channels, and
+online bioreactor exports, offline lab assays and event logs; review the table layout, source
+cells, event labels and rows left out before importing. Retained source files, ingested channels, and
 scientist point overrides stay separate so plots, comparisons, material balances,
 experiments, and exported run bundles remain traceable.
 
@@ -45,6 +45,7 @@ mucic acid*. Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.584
 
 | File | How |
 | --- | --- |
+| Run events (CSV, TSV, TXT, XLSX) | Events → Import events. Select time and label columns, plus a run name for multiple runs |
 | Time-series CSV | Plain parser (`Time (h)` or `Timestamp`, plus channel columns) |
 | Assay CSV | Plain parser (`sample_code`, `analyte`, `value`, `unit`, `sample_time_hours` or `sample_timestamp`) |
 | Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
