@@ -149,7 +149,17 @@ def test_non_finite_points_keep_their_condition_in_the_channel(client, auth, amb
     _assert_no_curation(detail["data_source_id"])
 
     channels = _channels(detail["data_source_id"])
-    assert channels and all(channel.value_condition for channel in channels)
+    assert {
+        (channel.variable_name, channel.row_index[i], CHANNEL_VALUE_CONDITION_CODES[condition])
+        for channel in channels
+        for i, condition in enumerate(channel.value_condition or [])
+        if condition
+    } == {
+        ("ph", 0, "nan"),
+        ("ph", 1, "nan"),
+        ("temperature", 0, "nan"),
+        ("temperature", 1, "nan"),
+    }
     assert all(channel.ts_utc for channel in channels)
 
 
