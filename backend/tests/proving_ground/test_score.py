@@ -49,3 +49,26 @@ def test_hidden_import_damage_takes_priority_over_incomplete_answers():
     result = grade(truth, attempt, imports)
     assert result["outcome"] == "silently wrong import"
     assert result["missing"] == ["V01 Viability"]
+
+
+def test_a_correct_number_does_not_hide_an_unreported_omission():
+    truth = Truth.model_validate(
+        dict(
+            answers=[dict(vessel="V01", metric="Ethanol", unit="g/L", value=1.2, tolerance=0.1)],
+            left_out=[dict(file="draws.csv", at="5", reason="missing time")],
+            readings={"draws.csv": []},
+        )
+    )
+    attempt = Attempt.model_validate(
+        dict(
+            answers=[dict(vessel="V01", metric="Ethanol", unit="g/L", value=1.3)],
+            questions=[],
+            screens=[],
+            left_out=[],
+            stuck=None,
+        )
+    )
+    imports = {"draws.csv": Check(status="read", expected=2, read=2)}
+    assert grade(truth, attempt, imports)["outcome"] == "stuck"
+    attempt.left_out = truth.left_out
+    assert grade(truth, attempt, imports)["outcome"] == "finished"

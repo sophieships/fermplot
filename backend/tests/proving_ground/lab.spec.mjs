@@ -7,7 +7,6 @@ const tasks = JSON.parse(process.env.LAB_TASKS);
 const driver = process.env.LAB_DRIVER;
 const password = process.env.BROWSER_JOURNEY_PASSWORD;
 
-
 for (const { email, output, brief } of tasks) {
   test(email, async ({ page, baseURL }) => {
     await page.goto('/login');
@@ -20,8 +19,12 @@ for (const { email, output, brief } of tasks) {
     async function capture(step) {
       const image = 'screen-' + (screens.length + 1) + '.png';
       await page.screenshot({ path: join(output, image), fullPage: true });
-      screens.push({ step, image, url: new URL(page.url()).pathname,
-                     text: await page.locator('body').innerText() });
+      screens.push({
+        step,
+        image,
+        url: new URL(page.url()).pathname,
+        text: await page.locator('body').innerText(),
+      });
     }
     delete process.env.LAB_TASKS;
     delete process.env.BROWSER_JOURNEY_PASSWORD;

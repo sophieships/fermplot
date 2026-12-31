@@ -2,8 +2,8 @@
 
 import json
 from collections import Counter
+from decimal import Decimal
 from html import escape
-from math import isclose
 from pathlib import Path
 
 from pydantic import Field
@@ -44,7 +44,8 @@ def grade(truth: Truth, attempt: Attempt, imports: dict[str, Check]):
         if (
             target is None
             or submitted.unit != target.unit
-            or not isclose(submitted.value, target.value, rel_tol=0, abs_tol=target.tolerance)
+            or abs(Decimal(str(submitted.value)) - Decimal(str(target.value)))
+            > Decimal(str(target.tolerance))
         ):
             wrong.append(" ".join(key))
     omissions = Counter(truth.left_out) == Counter(attempt.left_out)
@@ -69,6 +70,26 @@ def grade(truth: Truth, attempt: Attempt, imports: dict[str, Check]):
         blocked=blocked,
         question_count=len(attempt.questions),
     )
+
+
+def _omissions(items):
+    return (
+        ", ".join(escape(f"{item['file']} at {item['at']} ({item['reason']})") for item in items)
+        or "None"
+    )
+
+
+def _evidence(imports):
+    evidence = []
+    for file, check in imports.items():
+        for kind in ("missing", "unexpected"):
+            if point := check["first_" + kind]:
+                detail = (
+                    f"{file} · {check[kind]} {kind} · first at row {point['row']} · "
+                    f"{point['vessel']} {point['metric']} {point['value']} {point['unit'] or ''}"
+                )
+                evidence.append(f"<p>{escape(detail)}</p>")
+    return "".join(evidence)
 
 
 def _page(scores):
@@ -98,7 +119,9 @@ def _page(scores):
         <p>{escape(score["job"])}</p><pre>{escape(score["stuck"] or "")}</pre>
         <p>{score["question_count"]} questions · {escape(", ".join(score["questions"]))}</p>
         <table><tr><th>File</th><th>Reader</th><th>Browser import</th><th>Stored / expected</th></tr>
-        {rows}</table>
+        {rows}</table>{_evidence(score["imports"])}
+        <p>Expected omissions · {_omissions(score["expected_left_out"])}<br>
+        Reported omissions · {_omissions(score["left_out"])}</p>
         <p>Omissions {"match" if score["omissions_match"] else "differ"} ·
         <a href="{escape(name)}/attempt.json">Attempt</a> ·
         <a href="{escape(name)}/imports.json">Reader details</a></p>
@@ -108,10 +131,10 @@ def _page(scores):
     return """<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Lab scoreboard</title><style>
-    body{max-width:60rem;margin:auto;padding:2rem;font:16px/1.5 system-ui;color:#162d38}
+    body{overflow-wrap:anywhere;max-width:60rem;margin:auto;padding:2rem;font:16px/1.5 system-ui;color:#162d38}
     table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem;
     border-bottom:1px solid #ccd7dd}th{background:#e9f1f0}
-    nav a{display:block}nav{margin-top:1rem}a{color:#045c75}pre{white-space:pre-wrap}
+    nav a{display:block;margin:.4rem 0}nav{margin-top:1rem}a{color:#045c75}pre{white-space:pre-wrap}
     section{border-top:2px solid #23756c;margin:2rem 0}summary{cursor:pointer}
     </style><h1>Lab scoreboard</h1><a href="scoreboard.json">Download JSON</a>""" + "".join(
         sections

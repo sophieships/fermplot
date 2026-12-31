@@ -56,6 +56,9 @@ fail the command.
 
 The scripted driver uses the reviewed layout and Cedex controls, reads final
 values shown in previews and tries to split a vessel series into runs.
+If a title masks every metric, the driver tries the next header row. When
+previews hit the query limit, it records the screen, honors the server's
+retry interval and clicks Retry. The 24-vessel trial can take several minutes.
 The scorer checks completed imports against PostgreSQL by source file,
 vessel, row, mapped metric, time, source unit and value. It checks assay
 sample IDs too. An unexplained discrepancy takes precedence over a wrong

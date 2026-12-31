@@ -76,7 +76,6 @@ def run(shutdown, scratch, names, driver):
         DOCKER_ENV="false",
         EMAIL_BACKEND="console",
         UPLOAD_STORAGE_DIR=str(scratch / "uploads"),
-        RATE_LIMIT_UPLOAD="100/minute",
         BROWSER_JOURNEY_PASSWORD=password,
         BROWSER_FRONTEND_PORT=web,
         BROWSER_FRONTEND_ORIGIN=origin,
