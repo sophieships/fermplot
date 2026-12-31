@@ -78,8 +78,11 @@ of a selected run is a reference only. A daylight-saving change within these bou
 does not trigger this review.
 
 Subtracting the recorded instant from the supplied start gives one offset in seconds.
-It applies to the affected clock column until its recorded dates are plausible
-again, separately for each tag or vessel. Split the file at a second reset.
+It applies to each affected clock column until its recorded dates are plausible
+again, separately for each tag or vessel. The review uses the same upload cutoff
+even if the import runs later. Split the file at a second reset. For elapsed times
+that restart or ordinary dates that go backward, split at the indicated row or
+use a column that names the run.
 For samples and ambr files, correct the export before importing. Earlier readings,
 the source text and intervals within the shifted segment are preserved. The corrected
 clock must still be chronological. A changed interval across the reset can change

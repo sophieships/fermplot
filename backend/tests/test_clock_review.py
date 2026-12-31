@@ -35,7 +35,6 @@ from tests.upload_fixtures import (
     _approved_revision,
     _ingest,
     _previewed,
-    _promote,
     _promoted,
     _staged,
 )
@@ -240,7 +239,11 @@ def test_batch_review_precedes_run_creation(previewing, client, header, example,
     revision = _approved_revision(client, previewing, key, layout)[1]
     other = _staged(client, previewing, "unchecked.csv", f"{header}\n{bad}\n".encode())
     _previewed(client, previewing, other, parse_profile(json.dumps(layout)), "UTC")
-    direct = _promote(client, previewing, other, None, source_profile_revision_id=revision)
+    direct = client.post(
+        "/api/upload",
+        headers=keyed(previewing),
+        data={"staged_file_id": other, "source_profile_revision_id": revision, "timezone": "UTC"},
+    )
     assert direct.status_code == 422 and direct.json()["detail"]["code"] == code, direct.text
     plan = client.post(
         "/api/source-file-batches",
