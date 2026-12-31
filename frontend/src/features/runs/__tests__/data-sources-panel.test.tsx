@@ -60,6 +60,24 @@ async function renderPanel(
 }
 
 describe('DataSourcesPanel', () => {
+  it('shows the original cell and time in the source omission report', async () => {
+    await renderPanel([
+      source(elapsedId, 'vessel.xlsx', {
+        omissions: [
+          {
+            sheet: 'Vessel 1',
+            count: 1,
+            code: 'value_not_numeric',
+            reason: 'is not a number',
+            items: [{ cell: 'B3', row: 3, channel: 'pH', text: 'probe off', time_text: '2' }],
+          },
+        ],
+      }),
+    ]);
+    await userEvent.setup().click(await screen.findByText(/1 · Vessel 1 · is not a number/));
+    expect(screen.getByText('B3 · pH · “probe off” · Time 2')).toBeVisible();
+  });
+
   it('reports a failed sources read and reads again on retry', async () => {
     const { api } = await renderPanel(refusal(500, 'Sources are offline.'));
 
@@ -230,6 +248,8 @@ it('reviews a removal and puts the same file back within reach', async () => {
       samples: 0,
       results: 0,
       empty_metrics: ['ph'],
+      cleared_samples: 1,
+      cleared_fields: ['volume_ml', 'sample_ts_utc'],
       mappings: 1,
       alignments: 0,
       gas_bindings: [],
@@ -251,6 +271,7 @@ it('reviews a removal and puts the same file back within reach', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Take out of run' }));
   const dialog = within(await screen.findByRole('dialog'));
   expect(await dialog.findByText(/440 readings/)).toBeVisible();
+  expect(dialog.getByText(/1 · volume \(mL\), timestamp/)).toBeVisible();
   expect(dialog.getByText(/Metrics left empty — ph/)).toBeVisible();
   expect(dialog.getByText('Day 2 (edition 1)')).toBeVisible();
   const confirm = dialog.getByRole('button', { name: 'Take out of run' });

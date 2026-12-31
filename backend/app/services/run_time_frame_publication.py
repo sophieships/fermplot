@@ -43,6 +43,8 @@ def publish_run_time_frame(
     run_id: UUID,
     candidate_ts_utc: datetime | None,
     parsed_origin: tuple[datetime | None, str | None],
+    *,
+    source_id: UUID | None = None,
 ) -> RunTimeFramePublication:
     """Move one run's persisted time frame onto a generation that already succeeded.
 
@@ -64,8 +66,21 @@ def publish_run_time_frame(
     ).scalar_one()
     if (run.origin_ts_utc, run.origin_kind) != parsed_origin:
         raise RunOriginChanged(f"Run {run.id}'s origin changed after the source was parsed")
+    replacing = (
+        source_id is not None
+        and candidate_ts_utc is not None
+        and run.origin_ts_utc is None
+        and session.scalar(
+            select(
+                select(DataSource.id)
+                .where(DataSource.run_id == run.id, DataSource.replaced_by_id == source_id)
+                .exists()
+            )
+        )
+        is True
+    )
     origin_result = (
-        synchronize_derived_run_origin(session, run, candidate_ts_utc)
+        synchronize_derived_run_origin(session, run, candidate_ts_utc, replacing=replacing)
         if candidate_ts_utc is not None
         else None
     )
@@ -98,6 +113,7 @@ def publish_ingestion_time_frame(
         source.run_id,
         datetime.fromisoformat(candidate) if isinstance(candidate, str) else None,
         parsed_origin,
+        source_id=source.id,
     )
     parse["origin_rebased"] = published.origin_changed
     parse["origin_rows_rebased"] = published.rows_rebased

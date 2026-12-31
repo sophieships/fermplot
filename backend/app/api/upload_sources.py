@@ -6,29 +6,31 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import HTTPException, status
-from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import parse_id_or_not_found, workspace_not_found
 from app.core.clock import utc_now
-from app.core.ingestion_status import INGESTION_FAILED
-from app.core.run_status import RunStatus
 from app.core.source_interpretation import SourceInterpretation
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext
 from app.services.command_transactions import is_command_busy_error
+from app.services.run_drafts import create_draft
+from app.services.staged_source_files import active_source, live_successors
 
 logger = logging.getLogger(__name__)
 
 
 def find_duplicate_datasource(
     db: Session,
-    run_id: str,
+    run: Run,
     checksum: str,
     interpretation_fingerprint: str,
+    *,
+    earlier: DataSource | None = None,
 ) -> DataSource | None:
     """Return a source with identical bytes and interpretation in the target run."""
     query = (
@@ -36,12 +38,28 @@ def find_duplicate_datasource(
         .join(Run, DataSource.run_id == Run.id)
         .filter(DataSource.workspace_id == Run.workspace_id)
     )
-    return query.filter(
-        DataSource.run_id == run_id,
+    direct = query.filter(
+        DataSource.run_id == run.id,
         DataSource.removed_at.is_(None),
         DataSource.checksum == checksum,
         DataSource.interpretation_fingerprint == interpretation_fingerprint,
     ).first()
+    if direct is not None:
+        return direct
+    successors = live_successors({checksum}, workspace_id=run.workspace_id, run_id=run.id)
+    match = query.join(successors, DataSource.id == successors.c.source_id).add_columns(Run.name)
+    if earlier is not None:
+        match = match.filter(DataSource.id != earlier.id)
+    if current := match.first():
+        source, name = current
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            "newer_source_exists",
+            message=f"This file is now {source.source_name} in {name}. Open that run to review it.",
+            run_id=str(source.run_id),
+            data_source_id=str(source.id),
+        )
+    return None
 
 
 def refuse_reinterpreted_source(
@@ -57,11 +75,6 @@ def refuse_reinterpreted_source(
     """
     if checksum is None:
         return
-    has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
-    has_live_job = exists().where(
-        IngestionJob.data_source_id == DataSource.id,
-        ~INGESTION_FAILED.sql(IngestionJob.status),
-    )
     reinterpreted = (
         db.query(DataSource)
         .filter(
@@ -69,7 +82,7 @@ def refuse_reinterpreted_source(
             DataSource.removed_at.is_(None),
             DataSource.checksum == checksum,
             DataSource.interpretation_fingerprint != interpretation_fingerprint,
-            or_(~has_job, has_live_job),
+            active_source(),
         )
         .order_by(DataSource.created_at, DataSource.id)
         .first()
@@ -140,6 +153,7 @@ def create_run_and_datasource(
     source_kind: str,
     source_profile_revision_id: uuid.UUID | None,
     run_name: str,
+    drop_created: bool = False,
     source_id: uuid.UUID | None = None,
 ) -> tuple[Run, DataSource]:
     """Create a new run and attached data source for an uploaded file.
@@ -147,15 +161,13 @@ def create_run_and_datasource(
     The source takes the uploaded file's id unless the caller names another, as a split
     does for each of its series.
     """
-    db_run = Run(
+    db_run = create_draft(
+        db,
         workspace_id=workspace_id,
         name=run_name,
-        status=RunStatus.DRAFT,
         timezone=interpretation.timezone,
-        run_metadata={"source_file": safe_name},
+        run_metadata={"source_file": safe_name, **({"drop_created": True} if drop_created else {})},
     )
-    db.add(db_run)
-    db.flush()
 
     db_data_source = _new_source(
         source_id=uploaded_file.id if source_id is None else source_id,

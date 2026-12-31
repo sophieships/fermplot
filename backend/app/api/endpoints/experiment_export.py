@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
 from app.api.command_routes import private_refusals
+from app.api.excel_download import excel_download
 from app.api.refusals import MATRIX_SORT_REFUSALS, TEXT, coded_refusal, validation_responses
 from app.auth import active_workspace, require_workspace_viewer
 from app.core.access_log import route_template
@@ -22,6 +23,7 @@ from app.models.domain import TargetType
 from app.schemas.auth import Principal
 from app.schemas.experiment_export import ExperimentExportManifest, ExperimentMatrixExport
 from app.schemas.prepared_study import PreparedSelection, matrix_query_controls
+from app.services.excel import XLSX
 from app.services.experiment_export import (
     design_csv,
     export_experiment,
@@ -35,7 +37,7 @@ router = APIRouter()
 
 def _export_audit_parameters(
     *,
-    format: Literal["json", "csv"],
+    format: Literal["json", "csv", "xlsx"],
     representation: Literal["design", "matrix"],
     unit_ids: list[UUID] | None,
     run_ids: list[UUID] | None,
@@ -92,7 +94,12 @@ def _export_audit_parameters(
     operation_id="export_experiment_design",
     dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
     responses={
-        200: {"content": {"text/csv": {"schema": {"type": "string"}}}},
+        200: {
+            "content": {
+                XLSX: {"schema": {"type": "string", "format": "binary"}},
+                "text/csv": {"schema": {"type": "string"}},
+            }
+        },
         **validation_responses(
             coded_refusal("invalid_export_selection", message=TEXT),
             *MATRIX_SORT_REFUSALS,
@@ -103,7 +110,7 @@ def _export_audit_parameters(
 def get_export(
     request: Request,
     experiment_id: UUID,
-    format: Literal["json", "csv"] = Query("json"),
+    format: Literal["json", "csv", "xlsx"] = Query("json"),
     representation: Literal["design", "matrix"] = Query("design"),
     unit_ids: list[UUID] | None = Query(None, min_length=1, max_length=200),
     run_ids: list[UUID] | None = Query(None, min_length=1, max_length=512),
@@ -126,6 +133,12 @@ def get_export(
     """Download an explicitly described selection without implying a full-cohort export."""
     workspace_id = active_workspace(actor).id
     with private_refusals():
+        if format == "xlsx" and (representation != "matrix" or completion_snapshot_id is not None):
+            raise Refusal(
+                RefusalKind.INVALID,
+                "invalid_export_selection",
+                message="Download Excel from the current results matrix.",
+            )
         if representation == "matrix":
             if unit_ids is not None or include_retired:
                 raise Refusal(
@@ -156,6 +169,8 @@ def get_export(
                     "invalid_export_selection",
                     message="The selection is invalid for this export representation.",
                 ) from exc
+            if format == "xlsx":
+                return excel_download(request, db, actor, (experiment_id, selection))
             bind = db.get_bind()
             db.close()
             with scientific_read_session(bind, operation=route_template(request.scope)) as snapshot:

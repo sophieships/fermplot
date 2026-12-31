@@ -3,7 +3,7 @@
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.api import upload_options
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.endpoints import upload as upload_endpoint
+from app.api.endpoints.source_file_preview import PREVIEW_UNAVAILABLE
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.api.source_file_split_commands import (
     SPLIT_DUPLICATE,
@@ -39,7 +40,7 @@ from app.core.profiled_table import profiled_interpretation
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import SourceInterpretation
 from app.db.database import get_db
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import StagedSourceFile
 from app.schemas.auth import Principal
 from app.schemas.source_file_split import (
@@ -49,10 +50,11 @@ from app.schemas.source_file_split import (
     SourceFileSplitReceiptRead,
     SourceFileSplitRequest,
 )
-from app.schemas.source_files import IngestedSourceRead
+from app.schemas.source_files import IngestedSourceRead, SourceFileSeriesRead
 from app.services import upload_storage
-from app.services.source_file_preview import PREVIEW_BOUND_EXCEEDED, staged_series
+from app.services.source_file_preview import PREVIEW_BOUND_EXCEEDED
 from app.services.source_file_splits import split_outcome
+from app.services.source_preview_jobs import verified_result
 from app.services.source_profile_tables import revision_layout
 from app.services.source_profiles import approved_revision, workspace_revision
 from app.services.staged_source_files import (
@@ -60,6 +62,7 @@ from app.services.staged_source_files import (
     StagedBytes,
     matching_revision,
     staged_bytes,
+    visible_staged_file,
 )
 
 ROWS_EXCEEDED = "source_file_split_rows_exceeded"
@@ -125,12 +128,23 @@ def _split_layout(
 
 
 def _interpretations(
-    staged: StagedBytes, file: UploadFile, profile: LayoutProfile, body: SourceFileSplitRequest
+    db: Session,
+    actor: Principal,
+    staged: StagedBytes,
+    profile: LayoutProfile,
+    body: SourceFileSplitRequest,
 ) -> dict[str, SourceInterpretation]:
-    file.file.seek(0)
-    labels = staged_series(staged.size, file.file, profile, {row.series for row in body.rows})
+    if staged.consumed:
+        return {}
+    row = visible_staged_file(db, active_workspace(actor).id, staged.id)
+    selected = sorted({item.series for item in body.rows})
+    request = {"series": profile.model_dump(mode="json"), "read": selected}
+    result = verified_result(db, actor, row, request)
+    assert result.result is not None
+    labels = SourceFileSeriesRead.model_validate_json(result.result).series
     found = {}
-    for label, _ in labels:
+    for item in labels:
+        label = item.label
         try:
             found[label] = profiled_interpretation(select_series(profile, label), body.timezone)
         except ValidationError as exc:
@@ -148,6 +162,7 @@ def _interpretations(
     status_code=202,
     operation_id="split_source_file",
     responses={
+        **PREVIEW_UNAVAILABLE,
         **_NOT_FOUND,
         **refusal_responses(
             409,
@@ -217,7 +232,12 @@ def split_source_file(
                 validate_zip_upload(file)
             else:
                 validate_mime_type(file, upload_endpoint.LAYOUT_PROFILE_MIME_TYPES)
-            interpretations = _interpretations(staged_source, file, profile, body)
+            interpretations = _interpretations(db, actor, staged_source, profile, body)
+        except NotVisible:
+            # A concurrent promotion may have removed the job during the worker read.
+            if not staged_bytes(db, workspace_id, source_file_id).consumed:
+                raise
+            interpretations = {}
         except LayoutRefusal as exc:
             raise upload_options.coded_refusal(exc) from exc
         plan = SplitPlan(

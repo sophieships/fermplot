@@ -30,6 +30,11 @@ describe('LoginForm', () => {
 
   beforeEach(() => api.on('get', '/api/auth/demo', { available: false }));
 
+  it('warns about unsaved edits after a session expires', async () => {
+    await open('/login?expired=1');
+    expect(screen.getByRole('alert')).toHaveTextContent(/unsaved edits/i);
+  });
+
   it('submits the credentials, seeds the provider and goes to /runs in place of sign-in', async () => {
     api.on('post', '/api/auth/login', principal);
     const { router } = await open();

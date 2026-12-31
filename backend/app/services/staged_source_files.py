@@ -17,24 +17,29 @@ from sqlalchemy import (
     exists,
     false,
     func,
+    or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.selectable import Subquery
 
 from app.core.clock import statement_time, transaction_time
-from app.core.layout_profile import WorkbookContainer
+from app.core.ingestion_status import INGESTION_FAILED, UploadedFileStatus
+from app.core.layout_profile import LayoutRefusal, WorkbookContainer, parse_profile
 from app.core.listing import keyset_page
+from app.core.profiled_table import PARSER_VERSION
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     DataSource,
+    IngestionJob,
     SourceProfileRevision,
     StagedSourceFile,
     StagedSourceFileLayout,
     UploadedFile,
 )
 from app.schemas.source_file_split import RUN_NAME_CHARS
-from app.schemas.source_files import IngestedSourceRead
+from app.schemas.source_files import ImportedSeriesRead, IngestedSourceRead
 from app.services.command_receipts import advisory_lock_key
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -69,6 +74,7 @@ class StagedBytes:
     size: int
     file_path: str
     reservation_id: UUID | None
+    consumed: bool
 
 
 def lock_staged_layouts(db: Session, workspace_id: UUID, *, scanning: bool) -> None:
@@ -213,25 +219,102 @@ def count_staged_files(db: Session, workspace_id: UUID, revision_id: UUID) -> in
     ).scalar_one()
 
 
-def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[DataSource]:
-    return select(DataSource).where(
+def live_successors(
+    checksums: set[str], *, workspace_id: UUID, run_id: UUID | None = None
+) -> Subquery:
+    """Follow a withdrawn checksum through any subsequent moves and version swaps."""
+    prior = select(
+        DataSource.checksum.label("digest"), DataSource.replaced_by_id.label("next_id")
+    ).where(
         DataSource.workspace_id == workspace_id,
         DataSource.checksum.in_(checksums),
+        DataSource.removed_at.is_not(None),
+        DataSource.replaced_by_id.is_not(None),
+    )
+    if run_id is not None:
+        prior = prior.where(DataSource.run_id == run_id)
+    chain = prior.cte(recursive=True)
+    chain = chain.union(
+        select(chain.c.digest, DataSource.replaced_by_id)
+        .join(DataSource, DataSource.id == chain.c.next_id)
+        .where(DataSource.workspace_id == workspace_id, DataSource.replaced_by_id.is_not(None))
+    )
+    return (
+        select(chain.c.digest, DataSource.id.label("source_id"))
+        .join(DataSource, DataSource.id == chain.c.next_id)
+        .where(
+            DataSource.workspace_id == workspace_id,
+            DataSource.removed_at.is_(None),
+            active_source(),
+        )
+        .subquery()
+    )
+
+
+def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[DataSource]:
+    successors = live_successors(checksums, workspace_id=workspace_id)
+    return select(DataSource).where(
+        DataSource.workspace_id == workspace_id,
+        or_(DataSource.checksum.in_(checksums), DataSource.id.in_(select(successors.c.source_id))),
         DataSource.removed_at.is_(None),
     )
 
 
-def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead | None:
-    """Return the newest source in the staged file's workspace with the same bytes."""
-    source = db.scalar(
-        _matching_sources(row.workspace_id, {row.sha256})
-        .order_by(DataSource.created_at.desc(), DataSource.id.desc())
-        .limit(1)
+def active_source() -> ColumnElement[bool]:
+    """A source with no jobs or at least one job that did not fail."""
+    has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
+    has_live_job = exists().where(
+        IngestionJob.data_source_id == DataSource.id,
+        ~INGESTION_FAILED.sql(IngestionJob.status),
     )
-    if source is None:
+    return or_(~has_job, has_live_job)
+
+
+def imported_series(db: Session, row: StagedSourceFile) -> ImportedSeriesRead | None:
+    """Allow another split only if every prior source selected one series on the same axes."""
+    layout = None
+    labels: set[str] = set()
+    for source in db.scalars(
+        _matching_sources(row.workspace_id, {row.sha256}).where(active_source())
+    ):
+        if source.parser_version != PARSER_VERSION or source.interpretation_options is None:
+            return None
+        try:
+            profile = parse_profile(source.interpretation_options)
+        except LayoutRefusal:
+            return None
+        if not profile.series:
+            return None
+        base = profile.model_copy(update={"series": None}).model_dump(mode="json")
+        if layout is not None and layout != base:
+            return None
+        layout = base
+        labels.add(profile.series.select)
+    return ImportedSeriesRead(layout=layout, labels=sorted(labels)) if layout is not None else None
+
+
+def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead | None:
+    """Prefer an imported copy to a failed attempt, even if the failure is newer."""
+    match = db.execute(
+        _matching_sources(row.workspace_id, {row.sha256})
+        .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
+        .add_columns(UploadedFile.status)
+        .order_by(
+            (UploadedFile.status == UploadedFileStatus.FAILED).asc().nulls_last(),
+            DataSource.ingested_at.desc().nulls_last(),
+            DataSource.created_at.desc(),
+            DataSource.id.desc(),
+        )
+        .limit(1)
+    ).first()
+    if match is None:
         return None
+    source, status = match
     return IngestedSourceRead(
-        id=source.id, name=source.source_name or source.source_type, run_id=source.run_id
+        id=source.id,
+        name=source.source_name or source.source_type,
+        run_id=source.run_id,
+        status=status,
     )
 
 
@@ -250,8 +333,17 @@ def staged_duplicates(
 ) -> dict[UUID, StagedDuplicate]:
     """Name each staged file whose bytes a data source holds, or an earlier staged file does."""
     digests = {row.sha256 for row in rows}
+    successors = live_successors(digests, workspace_id=workspace_id)
     ingested = set(
-        db.scalars(_matching_sources(workspace_id, digests).with_only_columns(DataSource.checksum))
+        db.scalars(
+            select(DataSource.checksum)
+            .where(
+                DataSource.workspace_id == workspace_id,
+                DataSource.checksum.in_(digests),
+                DataSource.removed_at.is_(None),
+            )
+            .union(select(successors.c.digest))
+        )
     )
     first = {
         sha256: staged_id
@@ -292,9 +384,16 @@ def staged_bytes(db: Session, workspace_id: UUID, staged_file_id: UUID) -> Stage
         if uploaded is None or uploaded.file_path is None:
             raise
         return StagedBytes(
-            uploaded.id, uploaded.filename, uploaded.file_size, uploaded.file_path, None
+            uploaded.id,
+            uploaded.filename,
+            uploaded.file_size,
+            uploaded.file_path,
+            None,
+            consumed=True,
         )
-    return StagedBytes(row.id, row.original_name, row.size_bytes, row.file_path, row.reservation_id)
+    return StagedBytes(
+        row.id, row.original_name, row.size_bytes, row.file_path, row.reservation_id, consumed=False
+    )
 
 
 def claim_staged_file(

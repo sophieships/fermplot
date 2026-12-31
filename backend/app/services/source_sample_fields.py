@@ -19,7 +19,7 @@ from app.services.assay_samples import (
 )
 
 
-def reconcile_imports(db: Session, source: DataSource, *, returning: bool) -> None:
+def reconcile_imports(db: Session, source: DataSource, *, returning: bool) -> dict[UUID, set[str]]:
     """Rebuild only the fields owned by the changing file. Never overwrite a correction."""
     ids = select(SampleImport.sample_id).where(SampleImport.data_source_id == source.id)
     links: dict[UUID, dict[UUID, dict[str, Any]]] = defaultdict(dict)
@@ -35,8 +35,9 @@ def reconcile_imports(db: Session, source: DataSource, *, returning: bool) -> No
                 message="Reprocess the earlier assay files to identify which fields each supplied.",
             )
         links[link.sample_id][link.data_source_id] = link.reported
+    changes: dict[UUID, set[str]] = {}
     if not links:
-        return
+        return changes
     run = db.get_one(Run, source.run_id)
     samples = db.scalars(
         select(Sample)
@@ -70,7 +71,8 @@ def reconcile_imports(db: Session, source: DataSource, *, returning: bool) -> No
         keep.update(k for correction in sample.correction_history for k in correction["after"])
         others = imports.values()
         keep.update(k for other in others for k, v in other.items() if v is not None)
-        for key in sample_metadata_snapshot(sample):
+        before = sample_metadata_snapshot(sample)
+        for key in before:
             if key in keep or key in ("kind_origin", "timezone", "sample_ts_raw"):
                 continue
             if key == "withdrawal_kind":
@@ -94,4 +96,18 @@ def reconcile_imports(db: Session, source: DataSource, *, returning: bool) -> No
                     ),
                     None,
                 )
+        cleared = {
+            key
+            for key, value in before.items()
+            if key not in ("kind_origin", "timezone", "sample_ts_raw")
+            and value != getattr(sample, key)
+            and not (
+                key == "sample_time_hours"
+                and sample.sample_ts_utc is not None
+                and run.origin_ts_utc is not None
+            )
+        }
+        if cleared:
+            changes[sample.id] = cleared
     db.flush()
+    return changes

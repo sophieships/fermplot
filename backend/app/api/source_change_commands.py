@@ -37,6 +37,14 @@ __all__ = ["publish_change", "stage_change"]
 ATOMIC_READING_LIMIT = 50_000
 
 
+def _newer(source: DataSource) -> Refusal:
+    return Refusal(
+        RefusalKind.CONFLICT,
+        "newer_source_exists",
+        message=f"Restore the most recent version of {source.source_name} first.",
+    )
+
+
 def _changed() -> Refusal:
     return Refusal(
         RefusalKind.CONFLICT,
@@ -158,7 +166,6 @@ def _reread(
         deferred=deferred,
         rules_id=rules,
     )
-    source.replaced_by_id = new.id
     impact = source_impact(db, run, new)
     return impact.model_copy(
         update={"samples": sample_count(db, run) - count, "origin_after": run.origin_ts_utc}
@@ -217,7 +224,7 @@ def _companions(db: Session, source: DataSource, change: SourceChange) -> list[D
 def _withdraw_companion(db: Session, run: Run, source: DataSource) -> SourceImpact:
     count = sample_count(db, run)
     impact = source_impact(db, run, source)
-    take_out(db, source)
+    impact = impact.with_cleared_fields(*take_out(db, source))
     return impact.model_copy(
         update={"samples": count - sample_count(db, run), "origin_after": run.origin_ts_utc}
     )
@@ -285,7 +292,7 @@ def stage_change(
             db.refresh(replacement_source, with_for_update=True)
             _idle(db, replacement_source.id)
             if replacement_source.run_id != run.id or replacement_source.replaced_by_id is not None:
-                raise _changed()
+                raise _newer(replacement_source)
             if replacement_source.removed_at is None:
                 displaced.append(_withdraw_companion(db, run, replacement_source))
             replacement_source.replaced_by_id = item.id
@@ -295,17 +302,13 @@ def stage_change(
             db.refresh(swap, with_for_update=True)
             _idle(db, swap.id)
             if swap.replaced_by_id is not None:
-                raise Refusal(
-                    RefusalKind.CONFLICT,
-                    "newer_source_exists",
-                    message="Restore the most recent version first.",
-                )
+                raise _newer(swap)
             other = runs[swap.run_id]
             if swap.removed_at is None:
                 metrics = live_metrics(db, other)
                 total = sample_count(db, other)
                 lost = source_impact(db, other, swap)
-                take_out(db, swap)
+                lost = lost.with_cleared_fields(*take_out(db, swap))
                 if other is not run:
                     refresh_frame(db, other)
                 displaced.append(
@@ -381,7 +384,7 @@ def stage_change(
             },
         )
     if change.action in ("remove", "replace", "move", "reread"):
-        take_out(db, source)
+        impact = impact.with_cleared_fields(*take_out(db, source))
     refresh_frame(db, run)
     replacement = None
     after = sample_count(db, run)

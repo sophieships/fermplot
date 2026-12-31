@@ -303,9 +303,9 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
     kind_loop = MagicMock()
     monkeypatch.setattr(job_threads, "KindLoop", kind_loop)
     monkeypatch.setattr(
-        job_threads,
-        "threading",
-        SimpleNamespace(Thread=lambda **kwargs: SimpleNamespace(**kwargs, start=lambda: None)),
+        job_threads.threading,
+        "Thread",
+        lambda **kwargs: SimpleNamespace(**kwargs, start=lambda: None),
     )
 
     def read():

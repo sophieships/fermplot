@@ -75,7 +75,10 @@ def import_again(
     rules_id: UUID | None = None,
 ) -> DataSource:
     """Stage a fresh immutable interpretation in the caller's transaction."""
-    if find_duplicate_datasource(db, str(run.id), checksum, interpretation.fingerprint) is not None:
+    if (
+        find_duplicate_datasource(db, run, checksum, interpretation.fingerprint, earlier=earlier)
+        is not None
+    ):
         raise Refusal(
             RefusalKind.CONFLICT,
             "source_already_present",
@@ -126,6 +129,10 @@ def import_again(
             "interpretation": interpretation.fingerprint,
         },
     )
+    if earlier.removed_at is not None:
+        # An inline reread publishes its origin before returning to the change command.
+        earlier.replaced_by_id = source.id
+        db.flush()
     if deferred is not None:
         deferred.append(source)
         return source

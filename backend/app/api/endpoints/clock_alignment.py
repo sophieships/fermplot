@@ -47,11 +47,19 @@ def get_run_data_sources(
     run_id: UUID,
     limit: int = Query(100, ge=1, le=200),
     offset: Offset = 0,
+    omission_offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> RunDataSourceListResponse:
     """List the run's data sources, oldest first, each with its clock alignment."""
-    return list_run_data_sources(db, active_workspace(actor).id, run_id, limit=limit, offset=offset)
+    return list_run_data_sources(
+        db,
+        active_workspace(actor).id,
+        run_id,
+        limit=limit,
+        offset=offset,
+        omission_offset=omission_offset,
+    )
 
 
 @router.put(
