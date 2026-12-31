@@ -17,7 +17,10 @@ import { DesignPageNav } from '@/features/experiments/components/design-controls
 import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '@/features/experiments/lib/design-utils';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import { retryUnlessRefused } from '@/lib/query-client';
+import { formatDuration } from '@/lib/run-utils';
+import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDestinationContext } from '../hooks/use-destination-context';
 import type { ChosenRun, SplitPlace } from '../lib/layout-split';
@@ -89,15 +92,26 @@ function RunChoice({ onChoose }: { onChoose: (place: SplitPlace) => void }) {
                   <input
                     type="radio"
                     name="split-run"
+                    aria-label={run.name}
+                    aria-describedby={`run-details-${run.id}`}
                     className="accent-primary mt-1"
                     checked={chosen?.id === run.id}
-                    onChange={() => setChosen({ id: run.id, name: run.name })}
+                    onChange={() =>
+                      setChosen({ id: run.id, name: run.name, timezone: run.timezone })
+                    }
                   />
                   <span className="min-w-0">
                     <span className="block font-medium break-words">{run.name}</span>
-                    {run.experiment_name && (
-                      <span className="text-muted-foreground text-xs">{run.experiment_name}</span>
-                    )}
+                    <span id={`run-details-${run.id}`} className="text-muted-foreground text-xs">
+                      {run.experiment_name && `${run.experiment_name} · `}
+                      {humanizeCode(run.status)} ·{' '}
+                      {run.run_start_ts_utc
+                        ? `Started ${formatTimestamp(run.run_start_ts_utc)}`
+                        : `Created ${formatTimestamp(run.created_at)}`}
+                      {run.duration_hours != null && ` · ${formatDuration(run.duration_hours)}`}
+                      {' · '}
+                      {run.id.slice(0, 8)}
+                    </span>
                   </span>
                 </label>
               </li>

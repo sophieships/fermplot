@@ -59,6 +59,7 @@ from app.services.empty_ingestion import (
 from app.services.gas_flow_check import GasProblem
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
+from app.services.preview_records import PreviewRecords
 from app.services.scientific_catalog import (
     metric_row_fingerprints,
     unit_evidence_fingerprints,
@@ -145,7 +146,6 @@ class _Channel:
         self.first = self.last = record
 
     def add(self, record: RawRecord) -> None:
-        self.count += 1
         self.unit_raw = record["unit_raw"]
         if record["time_hours"] < self.first["time_hours"]:
             self.first = record
@@ -353,6 +353,8 @@ def _read_preview(
         if channel is None:
             channel = gathered[record["column_name"]] = _Channel(record)
         channel.add(record)
+    for name, channel in gathered.items():
+        channel.count = result["metadata"]["accounting"]["records_per_channel"][name]
     units = load_unit_resolver(db)
     bindings, conflicts = _bind(db, rules, producer, units, gathered)
     fingerprints = unit_evidence_fingerprints(db)
@@ -453,9 +455,12 @@ def read_staged_file(
     admit_size(row, profile.container.kind)
     interpretation = profiled_interpretation(profile, timezone)
     result: ParseResult
+    batch = PreviewRecords(profile)
     if profile.target == "samples":
         try:
-            result = preview_samples(path.read_bytes(), profile, timezone, limit=PREVIEW_RECORDS)
+            result = preview_samples(
+                path.read_bytes(), profile, timezone, limit=PREVIEW_RECORDS, batch=batch
+            )
         except LayoutRefusal as exc:
             result = {
                 "success": False,
@@ -467,7 +472,7 @@ def read_staged_file(
             }
     else:
         result = ProfiledTableProducer(interpretation, max_records=PREVIEW_RECORDS).parse_to_raw(
-            str(path)
+            str(path), batch=batch
         )
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
