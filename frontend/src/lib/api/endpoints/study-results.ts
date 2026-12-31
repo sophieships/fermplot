@@ -60,10 +60,9 @@ export type SummaryParams = Pick<
   condition_kind?: ConditionKind;
 };
 /** A matrix export names either the live selection or one frozen completion milestone. */
-type MatrixExportParams = { format: 'csv' | 'json' } & (
-  | MatrixParams
-  | { completion_snapshot_id: string }
-);
+type MatrixExportParams =
+  | (MatrixParams & { format: 'csv' | 'json' | 'xlsx' })
+  | { completion_snapshot_id: string; format: 'csv' | 'json' };
 
 function selectionQuery<T extends SummaryParams | MatrixParams>(params: T) {
   return {

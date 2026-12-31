@@ -232,6 +232,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/runs/facets",
         "GET /api/runs/summary",
         "POST /api/runs/compare",
+        "POST /api/runs/export.xlsx",
         "POST /api/runs/compare/pca",
         "DELETE /api/runs/{run_id}",
         "PATCH /api/runs/{run_id}",
