@@ -99,10 +99,10 @@ function entryValue(entry: RunTooltipEntry): number | null {
   return typeof raw === 'number' ? raw : null;
 }
 
-/** Raw values a log axis left out, by series id and then by elapsed hour. */
+/** Raw values a log axis left out, by series id and then by data index. */
 export type RunOmittedBySeriesId = ReadonlyMap<string, ReadonlyMap<number, number>>;
 
-/** Axis tooltip: the elapsed time, then one row per series with its unit. */
+/** Axis tooltip: the elapsed time, then one row per reading with its unit. */
 export function formatRunTooltip(
   params: RunTooltipEntry | RunTooltipEntry[],
   unitBySeriesId: ReadonlyMap<string, string | null>,
@@ -130,8 +130,8 @@ export function formatRunTooltip(
     // A null the log axis made: the reading exists, so printing the no-value dash would
     // report a gap the record does not have.
     const omitted =
-      value === null && Array.isArray(entry.value)
-        ? omittedBySeriesId.get(id)?.get(Number(entry.value[0]))
+      value === null && entry.dataIndex !== undefined
+        ? omittedBySeriesId.get(id)?.get(entry.dataIndex)
         : undefined;
     const text =
       omitted === undefined
@@ -184,9 +184,9 @@ function applyLogScales(
     if (scaleByAxisIndex[axisIndex] !== 'log') return entry;
     if (entry.type === 'line') {
       const safe = logSafeSeries(entry.data);
-      const dropped = omitted.get(entry.id) ?? new Map<number, number>();
-      entry.data.forEach(([hours, value], index) => {
-        if (value !== null && safe.points[index][1] === null) dropped.set(hours, value);
+      const dropped = new Map<number, number>();
+      entry.data.forEach(([, value], index) => {
+        if (value !== null && safe.points[index][1] === null) dropped.set(index, value);
       });
       if (dropped.size > 0) omitted.set(entry.id, dropped);
       drawnByAxisIndex[axisIndex] += safe.points.filter(([, value]) => value !== null).length;
