@@ -4,8 +4,8 @@ Use Linux or macOS (amd64 or arm64), Bash, curl, Docker Engine 25+ and Compose 2
 (included in Docker Desktop). Give Docker 4 GB RAM. Leave 8 GiB free on each disk
 (host and Docker), plus room for uploads and backups.
 
-**Before importing real data**, read the migration note below. The published generation
-3 images cannot upgrade in place to generation 4.
+Fresh installations require a published generation 4 image or later. If none is
+available yet, wait for the next release. Older backups can still be restored.
 
 ## Install and sign in
 
@@ -45,12 +45,13 @@ port throughout and open http://localhost:8080. If using your own TLS proxy, ove
 
 ## Maintenance
 
-Let jobs finish first. These commands interrupt access.
+Let jobs finish first. These commands interrupt access. If a command was interrupted
+or the computer restarted, run `bash fermplot install`.
 
 - `bash fermplot backup` saves PostgreSQL, files, release information and any sharing
   certificate and private key. Copy the whole printed directory to secure off-site storage.
 - `bash fermplot restore /path/to/backup 8081` restores a trusted backup in a new
-  directory containing only a copy of `fermplot`. Stop the old site first. Sharing
+  directory containing only a copy of `fermplot`. Stop the old site with `bash fermplot uninstall`, which keeps its data. Sharing
   resumes on 8443. If the address changed, run `bash fermplot share` with the new one.
 - `bash fermplot upgrade` pulls, backs up, migrates and checks a private copy before
   switching. Failed migration or validation restarts the original. Old volumes remain.

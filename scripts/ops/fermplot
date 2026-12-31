@@ -395,12 +395,16 @@ validate_port() {
         die "Choose a port from 1024 to 65535."
 }
 
+process_start() {
+    LC_ALL=C TZ=UTC ps -p "$1" -o lstart= | awk '{$1=$1; print}'
+}
+
 clear_lock() (
     cd lock || exit 1
     local holder stamp
     if [[ -s pid ]]; then
         read -r holder stamp < pid || exit 1
-        if [[ "$(ps -p "$holder" -o lstart= 2>/dev/null)" == "$stamp" ]]; then exit 1; fi
+        if [[ "$(process_start "$holder" 2>/dev/null)" == "$stamp" ]]; then exit 1; fi
     fi
     rm -f pid && rmdir ../lock
 )
@@ -408,7 +412,7 @@ clear_lock() (
 take_lock() {
     local tmp stamp
     tmp=$(mktemp -d .pending.XXXXXXXX)
-    stamp=$(ps -p "$$" -o lstart=)
+    stamp=$(process_start "$$")
     mkdir "$tmp/lock"
     echo "$$ $stamp" > "$tmp/lock/pid"
     if ! mv -f "$tmp/lock" . 2>/dev/null; then
@@ -432,6 +436,8 @@ action=${1:-}
 retry_port=${2:-}
 started=no
 trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
 check_docker
 recover
 started=yes
@@ -454,6 +460,9 @@ case ${1:-} in
                 restore
             else
                 candidate ""
+                release_generation=$(generation)
+                (( release_generation >= 4 )) ||
+                    die "No installable version is published yet. Retry when a generation 4 image is available."
             fi
             activate
         else
