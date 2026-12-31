@@ -209,7 +209,7 @@ describe('Compare treatment mean lines', () => {
 
   it.each([
     ['grid', 'Glucose', /Run means for 1 treatment/],
-    ['overlay', 'Overlay — one axis group', /metrics for 1 treatment/],
+    ['overlay', 'Overlay — one axis group', /^1 metric for 1 treatment/],
   ])('names treatments in the %s panel count and plot label', async (view, heading, label) => {
     const { search } = serveTreatments(api, [3, 1], { withAssay: true });
     await renderView(
