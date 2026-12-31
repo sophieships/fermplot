@@ -156,6 +156,7 @@ class CalculationReview(ResponseModel):
     unit: str | None = None
     dimension: str | None = None
     conversion: str | None = None
+    source_units: list[str] | None = None
     absent_unit: Literal["withhold", "adopt_canonical"] | None = None
     review_digest: Digest | None = None
 

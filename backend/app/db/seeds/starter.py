@@ -1,6 +1,7 @@
 """The release's calculation approvals for a newly migrated database."""
 
 import json
+import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -31,6 +32,7 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.pilot_plan_selection import active_plan
 from app.services.retained_storage import retained_file_exclusion
 from app.services.retained_storage_operations import (
+    InsufficientHeadroom,
     apply_plan,
     document_digest,
     measure,
@@ -52,8 +54,8 @@ def seed_approvals(db: Session) -> None:
     decisions = json.loads(STARTER.read_text())
     catalogue = load_bounded_catalogue(db)
     metrics, units, *_ = catalogue
-    if any(metric.code not in decisions["metrics"] for metric in metrics):
-        return
+    if missing := {m.code for m in metrics} - decisions["metrics"].keys():
+        raise ValueError(f"Missing release decision for {sorted(missing)}")
     by_symbol = {unit.symbol: unit for unit in units}
     by_id = {unit.id: unit for unit in units}
     sources = {}
@@ -125,12 +127,22 @@ def starter_storage(db: Session, workspaces: list[UUID]) -> Generator[None]:
                     ASCII_COMPACT_FINITE,
                 )
             )
-            apply_plan(
-                db,
-                plan,
-                storage_root=UPLOAD_STORAGE_DIR,
-                expected_digest=document_digest(plan),
-                actor=RELEASE,
-                reason=plan.rationale,
-            )
+            try:
+                apply_plan(
+                    db,
+                    plan,
+                    storage_root=UPLOAD_STORAGE_DIR,
+                    expected_digest=document_digest(plan),
+                    actor=RELEASE,
+                    reason=plan.rationale,
+                )
+            except InsufficientHeadroom:
+                print(
+                    "Less than 3 GiB free. Retained calculations need a storage allowance. "
+                    f"Run python -m app.db.retained_storage --workspace {workspace_id} "
+                    "--output storage-review, then review the template and apply with "
+                    f"python -m app.db.retained_storage --workspace {workspace_id} "
+                    "--apply PLAN --expected-digest DIGEST --actor NAME --reason REASON",
+                    file=sys.stderr,
+                )
         yield

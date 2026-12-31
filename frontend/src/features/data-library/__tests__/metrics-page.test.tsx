@@ -51,6 +51,7 @@ const pigment = {
     unit: 'mg/L',
     dimension: 'concentration',
     conversion: null,
+    source_units: null,
     absent_unit: null,
     review_digest: 'a'.repeat(64),
   },
@@ -75,6 +76,22 @@ it('lets an administrator approve the displayed unit and choose how to treat mis
       review_digest: pigment.calculation.review_digest,
     })
   );
+});
+
+it('shows exactly which file units a calculation approval covers', async () => {
+  const approved = {
+    ...pigment,
+    calculation: {
+      ...pigment.calculation,
+      status: 'approved',
+      source_units: ['g/L', 'mg/L', '% w/v'],
+    },
+  } satisfies Metric;
+  answerList(listing([approved]));
+  api.on('get', '/api/metrics/{code}', approved);
+  await renderPage('/data-library/metrics?metric=pigment');
+  expect(await screen.findByText('Approved file units')).toBeVisible();
+  expect(screen.getByText('g/L, mg/L, % w/v')).toBeVisible();
 });
 
 it('tells other roles who can approve a calculation', async () => {

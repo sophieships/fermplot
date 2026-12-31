@@ -52,6 +52,12 @@ export function CalculationReview({
               <dd>{review.conversion}</dd>
             </div>
           )}
+          {review.source_units && (
+            <div className="col-span-2">
+              <dt className="text-muted-foreground">Approved file units</dt>
+              <dd>{review.source_units.join(', ')}</dd>
+            </div>
+          )}
           {review.absent_unit && (
             <div className="col-span-2">
               <dt className="text-muted-foreground">Unit missing in file</dt>

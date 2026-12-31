@@ -72,14 +72,18 @@ canonical unit and stays outside the plan.
 
 The first lab workspace and seeded development workspaces get a 2 GiB allowance for
 retained results after a volume measurement. Writes must leave 1 GiB free. Existing
-storage plans remain in effect. Use the retained-storage command to review or change
-the limits.
+storage plans remain in effect. With less than 3 GiB available, setup creates the
+administrator and prints the measurement and apply commands for a smaller allowance.
+Run them with the migration database connection and the backend's upload volume.
 
 Upgrades keep the selected registration, including an untouched release plan. New or
 changed definitions wait for review. In **Metrics**, an installation administrator can
 approve a metric's default unit and decide how to handle missing file units. The new
-registration retains the other current approvals. Previous registrations remain in the
-audit history. Use a reviewed plan file for additional source units, rates or repeat limits.
+registration retains the other current approvals. Renewing a metric with unchanged
+units retains its reviewed sources and rate relationships. Metrics lists the accepted
+file units. Use a reviewed plan file to extend them or add rates or repeat limits.
+Previous registrations remain in the audit history. Airflow in vvm has no gas reference
+conditions and cannot supply a gas balance.
 
 ## Pilot plan reactivation
 

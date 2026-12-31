@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
-from app.models.domain import ActivePilotCataloguePlan, PilotCatalogueRegistration
+from app.models.domain import ActivePilotCataloguePlan, MeasurementType, PilotCatalogueRegistration
 from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION, PilotCataloguePlan
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.unit_resolution import symbol_lookup_key
@@ -83,7 +83,9 @@ def plan_changes(
         return {}
     scope = catalogue or ResponseCatalogue.load(db)
     plan = registered_plan(registration)
-    current = scope.plan_dependencies(plan, legacy="owners" not in approved)
+    current = scope.plan_dependencies(
+        plan, legacy="owners" not in approved, reviewed=approved["rows"]["units"]
+    )
     if current["digest"] == approved["digest"]:
         return {}
     claims: dict[str, set[UUID]] = {}
@@ -123,12 +125,24 @@ def current_plan(
     epoch: int,
     *,
     catalogue: ResponseCatalogue | None = None,
+    adoption: bool = False,
+    renewing: MeasurementType | None = None,
 ) -> PilotCataloguePlan:
     """Return only the still-approved inputs and their rate pins for this read."""
     changes = plan_changes(db, registration, epoch, catalogue=catalogue)
     plan = registered_plan(registration)
     if not changes:
         return plan
+    # Old hashes included editorial fields. Adoption still checks the live default ID.
+    legacy_adoption = adoption and "owners" not in registration.approved_catalogue
+    for entry in plan.metrics:
+        if legacy_adoption or (
+            renewing is not None
+            and renewing.id == entry.metric_id
+            and renewing.default_unit_id == entry.canonical_unit_id
+        ):
+            if all(row["table"] == "measurement_types" for row in changes.get(entry.metric_id, ())):
+                changes.pop(entry.metric_id, None)
     metrics = [m for m in plan.metrics if m.metric_id not in changes]
     outputs = {rate.output_unit_id for m in metrics for rate in m.rate_approvals or ()}
     pins = [pin for pin in plan.rate_units or () if pin.output_unit_id in outputs]

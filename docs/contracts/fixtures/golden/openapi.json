@@ -7286,6 +7286,20 @@
             ],
             "title": "Review Digest"
           },
+          "source_units": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Units"
+          },
           "status": {
             "enum": [
               "approved",
@@ -7314,6 +7328,7 @@
           "unit",
           "dimension",
           "conversion",
+          "source_units",
           "absent_unit",
           "review_digest"
         ],

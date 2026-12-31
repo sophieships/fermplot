@@ -24,11 +24,6 @@ from app.services.pilot_catalogue_plans import approval_refusal, plan_admission_
 from app.services.pilot_plan_selection import plan_changes
 
 
-def _missing_balance_approval(inputs: Mapping[str, SpecInput], approved: set[UUID]) -> str | None:
-    key = next((key for key, given in inputs.items() if given.metric_id not in approved), None)
-    return key.replace("~", "~0").replace("/", "~1") if key is not None else None
-
-
 class BalanceRunInputs:
     """Reuse catalogue and run facts across the pairs checked in one read."""
 
@@ -65,6 +60,7 @@ class ResponsePlanAdmission:
         strict: bool = False,
     ) -> None:
         self.plan = registration.plan
+        self.units = registration.approved_catalogue["rows"]["units"]
         self.changes = plan_changes(db, registration, epoch)
         self.strict = strict
         self.missing_code: str | None = None
@@ -73,30 +69,43 @@ class ResponsePlanAdmission:
         } - self.changes.keys()
         self.balance = BalanceRunInputs(db)
 
-    def _check(self, inputs: Mapping[str, SpecInput]) -> str | None:
+    def _missing(self, metric_id: UUID) -> bool:
         self.missing_code = None
+        if metric_id in self.approved:
+            return False
         if self.strict:
-            for given in inputs.values():
-                if (rows := self.changes.get(given.metric_id)) is not None:
-                    raise approval_refusal(
-                        self.balance.db, given.metric_id, "pilot_plan_stale", changed_rows=rows
-                    )
-                if given.metric_id not in self.approved:
-                    if (
-                        metric := self.balance.db.get(MeasurementType, given.metric_id)
-                    ) is not None:
-                        self.missing_code = metric.code
-                    break
-        return _missing_balance_approval(inputs, self.approved)
+            if (rows := self.changes.get(metric_id)) is not None:
+                raise approval_refusal(
+                    self.balance.db, metric_id, "pilot_plan_stale", changed_rows=rows
+                )
+            if (metric := self.balance.db.get(MeasurementType, metric_id)) is not None:
+                self.missing_code = metric.code
+        return True
+
+    def _check(self, inputs: Mapping[str, SpecInput]) -> str | None:
+        for key, given in inputs.items():
+            if self._missing(given.metric_id):
+                return key.replace("~", "~0").replace("/", "~1")
+        return None
 
     def spec_refusal(self, spec: ResponseSpec) -> tuple[str, str | None] | None:
         """Check approvals that apply to a version across all its selected runs."""
         if isinstance(spec, ScientificSpecV1):
-            code = (
-                "metric_not_approved"
-                if self._check({"input": spec.input}) is not None
-                else plan_admission_refusal(self.plan, spec=spec)
-            )
+            if self._missing(spec.input.metric_id):
+                return "metric_not_approved", None
+            if (partner := spec.input.partner_code) is not None:
+                metric_id = self.balance.db.scalar(
+                    select(MeasurementType.id).where(MeasurementType.code == partner)
+                )
+                if metric_id is None or self._missing(metric_id):
+                    self.missing_code = partner
+                    return "metric_not_approved", None
+            if (
+                spec.input.titer_basis in {"mass_fraction", "cell_content"}
+                and str(spec.output.unit_id) not in self.units
+            ):
+                return "output_conversion_not_approved", None
+            code = plan_admission_refusal(self.plan, spec=spec)
             return (code, None) if code is not None else None
         key = self._check(spec_inputs(spec))
         return ("metric_not_approved", key) if key is not None else None

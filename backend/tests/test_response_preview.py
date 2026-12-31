@@ -457,7 +457,7 @@ def test_preview_and_recompute_refuse_the_same_stale_plan_before_dispatch(
     version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
     with Session(engine) as db, db.begin():
         metric = db.get_one(MeasurementType, previewable.catalogue["metric_id"])
-        metric.description = "Revised metric"
+        metric.basis = "Revised metric"
     recompute = _recompute(
         client,
         experiment_id,

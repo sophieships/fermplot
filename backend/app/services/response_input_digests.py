@@ -17,7 +17,7 @@ from app.core.quantity_kinds import (
     PAIRED_TITER_SOURCE_UNITS,
     TITER_MASS_CONCENTRATION_UNIT,
 )
-from app.db.scientific_read import read_catalog_epoch
+from app.db.scientific_read import UNIT_EVIDENCE_FIELDS, read_catalog_epoch
 from app.models.domain import (
     MeasurementType,
     ScientificRateUnit,
@@ -26,6 +26,7 @@ from app.models.domain import (
     Unit,
     UnitAlias,
 )
+from app.schemas.balance_roles import BALANCE_INPUT_UNITS
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
 from app.schemas.retained_balance_results import balance_catalog_symbol, balance_output_identity
 from app.schemas.run_solutions import SpeciesLineDeclaration
@@ -92,7 +93,9 @@ class ResponseCatalogue:
             db.scalars(select(UnitAlias).execution_options(populate_existing=True)),
         )
 
-    def _walk_units(self, seeds: Iterable[UUID | None], *, tree: bool) -> set[UUID]:
+    def _walk_units(
+        self, seeds: Iterable[UUID | None], *, tree: bool, reviewed: Collection[str] | None = None
+    ) -> set[UUID]:
         pending = [unit_id for unit_id in seeds if unit_id is not None]
         found: set[UUID] = set()
         while pending:
@@ -104,7 +107,11 @@ class ResponseCatalogue:
             if unit.base_unit_id is not None:
                 pending.append(unit.base_unit_id)
             if tree:
-                pending.extend(self.children.get(unit_id, ()))
+                pending.extend(
+                    child
+                    for child in self.children.get(unit_id, ())
+                    if reviewed is None or str(child) in reviewed
+                )
         return found
 
     def _species_rows(
@@ -228,7 +235,11 @@ class ResponseCatalogue:
         )
 
     def plan_dependencies(
-        self, plan: PilotCataloguePlan, *, legacy: bool = False
+        self,
+        plan: PilotCataloguePlan,
+        *,
+        legacy: bool = False,
+        reviewed: Collection[str] | None = None,
     ) -> CatalogueDependencies:
         """Hash the union of the catalogue rows covered by every reviewed approval."""
         metrics = self.db.scalars(
@@ -266,9 +277,15 @@ class ResponseCatalogue:
             if key not in hashes[table]:
                 content = _row_content(row)
                 if isinstance(row, MeasurementType) and not legacy:
-                    # Adding a matching name also advances these two bookkeeping fields.
-                    for field in ("alternative_names", "updated_at", "current_version"):
-                        content.pop(field)
+                    fields = (
+                        *UNIT_EVIDENCE_FIELDS,
+                        "quantity_kind",
+                        "species",
+                        "reported_as",
+                        "is_active",
+                        "is_reviewed",
+                    )
+                    content = {field: content[field] for field in fields}
                 hashes[table][key] = canonical_digest(content, ASCII_COMPACT_FINITE_STR)
             owners[table].setdefault(key, []).append(str(owner))
 
@@ -292,6 +309,8 @@ class ResponseCatalogue:
                     include(part, metric_id)
             seeds: set[UUID | None] = {approval.canonical_unit_id, *approval.source_unit_ids}
             kind = metric.quantity_kind
+            if (symbol := BALANCE_INPUT_UNITS.get(kind or "")) is not None:
+                seeds.update(unit.id for unit in self.units.values() if unit.symbol == symbol)
             paired = kind is not None and kind in PAIRED_TITER_SOURCE_UNITS
             if paired and kind is not None:
                 symbols = {
@@ -305,7 +324,7 @@ class ResponseCatalogue:
                 if (relation := by_output.get(rate.output_unit_id)) is not None:
                     include(relation, metric_id)
                     seeds.add(relation.numerator_unit_id)
-            unit_ids, aliases = self._unit_rows(seeds, (), tree=legacy or paired)
+            unit_ids, aliases = self._unit_rows(seeds, (), tree=legacy or paired, reviewed=reviewed)
             for unit_id in unit_ids:
                 include(self.units[unit_id], metric_id)
             for alias in aliases:
@@ -337,7 +356,12 @@ class ResponseCatalogue:
         }
 
     def _unit_rows(
-        self, seeds: Iterable[UUID | None], lookup_keys: Collection[str], *, tree: bool = True
+        self,
+        seeds: Iterable[UUID | None],
+        lookup_keys: Collection[str],
+        *,
+        tree: bool = True,
+        reviewed: Collection[str] | None = None,
     ) -> tuple[set[UUID], list[UnitAlias]]:
         if lookup_keys:
             seeds = (
@@ -353,7 +377,7 @@ class ResponseCatalogue:
                     if symbol_lookup_key(alias.alias) in lookup_keys
                 ),
             )
-        tree_ids = self._walk_units(seeds, tree=tree)
+        tree_ids = self._walk_units(seeds, tree=tree, reviewed=reviewed)
         keys = set(lookup_keys) | {
             symbol_lookup_key(self.units[unit_id].symbol) for unit_id in tree_ids
         }

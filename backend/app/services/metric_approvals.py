@@ -56,6 +56,9 @@ def calculation_review(db: Session, metric: MeasurementType, epoch: int) -> Calc
         unit=unit.symbol,
         dimension=unit.unit_type,
         conversion=f"× {factor} + ({offset}) → {units[root].symbol}" if root != unit_id else None,
+        source_units=sorted(units[key].symbol for key in approved.source_unit_ids)
+        if approved
+        else None,
         absent_unit=approved.absent_unit if approved else None,
         review_digest=canonical_digest(
             [
@@ -87,11 +90,18 @@ def approve_metric(
     if choice.review_digest != review.review_digest or unit_id is None:
         raise Refusal(RefusalKind.CONFLICT, "metric_review_changed")
     registration = active_plan_registration(db)
-    previous = current_plan(db, registration, epoch) if registration is not None else None
+    previous = (
+        current_plan(db, registration, epoch, renewing=metric) if registration is not None else None
+    )
+    carry = {m.metric_id: m for m in previous.metrics} if previous else {}
+    original = carry.pop(metric.id, None)
     approval = PilotMetricApproval(
         metric_id=metric.id,
         canonical_unit_id=unit_id,
-        source_unit_ids=[unit_id],
+        source_unit_ids=original.source_unit_ids if original else [unit_id],
+        rate_approvals=original.rate_approvals if original else None,
+        repeat_limit=original.repeat_limit if original else None,
+        conversions=original.conversions if original else [],
         absent_unit=choice.absent_unit,
         rationale=f"{audit.actor_name} approved {metric.code}: {review.unit} ({review.dimension}).",
     )
@@ -102,7 +112,7 @@ def approve_metric(
             expected_catalogue_digest=digest,
             reviewer=audit.actor_name,
             reviewed_at=utc_now(),
-            metrics=[*(previous.metrics if previous else []), approval],
+            metrics=[*carry.values(), approval],
             rate_units=previous.rate_units if previous else None,
         )
         register_pilot_plan(db, plan=plan, operator=audit.actor_name, activate=True, audit=audit)

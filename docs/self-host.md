@@ -25,8 +25,9 @@ secure cookies here. There is no default account. Mail is off. Send invitations 
 Keep using this directory. Protect `.fermplot` like a password.
 
 New installations can save comparisons and publish reports within the workspace.
-The first workspace can retain 2 GiB of calculation evidence. Writes must leave
-1 GiB free on the upload volume. Open **Metrics** to check calculation approvals. When adding a metric, select its
+With at least 3 GiB free, setup allows 2 GiB of calculation evidence and leaves
+1 GiB free on the upload volume. Otherwise it prints the commands for setting a
+smaller allowance. Open **Metrics** to check approvals. When adding a metric, select its
 default unit, save it, then review the unit and missing-unit choice before approving
 it for all workspaces. [Upgrade policy](ops/scientific-readiness.md#first-install-and-upgrades).
 

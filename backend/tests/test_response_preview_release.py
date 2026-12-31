@@ -98,7 +98,7 @@ def test_release_withholds_a_payload_when_its_plan_becomes_stale(
     def change_approved_row():
         assert _only_preview(previewable.engine).payload is not None
         with Session(previewable.engine) as db, db.begin():
-            db.get_one(MeasurementType, metric_id).description = "Revised after calculation"
+            db.get_one(MeasurementType, metric_id).basis = "Revised after calculation"
 
     _consume_on_first_poll(monkeypatch, previewable, tmp_path, then=change_approved_row)
     response = _post(previewable)

@@ -147,7 +147,7 @@ def test_an_edit_to_an_approved_metric_refuses_the_next_read(scalar_fixture, reg
     _load(engine, registration_id)
     with engine.begin() as connection:
         connection.execute(
-            text("UPDATE measurement_types SET description = 'edited' WHERE code = 'glucose'")
+            text("UPDATE measurement_types SET basis = 'edited' WHERE code = 'glucose'")
         )
     with pytest.raises(RetainedStorageError, match="retained_catalogue_unapproved"):
         _load(engine, registration_id)

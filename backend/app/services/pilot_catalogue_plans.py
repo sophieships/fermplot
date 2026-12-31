@@ -34,7 +34,6 @@ from app.services.pilot_plan_selection import (
     active_plan_registration,
     current_plan,
     current_schema,
-    plan_changes,
 )
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
@@ -206,24 +205,6 @@ def inactive_plan_refusal(db: Session, spec: ResponseSpec) -> Refusal:
     if given is None:
         return Refusal(RefusalKind.CONFLICT, "pilot_plan_inactive")
     return approval_refusal(db, given.metric_id, "pilot_plan_inactive")
-
-
-def require_current_plan_catalogue(
-    db: Session,
-    registration: PilotCatalogueRegistration,
-    epoch: int,
-    metric_ids: set[UUID],
-) -> None:
-    """Refuse if a requested input is unapproved or has drifted since approval."""
-    changes = plan_changes(db, registration, epoch)
-    approved = {UUID(item["metric_id"]) for item in registration.plan["metrics"]}
-    for metric_id in sorted(metric_ids):
-        if metric_id in changes:
-            raise approval_refusal(
-                db, metric_id, "pilot_plan_stale", changed_rows=changes[metric_id]
-            )
-        if metric_id not in approved:
-            raise approval_refusal(db, metric_id, "metric_not_approved")
 
 
 def plan_admission_refusal(plan: dict[str, Any], *, spec: ScientificSpecV1) -> str | None:
