@@ -13,3 +13,7 @@ left_out = []
 kind = "offline"
 columns = ["Product Concentration (g/L)", "Dry Cell Weight (g/L)"]
 faults = ["several_vessels", "elapsed_hours", "units_row", "merged_header"]
+
+[metrics]
+"Product Concentration" = "product_concentration"
+"Dry Cell Weight" = "dry_cell_weight"

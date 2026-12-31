@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { PANEL_Y_GUTTER_PX } from '@/components/charts/event-label-placement';
+import { FigureGrid } from '@/components/charts/figure-menu';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -61,7 +62,7 @@ interface CohortPanelGridProps {
   slotColor: (slot: number) => string;
   /** Every other run is faded behind this one, in every panel. */
   highlightRunId: string | null;
-  onExportPanel: CompareExports['exportPanel'];
+  figure?: CompareExports['figure'];
   onExportCsv?: (code: string) => void;
   onViewAsTable: (code: string) => void;
 }
@@ -87,7 +88,7 @@ export function CohortPanelGrid({
   units,
   slotColor,
   highlightRunId,
-  onExportPanel,
+  figure,
   onExportCsv,
   onViewAsTable,
 }: CohortPanelGridProps) {
@@ -224,94 +225,115 @@ export function CohortPanelGrid({
       : cohortHoverRows(hovered, cursorHours, (entry) => entry.seriesName);
 
   return (
-    <div className="@container">
-      <div
-        className="relative"
-        onMouseMove={trackPointer}
-        onMouseLeave={clear}
-        data-testid="cohort-panel-grid"
-      >
-        <PanelFailureBanner
-          failedCount={failedCount}
-          panelCount={panels.length}
-          onRetry={retryFailed}
-        />
-        <div className={COHORT_GRID_CLASS}>
-          {panels.map((panel, index) => {
-            const footnote = [cohortPanelFootnote(panel), cohortUnitNote(panel, units)]
-              .filter((note) => note !== null)
-              .join(' · ');
-            const runCount = new Set(panel.series.map((entry) => entry.runId)).size;
-            return (
-              <MetricPanelBoundary
-                key={boundaryKey(panel.code)}
-                metricName={panel.name}
-                slotColor="transparent"
-                unit={panel.unit}
-                onErrorChange={(error) => markFailed(panel.code, error !== null)}
-              >
-                <div data-panel-code={panel.code}>
-                  <MetricPanel
-                    groupId={`${groupId}-${panel.coordinateKey}`}
-                    chart={charts[index]}
-                    extraSeries={extraSeries[index]}
-                    gutterPx={groupGutterPx(panel.coordinateKey)}
-                    dimmedSeriesKeys={dimmedSeriesKeys}
-                    showSlotSwatch={false}
-                    titleMeta={
-                      runCount !== cohortRunCount && (
-                        <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-                          · <span className="font-mono tabular-nums">{runCount}</span> of{' '}
-                          <span className="font-mono tabular-nums">{cohortRunCount}</span>{' '}
-                          {pluralize(cohortRunCount, member)}
-                        </span>
-                      )
-                    }
-                    plotLabel={`${panel.name}: ${panel.treatment ? 'Run means for' : `${panel.series.length} independent series in`} ${countLabel(runCount, member)} against ${panel.coordinateLabel}`}
-                    footnote={footnote}
-                    cursorHours={
-                      hovered?.coordinateKey === panel.coordinateKey ? cursorHours : null
-                    }
-                    onCursorChange={setCursorHours}
-                    onExportPng={() => onExportPanel(panel, charts[index])}
-                    onExportCsv={onExportCsv ? () => onExportCsv(panel.code) : undefined}
-                    exportCsvLabel={`Export CSV, ${countLabel(panel.treatment?.lines.length ?? runCount, member)}`}
-                    onViewAsTable={() => onViewAsTable(panel.code)}
-                    onYScaleChange={(scale) => setPanelScale(panel.code, scale)}
-                    logUnavailableReason={logUnavailableReasons[index]}
-                  />
-                </div>
-              </MetricPanelBoundary>
-            );
-          })}
-        </div>
-        {cursorHours !== null && pointer && rows.length > 0 && hovered && (
-          <MetricHoverCard
-            hours={cursorHours}
-            clockOriginMs={clockOriginMs}
-            xMode={xMode}
-            widthPx={COHORT_HOVER_CARD_WIDTH_PX}
-            showRowUnits={false}
-            events={eventLabelsAt(
-              panelEventMarkers(linearCharts[panels.indexOf(hovered)]),
-              cursorHours
-            )}
-            subtitle={
-              <>
-                {hovered.name}
-                {formatUnitSymbol(hovered.unit) && (
-                  <span className="ml-1 font-mono font-normal text-muted-foreground">
-                    {formatUnitSymbol(hovered.unit)}
-                  </span>
-                )}
-              </>
-            }
-            rows={rows}
-            slotColor={slotColor}
-            anchor={pointer}
+    <FigureGrid count={panels.length} name={`${figure?.name ?? 'comparison'}-panels`}>
+      <div className="@container">
+        <div
+          className="relative"
+          onMouseMove={trackPointer}
+          onMouseLeave={clear}
+          data-testid="cohort-panel-grid"
+        >
+          <PanelFailureBanner
+            failedCount={failedCount}
+            panelCount={panels.length}
+            onRetry={retryFailed}
           />
-        )}
+          <div className={COHORT_GRID_CLASS}>
+            {panels.map((panel, index) => {
+              const footnote = [cohortPanelFootnote(panel), cohortUnitNote(panel, units)]
+                .filter((note) => note !== null)
+                .join(' · ');
+              const runCount = new Set(panel.series.map((entry) => entry.runId)).size;
+              return (
+                <MetricPanelBoundary
+                  key={boundaryKey(panel.code)}
+                  metricName={panel.name}
+                  slotColor="transparent"
+                  unit={panel.unit}
+                  onErrorChange={(error) => markFailed(panel.code, error !== null)}
+                >
+                  <div data-panel-code={panel.code}>
+                    <MetricPanel
+                      groupId={`${groupId}-${panel.coordinateKey}`}
+                      chart={charts[index]}
+                      extraSeries={extraSeries[index]}
+                      gutterPx={groupGutterPx(panel.coordinateKey)}
+                      dimmedSeriesKeys={dimmedSeriesKeys}
+                      showSlotSwatch={false}
+                      titleMeta={
+                        runCount !== cohortRunCount && (
+                          <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
+                            · <span className="font-mono tabular-nums">{runCount}</span> of{' '}
+                            <span className="font-mono tabular-nums">{cohortRunCount}</span>{' '}
+                            {pluralize(cohortRunCount, member)}
+                          </span>
+                        )
+                      }
+                      plotLabel={`${panel.name}: ${panel.treatment ? 'Run means for' : `${panel.series.length} independent series in`} ${countLabel(runCount, member)} against ${panel.coordinateLabel}`}
+                      footnote={footnote}
+                      cursorHours={
+                        hovered?.coordinateKey === panel.coordinateKey ? cursorHours : null
+                      }
+                      onCursorChange={setCursorHours}
+                      figureIndex={index}
+                      figure={
+                        figure && {
+                          name: figure.name,
+                          notes: [
+                            ...(runCount === cohortRunCount
+                              ? []
+                              : [
+                                  `${runCount} of ${cohortRunCount} ${pluralize(cohortRunCount, member)}`,
+                                ]),
+                            ...figure.panelNotes(panel),
+                          ],
+                          provenance: figure.provenance && {
+                            ...figure.provenance,
+                            series_descriptors: panel.series.flatMap(({ descriptor }) =>
+                              descriptor ? [descriptor] : []
+                            ),
+                          },
+                        }
+                      }
+                      onExportCsv={onExportCsv ? () => onExportCsv(panel.code) : undefined}
+                      exportCsvLabel={`Export CSV, ${countLabel(panel.treatment?.lines.length ?? runCount, member)}`}
+                      onViewAsTable={() => onViewAsTable(panel.code)}
+                      onYScaleChange={(scale) => setPanelScale(panel.code, scale)}
+                      logUnavailableReason={logUnavailableReasons[index]}
+                    />
+                  </div>
+                </MetricPanelBoundary>
+              );
+            })}
+          </div>
+          {cursorHours !== null && pointer && rows.length > 0 && hovered && (
+            <MetricHoverCard
+              hours={cursorHours}
+              clockOriginMs={clockOriginMs}
+              xMode={xMode}
+              widthPx={COHORT_HOVER_CARD_WIDTH_PX}
+              showRowUnits={false}
+              events={eventLabelsAt(
+                panelEventMarkers(linearCharts[panels.indexOf(hovered)]),
+                cursorHours
+              )}
+              subtitle={
+                <>
+                  {hovered.name}
+                  {formatUnitSymbol(hovered.unit) && (
+                    <span className="ml-1 font-mono font-normal text-muted-foreground">
+                      {formatUnitSymbol(hovered.unit)}
+                    </span>
+                  )}
+                </>
+              }
+              rows={rows}
+              slotColor={slotColor}
+              anchor={pointer}
+            />
+          )}
+        </div>
       </div>
-    </div>
+    </FigureGrid>
   );
 }

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import io
+from collections import defaultdict
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any
 
 import numpy as np
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace
@@ -24,12 +26,15 @@ from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.channel_fetch import StoredChannel, fetch_stored_channels
 from app.services.channel_series import point_reasons
 from app.services.csv_safety import SafeCsvWriter
+from app.services.measurement_channels import CHUNK_POINTS
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
 )
 
 ROW_BATCH = 1000
+# Bound metadata prefetch even when a run has many short channels.
+MAX_METRICS_PER_BATCH = 16
 
 type _SeriesIdentity = tuple[str, str, str, str]
 type _SeriesEntry = tuple[str, str, str | None, Any, str, Any, str, str]
@@ -67,13 +72,36 @@ def _csv_fields(*fields: object) -> str:
     return stream.getvalue().removesuffix("\r\n")
 
 
+def _metric_groups(db: Session, run: Run) -> Iterator[list[str]]:
+    counts = db.execute(
+        select(MeasurementType.code, func.sum(MeasurementChannel.point_count))
+        .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+        .where(MeasurementChannel.run_id == run.id)
+        .group_by(MeasurementType.code)
+        .order_by(MeasurementType.code)
+    )
+    # Sorting interleaved acquisitions needs the whole metric. A larger metric
+    # still travels alone so batching small ones never adds to its peak memory.
+    codes: list[str] = []
+    points = 0
+    for code, count in counts:
+        if codes and (points + count > CHUNK_POINTS or len(codes) == MAX_METRICS_PER_BATCH):
+            yield codes
+            codes = []
+            points = 0
+        codes.append(code)
+        points += count
+    if codes:
+        yield codes
+
+
 def iter_timeseries_batches(
     db: Session,
     actor: Principal,
     run: Run,
     series_rows: list[tuple[Any, ...]],
 ) -> Iterator[str]:
-    """Yield formatted ``timeseries.csv`` batches one metric at a time and populate ``series_rows``.
+    """Yield formatted ``timeseries.csv`` batches in metric order and populate ``series_rows``.
 
     Assigns deterministic ``series_key`` values (``s1``, ``s2``, ...) in first-appearance order
     keyed by ``(series_id, data_source_id, column_name, variable_display_name)``.
@@ -98,20 +126,22 @@ def iter_timeseries_batches(
         series_rows.append((series_key, *entry))
         return prefix
 
-    for code in dict.fromkeys(code for code, _ in channel_metrics(db, run)):
-        channels = fetch_stored_channels(
-            db, workspace_id, run_ids=[run.id], metric_codes=[code], include_source_value=False
-        )
-        span = ph_span(code, run.ph_calibration_buffers)
-        yield from _metric_batches(
-            channels,
-            unit_fingerprints,
-            catalog,
-            view,
-            span,
-            register_series,
-            reason_csv,
-        )
+    for codes in _metric_groups(db, run):
+        by_code: dict[str, list[StoredChannel]] = defaultdict(list)
+        for channel in fetch_stored_channels(
+            db, workspace_id, run_ids=[run.id], metric_codes=codes, include_source_value=False
+        ):
+            by_code[channel.metric_code].append(channel)
+        for code in codes:
+            yield from _metric_batches(
+                by_code[code],
+                unit_fingerprints,
+                catalog,
+                view,
+                ph_span(code, run.ph_calibration_buffers),
+                register_series,
+                reason_csv,
+            )
 
 
 def _format_float(value: float) -> str:

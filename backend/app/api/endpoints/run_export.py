@@ -1,7 +1,11 @@
 """Endpoint for bounded run export bundle downloads."""
 
+from typing import Annotated
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
@@ -9,6 +13,7 @@ from app.api.bundle_response import (
     PreparedBundleResponse as _PreparedBundleResponse,
 )
 from app.api.bundle_response import register_prepared_bundle
+from app.api.excel_download import excel_download
 from app.api.refusals import TEXT, coded_refusal, refusal_responses
 from app.auth import (
     active_workspace,
@@ -24,6 +29,8 @@ from app.kernel.roles import role_at_least
 from app.kernel.wire import NO_STORE
 from app.models.domain import DataSource, IngestionJob, Run, TargetType
 from app.schemas.auth import Principal
+from app.schemas.runs import RunComparisonRequest
+from app.services.excel import XLSX
 from app.services.export_audit import record_export_audit
 from app.services.run_commands import visible_run
 from app.services.run_export import (
@@ -229,3 +236,23 @@ def download_superseded_snapshot(
         filename=filename,
         headers=NO_STORE,
     )
+
+
+@router.post(
+    "/runs/export.xlsx",
+    response_class=FileResponse,
+    responses={200: {"content": {XLSX: {"schema": {"type": "string", "format": "binary"}}}}},
+    dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
+)
+@limiter.limit(EXPORT_LIMIT)
+def export_excel(
+    request: Request,
+    selection: Annotated[list[UUID], Field(min_length=1, max_length=500)] | RunComparisonRequest,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    if isinstance(selection, list) and len(set(selection)) != len(selection):
+        raise Refusal(
+            RefusalKind.INVALID, "invalid_export_selection", message="Select each run once."
+        )
+    return excel_download(request, db, actor, selection)

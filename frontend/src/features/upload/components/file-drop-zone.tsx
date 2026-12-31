@@ -2,9 +2,11 @@ import { type DragEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 export function FileDropZone({
+  multiple,
   readOnlyReason,
   onFiles,
 }: {
+  multiple: boolean;
   readOnlyReason: string | null;
   onFiles: (files: File[]) => void;
 }) {
@@ -37,7 +39,7 @@ export function FileDropZone({
     >
       <input
         type="file"
-        multiple
+        multiple={multiple}
         onChange={(event) => select(event.target.files)}
         disabled={!allowed}
         hidden

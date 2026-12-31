@@ -19,3 +19,10 @@ faults = ["percent_cells"]
 
 [files."Bio HT.txt"]
 kind = "cedex"
+
+[metrics]
+"Glucose" = "glucose"
+"Lactate" = "lactate_conc"
+"Viability" = "viability_percent"
+"Product Concentration" = "product_concentration"
+"Viable Cell Density" = "viable_cell_density"
