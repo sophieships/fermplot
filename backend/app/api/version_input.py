@@ -71,6 +71,7 @@ def import_again(
     audit: AuditContext,
     *,
     earlier: DataSource,
+    deferred: list[DataSource] | None,
     rules_id: UUID | None = None,
 ) -> DataSource:
     """Stage a fresh immutable interpretation in the caller's transaction."""
@@ -115,6 +116,26 @@ def import_again(
                 ),
             )
         )
+    stage_required_audit(
+        db,
+        ctx=audit,
+        action=AuditAction.CREATE,
+        target_type=TargetType.DATA_SOURCE,
+        target_id=str(source.id),
+        workspace_id=run.workspace_id,
+        after={
+            "run_id": str(run.id),
+            "file_id": str(uploaded.id),
+            "interpretation": interpretation.fingerprint,
+        },
+    )
+    if earlier.removed_at is not None:
+        # An inline reread publishes its origin before returning to the change command.
+        earlier.replaced_by_id = source.id
+        db.flush()
+    if deferred is not None:
+        deferred.append(source)
+        return source
     try:
         job = IngestionPipeline(db).reprocess(
             str(source.id), audit.actor_name, ctx=audit, workspace_id=run.workspace_id
@@ -135,19 +156,6 @@ def import_again(
             "source_empty",
             message="No readings imported. Check the selected layout.",
         )
-    stage_required_audit(
-        db,
-        ctx=audit,
-        action=AuditAction.CREATE,
-        target_type=TargetType.DATA_SOURCE,
-        target_id=str(source.id),
-        workspace_id=run.workspace_id,
-        after={
-            "run_id": str(run.id),
-            "file_id": str(uploaded.id),
-            "interpretation": interpretation.fingerprint,
-        },
-    )
     return source
 
 
@@ -158,6 +166,7 @@ def read_version(
     file_id: UUID,
     audit: AuditContext,
     promotions: list[Promotion] | None,
+    deferred: list[DataSource] | None,
 ) -> DataSource:
     staged = claim_staged_file(db, run.workspace_id, file_id)
     assert staged is not None
@@ -211,5 +220,6 @@ def read_version(
         old.source_profile_revision_id,
         audit,
         earlier=old,
+        deferred=deferred,
         rules_id=old.channel_rules_revision_id,
     )

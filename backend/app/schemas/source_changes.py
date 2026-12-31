@@ -11,7 +11,9 @@ from app.schemas.audit import ChangeReasonPayload
 
 class SourceChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["remove", "restore", "replace", "keep_both", "move"]
+    action: Literal["remove", "restore", "replace", "keep_both", "move", "reread"]
+    profile_revision_id: UUID | None = None
+    timezone: str | None = Field(None, min_length=1, max_length=64)
     destination_id: UUID | None = None
     new_run_name: str | None = Field(None, min_length=1, max_length=255)
     staged_file_id: UUID | None = None
@@ -65,7 +67,11 @@ class VersionComparison(BaseModel):
 
 
 class SourceReview(BaseModel):
+    queued: bool = False
+    linked: list[SourceImpact] = []
+    revised: list[SourceImpact] = []
     displaced: list[SourceImpact] = []
+    replacement: SourceImpact | None = None
     destination: SourceImpact | None = None
     comparison: VersionComparison | None = None
     impact: SourceImpact
