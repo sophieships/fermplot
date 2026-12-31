@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type ApiFetchStub } from '@/__tests__/fetch-stub';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
@@ -25,17 +25,20 @@ vi.mock(
 );
 
 let api: ApiFetchStub;
+let user: ReturnType<typeof fakeTimerUser>;
 
 beforeEach(() => {
   api = stubCompareApi();
+  user = fakeTimerUser();
+  // Radix queues focus-scope cleanup on unmount; run it before stubCompareApi restores the clock.
+  onTestFinished(() => void vi.advanceTimersByTime(0));
 });
 
-/** Renders Compare on a simulated clock, past the debounce on its first plotted request. */
+/** Renders Compare and steps past the debounce on its first plotted request. */
 async function renderCompare(search?: string) {
-  const user = fakeTimerUser();
   const view = await renderView(<CompareView />, search);
   await settleChart();
-  return { ...view, user };
+  return view;
 }
 
 type AtTimeResults = NonNullable<RunComparisonResponse['at_time_results']>;
@@ -99,7 +102,7 @@ describe('the cohort summary, panels and presets', () => {
     });
 
     it('offers only the metrics plotted by the current preset', async () => {
-      const { user } = await renderCompare(`runs=${RUN_A},${RUN_B}&preset=gases`);
+      await renderCompare(`runs=${RUN_A},${RUN_B}&preset=gases`);
       const summary = await screen.findByRole('region', { name: 'Cohort summary' });
       await user.click(within(summary).getByRole('button', { name: 'Add column' }));
       const picker = screen.getByRole('dialog');
@@ -109,7 +112,7 @@ describe('the cohort summary, panels and presets', () => {
     });
 
     it('keeps an unplotted column and restores its values when replotted', async () => {
-      const { user } = await renderCompare();
+      await renderCompare();
       const summary = await screen.findByRole('region', { name: 'Cohort summary' });
       await user.click(within(summary).getByRole('button', { name: 'Add column' }));
       const picker = within(screen.getByRole('dialog'));
@@ -158,7 +161,7 @@ describe('the cohort summary, panels and presets', () => {
           : null,
     }));
     const cols = 'cols=product_concentration:at_t:48';
-    const { user, unmount } = await renderCompare(`runs=${RUN_A}&align=induction&${cols}`);
+    const { unmount } = await renderCompare(`runs=${RUN_A}&align=induction&${cols}`);
 
     expect(
       await screen.findByRole('columnheader', { name: new RegExp(` 48 h after ${event} `) })
@@ -227,7 +230,7 @@ describe('the cohort summary, panels and presets', () => {
         }),
       ])
     );
-    const { user } = await renderCompare();
+    await renderCompare();
     const table = await screen.findByTestId('cohort-summary-table');
     const order = () =>
       within(table)
@@ -401,7 +404,7 @@ describe('the cohort summary, panels and presets', () => {
         }),
       ])
     );
-    const { user } = await renderCompare();
+    await renderCompare();
     await screen.findByTestId('metric-panel');
 
     await user.click(screen.getByRole('radio', { name: 'Split panels' }));
@@ -547,7 +550,7 @@ describe('the cohort summary, panels and presets', () => {
   });
 
   it('disables unavailable presets and leaves the current comparison in place', async () => {
-    const { router, user } = await renderCompare();
+    const { router } = await renderCompare();
     await screen.findByTestId('cohort-panel-grid');
     const metabolites = screen.getByRole('radio', { name: 'Metabolites' });
 
@@ -591,7 +594,7 @@ describe('the cohort summary, panels and presets', () => {
         })),
       };
     });
-    const { user } = await renderCompare();
+    await renderCompare();
     await screen.findByTestId('cohort-panel-grid');
     const metabolites = screen.getByRole('radio', { name: 'Metabolites' });
 
