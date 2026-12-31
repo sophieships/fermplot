@@ -221,17 +221,29 @@ def test_the_skeleton_keeps_the_header_at_its_source_row(source, row):
     assert ("header", "Time (h)") in skeleton.report.kept
 
 
-@pytest.mark.parametrize(
-    ("rows", "profile"),
-    [
-        (_rows(), _profile(value())),
-        (_rows(ph=Cell("#DIV/0!", error=True)), _profile()),
-        (_rows(sample=Cell(None, formula="C7*2")), _profile()),
-    ],
-    ids=["scaled-number", "error-reading", "uncached-formula"],
-)
-def test_a_profile_refuses_the_skeleton_where_it_refuses_the_source(rows, profile):
-    source = _workbook(rows)
+def test_the_skeleton_keeps_the_omitted_error_at_its_source_cell():
+    source = _workbook(_rows(ph=Cell("#DIV/0!", error=True)))
+    skeleton = skeletonize_workbook(source, sheet=SHEET, seed=0)
+    for data in (source, skeleton.data):
+        result = execute(data, _profile(), timezone="UTC")
+        (group,) = result["metadata"]["accounting"]["omissions"]
+        assert (group["code"], group["items"][0]["cell"]) == ("layout_cell_error", "'Vessel 1'!C9")
+
+
+def test_the_skeleton_keeps_percent_cells_in_percent_points():
+    source = _workbook()
+    skeleton = skeletonize_workbook(source, sheet=SHEET, seed=0)
+    for data in (source, skeleton.data):
+        result = execute(data, _profile(value()), timezone="UTC")
+        sat = [record for record in result["raw_records"] if record["column_name"] == "Sat"]
+        assert [(r["row_index"], r["unit_raw"]) for r in sat] == [
+            (i, "%") for i in (6, 7, 8, 10, 11, 12)
+        ]
+
+
+def test_a_profile_refuses_an_uncached_formula_in_a_skeleton_like_the_source():
+    profile = _profile()
+    source = _workbook(_rows(sample=Cell(None, formula="C7*2")))
     skeleton = skeletonize_workbook(source, sheet=SHEET, seed=0)
 
     before, after = (execute(data, profile, timezone="UTC") for data in (source, skeleton.data))

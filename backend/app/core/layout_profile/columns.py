@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Literal
@@ -18,9 +19,19 @@ UNIT_CHARS = 50
 SERIES_LABEL_CHARS = 100
 
 ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other"]
+UnreadReason = Literal["text", "comment", "other", "flag", "side", "labview_comment"]
 TimestampFormat = Literal[
-    "iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm", "mm/dd/yyyy hh:mm"
+    "iso8601",
+    "dd.mm.yyyy hh:mm:ss",
+    "mm/dd/yyyy hh:mm:ss am/pm",
+    "mm/dd/yyyy hh:mm",
+    "day_first",
+    "month_first",
+    "year_first",
+    "unix_s",
+    "unix_ms",
+    "excel_1900",
+    "excel_1904",
 ]
 
 
@@ -29,6 +40,7 @@ class Timestamp(GrammarModel):
 
     kind: Literal["timestamp"]
     format: TimestampFormat
+    clock_column: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
 
     def zero(self) -> str:
         """Return what its times count from: none, as each names its own instant."""
@@ -50,6 +62,7 @@ class ElapsedHms(GrammarModel):
     """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
 
     kind: Literal["elapsed_hms"]
+    minutes_first: bool | None = Field(default=None, exclude_if=lambda v: v is None)
 
     def zero(self) -> str:
         """Return what its times count from: the zero the run's elapsed time shares."""
@@ -240,3 +253,19 @@ class Selection:
     def outside(self, key: str) -> frozenset[int]:
         """Return the positions unread in a row whose trimmed series key is ``key``."""
         return self.unread if key in self.series else self.elsewhere
+
+
+class NumberFormat(GrammarModel):
+    decimal: Literal[".", ","]
+    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
+    missing: tuple[str, ...] = ()
+
+    @field_validator("missing")
+    @classmethod
+    def _distinct_markers(cls, missing: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not marker or marker != marker.strip() for marker in missing):
+            raise ValueError("a missing marker is blank or has surrounding whitespace")
+        folded = Counter(marker.casefold() for marker in missing)
+        if any(count > 1 for count in folded.values()):
+            raise ValueError("missing markers repeat, ignoring case")
+        return tuple(sorted(missing))

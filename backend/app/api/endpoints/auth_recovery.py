@@ -24,6 +24,7 @@ from app.api.session_cookies import (
     SESSION_MODE_RESPONSES,
     SignedIn,
     find_user_by_email,
+    password_allowed,
     publish_session,
     require_session_mode,
     signed_in,
@@ -256,7 +257,12 @@ def forgot_password(
     """
     require_session_mode()
     user = find_user_by_email(db, payload.email)
-    if user is None or not user.is_active or is_demo_address(user.email):
+    if (
+        user is None
+        or not user.is_active
+        or is_demo_address(user.email)
+        or not password_allowed(db, user)
+    ):
         logger.info(
             "Password reset requested (account_found=%s, active=%s, demo=%s); nothing sent",
             user is not None,
@@ -315,6 +321,8 @@ def preview_password_reset(
     require_session_mode()
     try:
         user = resolve_password_reset(db, token)
+        if not password_allowed(db, user):
+            raise InvalidPasswordResetError
     except InvalidPasswordResetError as exc:
         logger.info("Reset preview refused (%s)", exc)
         raise HTTPException(
@@ -354,6 +362,8 @@ def reset_password(
     def reset(_deadline: float) -> SignedIn:
         try:
             user = redeem_password_reset(db, payload.token)
+            if not password_allowed(db, user):
+                raise InvalidPasswordResetError
         except InvalidPasswordResetError as exc:
             logger.warning("Password reset refused (%s)", exc)
             raise HTTPException(

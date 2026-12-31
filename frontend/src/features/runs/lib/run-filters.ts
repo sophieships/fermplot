@@ -51,6 +51,16 @@ export const FILTER_ATTRIBUTES: readonly FilterAttribute[] = [
     operators: IS_ONLY,
   },
   {
+    id: 'seed-source',
+    label: 'Seed source',
+    group: 'Run',
+    icon: IconFlask,
+    kind: 'facet',
+    facet: 'seed_source',
+    field: 'seedSource',
+    operators: IS_ONLY,
+  },
+  {
     id: 'started',
     label: 'Started',
     group: 'Run',
@@ -193,7 +203,7 @@ const FIELD_ATTRIBUTES = FILTER_ATTRIBUTES.filter(
 
 export function filterChips(
   filters: RunsFilterState,
-  options: { experimentName?: string } = {}
+  options: { experimentName?: string; seedSourceLabel?: string } = {}
 ): FilterChip[] {
   const chips: FilterChip[] = [];
 
@@ -256,7 +266,12 @@ export function filterChips(
       key: attribute.id,
       attribute: attribute.label,
       operator: attribute.operators[0].label,
-      value: attribute.unitSuffix ? `${value}${attribute.unitSuffix}` : value,
+      value:
+        field === 'seedSource'
+          ? (options.seedSourceLabel ?? 'Loading source…')
+          : attribute.unitSuffix
+            ? `${value}${attribute.unitSuffix}`
+            : value,
       icon: attribute.icon,
       mono: Boolean(attribute.unitSuffix),
       clear: { [field]: '' },

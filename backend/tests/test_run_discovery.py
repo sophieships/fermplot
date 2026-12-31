@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import get_args
 from unittest.mock import MagicMock
@@ -30,30 +31,17 @@ from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
 from app.services.run_comparison import run_summary_from_model
-from app.services.run_discovery import RunDiscoveryFilters, apply_run_discovery_filters
+from app.services.run_discovery import (
+    RunDiscoveryFilters,
+    apply_run_discovery_filters,
+    validate_run_discovery_filters,
+)
 from tests.database_synchronization import _count_statements
 from tests.factories.run_discovery import create_run_discovery_fixture
 
 
 def _filters(**overrides) -> RunDiscoveryFilters:
-    values = {
-        "statuses": (),
-        "experiment_id": None,
-        "search": None,
-        "program": None,
-        "site": None,
-        "organism": None,
-        "product": None,
-        "model_key": None,
-        "operation_mode": None,
-        "campaign": None,
-        "seed": None,
-        "scale_l_min": None,
-        "scale_l_max": None,
-        "tags": (),
-    }
-    values.update(overrides)
-    return RunDiscoveryFilters(**values)
+    return replace(validate_run_discovery_filters(), **overrides)
 
 
 def _actor(workspace: Workspace, *, role: str = "scientist") -> Principal:
@@ -224,6 +212,9 @@ def test_discovery_selects_by_status_and_started_window(
             assert company is not None
             runs = create_run_discovery_fixture(db, company.id)
             runs[0].status = "archived"
+            runs[1].strain = "Archive_7"
+            runs[2].run_metadata = {"medium": "Archive_7"}
+            runs[3].strain = "ArchiveX7"
             db.commit()
 
             actor = _actor(company)
@@ -239,6 +230,8 @@ def test_discovery_selects_by_status_and_started_window(
                     db=db,
                 )
 
+            matching = page(_filters(search="archive_7"))
+            assert {run.id for run in matching.runs} == {str(runs[1].id), str(runs[2].id)}
             default_page = page(_filters())
             archived = page(_filters(statuses=("archived",)))
             open_statuses = page(_filters(statuses=("running", "completed")))

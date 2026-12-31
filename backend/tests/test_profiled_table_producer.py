@@ -275,7 +275,11 @@ MESSAGE_CASES = [
     ),
     (b"Time (h),T\n0,\xff\n", TIDY, "The file does not decode as utf-8 at byte 13."),
     (b"Time (h),T\n0,1,2\n", TIDY, "Row 2 has 3 cells, but the header has 2."),
-    (b'Time (h),T\n0,"1"x\n', TIDY, "Row 2 could not be split into cells."),
+    (
+        b'Time (h),T\n0,"1"x\n',
+        TIDY,
+        "Row 2 could not be split into cells. Check its separators and quotes.",
+    ),
     (
         b'Time (h),T\n0,"1\n2"\n',
         TIDY,

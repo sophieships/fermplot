@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Column, Selection, TimeColumn, Timestamp, reads_numbers
-from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
+from app.core.layout_profile.grammar import LayoutProfile, TableLayout, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_CELL_OUTSIDE_TABLE,
@@ -23,11 +23,11 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.layout_profile.sections import SectionRead, read_sections
 from app.core.layout_profile.units import changed_time_header
-from app.core.layout_profile.workbook_cells import Cell, raw_text, shown, typed
+from app.core.layout_profile.workbook_cells import Cell, Typed, raw_text, shown, typed
 from app.core.layout_profile.workbook_headers import combine, fallbacks, span
 from app.core.layout_profile.xlsx_bounds import check, check_area
 from app.core.layout_profile.xlsx_grid import Merge, Value, read_grid
-from app.core.layout_profile.xlsx_parts import Parts
+from app.core.layout_profile.xlsx_parts import Parts, percent_format
 from app.core.layout_profile.xlsx_sheet import column_letters, reference
 
 REPORTED_HEADER_LIMIT = 20
@@ -54,13 +54,14 @@ class SheetTable:
 
     def __init__(
         self,
-        profile: LayoutProfile,
+        profile: TableLayout,
         container: WorkbookContainer,
         parts: Parts,
         grid: list[list[Value]],
         offset: int,
         merges: list[Merge],
     ) -> None:
+        self.series = isinstance(profile, LayoutProfile) and profile.target == "timeseries"
         self.sheet = container.sheet
         self.parts = parts
         self.facts = parts.facts
@@ -167,7 +168,7 @@ class SheetTable:
             None,
         )
 
-    def _find_header(self, profile: LayoutProfile) -> tuple[int, int, list[str] | None]:
+    def _find_header(self, profile: TableLayout) -> tuple[int, int, list[str] | None]:
         near: tuple[int, int] | None = None
         found: tuple[int, int, list[str] | None] | None = None
         matched: list[int] = []
@@ -282,7 +283,7 @@ class SheetTable:
                 "is a formula with no cached value",
                 row,
                 position,
-                "",
+                self.facts.uncached[cell],
                 field,
             )
         error = self.facts.errors.get(cell)
@@ -321,6 +322,9 @@ class SheetTable:
         if position in unselected:
             return self._text(row, self.left + position)
         column = self.columns[position]
+        if self.series and column.role in {"time", "value"} and self.flagged(row, position):
+            key = (row, self.left + position)
+            return self.facts.errors.get(key) or self.facts.uncached[key]
         text = self._checked(row, position, _field(column))
         value = self._value(row, self.left + position)
         if isinstance(value, str) or not reads_numbers(column):
@@ -328,6 +332,8 @@ class SheetTable:
         shown = self.facts.shown.get((row, self.left + position))
         if shown is not None:
             code, why = shown
+            if column.role in {"value", "analyte"} and percent_format(code):
+                return Typed(value, text, percent_format=code)
             raise self._refuse(
                 LAYOUT_DISPLAY_SCALED,
                 f"is shown in the format {echo(code)!r}, {why}",
@@ -342,16 +348,8 @@ class SheetTable:
     def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[Cell] | None]]:
         """Yield each data row's sheet index with its cells, or None for a blank row.
 
-        A row ``unread_rows`` names yields its cells' text, unchecked, and so does every row
-        at the positions ``unselected`` leaves unread in it, which under a series key depend
-        on the row's key cell, checked first; a key that is a missing marker reads as another
-        series' key. A row holding an error value or a formula with
-        no cached value is not blank, read or not.
-
-        Raises:
-            LayoutRefusal: At the first row with content outside the profile's columns, or
-                a read row with a formula with no cached value, an error value in a read
-                cell, or a typed number Excel shows other than as the stored number.
+        Cells outside the selection are unchecked. Errors in a time-series value
+        or clock retain their text and are flagged for the omission report.
         """
         end = self.total_rows if self.sections is None else self.sections.end
         for row in range(self.data_start, end):
@@ -426,7 +424,7 @@ class SheetTable:
         }
 
 
-def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer) -> SheetTable:
+def read_sheet(data: bytes, profile: TableLayout, container: WorkbookContainer) -> SheetTable:
     """Read the declared sheet and find its header.
 
     Raises:

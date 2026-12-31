@@ -27,6 +27,7 @@ describe('chart rules', () => {
         [8, 4],
       ],
       gapSpans: [{ from: 1, to: 7 }],
+      placeholderIndices: [2],
     });
   });
 
@@ -41,6 +42,7 @@ describe('chart rules', () => {
     expect(gapAwareSeries(points, [false, false, false, false])).toEqual({
       points,
       gapSpans: [],
+      placeholderIndices: [],
     });
   });
 

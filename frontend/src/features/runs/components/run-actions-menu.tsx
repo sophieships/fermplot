@@ -200,7 +200,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
             >
               <p className="text-sm font-medium">Archive run {run.name}?</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                It stays in Compare and exports until it is restored.
+                It stays in Compare and exports until it is restored. Seed links remain visible.
               </p>
               <ChangeReasonField
                 className="mt-2.5"

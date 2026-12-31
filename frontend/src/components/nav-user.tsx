@@ -1,7 +1,17 @@
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,6 +22,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -19,6 +31,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { sessionAuthEnabled } from '@/lib/api/auth-session';
+import { oidcMode } from '@/lib/auth-mode';
 import { devPersonas } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -35,6 +48,7 @@ function initials(displayName: string): string {
 
 export function NavUser(): React.ReactElement {
   const { isMobile } = useSidebar();
+  const [linking, setLinking] = useState(false);
   const {
     activeDevPersona,
     devPersonaSelectionEnabled,
@@ -125,10 +139,38 @@ export function NavUser(): React.ReactElement {
     principal.active_workspace?.name ??
     (principal.context_required ? 'Choose a workspace' : 'No workspace access');
   const principalInitials = initials(principal.display_name);
+  const canLink = oidcMode() && !principal.demo;
 
   return (
     <SidebarMenu>
       <SidebarMenuItem>
+        {canLink && (
+          <Dialog open={linking} onOpenChange={setLinking}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Link institution account</DialogTitle>
+                <DialogDescription className="sr-only">
+                  Confirm your current password before continuing to your institution.
+                </DialogDescription>
+              </DialogHeader>
+              <form className="grid gap-4" method="post" action="/api/auth/oidc/start?link=true">
+                <div className="grid gap-2">
+                  <Label htmlFor="link-password">Current fermPlot password</Label>
+                  <Input
+                    id="link-password"
+                    type="password"
+                    name="password"
+                    autoComplete="current-password"
+                    required
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="submit">Continue to institution</Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
@@ -259,6 +301,11 @@ export function NavUser(): React.ReactElement {
             {sessionAuthEnabled() && (
               <>
                 <DropdownMenuSeparator />
+                {canLink && (
+                  <DropdownMenuItem onSelect={() => setLinking(true)}>
+                    Link institution account
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onSelect={() => {
                     void signOut();

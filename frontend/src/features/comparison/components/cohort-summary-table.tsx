@@ -294,11 +294,11 @@ export function CohortSummaryTable({
         }),
         ...columns.map((column) => {
           const key = columnKey(column);
-          const panel = panelByCode.get(column.metricCode);
+          const matchingPanels = panels.filter((panel) => panel.metricCode === column.metricCode);
           const option = metricOptions.find((entry) => entry.code === column.metricCode);
           const { name, unit, mixed, digits } = summaryColumnFormat(
             option ?? { name: column.metricCode, unit: null },
-            panel?.name,
+            matchingPanels.length === 1 ? matchingPanels[0].name : undefined,
             data.map((row) => row.cells[key]),
             unitsByMetric.get(column.metricCode)
           );
@@ -341,16 +341,7 @@ export function CohortSummaryTable({
           });
         }),
       ]),
-    [
-      data,
-      columns,
-      unitsByMetric,
-      panelByCode,
-      metricOptions,
-      anchorEvent,
-      onColumnsChange,
-      slotColor,
-    ]
+    [data, columns, unitsByMetric, panels, metricOptions, anchorEvent, onColumnsChange, slotColor]
   );
 
   const columnVisibility = useMemo(
