@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 
 from app.db.database import SessionLocal
 from app.models.domain import (
@@ -12,6 +13,7 @@ from app.models.domain import (
     CurationAction,
     MeasurementChannel,
     MeasurementPointOverride,
+    ProcessPhase,
     Run,
     Sample,
 )
@@ -301,6 +303,47 @@ def test_compare_growing_export_before_committing(client, scientist, action):
             assert str(db.query(MeasurementChannel).one().data_source_id) == path.split("/")[3]
 
 
+@pytest.mark.parametrize("existing", [True, False])
+def test_move_is_one_publication_for_each_run(client, scientist, existing):
+    run_id = create_run("Wrong run")
+    path = _import(client, scientist, run_id)
+    metric = _remap(client, scientist, run_id, path)
+    fields = (
+        {"destination_id": create_run("Right run")} if existing else {"new_run_name": "Right run"}
+    )
+    body, impact = _review(client, scientist, path, "move", **fields)
+    response = _confirm(client, keyed(scientist), path, body)
+    with SessionLocal() as db:
+        old = db.get_one(Run, run_id)
+        new = db.get_one(Run, response.json()["result"]["id"])
+        assert old.origin_ts_utc is None and old.data_revision == int(impact["revision"]) + 1
+        assert old.status == "draft"
+        assert new.name == "Right run" and new.data_revision == 1 and new.status == "completed"
+        assert db.query(MeasurementChannel).one().run_id == new.id
+        assert db.query(MeasurementChannel).one().measurement_type_id == metric
+    restore, _ = _review(client, scientist, path, "restore")
+    _confirm(client, keyed(scientist), path, restore)
+    with SessionLocal() as db:
+        assert str(db.query(MeasurementChannel).one().run_id) == run_id
+
+
+def test_cannot_move_outside_workspace(client, scientist):
+    path = _import(client, scientist, create_run("Private run"))
+    other = commit_workspace("second-lab", "Second lab")
+    with SessionLocal() as db:
+        hidden = Run(name="Other workspace", workspace_id=other)
+        db.add(hidden)
+        db.flush()
+        target = str(hidden.id)
+        db.commit()
+    response = client.post(
+        path + "/preview",
+        headers=scientist,
+        json={"action": "move", "destination_id": target},
+    )
+    assert response.status_code == 404
+
+
 def test_remapped_edit_stays_with_old_export(client, scientist):
     run = create_run("Remap")
     path = _import(client, scientist, run)
@@ -369,3 +412,70 @@ def test_folder_and_direct_upload_follow_replaced_bytes(client, scientist, sourc
     batch = client.get(f"/api/source-file-batches/{plan.json()['result']['id']}", headers=admin)
     (item,) = batch.json()["files"]
     assert (item["status"], item["reason"]["code"]) == ("skipped", "duplicate_ingested")
+
+
+@pytest.mark.parametrize("action", ["remove", "replace", "move"])
+def test_undo_restores_clock_and_original_readings(client, scientist, action):
+    run = create_run("Inoculated after recording began")
+    csv = CSV.replace("Z", "")
+    path = _import(client, scientist, run, csv)
+    _import(
+        client,
+        scientist,
+        run,
+        "sample_code,analyte,value,unit,sample_time_hours,sample_timestamp\n"
+        "S1,glucose,1,g/L,1.5,2026-07-01T09:00:00Z\n",
+        "assay",
+    )
+    phase = client.post(
+        f"/api/runs/{run}/phases",
+        headers=keyed(scientist),
+        json={
+            "phase_type": "growth",
+            "start_ts_utc": "2026-07-01T07:30:00Z",
+            "end_ts_utc": "2026-07-01T08:00:00Z",
+        },
+    )
+    assert phase.status_code == 201, phase.text
+
+    def state():
+        with SessionLocal() as db:
+            sample = db.query(Sample).one()
+            bounds = db.query(ProcessPhase).one()
+            # Compare every stored channel field, including float bits, nulls and row identities.
+            channels = db.scalars(
+                text("""
+                SELECT record_send(c) FROM measurement_channels c WHERE run_id = :run ORDER BY id
+            """),
+                {"run": run},
+            ).all()
+            return (
+                sample.sample_time_hours,
+                bounds.start_time_hours,
+                bounds.end_time_hours,
+                db.get_one(Run, run).origin_ts_utc,
+                sample.id,
+                sample.sample_ts_utc,
+                channels,
+            )
+
+    before = state()
+    assert before[:3] == (2, 0.5, 1)
+    fields = {}
+    if action == "replace":
+        updated = csv.replace("6.8", "6.7", 1)
+        fields["staged_file_id"] = _staged(client, scientist, "new.csv", updated.encode())
+    if action == "move":
+        fields["new_run_name"] = "Right vessel"
+    body, _ = _review(client, scientist, path, action, **fields)
+    _confirm(client, keyed(scientist), path, body)
+    if action == "move":
+        retry = upload(client, scientist["Authorization"], "daily.csv", csv, run)
+        assert retry.status_code == 409 and "Right vessel" in retry.text, retry.text
+    if action in ("remove", "move"):
+        assert state()[:3] == (1.5, None, None)
+    else:
+        assert state()[:3] == before[:3]
+    restore, _ = _review(client, scientist, path, "restore")
+    _confirm(client, keyed(scientist), path, restore)
+    assert state() == before

@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
+import { SourceDestination } from '@/components/source-destination';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -106,6 +108,7 @@ function Impact({ data }: { data: SourceImpact }) {
 }
 
 const labels = {
+  move: 'Move file',
   remove: 'Take out of run',
   restore: 'Put back in run',
   replace: 'Replace the earlier version',
@@ -134,7 +137,12 @@ function Review({
   });
   const command = useReceiptCommand<DataSourceReceipt>({
     onReceipt: ({ result }) => {
-      const revision = result.data_revision;
+      let revision = result.data_revision;
+      if (result.kind === 'run' && preview.data) {
+        announce(scopeKey, result.id, result.data_revision);
+        // Publication advances each locked run once. The move receipt names the destination.
+        revision = String(BigInt(preview.data.impact.revision) + BigInt(1));
+      }
       if (onChanged) onChanged(revision);
       else announce(scopeKey, runId, revision);
     },
@@ -163,7 +171,15 @@ function Review({
       dataSourcesAPI.change(id, body, key)
     );
     if (receipt) {
-      toast.success('Run data updated');
+      if (receipt.result.kind === 'run') {
+        toast.success(
+          <Link to="/runs/$id" params={{ id: receipt.result.id }}>
+            Open {preview.data.destination?.run_name ?? preview.data.displaced?.[0]?.run_name}
+          </Link>
+        );
+      } else {
+        toast.success('Run data updated');
+      }
       close();
     }
   }
@@ -231,6 +247,7 @@ function Review({
                 </Button>
               </div>
             )}
+            {preview.data.destination && <strong>Leaving this run</strong>}
             {preview.data.displaced?.map((file, index) => (
               <div key={index}>
                 <strong>Taking out {file.filename}</strong>
@@ -245,6 +262,16 @@ function Review({
               </div>
             )}
             <Impact data={preview.data.impact} />
+            {preview.data.destination && (
+              <>
+                <strong>Added to this run from the original file</strong>
+                <Impact data={preview.data.destination} />
+                <div>
+                  Manual corrections, quality marks, notes and clock alignment stay with the
+                  original source.
+                </div>
+              </>
+            )}
             <ChangeReasonField
               reason={reason}
               note={note}
@@ -311,6 +338,7 @@ function VersionPicker({ choose }: { choose: (next: SourceChange) => void }) {
 
 export function SourceActions(props: Props) {
   const { principal } = useCurrentUser();
+  const [moving, setMoving] = useState(false);
   const [change, setChange] = useState<SourceChange | null>(null);
   if (!permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist')) return null;
   const action = props.removed ? 'restore' : 'remove';
@@ -319,6 +347,20 @@ export function SourceActions(props: Props) {
       <Button size="sm" variant="outline" onClick={() => setChange({ action })}>
         {labels[action]}
       </Button>
+      {!props.events && !props.removed && (
+        <Button size="sm" variant="outline" onClick={() => setMoving(true)}>
+          Move file
+        </Button>
+      )}
+      {moving && (
+        <SourceDestination
+          choose={(next) => {
+            setMoving(false);
+            setChange(next);
+          }}
+          close={() => setMoving(false)}
+        />
+      )}
       {!props.removed && props.timeseries && <VersionPicker choose={setChange} />}
       {change && (
         <Review {...props} choose={setChange} change={change} close={() => setChange(null)} />

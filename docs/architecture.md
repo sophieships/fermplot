@@ -322,3 +322,8 @@ keeps both acquisitions or withdraws the earlier generation and reapplies point 
 quality marks and deviation notes only to unchanged readings. Kept column mappings
 follow the interpretation. A declared clock alignment stays with the old source.
 Restoring a replaced file withdraws its replacement in the same command.
+
+Moving a file locks both runs in ID order, imports the original bytes with the stored
+interpretation into the destination and withdraws the original generation. Both run
+revisions change together. The original source keeps its run-specific curation.
+Restoring it reverses the move across both runs.
