@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { previewAccounting } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import { PREVIEW } from '../../__tests__/upload-api';
 import { DAY_FIRST, readings, semicolon } from './layout-review-fixtures';
 import { openReview, serveInspection, stubReviewApi } from './layout-review-harness';
@@ -45,14 +46,13 @@ it('lists quality decisions next to the affected rows', async () => {
   });
   api.on('post', PREVIEW, {
     ...readings,
-    accounting: {
-      ...readings.accounting,
+    accounting: previewAccounting({
       first_column: 0,
       source_marks: [
         { column: 1, reason: 'bad', count: 1, rows: [3] },
         { column: 1, reason: 'questionable', count: 2, rows: [5, 8] },
       ],
-    },
+    }),
   });
   openReview('Historian.csv');
   expect(await screen.findByText('Column 2 · 1 left out for bad quality · rows 3')).toBeVisible();
