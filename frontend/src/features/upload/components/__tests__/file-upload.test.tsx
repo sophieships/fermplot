@@ -325,7 +325,9 @@ describe('FileUpload durable ingestion progress', () => {
     const [first, second] = api.requestsTo('post', RETRY_JOB).map(replayKey);
     expect(second).toBe(first);
     expect(
-      screen.getByText('Retry could not be queued: This ingestion job can no longer be retried.')
+      screen.getByText(
+        'Retry could not be queued: This import cannot be retried. Check the file and upload a corrected copy.'
+      )
     ).toBeInTheDocument();
   });
 

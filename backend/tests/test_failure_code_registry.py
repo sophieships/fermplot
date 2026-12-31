@@ -313,6 +313,7 @@ def test_import_refusals_have_a_reason_and_a_next_step():
         for folder in ("api", "api/endpoints", "services")
         for pattern in (
             "upload*.py",
+            "ingestion.py",
             "source_file*.py",
             "source_profile*.py",
             "staged_source_files.py",
