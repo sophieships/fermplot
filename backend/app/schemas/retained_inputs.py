@@ -292,7 +292,8 @@ class RetainedRateFit(RetainedRateFitV1):
         FiniteFloat | None, NotAChoice("Reports the computed residual autocorrelation.")
     ] = Field(ge=-1, le=1)
     standard_error_reason: Annotated[
-        Literal["autocorrelated_residuals", "fit_unavailable"] | None,
+        Literal["autocorrelated_residuals", "insufficient_distinct_times", "fit_unavailable"]
+        | None,
         NotAChoice("Explains a withheld standard error."),
     ]
 
@@ -334,7 +335,7 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
     time_hours: FiniteFloat | None = None
     event_time_hours: FiniteFloat | None = None
     distance_hours: FiniteFloat | None = None
-    evaluator_version: Literal[1, 2, 3]
+    evaluator_version: Literal[1, 2, 3, 4]
     titer_basis: TiterBasis | None = Field(default=None, exclude_if=lambda value: value is None)
     titer_partners: tuple[TiterPartner, ...] | None = Field(
         default=None, max_length=8, exclude_if=lambda value: value is None

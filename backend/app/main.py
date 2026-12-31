@@ -58,7 +58,6 @@ from app.api.endpoints import (
     experiment_response_history,
     experiment_responses,
     experiments,
-    growth_suggestion,
     ingestion,
     metric_mappings,
     metric_reads,
@@ -413,7 +412,6 @@ app.include_router(clock_alignment.router, prefix="/api", tags=["data-sources"])
 app.include_router(channel_rules.router, prefix="/api", tags=["data-sources"])
 app.include_router(response_input_discovery.metric_router, prefix="/api", tags=["metrics"])
 app.include_router(response_input_discovery.run_router, prefix="/api", tags=["runs"])
-app.include_router(growth_suggestion.router, prefix="/api", tags=["runs"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(metric_reads.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])

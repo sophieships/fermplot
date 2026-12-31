@@ -290,8 +290,6 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
             key not in {str(run) for run in study.run_ids} for key in case.body["run_ids"]
         )
     query = case.query or {}
-    if response.json() == {"detail": {"code": "metric_not_found"}}:
-        return case.operation.path.endswith("/growth-suggestion") and "metric_id" in query
     if response.json() != {"detail": {"code": "not_found"}}:
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
@@ -436,11 +434,6 @@ REFUSALS = [
     ("GET /api/runs/{run_id}/data", {**V2, "quality": ""}, (422, "invalid_quality_filter")),
     ("GET /api/runs/{run_id}/data", {**V2, "metrics": ""}, (422, "invalid_metric_filter")),
     ("GET /api/runs/{run_id}/export", {"include": ""}, (422, "invalid_export_components")),
-    (
-        "GET /api/runs/{run_id}/growth-suggestion",
-        {"metric_id": str(uuid4())},
-        (404, "metric_not_found"),
-    ),
 ]
 
 

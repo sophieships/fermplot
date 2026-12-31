@@ -34,7 +34,11 @@ from app.services.assay_reads import (
 )
 from app.services.run_frame_hours import sample_run_hours
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
+from app.services.scientific_eligibility import (
+    RESULT_CENSORED,
+    assay_import_gap,
+    run_assay_ineligibility_reason,
+)
 
 COMPANION_ROW_LIMIT = 5000
 
@@ -84,6 +88,7 @@ class RunAssayObservation:
     unit_id: UUID | None
     unit: str | None
     method: str | None
+    source_unit_id: UUID | None
     time_hours: float | None
     value: float | None
     quality: MeasurementQuality
@@ -224,7 +229,7 @@ def read_run_assay_observations(
     assays, projection, reason = assay_selection(db, [run_id], metric_codes=None)
     effective_unit = aliased(Unit)
     rows = (
-        assays.filter(~projection, reason.is_(None))
+        assays.filter(~projection, ~assay_import_gap(), reason.is_(None))
         .outerjoin(
             effective_unit,
             effective_unit.id == _assay_effective_unit(),
@@ -235,7 +240,8 @@ def read_run_assay_observations(
             AssayResult.measurement_type_version,
             effective_unit.id,
             effective_unit.symbol,
-            func.coalesce(AssayResult.method, MeasurementType.method),
+            AssayResult.method,
+            AssayResult.unit_id,
             Sample.sample_time_hours,
             Sample.sample_ts_utc,
             AssayResult.canonical_value_numeric,
@@ -252,6 +258,7 @@ def read_run_assay_observations(
         unit_id,
         unit,
         method,
+        source_unit_id,
         hours,
         instant,
         value,
@@ -266,6 +273,7 @@ def read_run_assay_observations(
             unit_id=unit_id,
             unit=unit,
             method=method,
+            source_unit_id=source_unit_id,
             time_hours=sample_run_hours(hours, instant, origin),
             value=value,
             quality=validate_quality_value(quality),

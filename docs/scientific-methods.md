@@ -46,7 +46,11 @@ and moments in exact rationals before a single final binary64 rounding.
 - **Rate uncertainty and autocorrelation gate (`rate:v1`):** `Sxx = Σ x² − (Σ x)² / n`,
   `Sxy = Σ xy − (Σ x)(Σ y) / n`, `Syy = Σ y² − (Σ y)² / n`, `slope = Sxy / Sxx`,
   `RSS = Syy − Sxy² / Sxx`, `SE = sqrt(RSS / (n − 2) / Sxx)`. Because OLS assumes
-  independent residuals, `SE` is withheld (`autocorrelated_residuals`) when lag-1 residual
+  independent residuals, fermPlot requires three distinct times for uncertainty,
+  even if repeated observations allow a slope at only two times. The slope stays
+  unchanged. With two distinct times the linear model has no
+  degrees of freedom to check [lack of fit](https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd446.htm).
+  The standard error is also withheld (`autocorrelated_residuals`) when lag-1 residual
   autocorrelation `r = Σ(e_i e_{i+1}) / Σ(e_i²) > 2 / sqrt(n)`. The 95% confidence
   interval `slope ± t(0.975, n − 2) · SE` is derived on read and covers fit scatter only.
 - **GF07 worked example (`sample_mean:v1`):** for readings `(0 h, 0 g/L)`, `(1 h, 10 g/L)`,
@@ -61,37 +65,14 @@ and moments in exact rationals before a single final binary64 rounding.
   ([BIPM SI prefixes][si-prefixes]). `harvest_titer` uses
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
   refuse).
-- **Growth-window suggestion and run comparison:** exponential growth-window suggestion
+- **Growth-window suggestion:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
-  the five-point minimum from [Hall et al. (2014)][hall-2014]. Comparison interpolation and
-  summary statistics follow [NIST DLMF 3.3.E14][dlmf-3-3-14] and
-  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]). Treatment lines interpolate between
-  bracketing readings; requested-time cells take the nearest reading (within 1 h for channels,
-  4 h for assays) and never interpolate. Both leave out a series that has no numeric reading
-  at the selected quality or that has a reading the alignment cannot place, and both withhold
-  a run with more than one usable series (`multiple_series`; per panel for lines, per metric
-  for cells). Bad readings count towards that check only when selected, and never supply a
-  cell value. `COMPARISON_CALCULATION_VERSION`
-  (`backend/app/services/comparison_collectors.py`) enters each comparison fingerprint and
-  export, so a link saved under another calculation asks for a refresh.
-- **Saved treatment comparison (`treatment_comparison:v1`):** a grouped comparison is saved
-  with the numbers Compare displayed, from the same calculation, never resampled. A
-  comparison that has changed since it was reviewed, or that is over a size limit, is
-  refused.
-  - *Saved results:* each panel's exact time grid and lines (`n`, mean, sample SD, minimum
-    and maximum), the summary and requested-time statistics, and the t quantile for each
-    sample size.
-  - *Saved inputs:* the run summary behind each summary statistic, one cell per run for each
-    requested time (its nearest reading, or the reason it has none), and the source or manual
-    entry of every contributing acquisition.
-  - *Saved exclusions:* the reason each run is left out of a panel's line or a requested
-    time, and the number of readings withheld from each run by quality and by eligibility
-    reason. Individual withheld readings are not listed.
-  - *What the payload verifies alone:* the summary and requested-time tables, recomputed from
-    their saved inputs, and the drawn intervals, from the saved `n`, mean, SD and t quantile.
-    It holds no interpolated line per run, so recomputing the grid statistics themselves
-    needs the original readings.
+  the five-point minimum from [Hall et al. (2014)][hall-2014].
+- **Run comparison:** [comparison methods](contracts/run-comparison.md) describe
+  how treatment lines, requested times and saved results use readings. Interpolation
+  follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
+  [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
 
 ## Reactor material balances
 

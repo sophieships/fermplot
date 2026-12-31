@@ -5,8 +5,7 @@ import { inTurn, type Reply, refusal, stubApiFetch } from '@/__tests__/fetch-stu
 import { renderApp } from '@/__tests__/test-app';
 import { ANALYSIS_RUNS, analysisPage } from '@/features/runs/__tests__/run-detail-page';
 import { AnalysisTab } from '../analysis-tab';
-import { analysisRun, carbonLedger, studyClosure } from './analysis-tab-fixtures';
-import { fixtureSuggestedGrowth, SUGGESTION_RUN_ID as runId } from './growth-suggestion-fixtures';
+import { analysisRun, carbonLedger, runId, studyClosure } from './analysis-tab-fixtures';
 
 type Page = ReturnType<typeof analysisPage>;
 
@@ -14,7 +13,6 @@ function serve(reply: Reply<Page> = analysisPage()) {
   const api = stubApiFetch();
   api.on('get', ANALYSIS_RUNS, reply);
   api.on('get', '/api/runs/{run_id}/quantities', []);
-  api.on('get', '/api/runs/{run_id}/growth-suggestion', fixtureSuggestedGrowth());
   return api;
 }
 
@@ -34,19 +32,6 @@ describe('AnalysisTab', () => {
     ]);
     await renderAnalysis();
     expect(await screen.findByText(/storage allowance left for results/)).toBeVisible();
-  });
-
-  it('shows the suggested growth window above the analysis runs', async () => {
-    await renderTab();
-
-    expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
-      'Exploratory log-linear rate of Dry Cell Weight0.4167 1/h'
-    );
-    const headings = screen.getAllByText(/^(Suggested growth window|Analysis runs)$/);
-    expect(headings.map((heading) => heading.textContent)).toEqual([
-      'Suggested growth window',
-      'Analysis runs',
-    ]);
   });
 
   it('reports a run with no analysis runs', async () => {
@@ -260,7 +245,6 @@ describe('AnalysisTab', () => {
       await screen.findByText('The server could not complete that. Try again shortly.')
     ).toBeInTheDocument();
     expect(screen.queryByText('No analysis runs recorded yet.')).not.toBeInTheDocument();
-    expect(await screen.findByTestId('growth-suggestion-result')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 

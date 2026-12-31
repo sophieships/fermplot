@@ -15,6 +15,7 @@ from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
+    AssayResult,
     AuditAction,
     Job,
     Run,
@@ -34,10 +35,11 @@ from app.schemas.run_quantities import (
     QuantityValue,
     RemoveQuantity,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
+from app.schemas.scientific_specs import ScientificSpecV1, SpecInput, dimensionless_pointer
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_responses import event_window_authoring_issue
+from app.services.growth_window import doubling_time
 from app.services.jobs import NewJob, enqueue
 from app.services.pilot_catalogue_plans import inactive_plan_refusal
 from app.services.pilot_plan_selection import active_plan
@@ -73,6 +75,24 @@ from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_e
 from app.services.upload_storage import resolve_upload_storage_dir
 
 
+def _check_method(db: Session, run: Run, given: SpecInput) -> None:
+    selection = given.acquisition_selection
+    if given.source_kind != "assay_results" or given.assay_method is not None:
+        return
+    query = select(AssayResult.method).where(
+        AssayResult.run_id == run.id, AssayResult.measurement_type_id == given.metric_id
+    )
+    if selection.policy == "explicit_per_run:v1":
+        ids = [b.acquisition_id for b in selection.bindings if b.run_id == run.id]
+        query = query.where(AssayResult.acquisition_id.in_(ids))
+    if len(db.scalars(query.distinct().limit(2)).all()) > 1:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "ambiguous_assay_method",
+            message="This acquisition contains several assay methods. Choose one method.",
+        )
+
+
 def _pins(
     db: Session, run: Run, spec: ScientificSpecV1, *, lock: bool
 ) -> tuple[UUID, int, str, str, str]:
@@ -81,6 +101,7 @@ def _pins(
             raise NotVisible()
 
     check_bound_instances(db, spec, same_run)
+    _check_method(db, run, spec.input)
     if run.status == ARCHIVED_RUN_STATUS:
         raise Refusal(RefusalKind.CONFLICT, "run_archived")
     if dimensionless_pointer(spec) is not None:
@@ -113,6 +134,12 @@ def _pins(
 def _value(snapshot: ScalarSnapshotContext) -> QuantityValue:
     return QuantityValue(
         spec=snapshot.spec,
+        metric=str(snapshot.metric["name"]),
+        acquisition=snapshot.acquisition,
+        doubling_time_hours=doubling_time(snapshot.result.value)
+        if snapshot.spec.calculation.method == "rate:v1"
+        and snapshot.spec.calculation.parameters.fit == "log_linear"
+        else None,
         window=snapshot.window,
         result=snapshot.result,
         interval=rate_interval(snapshot.result),
@@ -186,9 +213,13 @@ def write_quantity(
     if not isinstance(body, RemoveQuantity):
         if isinstance(body, (DeclareQuantity, EditQuantity)):
             name, spec = body.name, body.spec
+            selection = (
+                body.selection.model_dump(mode="json") if body.selection is not None else None
+            )
         else:
             assert previous is not None
             name, spec = previous.name, ScientificSpecV1.model_validate(previous.spec)
+            selection = db.get_one(Job, previous.id).payload.get("selection")
         if db.scalar(live.where(func.lower(RunQuantity.name) == func.lower(name))) is not None:
             raise Refusal(
                 RefusalKind.CONFLICT, "quantity_name_taken", message="Choose another quantity name."
@@ -210,7 +241,11 @@ def write_quantity(
         job_id = enqueue(
             db,
             ctx,
-            NewJob(kind=QUANTITY_JOB_KIND, max_attempts=FAMILY_POLICIES["response"].max_attempts),
+            NewJob(
+                kind=QUANTITY_JOB_KIND,
+                payload={"selection": selection},
+                max_attempts=FAMILY_POLICIES["response"].max_attempts,
+            ),
         )
         db.add(
             RunQuantity(
@@ -330,6 +365,7 @@ def read_quantities(db: Session, workspace_id: UUID, run_id: UUID) -> list[Quant
             name=item.name,
             spec=ScientificSpecV1.model_validate(item.spec),
             job_id=job.id,
+            selection=job.payload.get("selection"),
             state=job.state,
             failure=job.error_code,
             published=_publication(db, run, item, digests),

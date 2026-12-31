@@ -8,7 +8,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StudyResponseClosureCards } from '@/features/runs/components/closure-distribution-card';
-import { GrowthSuggestionCard } from '@/features/runs/components/growth-suggestion-card';
 import {
   ANALYSIS_READ_DENIED,
   ANALYSIS_RUN_PAGE_SIZE,
@@ -150,12 +149,14 @@ function AnalysisHistory({ runId, olderThan }: { runId: string; olderThan?: stri
 }
 
 interface AnalysisTabProps {
+  canEdit?: boolean;
   runId: string;
   dataRevision: DataRevision;
   catalogFingerprint: string;
 }
 
 export function AnalysisTab({
+  canEdit = false,
   runId,
   dataRevision,
   catalogFingerprint,
@@ -164,11 +165,8 @@ export function AnalysisTab({
   return (
     <div className="space-y-6" data-testid="run-analysis-tab">
       <RunQuantities
-        runId={runId}
-        dataRevision={dataRevision}
-        catalogFingerprint={catalogFingerprint}
-      />
-      <GrowthSuggestionCard
+        key={dataRevision + catalogFingerprint}
+        canEdit={canEdit}
         runId={runId}
         dataRevision={dataRevision}
         catalogFingerprint={catalogFingerprint}
