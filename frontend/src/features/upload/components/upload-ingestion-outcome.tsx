@@ -6,6 +6,7 @@ import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
 import { countLabel, pluralize } from '@/lib/count-label';
+import { importMessage } from '@/lib/import-message';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
 import { IngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';
@@ -122,14 +123,20 @@ export function UploadIngestionFailureAlert({
   isRetrying: boolean;
   retryJob: () => Promise<void>;
 }) {
+  const reader = acceptedUpload.run?.interpretation;
+  const code =
+    jobDetail.error_code === 'timestamp_format_invalid' &&
+    reader?.kind === 'timeseries' &&
+    reader.options === null
+      ? 'csv_timestamp_format_invalid'
+      : jobDetail.error_code;
+  const { reason, action } = importMessage(code, jobDetail.safe_error_message);
   return (
     <Alert variant="error" size="lg" className="mt-4">
-      <AlertTitle className="mb-2">Ingestion could not be completed</AlertTitle>
+      <AlertTitle className="mb-2">Could not import {acceptedUpload.filename}</AlertTitle>
       <AlertDescription className="block">
-        <p>
-          {jobDetail.safe_error_message ??
-            'The upload is still stored, but its data could not be processed.'}
-        </p>
+        <p>{reason}</p>
+        <p>{action}</p>
         {acceptedUpload.destination && (
           <p className="mt-2" data-testid="destination-not-bound">
             {jobDetail.error_code === 'upload_destination_unavailable'

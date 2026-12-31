@@ -10,13 +10,16 @@ from app.models.domain import (
     AssayResult,
     CurationAction,
     DataSource,
+    DataSourceKind,
     MeasurementChannel,
     MeasurementPointOverride,
     MeasurementType,
     MetricMapping,
+    Note,
     ReportPublication,
     ReportPublicationItem,
     Run,
+    RunEvent,
     Sample,
     SampleImport,
     SourceClockAlignment,
@@ -89,6 +92,14 @@ def source_impact(db: Session, run: Run, source: DataSource) -> SourceImpact:
         )
         .order_by(ReportPublication.id)
     )
+    events = (
+        db.query(RunEvent).filter(
+            RunEvent.run_id == run.id,
+            RunEvent.import_source["filename"].as_string() == source.source_name,
+        )
+        if source.source_kind == DataSourceKind.EVENTS
+        else None
+    )
     return SourceImpact(
         run_name=run.name,
         filename=source.source_name,
@@ -100,6 +111,10 @@ def source_impact(db: Session, run: Run, source: DataSource) -> SourceImpact:
         )
         or 0,
         samples=0,
+        events=events.count() if events is not None else 0,
+        pins=db.query(Note)
+        .filter(Note.data_source_id == source.id, Note.text.is_not(None))
+        .count(),
         results=results.count(),
         empty_metrics=[],
         notes=db.query(CurationAction)
@@ -123,6 +138,11 @@ def source_impact(db: Session, run: Run, source: DataSource) -> SourceImpact:
             points.filter(MeasurementPointOverride.value.is_not(None)).count()
             + results.filter(AssayResult.correction_history != []).count()
             + samples.filter(Sample.correction_history != []).count()
+            + (
+                events.filter(RunEvent.import_source["edited"].as_boolean()).count()
+                if events is not None
+                else 0
+            )
         ),
         exclusions=points.filter(MeasurementPointOverride.quality.is_not(None)).count(),
         retained_results=db.query(AnalysisRun)

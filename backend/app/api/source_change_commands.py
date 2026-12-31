@@ -10,7 +10,7 @@ from app.api.version_input import Promotion, read_version
 from app.core.digests import payload_digest
 from app.core.run_status import RunStatus
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditAction, Run, TargetType
+from app.models.domain import AuditAction, DataSourceKind, Run, TargetType
 from app.schemas.source_changes import ConfirmSourceChange, SourceChange, SourceReview
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -49,6 +49,8 @@ def stage_change(
     promotions: list[Promotion] | None = None,
 ) -> tuple[Run, SourceReview]:
     source = visible_data_source(db, workspace, source_id)
+    if source.source_kind == DataSourceKind.EVENTS and change.action not in ("remove", "restore"):
+        raise NotVisible()
     _idle(db, source_id)
     swap_id = source.replaced_by_id
     swap = visible_data_source(db, workspace, swap_id) if swap_id is not None else None
@@ -60,7 +62,7 @@ def stage_change(
     )
     if (
         run is None
-        or source.uploaded_file_id is None
+        or (source.uploaded_file_id is None and source.source_kind != DataSourceKind.EVENTS)
         or (swap is not None and swap.run_id != run.id)
     ):
         raise NotVisible()
