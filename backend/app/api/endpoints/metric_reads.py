@@ -31,7 +31,8 @@ from app.schemas.metrics import (
 )
 from app.schemas.species import SpeciesCode
 from app.services.command_transactions import is_command_busy_error
-from app.services.scientific_catalog import harvest_titer_metric
+from app.services.metric_approvals import calculation_review, reviewed_inputs
+from app.services.scientific_catalog import harvest_titer_metric, read_catalog_epoch
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -171,7 +172,9 @@ def list_metrics(
         query.order_by(MeasurementType.name, MeasurementType.code).offset(offset).limit(limit).all()
     )
 
+    approved = reviewed_inputs(db, read_catalog_epoch(db))
     return MetricListResponse(
+        approved_codes=[item.code for item in items if item.id in approved],
         metrics=[MetricListItem.model_validate(item) for item in items],
         total=total,
         limit=limit,
@@ -193,8 +196,11 @@ def get_metric(
     db: Session = Depends(get_db),
 ) -> MetricResponse:
     """Get a single metric by its code."""
+    epoch = read_catalog_epoch(db)
     metric = get_metric_or_404(code, db)
-    return build_metric_response(db, metric)
+    response = build_metric_response(db, metric)
+    response.calculation = calculation_review(db, metric, epoch)
+    return response
 
 
 @router.get(

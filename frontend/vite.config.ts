@@ -22,6 +22,8 @@ function imageHeaders(): Record<string, string> {
 
 export default defineConfig(({ isPreview }) => ({
   plugins: [react()],
+  // Discovering the writer on the first export makes Vite reload before the download starts.
+  optimizeDeps: { include: ['write-excel-file/universal-single-thread'] },
   resolve: {
     alias: { '@': path.resolve(__dirname, './src') },
   },
@@ -39,6 +41,8 @@ export default defineConfig(({ isPreview }) => ({
         codeSplitting: {
           groups: [
             { name: 'zod', test: /[\\/](node_modules[\\/]zod[\\/]|src[\\/]zod-config\.ts$)/ },
+            // Compress the shell dependencies together without pulling in route-only modules.
+            { name: 'vendor', tags: ['$initial'], test: /node_modules.*\.m?js$/ },
           ],
         },
       },

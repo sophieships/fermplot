@@ -30,6 +30,7 @@ _PARTITION_MODULES = (
     "run_gas",
     "notes",
     "run_opening_amounts",
+    "run_quantities",
     "run_events",
     "run_solutions",
     "run_volumes",
