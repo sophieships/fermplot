@@ -28,6 +28,12 @@ class SampleLabels:
         self.codes: dict[str, str] = {}
         self.column = None
         self.across = None
+        positions = [
+            p
+            for p, name in enumerate(profile.read_header())
+            if SAMPLE_NAME.fullmatch(name.strip())
+            and profile.columns[p].role in {"unread", "identifier", "series_key"}
+        ]
         if isinstance(table, AcrossTable):
             left = table.source.left
             rows = [
@@ -35,17 +41,12 @@ class SampleLabels:
                 for row in table.source.leading
                 if len(row) == table.total_rows and SAMPLE_NAME.fullmatch(shown(row[left]).strip())
             ]
-            if len(rows) == 1:
-                self.across = rows[0]
-        else:
-            positions = [
-                p
-                for p, name in enumerate(profile.read_header())
-                if SAMPLE_NAME.fullmatch(name.strip())
-                and profile.columns[p].role in {"unread", "identifier", "series_key"}
-            ]
-            if len(positions) == 1:
-                self.column = positions[0]
+            if rows:
+                if len(rows) == 1 and not positions:
+                    self.across = rows[0]
+                return
+        if len(positions) == 1:
+            self.column = positions[0]
 
     def remember(self, index: int, cells: Sequence[Cell], missing: frozenset[str]) -> None:
         if self.across is not None:

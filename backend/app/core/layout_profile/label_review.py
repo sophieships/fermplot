@@ -43,7 +43,11 @@ _REFERENCE = re.compile(
 )
 
 
-_SEED = re.compile(r"(?<![a-z])(?:seed|inoculum|pre[ _-]?culture|n[ _-]?1)(?![a-z0-9])", re.I)
+_SEED = re.compile(
+    r"(?<![a-z])(?:n[ _-]?1|(?:seed(?:train)?|(?:pre[ _-]?)?ino[ck]ulum"
+    r"|pre[ _-]?culture|vorkultur|starter)\d*)(?![a-z0-9])",
+    re.I,
+)
 
 
 def sample_prefix(label: str) -> str:

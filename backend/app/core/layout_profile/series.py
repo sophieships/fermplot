@@ -194,10 +194,11 @@ def series_question(
         )
     if viable and optional.issuperset(viable):
         columns = tuple(sorted(viable))
+        sample_fields = [p for p, name in enumerate(header) if SAMPLE_NAME.fullmatch(name.strip())]
         default = Option(
             "none",
             "One run · keep sample IDs"
-            if all(SAMPLE_NAME.fullmatch(header[c]) for c in columns)
+            if len(sample_fields) == 1 and sample_fields == viable
             else "One run",
             {"series": None},
         )
