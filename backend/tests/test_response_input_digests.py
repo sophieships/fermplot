@@ -19,7 +19,8 @@ from app.models.domain import (
 )
 from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
 from app.schemas.scientific_specs import ScientificSpecV1, SpecOutput
-from app.services.pilot_catalogue_plans import register_pilot_plan, registered_plan
+from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.pilot_plan_selection import registered_plan
 from app.services.response_input_digests import ResponseCatalogue
 from tests.response_fixtures import (
     _activate_plan,

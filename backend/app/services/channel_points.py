@@ -22,6 +22,7 @@ class ChannelSource:
     data_source_id: UUID
     column_name: str
     source_unit_id: UUID | None = None
+    source_row: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,11 +50,14 @@ class ChannelPoint:
     value: float
     quality: MeasurementQuality
     unavailable: bool
+    source_row: str | None = None
 
     @property
     def observation_origin(self) -> dict[str, str | int]:
         """Return the source coordinates of the point, stable across generations."""
-        return source_cell_origin(self.data_source_id, self.row_index, self.column_name)
+        return source_cell_origin(
+            self.data_source_id, self.row_index, self.column_name, self.source_row
+        )
 
     def view_hours(self, anchor_ts: datetime | None) -> float:
         """Return the point's run-relative or anchor-relative coordinate."""
@@ -112,6 +116,7 @@ class ChannelPoints:
             ingestion_job_id=source.ingestion_job_id,
             data_source_id=source.data_source_id,
             column_name=source.column_name,
+            source_row=source.source_row,
             row_index=int(self.row_index[position]),
             time_hours=float(self.time_hours[position]),
             ts_utc=None if instant == NO_INSTANT else EPOCH + instant * MICROSECOND,

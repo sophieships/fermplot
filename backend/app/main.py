@@ -58,7 +58,6 @@ from app.api.endpoints import (
     experiment_response_history,
     experiment_responses,
     experiments,
-    growth_suggestion,
     ingestion,
     metric_mappings,
     metric_reads,
@@ -77,6 +76,7 @@ from app.api.endpoints import (
     run_gas,
     run_opening_amounts,
     run_pca,
+    run_quantities,
     run_setups,
     run_solutions,
     run_volumes,
@@ -386,6 +386,7 @@ app.include_router(run_export.router, prefix="/api", tags=["runs"])
 app.include_router(event_import.router, prefix="/api", tags=["runs"])
 app.include_router(run_facts.router, prefix="/api", tags=["runs"])
 app.include_router(run_gas.router, prefix="/api", tags=["runs"])
+app.include_router(run_quantities.router, prefix="/api", tags=["runs"])
 app.include_router(run_volumes.router, prefix="/api", tags=["runs"])
 app.include_router(vessels.router, prefix="/api", tags=["vessels"])
 app.include_router(run_setups.router, prefix="/api", tags=["runs"])
@@ -413,7 +414,6 @@ app.include_router(clock_alignment.router, prefix="/api", tags=["data-sources"])
 app.include_router(channel_rules.router, prefix="/api", tags=["data-sources"])
 app.include_router(response_input_discovery.metric_router, prefix="/api", tags=["metrics"])
 app.include_router(response_input_discovery.run_router, prefix="/api", tags=["runs"])
-app.include_router(growth_suggestion.router, prefix="/api", tags=["runs"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(metric_reads.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])

@@ -13,6 +13,7 @@ from app.core.sample_order import (
     SAMPLE_ORDER_DEFAULT_VERSION,
     SampleOrder,
 )
+from app.core.withdrawal_kinds import HARVEST_KINDS
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_solutions import (
     AdditionDeclare,
@@ -33,6 +34,7 @@ from app.services.balance.kernel import (
     Series,
     SolutionDelivery,
     WithdrawalSource,
+    event_in_window,
 )
 from app.services.balance.run_facts.terms import (
     AddedSpecies,
@@ -112,17 +114,40 @@ class RunFacts:
             note["coincident_addition_times"] = additions
         return note
 
+    def interval_samples(self, start: float, end: float) -> tuple[SampleFacts, ...]:
+        """Keep unplaceable events and those counted between the two readings."""
+        order = self.sample_order or self.sample_order_default
+        return tuple(
+            sample
+            for sample in self.samples
+            if sample.sample_time_hours is None
+            or event_in_window(sample.sample_time_hours, start, end, order)
+        )
+
     def withdrawals_for(
-        self, sampled_volume: Series | None, *, require_complete_harvests: bool = True
+        self, sampled_volume: Series | None, *, sample_share_end: float | None = None
     ) -> Withdrawals:
-        """Return the withdrawal facts for the admitted sampling basis."""
-        if not require_complete_harvests and self.samples:
-            return sample_withdrawals(
-                self.samples,
-                has_sampled_volume=sampled_volume is not None,
-                require_complete_harvests=False,
+        """Keep measured pairs until the reducer establishes the actual interval.
+
+        Productivity requires the complete analytical list for its independent
+        inoculation-to-harvest sample share. A channel replaces only that list.
+        """
+        if not self.samples:
+            return self.withdrawals if sampled_volume is None else self.channel_withdrawals
+        samples = self.samples
+        if sampled_volume is None:
+            if sample_share_end is not None and self.opening.inoculation_hours is not None:
+                draws = self.interval_samples(self.opening.inoculation_hours, sample_share_end)
+            else:
+                draws = tuple(
+                    s
+                    for s in samples
+                    if s.sample_time_hours is not None and s.volume_ml is not None
+                )
+            samples = tuple(s for s in samples if s.withdrawal_kind in HARVEST_KINDS) + tuple(
+                s for s in draws if s.withdrawal_kind not in HARVEST_KINDS
             )
-        return self.withdrawals if sampled_volume is None else self.channel_withdrawals
+        return sample_withdrawals(samples, has_sampled_volume=sampled_volume is not None)
 
 
 def solution_delivery(
@@ -233,6 +258,7 @@ def apply_run_facts(
     species_by_role: Mapping[str, str] | None = None,
     delivery_roles: Mapping[str, str] | None = None,
     unused_species: set[str] | None = None,
+    sample_share_end: float | None = None,
     gas_totals: GasTotals | None = None,
 ) -> ReactorRecord | Refusal:
     """Apply the run's declarations to admitted channels and species inputs.
@@ -278,7 +304,7 @@ def apply_run_facts(
         if initial:
             charges[key] = (*charges.get(key, ()), *initial)
     opening = facts.opening
-    withdrawals = facts.withdrawals_for(record.sampled_volume_l)
+    withdrawals = facts.withdrawals_for(record.sampled_volume_l, sample_share_end=sample_share_end)
     record = apply_vessel_facts(record, facts, channels, withdrawals, gas_totals=gas_totals)
     record = replace(
         record,

@@ -176,8 +176,11 @@ def read_version(
             "version_requires_timeseries",
             message="Choose a time series export.",
         )
+    original = resolve_upload_path(staged.file_path)
     if old.source_profile_revision_id is not None:
-        check_upload_revision(db, run.workspace_id, old.source_profile_revision_id, staged.sha256)
+        check_upload_revision(
+            db, run.workspace_id, old.source_profile_revision_id, staged.sha256, original
+        )
     profile = stored_interpretation(old)
     upload = UploadedFile(
         id=file_id,
@@ -196,7 +199,6 @@ def read_version(
     db.flush()
     if promotions is not None:
         root = resolve_upload_storage_dir()
-        original = resolve_upload_path(staged.file_path)
         publication = Promotion(run.workspace_id, file_id, original, staged.reservation_id)
         promotions.append(publication)
         # Keep the reservation's staged copy until the receipt commits. A hard link

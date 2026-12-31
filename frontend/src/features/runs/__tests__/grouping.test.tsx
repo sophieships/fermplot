@@ -60,7 +60,7 @@ describe('RunsTable grouping', () => {
     expect(dataRows().map((row) => row.id)).toEqual(runs.map((run) => `runs-row-${run.id}`));
     const region = document.getElementById(group.getAttribute('aria-controls')!);
     expect(region).not.toBeNull();
-    expect(group.closest('td')).toHaveAttribute('colspan', '6');
+    expect(group.closest('td')).toHaveAttribute('colspan', '9');
     expect(within(group.closest('tr')!).queryByRole('checkbox')).toBeNull();
     expect(runCheckbox(runs[0].name)).toBeChecked();
 

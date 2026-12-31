@@ -29,6 +29,7 @@ from app.services.source_profiles import check_upload_revision
 from app.services.source_removal import put_back, refresh_frame, take_out
 from app.services.source_versions import compare_source_versions
 from app.services.staged_source_files import visible_staged_file
+from app.services.upload_storage import resolve_upload_path
 from app.workers.ingestion import enqueue_audited_reprocess_job
 
 __all__ = ["publish_change", "stage_change"]
@@ -130,15 +131,23 @@ def _reread(
             validate_iana_timezone(zone)
         except ValueError as exc:
             raise Refusal(RefusalKind.INVALID, "upload_timezone_invalid", message=str(exc)) from exc
+    upload = db.get_one(UploadedFile, source.uploaded_file_id)
     if change.profile_revision_id is None:
         profile = replace(stored_interpretation(source), timezone=zone)
         revision = source.source_profile_revision_id
         rules = source.channel_rules_revision_id
     else:
         revision = rules = change.profile_revision_id
-        layout = revision_layout(
-            check_upload_revision(db, source.workspace_id, revision, source.checksum)
-        )
+        if upload.file_path is None or upload.file_path == "":
+            raise Refusal(RefusalKind.INVALID, "source_file_missing")
+        try:
+            path = resolve_upload_path(upload.file_path)
+            approved = check_upload_revision(
+                db, source.workspace_id, revision, source.checksum, path
+            )
+        except (OSError, ValueError) as exc:
+            raise Refusal(RefusalKind.INVALID, "source_unreadable") from exc
+        layout = revision_layout(approved)
         profile = (
             samples_interpretation(layout, zone)
             if layout.target == "samples"
@@ -157,7 +166,7 @@ def _reread(
     new = import_again(
         db,
         run,
-        db.get_one(UploadedFile, source.uploaded_file_id),
+        upload,
         source.checksum,
         profile,
         revision,

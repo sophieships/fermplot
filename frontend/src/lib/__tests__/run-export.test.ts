@@ -47,9 +47,9 @@ describe('run export', () => {
     expect(blob.type).toBe('text/csv');
     expect(await blob.text()).toBe(
       [
-        'Name,Status,Start Time,End Time,Created At,Experiment ID',
-        ...cases.map(([, escaped]) => `${escaped},completed,,,,`),
-        'Dated run,completed,2024-01-15T08:00:00.000Z,2024-01-22T20:30:00.000Z,2024-01-14T10:00:00.000Z,test-exp-1',
+        'Name,Status,Start Time,End Time,Created At,Experiment ID,Experiment,Strain,Medium,Run time zone,Applied filters',
+        ...cases.map(([, escaped]) => `${escaped},completed,,,,,,,,,`),
+        'Dated run,completed,2024-01-15T08:00:00.000Z,2024-01-22T20:30:00.000Z,2024-01-14T10:00:00.000Z,test-exp-1,,,,,',
       ].join('\n')
     );
     expect(filename).toMatch(/^bioprocess-runs-\d{4}-\d{2}-\d{2}\.csv$/);

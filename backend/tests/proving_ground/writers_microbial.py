@@ -98,6 +98,7 @@ def _od(table, run):
     table.rows = [["Probe", "Laufzeit [h]", "Verdünnung (bereits verrechnet)", "OD 600"]]
     for i, row in enumerate(run.samples):
         code = f"EC07-{i:03}"
+        row["OD 600 (AU)"] = row["OD 600"]
         dilution = next(n for n in (1, 2, 5, 10, 20, 50, 100) if row["OD 600"] / n < 0.9)
         table.add(row, [code, row[TIME], dilution], sample=code)
     table.skip(f"C2:C{len(table.rows)}", "dilution already applied")
@@ -253,6 +254,8 @@ def _labview(table, run):
     ]
     for row in run.trajectory:
         fault = row[TIME] == 44
+        if fault:
+            table.skip(f"D{len(table.rows) + 1}", "instrument comment")
         table.add(
             row,
             [int(row[TIME] * 3600)],

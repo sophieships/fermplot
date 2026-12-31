@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Protocol, Self
+from typing import Literal, Protocol, Self
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -56,6 +56,8 @@ DISCOVERY_FACET_FIELDS = (
     *DISCOVERY_STRING_FIELDS[:2],
     "scale_l",
     "organism",
+    "strain",
+    "medium",
     *DISCOVERY_STRING_FIELDS[2:],
     "operation_mode",
     "seed",
@@ -92,6 +94,9 @@ class RunDiscoveryFilters:
     flagged: bool = False
     ids: tuple[UUID, ...] = ()
     seed_source: str | None = None
+    strain: tuple[str, ...] = ()
+    medium: tuple[str, ...] = ()
+    strain_medium_match: Literal["and", "or"] = "and"
 
 
 def validate_run_discovery_filters(
@@ -107,6 +112,9 @@ def validate_run_discovery_filters(
     program: str | None = None,
     site: str | None = None,
     organism: str | None = None,
+    strain: list[str] | None = None,
+    medium: list[str] | None = None,
+    strain_medium_match: Literal["and", "or"] = "and",
     product: str | None = None,
     model_key: str | None = None,
     operation_mode: str | None = None,
@@ -151,6 +159,9 @@ def validate_run_discovery_filters(
         program=program,
         site=site,
         organism=organism,
+        strain=tuple(strain or ()),
+        medium=tuple(medium or ()),
+        strain_medium_match=strain_medium_match,
         product=product,
         model_key=model_key,
         operation_mode=operation_mode,
@@ -303,17 +314,27 @@ def apply_run_discovery_filters[Statement: _Filterable](
         query = query.filter(Run.id.in_(matches))
     if filters.ids:
         query = query.filter(Run.id.in_(filters.ids))
-    if filters.statuses:
-        query = query.filter(Run.status.in_(filters.statuses))
-    else:
-        # Archived runs are hidden from the list and facets unless a caller names the status.
-        query = query.filter(Run.status != ARCHIVED_RUN_STATUS, ~failed_drop_draft())
+    query = query.filter(
+        ~failed_drop_draft(),
+        Run.status.in_(filters.statuses) if filters.statuses else Run.status != ARCHIVED_RUN_STATUS,
+    )
     if filters.experiment_id is not None:
         query = query.filter(Run.experiment_id == filters.experiment_id)
     if filters.unassigned:
         query = query.filter(Run.experiment_id.is_(None))
     if filters.flagged:
         query = query.filter(holds_flagged_point())
+    selections = [
+        func.lower(column).in_([func.lower(value) for value in values])
+        for column, values in (
+            (Run.strain, filters.strain),
+            (_metadata_text("medium"), filters.medium),
+        )
+        if values
+    ]
+    if selections:
+        combine = or_ if filters.strain_medium_match == "or" else and_
+        query = query.filter(combine(*selections))
     if filters.search is not None:
         pattern = f"%{escape_like(filters.search)}%"
         query = query.filter(
@@ -369,6 +390,9 @@ def apply_run_discovery_filters[Statement: _Filterable](
 # columns use.
 _RUN_SORT_EXPRESSIONS: dict[RunSortField, SQLColumnExpression[object]] = {
     "name": Run.name,
+    "strain": Run.strain,
+    "medium": _metadata_text("medium"),
+    "experiment_name": Experiment.name,
     "status": Run.status,
     "start_time": Run.run_start_ts_utc,
     "end_time": Run.run_end_ts_utc,
@@ -425,6 +449,8 @@ def run_summary_query(
             Run.experiment_id.label("experiment_id"),
             *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
             Run.operation_mode,
+            Run.strain,
+            _metadata_text("medium").label("medium"),
             Organism.scientific_name.label("organism"),
             _metadata_number("scale_l", Float).label("scale_l"),
             _metadata_number("seed", BigInteger).label("seed"),
@@ -448,7 +474,7 @@ def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
             grouped_value = _metadata_number_expression(metadata, field, Numeric)
         elif field == "seed":
             grouped_value = _metadata_number_expression(metadata, field, BigInteger)
-        elif field in {"organism", "operation_mode"}:
+        elif field in {"organism", "operation_mode", "strain"}:
             grouped_value = filtered_runs.c[field]
         else:
             grouped_value = _metadata_text_expression(metadata, field)

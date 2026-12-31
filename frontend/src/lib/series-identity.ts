@@ -35,7 +35,7 @@ export function acquisitionDetailLabel(acquisition: {
 export function observationOriginLabel(origin: ObservationOrigin): string {
   switch (origin.kind) {
     case 'source_cell':
-      return `Uploaded file · row ${origin.row_index} · ${origin.column_name}`;
+      return `Uploaded file · ${origin.cell ?? `row ${origin.row_index}`} · ${origin.column_name}`;
     case 'assay_result':
       return 'Uploaded file · sample';
     case 'manual_entry':

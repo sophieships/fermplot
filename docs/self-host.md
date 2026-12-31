@@ -24,6 +24,13 @@ Use Chrome or Firefox at **http://localhost:8080**. Older Safari versions can re
 secure cookies here. There is no default account. Mail is off. Send invitations privately.
 Keep using this directory. Protect `.fermplot` like a password.
 
+New installations can save comparisons and publish reports within the workspace.
+With at least 3 GiB free, setup allows 2 GiB of calculation evidence and leaves
+1 GiB free on the upload volume. Otherwise it prints the commands for setting a
+smaller allowance. Open **Metrics** to check approvals. When adding a metric, select its
+default unit, save it, then review the unit and missing-unit choice before approving
+it for all workspaces. [Upgrade policy](ops/scientific-readiness.md#first-install-and-upgrades).
+
 ## Connect from the bench
 
 **Lab HTTPS** requires OpenSSL. Ask IT to filter TCP 8443 outside the computer.
