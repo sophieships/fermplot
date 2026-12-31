@@ -216,6 +216,17 @@ def unique_assay_rows(
             kept.append(reading)
             continue
         previous = first.setdefault(tuple(text.items()), number)
+        if previous == number and reading.value_text is not None:
+            report.add(
+                LayoutRefusal(
+                    "not_detected", "Not detected", {"rule": "Not detected", "row": number}
+                ),
+                reading.analyte,
+                reading.value_text,
+                list(text).index("value"),
+                {},
+                str(time),
+            )
         if previous == number:
             kept.append(reading)
             continue

@@ -278,7 +278,7 @@ def test_a_decimal_comma_file_read_with_a_decimal_point_keeps_only_unambiguous_v
 
     result = execute(stress_bytes("decimal_comma_partial.csv"), layout, timezone=None)
 
-    assert [record["value_numeric"] for record in result["raw_records"]] == [50, 49]
+    assert [record["value_numeric"] for record in result["raw_records"]] == [None, 50, None, 49]
     (group,) = result["metadata"]["accounting"]["omissions"]
     assert [(item["cell"], item["text"]) for item in group["items"]] == [
         ("R2C2", "37,0"),

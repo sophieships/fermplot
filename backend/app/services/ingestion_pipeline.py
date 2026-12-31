@@ -1728,6 +1728,7 @@ class IngestionPipeline:
                     catalogue_fingerprint=unit_fingerprints[str(metric.id)],
                     species_fingerprints=unit_fingerprints,
                     value_numeric=row.value,
+                    value_text=row.value_text,
                     censoring=row.censoring,
                     method=row.method,
                     aliquot=row.aliquot,

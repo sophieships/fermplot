@@ -16,7 +16,14 @@ from app.core.assay_rows import (
     read_repeat_label,
     read_repeat_ordinal,
 )
-from app.core.layout_profile import Omissions, echo, unique_assay_rows
+from app.core.layout_profile import (
+    NONDETECTS,
+    CellRejected,
+    Omissions,
+    echo,
+    read_result,
+    unique_assay_rows,
+)
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.profiled_samples import ProfiledSamplesReader
 from app.core.quality import QUALITY_VALUES
@@ -272,7 +279,16 @@ def _parse_row(
     if not unit:
         raise AssayCSVError(f"Row {row_number}: unit is required")
     value_raw = row["value"].strip()
-    value = _parse_float(value_raw, row_number=row_number, field="value")
+    censoring = None
+    if value_raw.casefold() in NONDETECTS:
+        value = None
+    elif value_raw.startswith(("<", ">", "≤", "≥")):
+        try:
+            value, censoring = read_result(value_raw, ".")
+        except CellRejected as exc:
+            raise AssayCSVError(f"Row {row_number}: value {exc.rule}") from exc
+    else:
+        value = _parse_float(value_raw, row_number=row_number, field="value")
 
     (
         sample_time_hours,
@@ -288,6 +304,8 @@ def _parse_row(
         sample_code=sample_code,
         analyte=analyte,
         value=value,
+        censoring=censoring,
+        value_text=row["value"] if value is None else None,
         unit=unit,
         sample_name=_optional(row.get("sample_name", "")),
         sample_time_hours=sample_time_hours,
@@ -465,12 +483,13 @@ def parse_assay_csv(
         for results in repeated.values():
             if len(results) < 2:
                 continue
+            numeric = [r for r in results if r.value is not None and r.censoring is None]
             if original and len(
                 {
                     tuple((k, v) for k, v in original[r.row_number].items() if k != "value")
-                    for r in results
+                    for r in numeric
                 }
-            ) != len(results):
+            ) != len(numeric):
                 continue
             for ordinal, result in enumerate(results, 1):
                 result.repeat_ordinal = ordinal

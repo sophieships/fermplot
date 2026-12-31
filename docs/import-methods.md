@@ -9,7 +9,9 @@ Blank rows and rows outside the selection provide no evidence of coverage. A clo
 restart or a change of vessel still requires a corrected layout.
 
 The preview, run sources and every export manifest list omitted readings by reason with their
-original text and coordinates. A missing timestamp cannot be localized to a calculation
+original text and coordinates. When a time is known, an unreadable value retains
+its time and original text with no number. For an unreadable clock, increasing
+neighboring times bound its possible interval. A missing timestamp cannot be localized to a calculation
 window. The affected channel is therefore withheld across its full span from response and
 balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
 An omitted peak could otherwise lower a maximum by the entire observed range. No value
@@ -29,7 +31,7 @@ percentage points in unit `%`. Text such as `29%` already states percentage poin
 Plain cells among percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
-numeric censoring bounds and list non-detects. Compare warns when any sample of the metric was omitted.
+numeric censoring bounds and store non-detects as text at the sample time. Compare warns when any sample of the metric was omitted.
 
 ## Dates and elapsed time
 

@@ -253,7 +253,7 @@ def test_a_wrong_decimal_reaches_the_job_without_losing_other_readings(ingest_en
     ).json()
     (group,) = sources["data_sources"][0]["omissions"]
     assert group["items"][0]["text"] == "37.1"
-    assert [r[2] for r in _records(detail["id"]) if r[1] == TEMP] == [37.0, 37.2]
+    assert [r[2] for r in _records(detail["id"]) if r[1] == TEMP] == [37.0, None, 37.2]
 
 
 def test_a_nul_character_past_the_sniffed_prefix_fails_the_job_once(ingest_env, client):
