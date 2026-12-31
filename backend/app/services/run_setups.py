@@ -66,11 +66,21 @@ def _planned_conditions(db: Session, run: Run) -> list[str]:
     ]
 
 
+def _labels(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [label.strip() for label in value if isinstance(label, str) and label.strip()]
+
+
 def _snapshot(db: Session, run: Run) -> SetupSnapshot:
-    metadata = run.run_metadata or {}
+    metadata = {
+        key: value
+        for key, value in (run.run_metadata or {}).items()
+        if not isinstance(value, str) or value.strip()
+    }
     fields = SetupFields(
         strain=run.strain,
-        tags=metadata.get("tags") or [],
+        tags=_labels(metadata.get("tags")),
         medium=metadata.get("medium"),
         planned_feeds=metadata.get("planned_feeds"),
         temperature_c=metadata.get("temperature_c"),
@@ -115,10 +125,10 @@ def _snapshot(db: Session, run: Run) -> SetupSnapshot:
         operation_mode=run.operation_mode,
         timezone=run.timezone,
         recipes=recipes,
-        metrics=sorted(metrics.union(metadata.get("planned_metrics", []))),
+        metrics=sorted(metrics.union(_labels(metadata.get("planned_metrics")))),
         design_conditions=_planned_conditions(db, run)
         if run.experiment_id
-        else metadata.get("design_conditions", []),
+        else _labels(metadata.get("design_conditions")),
     )
 
 
