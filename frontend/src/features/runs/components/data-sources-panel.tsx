@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ImportOmissions } from '@/components/import-omissions';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
@@ -30,6 +30,9 @@ import { useClockAlignmentCommand } from '../hooks/use-clock-alignment-command';
 import { ALIGNMENT_DENIED } from '../lib/run-write';
 
 const SOURCES_PAGE_SIZE = 100;
+const SourceActions = lazy(async () => ({
+  default: (await import('@/components/source-actions')).SourceActions,
+}));
 
 interface DataSourcesPanelProps {
   runId: string;
@@ -41,7 +44,7 @@ function sourceLabel(source: RunDataSource): string {
 }
 
 function alignable(source: RunDataSource): boolean {
-  return source.origin_provenance === 'relative_frame';
+  return !source.removed && source.origin_provenance === 'relative_frame';
 }
 
 function ClockAlignmentControl({
@@ -139,6 +142,20 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                   <TableCell className="font-medium">
                     <div className="flex flex-wrap items-center gap-2">
                       {sourceLabel(source)}
+                      {source.removed && <Badge variant="outline">Removed</Badge>}
+                      {source.filename && (
+                        <Suspense fallback={<Skeleton className="h-8" />}>
+                          <SourceActions
+                            runId={runId}
+                            id={source.id}
+                            filename={source.filename}
+                            removed={source.removed}
+                            events={source.source_kind === 'events'}
+                            timeseries={source.source_kind === 'timeseries'}
+                            onChanged={onRunDataChanged}
+                          />
+                        </Suspense>
+                      )}
                       {source.rules_stale &&
                         source.source_profile &&
                         source.channel_rules_revision_id && (

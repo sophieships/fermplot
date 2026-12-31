@@ -86,6 +86,7 @@ from app.services.assay_samples import (
     AssaySampleRefused,
     create_imported_sample,
     reconcile_assay_sample,
+    reported_sample_fields,
     sample_metadata_snapshot,
 )
 from app.services.attempt_lease import AttemptProgress
@@ -1705,6 +1706,7 @@ class IngestionPipeline:
                     .filter(Sample.run_id == run_id, Sample.sample_code == row.sample_code)
                     .one_or_none()
                 )
+                reported = reported_sample_fields(self._db, sample, sample_metadata)
                 try:
                     if sample is not None:
                         self._reconcile_assay_sample(
@@ -1733,7 +1735,7 @@ class IngestionPipeline:
                     raise AssayRowResolutionError(
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
-                self._stage_sample_import(sample, job, data_source_id)
+                self._stage_sample_import(sample, job, data_source_id, reported)
                 samples_by_code[row.sample_code] = sample
 
             correction = corrected.get((sample.id, metric.id, row.repeat_identity))
@@ -1843,10 +1845,13 @@ class IngestionPipeline:
             },
         )
 
-    def _stage_sample_import(self, sample: Sample, job: IngestionJob, data_source_id: str) -> None:
+    def _stage_sample_import(
+        self, sample: Sample, job: IngestionJob, data_source_id: str, reported: dict[str, Any]
+    ) -> None:
         """Persist the association without transferring ownership of the physical sample."""
         self._db.add(
             SampleImport(
+                reported=reported,
                 sample_id=sample.id,
                 data_source_id=data_source_id,
                 ingestion_job_id=job.id,

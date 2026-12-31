@@ -188,6 +188,9 @@ from app.models.channels import (
 from app.models.channels import (
     MeasurementPointOverride as MeasurementPointOverride,
 )
+from app.models.channels import (
+    RemovedSourceRow as RemovedSourceRow,
+)
 from app.models.clock_alignment import SourceClockAlignment as SourceClockAlignment
 from app.models.command_receipts import (
     CommandReceipt as CommandReceipt,
@@ -248,9 +251,6 @@ from app.models.core import (
 )
 from app.models.core import (
     Sample as Sample,
-)
-from app.models.core import (
-    SampleImport as SampleImport,
 )
 from app.models.core import (
     ScientificCatalogEpoch as ScientificCatalogEpoch,
@@ -534,6 +534,9 @@ from app.models.runs import (
 from app.models.runs import RunTemplate as RunTemplate
 from app.models.runs import (
     SeedLink as SeedLink,
+)
+from app.models.sample_imports import (
+    SampleImport as SampleImport,
 )
 from app.models.source_file_batches import (
     BatchFileOutcome as BatchFileOutcome,

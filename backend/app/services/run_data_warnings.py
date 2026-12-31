@@ -32,7 +32,11 @@ def _canonical_job_step_details(
             actor,
         )
         .join(DataSource, IngestionJob.data_source_id == DataSource.id)
-        .filter(DataSource.run_id == run_id, IngestionJob.status == "completed")
+        .filter(
+            DataSource.removed_at.is_(None),
+            DataSource.run_id == run_id,
+            IngestionJob.status == "completed",
+        )
         .ext(distinct_on(IngestionJob.data_source_id))
         .order_by(
             IngestionJob.data_source_id,

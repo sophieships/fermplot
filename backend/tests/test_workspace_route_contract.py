@@ -99,6 +99,7 @@ def test_every_read_operation_has_one_scope_classification():
     } | {
         # POST paths that read: the body carries the selection, and nothing is written.
         "POST /api/upload/file-kind",
+        "POST /api/data-sources/{data_source_id}/change/preview",
         "POST /api/runs/compare",
         "POST /api/runs/compare/metrics",
         "POST /api/runs/export.xlsx",

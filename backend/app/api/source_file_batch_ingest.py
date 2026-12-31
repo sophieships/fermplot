@@ -129,7 +129,7 @@ def _place(
         if run is None:
             raise NotVisible()
         if (
-            find_duplicate_datasource(db, str(run.id), staged.checksum, interpretation.fingerprint)
+            find_duplicate_datasource(db, run, staged.checksum, interpretation.fingerprint)
             is not None
         ):
             raise Refusal(RefusalKind.CONFLICT, "source_already_in_run")

@@ -27,6 +27,8 @@ from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Acquisition,
+    AcquisitionSourceSegment,
+    DataSource,
     Experiment,
     ExperimentReferenceRun,
     MeasurementType,
@@ -279,6 +281,14 @@ def _acquisitions(
         Acquisition.channel_label,
         Acquisition.technical_replicate_label,
     ).where(Acquisition.workspace_id == workspace_id, Acquisition.run_id == run_id)
+    segments = (
+        select(AcquisitionSourceSegment.id)
+        .join(DataSource, DataSource.id == AcquisitionSourceSegment.data_source_id)
+        .where(AcquisitionSourceSegment.acquisition_id == Acquisition.id)
+    )
+    query = query.where(
+        or_(~segments.exists(), segments.where(DataSource.removed_at.is_(None)).exists())
+    )
     if source_kind is not None:
         query = query.where(Acquisition.source_kind == source_kind)
     return _search(

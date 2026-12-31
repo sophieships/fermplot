@@ -1040,10 +1040,11 @@ class ProcessPhase(Base):
 
 
 class DataSourceKind(StrEnum):
-    """Which pipeline owns a data source's rows; set at creation and never changed."""
+    """The immutable pipeline that owns the rows."""
 
     TIMESERIES = "timeseries"
     ASSAY = "assay"
+    EVENTS = "events"
 
 
 class DataSourceOriginProvenance(StrEnum):
@@ -1060,7 +1061,7 @@ class DataSource(Base):
         run_id: Parent run.
         uploaded_file_id: Uploaded file backing this source, if any.
         source_type: Source transport kind (csv_upload, api_import, historian, lims).
-        source_kind: Owning pipeline (``timeseries`` or ``assay``).
+        source_kind: Owning pipeline.
         interpretation_timezone: Declared IANA zone used for naive timestamps.
         timestamp_policy: Enumerated timestamp grammar and DST policy identifier.
         parser_version: Parser implementation identifier.
@@ -1094,6 +1095,11 @@ class DataSource(Base):
             "(channel_rules_revision_id IS NULL) = (source_profile_revision_id IS NULL)",
             name="chk_data_sources_channel_rules_profiled",
         ),
+        ForeignKeyConstraint(
+            ["replaced_by_id", "workspace_id"],
+            ["data_sources.id", "data_sources.workspace_id"],
+            name="fk_replacement_owner",
+        ),
         CheckConstraint(LAYOUT_FINGERPRINT_CHECK, name="chk_data_sources_layout_fingerprint"),
         Index(
             "ix_data_sources_run_checksum_interpretation",
@@ -1101,7 +1107,7 @@ class DataSource(Base):
             "checksum",
             "interpretation_fingerprint",
             unique=True,
-            postgresql_where=text("checksum IS NOT NULL"),
+            postgresql_where=text("checksum IS NOT NULL AND removed_at IS NULL"),
         ),
         UniqueConstraint("id", "workspace_id", name="uq_data_sources_id_workspace"),
         UniqueConstraint("id", "run_id", "workspace_id", name="uq_data_sources_id_run_workspace"),
@@ -1147,6 +1153,9 @@ class DataSource(Base):
         UUID(as_uuid=True),
         nullable=True,
     )
+    replaced_by_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    replacement_group: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    removed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
     source_type: Mapped[str] = mapped_column(String(50), nullable=False)
     source_kind: Mapped[str] = mapped_column(
         Text,
@@ -1690,32 +1699,6 @@ class Sample(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
-    )
-
-
-class SampleImport(Base):
-    """Source generation association for a stable run-scoped physical sample.
-
-    Attributes:
-        sample_id: Stable physical sample identity.
-        ingestion_job_id: Import generation that reported this sample.
-        data_source_id: Source associated with the import generation.
-    """
-
-    __tablename__ = "sample_imports"
-    __table_args__ = (
-        Index("idx_sample_imports_ingestion_job_id", "ingestion_job_id"),
-        Index("idx_sample_imports_data_source_id", "data_source_id"),
-    )
-
-    sample_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("samples.id", ondelete="CASCADE"), primary_key=True
-    )
-    ingestion_job_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("ingestion_jobs.id", ondelete="CASCADE"), primary_key=True
-    )
-    data_source_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="CASCADE"), nullable=False
     )
 
 

@@ -48,6 +48,7 @@ class IngestionJobDetail(ResponseModel):
     failure_kind: Optional[str] = None
     error_code: Optional[str] = None
     safe_error_message: Optional[str] = None
+    removed: bool = False
     retry_allowed: bool = False
     result: Optional["IngestionResult"] = None
     curation_action_id: str | None = None

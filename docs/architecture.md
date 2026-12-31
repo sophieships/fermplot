@@ -196,12 +196,7 @@ flowchart LR
   retaining the original uploaded source file. An unresolved unit can be stored for
   display. An incompatible unit is still rejected. Run data keeps reported readings
   separate from eligible series so scientific queries cannot request them by accident.
-- A channel without an assigned metric belongs to the same workspace, source
-  mapping and acquisition as any other channel. Its private column label never enters
-  the shared catalogue. PostgreSQL requires the source mapping and forbids a metric
-  version, unit binding, review or evidence until reprocessing assigns the metric.
-  Only the run plot and export include those channels. A saved layout decision is
-  scoped to the source workspace and the parser, header, column and units.
+  [Unassigned channels](import-methods.md#unassigned-channels) retain their workspace and source mapping.
 - **Run origin:** `runs.origin_ts_utc` is the instant elapsed hours count from. A person
   declares it, or a successful ingestion derives it from the earliest timestamp in its
   file; a derived origin never replaces a declared one. The first derived origin gives
@@ -243,6 +238,19 @@ flowchart LR
   `GET /api/runs/{run_id}/superseded-snapshots/{job_id}` remain refused). Every export logs
   an `AuditAction.EXPORT` row recording both the owning human principal and, when delegated,
   the delegated credential ID and fingerprint.
+- **Taking out an import.** Preview locks the run then the source and rolls back.
+  Confirmation repeats the checks, records the reason and advances the revision.
+  Removed rows stay outside live tables until restored with their IDs and overrides.
+  Uploads and jobs remain in history. A withdrawn file can be uploaded again.
+  Direct and folder uploads follow moves and replacements to the live source.
+  Other imports or results keep a sample live. Each import records its fields so
+  removal preserves shared fields and corrections. Reprocess legacy assays first.
+  Without a derived zero, timestamped samples recover supplied hours. A returning
+  zero reprojects sample and phase hours. A first import checks supplied hours.
+  Pins and seed links stay with the run. Event files group all sheets by run and
+  filename, retaining row evidence. Linked events block removal.
+  See [withdrawing and restoring files](import-methods.md#withdrawing-and-restoring-files)
+  for the effect on derived time zero and saved results.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.
@@ -304,3 +312,20 @@ and served by nginx (routing `/api` to FastAPI and fallback paths to `index.html
 workspace data is fetched client-side through TanStack Query with per-resource revisioned
 key factories, generated OpenAPI response types, and shared receipt/idempotency hooks
 ([`frontend/README.md`](../frontend/README.md)).
+
+### Comparing daily exports
+
+A scientist can check a newer time-series file against an existing source. Matching
+requires the same interpretation, columns, metrics and units. The comparison uses each
+column's original instant or elapsed hour and its reported value before curation.
+Repeated times in one column cannot be paired unambiguously. The review counts
+additions, omissions and changes, and shows old and new values for the first 200 changes. Confirmation either
+keeps both acquisitions or withdraws the earlier generation and reapplies point edits,
+quality marks and deviation notes only to unchanged readings. Kept column mappings
+follow the interpretation. A declared clock alignment stays with the old source.
+Restoring a replaced file withdraws its replacement in the same command.
+
+Moving a file locks both runs in ID order, imports the original bytes with the stored
+interpretation into the destination and withdraws the original generation. Both run
+revisions change together. The original source keeps its run-specific curation.
+Restoring it reverses the move across both runs.
