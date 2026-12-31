@@ -41,11 +41,13 @@ function OptionHint({
 }
 
 function reviewHeading(question: LayoutQuestion) {
+  if (question.options[0]?.id.startsWith('rows')) return 'Which table should be read?';
   if (question.options[0]?.id.startsWith('apply')) return 'Which column gives sensor quality?';
+  if (question.options[0]?.id === 'controls') return 'Leave out blanks, standards and controls?';
   if (question.options[0]?.id === 'flag') return 'How should these quality codes be read?';
   if (question.options[0]?.id === 'zero_bad') return 'What do the quality codes mean?';
   if (question.options[0]?.id === 'omit') return 'Are these missing readings?';
-  if (question.options[0]?.id === 'reject') return 'Read rejected results?';
+  if (question.options[0]?.id === 'reject') return 'Leave out rejected injections?';
   if (question.options[0]?.id === 'unplaced') return 'No vessel named · where does this column go?';
   if (question.options[0]?.id === 'vessels') return 'Which columns belong to each vessel?';
   const fields = question.options[0]?.sets;
@@ -115,6 +117,7 @@ export function LayoutReviewQuestion({
             <input
               type="radio"
               name={key}
+              disabled={Object.keys(option.sets).length === 0 && !option.table}
               value={option.id}
               checked={heading !== undefined && answers[key] === option.id}
               onChange={() => {
@@ -124,6 +127,13 @@ export function LayoutReviewQuestion({
             />
             <span>
               {option.label}
+              {Object.keys(option.sets).length === 0 && !option.table && (
+                <span className="block text-xs text-muted-foreground">
+                  {option.id === 'time_of_day'
+                    ? 'Add the date and time zone.'
+                    : 'This layout cannot read that choice.'}
+                </span>
+              )}
               <OptionHint
                 kind={question.kind}
                 optionId={option.id}

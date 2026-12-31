@@ -21,6 +21,7 @@ from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, TableLayout, WorkbookContainer
+from app.core.layout_profile.joint_keys import joint_key
 from app.core.layout_profile.record_batch import RecordBatch, RecordBuffer
 from app.core.layout_profile.records import header_rows, place_records, raw_record, table_metadata
 from app.core.layout_profile.refusal import (
@@ -80,6 +81,7 @@ class _Execution:
         self.values = [index for index in profile.positions("value") if index not in unread]
         self.identifier_positions = profile.positions("identifier")
         self.key_position = next(iter(profile.positions("series_key")), None)
+        self.keys = joint_key(profile.columns)
         self.tag_position = next(iter(profile.positions("tag")), None)
         self.unit_position = next(iter(profile.positions("unit")), None)
         self.units = wide_units(profile, table, self.missing)
@@ -202,7 +204,7 @@ class _Execution:
                 text,
                 "series_key",
             )
-        return text.strip()
+        return self.keys.read(index, cells, text.strip()) if self.keys else text.strip()
 
     def _selected(self, index: int, cells: Sequence[Cell]) -> bool:
         key = self.series_key(index, cells)

@@ -2,6 +2,7 @@
 
 import re
 
+from app.core.gas_references import is_setpoint_label
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import Cells, TimeTyping, is_number
@@ -39,10 +40,13 @@ def identifier_question(
     long: bool,
     filled: list[Cells],
     decimal: str,
+    header: tuple[str, ...],
 ) -> Question:
     named = {f"columns.{p}": {"role": "identifier"} for p in constants}
     options = [Option("identifier", "Identifier", named)]
-    sets: dict[str, dict[str, dict[str, str | int]]] = {k: {} for k in ("value", "unread")}
+    sets: dict[str, dict[str, dict[str, str | int]]] = {
+        k: {} for k in ("value", "setpoint", "unread")
+    }
     evidence = []
     for p in constants:
         path = f"columns.{p}"
@@ -55,6 +59,10 @@ def identifier_question(
             fitting = clocks_for(p, clocks)
             if len(fitting) == 1:
                 sets["value"][path] = {"role": "value", "time_column": fitting[0]}
+            if is_setpoint_label(header[p]) or re.search(
+                r"(?<![a-z])target(?![a-z])", header[p], re.I
+            ):
+                sets["setpoint"][path] = {"role": "unread", "reason": "setpoint"}
     options.extend(Option(key, key.title(), roles) for key, roles in sets.items() if roles)
     return Question(
         "", "identifier", tuple(constants), tuple(options), tuple(evidence), per_column=True

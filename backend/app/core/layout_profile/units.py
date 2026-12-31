@@ -39,8 +39,9 @@ TIME_UNITS: dict[str, ElapsedUnit] = {
         ("d", "day", "days", "día", "días", "jour", "jours", "dag", "dage", "tag", "tage"), "d"
     ),
 }
-_BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+(?:\(s\)|\.)?)\s*[)\]]")
-_WORD = re.compile(r"[A-Za-z]{2,}")
+_BRACKETED = re.compile(r"[(\[]\s*([^\W\d_]+(?:\(s\)|\.)?)\s*[)\]]")
+_WORD = re.compile(r"[^\W\d_]{2,}")
+_SUFFIX = re.compile(r"[ _]([dh])$")
 _BRACKETS = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
 
@@ -95,11 +96,16 @@ def header_unit(header: str) -> ElapsedUnit | None:
         unit = time_unit(token)
         if unit is not None:
             return unit
-    for token in _WORD.findall(words):
-        unit = TIME_UNITS.get(token.casefold())
+    for match in _WORD.finditer(words):
+        if re.search(r"(?:[/^·*]|\bper)\s*$", words[: match.start()], re.I) or re.match(
+            r"\s*(?:[/^·*]|-?\d)", words[match.end() :]
+        ):
+            continue
+        unit = TIME_UNITS.get(match[0].casefold())
         if unit is not None:
             return unit
-    return None
+    suffix = _SUFFIX.search(header.strip())
+    return TIME_UNITS[suffix[1]] if suffix else None
 
 
 def clock_name(header: str, scale: ElapsedUnit) -> str:

@@ -94,6 +94,10 @@ class SheetTable:
         self.header_index, self.left, self.groups = (
             (0, 0, None) if profile.header.unnamed else self._find_header(profile)
         )
+        if (end := profile.header.end_row) is not None:
+            self.sections = SectionRead(
+                self.header_index, min(self.total_rows, end), (), frozenset()
+            )
         for row in range(self.header_index, self.header_index + self.header_rows):
             for position in range(len(self.find)):
                 self._checked(row, position, "header")

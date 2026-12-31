@@ -479,6 +479,10 @@ def read_table(data: bytes, profile: TableLayout, container: DelimitedContainer)
             units=units,
             data_start=start,
             records=profile.unread_rows,
+            data_end=profile.header.end_row,
+            sections=SectionRead(header_index, profile.header.end_row, (), frozenset())
+            if profile.header.end_row is not None
+            else None,
         )
     found = find_blocks(lines, delimiter, profile.blocks.markers())
     located = _declared_blocks(found, profile.blocks)

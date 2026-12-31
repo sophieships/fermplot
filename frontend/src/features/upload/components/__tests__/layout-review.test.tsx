@@ -142,11 +142,7 @@ it('explains how to repair a missing time column without offering a dead-end cho
 
 it('names the answer no profile reads and previews nothing', async () => {
   openReview();
-  fireEvent.click(await screen.findByRole('radio', { name: /^Month first/ }));
-
-  expect(approveButton()).toHaveAccessibleDescription(
-    'Cannot use “Month first”. Choose another option or edit the file.'
-  );
+  expect(await screen.findByRole('radio', { name: /^Month first/ })).toBeDisabled();
   expect(previewed(api)).toEqual([]);
 });
 
@@ -364,10 +360,9 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
   openReview();
   const question = await screen.findByRole('group', { name: 'Rows with no time' });
 
-  fireEvent.click(within(question).getByRole('radio', { name: 'Read rows labelled BC12_Feed' }));
-  expect(approveButton()).toHaveAccessibleDescription(
-    'Cannot use “Read rows labelled BC12_Feed”. Choose another option or edit the file.'
-  );
+  expect(
+    within(question).getByRole('radio', { name: /^Read rows labelled BC12_Feed/ })
+  ).toBeDisabled();
   expect(previewed(api)).toEqual([]);
   fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
 

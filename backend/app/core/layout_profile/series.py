@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from itertools import chain, combinations, islice
+from itertools import chain, islice
 
 from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
 from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
 from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.joint_keys import combined
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
 
 MAX_CANDIDATES = 12
-MAX_PAIRED = 6
+_GROUP = re.compile(r"^(?:site|block|strain|replicate)(?:[ _-]?(?:id|no|number))?$", re.I)
 EVIDENCE_BREAKS = 5
 _NO_MARKERS: frozenset[str] = frozenset()
 
@@ -63,7 +65,10 @@ def series_question(
                 continue
             yield (position, None if tag is None else cells[tag].strip()), moment(when)
 
-    distinct: dict[int, dict[str, None]] = {c: {} for c in candidates}
+    identifiers = [
+        i for i, h in enumerate(header) if VESSEL_NAME.fullmatch(h) or _GROUP.fullmatch(h)
+    ]
+    distinct: dict[int, dict[str, None]] = {c: {} for c in [*candidates, *identifiers]}
     last: dict[Clock, tuple[float, list[str]]] = {}
     shown: dict[Clock, list[Cell]] = {}
     explained: Counter[int] = Counter()
@@ -89,6 +94,18 @@ def series_question(
                     if cells[c].strip() != previous[1][c].strip():
                         explained[c] += 1
             last[clock] = when, cells
+    group = [c for c in identifiers if len(distinct[c]) > 1] or identifiers[:1]
+    if group and (restart or len(group) > 1) and all("" not in distinct[c] for c in group):
+        starts = []
+        prior = {}
+        for i, row in sheet.all_rows():
+            key = tuple(row[c].strip() for c in group)
+            for (clock, _), when in instants(i, row):
+                if when == 0 and prior.get((key, clock), 0) > 0:
+                    starts.append(i)
+                prior[key, clock] = when
+        if starts or len(group) > 1:
+            return combined(sheet.all_rows(), header, group, starts)
     named = {
         c
         for c in candidates
@@ -141,10 +158,6 @@ def series_question(
             }
             options.append(Option(f"{c}:{key}", f"{header[c]} = {key}", sets, explained[c]))
     if not viable:
-        paired = [pair for pair in combinations(pool[:MAX_PAIRED], 2) if clean(pair)]
-        for a, b in paired:
-            # A clean pair must distinguish every consecutive break.
-            options.append(Option(f"{a}+{b}", f"{header[a]} + {header[b]}", {}, breaks))
         for c in pool:
             options.append(Option(f"{c}", header[c], {}, explained[c]))
     options.append(

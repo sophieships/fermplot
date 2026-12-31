@@ -19,7 +19,7 @@ UNIT_CHARS = 50
 SERIES_LABEL_CHARS = 100
 
 ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other", "flag", "side", "labview_comment"]
+UnreadReason = Literal["text", "comment", "other", "setpoint", "flag", "side", "labview_comment"]
 TimestampFormat = Literal[
     "iso8601",
     "dd.mm.yyyy hh:mm:ss",
@@ -128,6 +128,11 @@ class SeriesKeyColumn(GrammarModel):
     """A column whose value names the series a row belongs to."""
 
     role: Literal["series_key"]
+
+    parts: tuple[Annotated[int, Field(ge=0)], ...] = Field(default=(), exclude_if=lambda v: not v)
+    restarts: tuple[Annotated[int, Field(ge=0)], ...] = Field(
+        default=(), exclude_if=lambda v: not v
+    )
 
 
 class TagColumn(GrammarModel):

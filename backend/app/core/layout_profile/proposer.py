@@ -15,6 +15,7 @@ from app.core.layout_profile.column_names import (
     UNIT_NAME,
     VALUE_NAME,
     VESSEL_NAME,
+    check_raw,
     metadata,
     possible_key,
 )
@@ -28,6 +29,7 @@ from app.core.layout_profile.proposal import (
     Proposal,
     Question,
     QuestionKind,
+    Table,
     across_question,
     numbered,
 )
@@ -363,6 +365,7 @@ class _Draft:
         self.questions.extend(time_questions(typings))
         clocks = {p: typing.clock for p, typing in typings.items() if typing.clock is not None}
         stamped = {p for p, clock in clocks.items() if isinstance(clock, Timestamp)}
+        check_raw(self.find, bool(clocks))
         tag, values = self._shape(numbers, texts, empty, sorted(clocks))
         long = tag is not None
         keyed = set()
@@ -386,7 +389,14 @@ class _Draft:
         self._assign(values, sorted(clocks), stamped, long)
         if constants:
             self.questions.append(
-                identifier_question(constants, sorted(clocks), long, self.filled, self.decimal)
+                identifier_question(
+                    constants,
+                    sorted(clocks),
+                    long,
+                    self.filled,
+                    self.decimal,
+                    self.find,
+                )
             )
         if self.mixed:
             self._mixed_decimal(numbers, texts, sorted(clocks))
@@ -396,6 +406,10 @@ class _Draft:
             for p in [*(p for p in numbers if self._whole(p)), *texts]
             if p not in keyed
             and (len(self.filled[p]) == complete or VESSEL_NAME.fullmatch(self.find[p]))
+            and not (
+                UNIT_NAME.fullmatch(self.find[p])
+                and any(TAG_NAME.search(n) or VALUE_NAME.fullmatch(n) for n in self.find)
+            )
             and possible_key(self.find[p], self.filled[p])
             and p not in asked
         ]
@@ -425,6 +439,19 @@ def propose_sheet(sheet: Sheet) -> Proposal:
     builder = _Draft(sheet)
     if sheet.header_index < 0:
         return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)
+    if sheet.end_row is not None:
+        builder.fields["header.end_row"] = sheet.end_row
+    if sheet.tables:
+        choices = [
+            Option(
+                f"rows{first}",
+                f"Rows {first + 1}–{end}",
+                {"header.end_row": end} if first == sheet.header_index else {},
+                table=Table(None, first + 1),
+            )
+            for first, end in sheet.tables
+        ]
+        builder._ask("shape", (), choices, ())
     draft = builder.proposal()
     if sheet.across is not None:
         return across_question(

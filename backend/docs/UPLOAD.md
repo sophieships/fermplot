@@ -139,9 +139,17 @@ The preview and confirmation routes are documented in OpenAPI under
   Check **Left out of readings** for comments and identifiers. A time series does
   not store sample names as assay identities. A long table with a tag, a value and
   an engineering unit uses each row's unit for that tag.
-  Check the time scale on a LabVIEW X axis and confirm whether to exclude results
-  marked rejected in the validation column. Repeated key-value preambles between
-  tables appear as metadata ranges in the table selection.
+  Confirm the time scale on a LabVIEW X axis. Pair a slash-separated date
+  with an explicit UTC clock and choose day or month first when both fit.
+  Instrument acquisition, integration and retention times describe the assay.
+  Supply the sample collection time for the process curve. Use the original
+  readings for a table that reports means, standard deviations and counts.
+  Use **Setpoint** to leave out a constant target. Check the rows labeled as
+  blanks, standards, controls or rejected injections in the preview.
+  Choose the table by its source rows or columns. Tables can start below
+  instrument notes. When a well name repeats on different plates, select
+  plate and well together. A return to zero within a vessel starts a new run.
+  Repeated key-value preambles appear as metadata ranges in table selection.
   A named quality column applies to its measurement. A single generic quality
   column applies to the whole row. If each measurement has a separate quality
   column directly after it, the columns pair in that order. Bad readings are

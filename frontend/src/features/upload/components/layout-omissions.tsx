@@ -20,6 +20,16 @@ export function LayoutOmissions({
       ? pairs.flatMap((pair: unknown) => (Array.isArray(pair) ? [pair[1]] : []))
       : []
   );
+  for (const value of Object.values(fields)) {
+    const role = asRecord(value);
+    if (role?.role === 'series_key' && Array.isArray(role.parts)) {
+      for (const part of role.parts) used.add(part);
+    }
+  }
+  for (const value of Object.values(fields)) {
+    const time = asRecord(asRecord(value)?.time);
+    if (typeof time?.clock_column === 'number') used.add(time.clock_column);
+  }
   const excluded = headers.flatMap((name, position) => {
     if (used.has(position)) return [];
     const column = asRecord(fields[`columns.${position}`]);
@@ -31,11 +41,13 @@ export function LayoutOmissions({
     const reason =
       column.role === 'identifier'
         ? 'identifier check only'
-        : column.reason === 'comment'
-          ? 'comment'
-          : column.reason === 'text'
-            ? 'text or identifier'
-            : 'excluded by layout';
+        : column.reason === 'setpoint'
+          ? 'setpoint'
+          : column.reason === 'comment'
+            ? 'comment'
+            : column.reason === 'text'
+              ? 'text or identifier'
+              : 'excluded by layout';
     return [
       <li key={position}>
         {location} · {String(name) || 'Unnamed'} · {reason}
