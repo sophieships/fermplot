@@ -12,7 +12,13 @@ from sqlalchemy.orm import Session
 from app.auth import assert_record_revision
 from app.core.clock import transaction_time
 from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.layout_profile import LayoutProfile, fingerprint_layout
+from app.core.layout_profile import (
+    LayoutProfile,
+    LayoutRefusal,
+    fingerprint_layout,
+    read_file,
+    unreviewed_quality,
+)
 from app.core.sample_order import SampleOrder
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
@@ -163,15 +169,22 @@ def check_upload_revision(
     workspace_id: UUID,
     revision_id: UUID,
     checksum: str,
+    path: Path,
     *,
     split_series: set[str] | None = None,
 ) -> SourceProfileRevision:
     """Check the uploaded bytes against a live approval and hold it through publication."""
     revision = approved_revision(db, workspace_id, revision_id, hold=True)
     layout = revision_layout(revision)
-    if (revision.example_sha256 != checksum and requires_series_review(layout)) or (
-        split_series is not None and unreviewed_block(layout, split_series)
-    ):
+    review = split_series is not None and unreviewed_block(layout, split_series)
+    if revision.example_sha256 != checksum and not review:
+        try:
+            review = requires_series_review(layout) or unreviewed_quality(
+                layout, read_file(path.read_bytes(), layout)
+            )
+        except LayoutRefusal:
+            review = True
+    if review:
         raise Refusal(
             RefusalKind.CONFLICT,
             "source_profile_series_review_required",

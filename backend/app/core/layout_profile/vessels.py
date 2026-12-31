@@ -16,8 +16,26 @@ _VESSEL = re.compile(
 
 
 def vessel_label(name: str) -> str | None:
+    if re.fullmatch(r"[A-P](?:0?[1-9]|1[0-9]|2[0-4])", name, re.I):
+        return name
+    if re.search(r"(?:\d|\b)[ _-]*(?:valve|level|weight|pump)\b", name, re.I) or re.fullmatch(
+        r"V\d+\s*[\[(]%[\])]", name, re.I
+    ):
+        return None
     matches = _VESSEL.findall(name)
     return matches[0] if len({title_key(m) for m in matches}) == 1 else None
+
+
+def value_roles(draft: Proposal, *, all_options: bool = False) -> dict[int, dict[str, Any]]:
+    choices = [
+        o.sets for q in draft.questions if all_options or q.kind == "time_column" for o in q.options
+    ]
+    return {
+        int(path[8:]): role
+        for source in [draft.fields, *choices]
+        for path, role in source.items()
+        if path.startswith("columns.") and role.get("role") == "value"
+    }
 
 
 def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
@@ -25,32 +43,45 @@ def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
         draft.fields.get("shape") != "wide"
         or sheet.sections
         or sheet.records
-        or any(q.kind in {"series", "shape", "time_column", "unread_rows"} for q in draft.questions)
+        or any(
+            q.kind == "series" or any(o.sets.get("shape") == "long" for o in q.options)
+            for q in draft.questions
+        )
     ):
         return draft
-    values = {
-        int(path[8:]): role
-        for path, role in draft.fields.items()
-        if path.startswith("columns.") and role["role"] == "value"
-    }
+    values = value_roles(draft)
     if len(values) < 2:
         return draft
     names = sheet.header
     groups: dict[str, list[int]] = {}
     spellings: dict[str, str] = {}
+    conflict = set()
     for position, role in values.items():
-        name = vessel_label(names[position]) or vessel_label(names[role["time_column"]])
-        if name is None:
-            break
-        label = spellings.setdefault(title_key(name), name)
-        groups.setdefault(label, []).append(position)
-    else:
-        if len(groups) > 1:
-            return _offer(draft, sheet, values, groups)
+        clock = role["time_column"]
+        own = vessel_label(names[position])
+        clock_name = vessel_label(names[clock])
+        if own is not None and clock_name is not None and title_key(own) != title_key(clock_name):
+            conflict.add(clock)
+    for position, role in values.items():
+        clock = role["time_column"]
+        if clock in conflict:
+            clock_name = vessel_label(names[clock])
+            assert clock_name is not None
+            label = spellings.setdefault(title_key(clock_name), clock_name)
+            groups.setdefault(label, [])
+        name = vessel_label(names[position]) or (
+            vessel_label(names[clock]) if clock not in conflict else None
+        )
+        if name is not None:
+            label = spellings.setdefault(title_key(name), name)
+            groups.setdefault(label, []).append(position)
+    if len(groups) > 1:
+        return _offer(draft, sheet, values, groups)
     if sheet.groups is not None and all(sheet.groups[p] for p in values):
         groups = {}
         for p in values:
-            groups.setdefault(sheet.groups[p], []).append(p)
+            name = sheet.groups[p]
+            groups.setdefault(spellings.setdefault(title_key(name), name), []).append(p)
         titles = {
             tuple(names[p].removeprefix(f"{name} / ") for p in positions)
             for name, positions in groups.items()
@@ -71,11 +102,12 @@ def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
 def _offer(
     draft: Proposal, sheet: Sheet, values: dict[int, dict[str, Any]], groups: dict[str, list[int]]
 ) -> Proposal:
-    first = next(iter(groups))
+    first = next(label for label, positions in groups.items() if positions)
+    missing = tuple(sorted(set(values).difference(*groups.values())))
     sets: dict[str, Any] = {"series": {"select": first}}
     for label, positions in groups.items():
         for p in positions:
-            sets[f"columns.{p}"] = {**values[p], "series": label}
+            sets[f"columns.{p}"] = {"series": label}
     options = [Option("vessels", f"Separate vessels · preview {first}", sets)]
     if len({sheet.header[p] for p in values}) == len(values):
         options.append(Option("one", "All measurements belong to one run", {"series": None}))
@@ -85,4 +117,19 @@ def _offer(
         for p in positions
     )
     question = Question("vessels", "series", tuple(values), tuple(options), evidence[:12])
-    return replace(draft, questions=(*draft.questions, question))
+    questions = [*draft.questions, question]
+    if missing:
+        choices = [
+            Option(
+                "unplaced",
+                "Leave out",
+                {f"columns.{p}": {"role": "unread", "reason": "other"} for p in missing},
+            )
+        ]
+        for i, label in enumerate(groups):
+            assign = {f"columns.{p}": {"series": label} for p in missing}
+            choices.append(Option(f"place{i}", label, assign))
+        questions.append(
+            Question("placement", "series", missing, tuple(choices), (), per_column=True)
+        )
+    return replace(draft, questions=tuple(questions))

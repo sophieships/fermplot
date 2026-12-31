@@ -6,10 +6,11 @@ import re
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.clock_questions import time_questions
+from app.core.layout_profile.clock_questions import resolve_temps, time_questions
 from app.core.layout_profile.column_names import (
     COMMENT_NAME,
     ROLE_NAME,
+    SAMPLE_NAME,
     TAG_NAME,
     UNIT_NAME,
     VALUE_NAME,
@@ -76,7 +77,7 @@ class _Draft:
 
     def __init__(self, sheet: Sheet) -> None:
         self.quality = QualityReview(sheet)
-        self.sheet = sheet = self.quality.readings()
+        self.sheet = sheet
         self.find = sheet.header
         container = sheet.container.model_dump(mode="json")
         self.fields: dict[str, Any] = {
@@ -303,6 +304,7 @@ class _Draft:
         numbers: list[int] = []
         texts: list[int] = []
         empty: list[int] = []
+        names: list[int] = []
         for p, header in enumerate(self.find):
             cells = self.filled[p]
             stored = self.sheet.times.get(p)
@@ -315,13 +317,22 @@ class _Draft:
             )
             if p in self.quality.columns or (self.sheet.records and p == self.sheet.records.column):
                 self._set(p, _UNREAD_TEXT)
+            elif (
+                VESSEL_NAME.fullmatch(header.split(" / ")[-1]) and not self._constant(p)
+            ) or SAMPLE_NAME.fullmatch(header):
+                names.append(p)
+                self._set(p, _UNREAD_TEXT)
             elif metadata(header):
                 self._set(p, _UNREAD_TEXT)
             elif not header:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
                 typings[p] = typing
-            elif p in self.quality.pairs:
+            elif (
+                self.quality.columns
+                and any(t.casefold() == "bad input" for _, t in cells)
+                and all(is_number(t, self.decimal) or t.casefold() == "bad input" for _, t in cells)
+            ):
                 numbers.append(p)
             elif self._constant(p) and (
                 is_number(cells[0][1], self.decimal) or not ROLE_NAME.search(header)
@@ -333,6 +344,7 @@ class _Draft:
                 numbers.append(p)
             else:
                 texts.append(p)
+        resolve_temps(typings, numbers, self.sheet, self.decimal)
         still = [p for p in typings if self._constant(p)]
         if len(still) < len(typings):
             constants = sorted([*constants, *still])
@@ -370,7 +382,7 @@ class _Draft:
         if self.mixed:
             self._mixed_decimal(numbers, texts, sorted(clocks))
         complete = len(self.sheet.rows)
-        candidates = [
+        candidates = names + [
             p
             for p in [*(p for p in numbers if self._whole(p)), *texts]
             if p not in keyed
@@ -418,9 +430,9 @@ def propose_sheet(sheet: Sheet) -> Proposal:
     builder = _Draft(sheet)
     if sheet.header_index < 0:
         return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)
-    draft = builder.quality.apply(builder.proposal())
+    draft = builder.proposal()
     if sheet.across is not None:
         return across_question(
             draft, sheet.across, sheet.leading, getattr(sheet.container, "sheet", None)
         )
-    return vessel_choices(draft, sheet)
+    return builder.quality.apply(vessel_choices(draft, sheet))

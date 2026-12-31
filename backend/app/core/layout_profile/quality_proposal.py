@@ -1,83 +1,106 @@
-"""Pair source quality fields with measurements and ask about ambiguous codes."""
+"""Identify status fields first, then pair them with the proposed measurements."""
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
-from app.core.layout_profile.column_names import UNIT_NAME
+from app.core.layout_profile.column_names import COMMENT_NAME, TAG_NAME
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
-from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
 from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.source_quality import status
+from app.core.layout_profile.source_quality import WORD, status
+from app.core.layout_profile.vessels import value_roles
 
-QUALITY_NAME = re.compile(r"(?<![a-z])(?:quality(?:[ _-]?code)?|qualit[äé]t?|qc)(?![a-z])", re.I)
+QUALITY_NAME = re.compile(
+    r"(?<![a-z])(?:(?:data[ _-]?)?quality(?:[ _-]?code)?|qualit[äé]t?|qc)(?![a-z])", re.I
+)
+_STATUS = re.compile(r"(?<![a-z])status(?![a-z])", re.I)
 _UNIT = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 _FAULT = re.compile(r"\b(?:disconnect(?:ed)?|failure|failed|bad input|sensor error)\b", re.I)
 SENTINEL = re.compile(r"[+-]?9{3,}(?:[.,]0+)?$")
 
 
 def _name(text: str) -> str:
-    return _UNIT.sub("", text).strip(" ._-/").casefold()
+    name = _STATUS.sub("", QUALITY_NAME.sub("", _UNIT.sub("", text)))
+    return name.strip(" ._-/").casefold().removesuffix(".pv")
 
 
-def _pairs(sheet: Sheet) -> dict[int, int]:
-    pairs = {}
-    for q, header in enumerate(sheet.header):
-        if not QUALITY_NAME.search(header):
-            continue
-        labels = {t.strip() for _, t in sheet.cells(q) if t.strip()}
-        if not labels or all(status(t, False) == "unknown" for t in labels):
-            continue
-        name = _name(QUALITY_NAME.sub("", header))
-        matches = (
-            [p for p, h in enumerate(sheet.header) if p != q and _name(h) == name] if name else []
-        )
-        if not name:
-            p = q - 1
-            while p >= 0 and UNIT_NAME.fullmatch(sheet.header[p]):
-                p -= 1
-            if p >= 0:
-                matches = [p]
-        if name and not matches and all(status(t, False) == "good" for t in labels):
-            continue
-        if len(matches) != 1 or matches[0] in pairs:
-            raise LayoutRefusal(
-                LAYOUT_NOT_TABULAR,
-                f"Name the channel for quality column {q + 1}.",
-                {"column_position": q, "reason": "quality_column"},
-            )
-        pairs[matches[0]] = q
-    return pairs
+def _pairs(
+    header: Sequence[str], values: list[int], columns: list[int]
+) -> tuple[list[list[int]], list[int]]:
+    paired = {}
+    for q in columns:
+        matches = [p for p in values if _name(header[p]) == _name(header[q])]
+        if len(matches) == 1 and matches[0] not in paired:
+            paired[matches[0]] = q
+    free = [p for p in values if p not in paired]
+    remaining = [q for q in columns if q not in paired.values()]
+    if len(remaining) == 1 and (
+        not _name(header[remaining[0]]) or not QUALITY_NAME.search(header[remaining[0]])
+    ):
+        paired.update(dict.fromkeys(free, remaining[0]))
+        remaining = []
+    elif len(columns) == len(values) > 1 and all(
+        p + 1 in columns and paired.get(p, p + 1) == p + 1 for p in values
+    ):
+        paired = {p: p + 1 for p in values}
+        remaining = []
+    return [[p, q] for p, q in paired.items()], remaining
+
+
+def quality_signal(header: Sequence[str], rows: Iterable[Sequence[str]]) -> bool:
+    if any(QUALITY_NAME.search(name) for name in header):
+        return True
+    status_fields = {p for p, h in enumerate(header) if _STATUS.search(h)}
+    seen = set()
+    for row in rows:
+        for p, cell in enumerate(row):
+            token = cell.strip()
+            if (
+                WORD.match(token)
+                and status(token, None) != "good"
+                or (
+                    p in status_fields
+                    and (status(token, None) != "unknown" or token.casefold() in {"true", "false"})
+                )
+            ):
+                return True
+            if SENTINEL.fullmatch(token):
+                if (p, token) in seen or any(_FAULT.search(t) for t in row):
+                    return True
+                seen.add((p, token))
+    return False
 
 
 class QualityReview:
     def __init__(self, sheet: Sheet) -> None:
         self.sheet = sheet
-        self.pairs = _pairs(sheet)
-        self.columns = set(self.pairs.values())
-        labels = {t.strip() for p in self.columns for _, t in sheet.cells(p)}
-        self.ask_zero = bool(labels.intersection({"0", "0.0"})) and not labels.intersection(
-            {"192", "192.0"}
-        )
-
-    def readings(self) -> Sheet:
-        if not self.pairs:
-            return self.sheet
-        rows = []
-        for index, cells in self.sheet.rows:
-            checked = cells.copy()
-            for p, q in self.pairs.items():
-                if status(cells[q], self.ask_zero) == "bad":
-                    checked[p] = ""
-            rows.append((index, checked))
-        return replace(self.sheet, rows=tuple(rows))
+        self.columns = {}
+        for q, name in enumerate(sheet.header):
+            labels = {t.strip().casefold() for _, t in sheet.cells(q) if t.strip()}
+            if COMMENT_NAME.search(name) or (
+                len(labels) == 1
+                and TAG_NAME.search(name)
+                and status(next(iter(labels)), None) == "good"
+            ):
+                continue
+            if QUALITY_NAME.search(name) or (
+                labels
+                and (
+                    all(WORD.match(t) for t in labels)
+                    or (
+                        _STATUS.search(name)
+                        and any(
+                            status(t, None) != "unknown" or t in {"true", "false"} for t in labels
+                        )
+                    )
+                )
+            ):
+                self.columns[q] = labels
 
     def _placeholders(self, columns: Sequence[int]) -> list[tuple[int, str, int]]:
         found = []
         for p in columns:
-            if p in self.pairs:
-                continue
             hits = Counter(
                 t.strip() for _, t in self.sheet.cells(p) if SENTINEL.fullmatch(t.strip())
             )
@@ -94,30 +117,70 @@ class QualityReview:
     def apply(self, draft: Proposal) -> Proposal:
         fields = dict(draft.fields)
         questions = list(draft.questions)
-        if self.pairs:
-            fields["quality.pairs"] = [[p, q] for p, q in self.pairs.items()]
-        if self.ask_zero:
-            options = (
-                Option(
-                    "zero_bad", "Zero means bad · omit the reading", {"quality.zero_good": False}
-                ),
-                Option(
-                    "zero_good", "Zero means good · keep the reading", {"quality.zero_good": True}
-                ),
-            )
+        values = list(value_roles(draft, all_options=True))
+        pairs, ambiguous = _pairs(self.sheet.header, values, list(self.columns))
+        paired = {p for p, _ in pairs}
+        free = [p for p in values if p not in paired]
+        if pairs:
+            fields["quality.pairs"] = pairs
+        if self.columns and values:
+            labels = {t for labels in self.columns.values() for t in labels}
             evidence = tuple(
-                Cell(self.sheet.header_index + 1, p, self.sheet.header[p])
-                for p in sorted(self.columns)
+                Cell(
+                    self.sheet.header_index + 1,
+                    p,
+                    f"{self.sheet.header[p]} · {', '.join(sorted(words)[:4])}",
+                )
+                for p, words in self.columns.items()
             )
-            questions.append(
-                Question("quality", "shape", tuple(sorted(self.columns)), options, evidence)
+            if ambiguous:
+                choices = [
+                    Option(
+                        f"apply{q}",
+                        f"Use column {q + 1} for all unpaired measurements",
+                        {"quality.pairs": [*pairs, *[[p, q] for p in free]]},
+                    )
+                    for q in ambiguous
+                ]
+                choices.append(Option("ignore", "Not a sensor quality", {"quality.pairs": pairs}))
+                questions.append(
+                    Question("pair", "shape", tuple(ambiguous), tuple(choices), evidence)
+                )
+            binary = {"0", "1", "0.0", "1.0", "true", "false"}
+            switches = tuple(
+                q
+                for q, words in self.columns.items()
+                if words & binary and not any(t[0].isdigit() for t in words - binary)
             )
-        values = [
-            int(k[8:])
-            for k, v in fields.items()
-            if k.startswith("columns.") and v["role"] == "value"
-        ]
-        extremes = self._placeholders(values)
+            if switches:
+                options = tuple(
+                    Option(
+                        f"zero_{meaning}",
+                        f"0 or False means {meaning}",
+                        {"quality.zero_good": [[q, meaning == "good"] for q in switches]},
+                    )
+                    for meaning in ("bad", "good")
+                )
+                marks = tuple(c for c in evidence if c.column in switches)
+                questions.append(Question("quality", "shape", switches, options, marks))
+            if not labels or any(status(t, None) == "unknown" for t in labels - binary):
+                options = (
+                    Option(
+                        "flag",
+                        "Keep unknown readings and flag them",
+                        {"quality.unknown": "questionable"},
+                    ),
+                    Option(
+                        "exclude",
+                        "Leave out readings with unknown codes",
+                        {"quality.unknown": "bad"},
+                    ),
+                    Option("ignore", "Not a sensor quality", {"quality.pairs": []}),
+                )
+                questions.append(
+                    Question("unknown", "shape", tuple(self.columns), options, evidence)
+                )
+        extremes = self._placeholders(free)
         if extremes:
             exclude = [[p, text] for p, text, _ in extremes]
             options = (

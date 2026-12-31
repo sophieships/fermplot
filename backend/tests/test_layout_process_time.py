@@ -81,3 +81,23 @@ def test_repeated_metadata_between_tables_is_outside_the_readings():
     assert "metadata 8–9 left out" in question.evidence[1].text
     result = execute(data, answer(draft, {question.id: "separate"}), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [7, 6]
+
+
+def test_temps_with_a_temperature_unit_beside_a_clock_is_a_measurement():
+    data = "Time (h),Temps (°C),pH\n0,25,7\n1,27,6".encode()
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    assert [(r["column_name"], r["value_numeric"]) for r in result["raw_records"]] == [
+        ("Temps (°C)", 25),
+        ("pH", 7),
+        ("Temps (°C)", 27),
+        ("pH", 6),
+    ]
+
+
+def test_temps_as_the_only_clock_keeps_the_unit_question():
+    data = b"Temps,pH\n0,7\n60,6"
+    draft = propose(data)
+    (question,) = draft.questions
+    assert question.kind == "elapsed_unit"
+    result = execute(data, answer(draft, {question.id: "min"}), timezone=None)
+    assert [r["time_hours"] for r in result["raw_records"]] == [0, 1]

@@ -28,9 +28,11 @@ from app.core.layout_profile.grammar import (
     WorkbookContainer,
 )
 from app.core.layout_profile.proposal import Proposal
+from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.workbook import SheetTable
+from app.core.layout_profile.workbook_cells import cell_text
 from app.core.layout_profile.workbook_survey import Survey
 from app.core.layout_profile.xlsx_grid import Grid, read_grid
 from app.core.layout_profile.xlsx_parts import Parts
@@ -88,11 +90,29 @@ def _trimmed(line: str, container: DelimitedContainer) -> tuple[str, ...]:
     return tuple(cell.strip() for cell in loose_cells(line, DELIMITERS[container.delimiter]))
 
 
+def unreviewed_quality(layout: LayoutProfile, table: Table | SheetTable) -> bool:
+    header = layout.read_header()
+    return (
+        layout.target == "timeseries"
+        and layout.quality is None
+        and quality_signal(
+            header,
+            (
+                [cell_text(c) for c in cells]
+                for _, cells in table.rows(len(header), layout.outside_selection())
+                if cells is not None
+            ),
+        )
+    )
+
+
 def _confirmed[Key: Hashable](
     known: Known[Key], read: Callable[[], Table | SheetTable]
 ) -> Signature | None:
     try:
         table = read()
+        if unreviewed_quality(known.layout, table):
+            return None
     except LayoutRefusal:
         return None
     found = signature(known.layout, table.units, table.header_groups())
@@ -231,7 +251,11 @@ def match[Key: Hashable](
     if survey is not None:
         exact.update(_exact_workbook(data, survey, workbook))
     matches: Matches[Key] = Matches(exact=exact)
-    if draft is None or proposal is None:
+    if (
+        draft is None
+        or proposal is None
+        or quality_signal(draft.header, (row for _, row in draft.rows))
+    ):
         return matches
     drafted = settled_columns(proposal)
     sheet = draft.container.sheet if isinstance(draft.container, WorkbookContainer) else None

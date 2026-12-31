@@ -203,7 +203,7 @@ def queue_plain_upload(
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
         if staged.source_profile_revision_id is not None:
             check_upload_revision(
-                db, workspace_id, staged.source_profile_revision_id, staged.checksum
+                db, workspace_id, staged.source_profile_revision_id, staged.checksum, staged.path
             )
         run: Run | None = None
         if run_id is not None:

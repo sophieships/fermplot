@@ -32,7 +32,7 @@ _UNIT_TOKEN = re.compile(r"[%°/]|^(?:pH|rpm|vvm|s|min|h|[µmk]?g|m?l|[µmn]?m|a
 
 
 def possible_key(header: str, cells: list[tuple[int, str]]) -> bool:
-    if SAMPLE_NAME.fullmatch(header) or _STATUS.fullmatch(header):
+    if _STATUS.fullmatch(header):
         return False
     if UNIT_NAME.fullmatch(header):
         # "Unit" also names equipment in multi-reactor exports.
@@ -46,4 +46,4 @@ _CORRECTED = re.compile(
 
 
 def metadata(name: str) -> bool:
-    return bool(SAMPLE_NAME.fullmatch(name) or _CORRECTED.search(name))
+    return bool(_CORRECTED.search(name))

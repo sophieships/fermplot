@@ -7,12 +7,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.core.layout_profile.across import grid_matrix, time_row
+from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.sections import looks_valued
 from app.core.layout_profile.sniff import (
     DATA_RUN,
     DATA_SHARE,
     UNIT_TOKEN_CHARS,
-    looks_valued,
     unnamed_header,
 )
 from app.core.layout_profile.time_typing import type_time
@@ -87,6 +88,7 @@ class Candidate:
     across: bool = False
     unnamed: bool = False
     readings: int = 0
+    review_quality: bool = False
 
     @property
     def data_start(self) -> int:
@@ -239,6 +241,9 @@ class SheetCells:
             unit_cells,
             groups,
             readings=len(data),
+            review_quality=quality_signal(
+                header, ([shown(self.value(r, c)) for c in range(left, right + 1)] for r in data)
+            ),
         )
 
     def chosen(self, top: int) -> Candidate:
@@ -418,10 +423,23 @@ class Survey:
         return sorted(found, key=lambda sheet: sheet.hidden)
 
     def default(self) -> SheetSurvey | None:
-        """Return the sheet to draft from: the first likely one with times, else with a table."""
+        """Return the sheet to draft from: prefer visible sheets with the most timed readings."""
         likely = self.likely()
         timed = [sheet for sheet in likely if sheet.primary and sheet.primary.timed]
         tabled = [sheet for sheet in self.sheets if sheet.primary]
+        if timed and any(s.primary and s.primary.across for s in timed):
+
+            def weight(sheet: SheetSurvey) -> tuple[bool, int]:
+                table = sheet.primary
+                assert table is not None
+                size = (
+                    table.right - table.left
+                    if table.across
+                    else table.last_row - table.data_start + 1
+                )
+                return not sheet.hidden, size
+
+            return max(timed, key=weight)
         return next(iter(timed or likely or tabled), None)
 
 

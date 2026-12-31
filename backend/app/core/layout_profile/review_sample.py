@@ -5,9 +5,8 @@ import io
 
 from app.core.layout_profile.across import time_row
 from app.core.layout_profile.column_names import SAMPLE_NAME, UNIT_NAME, VESSEL_NAME
-from app.core.layout_profile.quality_proposal import QUALITY_NAME, SENTINEL
-from app.core.layout_profile.sections import title_key
-from app.core.layout_profile.sniff import looks_valued
+from app.core.layout_profile.quality_proposal import quality_signal
+from app.core.layout_profile.sections import looks_valued, title_key
 from app.core.layout_profile.units import marks_units_row
 from app.core.layout_profile.vessels import vessel_label
 
@@ -16,10 +15,7 @@ def needs_layout_review(header: list[str], text: str) -> bool:
     """Check the bounded upload sample before preselecting the plain time-series reader."""
     names = [cell.strip() for cell in header]
     if any(
-        QUALITY_NAME.search(name)
-        or VESSEL_NAME.fullmatch(name)
-        or SAMPLE_NAME.fullmatch(name)
-        or UNIT_NAME.fullmatch(name)
+        VESSEL_NAME.fullmatch(name) or SAMPLE_NAME.fullmatch(name) or UNIT_NAME.fullmatch(name)
         for name in names
     ):
         return True
@@ -32,8 +28,8 @@ def needs_layout_review(header: list[str], text: str) -> bool:
     for row in rows:
         if row == header:
             break
-    seen = set()
-    for number, row in enumerate(rows):
+    body = list(rows)
+    for number, row in enumerate(body):
         if row == header or (number == 0 and any(marks_units_row(cell) for cell in row)):
             return True
         if (
@@ -42,10 +38,4 @@ def needs_layout_review(header: list[str], text: str) -> bool:
             and row[0].strip() in {"K", "R", "M"}
         ):
             return True
-        for position, cell in enumerate(row):
-            value = cell.strip()
-            if SENTINEL.fullmatch(value):
-                if (position, value) in seen:
-                    return True
-                seen.add((position, value))
-    return False
+    return quality_signal(names, body)

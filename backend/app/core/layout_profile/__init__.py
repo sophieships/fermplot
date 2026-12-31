@@ -42,10 +42,11 @@ from app.core.layout_profile.grammar import (
     require_splittable,
     select_series,
 )
-from app.core.layout_profile.matching import Known, match
+from app.core.layout_profile.matching import Known, match, unreviewed_quality
 from app.core.layout_profile.named_columns import schema_header
 from app.core.layout_profile.proposal import Proposal, QuestionKind, answer
 from app.core.layout_profile.proposer import propose, propose_sheet
+from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.refusal import (
     CHANNEL_RULE_SETPOINT_MISMATCH,
     LAYOUT_BOUND_EXCEEDED,
@@ -160,6 +161,8 @@ __all__ = [
     "propose",
     "propose_sheet",
     "needs_layout_review",
+    "unreviewed_quality",
+    "quality_signal",
     "propose_workbook",
     "read_file",
     "read_result",

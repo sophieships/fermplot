@@ -249,6 +249,7 @@ export function LayoutReview({
         .filter(
           (question) =>
             question.kind !== 'table' &&
+            (question.options[0]?.id !== 'unplaced' || !!draft.fields.series) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)
         )
         .map((question) => (
