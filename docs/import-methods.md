@@ -56,10 +56,11 @@ in this format supplies no numeric value.
 
 ## Repeated sample results
 
-The reader compares the sample ID, vessel, time, analyte and replicate labels before
-expanding a row into readings. Complementary columns contribute their own results.
-A copy must match every source column, including detector labels. The reader
-keeps the first copy. A conflict
+Two results compete only when the sample, time and every other label match
+and both rows hold a number for the same analyte. Complementary columns contribute
+their own results. Different detectors or methods retain separate readings.
+Assays without repeat labels use source order to distinguish these results.
+The reader keeps the first copy of an identical result. A conflict
 requires a choice among the source rows. The choice is tied to the recorded rows and
 their contents. A changed result needs a new decision.
 

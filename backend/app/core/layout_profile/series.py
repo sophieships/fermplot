@@ -12,6 +12,7 @@ from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LAYOUT_SEVERAL_SERIES, LayoutRefusal, echo
+from app.core.layout_profile.sample_groups import sample_column
 from app.core.layout_profile.sniff import Sheet
 
 MAX_CANDIDATES = 12
@@ -88,12 +89,25 @@ def series_question(
                     if cells[c].strip() != previous[1][c].strip():
                         explained[c] += 1
             last[clock] = when, cells
+    samples = any(sample_column(h) for h in header)
+    if samples:
+
+        def returns(c: int) -> bool:
+            if header[c].casefold() in {"vessel", "vessel id", "reactor", "tank", "well"}:
+                return True
+            if not sample_column(header[c]):
+                return False
+            first = {}
+            for _, row in sheet.all_rows():
+                key = tuple(row[p] for p in clocks)
+                if all(key) and first.setdefault(row[c], key) != key:
+                    return True
+            return False
+
+        candidates = [c for c in candidates if returns(c)]
+        labels = candidates
     grouping = [
-        c
-        for c in labels
-        if 1 < len(distinct[c]) <= count // 2
-        or len(distinct[c]) > 1
-        and header[c].casefold() in {"vessel", "vessel id", "reactor", "tank", "well"}
+        c for c in labels if 1 < len(distinct[c]) and (samples or len(distinct[c]) <= count // 2)
     ]
     pool = [c for c in candidates if c in grouping or 1 < len(distinct[c]) <= breaks + 1]
     if any(len(distinct[c]) > MAX_LABELS for c in pool):

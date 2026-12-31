@@ -335,7 +335,9 @@ class _Draft:
                     pairs.get(p),
                 )
             )
-            if self.sheet.records and p == self.sheet.records.column:
+            if sample_column(header):
+                self._set(p, _UNREAD_TEXT)
+            elif self.sheet.records and p == self.sheet.records.column:
                 self._set(p, _UNREAD_TEXT)
             elif not header:
                 self._set(p, UNREAD_OTHER)
@@ -390,12 +392,14 @@ class _Draft:
         complete = len(self.sheet.packed.indices) if self.sheet.packed else len(self.sheet.rows)
         candidates = [
             p
-            for p in [*(p for p in numbers if self._whole(p)), *texts]
-            if p not in keyed
-            and not sample_column(self.find[p])
-            and len(self.filled[p]) == complete
+            for p in [
+                *(p for p in numbers if self._whole(p)),
+                *texts,
+                *(p for p, h in enumerate(self.find) if sample_column(h)),
+            ]
+            if p not in keyed and len(self.filled[p]) == complete
         ]
-        labels = [p for p in candidates if p in texts]
+        labels = [p for p in candidates if p in texts or sample_column(self.find[p])]
         question = series_question(self.sheet, clocks, self.decimal, tag, candidates, labels)
         if question is not None:
             self.questions.append(question)
@@ -409,11 +413,7 @@ class _Draft:
         )
         if unread is not None:
             self.questions.append(unread)
-        self.questions.extend(
-            row_questions(
-                self.sheet, [*sorted(clocks), *pairs.values()], values, tag, self.questions
-            )
-        )
+        self.questions.extend(row_questions(self.sheet, [*sorted(clocks), *pairs.values()], values))
         draft_units(self.sheet, self.find, long, self.fields, self.evidence)
         ordered = sorted(self.questions, key=lambda question: _ORDER.index(question.kind))
         numbered = tuple(replace(q, id=f"q{n}") for n, q in enumerate(ordered, start=1))

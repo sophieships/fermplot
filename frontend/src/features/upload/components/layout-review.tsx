@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { LayoutQuestion } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
+import type { SavedLayout } from '../hooks/source-review';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import {
@@ -26,6 +27,7 @@ import { LayoutReviewQuestion } from './layout-review-question';
 import { ruleControls } from './layout-review-rules';
 import { LayoutReviewTable } from './layout-review-table';
 import { LazyLayoutReviewExtend } from './lazy-layout-review-extend';
+import { SourceReviewProgress } from './source-review-progress';
 
 const LibraryReview = lazy(() => import('./library-review'));
 const LayoutReviewSplit = lazy(() =>
@@ -57,21 +59,8 @@ function approveReason(review: Review, draft: LayoutDraft, name: string): string
   return previewReason(review.rules) ?? (name.trim() ? null : 'Name the profile.');
 }
 
-/**
- * Stages a file the plain parser cannot read and uploads it under a profile revision: one
- * it matches, one extending a partial match, or a new profile's, approved here.
- */
-export function LayoutReview({
-  file,
-  existingId,
-  dropRuns,
-  onSplit,
-  timezone,
-  busy,
-  blockedReason,
-  onUpload,
-}: {
-  file: File;
+type ReviewProps = {
+  file: File | SavedLayout;
   existingId?: string;
   dropRuns?: ReadonlyMap<string, { id: string; name: string }>;
   onSplit?: (id: string) => void;
@@ -79,12 +68,28 @@ export function LayoutReview({
   busy: boolean;
   blockedReason: string | null;
   onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
-}) {
-  const review = useLayoutReview(file, timezone, existingId);
+};
+
+/**
+ * Stages a file the plain parser cannot read and uploads it under a profile revision: one
+ * it matches, one extending a partial match, or a new profile's, approved here.
+ */
+export function LayoutReview(props: ReviewProps) {
+  const review = useLayoutReview(props.file, props.timezone, props.existingId);
+  return (
+    <>
+      {review.stagedId && <SourceReviewProgress id={review.stagedId} />}
+      <ReviewBody review={review} {...props} />
+    </>
+  );
+}
+
+function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
+  const { file, timezone, busy, blockedReason, onUpload, existingId, dropRuns, onSplit } = props;
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
-  const [name, setName] = useState(stem);
+  const { name, setName } = review;
   const working = busy || approval.busy;
 
   if (stagedId === null) {
@@ -280,7 +285,7 @@ export function LayoutReview({
         .filter(
           (question) =>
             question.kind !== 'table' &&
-            applies(question, proposal, review.answers) &&
+            applies(question, draft.fields) &&
             !missingTime(question) &&
             (review.tableConfirmed || questionHeading(question.kind) === undefined)
         )

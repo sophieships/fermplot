@@ -32,7 +32,7 @@ export function useRevisionPreview(stagedId: string | null, revision: SourceProf
     retry: false,
   });
   const split = splitLayout(layout);
-  const vessels = useQuery(seriesOptions(scopeKey, preview ? stagedId : null, split));
+  const vessels = useQuery(seriesOptions(scopeKey, inspection.data ? stagedId : null, split));
   const queries = [read, inspection, ...(split ? [vessels] : [])];
   const failed = queries.find((query) => query.isError);
   const busy = queries.some((query) => query.isFetching || query.isPending);

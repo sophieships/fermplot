@@ -1,3 +1,6 @@
+from concurrent.futures import CancelledError
+from threading import Event
+
 from app.core.layout_profile import LayoutProfile, LayoutRefusal
 from app.core.profiled_table import unstorable
 from app.core.record_producers import RawRecord
@@ -6,7 +9,8 @@ from app.core.record_producers import RawRecord
 class PreviewRecords:
     """Keep only the displayed cells and the endpoints needed to compute elapsed time."""
 
-    def __init__(self, profile: LayoutProfile, omission_offset: int = 0) -> None:
+    def __init__(self, profile: LayoutProfile, stop: Event | None, omission_offset: int) -> None:
+        self.stop = stop
         self.omission_offset = omission_offset
         self.profile = profile
         self.counts: dict[str, int] = {}
@@ -19,6 +23,8 @@ class PreviewRecords:
         self.final: dict[str, RawRecord] = {}
 
     def add(self, records: list[RawRecord], header_row: int) -> None:
+        if self.stop is not None and self.stop.is_set():
+            raise CancelledError
         if self.profile.target != "samples" and self.refusal is None:
             self.refusal = unstorable(self.profile, records, header_row, self.units)
         for record in records:

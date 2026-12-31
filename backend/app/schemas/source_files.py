@@ -134,7 +134,6 @@ class QuestionRead(Closed):
     options: list[OptionRead]
     evidence: list[SourceCellRead]
     per_column: bool
-    requires: dict[str, str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class ProposalRead(Closed):
@@ -463,3 +462,8 @@ class SpecifiedSchemaReview(Closed, ResponseModel):
     problem: str | None
     preview: SourceFilePreview | None
     upload: SpecifiedSchemaUpload | None
+
+
+class SourcePreviewPending(Closed):
+    job_id: UUID
+    state: Literal["queued", "running"]
