@@ -14,6 +14,7 @@ from .workspace_bundle_models import (
     BoardBundleRecord,
     ExperimentEffectsCapturesRecord,
     ReportBundleRecord,
+    ReportPublicationItemRecord,
     WorkspaceBundleManifestBase,
 )
 
@@ -25,11 +26,13 @@ _PUBLICATION_VERSION = ("publication:v1", 1)
 
 class _PublishedItem(BaseModel):
     item_key: str
+    materialization_id: UUID
+    payload_hash: str
     payload: dict[str, Any]
 
 
 class _PublicationItems(BaseModel):
-    """The payloads a ``publication:v1`` report manifest carries."""
+    """The evidence a ``publication:v1`` report manifest carries."""
 
     items: list[_PublishedItem]
 
@@ -293,14 +296,22 @@ def _verify_published_payloads(name: str, record: ReportBundleRecord, errors: li
     except ValidationError as exc:
         errors.append(f"{name}: report manifest items are invalid ({exc.error_count()})")
         return
-    pins = {item.item_key: item.payload_hash for item in record.items}
+    pins: dict[str, ReportPublicationItemRecord] = {}
+    for pin in record.items:
+        if pin.item_key in pins:
+            errors.append(f"{name}: item {pin.item_key} is pinned more than once")
+        else:
+            pins[pin.item_key] = pin
     for item in published.items:
         label = f"{name}: report manifest item {item.item_key}"
-        payload_hash = pins.pop(item.item_key, None)
-        if payload_hash is None:
+        matched = pins.pop(item.item_key, None)
+        if matched is None:
             errors.append(f"{label} has no pinned item")
-        else:
-            _verify_payload(label, item.payload, payload_hash, errors)
+            continue
+        for field in ("materialization_id", "payload_hash"):
+            if getattr(item, field) != getattr(matched, field):
+                errors.append(f"{label} {field} does not match its pinned item")
+        _verify_payload(label, item.payload, matched.payload_hash, errors)
     errors.extend(f"{name}: item {key} is missing from the report manifest" for key in pins)
 
 

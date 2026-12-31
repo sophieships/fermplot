@@ -935,8 +935,16 @@ def _write_complete_outputs_bundle(
                 "schema_version": 1,
                 "manifest_kind": "publication:v1",
                 "items": [
-                    {"item_key": "effects", "payload": effects_payload},
-                    {"item_key": "notes", "payload": notes_payload},
+                    {
+                        "item_key": key,
+                        "materialization_id": str(materialization_id),
+                        "payload_hash": payload_digest(payload),
+                        "payload": payload,
+                    }
+                    for key, materialization_id, payload in (
+                        ("effects", mat_id, effects_payload),
+                        ("notes", note_mat_id, notes_payload),
+                    )
                 ],
             },
             manifest_bytes=56,

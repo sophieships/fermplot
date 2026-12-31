@@ -162,7 +162,9 @@ def _report_item_moves_past_citation(docs: dict[str, Any]) -> None:
         version_id=head["version_id"],
         payload_hash=head["payload_hash"],
     )
-    docs["report"]["manifest"]["items"][0]["payload"] = head["payload"]
+    docs["report"]["manifest"]["items"][0].update(
+        materialization_id=head["id"], payload_hash=head["payload_hash"], payload=head["payload"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -291,13 +293,30 @@ PUBLISHED = ("report", "manifest", "items")
 
 
 def _declare_edited_payload(docs: dict[str, Any]) -> None:
-    """Rehash an edited artifact payload everywhere except the copy the report froze."""
+    """Edit an artifact payload and every hash of it, but not the payload the report froze."""
     evidence = docs["artifact"]["materializations"][0]
     evidence["payload"]["model_version"] = 47
     evidence["payload_hash"] = payload_digest(evidence["payload"])
     docs["report"]["items"][0]["payload_hash"] = evidence["payload_hash"]
+    docs["report"]["manifest"]["items"][0]["payload_hash"] = evidence["payload_hash"]
     docs["report"]["citations"][0]["cited_payload_hash"] = evidence["payload_hash"]
     docs["board"]["items"][1]["citations"][0]["cited_payload_hash"] = evidence["payload_hash"]
+
+
+def _pin_other_evidence_under_same_key(docs: dict[str, Any]) -> None:
+    _publish_second_version(docs)
+    head = docs["artifact"]["materializations"][1]
+    items = docs["report"]["items"]
+    items.append(
+        {
+            **items[0],
+            "ordinal": 2,
+            "materialization_id": head["id"],
+            "version_id": head["version_id"],
+            "payload_hash": head["payload_hash"],
+        }
+    )
+    docs["report"]["item_count"] = len(items)
 
 
 def _publish_item_twice(docs: dict[str, Any]) -> None:
@@ -334,6 +353,11 @@ def _publish_item_twice(docs: dict[str, Any]) -> None:
             id="report-payload-missing",
         ),
         pytest.param(
+            _pin_other_evidence_under_same_key,
+            "item effects is pinned more than once",
+            id="report-key-pinned-twice",
+        ),
+        pytest.param(
             _publish_item_twice,
             "report manifest item effects has no pinned item",
             id="report-payload-without-pin",
@@ -350,6 +374,23 @@ def test_payload_that_is_not_the_recorded_evidence_fails(tmp_path, edit, error):
 
     assert len(errors) == 1, errors
     assert error in errors[0]
+
+
+def test_report_manifest_keeping_the_pins_of_older_evidence_fails(tmp_path):
+    def publish_newer_payload(docs: dict[str, Any]) -> None:
+        published = docs["report"]["manifest"]["items"][0]
+        older = {key: published[key] for key in ("materialization_id", "payload_hash")}
+        _report_item_moves_past_citation(docs)
+        docs["report"]["citations"] = []
+        published.update(older)
+
+    errors = _verify_edited_outputs(
+        tmp_path / "bundle.zip", _publish_second_version, publish_newer_payload
+    )
+
+    assert len(errors) == 2, errors
+    assert "effects materialization_id does not match its pinned item" in errors[0]
+    assert "effects payload_hash does not match its pinned item" in errors[1]
 
 
 def test_payloads_of_an_unknown_report_manifest_version_are_not_judged(tmp_path):
