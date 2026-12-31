@@ -335,7 +335,7 @@ it('reports a missing reading and returns focus to the note on Cancel', async ()
   api.on('get', path, [{ ...note, time_hours: null, column_name: 'Glucose', row_index: 8 }]);
   await renderApp(<Notes subject="run" id="run" />, { auth: { role: 'admin' } });
   await user.click(await screen.findByRole('button', { name: 'Notes (1)' }));
-  expect(screen.getByText(/Reading unavailable/)).toBeVisible();
+  expect(screen.getByText(/Reading no longer in the run/)).toBeVisible();
   await user.click(screen.getByText('Reply'));
   await user.click(screen.getByText('Cancel'));
   expect(document.activeElement?.closest('article')).toBe(screen.getByRole('article'));

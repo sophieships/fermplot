@@ -32,8 +32,9 @@ test('records a sample and its glucose assay from the run', async ({ page, runs 
   await page.getByLabel('Analyte', { exact: true }).click();
   await page.getByLabel('Search metrics', { exact: true }).fill('Glucose concentration');
   await page.getByRole('option', { name: /Glucose concentration/ }).click();
-  await page.getByRole('combobox', { name: 'Unit', exact: true }).click();
-  await page.getByRole('option', { name: 'g/L', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Unit', exact: true })).toHaveText(
+    'g/L (canonical)'
+  );
   await page.getByLabel('Value', { exact: true }).fill('4.5');
   await page.getByRole('button', { name: 'Save assay result' }).click();
 

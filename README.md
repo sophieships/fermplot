@@ -9,7 +9,8 @@
 [![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsophieships%2Ffermplot%2Fmain%2Fbackend%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python)](backend/pyproject.toml)
 
 fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel). Upload
-online bioreactor exports, offline lab assays and event logs. Reviewed layouts keep clear readings
+online bioreactor exports, offline lab assays and event logs, or
+[watch an instrument folder](docs/folder-watch.md). Reviewed layouts keep clear readings
 and list what was left out in the preview, run sources and export. A missing value at a known
 time stays on the run clock. Files with no readable majority
 or an unsafe layout are refused. Retained source files, ingested channels, and
@@ -57,6 +58,11 @@ files.
 | Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.lvm`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
 | ambr 250 station export | ZIP built with `scripts/pack_ambr_station.py` with channel and interval selection |
 | Roche Cedex Bio HT, Beckman Vi-CELL XR, ChemoMetec NucleoView NC-200 | Dedicated analyzer readers with per-analyte metric mapping |
+
+A new installation includes reviewed units for common metrics. A run shows readings
+that still need a unit or metric review as reported in the file. The export marks them
+with the reason they are excluded from calculations and comparisons.
+
 
 Reviewed layouts read decimal commas, grouped digits, percentages, elapsed days and clocks
 longer than 24 hours. They can combine date and time columns and ask which date comes

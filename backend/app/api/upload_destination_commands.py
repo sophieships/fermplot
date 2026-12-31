@@ -197,9 +197,7 @@ def queue_destination_upload(
                 db, workspace_id, staged.source_profile_revision_id, staged.checksum, staged.path
             )
         run_name = new_run_name(db, safe_name, staged.source_profile_revision_id, claimed)
-        if claimed is not None:
-            db.delete(claimed)
-        uploaded = new_uploaded_file(db, staged, workspace_id, interpretation.timezone)
+        uploaded = new_uploaded_file(db, staged, workspace_id, interpretation.timezone, claimed)
         run, source = create_run_and_datasource(
             db,
             safe_name=safe_name,

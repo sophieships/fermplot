@@ -254,9 +254,7 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     assert source["channels"] == Counter()
 
 
-def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_without_a_rule(
-    profiling, client
-):
+def test_a_truncated_unit_leaves_the_metric_as_a_candidate(profiling, client):
     headers = profiling.session()
     kelvin = _temperatures(f"{CUT}K", 310.15)
     staged_id = _staged(client, headers, "kelvin.csv", kelvin)

@@ -75,7 +75,7 @@ def _csv(headers) -> bytes:
 def _assert_withheld_alike(client, auth, run_id, series, expected) -> None:
     """The preview, the stored channels and run data withhold the same series.
 
-    An unknown unit or one of another dimension stores no channel, so run data does not name it.
+    A unit on another dimension stores no channel.
     """
     values, exclusions = run_data_admission(client, auth, run_id)
     reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
@@ -87,7 +87,7 @@ def _assert_withheld_alike(client, auth, run_id, series, expected) -> None:
     stored = {
         column: reason
         for column, reason in expected.items()
-        if reason not in ("reported_unit_incompatible", "reported_unit_unresolved")
+        if reason != "reported_unit_incompatible"
     }
     assert _stored_reasons(run_id) == {column: {reason} for column, reason in stored.items()}
     assert sorted(reported, key=str) == sorted((shown[column] for column in stored), key=str)

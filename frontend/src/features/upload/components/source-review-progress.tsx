@@ -5,7 +5,7 @@ import { type PendingReview, sourceFilesAPI } from '@/lib/api/endpoints/source-f
 import { useCurrentUser } from '@/providers/auth-provider';
 import { reviewKey } from '../hooks/source-review';
 
-export function SourceReviewProgress({ id }: { id: string }) {
+export function SourceReviewProgress({ id, reading }: { id: string; reading?: boolean }) {
   const message = useRef<HTMLSpanElement>(null);
   const { scopeKey } = useCurrentUser();
   const { data } = useQuery<PendingReview | null>({
@@ -13,7 +13,7 @@ export function SourceReviewProgress({ id }: { id: string }) {
     queryFn: skipToken,
   });
   const cancel = useMutation({ mutationFn: (job: string) => sourceFilesAPI.cancelReview(id, job) });
-  if (!data) return null;
+  if (!data) return reading ? <p>Reading…</p> : null;
   const current = cancel.variables === data.job_id;
   const cancelling = current && (cancel.isPending || cancel.isSuccess);
   const stop = () => {

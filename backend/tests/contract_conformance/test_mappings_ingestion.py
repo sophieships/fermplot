@@ -8,7 +8,7 @@ from hypothesis import given
 from sqlalchemy import String, cast, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, MetricMapping
+from app.models.domain import DataSource, MetricMapping, Run, StagedSourceFile
 from app.models.source_profiles import SourceProfileRevision
 from app.workers.ingestion import IngestionWorker
 from tests.contract_conformance._harness import (
@@ -127,6 +127,31 @@ def _revision_absent(case, engine, workspace_id):
         )
 
 
+def _change_input_absent(case, engine, workspace_id):
+    if not case.operation.path.startswith("/api/data-sources/{data_source_id}/change"):
+        return False
+    body = case.body if isinstance(case.body, dict) else {}
+    action = body.get("action")
+    model, field = StagedSourceFile, "staged_file_id"
+    if action == "move":
+        model, field = Run, "destination_id"
+    if action == "reread":
+        model, field = SourceProfileRevision, "profile_revision_id"
+    target = body.get(field)
+    if not isinstance(target, str):
+        return False
+    with Session(engine) as db:
+        return (
+            db.scalar(
+                select(model.id).where(
+                    cast(model.id, String) == target,
+                    cast(model.workspace_id, String) == workspace_id,
+                )
+            )
+            is None
+        )
+
+
 def _missing_resource(identifiers, engine):
     def missing_resource(case, response):
         return (
@@ -142,6 +167,7 @@ def _missing_resource(identifiers, engine):
                     and (case.query or {}).get("run_id") != identifiers["run_id"][0]
                 )
                 or _revision_absent(case, engine, identifiers["workspace_id"][0])
+                or _change_input_absent(case, engine, identifiers["workspace_id"][0])
             )
         )
 
@@ -154,6 +180,12 @@ def test_ingestion_requests_for_a_missing_row_answer_not_found(ingestion_study, 
     headers = authorized_headers(study.actor)
     reprocess = {"change_reason": "recalibration"}
     bodies = {
+        "POST /api/data-sources/{data_source_id}/change/preview": {"action": "remove"},
+        "POST /api/data-sources/{data_source_id}/change": {
+            "action": "remove",
+            "review": "absent",
+            "change_reason": "cleanup",
+        },
         "PATCH /api/metric-mappings/{mapping_id}": {},
         "POST /api/ingestions/{data_source_id}/reprocess": reprocess,
     }

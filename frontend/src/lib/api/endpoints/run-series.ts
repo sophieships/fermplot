@@ -30,13 +30,20 @@ export type RunAssayResult = Pick<
   | 'canonical_value_numeric'
   | 'quality'
   | 'censoring'
->;
+> &
+  Pick<Schemas['RunAssayPlotGroup'], 'display_only_reason'>;
 
 export type RunDataResponse = Omit<
   WireRunData,
-  'variables' | 'assay_results' | 'assay_censored_results'
+  | 'variables'
+  | 'assay_results'
+  | 'assay_censored_results'
+  | 'reported_assays'
+  | 'reported_variables'
 > & {
   variables: RunDataVariable[];
+  reported_variables?: RunDataVariable[];
+  reported_assays?: RunAssayResult[];
   assay_results: RunAssayResult[];
   assay_censored_results: RunAssayResult[];
 };
@@ -235,9 +242,16 @@ function decodeAssays(groups: WireRunData['assay_results'], total: number): RunA
 
 export function decodeRunData(data: WireRunData): RunDataResponse {
   if (!Array.isArray(data?.variables)) malformed('variables must be an array');
+  const { reported_variables, reported_assays, ...snapshot } = data;
   return {
-    ...data,
+    ...snapshot,
     variables: data.variables.map(decodeVariable),
+    ...(reported_variables && {
+      reported_variables: reported_variables.map(decodeVariable),
+    }),
+    ...(reported_assays && {
+      reported_assays: decodeAssays(reported_assays, data.reported_assay_total ?? 0),
+    }),
     assay_results: decodeAssays(data.assay_results, data.assay_result_total),
     assay_censored_results: decodeAssays(data.assay_censored_results, data.assay_censored_total),
   };

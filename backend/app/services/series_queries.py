@@ -16,7 +16,7 @@ from app.auth import scope_workspace_query
 from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.core.quality import MeasurementQuality
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import DataSource, ProcessPhase, Run, UploadedFile
+from app.models.domain import CHANNEL_QUALITY_CODES, DataSource, ProcessPhase, Run, UploadedFile
 from app.schemas.auth import Principal
 from app.schemas.data_revision import RunDataRevision
 from app.schemas.ph_calibration import ReadingNotes
@@ -145,6 +145,7 @@ class PreparedSeries:
     original_point_count: int
     frame: SeriesFrame
     anchor_event_type: str | None
+    display_only_reason: str | None = None
 
     @property
     def retained_point_count(self) -> int:
@@ -380,6 +381,7 @@ def prepare_series(
     selection: SeriesSelection,
     *,
     include_summary: bool = False,
+    include_reported: bool = False,
     collector: ComparisonCollectors | None = None,
     growth_metric_codes: frozenset[str] = frozenset(),
 ) -> PreparedSeriesRead:
@@ -423,6 +425,7 @@ def prepare_series(
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
         quality_breaks=treatments is not None,
+        include_reported=include_reported,
     )
     gaps = {item.identity.key for item in result.series if item.import_gap}
     if gaps:
@@ -611,9 +614,21 @@ def prepare_series(
             selection.point_budget,
             unavailable=points.unavailable,
         )
-        retained = [points.point(int(position)) for position in decimated.indices]
-        aligned = [point.view_hours(anchor_ts) for point in retained]
-        order = sorted(range(len(retained)), key=aligned.__getitem__)
+        retained = decimated.indices
+        if anchor_ts is None:
+            # Decimation retains channel order. Avoid allocating one point object per
+            # reading only to split it back into columns for the response.
+            order = range(len(retained))
+            times = tuple(points.time_hours[retained].tolist())
+            timestamps = points.timestamps(retained)
+        else:
+            observations = [points.point(int(at)) for at in retained]
+            aligned = [point.view_hours(anchor_ts) for point in observations]
+            order = sorted(range(len(retained)), key=aligned.__getitem__)
+            retained = retained[order]
+            timestamps = tuple(observations[at].ts_utc for at in order)
+            times = tuple(aligned[at] for at in order)
+        values = tuple(points.value[retained].tolist())
         frame: SeriesFrame = (
             "absolute"
             if selection.alignment == "absolute"
@@ -621,13 +636,16 @@ def prepare_series(
             if anchor_ts is not None
             else "run_relative"
         )
-        span = ph_span(variable_name, runs_by_id[run_id].ph_calibration_buffers)
+        span = (
+            None
+            if item.display_only_reason is not None
+            else ph_span(variable_name, runs_by_id[run_id].ph_calibration_buffers)
+        )
         reading_notes = (
             {
                 position: [note]
-                for position, at in enumerate(order)
-                if not retained[at].unavailable
-                if (note := outside_calibrated_span(retained[at].value, span)) is not None
+                for position, value in enumerate(values)
+                if (note := outside_calibrated_span(value, span)) is not None
             }
             if span is not None
             else {}
@@ -638,21 +656,26 @@ def prepare_series(
                 run_id=run_id,
                 variable_name=variable_name,
                 variable_display_name=item.variable_display_name,
+                display_only_reason=item.display_only_reason,
                 unit=identity.unit,
                 source_unit_ids=frozenset(
                     source.source_unit_id
                     for source in points.sources
                     if source.source_unit_id is not None
                 ),
-                observation_origins=tuple(retained[at].observation_origin for at in order),
-                times=tuple(aligned[at] for at in order),
-                source_time_hours=tuple(retained[at].time_hours for at in order),
-                timestamps=tuple(retained[at].ts_utc for at in order),
-                values=tuple(retained[at].value for at in order),
-                qualities=tuple(retained[at].quality for at in order),
+                observation_origins=points.origins(retained),
+                times=times,
+                source_time_hours=times
+                if anchor_ts is None
+                else tuple(points.time_hours[retained].tolist()),
+                timestamps=timestamps,
+                values=values,
+                qualities=tuple(
+                    CHANNEL_QUALITY_CODES[code] for code in points.quality[retained].tolist()
+                ),
                 summary=summary,
                 reading_notes=reading_notes,
-                gap_after=tuple(bool(decimated.gap_after[at]) for at in order),
+                gap_after=tuple(decimated.gap_after[order].tolist()),
                 gap_reasons=tuple(decimated.gap_reasons[at] for at in order),
                 terminal_gap_reason=decimated.terminal_gap_reason
                 if order[-1] == len(retained) - 1

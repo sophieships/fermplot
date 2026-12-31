@@ -73,6 +73,26 @@ def test_data_budget_configuration_is_read_at_import_and_rejects_invalid_values(
             assert result.stdout.strip() == expected
 
 
+def test_a_lab_install_accepts_a_folder_of_files_and_keeps_its_own_limit():
+    names = ("RATE_LIMIT_UPLOAD", "RATE_LIMIT_QUERY", "FERMPLOT_LAB_INSTALL")
+    environment = {key: value for key, value in os.environ.items() if key not in names}
+    script = "from app.core.rate_limit import QUERY_LIMIT, UPLOAD_LIMIT; print(UPLOAD_LIMIT, QUERY_LIMIT)"
+    lab = {"FERMPLOT_LAB_INSTALL": "1"}
+    for settings, expected in (
+        ({}, "5/minute 20/minute"),
+        (lab, "60/minute 120/minute"),
+        ({**lab, "RATE_LIMIT_UPLOAD": "9/minute"}, "9/minute 120/minute"),
+    ):
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            env={**environment, **settings},
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        assert result.stdout.strip() == expected
+
+
 def test_all_api_routes_use_named_rate_limit_constants():
     failures: list[str] = []
 
