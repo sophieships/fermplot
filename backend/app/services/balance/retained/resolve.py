@@ -113,7 +113,7 @@ def stream_balance(
     storage_root: Path,
     checkpoint: Callable[[], None],
     *,
-    experiment_id: UUID,
+    experiment_id: UUID | None,
     writer: _ChunkWriter | None = None,
     version_id: UUID | None = None,
 ) -> tuple[
@@ -135,8 +135,11 @@ def stream_balance(
     approvals = {entry.metric_id: entry for entry in plan.metrics}
     metric_facts = {entry["id"]: entry for entry in report["definitions"]["measurement_types"]}
     fingerprints = unit_evidence_fingerprints(db)
-    experiment = visible_experiment(db, workspace_id, experiment_id)
-    pin = current_analysis_plan(db, experiment)
+    pin = (
+        current_analysis_plan(db, visible_experiment(db, workspace_id, experiment_id))
+        if experiment_id is not None
+        else None
+    )
     convention = (
         db.get_one(AnalysisConventionVersion, pin.convention_version_id)
         if pin is not None
@@ -416,7 +419,7 @@ def preview_balance(
     run_id: UUID,
     spec: ScientificSpecV2,
     *,
-    experiment_id: UUID,
+    experiment_id: UUID | None,
     catalogue_plan: UUID,
     storage_root: Path,
     checkpoint: Callable[[], None],
