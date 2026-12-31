@@ -316,6 +316,15 @@ def _same_readings(a: Candidate, b: Candidate) -> bool:
     two, one = (a, b) if a.header_rows == 2 else (b, a)
     if not two.timed or not one.timed or two.groups is None:
         return False
+    if len(set(one.header)) != len(one.header):
+        return False
+    groups = {
+        group
+        for group, name in zip(two.groups, one.header, strict=True)
+        if name and group and not names_clock(name) and not names_clock(group)
+    }
+    if len(groups) > 1:
+        return False
     if len({label for group in two.groups if (label := vessel_label(group)) is not None}) > 1:
         return False
     return all(

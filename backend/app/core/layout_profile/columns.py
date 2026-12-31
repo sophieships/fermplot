@@ -241,6 +241,8 @@ class UnreadColumn(GrammarModel):
 
     role: Literal["unread"]
     reason: UnreadReason
+    unit_text: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    one_run: bool = Field(default=False, exclude_if=lambda value: not value)
     repeated: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
