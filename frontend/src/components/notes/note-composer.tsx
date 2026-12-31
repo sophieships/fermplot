@@ -10,6 +10,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { runKeys } from '@/lib/run-query-keys';
 import { textareaClass } from '@/lib/textarea-class';
+import type { PointAddress } from '@/lib/validation/curation.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const pinOptions = [
@@ -18,8 +19,24 @@ const pinOptions = [
   { value: 'reading', label: 'Pin to reading' },
 ];
 
-export const emptyDraft = { text: '', mode: 'none', run: '', hours: '', metric: '', cell: '' };
-type Draft = typeof emptyDraft;
+export type ChartPin = { channel: string; hours: number; point?: PointAddress };
+type Draft = {
+  text: string;
+  mode: string;
+  run: string;
+  hours: string;
+  metric: string;
+  cell: string;
+  pin?: ChartPin;
+};
+export const emptyDraft: Draft = {
+  text: '',
+  mode: 'none',
+  run: '',
+  hours: '',
+  metric: '',
+  cell: '',
+};
 
 export function NoteComposer({
   composer: [draft, setDraft],
@@ -35,7 +52,7 @@ export function NoteComposer({
   submit: (note: NoteCreate) => void;
 }) {
   const { scopeKey } = useCurrentUser();
-  const { mode, hours, metric, cell } = draft;
+  const { mode, hours, metric, cell, pin } = draft;
   const [near] = useDebounce(hours, 300);
   const timed = mode !== 'none';
   const reading = mode === 'reading';
@@ -54,7 +71,7 @@ export function NoteComposer({
   const metrics = useQuery({
     queryKey: runKeys.curationMetrics(scopeKey, run),
     queryFn: () => curationAPI.listRunCurationMetrics(run),
-    enabled: reading && !!run,
+    enabled: reading && !pin && !!run,
   });
   const hour = Number(near);
   const window = {
@@ -81,7 +98,7 @@ export function NoteComposer({
       };
     }
   );
-  const point = choices?.find((entry) => entry.value === cell)?.point;
+  const point = pin?.point ?? choices?.find((entry) => entry.value === cell)?.point;
   const blocked = ambiguous && mode === 'time';
   const disabled = pending || blocked || (timed && !run) || (reading && (!point || hours !== near));
   const error = (timed && runs.error) || (reading && (metrics.error || points.error));
@@ -115,7 +132,7 @@ export function NoteComposer({
           aria-label="Pin note"
           className="w-auto"
           value={mode}
-          onChange={(mode) => setDraft({ ...draft, mode })}
+          onChange={(mode) => setDraft({ ...draft, mode, pin: undefined })}
           options={ambiguous ? pinOptions.filter((p) => p.value !== 'time') : pinOptions}
         />
         {timed && (
@@ -127,7 +144,9 @@ export function NoteComposer({
             placeholder={reading ? 'Near (h)' : 'Time (h)'}
             required
             value={hours}
-            onChange={(e) => setDraft({ ...draft, hours: e.target.value, cell: '' })}
+            onChange={(e) =>
+              setDraft({ ...draft, hours: e.target.value, cell: '', pin: undefined })
+            }
           />
         )}
         <Button className="ml-auto" size="sm" disabled={disabled}>
@@ -153,7 +172,12 @@ export function NoteComposer({
           Load more runs
         </Button>
       )}
-      {reading && run && (
+      {pin?.point && (
+        <div className="text-sm wrap-anywhere">
+          {pin.channel} · {pin.point.column_name} · row {pin.point.row_index}
+        </div>
+      )}
+      {reading && run && !pin && (
         <OptionSelect
           aria-label="Metric"
           value={metric}

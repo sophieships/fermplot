@@ -92,6 +92,9 @@ export interface CohortPanel {
   yDomain: [number, number] | null;
   offline: boolean;
   treatment?: TreatmentPanelData;
+  missingTreatments?: (Pick<CohortRunSeries, 'seriesId' | 'seriesName' | 'slot' | 'dash'> & {
+    total: number;
+  })[];
 }
 
 type CohortPlotSeries = Pick<
@@ -128,6 +131,7 @@ export type CohortPlot = Pick<
   | 'anchorLabel'
   | 'canUseRunAnnotations'
   | 'offline'
+  | 'missingTreatments'
   | 'yDomain'
 > & { series: readonly CohortPlotSeries[] };
 
@@ -427,9 +431,9 @@ export function cohortUnitNote(panel: CohortPanel, units: UnitReconciliation): s
 export function cohortHoverRows(
   panel: CohortPlot,
   cursorHours: number,
-  rowName: (entry: CohortPlotSeries) => string
+  rowName: (entry: Pick<CohortPlotSeries, 'seriesName'>) => string
 ): MetricHoverRow[] {
-  const rows = panel.series.map((entry) => {
+  const rows: MetricHoverRow[] = panel.series.map((entry) => {
     const match = nearestTemporalObservation(
       entry.samples,
       cursorHours,
@@ -453,6 +457,19 @@ export function cohortHoverRows(
       quality: match.withinTolerance ? sample?.quality : undefined,
     };
   });
+  for (const missing of panel.missingTreatments ?? []) {
+    rows.push({
+      code: missing.seriesId,
+      name: rowName(missing),
+      slot: missing.slot,
+      dash: missing.dash,
+      value: null,
+      unit: panel.unit,
+      observationHours: null,
+      nearby: false,
+      pointNote: `n = 0 of ${missing.total}`,
+    });
+  }
   return sortHoverRows(rows);
 }
 
