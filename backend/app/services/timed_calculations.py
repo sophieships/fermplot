@@ -46,6 +46,15 @@ def point_change(
     return change if math.isfinite(change) else ReasonCode.NON_FINITE_VALUE
 
 
+def meets(value: float, threshold: float, comparison: str) -> bool:
+    return {
+        "at_least": value >= threshold,
+        "above": value > threshold,
+        "below": value < threshold,
+        "at_most": value <= threshold,
+    }[comparison]
+
+
 def observed_threshold(
     operation: str,
     rows: list[FormulaReading],
@@ -65,18 +74,7 @@ def observed_threshold(
             ReasonCode.THRESHOLD_NOT_REACHED,
         )
     assert threshold is not None and comparison is not None
-    hits = [
-        (
-            hour,
-            {
-                "at_least": value >= threshold,
-                "above": value > threshold,
-                "below": value < threshold,
-                "at_most": value <= threshold,
-            }[comparison],
-        )
-        for hour, value in data
-    ]
+    hits = [(hour, meets(value, threshold, comparison)) for hour, value in data]
     if operation == "first_reach:v1":
         return next((hour for hour, hit in hits if hit), ReasonCode.THRESHOLD_NOT_REACHED)
     if operation == "episodes:v1":
@@ -109,7 +107,13 @@ def timed_rows(rows: list[FormulaReading]) -> list[tuple[float, float]] | Reason
     return data
 
 
-def concentration_area(rows: list[FormulaReading], gap: float, days: bool) -> float | ReasonCode:
+def concentration_area(
+    rows: list[FormulaReading],
+    gap: float,
+    days: bool,
+    *,
+    qualifying: set[float] | None = None,
+) -> float | ReasonCode:
     """Integrate over the actual measured span only, with one explicit bracket limit."""
     data = timed_rows(rows)
     if isinstance(data, ReasonCode):
@@ -120,6 +124,8 @@ def concentration_area(rows: list[FormulaReading], gap: float, days: bool) -> fl
     for (a, x), (b, y) in pairwise(data):
         if b - a > gap:
             return ReasonCode.CALCULATION_GAP
+        if qualifying is not None and (a not in qualifying or b not in qualifying):
+            continue
         total += trapezoid_step(b - a, x, y)
     if not math.isfinite(total):
         return ReasonCode.NON_FINITE_VALUE

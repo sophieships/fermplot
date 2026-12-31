@@ -20617,7 +20617,8 @@
               "episodes:v1",
               "duration:v1",
               "after_peak:v1",
-              "area:v1"
+              "area:v1",
+              "viable_area:v1"
             ],
             "title": "Operation",
             "type": "string"
@@ -61056,7 +61057,8 @@
               "episodes:v1",
               "duration:v1",
               "after_peak:v1",
-              "area:v1"
+              "area:v1",
+              "viable_area:v1"
             ],
             "title": "Operation",
             "type": "string"

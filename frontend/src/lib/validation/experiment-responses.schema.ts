@@ -193,6 +193,7 @@ const FormulaSchema = z
       'duration:v1',
       'after_peak:v1',
       'area:v1',
+      'viable_area:v1',
       'change:v1',
       'log_change:v1',
       'two_point_rate:v1',

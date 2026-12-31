@@ -12,12 +12,26 @@ from app.services.scientific_rate_units import log_chain_compatible
 from app.services.timed_calculations import point_unit
 
 
+def viable_sources(density: MeasurementType | None, viability: MeasurementType | None) -> bool:
+    return bool(
+        density is not None
+        and density.species == "viable_cells"
+        and viability is not None
+        and viability.code == "viability_percent"
+    )
+
+
 def valid_declaration(db: Session, spec: ScientificSpecV1) -> bool:
     formula = spec.formula
     if formula is None:
         return True
-    if formula.right and db.get(MeasurementType, formula.right.input.metric_id) is None:
-        return False
+    if formula.right:
+        partner = db.get(MeasurementType, formula.right.input.metric_id)
+        if partner is None or (
+            formula.operation == "viable_area:v1"
+            and not viable_sources(db.get(MeasurementType, spec.input.metric_id), partner)
+        ):
+            return False
     units = {unit.id: unit for unit in db.scalars(select(Unit))}
     kind = db.scalar(
         select(MeasurementType.quantity_kind).where(MeasurementType.id == spec.input.metric_id)
@@ -30,7 +44,16 @@ def compatible_result_unit(
 ) -> bool:
     basis = units.get(formula.input_unit_id)
     target = units.get(output) if output else None
-    if formula.operation == "area:v1":
+    if formula.operation == "viable_area:v1":
+        other = units.get(formula.right.unit_id) if formula.right else None
+        if (
+            other is None
+            or other.symbol != "%"
+            or basis is None
+            or basis.symbol not in {"cells/L", "10^6 cells/mL"}
+        ):
+            return False
+    if formula.operation in {"area:v1", "viable_area:v1"}:
         areas = {
             "g/L": "g·h/L",
             "mM": "mM·h",

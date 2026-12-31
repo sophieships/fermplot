@@ -373,7 +373,7 @@ POINT_METHODS = frozenset(
 
 
 OBSERVED_METHODS = frozenset(
-    {"first_reach:v1", "episodes:v1", "duration:v1", "after_peak:v1", "area:v1"}
+    {"first_reach:v1", "episodes:v1", "duration:v1", "after_peak:v1", "area:v1", "viable_area:v1"}
 )
 
 
@@ -398,6 +398,7 @@ class Formula(Closed):
         "duration:v1",
         "after_peak:v1",
         "area:v1",
+        "viable_area:v1",
     ]
     input_unit_id: UUID
     left_name: Annotated[Label, Field(max_length=100)]
@@ -413,12 +414,22 @@ class Formula(Closed):
 
     @model_validator(mode="after")
     def _operands(self) -> Formula:
-        threshold = self.operation in {"first_reach:v1", "episodes:v1", "duration:v1"}
+        threshold = self.operation in {
+            "first_reach:v1",
+            "episodes:v1",
+            "duration:v1",
+            "viable_area:v1",
+        }
         if threshold != (self.threshold is not None) or threshold != (self.comparison is not None):
             raise ValueError("Choose a threshold and a comparison for threshold methods only.")
-        if (self.operation in {"duration:v1", "area:v1"}) != (self.gap_hours is not None):
+        if (self.operation in {"duration:v1", "area:v1", "viable_area:v1"}) != (
+            self.gap_hours is not None
+        ):
             raise ValueError("Duration and integration need a maximum gap in hours.")
-        if self.operation in POINT_METHODS | OBSERVED_METHODS:
+        if self.operation == "viable_area:v1":
+            if self.threshold is None or not 0 <= self.threshold <= 100:
+                raise ValueError("Choose a viability threshold from 0 to 100 percent.")
+        elif self.operation in POINT_METHODS | OBSERVED_METHODS:
             if (
                 self.right
                 or self.factor is not None
@@ -473,6 +484,9 @@ class ScientificSpecV1(Closed, ResponseModel):
             or self.output.dimensionless
         ):
             raise ValueError("Choose a summary of measured values with a catalog unit.")
+        if self.formula and self.formula.operation == "viable_area:v1":
+            if not self.formula.right or self.formula.right.window != self.selection.window:
+                raise ValueError("Use the same time window for cell density and viability.")
         if self.formula and self.formula.operation == "change_difference:v1":
             right = self.formula.right
             if (

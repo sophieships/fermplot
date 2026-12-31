@@ -157,6 +157,7 @@ def quantity_inputs(
                     Unit.symbol.in_(
                         [
                             "1",
+                            "%",
                             "g/L",
                             "h",
                             "g·h/L",
