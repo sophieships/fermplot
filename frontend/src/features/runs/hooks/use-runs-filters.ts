@@ -47,6 +47,7 @@ function toQuery({ filters, page, sort, metricColumns }: RunsQueryState): RunsSe
     organism: filters.organism || undefined,
     product: filters.product || undefined,
     campaign: filters.campaign || undefined,
+    seed_source: filters.seedSource || undefined,
     experiment_id: filters.experimentId || undefined,
     flagged: filters.flagged ? 'true' : undefined,
     page: page > FIRST_PAGE ? String(page) : undefined,
@@ -105,6 +106,7 @@ function initialFilters(search: RunsSearch): RunsFilterState {
     organism: search.organism || '',
     product: search.product || '',
     campaign: search.campaign || '',
+    seedSource: search.seed_source || '',
     experimentId: experimentIdParam(search.experiment_id),
     flagged: search.flagged === 'true',
   };

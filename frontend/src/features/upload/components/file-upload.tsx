@@ -27,6 +27,7 @@ import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { FileDropZone } from './file-drop-zone';
+
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
@@ -43,9 +44,11 @@ import { type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
 
-const LayoutReview = dynamic(() => import('./layout-review').then((m) => m.LayoutReview), {
-  loading: () => <Skeleton className="h-40 w-full" />,
-});
+const LayoutReview = dynamic(
+  () => import('./layout-review').then((module) => module.LayoutReview),
+  { loading: () => <Skeleton className="h-40 w-full" /> }
+);
+
 const SpecifiedSchemaReview = dynamic(
   () => import('./specified-schema-review').then((module) => module.SpecifiedSchemaReview),
   { loading: () => <Skeleton className="h-40 w-full" /> }
@@ -183,22 +186,19 @@ export default function FileUpload({
   }, []);
 
   const firstFile = selectedFiles[0] ?? null;
-  const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
+  const {
+    choices: readChoices,
+    readAs,
+    setReadAs,
+    inferring,
+    suggestion,
+  } = useReadChoices(firstFile);
 
-  const layoutFile = firstFile
-    ? readAs === 'layout'
-      ? firstFile
-      : null
-    : resume && 'choice' in resume
-      ? resume
-      : null;
-  const schema = firstFile
-    ? readAs === 'specified_schema'
-      ? firstFile
-      : null
-    : resume && 'corrections' in resume
-      ? resume
-      : null;
+  const layoutFile = resume ? 'choice' in resume && resume : readAs === 'layout' && firstFile;
+  const schema = resume
+    ? 'corrections' in resume && resume
+    : readAs === 'specified_schema' && firstFile;
+  const reviewKey = firstFile ? `${scopeKey}:${fileIdentity(firstFile)}` : resume?.stagedId;
   const layoutTimezone = resume?.timezone ?? selectedTimezone;
 
   function addFiles(files: File[]): void {
@@ -334,6 +334,7 @@ export default function FileUpload({
             readAs={readAs}
             onReadAsChange={setReadAs}
             inferring={inferring}
+            suggestion={suggestion}
             locked={destinationLocked}
             timezone={selectedTimezone}
             onTimezoneChange={setSelectedTimezone}
@@ -420,7 +421,7 @@ export default function FileUpload({
       )}
       {schema && readOnlyReason === null && (
         <SpecifiedSchemaReview
-          key={firstFile ? fileIdentity(firstFile) : resume?.stagedId}
+          key={reviewKey}
           file={schema}
           timezone={resume?.timezone ?? (timezoneStatus === 'loading' ? '' : selectedTimezone)}
           busy={isUploading}
@@ -444,7 +445,7 @@ export default function FileUpload({
 
       {layoutFile && !readOnlyReason && (
         <LayoutReview
-          key={firstFile ? `${scopeKey}:${fileIdentity(firstFile)}` : resume?.stagedId}
+          key={reviewKey}
           file={layoutFile}
           timezone={layoutTimezone}
           busy={isUploading}

@@ -2,11 +2,11 @@ import {
   type ChosenRun,
   experimentEtags,
   placeProblems,
-  SPLIT_ROW_MESSAGES,
   type SplitPlace,
 } from '@/features/upload/lib/layout-split';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
+import { importText } from '@/lib/import-message';
 import type {
   BatchRowBody,
   SourceFileBatchBody,
@@ -23,16 +23,6 @@ export interface BatchRow {
 export type RunIndex = ReadonlyMap<string, readonly ChosenRun[]>;
 
 const RUN_PAGE = 200;
-
-export const BATCH_ROW_MESSAGES: Readonly<Record<string, string>> = {
-  ...SPLIT_ROW_MESSAGES,
-  source_file_repeated: 'Another row reads this file.',
-  layout_not_matched: 'This file no longer matches the revision.',
-  destination_required: 'Choose a destination.',
-  duplicate_ingested: 'Already ingested',
-  duplicate_staged: 'Already staged',
-  staged_file_missing: 'The staged file is gone.',
-};
 
 export function fileStem(name: string): string {
   return name.replace(/\.[^.]+$/, '');
@@ -91,7 +81,7 @@ export function holdReason(rows: readonly BatchRow[], problems: ReadonlyMap<stri
   const count = (test: (row: BatchRow, problem: string | undefined) => boolean) =>
     rows.filter((row) => test(row, problems.get(row.file.id))).length;
   const open = count((row, problem) => problem !== undefined && row.place.kind === 'none');
-  const shared = count((_, problem) => problem === SPLIT_ROW_MESSAGES.run_name_repeated);
+  const shared = count((_, problem) => problem === importText('run_name_repeated'));
   if (rows.length === 0) return 'No staged file matches this revision.';
   if (rows.every((row) => row.file.duplicate !== null)) {
     return rows.every(({ file }) => file.duplicate === 'ingested' || file.duplicate === 'staged')

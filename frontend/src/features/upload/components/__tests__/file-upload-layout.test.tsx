@@ -59,6 +59,7 @@ async function openLayout(file: File, scopeKey = SCOPE) {
   api.on('post', FILE_KIND, { file_kind: null });
   const view = await renderUpload({ scopeKey }, { scopeKey });
   await selectFiles(file);
+  await act(() => vi.dynamicImportSettled());
   await press('Review layout');
   return view;
 }
@@ -68,6 +69,42 @@ beforeEach(() => {
   tab = sessionStore();
   api = stubUploadApi();
 });
+
+it.each([true, false])(
+  'requires a choice before previewing a near match (exact %s)',
+  async (exact) => {
+    api.on('get', INSPECTION, {
+      ...inspectionReply(inspectionOf()),
+      library: [
+        {
+          name: 'Chi.Bio',
+          id: 'chibio',
+          exact,
+          choose_series: false,
+          changes: [],
+          draft: {
+            layout: { target: 'timeseries' },
+            channels: {},
+            sample_order: null,
+            timezone: null,
+            source_file_id: STAGED_ID,
+          },
+        },
+      ],
+    });
+    await openLayout(PLATE_FILE);
+    const builtIn = await screen.findByRole('combobox', { name: 'Built-in layout' });
+    if (!exact) {
+      expect(builtIn).toHaveValue('');
+      expect(api.requestsTo('post', PREVIEW)).toHaveLength(0);
+      fireEvent.change(builtIn, { target: { value: 'chibio' } });
+    }
+    expect(builtIn).toHaveValue('chibio');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+    await press('Approve');
+    expect(uploads(api)[0].get('source_profile_revision_id')).toBe(REVISION_ID);
+  }
+);
 
 describe('a profile revision', () => {
   function inspection(overrides: Partial<SourceFileInspection>) {

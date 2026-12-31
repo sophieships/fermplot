@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
 from itertools import islice
-from typing import Any, get_args
+from typing import Any, Literal
 
-from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, read_time, read_value
+from app.core.layout_profile.cells import CellRejected, read_time, read_value
 from app.core.layout_profile.columns import (
     Elapsed,
     ElapsedHms,
@@ -30,12 +29,16 @@ _TIME_NAME = re.compile(
 )
 _STAMP_NAME = re.compile(r"stamp|date|datum|clock|uhrzeit", re.IGNORECASE)
 _HMS = re.compile(r"(\d{1,7}):([0-5]\d):([0-5]\d)(?:\.\d+)?", re.ASCII)
-_FORMATS = get_args(TimestampFormat)
-_ORDER_LABELS = {
+_ORDER_LABELS: dict[TimestampFormat, tuple[str, str]] = {
     "dd.mm.yyyy hh:mm:ss": ("dd.mm.yyyy", "mm.dd.yyyy"),
     "mm/dd/yyyy hh:mm:ss am/pm": ("dd/mm/yyyy", "mm/dd/yyyy"),
     "mm/dd/yyyy hh:mm": ("dd/mm/yyyy", "mm/dd/yyyy"),
 }
+_FORMATS: tuple[TimestampFormat, ...] = ("iso8601", *_ORDER_LABELS)
+_LOCAL_ORDERS = (
+    Timestamp(kind="timestamp", format="day_first"),
+    Timestamp(kind="timestamp", format="month_first"),
+)
 _Shown = tuple[Cell, ...]
 
 
@@ -108,15 +111,12 @@ def _fits(encoding: TimeEncoding, cells: Cells, decimal: str) -> int:
     return fitting
 
 
-def _swapped_fits(form: TimestampFormat, cells: Cells) -> bool:
-    for _, text in cells:
-        match = TIMESTAMP_PATTERNS[form].fullmatch(text)
-        assert match is not None
-        try:
-            date(int(match["year"]), int(match["day"]), int(match["month"]))
-        except ValueError:
-            return False
-    return True
+def decisive_date_order(cell: tuple[int, str]) -> Literal["day_first", "month_first"] | None:
+    """Return an order only when just one calendar reading is possible."""
+    left, right = (_fits(choice, [cell], ".") for choice in _LOCAL_ORDERS)
+    if left == right:
+        return None
+    return "day_first" if left else "month_first"
 
 
 def _date_order(form: TimestampFormat, shown: _Shown) -> TimeTyping:
@@ -198,7 +198,7 @@ def type_time(
     for form in _FORMATS:
         encoding = Timestamp(kind="timestamp", format=form)
         if _fits(encoding, first, decimal) and _fits(encoding, cells, decimal) == len(cells):
-            if form != "iso8601" and _swapped_fits(form, cells):
+            if form != "iso8601" and not any(decisive_date_order(cell) for cell in cells):
                 return _date_order(form, shown)
             return TimeTyping(encoding, evidence=shown)
     past_day = False

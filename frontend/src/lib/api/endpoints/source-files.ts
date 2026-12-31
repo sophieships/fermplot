@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { importText } from '@/lib/import-message';
 import { DatetimeSchema } from '@/lib/validation/common.schema';
 import { type SourceFileBatchBody } from '@/lib/validation/source-file-batches.schema';
 import type { SourceFileSplitBody } from '@/lib/validation/source-file-splits.schema';
@@ -132,12 +133,13 @@ async function reviewResult(
       if (error.status === 404)
         throw new Error('This file is no longer available. Upload it again.');
       const code = problemCode(error.body);
-      if (code === 'source_preview_cancelled')
-        throw new Error('Review cancelled. Retry to start again.');
-      if (code === 'source_preview_failed' || code === 'scientific_read_unavailable')
-        throw new Error(
-          'Could not finish reading this file. Retry, or check that the worker is running.'
-        );
+      if (
+        code === 'source_preview_cancelled' ||
+        code === 'source_preview_failed' ||
+        code === 'scientific_read_unavailable'
+      ) {
+        throw new Error(importText(code));
+      }
     } else retain = true;
     throw error;
   } finally {
@@ -226,10 +228,7 @@ export const sourceFilesAPI = {
       openapiRequest(
         'post',
         '/api/source-files/{source_file_id}/preview',
-        {
-          params: { path: { source_file_id: id } },
-          body,
-        },
+        { params: { path: { source_file_id: id } }, body },
         options
       );
     const result = await reviewResult(id, start, options, tracker);
@@ -283,10 +282,7 @@ export const sourceFilesAPI = {
       openapiRequest(
         'post',
         '/api/source-files/{source_file_id}/series',
-        {
-          params: { path: { source_file_id: id } },
-          body,
-        },
+        { params: { path: { source_file_id: id } }, body },
         config
       );
     const result = await reviewResult(id, start, config, tracker);

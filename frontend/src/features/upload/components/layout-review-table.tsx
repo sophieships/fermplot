@@ -12,6 +12,7 @@ import type {
   WorkbookTable,
 } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
+import { importText } from '@/lib/import-message';
 import { cn } from '@/lib/utils';
 import { InspectionChoiceRefusalSchema } from '@/lib/validation/source-files.schema';
 import type { useLayoutReview } from '../hooks/use-layout-review';
@@ -42,7 +43,8 @@ function choiceRefusal(error: Error | null): { title: string; refusal: SourceFil
 function unchoosable(sheet: WorkbookSheet): string | null {
   if (sheet.kind === 'chart') return 'A chart sheet holds no cells.';
   if (sheet.kind === 'other') return 'This sheet holds no cells.';
-  if (sheet.kind === 'worksheet') return sheet.refusal?.message ?? null;
+  if (sheet.kind === 'worksheet')
+    return sheet.refusal ? importText(sheet.refusal.code, sheet.refusal.message) : null;
   return 'This sheet type cannot be selected.';
 }
 
