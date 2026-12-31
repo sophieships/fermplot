@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, undefer
 
 from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
-from app.core.digests import ARTIFACT_V1, canonical_digest, sha256_hex
+from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
     DuplicateMetricInstantError,
@@ -95,7 +95,7 @@ from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.channel_rules import RULES_STALE, Rules, bind_channel, pinned_rules, stale_rules
-from app.services.column_resolution import recheck_retained_gas_flows
+from app.services.column_resolution import recheck_retained_gas_flows, reusable_layout_mappings
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
@@ -798,7 +798,17 @@ class IngestionPipeline:
         normalization_failed = norm_metadata is not None and not norm_metadata.get(
             "unit_normalized", True
         )
-        quality = "suspect" if normalization_failed else "good"
+        questionable = (raw.raw_metadata or {}).get("questionable")
+        quality = "suspect" if normalization_failed or questionable else "good"
+        flags = None
+        if questionable:
+            flags = [
+                build_validation_flag(
+                    rule="source_quality",
+                    severity="warn",
+                    message="Instrument marked this reading questionable",
+                )
+            ]
 
         return NormalizedPoint(
             job_id=raw.job_id,
@@ -823,6 +833,7 @@ class IngestionPipeline:
             original_value=raw.value_numeric,
             value_condition=raw.value_condition,
             quality=quality,
+            validation_flags=flags,
             norm_metadata=norm_metadata,
         )
 
@@ -1007,7 +1018,11 @@ class IngestionPipeline:
                     if omitted
                     else {}
                 ),
-                **{k: accounting[k] for k in ("excel_time_rows", "omissions") if k in accounting},
+                **{
+                    k: accounting[k]
+                    for k in ("excel_time_rows", "omissions", "source_marks")
+                    if k in accounting
+                },
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,
@@ -1072,34 +1087,7 @@ class IngestionPipeline:
         gas_flow_stamps: dict[str, GasFlowStamp | None] = {}
         retained_mappings: dict[str, MetricMapping] = {}
 
-        layout = canonical_digest(
-            [
-                data_source.parser_version,
-                data_source.layout_fingerprint,
-                (job.step_details or {}).get("parse", {}).get("original_columns"),
-                column_units,
-            ],
-            ARTIFACT_V1,
-        )
-        keys = {name: canonical_digest([layout, name], ARTIFACT_V1) for name in column_names}
-        choices = self._db.scalars(
-            select(MetricMapping)
-            .join(DataSource, DataSource.id == MetricMapping.data_source_id)
-            .join(MeasurementType, MeasurementType.id == MetricMapping.measurement_type_id)
-            .where(
-                DataSource.workspace_id == data_source.workspace_id,
-                MetricMapping.column_layout.in_(list(keys.values())),
-                MetricMapping.reuse_layout,
-                MetricMapping.is_confirmed,
-                MeasurementType.is_active,
-            )
-        )
-        by_layout: dict[str, MetricMapping | None] = {}
-        for choice in choices:
-            if choice.column_layout is not None:
-                by_layout[choice.column_layout] = (
-                    None if choice.column_layout in by_layout else choice
-                )
+        keys, by_layout = reusable_layout_mappings(self._db, data_source, job, column_units)
         refused = set()
         for col_name in column_names:
             existing = (
@@ -1438,13 +1426,15 @@ class IngestionPipeline:
                 rows,
                 key=lambda row: (row.time_hours is None, row.time_hours or 0.0),
             )
-            for row in sorted_rows:
-                row.validation_flags = None
             points = RulePoints.of(
                 [row.time_hours for row in sorted_rows],
                 [row.value_numeric for row in sorted_rows],
             )
-            row_flags: dict[int, list[ValidationFlag]] = {}
+            row_flags = {
+                p: list(row.validation_flags)
+                for p, row in enumerate(sorted_rows)
+                if row.validation_flags is not None
+            }
             for evaluation in engine.evaluate(points, mt, mt.quality_rules):
                 position = evaluation["point"]
                 row = sorted_rows[position]

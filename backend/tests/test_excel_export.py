@@ -15,7 +15,7 @@ from app.db.database import SessionLocal
 from app.kernel.refusals import Refusal
 from app.models.domain import AssayResult, AuditAction, AuditLog, Run, RunEvent, TargetType
 from app.schemas.runs import RunComparisonRequest
-from app.services import excel, excel_selection
+from app.services import excel, excel_selection, measurement_channels
 from app.services.excel import ExcelData
 from app.services.excel_selection import collect_excel
 from tests.artifact_fixtures import artifact_study as artifact_study
@@ -135,6 +135,48 @@ def test_every_reading_survives_sheet_continuation(export_run, monkeypatch):
             7,
         ]
     assert "Online tidy 2" in book["About"]["B2"].value
+
+
+def test_wide_only_keeps_every_aligned_value_with_its_column(export_run, monkeypatch):
+    monkeypatch.setattr(excel_selection, "MAX_TIDY_ONLINE", 3)
+    export_run.channel([0, 0.5, 1], [3, 0, -2], column="Probe A")
+    export_run.channel([0, 0.5, 1], [4, 7, 6], column="Probe B", quality="suspect")
+    headers, *rows = _workbook(export_run)["Online wide"].values
+    a, b = [
+        next(i for i, label in enumerate(headers) if probe in label)
+        for probe in ("Probe A", "Probe B")
+    ]
+    assert [(row[1], row[3], row[a], row[b]) for row in rows] == [
+        (0, 1, 3, 4),
+        (0.5, 1, 0, 7),
+        (1, 1, -2, 6),
+    ]
+
+
+def test_wide_only_separates_reported_values_from_approved_columns(export_run, monkeypatch):
+    monkeypatch.setattr(excel_selection, "MAX_TIDY_ONLINE", 2)
+    export_run.channel([0, 1], [3, 4], column="Probe A")
+    export_run.channel([0, 1], [7, 8], column="Probe B", reason="reported_unit_missing")
+    book = _workbook(export_run)
+    headers, *rows = book["Online wide"].values
+    approved = next(i for i, label in enumerate(headers) if "Probe A" in label)
+    reported = next(i for i, label in enumerate(headers) if "Probe B" in label)
+    assert "As reported" in headers[reported]
+    assert [(row[1], row[approved], row[reported]) for row in rows] == [(0, 3, 7), (1, 4, 8)]
+    assert ("reported_unit_missing", 2) in [row[4:6] for row in book["About"].values]
+
+
+def test_wide_only_keeps_a_repeat_across_channel_chunks(export_run, monkeypatch):
+    monkeypatch.setattr(excel_selection, "MAX_TIDY_ONLINE", 2)
+    monkeypatch.setattr(measurement_channels, "CHUNK_POINTS", 2)
+    export_run.channel([0, 1, 1, 2], [12, 13, 15, 19])
+    _, *rows = _workbook(export_run)["Online wide"].values
+    assert [(row[1], row[3], row[4]) for row in rows] == [
+        (0, 1, 12),
+        (1, 1, 13),
+        (1, 2, 15),
+        (2, 1, 19),
+    ]
 
 
 def test_downsampled_comparison_identifies_original_count(export_run):

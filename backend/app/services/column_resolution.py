@@ -6,15 +6,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import HEADER_UNIT
-from app.core.digests import header_review_fingerprint
+from app.core.digests import ARTIFACT_V1, canonical_digest, header_review_fingerprint
 from app.core.profiled_table import ProfiledTableProducer
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.core.record_producers import HeaderResolution, RecordProducer
 from app.models.domain import (
     ChannelIgnoreReason,
+    DataSource,
+    IngestionJob,
     MeasurementType,
     MetricMapping,
     UnitResolutionState,
@@ -195,3 +198,36 @@ def recheck_retained_gas_flows(
         mapping.unit_origin = binding.unit_origin
         stamps[name] = binding.stamp
     return stamps
+
+
+def reusable_layout_mappings(
+    db: Session, data_source: DataSource, job: IngestionJob, column_units: Mapping[str, str | None]
+) -> tuple[dict[str, str], dict[str, MetricMapping | None]]:
+    """Return each column's layout key and the workspace's unambiguous confirmed choices."""
+    layout = canonical_digest(
+        [
+            data_source.parser_version,
+            data_source.layout_fingerprint,
+            (job.step_details or {}).get("parse", {}).get("original_columns"),
+            column_units,
+        ],
+        ARTIFACT_V1,
+    )
+    keys = {name: canonical_digest([layout, name], ARTIFACT_V1) for name in column_units}
+    choices = db.scalars(
+        select(MetricMapping)
+        .join(DataSource, DataSource.id == MetricMapping.data_source_id)
+        .join(MeasurementType, MeasurementType.id == MetricMapping.measurement_type_id)
+        .where(
+            DataSource.workspace_id == data_source.workspace_id,
+            MetricMapping.column_layout.in_(list(keys.values())),
+            MetricMapping.reuse_layout,
+            MetricMapping.is_confirmed,
+            MeasurementType.is_active,
+        )
+    )
+    by_layout: dict[str, MetricMapping | None] = {}
+    for choice in choices:
+        if choice.column_layout is not None:
+            by_layout[choice.column_layout] = None if choice.column_layout in by_layout else choice
+    return keys, by_layout

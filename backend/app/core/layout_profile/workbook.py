@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.columns import Column, TimeColumn, Timestamp, reads_numbers
-from app.core.layout_profile.grammar import LayoutProfile, Selection, TableLayout, WorkbookContainer
+from app.core.layout_profile.columns import Column, Selection, TimeColumn, Timestamp, reads_numbers
+from app.core.layout_profile.grammar import LayoutProfile, TableLayout, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_CELL_OUTSIDE_TABLE,
@@ -73,7 +73,7 @@ class SheetTable:
         self.find = profile.header.find
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         check_area(self.sheet, self.total_rows, max(self.width, len(self.find)))
-        self.header_rows = container.header_rows
+        self.header_rows = 0 if profile.header.unnamed else container.header_rows
         self.merges = sorted(merges)
         self.group_spans: dict[int, list[tuple[int, int]]] = {}
         filled = 0
@@ -91,7 +91,13 @@ class SheetTable:
             self.flagged_cells.setdefault(row, set()).add(column)
         self.unit_rows = int(profile.units == "row_below_header")
         self.sections: SectionRead | None = None
-        self.header_index, self.left, self.groups = self._find_header(profile)
+        self.header_index, self.left, self.groups = (
+            (0, 0, None) if profile.header.unnamed else self._find_header(profile)
+        )
+        if (end := profile.header.end_row) is not None:
+            self.sections = SectionRead(
+                self.header_index, min(self.total_rows, end), (), frozenset()
+            )
         for row in range(self.header_index, self.header_index + self.header_rows):
             for position in range(len(self.find)):
                 self._checked(row, position, "header")
@@ -344,7 +350,7 @@ class SheetTable:
         return typed(value)
 
     def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[Cell] | None]]:
-        """Yield each data row's sheet index with its cells, or None for a blank row.
+        """Yield sheet rows, with None for blank rows.
 
         Cells outside the selection are unchecked. Errors in a time-series value
         or clock retain their text and are flagged for the omission report.
@@ -354,8 +360,8 @@ class SheetTable:
             if self.sections and row in self.sections.repeated:
                 continue
             self._refuse_stray(row)
-            if self.unread is not None and self.unread.holds(
-                self._text(row, self.left + self.unread.column)
+            if self.unread and any(
+                r.holds(self._text(row, self.left + r.column)) for r in self.unread.rules()
             ):
                 cells: list[Cell] = [
                     self._text(row, self.left + position) for position in range(width)
@@ -430,4 +436,7 @@ def read_sheet(data: bytes, profile: TableLayout, container: WorkbookContainer) 
             header the profile declares at no row, or at more than one.
     """
     parts, grid = read_grid(data, container.sheet)
-    return SheetTable(profile, container, parts, grid.rows, grid.offset, grid.merges)
+    table = SheetTable(profile, container, parts, grid.rows, grid.offset, grid.merges)
+    if profile.blocks and profile.blocks.source == "sheets" and profile.series is None:
+        table.series_rows = tuple((b.label, 0, 0) for b in profile.blocks.read)
+    return table

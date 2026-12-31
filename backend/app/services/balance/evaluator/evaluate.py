@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from uuid import UUID
 
+from app.core.withdrawal_kinds import HARVEST_KINDS, WithdrawalKind
 from app.db.seeds.cell_units import CELL_DAYS_PER_LITER, MILLION_CELL_DAYS_PER_MILLILITER
 from app.schemas.balance_roles import (
     MetricIdentity,
@@ -26,6 +27,7 @@ from app.services.balance.evaluator.results import (
     RUN_FACT_ACQUISITION_NONE,
     RUN_FACT_GAS_CONFLICT,
     BalanceInputAccounting,
+    BalanceReason,
     BalanceResult,
     refused,
     refused_run_fact,
@@ -35,6 +37,7 @@ from app.services.balance.kernel import (
     Refusal,
     RefusalReason,
     Series,
+    WithdrawalSource,
     window_change,
 )
 from app.services.balance.run_facts import RunFacts
@@ -307,14 +310,72 @@ def evaluate_balance_spec[InputKey: str](
     method = spec.calculation.method
     definition = BALANCE_METHODS[method]
     keyed: dict[str, RunEvaluationInput] = dict(inputs.items())
-    result = definition.evaluate(
-        BalanceEvaluation(
-            spec, keyed, identities, species, facts, channels, gas_totals, run_window, harvest
-        ),
-        definition,
+    evaluation = BalanceEvaluation(
+        spec, keyed, identities, species, facts, channels, gas_totals, run_window, harvest
     )
+    result = definition.evaluate(evaluation, definition)
+    if method != "viable_cell_integrals:v1" and facts.samples:
+        result = _check_withdrawals(evaluation, result)
     return replace(
         result,
         evaluator_version=definition.version,
         implementation_digest=method_implementation_digest(method),
     )
+
+
+def _check_withdrawals(evaluation: BalanceEvaluation, result: BalanceResult) -> BalanceResult:
+    """Only a missing event counted by this reduction can invalidate its result."""
+    start, end = result.actual_start_hours, result.actual_end_hours
+    if start is None or end is None:
+        return result
+    if result.opening_amount is not None:
+        start = result.opening_amount.time_hours
+    samples = evaluation.facts.interval_samples(start, end)
+    draws = [s for s in samples if s.withdrawal_kind not in HARVEST_KINDS]
+    measured = any(s.volume_ml is not None and s.volume_ml > 0 for s in draws)
+    uses_draws = result.productivity is None and "sampled_volume" not in evaluation.spec.inputs
+    for sample in samples:
+        time, kind = sample.sample_time_hours, sample.withdrawal_kind
+        if time is not None and sample.volume_ml is not None:
+            continue
+        if kind not in HARVEST_KINDS and (not uses_draws or not measured):
+            continue
+        if kind == WithdrawalKind.PARTIAL_HARVEST and result.mass_closure is not None:
+            # The partial mass ledger already names the missing harvest.
+            continue
+        empty = replace(
+            evaluation.empty_result(BALANCE_METHODS[result.method], run_id=result.run_id),
+            accounting=result.accounting,
+            unread_inputs=result.unread_inputs,
+            unit=result.unit,
+        )
+        if kind == WithdrawalKind.PARTIAL_HARVEST:
+            return replace(
+                empty,
+                reason=BalanceReason.PARTIAL_COVERAGE,
+                role=kind.value,
+                time_hours=time,
+                message="Harvest time or volume missing",
+            )
+        if kind == WithdrawalKind.FINAL_HARVEST:
+            return refused(
+                empty,
+                Refusal(RefusalReason.FINAL_HARVEST_WITHDRAWAL_MISSING, time_hours=time),
+                kind.value,
+            )
+        return refused(
+            empty,
+            Refusal(RefusalReason.ANALYTICAL_WITHDRAWAL_MISSING, time_hours=time),
+            "sampled_volume",
+        )
+    if uses_draws and any(s.volume_ml is None or s.sample_time_hours is None for s in draws):
+        source = WithdrawalSource.NOT_SUPPLIED
+        return replace(
+            result,
+            withdrawal_source=source,
+            closure=replace(result.closure, withdrawal_source=source) if result.closure else None,
+            mass_closure=replace(result.mass_closure, withdrawal_source=source)
+            if result.mass_closure
+            else None,
+        )
+    return result

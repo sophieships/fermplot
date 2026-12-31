@@ -82,6 +82,7 @@ class RetainedInputView:
     basis: SpecOutput
     root_factor: Fraction | None = None
     allow_left_censored: bool = False
+    review_product_limits: bool = False
 
 
 type InputView = ScientificSpecV1 | RetainedInputView
@@ -412,7 +413,10 @@ class RecordContext:
         if exclusion is None and self.context_unresolved:
             exclusion = "context_unconsumed"
         balance = isinstance(self.spec, RetainedInputView)
-        balance_censoring = balance and self.spec.allow_left_censored and censoring == "left"
+        balance_censoring = balance and (
+            self.spec.review_product_limits
+            or (self.spec.allow_left_censored and censoring == "left")
+        )
         if exclusion is None and censoring is not None and not balance_censoring:
             exclusion = RESULT_CENSORED
         scalar_censoring = not balance and exclusion == RESULT_CENSORED
@@ -480,7 +484,7 @@ class RecordContext:
             canonical_value=RetainedNumber.encode(value),
             titer_partner=titer_partner,
             output_value=converted_value if exclusion is None else None,
-            censoring=censoring if scalar_censoring or balance_censoring else None,
+            censoring=censoring,
             censoring_limit=converted_value if scalar_censoring else None,
             native_time_hours=RetainedNumber.encode(native),
             evaluation_time_hours=RetainedNumber.encode(evaluation_time),

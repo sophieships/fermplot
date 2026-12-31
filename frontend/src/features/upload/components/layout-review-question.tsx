@@ -12,6 +12,8 @@ import {
   UNIT_HOURS,
 } from '../lib/layout-answers';
 
+import { SELECT_CLASS } from './upload-read-options';
+
 type Evidence = LayoutQuestion['evidence'];
 
 function OptionHint({
@@ -39,6 +41,16 @@ function OptionHint({
 }
 
 function reviewHeading(question: LayoutQuestion) {
+  if (question.options[0]?.id.startsWith('rows')) return 'Which table should be read?';
+  if (question.options[0]?.id.startsWith('apply')) return 'Which column gives sensor quality?';
+  if (question.options[0]?.id === 'controls') return 'Leave out blanks, standards and controls?';
+  if (question.options[0]?.id === 'flag') return 'How should these quality codes be read?';
+  if (question.options[0]?.id === 'zero_bad') return 'What do the quality codes mean?';
+  if (question.options[0]?.id === 'omit') return 'Are these missing readings?';
+  if (question.options[0]?.id === 'reject') return 'Leave out the marked rows?';
+  if (question.options[0]?.id === 'process') return 'Does this clock measure process time?';
+  if (question.options[0]?.id === 'unplaced') return 'No vessel named · where does this column go?';
+  if (question.options[0]?.id === 'vessels') return 'Which columns belong to each vessel?';
   const fields = question.options[0]?.sets;
   if (asRecord(fields?.unread_rows)?.reading) return 'Which records hold measurements?';
   if (asRecord(fields?.blocks)?.source === 'headers') return 'What do the repeated headers mean?';
@@ -59,6 +71,41 @@ export function LayoutReviewQuestion({
   spanOf: (column: number) => ElapsedSpan | null;
 }) {
   const heading = reviewHeading(question);
+  const manySeries =
+    question.kind === 'series' && !question.per_column && question.options.length > 6;
+  if (
+    manySeries ||
+    (question.kind === 'time_column' && !question.columns.length && question.options.length > 1)
+  ) {
+    const options = manySeries
+      ? [...question.options].sort((a, b) => Number(b.id === 'none') - Number(a.id === 'none'))
+      : question.options;
+    return (
+      <label className="grid max-w-sm gap-2 text-sm font-medium">
+        {manySeries
+          ? 'Which series should be read?'
+          : 'Which column holds time, starting in row 1?'}
+        <select
+          className={SELECT_CLASS}
+          value={answers[question.id] ?? ''}
+          onChange={(event) => onAnswer(question.id, event.target.value)}
+        >
+          <option value="" disabled>
+            {manySeries ? 'Choose a series' : 'Choose a column and time unit'}
+          </option>
+          {options.map((option) => (
+            <option
+              key={option.id}
+              value={option.id}
+              disabled={Object.keys(option.sets).length === 0 && !option.table}
+            >
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
   const slots = answerSlots(question);
   return (heading === undefined && slots.length === 0 ? [null] : slots).map((column) => {
     const key = answerKey(question, column);
@@ -85,6 +132,7 @@ export function LayoutReviewQuestion({
             <input
               type="radio"
               name={key}
+              disabled={Object.keys(option.sets).length === 0 && !option.table}
               value={option.id}
               checked={heading !== undefined && answers[key] === option.id}
               onChange={() => {
@@ -94,6 +142,13 @@ export function LayoutReviewQuestion({
             />
             <span>
               {option.label}
+              {Object.keys(option.sets).length === 0 && !option.table && (
+                <span className="block text-xs text-muted-foreground">
+                  {option.id === 'time_of_day'
+                    ? 'Add the date and time zone.'
+                    : 'This layout cannot read that choice.'}
+                </span>
+              )}
               <OptionHint
                 kind={question.kind}
                 optionId={option.id}
