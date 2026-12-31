@@ -140,22 +140,15 @@ def assay_query(
     )
 
 
-_TITER_PARTNER_METRICS = {
-    "cell_content": "dry_cell_weight",
-    "mass_fraction": "broth_density",
-}
-
-
 def titer_partner_approval(
     db: Session,
     spec: ScientificSpecV1,
     plan: PilotCataloguePlan,
 ) -> tuple[MeasurementType, PilotMetricApproval] | None:
     """Resolve the reviewed dry cell weight or broth density metric needed by a basis."""
-    basis = spec.input.titer_basis
-    if basis not in _TITER_PARTNER_METRICS or spec.input.density_kg_per_l is not None:
+    code = spec.input.partner_code
+    if code is None:
         return None
-    code = _TITER_PARTNER_METRICS[basis]
     metric = db.scalar(select(MeasurementType).where(MeasurementType.code == code))
     if metric is None or (
         (
@@ -289,8 +282,10 @@ class AssayInputs:
             return statement
         partner, approval = self._partner
         reference = titer_unit(context.units, self._partner_symbol)
-        if reference is None or not units_share_dimension(
-            context.units[approval.canonical_unit_id], reference
+        source = context.units[approval.canonical_unit_id]
+        if reference is None or (
+            (source.symbol, reference.symbol) != ("g/L", "kg/L")
+            and not units_share_dimension(source, reference)
         ):
             return statement
         fields = partner.c
@@ -329,9 +324,13 @@ class AssayInputs:
             return facts
         source = context.units[self._partner[1].canonical_unit_id]
         try:
-            value = normalize_value(
-                row.partner_values[0], source, titer_unit(context.units, self._partner_symbol)
-            )
+            measured = row.partner_values[0]
+            if (source.symbol, self._partner_symbol) == ("g/L", "kg/L"):
+                value = measured / 1000
+            else:
+                value = normalize_value(
+                    measured, source, titer_unit(context.units, self._partner_symbol)
+                )
         except OverflowError:
             return facts
         return TiterPartner(

@@ -80,10 +80,14 @@ def test_entrypoint_probes_application_database_after_migration(tmp_path: Path):
     assert "Starting app" not in completed.stdout
 
 
-@pytest.mark.parametrize("environment_name", ["production", "staging"])
+@pytest.mark.parametrize(
+    ("environment_name", "lab_install"),
+    [("production", False), ("production", True), ("staging", False)],
+)
 def test_entrypoint_seeds_metric_catalog_outside_development(
     tmp_path: Path,
     environment_name: str,
+    lab_install: bool,
 ):
     executable = _failing_python(tmp_path)
     executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
@@ -94,6 +98,7 @@ def test_entrypoint_seeds_metric_catalog_outside_development(
         "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
         "DATABASE_URL": "postgresql://app@database/fermplot",
         "ENV": environment_name,
+        "FERMPLOT_LAB_INSTALL": "1" if lab_install else "0",
         "DEV_CANONICAL_UNIT_PLANS": " ".join(PLANS),
         "PYTHON_CALL_LOG": str(call_log),
     }
@@ -112,7 +117,7 @@ def test_entrypoint_seeds_metric_catalog_outside_development(
     assert calls == [
         "-",
         "-m alembic upgrade head",
-        "-m app.db.seeds.runner metrics --install",
+        "-m app.db.seeds.runner metrics" + (" --starter" if lab_install else ""),
         "-m app.db.workspace_readiness",
     ]
     assert "-m app.db.seeds.runner development" not in calls
@@ -192,7 +197,7 @@ def test_entrypoint_runs_exact_development_data_profile(
     assert calls == [
         "-",
         "-m alembic upgrade head",
-        "-m app.db.seeds.runner metrics --install",
+        "-m app.db.seeds.runner metrics --starter",
         "-m app.db.workspace_readiness",
         *(
             f"-m app.db.adopt_canonical_units --plan {plan} --actor Dev --apply --fill"

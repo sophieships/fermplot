@@ -44,7 +44,7 @@ def test_install_plots_and_calculates_from_explicit_units(
                 MeasurementType.code.in_([r["code"] for r in get_metrics()])
             )
         )
-        seed_metrics(db, install=True)
+        seed_metrics(db, starter=True)
     headers = {"Authorization": ingest_session()}
     run_id = create_run("First culture")
     file = "Time (h),temperature (°C),pH (pH),DO (%),OD600 (AU),glucose (mg/L)\n0,25,7,50,0.1,1000\n1,26,7.1,51,0.2,900\n"

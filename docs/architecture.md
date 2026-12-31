@@ -161,9 +161,6 @@ flowchart LR
   retaining the original uploaded source file. An unresolved unit can be stored for
   display. An incompatible unit is still rejected. Run data keeps reported readings
   separate from eligible series so scientific queries cannot request them by accident.
-- A fresh installer registers the shipped canonical units and their unambiguous source
-  unit families through the catalogue plan validator. Missing units are withheld.
-  Rerunning the installer leaves existing catalogues and reviews alone.
 - **Run origin:** `runs.origin_ts_utc` is the instant elapsed hours count from. A person
   declares it, or a successful ingestion derives it from the earliest timestamp in its
   file; a derived origin never replaces a declared one. The first derived origin gives

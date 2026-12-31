@@ -24,7 +24,7 @@ from app.services.catalogue_readiness import (
     validate_pilot_catalogue,
 )
 from app.services.catalogue_validation import CatalogueTooLarge
-from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
+from app.services.pilot_plan_selection import current_plan
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_catalog import scientific_catalog_fingerprint
@@ -173,9 +173,9 @@ def _read_snapshot(
         _, units, aliases, _, _ = definitions
         if isinstance(plan, UUID):
             registration = db.get_one(PilotCatalogueRegistration, plan)
-            plan = registered_plan(registration)
             scope = ResponseCatalogue(db, units, aliases)
-            if changed_plan_rows(db, registration, epoch, catalogue=scope) is not None:
+            plan = current_plan(db, registration, epoch, catalogue=scope)
+            if not plan.metrics:
                 raise RetainedStorageError("retained_catalogue_unapproved")
             report = {**catalogue_snapshot(*definitions), "plan_digest": registration.plan_digest}
         else:
