@@ -254,7 +254,12 @@ export function LayoutReview({
             question={question}
             header={header?.cells ?? []}
             answers={review.answers}
-            onAnswer={review.answer}
+            onAnswer={(key, id) => {
+              const target = question.options.find((option) => option.id === id)?.table;
+              if (target && id === 'down')
+                review.choose({ sheet: target.sheet ?? null, headerRow: target.header_row });
+              else review.answer(key, id);
+            }}
             spanOf={spanOf}
           />
         ))}

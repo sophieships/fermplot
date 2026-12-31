@@ -38,6 +38,7 @@ it('shows the source rows and requires confirmation before reading across', asyn
   });
   openReview();
   const grid = within(await screen.findByRole('table', { name: 'Time across columns' }));
+  expect(grid.getByRole('columnheader', { name: 'B' })).toBeVisible();
   expect(grid.getByRole('row', { name: '4 pH 7,01 7,05' })).toBeVisible();
   expect(approveButton()).toBeDisabled();
   fireEvent.click(screen.getByRole('radio', { name: 'Time across row 3' }));
