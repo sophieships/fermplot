@@ -18,7 +18,7 @@ The file name is the run name and the start of the run ID, for example
 | Member | It holds |
 | --- | --- |
 | `manifest.json` | The format version, the data revision, the selection, the source digests and the reason for each missing part |
-| `run.json` | The run detail: name, origin time, organism, strain and metadata |
+| `run.json` | Run name, origin time, organism, strain, metadata and direct `seed_links` when present |
 | `curation_actions.json` | The curation actions that touched the run |
 | `series.csv` | One row for each series segment, with display name, source column and descriptor |
 | `timeseries.csv` | One row for each reading, after curation |

@@ -9,7 +9,7 @@ from app.core.quality import MeasurementQuality
 from app.schemas.series import SeriesView
 from app.services.channel_series import ChannelSeriesRead
 from app.services.comparison_at_time import ComparisonAtTimes
-from app.services.comparison_treatments import ComparisonTreatments
+from app.services.comparison_treatments import ComparisonTraces
 
 # Part of every comparison fingerprint: raise it when unchanged inputs can give a different
 # comparison result, so links saved under the earlier calculation ask for a refresh.
@@ -21,7 +21,7 @@ class ComparisonCollectors:
     """Feed nearest-time cells and treatment channels from one native channel read."""
 
     at_times: ComparisonAtTimes | None
-    treatments: ComparisonTreatments | None
+    treatments: ComparisonTraces | None
 
     @property
     def metric_codes(self) -> set[str]:

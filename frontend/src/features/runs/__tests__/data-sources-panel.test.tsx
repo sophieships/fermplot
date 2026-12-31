@@ -233,6 +233,8 @@ it('reviews a removal and puts the same file back within reach', async () => {
       mappings: 1,
       alignments: 0,
       gas_bindings: [],
+      pins: 0,
+      events: 0,
       corrections: 2,
       exclusions: 1,
       notes: 0,

@@ -59,15 +59,22 @@ def test_remove_rebases_remaining_channels_and_restores_original_generation(clie
     run_id = create_run("Time zero")
     csv = CSV.replace("pH", "Glucose (g/L)")
     path = _import(client, scientist, run_id, csv)
+    notes = f"/api/notes/run/{run_id}"
+    point = {"data_source_id": path.split("/")[3], "column_name": "Glucose (g/L)", "row_index": 0}
+    assert client.post(
+        notes, json={"text": "Check pump", "point": point}, headers=keyed(scientist)
+    ).is_success
     stale, _ = _review(client, scientist, path)
     _import(client, scientist, run_id, csv.replace("07-01", "07-02"))
     assert client.post(path, headers=keyed(scientist), json=stale).status_code == 409
     body, impact = _review(client, scientist, path)
     assert impact["readings"] == 2 and impact["empty_metrics"] == []
+    assert impact["pins"] == 1
     with SessionLocal() as db:
         assert db.query(MeasurementChannel).count() == 2
     headers = keyed(scientist)
     first = _confirm(client, headers, path, body)
+    assert client.get(notes, headers=scientist).json()[0]["time_hours"] is None
     assert _confirm(client, headers, path, body).json() == first.json()
     assert client.post(path, headers=keyed(scientist), json=body).status_code == 409
     with SessionLocal() as db:
@@ -96,6 +103,7 @@ def test_remove_rebases_remaining_channels_and_restores_original_generation(clie
     _confirm(client, keyed(scientist), path, restore)
     with SessionLocal() as db:
         assert sorted(c.time_hours for c in db.query(MeasurementChannel)) == [[0, 1], [24, 25]]
+    assert client.get(notes, headers=scientist).json()[0]["time_hours"] == 0
 
 
 def test_restore_assay_preserves_id_and_shared_samples(client, scientist):

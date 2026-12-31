@@ -1,8 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
-import { SourceActions } from '@/components/source-actions';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -30,6 +29,9 @@ import { useClockAlignmentCommand } from '../hooks/use-clock-alignment-command';
 import { ALIGNMENT_DENIED } from '../lib/run-write';
 
 const SOURCES_PAGE_SIZE = 100;
+const SourceActions = lazy(async () => ({
+  default: (await import('@/components/source-actions')).SourceActions,
+}));
 
 interface DataSourcesPanelProps {
   runId: string;
@@ -141,13 +143,16 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                       {sourceLabel(source)}
                       {source.removed && <Badge variant="outline">Removed</Badge>}
                       {source.filename && (
-                        <SourceActions
-                          runId={runId}
-                          id={source.id}
-                          filename={source.filename}
-                          removed={source.removed}
-                          onChanged={onRunDataChanged}
-                        />
+                        <Suspense fallback={<Skeleton className="h-8" />}>
+                          <SourceActions
+                            runId={runId}
+                            id={source.id}
+                            filename={source.filename}
+                            removed={source.removed}
+                            events={source.source_kind === 'events'}
+                            onChanged={onRunDataChanged}
+                          />
+                        </Suspense>
                       )}
                       {source.rules_stale &&
                         source.source_profile &&

@@ -12,6 +12,8 @@ SELECT 'access_requests', count(*) FROM access_requests
 WHERE id::text IN (SELECT id FROM privacy_requests)
    OR decided_by_user_id::text IN (SELECT id FROM privacy_users)
 UNION ALL
+SELECT 'oidc_identities', count(*) FROM oidc_identities WHERE user_id::text IN (SELECT id FROM privacy_users)
+UNION ALL
 SELECT 'user_sessions', count(*) FROM user_sessions WHERE user_id::text IN (SELECT id FROM privacy_users)
 UNION ALL
 SELECT 'workspace_memberships', count(*) FROM workspace_memberships
@@ -101,6 +103,7 @@ FROM replacements WHERE w.id = replacements.id;
 DELETE FROM access_requests AS r WHERE r.id::text IN (SELECT id FROM privacy_requests);
 UPDATE access_requests SET decided_by_user_id = NULL
 WHERE decided_by_user_id::text IN (SELECT id FROM privacy_users);
+DELETE FROM oidc_identities WHERE user_id::text IN (SELECT id FROM privacy_users);
 DELETE FROM user_sessions WHERE user_id::text IN (SELECT id FROM privacy_users);
 DELETE FROM workspace_memberships WHERE user_id::text IN (SELECT id FROM privacy_users);
 DELETE FROM user_roles WHERE user_id::text IN (SELECT id FROM privacy_users);

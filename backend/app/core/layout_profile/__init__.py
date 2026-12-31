@@ -22,6 +22,7 @@ from app.core.layout_profile.columns import (
     ValueColumn,
 )
 from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
+from app.core.layout_profile.events import EventColumns, EventRow, event_table
 from app.core.layout_profile.executor import MAX_RECORDS, execute, read_file
 from app.core.layout_profile.fingerprint import draft_signature, fingerprint_layout, signature
 from app.core.layout_profile.grammar import (
@@ -93,6 +94,8 @@ __all__ = [
     "ElapsedHms",
     "ElapsedUnit",
     "Encoding",
+    "EventColumns",
+    "EventRow",
     "Header",
     "HeaderRows",
     "IdentifierColumn",
@@ -146,6 +149,7 @@ __all__ = [
     "draft_signature",
     "echo",
     "elapsed_unit_name",
+    "event_table",
     "execute",
     "fingerprint_layout",
     "kept_rules",
