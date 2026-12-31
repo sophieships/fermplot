@@ -1,5 +1,4 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { OptionSelect } from '@/components/option-select';
 import { Button } from '@/components/ui/button';
@@ -8,6 +7,7 @@ import { curationAPI } from '@/lib/api/endpoints/curation';
 import type { NoteCreate, NoteTarget } from '@/lib/api/endpoints/notes';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { runKeys } from '@/lib/run-query-keys';
 import { textareaClass } from '@/lib/textarea-class';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -18,25 +18,27 @@ const pinOptions = [
   { value: 'reading', label: 'Pin to reading' },
 ];
 
+export const emptyDraft = { text: '', mode: 'none', run: '', hours: '', metric: '', cell: '' };
+type Draft = typeof emptyDraft;
+
 export function NoteComposer({
+  composer: [draft, setDraft],
   target,
   pending,
   submit,
 }: {
+  composer: [Draft, (draft: Draft) => void];
   target: NoteTarget;
   pending: boolean;
   submit: (note: NoteCreate) => void;
 }) {
   const { scopeKey } = useCurrentUser();
-  const [mode, setMode] = useState('none');
-  const [run, setRun] = useState(target.subject === 'run' ? target.subject_id : '');
-  const [hours, setHours] = useState('');
+  const { mode, hours, metric, cell } = draft;
   const [near] = useDebounce(hours, 300);
-  const [metric, setMetric] = useState('');
-  const [cell, setCell] = useState('');
   const timed = mode !== 'none';
   const reading = mode === 'reading';
   const experiment = target.subject === 'experiment';
+  const run = experiment ? draft.run : target.subject_id;
   const runs = useInfiniteQuery({
     queryKey: ['note-runs', scopeKey, target.subject_id],
     initialPageParam: 0,
@@ -52,21 +54,31 @@ export function NoteComposer({
     queryFn: () => curationAPI.listRunCurationMetrics(run),
     enabled: reading && !!run,
   });
+  const hour = Number(near);
   const window = {
     measurementTypeId: metric,
-    startHours: Number(near) - 0.5,
-    endHours: Number(near) + 0.5,
+    startHours: hour - 0.5,
+    endHours: hour + 0.5,
   };
   const points = useQuery({
     queryKey: runKeys.curationRows(scopeKey, run, window),
     queryFn: async () => (await curationAPI.listMetricMeasurements(run, window)).measurements,
+    select: (items) =>
+      items
+        .toSorted((a, b) => Math.abs(a.time_hours - hour) - Math.abs(b.time_hours - hour))
+        .slice(0, 50),
     enabled: reading && !!metric && !!near && near === hours,
   });
-  const choices = points.data?.map((point) => ({
-    value: JSON.stringify([point.data_source_id, point.column_name, point.row_index]),
-    label: `${point.time_hours} h · ${point.curated_value_numeric ?? '—'} ${point.unit ?? ''} · ${point.column_name} · row ${point.row_index}`,
-    point,
-  }));
+  const choices = points.data?.map(
+    ({ data_source_id, column_name, row_index, time_hours, curated_value_numeric, unit }) => {
+      const point = { data_source_id, column_name, row_index };
+      return {
+        value: JSON.stringify(point),
+        label: `${formatElapsedHours(time_hours, 3)} · ${formatMeasurementValue(curated_value_numeric)} ${unit ?? ''} · ${column_name} · row ${row_index}`,
+        point,
+      };
+    }
+  );
   const point = choices?.find((entry) => entry.value === cell)?.point;
   const error = (timed && runs.error) || (reading && (metrics.error || points.error));
   return (
@@ -74,27 +86,22 @@ export function NoteComposer({
       className="grid gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        const text = String(new FormData(event.currentTarget).get('text')).trim();
+        const text = draft.text.trim();
         if (!text) return;
         submit({
           text,
           run_id: experiment && timed ? run : undefined,
           time_hours: mode === 'time' ? Number(hours) : undefined,
-          point:
-            reading && point
-              ? {
-                  data_source_id: point.data_source_id,
-                  column_name: point.column_name,
-                  row_index: point.row_index,
-                }
-              : undefined,
+          point: reading ? point : undefined,
         });
       }}
     >
       <textarea
         className={textareaClass}
         aria-label="New note"
-        name="text"
+        value={draft.text}
+        onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+        disabled={pending}
         placeholder="Add a note"
         maxLength={4000}
         required
@@ -104,7 +111,7 @@ export function NoteComposer({
           aria-label="Pin note"
           className="w-auto"
           value={mode}
-          onChange={setMode}
+          onChange={(mode) => setDraft({ ...draft, mode })}
           options={pinOptions}
         />
         {timed && (
@@ -116,10 +123,7 @@ export function NoteComposer({
             placeholder={reading ? 'Near (h)' : 'Time (h)'}
             required
             value={hours}
-            onChange={(e) => {
-              setHours(e.target.value);
-              setCell('');
-            }}
+            onChange={(e) => setDraft({ ...draft, hours: e.target.value, cell: '' })}
           />
         )}
         <Button
@@ -134,11 +138,7 @@ export function NoteComposer({
         <OptionSelect
           aria-label="Run"
           value={run}
-          onChange={(value) => {
-            setRun(value);
-            setMetric('');
-            setCell('');
-          }}
+          onChange={(run) => setDraft({ ...draft, run, metric: '', cell: '' })}
           options={availableRuns?.map((r) => ({ value: r.id, label: r.name })) ?? []}
           placeholder={availableRuns?.length === 0 ? 'No runs in this experiment' : 'Choose run'}
         />
@@ -157,16 +157,8 @@ export function NoteComposer({
         <OptionSelect
           aria-label="Metric"
           value={metric}
-          onChange={(value) => {
-            setMetric(value);
-            setCell('');
-          }}
-          options={
-            metrics.data?.metrics.map((m) => ({
-              value: m.id,
-              label: m.label,
-            })) ?? []
-          }
+          onChange={(metric) => setDraft({ ...draft, metric, cell: '' })}
+          options={metrics.data?.metrics.map(({ id, label }) => ({ value: id, label })) ?? []}
           placeholder={
             metrics.data?.metrics.length === 0 ? 'No readings on this run' : 'Choose metric'
           }
@@ -176,7 +168,7 @@ export function NoteComposer({
         <OptionSelect
           aria-label="Reading"
           value={cell}
-          onChange={setCell}
+          onChange={(cell) => setDraft({ ...draft, cell })}
           options={choices ?? []}
           placeholder={
             choices?.length === 0

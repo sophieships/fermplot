@@ -3,6 +3,7 @@ import type { EChartsInstance } from 'echarts-for-react';
 import { createContext, useContext, useLayoutEffect, useState } from 'react';
 import { visibleMarkerPixel } from '@/components/charts/run-event-markers';
 import type { Note } from '@/lib/api/endpoints/notes';
+import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 export const NotePinContext = createContext<{
@@ -10,20 +11,18 @@ export const NotePinContext = createContext<{
   show: (ids: string[]) => void;
 } | null>(null);
 
-interface Group {
-  x: number;
-  hours: number;
-  ids: string[];
-}
+type Group = { x: number; hours: number; ids: string[] };
 
 export function NotePins({
   instance,
   origins,
   top,
+  runClock = true,
 }: {
   instance: EChartsInstance | null;
   origins: readonly ObservationOrigin[];
   top: number;
+  runClock?: boolean;
 }) {
   const context = useContext(NotePinContext);
   const notes = context?.notes;
@@ -36,7 +35,7 @@ export function NotePins({
     const pins = notes
       .flatMap((n) =>
         n.time_hours !== null &&
-        (!n.data_source_id || columns.has(n.data_source_id + n.column_name))
+        (n.data_source_id ? columns.has(n.data_source_id + n.column_name) : runClock)
           ? [{ id: n.id, hours: n.time_hours }]
           : []
       )
@@ -46,13 +45,11 @@ export function NotePins({
       const next: Group[] = [];
       const toPixel = (hours: number) => Number(instance.convertToPixel({ xAxisIndex: 0 }, hours));
       // Cursor movement also fires finished. Only zoom and resize move the pins.
-      const nextFrame = [instance.getWidth(), instance.getHeight(), toPixel(0), toPixel(1)].join(
-        ' '
-      );
+      const height = instance.getHeight();
+      const nextFrame = [instance.getWidth(), height, toPixel(0), toPixel(1)].join(' ');
       if (frame === nextFrame) return;
       frame = nextFrame;
-      const inPlot = (x: number) =>
-        instance.containPixel({ gridIndex: 0 }, [x, instance.getHeight() / 2]);
+      const inPlot = (x: number) => instance.containPixel({ gridIndex: 0 }, [x, height / 2]);
       for (const pin of pins) {
         const x = visibleMarkerPixel(pin.hours, toPixel, inPlot);
         if (x === null) continue;
@@ -67,7 +64,7 @@ export function NotePins({
     return () => {
       if (!instance.isDisposed()) instance.off('finished', update);
     };
-  }, [instance, notes, origins]);
+  }, [instance, notes, origins, runClock]);
   if (!context || !instance || !notes?.length) return null;
   return groups.map(({ x, hours, ids }) => (
     <button
@@ -76,7 +73,9 @@ export function NotePins({
       className="absolute flex size-6 -translate-x-1/2 items-center justify-center rounded-full border bg-background text-xs font-medium shadow-sm hover:bg-accent"
       style={{ left: x, top }}
       aria-label={
-        ids.length === 1 ? `Open note at ${hours} h` : `Open ${ids.length} notes near ${hours} h`
+        ids.length === 1
+          ? `Open note at ${formatMeasurementValue(hours)} h`
+          : `Open ${ids.length} notes near ${formatMeasurementValue(hours)} h`
       }
       onClick={() => context.show(ids)}
     >

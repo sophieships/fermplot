@@ -52,6 +52,7 @@ interface RunTimeSeriesChartProps {
   layout: PlotLayout;
   assayResults?: RunAssayResult[];
   samples?: SampleRead[];
+  runClock?: boolean;
   events?: readonly KindedRunEventSummary[];
   onZoomChange?: (window: ChartWindow | null) => void;
   /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */
@@ -69,6 +70,7 @@ export function RunTimeSeriesChart({
   layout,
   assayResults,
   samples,
+  runClock,
   events,
   onZoomChange,
   axisScales,
@@ -145,6 +147,7 @@ export function RunTimeSeriesChart({
           />
           <NotePins
             instance={instance}
+            runClock={runClock}
             origins={data.variables.flatMap((v) => v.observation_origins)}
             top={Number(!Array.isArray(option.grid) && option.grid?.top) + 6}
           />

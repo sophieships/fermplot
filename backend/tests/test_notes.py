@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
-from app.models.domain import AuditLog, Experiment, Note, Run, Workspace
+from app.models.domain import AuditLog, DataSource, Experiment, Note, Run, Workspace
 from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -44,11 +44,14 @@ def test_discussion_roles_and_erasure(client, ingest_auth):
     (note,) = client.get(path, headers=viewer).json()
     assert (note["actor_name"], note["time_hours"], note["text"]) == ("Pat", 14, body["text"])
     assert note["created_at"] and not note["edited_at"]
-    edit = {"text": "Overflow at feed"}
+    edit = {"text": "Overflow at feed", "edited_at": note["edited_at"]}
     assert client.patch(item, json=edit, headers=keyed(peer)).status_code == 403
     assert client.delete(item, headers=keyed(peer)).status_code == 403
     assert client.patch(item, json=edit, headers=keyed(author)).is_success
-    assert client.get(path, headers=viewer).json()[0]["edited_at"]
+    stale = client.patch(item, json={**edit, "text": "Late edit"}, headers=keyed(admin))
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "note_changed"
+    current = client.get(path, headers=viewer).json()[0]
+    assert current["edited_at"] and current["text"] == edit["text"]
     reply = {"parent_id": note_id, "text": "Stopped feed"}
     other = create_run("Batch B")
     assert (
@@ -120,3 +123,63 @@ def test_experiment_reading_search_and_bundles(client, requires_postgres, monkey
     assert verify_workspace_bundle(archive).errors == []
     with zipfile.ZipFile(archive) as bundle:
         assert json.loads(bundle.read("notes.jsonl")) == note
+    assert client.post(path, json={"text": "Study logistics"}, headers=keyed(headers)).is_success
+    assert not client.get("/api/runs?search=logistics", headers=headers).json()["runs"]
+    assert client.get("/api/experiments?search=logistics", headers=headers).json()["experiments"]
+
+
+@pytest.mark.parametrize("absolute", [True, False], ids=["timestamp", "relative"])
+def test_pins_follow_their_time_frame(client, requires_postgres, monkeypatch, tmp_path, absolute):
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
+    run_id = create_run("Clock change")
+    path = f"/api/notes/run/{run_id}"
+    data = (
+        "Timestamp,Glucose (g/L)\n2025-01-01T08:00:00Z,3\n2025-01-01T22:00:00Z,1\n"
+        if absolute
+        else "Time (h),Glucose (g/L)\n0,3\n14,1\n"
+    )
+    ingest(client, auth, "late.csv", data, run_id)
+    (channel,) = channel_rows(run_id, "Glucose (g/L)")
+    point = {
+        "data_source_id": str(channel.data_source_id),
+        "column_name": channel.column_name,
+        "row_index": channel.row_index[1],
+    }
+    for body in ({"text": "Time", "time_hours": 14}, {"text": "Cell", "point": point}):
+        assert client.post(path, json=body, headers=keyed(headers)).is_success
+
+    def pins():
+        return {n["text"]: n["time_hours"] for n in client.get(path, headers=headers).json()}
+
+    def declare(hour):
+        response = client.patch(
+            f"/api/runs/{run_id}",
+            json={"origin_ts_utc": f"2025-01-01T{hour}:00:00Z", "change_reason": "correction"},
+            headers=keyed(headers),
+        )
+        assert response.is_success, response.text
+
+    if absolute:
+        earlier = "Timestamp,Glucose (g/L)\n2025-01-01T06:00:00Z,5\n2025-01-01T07:00:00Z,4\n"
+        ingest(client, auth, "early.csv", earlier, run_id)
+        assert pins() == {"Time": 16, "Cell": 16}
+    else:
+        declare("06")
+    declare("09")
+    hour = 13 if absolute else 14
+    assert pins() == {"Time": hour, "Cell": hour}
+    export = client.get(f"/api/runs/{run_id}/export?include=metadata", headers=headers)
+    with zipfile.ZipFile(io.BytesIO(export.content)) as bundle:
+        notes = json.loads(bundle.read("run.json"))["notes"]
+        assert [note["time_hours"] for note in notes] == [hour, hour]
+    with SessionLocal() as db:
+        db.delete(channel)
+        db.commit()
+    assert pins() == {"Time": hour, "Cell": None}
+    with SessionLocal() as db:
+        db.delete(db.get_one(DataSource, channel.data_source_id))
+        db.commit()
+    cell = next(n for n in client.get(path, headers=headers).json() if n["text"] == "Cell")
+    assert cell["data_source_id"] is cell["time_hours"] is None
+    assert cell["column_name"] == channel.column_name and cell["row_index"] == point["row_index"]

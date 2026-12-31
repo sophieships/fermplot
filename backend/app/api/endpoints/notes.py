@@ -1,3 +1,5 @@
+from collections.abc import Callable
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -42,87 +44,62 @@ def get_notes(
     return list_notes(db, workspace_id, subject, subject_id)
 
 
-def _write(
+_Body = NoteEdit | NoteCreate | None
+_Write = Callable[[str, UUID | None, _Body], NoteReceipt]
+
+
+def _writer(
     request: Request,
     response: Response,
     subject: Subject,
     subject_id: UUID,
-    db: Session,
-    actor: Principal,
-    key: str,
-    operation: str,
-    note_id: UUID | None,
-    body: NoteEdit | None,
-) -> NoteReceipt:
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        CommandRequest(
-            operation=operation,
-            idempotency_key=key,
-            path={"subject": subject, "subject_id": str(subject_id), "note_id": str(note_id)},
-            body=command_body(body) if body else {},
-        ),
-        handler=lambda ctx: write_note(db, ctx, subject, subject_id, note_id, body),
-        check_visibility=lambda: require_subject(
-            db, active_workspace(actor).id, subject, subject_id
-        ),
-        minimum_role="technician",
-        capability=None,
-    )
-    assert outcome.receipt.result_id is not None
-    apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
-    return command_receipt(
-        outcome.receipt, NoteReceipt, result=NoteRef(id=outcome.receipt.result_id)
-    )
+    db: Session = Depends(get_db),
+    actor: Principal = Depends(require_workspace_technician),
+    key: str = Depends(require_idempotency_key),
+) -> _Write:
+    def write(operation: str, note_id: UUID | None, body: _Body) -> NoteReceipt:
+        outcome = run_scoped_command(
+            request,
+            db,
+            actor,
+            CommandRequest(
+                operation=operation,
+                idempotency_key=key,
+                path={"subject": subject, "subject_id": str(subject_id), "note_id": str(note_id)},
+                body=command_body(body) if body else {},
+            ),
+            handler=lambda ctx: write_note(db, ctx, subject, subject_id, note_id, body),
+            check_visibility=lambda: require_subject(
+                db, active_workspace(actor).id, subject, subject_id
+            ),
+            minimum_role="technician",
+            capability=None,
+        )
+        assert outcome.receipt.result_id is not None
+        apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
+        return command_receipt(
+            outcome.receipt, NoteReceipt, result=NoteRef(id=outcome.receipt.result_id)
+        )
+
+    return write
+
+
+Writer = Annotated[_Write, Depends(_writer)]
 
 
 @router.post("")
 @limiter.limit(WRITE_LIMIT)
-def create_note(
-    request: Request,
-    response: Response,
-    subject: Subject,
-    subject_id: UUID,
-    body: NoteCreate,
-    db: Session = Depends(get_db),
-    actor: Principal = Depends(require_workspace_technician),
-    key: str = Depends(require_idempotency_key),
-) -> NoteReceipt:
-    return _write(request, response, subject, subject_id, db, actor, key, "note.create", None, body)
+def create_note(request: Request, body: NoteCreate, write: Writer) -> NoteReceipt:
+    return write("note.create", None, body)
 
 
 @router.patch("/{note_id}")
 @limiter.limit(WRITE_LIMIT)
-def edit_note(
-    request: Request,
-    response: Response,
-    subject: Subject,
-    subject_id: UUID,
-    note_id: UUID,
-    body: NoteEdit,
-    db: Session = Depends(get_db),
-    actor: Principal = Depends(require_workspace_technician),
-    key: str = Depends(require_idempotency_key),
-) -> NoteReceipt:
-    return _write(
-        request, response, subject, subject_id, db, actor, key, "note.edit", note_id, body
-    )
+def edit_note(request: Request, note_id: UUID, body: NoteEdit, write: Writer) -> NoteReceipt:
+    return write("note.edit", note_id, body)
 
 
 @router.delete("/{note_id}")
 @limiter.limit(WRITE_LIMIT)
-def delete_note(
-    request: Request,
-    response: Response,
-    subject: Subject,
-    subject_id: UUID,
-    note_id: UUID,
-    db: Session = Depends(get_db),
-    actor: Principal = Depends(require_workspace_technician),
-    key: str = Depends(require_idempotency_key),
-) -> NoteReceipt:
-    return _write(
-        request, response, subject, subject_id, db, actor, key, "note.delete", note_id, None
-    )
+def delete_note(request: Request, note_id: UUID, write: Writer) -> NoteReceipt:
+    return write("note.delete", note_id, None)

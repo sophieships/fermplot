@@ -49,15 +49,20 @@ flowchart LR
 ## Run and experiment notes
 
 Workspace viewers can read discussions. Technicians and higher roles can post notes and
-reply. Authors and workspace admins can edit or delete them. Deletion clears the text and
+reply. Authors and workspace admins can edit or delete them. An edit must include the
+loaded `edited_at` value, initially null. A stale edit returns `409 note_changed` so the
+writer can compare their draft with the current text. Deletion clears the text and
 pin while retaining the thread identity for replies. Audit entries identify the note and
 its subject without copying the text.
 
-Experiment pins also appear on the selected run. Time pins use elapsed hours. Reading pins
-follow the source cell at its current hour and disappear from the plot when it is absent.
-Notes leave quality flags and data revisions unchanged. Run and experiment searches
-include discussion text. Run bundles include notes in `run.json`
-with metadata, and full workspace bundles include `notes.jsonl` when notes exist.
+Experiment pins also appear on the selected run. When the clock changes on a run with
+timestamped data, time pins move with the readings. On a run with only relative times,
+they keep their elapsed hours. Reading pins follow the source cell at its current hour and
+disappear from the plot when it is absent. Removing the source clears the source ID and
+keeps the note, column and row. Notes leave quality flags and data revisions unchanged.
+Run and experiment searches match the discussions on their respective pages. Run bundles
+include notes in `run.json` with metadata. Full workspace bundles include `notes.jsonl`
+when notes exist.
 Delegated credentials cannot access or search discussions.
 
 ## Reads, data revisions, and snapshots

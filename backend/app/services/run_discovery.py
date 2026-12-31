@@ -286,10 +286,7 @@ def apply_run_discovery_filters[Statement: _Filterable](
                 select(Note.id)
                 .where(
                     Note.workspace_id == Run.workspace_id,
-                    or_(
-                        Note.run_id == Run.id,
-                        and_(Note.run_id.is_(None), Note.experiment_id == Run.experiment_id),
-                    ),
+                    Note.run_id == Run.id,
                     Note.text.ilike(pattern, escape="\\"),
                 )
                 .exists()

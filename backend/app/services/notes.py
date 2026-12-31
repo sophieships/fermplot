@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import assert_admitted_workspace_role
 from app.core.clock import transaction_now
-from app.kernel.refusals import NotVisible
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, MeasurementChannel, Note, Run, TargetType
 from app.schemas.notes import NoteCreate, NoteEdit, NoteRead, Subject
 from app.services.audit import stage_required_audit
@@ -110,8 +110,7 @@ def _create(
         note.data_source_id = point.data_source_id
         note.column_name = point.column_name
         note.row_index = point.row_index
-        note.time_hours = db.scalar(_point_hours(note))
-        if note.time_hours is None:
+        if db.scalar(_point_hours(note)) is None:
             raise NotVisible()
     db.add(note)
     return note
@@ -123,7 +122,7 @@ def write_note(
     subject: Subject,
     subject_id: UUID,
     note_id: UUID | None,
-    body: NoteEdit | None,
+    body: NoteEdit | NoteCreate | None,
 ) -> CommandResult:
     if isinstance(body, NoteCreate):
         note = _create(db, ctx, subject, subject_id, body)
@@ -143,6 +142,8 @@ def write_note(
             note.text = None
             note.time_hours = note.data_source_id = note.column_name = note.row_index = None
         else:
+            if note.edited_at != body.edited_at:
+                raise Refusal(RefusalKind.CONFLICT, "note_changed")
             if note.text == body.text:
                 return CommandResult(200, "note", note.id, None, None)
             action = AuditAction.UPDATE

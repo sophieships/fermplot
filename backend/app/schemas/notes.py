@@ -10,11 +10,15 @@ from app.schemas.curation import PointAddress
 Subject = Literal["run", "experiment"]
 
 
-class NoteEdit(Closed):
+class NoteText(Closed):
     text: str = Field(min_length=1, max_length=4000, pattern=r"\S")
 
 
-class NoteCreate(NoteEdit):
+class NoteEdit(NoteText):
+    edited_at: datetime | None
+
+
+class NoteCreate(NoteText):
     parent_id: UUID | None = None
     run_id: UUID | None = None
     time_hours: FiniteNumber | None = None

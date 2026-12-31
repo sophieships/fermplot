@@ -1,5 +1,4 @@
 import type { components } from '../generated/openapi';
-import { newIdempotencyKey } from '../idempotency';
 import { openapiRequest } from '../openapi-client';
 
 const collection = '/api/notes/{subject}/{subject_id}';
@@ -14,16 +13,18 @@ export function getNotes(path: NoteTarget, signal: AbortSignal) {
 
 export function saveNote(
   target: NoteTarget,
-  change: NoteCreate | { id: string; text: string | null }
+  change: NoteCreate | ({ id: string } & (components['schemas']['NoteEdit'] | { text: null })),
+  key: string
 ) {
-  const header = { 'Idempotency-Key': newIdempotencyKey() };
+  const header = { 'Idempotency-Key': key };
   if (!('id' in change))
     return openapiRequest('post', collection, {
       params: { path: target, header },
       body: change,
     });
-  const params = { path: { ...target, note_id: change.id }, header };
-  return change.text === null
+  const { id: note_id, ...body } = change;
+  const params = { path: { ...target, note_id }, header };
+  return body.text === null
     ? openapiRequest('delete', item, { params })
-    : openapiRequest('patch', item, { params, body: { text: change.text } });
+    : openapiRequest('patch', item, { params, body });
 }

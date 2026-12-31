@@ -38,13 +38,14 @@ def upgrade() -> None:
         sa.CheckConstraint("time_hours IS NULL OR run_id IS NOT NULL", name="chk_notes_time"),
         sa.CheckConstraint(
             "num_nonnulls(data_source_id, column_name, row_index) = 0 OR "
-            "(num_nonnulls(data_source_id, column_name, row_index) = 3 AND time_hours IS NOT NULL)",
+            "(num_nonnulls(column_name, row_index, run_id) = 3 AND time_hours IS NULL)",
             name="chk_notes_point",
         ),
         sa.ForeignKeyConstraint(
             ["data_source_id", "run_id", "workspace_id"],
             ["data_sources.id", "data_sources.run_id", "data_sources.workspace_id"],
             name="notes_source_fkey",
+            ondelete="SET NULL (data_source_id)",
         ),
     )
     for owner in ("run", "experiment"):

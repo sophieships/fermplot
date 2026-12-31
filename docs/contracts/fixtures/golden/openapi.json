@@ -24464,6 +24464,18 @@
       "NoteEdit": {
         "additionalProperties": false,
         "properties": {
+          "edited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At"
+          },
           "text": {
             "maxLength": 4000,
             "minLength": 1,
@@ -24473,7 +24485,8 @@
           }
         },
         "required": [
-          "text"
+          "text",
+          "edited_at"
         ],
         "title": "NoteEdit",
         "type": "object"
@@ -85195,6 +85208,16 @@
         "parameters": [
           {
             "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
             "name": "subject",
             "required": true,
             "schema": {
@@ -85213,16 +85236,6 @@
             "schema": {
               "format": "uuid",
               "title": "Subject Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "note_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Note Id",
               "type": "string"
             }
           },
@@ -85434,6 +85447,16 @@
         "parameters": [
           {
             "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
             "name": "subject",
             "required": true,
             "schema": {
@@ -85452,16 +85475,6 @@
             "schema": {
               "format": "uuid",
               "title": "Subject Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "note_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Note Id",
               "type": "string"
             }
           },

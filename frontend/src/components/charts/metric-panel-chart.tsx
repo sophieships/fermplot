@@ -61,6 +61,7 @@ echarts.use([
 
 export interface MetricPanelProps {
   chart: Omit<MetricPanelInput, 'theme'>;
+  runClock?: boolean;
   noteOrigins?: readonly ObservationOrigin[];
   extraSeries?: MetricPanelExtraSeries;
   /** Apart from `chart`, so a change in one panel's ticks keeps the other panels' chart objects. */
@@ -96,6 +97,7 @@ export function MetricPanel({
   chart,
   extraSeries,
   noteOrigins,
+  runClock,
   gutterPx,
   groupId,
   footnote,
@@ -327,7 +329,12 @@ export function MetricPanel({
           />
         </div>
         {noteOrigins && (
-          <NotePins instance={instance} origins={noteOrigins} top={PANEL_TOP_PX + 6} />
+          <NotePins
+            instance={instance}
+            origins={noteOrigins}
+            runClock={runClock}
+            top={PANEL_TOP_PX + 6}
+          />
         )}
         {/* Over the plot, not instead of it: disposing the instance to show this would cost
             the panel its zoom and its place in the linked group. */}

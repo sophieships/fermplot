@@ -35,6 +35,7 @@ from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     DataSource,
     DataSourceOriginProvenance,
+    Note,
     ProcessPhase,
     Run,
     RunOriginKind,
@@ -273,6 +274,7 @@ def rebase_timestamp_measurements(
     session: Session,
     run: Run,
     origin_ts_utc: datetime,
+    previous: datetime | None,
 ) -> int:
     """Restate elapsed hours from the absolute instant every affected point already carries.
 
@@ -295,9 +297,17 @@ def rebase_timestamp_measurements(
         origin_ts_utc,
     )
     sample_hours = elapsed_hours_sql(Sample.sample_ts_utc, origin_ts_utc)
+    sources = _run_sources(session, run.id).absolute
+    # Only an absolute frame fixes a time pin to an instant. Reading pins follow their cell.
+    if sources and previous is not None and previous != origin_ts_utc:
+        session.execute(
+            update(Note)
+            .where(Note.run_id == run.id, Note.time_hours.is_not(None))
+            .values(time_hours=Note.time_hours + elapsed_hours(previous, origin_ts_utc))
+        )
     points = session.execute(
         _REBASE_CHANNELS,
-        {"sources": _run_sources(session, run.id).absolute, "origin": origin_ts_utc},
+        {"sources": sources, "origin": origin_ts_utc},
     ).scalars()
     return sum(points) + _execute_all(
         session,
@@ -471,7 +481,7 @@ def synchronize_derived_run_origin(
     origin = _as_utc(run.origin_ts_utc)
     if origin is None:
         raise ValueError(f"Run {run.id} has no origin after timestamp synchronization")
-    rows_rebased = rebase_timestamp_measurements(session, run, origin) if advanced else 0
+    rows_rebased = rebase_timestamp_measurements(session, run, origin, previous) if advanced else 0
     if previous is None:
         rows_rebased += affected_rows(
             session.execute(
@@ -502,10 +512,11 @@ def declare_run_origin(
     if origin is None:
         raise ValueError("A declared run origin must be a timestamp")
     session.execute(select(Run.id).where(Run.id == run.id).with_for_update()).scalar_one()
-    changed = _as_utc(run.origin_ts_utc) != origin or run.origin_kind != RunOriginKind.DECLARED
+    previous = _as_utc(run.origin_ts_utc)
+    changed = previous != origin or run.origin_kind != RunOriginKind.DECLARED
     run.origin_ts_utc = origin
     run.origin_kind = RunOriginKind.DECLARED.value
-    rows_rebased = rebase_timestamp_measurements(session, run, origin)
+    rows_rebased = rebase_timestamp_measurements(session, run, origin, previous)
     rows_rebased += project_relative_frame_timestamps(session, run)
     refresh_run_temporal_boundaries(session, run)
     return RunOriginResult(origin, changed, rows_rebased)
