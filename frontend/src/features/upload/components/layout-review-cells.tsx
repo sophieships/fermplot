@@ -3,13 +3,21 @@ import { cn } from '@/lib/utils';
 
 const BLOCK_LABELS = { selected: 'Selected', other: 'Other vessel', unread: 'Unread block' };
 
+function columnLetter(column: number): string {
+  let name = '';
+  for (let i = column; i > 0; i = Math.floor((i - 1) / 26)) {
+    name = String.fromCharCode(65 + ((i - 1) % 26)) + name;
+  }
+  return name;
+}
+
 function rowLabel(
   row: number,
   header: number,
   units: number | null,
   unread: ReadonlySet<number>
 ): string | null {
-  if (row === header) return 'Header';
+  if (row === header) return row === 0 ? 'Columns' : 'Header';
   if (row === units) return 'Units';
   return unread.has(row) ? 'Unread' : null;
 }
@@ -23,6 +31,7 @@ export function LayoutReviewCells({
   headerRow,
   unitsRow,
   unreadRows,
+  across,
   unreadSample,
   timeColumns,
   coordinates = false,
@@ -32,11 +41,53 @@ export function LayoutReviewCells({
   headerRow: number | null;
   unitsRow: number | null;
   unreadRows: ReadonlySet<number>;
+  across?: number;
   unreadSample: SourceFileInspection['sample'];
   timeColumns: ReadonlySet<number>;
   coordinates?: boolean;
   blocks?: NonNullable<SourceFilePreview['accounting']>['block_sample'];
 }) {
+  if (across !== undefined && sample.length) {
+    const [labels, ...points] = sample;
+    return (
+      <div className="max-h-80 overflow-auto rounded-md border">
+        <table
+          aria-label="Time across columns"
+          className="w-full border-collapse font-mono text-xs"
+        >
+          <thead>
+            <tr className="bg-muted">
+              <th className="p-2">Row</th>
+              <th className="p-2 text-left">Channel</th>
+              {points.map((point) => (
+                <th key={point.row} className="p-2 text-right">
+                  {columnLetter(point.row)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {labels.cells.map((name, index) => (
+              <tr
+                key={index}
+                className={cn('border-t', index === 0 && 'bg-primary/10 font-semibold')}
+              >
+                <th scope="row" className="px-2 py-1">
+                  {across + index + 1}
+                </th>
+                <td className="px-2 py-1 whitespace-nowrap">{name}</td>
+                {points.map((point) => (
+                  <td key={point.row} className="px-2 py-1 text-right whitespace-nowrap">
+                    {point.cells[index]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
   const lines = blocks.length ? blocks : sample;
   const header = lines[0] ?? unreadSample[0];
   if (!header) return null;

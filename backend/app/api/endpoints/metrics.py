@@ -33,6 +33,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
+    MetricApproval,
     MetricCreate,
     MetricResponse,
     MetricUpdate,
@@ -44,6 +45,7 @@ from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
 from app.services.gas_flow_check import canonical_unit_problem
 from app.services.global_commands import lock_catalog, run_global_command
+from app.services.metric_approvals import approve_metric
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
 from app.services.scientific_catalog import METRIC_ROLE_IN_USE, require_unused_harvest_titer_metric
 
@@ -74,22 +76,14 @@ def _generate_code(
 ) -> str:
     code_parts = [_slugify_code_part(display_name)]
 
-    if method not in (None, ""):
-        method_slug = _slugify_code_part(method)
-        if method_slug:
-            code_parts.append(f"method_{method_slug}")
-    if basis not in (None, ""):
-        basis_slug = _slugify_code_part(basis)
-        if basis_slug:
-            code_parts.append(f"basis_{basis_slug}")
-    if wavelength is not None:
-        wavelength_slug = _slugify_code_part(format(wavelength, "g"))
-        if wavelength_slug:
-            code_parts.append(f"wavelength_{wavelength_slug}")
-    if assay_type not in (None, ""):
-        assay_type_slug = _slugify_code_part(assay_type)
-        if assay_type_slug:
-            code_parts.append(f"assay_type_{assay_type_slug}")
+    for key, value in (
+        ("method", method),
+        ("basis", basis),
+        ("wavelength", None if wavelength is None else format(wavelength, "g")),
+        ("assay_type", assay_type),
+    ):
+        if value is not None and (slug := _slugify_code_part(value)):
+            code_parts.append(f"{key}_{slug}")
 
     code = "_".join(part for part in code_parts if part)
     if not code:
@@ -548,22 +542,33 @@ def delete_metric(
     "/metrics/{code}/review",
     response_model=MetricResponse,
     response_model_by_alias=False,
-    responses=METRIC_MISSING,
+    responses={
+        **METRIC_MISSING,
+        **refusal_responses(
+            409,
+            "Approval conflict",
+            coded_refusal("metric_review_changed"),
+            coded_refusal("metric_approval_invalid"),
+        ),
+    },
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
 def review_metric(
     request: Request,
     code: str,
+    approval: MetricApproval | None = None,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> MetricResponse:
-    """Mark a metric as reviewed."""
+    """Review the definition or approve the displayed calculation unit."""
     audit = AuditContext.from_request(request, actor)
 
     def stage() -> MetricResponse:
         metric = get_metric_or_404(code, db)
-        if not metric.is_reviewed:
+        if approval is not None:
+            approve_metric(db, metric, approval, audit)
+        elif not metric.is_reviewed:
             before = metric_snapshot(db, metric)
             metric.is_reviewed = True
             _record_metric_change(

@@ -93,6 +93,8 @@ def evaluate_fixture(
     opening=None,
     formation_species="product",
     withdrawals=None,
+    samples=(),
+    sample_order=None,
     calibrations=None,
     identities=None,
 ):
@@ -114,6 +116,8 @@ def evaluate_fixture(
         opening=opening or OpeningContext(RUN, 0),
         **({"withdrawals": withdrawals} if withdrawals else {}),
         calibrations=calibrations or {},
+        samples=samples,
+        sample_order=sample_order,
     )
     if identities is None:
         identities = {UNIT: MetricIdentity("concentration", formation_species)}

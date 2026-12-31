@@ -21,3 +21,6 @@ kind = "offline"
 style = "sec"
 columns = ["Product Concentration (g/L)"]
 faults = ["several_vessels"]
+
+[metrics]
+"Airflow" = "airflow_vvm"

@@ -8,21 +8,23 @@ from dataclasses import dataclass
 from threading import Event
 from typing import Literal
 
+from app.core.layout_profile.across import grid_matrix, time_row
+from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.sections import looks_valued, named_header
 from app.core.layout_profile.sniff import (
     DATA_RUN,
     DATA_SHARE,
     UNIT_TOKEN_CHARS,
-    looks_valued,
+    unnamed_header,
 )
 from app.core.layout_profile.time_typing import type_time
 from app.core.layout_profile.units import marks_units_row
-from app.core.layout_profile.workbook import combine
 from app.core.layout_profile.workbook_cells import shown
+from app.core.layout_profile.workbook_headers import combine
 from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
 from app.core.layout_profile.xlsx_parts import SheetKind
 
-HEADER_ROWS_SEARCHED = 60
 TIMED_ROWS = 20
 FEW_ROWS = 40
 HeaderRows = Literal[1, 2]
@@ -84,6 +86,10 @@ class Candidate:
     header: tuple[str, ...]
     unit_cells: tuple[str, ...] | None
     groups: tuple[str, ...] | None
+    across: bool = False
+    unnamed: bool = False
+    readings: int = 0
+    review_quality: bool = False
 
     @property
     def data_start(self) -> int:
@@ -131,7 +137,8 @@ class SheetCells:
 
     def _unitish(self, row: int, names: int, left: int, right: int) -> bool:
         filled = self.filled(row)
-        if not filled or len(filled) > len(self.filled(names)):
+        named = {p for header in range(names, row) for p in self.filled(header)}
+        if not filled or len(filled) > len(named):
             return False
         if any(not left <= column <= right for column in filled):
             return False
@@ -194,7 +201,7 @@ class SheetCells:
         if not columns:
             return None
         left, right = columns[0], columns[-1]
-        units = self._unitish(names + 1, names, left, right)
+        units = self._unitish(names + 1, top, left, right)
         start = names + 1 + units
         first = next((row for row in range(start, self.height) if self.filled(row)), None)
         if first is not None:
@@ -205,6 +212,19 @@ class SheetCells:
             run = data[:DATA_RUN]
             like = [self._data_like(row, self.filled(row)) for row in run]
             short = ended and len(data) < DATA_RUN
+            if short and rows == 1 and data:
+                next_header = next(
+                    (n for n in range(data[-1] + 1, self.height) if self.filled(n)), None
+                )
+                if next_header is not None and (
+                    self.grid.rows[next_header] == self.grid.rows[top]
+                    or (
+                        next_header > data[-1] + 1
+                        and named_header([shown(v) for v in self.grid.rows[next_header]])
+                        and named_header([shown(v) for v in self.grid.rows[top]])
+                    )
+                ):
+                    short = False
             if not run or not like[0] or sum(like) < len(run) - (len(run) == DATA_RUN) or short:
                 return None
         header = tuple(shown(self.value(names, column)) for column in range(left, right + 1))
@@ -217,7 +237,22 @@ class SheetCells:
             unit_cells = tuple(shown(self.value(names + 1, c)) for c in range(left, right + 1))
         last = data[-1] if data else start - 1
         timed = self._timed(header, data, left)
-        return Candidate(top, rows, units, left, right, last, timed, header, unit_cells, groups)
+        return Candidate(
+            top,
+            rows,
+            units,
+            left,
+            right,
+            last,
+            timed,
+            header,
+            unit_cells,
+            groups,
+            readings=len(data),
+            review_quality=quality_signal(
+                header, ([shown(self.value(r, c)) for c in range(left, right + 1)] for r in data)
+            ),
+        )
 
     def chosen(self, top: int) -> Candidate:
         """Return the table a person's header row gives, read without the data check."""
@@ -241,16 +276,62 @@ class SheetCells:
         return found if len(header) < len(self.filled(below)) else found[::-1]
 
     def candidates(self) -> tuple[Candidate, ...]:
-        """Return each table whose header starts within the sheet's first rows, top down."""
+        """Return the sheet's tables in row order, including those below notes."""
         found: list[Candidate] = []
         row = 0
-        while row < min(HEADER_ROWS_SEARCHED, self.height):
+        while row < self.height:
             block = self._block(row)
             if not block:
                 row += 1
                 continue
             found.extend(block)
             row = max(candidate.last_row for candidate in block) + 1
+        if not any(c.timed for c in found):
+            for top in range(self.height):
+                first = self.grid.rows[top]
+                left = time_row(first)
+                if left is None or not all(looks_valued(shown(v)) for v in first[left + 1 :]):
+                    continue
+                source = grid_matrix(self.grid, top)
+                if source:
+                    found.append(
+                        Candidate(
+                            top,
+                            1,
+                            False,
+                            source.left,
+                            self.width - 1,
+                            self.height - 1,
+                            True,
+                            source.header,
+                            None,
+                            None,
+                            True,
+                        )
+                    )
+                break
+        if (
+            not found
+            and self.height >= 2
+            and self.width >= 2
+            and len(self.filled(0)) == self.width
+            and all(_blank(value) or _valued(value) for row in self.grid.rows for value in row)
+        ):
+            found.append(
+                Candidate(
+                    0,
+                    1,
+                    False,
+                    0,
+                    self.width - 1,
+                    self.height - 1,
+                    False,
+                    unnamed_header(self.width),
+                    None,
+                    None,
+                    unnamed=True,
+                )
+            )
         return tuple(sorted(found, key=lambda candidate: candidate.header_row))
 
     def empty(self) -> bool:
@@ -306,7 +387,11 @@ class SheetSurvey:
     def signature(self) -> tuple[object, ...] | None:
         """Return what sheets of one layout share: the primary table's header and units."""
         table = self.primary
-        return None if table is None else (table.header_rows, table.header, table.unit_cells)
+        return (
+            None
+            if table is None
+            else (table.header_rows, table.header, table.unit_cells, table.across)
+        )
 
 
 def _unlikely(name: str, cells: SheetCells, candidates: tuple[Candidate, ...]) -> Unlikely | None:
@@ -346,10 +431,23 @@ class Survey:
         return sorted(found, key=lambda sheet: sheet.hidden)
 
     def default(self) -> SheetSurvey | None:
-        """Return the sheet to draft from: the first likely one with times, else with a table."""
+        """Return the sheet to draft from: prefer visible sheets with the most timed readings."""
         likely = self.likely()
         timed = [sheet for sheet in likely if sheet.primary and sheet.primary.timed]
         tabled = [sheet for sheet in self.sheets if sheet.primary]
+        if timed and any(s.primary and s.primary.across for s in timed):
+
+            def weight(sheet: SheetSurvey) -> tuple[bool, int]:
+                table = sheet.primary
+                assert table is not None
+                size = (
+                    table.right - table.left
+                    if table.across
+                    else table.last_row - table.data_start + 1
+                )
+                return not sheet.hidden, size
+
+            return max(timed, key=weight)
         return next(iter(timed or likely or tabled), None)
 
 

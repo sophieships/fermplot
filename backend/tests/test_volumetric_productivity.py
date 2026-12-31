@@ -15,14 +15,22 @@ from app.services.balance.evaluator import evaluate_balance_spec, retain_balance
 from app.services.balance.kernel import OpeningContext
 from app.services.balance.run_facts import sample_withdrawals
 from app.services.balance.run_facts.terms import SampleFacts
-from app.services.scientific_methods import ResolvedEventInstant, ResolvedInterval
+from app.services.scientific_methods import Observation, ResolvedEventInstant, ResolvedInterval
 from tests.balance_response_fixtures import _define, _inoculate, _write
 from tests.balance_response_fixtures import balance_spec as api_balance_spec
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 from tests.retained_balance_fixtures import _activate, _online, _post_preview, _probe, _upload
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.scientific_balance_fixtures import NET, RUN, UNIT, balance_value, run_input, vessel_facts
+from tests.scientific_balance_fixtures import (
+    ACQUISITION,
+    NET,
+    RUN,
+    UNIT,
+    balance_value,
+    run_input,
+    vessel_facts,
+)
 
 METHOD = "volumetric_productivity:v1"
 EVENT = {"policy": "unique_event_kind:v1", "event_kind": "final_harvest"}
@@ -107,7 +115,9 @@ def _evaluate(
     operation_mode="batch",
     harvest=True,
     closing_hours=None,
+    induction_hours=10,
     extra_readings=(),
+    limits=(),
     liquid_fraction=None,
     matrix="broth",
     delivered=None,
@@ -153,13 +163,16 @@ def _evaluate(
             facts, volume=facts.volume.model_copy(update={"liquid_fraction": liquid_fraction})
         )
     interval = (
-        ResolvedInterval(None, 10, end, (INDUCTION_ID, HARVEST_ID))
+        ResolvedInterval(None, induction_hours, end, (INDUCTION_ID, HARVEST_ID))
         if variant == "production_phase"
         else None
     )
     inputs = {
         "concentration": run_input(
-            sorted({(t, c) for t, c, _, _ in samples if c is not None} | set(extra_readings)),
+            [
+                *sorted({(t, c) for t, c, _, _ in samples if c is not None} | set(extra_readings)),
+                *limits,
+            ],
             instance=interval,
         )
     }
@@ -321,6 +334,38 @@ def test_culture_average_requires_complete_draws_or_a_sampling_channel():
     )
     assert balance_value(supplied) == pytest.approx(0.419221, abs=5e-7)
     assert supplied.productivity.sample_share == 0
+
+
+@pytest.mark.reference
+def test_a_censored_harvest_cannot_be_replaced_by_an_earlier_product_reading():
+    volume, samples = FED_BATCH
+    case = (volume, [*samples[:-1], (40, None, 2.4, "final_harvest")])
+    limit = Observation("harvest", ACQUISITION, "good", 0.1, 40, censoring="left")
+    result = _evaluate(case, extra_readings=[(36, 8.2)], limits=[limit])
+    assert (result.value, result.reason, result.time_hours) == (None, "result_censored", 40)
+    assert "<0.1" in result.message
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("time", [11, 12, 13])
+def test_production_phase_cannot_interpolate_across_a_limit_at_induction(time):
+    case = (
+        [(0, 1), (12, 1), (24, 1), (40, 1)],
+        [
+            (0, 0, 0, "analytical_sample"),
+            (24, 4, 0, "analytical_sample"),
+            (40, 8.2, 1, "final_harvest"),
+        ],
+    )
+    # Ignoring the limit interpolates 2 g/L at 12 h and reports (8.2 - 2) / 28.
+    limit = Observation("induction", ACQUISITION, "good", 0.1, time, censoring="left")
+    result = _evaluate(case, "production_phase", induction_hours=12, limits=[limit])
+    assert (result.value, result.reason, result.time_hours) == (None, "result_censored", time)
+    if time != 12:
+        exact = _evaluate(
+            case, "production_phase", induction_hours=12, extra_readings=[(12, 1.2)], limits=[limit]
+        )
+        assert balance_value(exact) == pytest.approx(0.25)
 
 
 def test_harvest_uses_prior_assay_and_liquid_fraction_and_subtracts_feed():

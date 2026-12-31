@@ -190,11 +190,6 @@ class Recipe[File: (Source, Instrument)](Model):
         return catalog
 
 
-class Package(Recipe[Instrument]):
-    model_config = ConfigDict(extra="ignore")
-    steps: list[Job] = Field(default_factory=list)
-
-
 class SampleJob(Model):
     metric: Text
     unit: Text
@@ -202,6 +197,12 @@ class SampleJob(Model):
     method: Literal["log_slope", "yield", "productivity", "peak", "mean"]
     inputs: list[Text]
     window_h: tuple[float, float]
+
+
+class Package(Recipe[Instrument]):
+    model_config = ConfigDict(extra="ignore")
+    steps: list[Job] = Field(default_factory=list)
+    sample_jobs: list[SampleJob] = Field(default_factory=list)
 
 
 class Lab(Recipe[Source]):

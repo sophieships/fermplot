@@ -16,6 +16,8 @@ def draft_signature(
     header: Sequence[str],
     units: Sequence[str] | None,
     groups: Sequence[str] | None,
+    *,
+    across: bool = False,
 ) -> dict[str, Any]:
     """Return the signature of a table: how its bytes decode, its header cells and units row.
 
@@ -36,6 +38,7 @@ def draft_signature(
         }
     return {
         "version": SIGNATURE_VERSION,
+        **({"across": True} if across else {}),
         "container": decode,
         "header": list(header),
         "units": None if units is None else [cell.strip() for cell in units],
@@ -47,7 +50,13 @@ def signature(
     profile: LayoutProfile, units: Sequence[str] | None, groups: Sequence[str] | None
 ) -> dict[str, Any]:
     """Return the signature of the table a profile found, given its units and group rows."""
-    return draft_signature(profile.container, profile.read_header(), units, groups)
+    return draft_signature(
+        profile.container,
+        profile.read_header(),
+        units,
+        groups,
+        across=profile.header.across is not None,
+    )
 
 
 def fingerprint_layout(layout_signature: Mapping[str, Any]) -> str:
