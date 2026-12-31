@@ -76,9 +76,9 @@ from app.services.retained_execution import (
     PREVIEW_LOCK_MS,
     PREVIEW_ROW_LIMIT,
     PREVIEW_STATEMENT_MS,
-    SnapshotBudget,
     _stream_scalar_snapshot,
 )
+from app.services.retained_snapshot import SnapshotBudget
 from app.services.retained_storage import RetainedStorageError
 from app.services.run_commands import locked_run, visible_run
 from app.services.scientific_admission import (

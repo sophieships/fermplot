@@ -18,8 +18,6 @@ from app.models.domain import (
     Acquisition,
     AcquisitionSourceSegment,
     CurationAction,
-    DataSource,
-    IngestionJob,
     MeasurementChannel,
     MeasurementPointOverride,
     MeasurementType,
@@ -32,6 +30,7 @@ from app.services.channel_binary_arrays import (
     fetch_channel_arrays,
 )
 from app.services.channel_overrides import apply_overrides, read_overrides
+from app.services.import_windows import channel_import_gap
 from app.services.stored_channel_eligibility import (
     ChannelIneligibility,
     stored_channel_ineligibility,
@@ -124,25 +123,6 @@ class ChannelStats:
     import_gap: bool
 
 
-def _import_gap() -> Exists:
-    return (
-        select(IngestionJob.id)
-        .join(DataSource, DataSource.id == IngestionJob.data_source_id)
-        .correlate(MeasurementChannel, MeasurementType)
-        .where(
-            DataSource.run_id == MeasurementChannel.run_id,
-            IngestionJob.status == "completed",
-            IngestionJob.step_details["parse"]["omitted_channels"].bool_op("?")(
-                MeasurementChannel.column_name
-            )
-            | IngestionJob.step_details["parse"]["omitted_metrics"].bool_op("?")(
-                MeasurementType.code
-            ),
-        )
-        .exists()
-    )
-
-
 def applied_point_override(*, quality_only: bool = False) -> Exists:
     override = MeasurementPointOverride
     statement = (
@@ -206,7 +186,7 @@ def channel_stats(
             CHANNEL_UNIT_SYMBOL,
             complete,
             ties,
-            _import_gap(),
+            channel_import_gap(),
         )
         .select_from(MeasurementType)
         .outerjoin(
@@ -307,7 +287,7 @@ def stored_channel_metadata_statement(
             MeasurementType.basis,
             CHANNEL_UNIT_SYMBOL,
             MetricMapping.unit_symbol_raw,
-            _import_gap(),
+            channel_import_gap(),
         )
         .join(
             MeasurementType,

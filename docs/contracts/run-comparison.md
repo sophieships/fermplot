@@ -11,6 +11,14 @@ withhold the run (`multiple_series`). Lines apply this check per panel and cells
 apply it per metric. Bad readings count toward this check only when selected and
 never supply a cell value.
 
+A number excluded by the quality filter breaks a treatment line but does not
+compete for the last or nearest value. A selected unreadable reading at the
+winning time withholds the value. With good readings selected, a good value
+of 3 at hour 1 followed by a suspect 100 at hour 2 gives 3 for both the last
+value and the hour 2 cell. An unreadable good reading at hour 2 leaves both empty.
+Including a run that was previously omitted can move a treatment mean by up to
+the range of the contributing values. There is no fixed bound across datasets.
+
 Each comparison fingerprint and export includes `COMPARISON_CALCULATION_VERSION`
 (`backend/app/services/comparison_collectors.py`). A link saved under another
 calculation asks for a refresh.

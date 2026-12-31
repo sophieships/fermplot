@@ -15,6 +15,7 @@ from tests.balance_response_fixtures import (
     _ASSAY,
     _author_version,
     _bounded_yield,
+    _formation_spec,
     _prepare_version,
     _prepared,
     _scale,
@@ -364,3 +365,34 @@ def test_balance_preview_refuses_busy_storage_and_changed_catalogue_states(lab, 
         "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
     }
     assert response.headers["Cache-Control"] == "private, no-store"
+
+
+@pytest.mark.reference
+def test_right_limited_initial_substrate_cannot_shorten_yield(lab):
+    _upload(
+        lab,
+        "sugars.csv",
+        _ASSAY
+        + "A,0,glucose,>10,g/L,HPLC,I1\nB,5,glucose,6,g/L,HPLC,I1\nC,10,glucose,2,g/L,HPLC,I1\n"
+        "A,0,lactate_conc,1,g/L,HPLC,I1\nB,5,lactate_conc,2,g/L,HPLC,I1\nC,10,lactate_conc,4,g/L,HPLC,I1\n",
+    )
+    _probe(lab, readings="0,2\n5,2\n10,2\n")
+    _activate(lab)
+    response = _post_preview(lab, _yield_spec(lab))
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert (result["value"], result["reason"], result["role"], result["time_hours"]) == (
+        None,
+        "result_censored",
+        "consumed_concentration",
+        0,
+    )
+
+
+def test_opening_volume_gap_before_the_selected_window_withholds_formation(lab):
+    _probe(lab, readings="0,2\n2,2\n,2\n4,2\n10,2\n20,2\n48,2\n")
+    spec = _formation_spec(lab)
+    spec["selection"] = {"window": {"kind": "interval", "start_hours": 10, "end_hours": 48}}
+    _activate(lab)
+    inputs = _preview(lab, spec)
+    assert inputs["run.volume"]["resolver_exclusions"]["import_gap"] == 6

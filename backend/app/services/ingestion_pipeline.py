@@ -106,6 +106,7 @@ from app.services.empty_ingestion import (
     unparsed_failure,
 )
 from app.services.gas_flow_check import GasFlowStamp
+from app.services.import_windows import clock_gaps
 from app.services.ingestion_artifacts import (
     demote_empty_ingestion_artifacts,
     restore_demoted_ingestion_artifacts,
@@ -1007,26 +1008,13 @@ class IngestionPipeline:
 
         accounting = result["metadata"].get("accounting", {})
         variables = result["metadata"].get("variables", [])
-        omitted = accounting.get("omitted_channels", [])
-        missing_metrics: set[str] = set()
-        if omitted:
-            resolver = MetricResolver(self._db)
-            missing_metrics = {
-                metric.code
-                for name in omitted
-                if (metric := resolver.resolve(name).metric) is not None
-            }
         self._record_step(
             job,
             step,
             t0,
             {
                 "rows_parsed": len(raw_records),
-                **(
-                    {"omitted_channels": omitted, "omitted_metrics": sorted(missing_metrics)}
-                    if omitted
-                    else {}
-                ),
+                **clock_gaps(self._db, accounting),
                 **{
                     k: accounting[k]
                     for k in ("excel_time_rows", "omissions", "source_marks", "clock_review")
@@ -1817,21 +1805,7 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(rows),
-                **(
-                    {
-                        "omissions": parsed.omissions,
-                        "omitted_metrics": sorted(
-                            {
-                                item["channel"]
-                                for group in parsed.omissions
-                                if group["code"] not in {"duplicate_sample", "sample_choice"}
-                                for item in group["items"]
-                            }
-                        ),
-                    }
-                    if parsed.omissions
-                    else {}
-                ),
+                **({"omissions": parsed.omissions} if parsed.omissions else {}),
                 **(
                     {"excel_time_rows": parsed.excel_time_rows}
                     if parsed.excel_time_rows is not None

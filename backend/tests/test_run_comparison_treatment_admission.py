@@ -9,7 +9,7 @@ from app.db.database import engine
 from tests.assay_upload_fixtures import _upload_assays
 from tests.planning_fixtures import _create, _execution_rows, plan_treatment_cohort
 from tests.planning_fixtures import planning as planning
-from tests.scientific_query_fixtures import compare_treatment_cohort, comparison_body
+from tests.scientific_query_fixtures import METRIC_CODE, compare_treatment_cohort, comparison_body
 from tests.test_run_comparison_assays import assay_auth as assay_auth
 from tests.test_run_comparison_treatments import _channel
 from tests.unit_resolution_support import create_run, ingest
@@ -61,6 +61,33 @@ def test_treatment_summaries_match_run_summaries_when_bad_readings_are_plotted(
         assert line["mean"][grid["times"].index(4)] == 100
         if include_members:
             assert [series["summary"] for series in body[series_key]] == native
+
+
+@pytest.mark.reference
+def test_treatment_endpoints_skip_filtered_numbers_and_withhold_unread_values(planning):
+    client, engine, _ = planning
+    filtered, unread = _execution_rows(engine, statuses=("completed",) * 2)
+    plan_treatment_cohort(client, [filtered, unread], ["1", "1"])
+    _channel(engine, filtered, [(1, 3, "good"), (2, 100, "suspect")])
+    _channel(engine, unread, [(1, 5, "good"), (2, None, "good")])
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [filtered, unread],
+            quality=["good"],
+            include_members=True,
+            at_times=[{"metric_code": METRIC_CODE, "requested_hours": 2}],
+        )
+    )
+    assert {s["run_id"]: s["summary"]["last"] for s in body["series"]} == {
+        filtered: 3,
+        unread: None,
+    }
+    [summary] = body["treatment_summaries"]
+    assert (summary["last"]["n"], summary["last"]["mean"]) == (1, 3)
+    [cell] = body["at_time_results"]
+    assert (cell["n"], cell["mean"]) == (1, 3)
+    assert cell["excluded_runs"] == [{"run_id": unread, "reason": "no_value"}]
 
 
 def test_treatment_reading_limit_counts_channels_and_assays_before_hydrating(
