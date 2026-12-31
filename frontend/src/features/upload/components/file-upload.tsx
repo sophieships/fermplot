@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { type DropItem, ExperimentDrop, LastDrop } from '@/features/upload-batch';
+import { type DropItem, ExperimentDrop, FolderInbox, LastDrop } from '@/features/upload-batch';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
@@ -331,6 +331,15 @@ export default function FileUpload({
         onBatch={addBatch}
       />
       {!drop.length && !readOnlyReason && <LastDrop key={scopeKey} scopeKey={scopeKey} />}
+      {!resume &&
+        !run &&
+        !target?.fixed &&
+        !readOnlyReason &&
+        !firstFile &&
+        !drop.length &&
+        !destinationActive &&
+        !destinationLocked &&
+        !isUploading && <FolderInbox key={'inbox-' + scopeKey} onReview={addBatch} />}
       <SkippedFiles skipped={skipped} />
       {drop.length > skipped.length && !readOnlyReason && (
         <ExperimentDrop

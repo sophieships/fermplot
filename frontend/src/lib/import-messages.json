@@ -32,6 +32,7 @@
   "idempotency_key_invalid": "The server could not identify this request.\nCheck Recent uploads before starting again.",
   "idempotency_key_mismatch": "This request changed since the first attempt.\nCheck Recent uploads before starting again.",
   "idempotency_key_required": "The request is missing its tracking number.\nReload and try again.",
+  "inbox_full": "The workspace inbox is full.\nOpen Upload → Inbox and import or remove waiting files to free space.",
   "ingestion_already_active": "This file is already being processed.\nWait for the import to finish.",
   "ingestion_failed": "The import failed.\nOpen Recent uploads for details.",
   "ingestion_not_retryable": "This import cannot be retried.\nCheck the file and upload a corrected copy.",

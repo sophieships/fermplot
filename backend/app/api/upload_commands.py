@@ -245,9 +245,7 @@ def queue_plain_upload(
             run_name = staged.new_run_name or new_run_name(
                 db, safe_name, staged.source_profile_revision_id, claimed
             )
-            if claimed is not None:
-                db.delete(claimed)
-            uploaded = new_uploaded_file(db, staged, workspace_id, timezone)
+            uploaded = new_uploaded_file(db, staged, workspace_id, timezone, claimed)
             if run is None:
                 run, source = create_run_and_datasource(
                     db,

@@ -11,8 +11,15 @@ class DelegatedAllowance:
     scopes: frozenset[str]
     resource_modes: frozenset[str]
 
+    def accepts(self, scopes: frozenset[str]) -> bool:
+        # Even zero-scope discovery routes are closed to a folder watcher.
+        if "files:stage" in scopes:
+            return self.scopes == scopes == {"files:stage"}
+        return self.scopes <= scopes
+
 
 ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
+    "POST /api/source-files": DelegatedAllowance(frozenset({"files:stage"}), WORKSPACE_MODE),
     "GET /api/capabilities": DelegatedAllowance(frozenset(), EITHER_MODE),
     "GET /api/event-kinds": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/operation-modes": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
@@ -317,7 +324,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "PUT /api/settings/{key}",
         "GET /api/source-files",
         "GET /api/source-files/count",
-        "POST /api/source-files",
         "GET /api/source-files/{source_file_id}",
         "DELETE /api/source-files/{source_file_id}",
         "GET /api/source-files/{source_file_id}/inspection",
@@ -376,5 +382,5 @@ def granted_operations(scopes: frozenset[str], resource_mode: str) -> list[str]:
     return sorted(
         operation
         for operation, allowance in ALLOWED_OPERATIONS.items()
-        if allowance.scopes <= scopes and resource_mode in allowance.resource_modes
+        if allowance.accepts(scopes) and resource_mode in allowance.resource_modes
     )

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { commandSignature } from '@/hooks/use-command-replay';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
+import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
 import {
   isAccessRefusal,
@@ -44,12 +45,14 @@ export interface DestinationUploadRequest {
   key: string;
 }
 
-const fileIdentities = new WeakMap<File, number>();
+export type ReviewFile = File | { name: string; staged: StagedSourceFile };
+
+const fileIdentities = new WeakMap<ReviewFile, number>();
 let nextFileIdentity = 0;
 
 // Object identity only: name, size and lastModified can agree across different bytes, and a
 // replay under the same key must send the same bytes.
-export function fileIdentity(file: File): number {
+export function fileIdentity(file: ReviewFile): number {
   const known = fileIdentities.get(file);
   if (known !== undefined) return known;
   fileIdentities.set(file, nextFileIdentity);
