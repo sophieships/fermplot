@@ -81,7 +81,8 @@ labels are for planning only and supply no measurement or unit evidence.
 Scientists can save, edit and delete named workspace templates. A preview digest covers the
 source revision and settings. Starting up to 24 drafts checks that digest and writes the batch
 in one command. Default names continue after the highest numbered run with that prefix in the
-workspace. A name conflict rejects the whole batch. The receipt identifies the first draft and lists the new run IDs in order.
+workspace. A name conflict rejects the whole batch. The receipt identifies the first draft
+and lists the new run IDs in order.
 Each run keeps its own settings and the originating template ID, name and revision. Editing or
 deleting a template leaves those copies intact. Uploading from a draft attaches the file to
 that run.

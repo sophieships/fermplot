@@ -84,6 +84,7 @@ export function settings(source?: SetupPreview) {
     source,
     vessel: source?.vessel_id ?? '',
     feeds: fields?.planned_feeds ?? '',
+    times: fields?.planned_sampling_times ?? '',
     row,
   };
 }
@@ -101,7 +102,7 @@ export function destination(unit: PlannedUnit, copy = !available(unit)) {
 export function draft(unit: PlannedUnit, index: number, source?: SetupPreview) {
   const prefix = source?.name.replace(/ [0-9]+$/, '') ?? unitLabel(unit);
   const number = String(BigInt(source?.next_number ?? 1) + BigInt(index)).padStart(2, '0');
-  return { ...settings(source), ...destination(unit), name: prefix + ' ' + number, times: '' };
+  return { ...settings(source), ...destination(unit), name: prefix + ' ' + number };
 }
 export type Draft = ReturnType<typeof draft>;
 
@@ -120,6 +121,7 @@ function fieldFor({ factor_version: factor, symbol }: Cell) {
     return 'agitation_rpm';
   if ((name === 'strain' || name === 'medium') && factor.kind === 'categorical') return name;
   if (['feed', 'feeds', 'plannedfeeds', 'feedrate'].includes(name)) return 'planned_feeds';
+  return undefined;
 }
 
 export function resolve(d: Draft, design: Design) {
@@ -170,9 +172,8 @@ export function resolve(d: Draft, design: Design) {
     if (issue) error = label + ' · ' + issue;
   }
   const payload: DraftFields = {
-    ...readFields(row, fields?.tags ?? [], feeds),
+    ...readFields(row, fields?.tags ?? [], feeds, d.times),
     name: d.name.trim(),
-    planned_sampling_times: d.times.trim() || null,
     assignment: {
       source: d.source?.source,
       unit_id: d.unit.id,

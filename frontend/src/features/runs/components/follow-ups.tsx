@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { runSetupsAPI } from '@/lib/api/endpoints/run-setups';
+import { isAPIError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { runKeys } from '@/lib/run-query-keys';
 import { textareaClass } from '@/lib/textarea-class';
@@ -26,7 +27,7 @@ import {
 import { invalidateRunListings } from '../lib/run-listings';
 import { commandRefusal } from '../lib/run-write';
 import { MAX_RUNS } from '../lib/setup-rows';
-import { type PasteError, SetupGrid } from './setup-grid';
+import { type PasteError, SamplingTimes, SetupGrid } from './setup-grid';
 import { VesselSheetsButton } from './vessel-sheets-button';
 
 type Props = {
@@ -130,7 +131,10 @@ function Batch({
     invalidate: [],
     onSettled: () => lock(false),
     onReceipt: () => lock(true),
-    refusal: commandRefusal('Creating drafts requires the scientist role.'),
+    refusal: (failure) =>
+      isAPIError(failure) && failure.status === 412
+        ? { error: 'The design changed. Reopen the planner to review the current units.' }
+        : commandRefusal('Creating drafts requires the scientist role.')(failure),
   });
   if (command.receipt)
     return (
@@ -445,16 +449,7 @@ function Batch({
               />
             </label>
           )}
-          <label className="grid gap-1">
-            Sampling times
-            <textarea
-              className={textareaClass}
-              rows={2}
-              value={current.times}
-              maxLength={2000}
-              onChange={(e) => update({ times: e.target.value })}
-            />
-          </label>
+          <SamplingTimes value={current.times} onChange={(times) => update({ times })} />
         </div>
         {rows.length > 1 && (
           <Button

@@ -10,11 +10,15 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER
 from app.models.core import Acquisition
 from app.models.domain import (
     DataSource,
+    Experiment,
+    ExperimentDesignUnit,
+    FactorDefinition,
     IngestionJob,
     MeasurementChannel,
     Run,
     RunTemplate,
     Species,
+    Vessel,
 )
 from app.services.superseded_snapshots import write_channel_snapshot_file
 from tests.contract_conformance._harness import (
@@ -293,11 +297,35 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
     if case.operation.path.startswith("/api/reference-sets") and case.method in {"POST", "PUT"}:
         return any(key not in set(map(str, study.run_ids)) for key in case.body["run_ids"])
     if case.method == "POST" and case.operation.path in ("/api/runs", "/api/run-templates"):
-        source = case.body["source"]
-        model = Run if source["kind"] == "run" else RunTemplate
+        design = case.body.get("experiment")
+        targets = [row["assignment"] for row in case.body.get("runs", []) if row.get("assignment")]
         with Session(study.engine) as db:
-            row = db.get(model, source["id"])
-            return row is None or row.workspace_id != DEVELOPMENT_SANDBOX_ID
+
+            def missing(model, identifier, parent=None):
+                row = db.get(model, identifier)
+                return (
+                    row is None
+                    or row.workspace_id != DEVELOPMENT_SANDBOX_ID
+                    or (parent is not None and str(row.experiment_id) != parent)
+                )
+
+            for source in [case.body["source"], *(target.get("source") for target in targets)]:
+                if source and missing(
+                    Run if source["kind"] == "run" else RunTemplate, source["id"]
+                ):
+                    return True
+            if design:
+                parent = design["id"]
+                return missing(Experiment, parent) or any(
+                    missing(ExperimentDesignUnit, target["unit_id"], parent)
+                    or (target["vessel_id"] is not None and missing(Vessel, target["vessel_id"]))
+                    or any(
+                        missing(FactorDefinition, value["factor_id"], parent)
+                        for value in target.get("values", [])
+                    )
+                    for target in targets
+                )
+            return False
     if case.operation.path.endswith("/acquisitions"):
         selected = query.get("ids", [])
         selected = selected if isinstance(selected, list) else [selected]

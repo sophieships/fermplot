@@ -90,6 +90,7 @@ def _snapshot(db: Session, run: Run) -> SetupSnapshot:
         tags=_labels(metadata.get("tags")),
         medium=metadata.get("medium"),
         planned_feeds=metadata.get("planned_feeds"),
+        planned_sampling_times=metadata.get("planned_sampling_times"),
         temperature_c=metadata.get("temperature_c"),
         ph=metadata.get("ph"),
         agitation_rpm=metadata.get("agitation_rpm"),

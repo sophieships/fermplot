@@ -45,7 +45,7 @@ import { invalidateRunListings } from '../lib/run-listings';
 import { commandRefusal } from '../lib/run-write';
 import { cellError, columns, readFields, setupRow } from '../lib/setup-rows';
 import { FollowUps } from './follow-ups';
-import { type PasteError, SetupGrid } from './setup-grid';
+import { type PasteError, SamplingTimes, SetupGrid } from './setup-grid';
 
 interface DialogProps {
   runIds?: readonly string[];
@@ -241,6 +241,7 @@ function SetupForm({
     ).padStart(2, '0');
   const [name, setName] = useState(() => `${defaultPrefix} ${number(0)}`);
   const [templateName, setTemplateName] = useState(preview.name);
+  const [times, setTimes] = useState(setup.fields.planned_sampling_times ?? '');
   const [feeds, setFeeds] = useState(setup.fields.planned_feeds ?? '');
   const [tags, setTags] = useState(setup.fields.tags.join('\n'));
   const [rows, setRows] = useState(() => [setupRow(setup.fields)]);
@@ -289,7 +290,7 @@ function SetupForm({
 
   async function submit() {
     if (invalid || command.busy) return;
-    const fields = values.map((row) => readFields(row, tagList, feeds));
+    const fields = values.map((row) => readFields(row, tagList, feeds, times));
     setBusy(true);
     try {
       if (saving) {
@@ -374,7 +375,7 @@ function SetupForm({
           organism={setup.organism_code}
           onChange={many ? setBatch : setRows}
         />
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1.5">
             <Label htmlFor="setup-feeds">Planned feeds</Label>
             <textarea
@@ -386,6 +387,7 @@ function SetupForm({
               onChange={(event) => setFeeds(event.target.value)}
             />
           </div>
+          <SamplingTimes value={times} onChange={setTimes} />
           <div className="grid gap-1.5">
             <Label htmlFor="setup-tags">Tags · one per line</Label>
             <textarea

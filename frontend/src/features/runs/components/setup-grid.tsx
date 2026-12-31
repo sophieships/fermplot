@@ -189,3 +189,24 @@ export function SetupGrid({
     </div>
   );
 }
+
+export function SamplingTimes({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="grid gap-1.5">
+      Sampling times
+      <textarea
+        className={cn(textareaClass, 'min-h-12')}
+        rows={2}
+        value={value}
+        maxLength={2000}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
+}

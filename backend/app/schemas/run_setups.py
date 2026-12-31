@@ -23,6 +23,9 @@ class SetupFields(Closed):
     ph: Annotated[FiniteNumber, Field(ge=0, le=14)] | None
     agitation_rpm: Annotated[FiniteNumber, Field(ge=0)] | None
     planned_feeds: Annotated[str, Field(max_length=2000)] | None
+    planned_sampling_times: str | None = Field(
+        default=None, max_length=2000, exclude_if=lambda value: value is None
+    )
     tags: list[Name]
 
 
@@ -80,7 +83,6 @@ class FollowUp(Closed):
 class DraftFields(SetupFields):
     name: Name
     assignment: FollowUp | None = None
-    planned_sampling_times: Annotated[str, Field(max_length=2000)] | None = None
 
 
 class FollowUpDesign(Closed):

@@ -46,7 +46,12 @@ export function cellError(field: Column, row: SetupRow) {
   return null;
 }
 
-export function readFields(row: SetupRow, tags: string[], feeds: string): SetupFields {
+export function readFields(
+  row: SetupRow,
+  tags: string[],
+  feeds: string,
+  times: string
+): SetupFields {
   return {
     temperature_c: row.temperature_c.trim() ? Number(row.temperature_c) : null,
     ph: row.ph.trim() ? Number(row.ph) : null,
@@ -54,6 +59,7 @@ export function readFields(row: SetupRow, tags: string[], feeds: string): SetupF
     medium: row.medium.trim() || null,
     strain: row.strain.trim() || null,
     planned_feeds: feeds.trim() || null,
+    ...(times.trim() ? { planned_sampling_times: times.trim() } : {}),
     tags,
   };
 }

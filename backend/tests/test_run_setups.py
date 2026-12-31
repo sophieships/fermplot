@@ -83,7 +83,12 @@ def test_copy_rebuilds_recipes_without_deliveries_or_samples(client, scientist):
 def test_batch_replays_once_and_keeps_template_revision(client, scientist):
     original = create_run("Source")
     preview = client.get(f"/api/runs/{original}/setup", headers=scientist).json()
-    fields = {**preview["setup"]["fields"], "medium": "M9", "planned_feeds": "Feed A at 6 h"}
+    fields = {
+        **preview["setup"]["fields"],
+        "medium": "M9",
+        "planned_feeds": "Feed A at 6 h",
+        "planned_sampling_times": "4 h, 8 h",
+    }
     save = {"source": preview["source"], "name": "Standard", "fields": fields}
     path = "/api/run-templates"
     saved = client.post(path, headers=keyed(scientist), json=save)
@@ -106,6 +111,7 @@ def test_batch_replays_once_and_keeps_template_revision(client, scientist):
     assert all(row["name"] in conflict.json()["detail"]["message"] for row in drafts)
     assert client.get(path, headers=scientist).json()[0]["next_number"] == "4"
     copied = client.get(f"/api/runs/{first.json()['result']['id']}/setup", headers=scientist).json()
+    assert copied["setup"]["fields"]["planned_sampling_times"] == "4 h, 8 h"
     assert copied["name"] == "Standard 01"
     assert copied["next_number"] == "4"
     edit = {**save, "source": template["source"], "fields": {**fields, "medium": "LB"}}

@@ -138,6 +138,19 @@ def delete_run_template(
             "Review the setup",
             _CONFLICT,
             coded_refusal(run_setups.RUN_NAME_TAKEN, message=TEXT),
+            coded_refusal("experiment_not_editable"),
+            coded_refusal("experiment_capacity_exceeded"),
+            coded_refusal("unit_bound"),
+            coded_refusal("unit_retired"),
+            coded_refusal("design_validation_failed"),
+            coded_refusal("confirmation_already_bound"),
+            coded_refusal("confirmation_response_changed"),
+            coded_refusal("confirmation_requires_fresh_run"),
+        ),
+        **refusal_responses(
+            412,
+            "The experiment revision has changed",
+            coded_refusal("precondition_failed", current_record_revision=TEXT, etag=TEXT),
         ),
         **validation_responses(
             _INVALID,
@@ -152,7 +165,7 @@ def delete_run_template(
 def start_runs(
     request: Request, response: Response, body: StartRuns, actor: _Scientist, db: _Db, key: _Key
 ) -> StartRunsReceipt:
-    """Create all drafts atomically and return a reference to the first run."""
+    """Create and optionally assign all drafts atomically. Return IDs in draft order."""
     if body.source:
         target = ("source_id", body.source.id)
     else:
