@@ -82,3 +82,9 @@ def test_a_vessel_is_offered_only_as_a_series_key(headers):
     )
     result = execute(data, layout, timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [6, 7]
+
+
+def test_sample_names_that_do_not_explain_a_restart_are_not_offered():
+    data = b"Time (h),Sample name,pH\n0,S1,7\n1,S2,6\n0,S2,5\n1,S3,4"
+    (series,) = propose(data).questions
+    assert [option.label for option in series.options] == ["No column names the series"]
