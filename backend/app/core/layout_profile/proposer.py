@@ -10,7 +10,7 @@ from typing import Any, get_args
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.draft_rows import Filled
-from app.core.layout_profile.numbers import looks_measured, number_formats
+from app.core.layout_profile.numbers import decimal_evidence, looks_measured
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -20,6 +20,8 @@ from app.core.layout_profile.time_typing import (
     Cells,
     TimeTyping,
     is_number,
+    paired_clocks,
+    paired_values,
     time_questions,
     time_role,
     type_time,
@@ -71,7 +73,7 @@ class _Draft:
             "grammar_version": 1,
             **{f"container.{key}": value for key, value in container.items()},
             "header.find": list(self.find),
-            "number.missing": [],
+            "number.missing": ["-9999", "−9999"] if sheet.labview else [],
             "series": None,
             "target": "timeseries",
         }
@@ -124,32 +126,9 @@ class _Draft:
         return tuple(Cell(index + 1, position, text) for index, text in cells)
 
     def _decimal(self) -> str:
-        comma_count = point_count = 0
-        ambiguous: dict[str, Cell] = {}
-        commas: list[Cell] = []
-        points: list[Cell] = []
-        for position, cells in enumerate(self.filled):
-            typed = self.sheet.typed.get(position, frozenset())
-            for index, text in cells:
-                if index in typed:
-                    continue
-                if not ("," in text or "." in text):
-                    continue
-                comma, point = number_formats(text)
-                if not (comma or point):
-                    continue
-                if comma and point:
-                    mark = "," if "," in text else "."
-                    ambiguous.setdefault(mark, Cell(index + 1, position, text))
-                    evidence = commas if mark == "," else points
-                elif comma:
-                    comma_count += 1
-                    evidence = commas
-                else:
-                    point_count += 1
-                    evidence = points
-                if len(evidence) < EVIDENCE_CELLS:
-                    evidence.append(Cell(index + 1, position, text))
+        comma_count, point_count, ambiguous, commas, points = decimal_evidence(
+            self.filled, self.sheet.typed, EVIDENCE_CELLS
+        )
         decimal = "," if comma_count > point_count else "."
         self.shown = tuple(commas + points)
         self.ambiguous = ambiguous
@@ -257,7 +236,7 @@ class _Draft:
         elif not clocks:
             line = self.sheet.header_index + 1
             evidence = tuple(Cell(line, p, text) for p, text in enumerate(self.find))
-            none = Option("none", "No column holds times grammar 1 reads", {})
+            none = Option("none", "No recognized time column. Label elapsed hours as Time (h).", {})
             self._ask("time_column", (), [none], evidence)
 
     def _identifiers(self, constants: list[int], clocks: list[int], long: bool) -> None:
@@ -324,9 +303,19 @@ class _Draft:
         numbers: list[int] = []
         texts: list[int] = []
         empty: list[int] = []
+        pairs = paired_clocks(self.sheet)
+
         extra = unread_values(self.find, self.filled)
         for p, header in enumerate(self.find):
+            if p in pairs.values():
+                self._set(p, UNREAD_OTHER)
+                continue
+            if p in pairs:
+                self.filled[p] = paired_values(self.sheet, p, pairs[p])
             cells = self.filled[p]
+            if self.sheet.labview and _COMMENT_NAME.search(header):
+                self._set(p, {"role": "unread", "reason": "labview_comment"})
+                continue
             if p in extra:
                 self._set(p, extra[p])
                 continue
@@ -334,7 +323,16 @@ class _Draft:
             typing = (
                 TimeTyping(stored, evidence=self._first(p))
                 if stored is not None
-                else type_time(p, header, cells, self.decimal, None if units is None else units[p])
+                else type_time(
+                    p,
+                    ("Time (s)" if self.sheet.labview else "Time")
+                    if self.sheet.time_axis == p
+                    else header,
+                    cells,
+                    self.decimal,
+                    None if units is None else units[p],
+                    pairs.get(p),
+                )
             )
             if self.sheet.records and p == self.sheet.records.column:
                 self._set(p, _UNREAD_TEXT)

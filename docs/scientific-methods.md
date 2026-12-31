@@ -9,8 +9,8 @@ services and their `@pytest.mark.reference` tests.
 ## Incomplete time-series imports
 
 Calculations withhold channels with missing readings identified during layout import.
-See [import methods](import-methods.md) for coverage, number formats and how omissions
-affect reported results.
+See [import methods](import-methods.md) for coverage, number formats, date order,
+elapsed time and how omissions affect reported results.
 
 ## Scalar methods
 

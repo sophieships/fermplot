@@ -15,7 +15,7 @@ from app.core.assay_rows import (
     read_repeat_label,
     read_repeat_ordinal,
 )
-from app.core.layout_profile.cells import CellRejected, When, is_missing
+from app.core.layout_profile.cells import CellRejected, When, clock_zone, is_missing
 from app.core.layout_profile.columns import (
     AnalyteColumn,
     SampleStorageColumn,
@@ -423,7 +423,7 @@ class _SampleExecution(_Execution):
                 cell,
                 decimal=self.profile.number.decimal,
                 grouping=self.profile.number.grouping,
-                zone=self.timezone,
+                zone=clock_zone(self._time_column(position).time, self.find, self.timezone),
                 row_number=index + 1,
                 column_name=self.find[position],
             )

@@ -4,15 +4,22 @@ import re
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
+from app.core.layout_profile.columns import ElapsedHms, TimeColumn
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.numbers import number_formats
 from app.core.layout_profile.proposal import Cell
 from app.core.layout_profile.refusal import cell_refusal
 from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.time_typing import Cells
+from app.core.layout_profile.time_typing import Cells, elapsed_parts
 from app.core.layout_profile.workbook import SheetTable
 from app.core.layout_profile.workbook_cells import Typed
+
+EXTRA_REASONS = {
+    "flag": "is a flag",
+    "side": "belongs to a side table",
+    "labview_comment": "is a LabVIEW comment",
+}
 
 
 def percent_fields(
@@ -20,7 +27,14 @@ def percent_fields(
 ) -> set[tuple[int, str]]:
     number = profile.number
     positions = set(profile.positions("value")) | set(profile.positions("analyte"))
-    if not number.grouping:
+    clock_widths: dict[int, set[int]] = {
+        p: set()
+        for p, c in enumerate(profile.columns)
+        if isinstance(c, TimeColumn)
+        and isinstance(c.time, ElapsedHms)
+        and c.time.minutes_first is None
+    }
+    if not number.grouping and not clock_widths:
         if isinstance(table, Table):
             if not any("%" in line for line in table.lines):
                 return set()
@@ -56,6 +70,20 @@ def percent_fields(
             else:
                 if is_missing(cell, missing):
                     continue
+                if position in clock_widths and (width := elapsed_parts(cell)):
+                    widths = clock_widths[position]
+                    widths.add(width)
+                    if len(widths) > 1:
+                        raise cell_refusal(
+                            "layout_elapsed_hms_invalid",
+                            "mixes two- and three-part times. Review the two-part times",
+                            row_index=index,
+                            column=find[position],
+                            column_position=position,
+                            field="time_hours",
+                            text=cell,
+                            **table.where(index, position),
+                        )
                 percent = cell.rstrip().endswith("%")
                 if number.grouping and ("." in cell or "," in cell):
                     comma, point = number_formats(cell)

@@ -15794,7 +15794,12 @@
               "mm/dd/yyyy hh:mm:ss am/pm",
               "mm/dd/yyyy hh:mm",
               "day_first",
-              "month_first"
+              "month_first",
+              "year_first",
+              "unix_s",
+              "unix_ms",
+              "excel_1900",
+              "excel_1904"
             ],
             "title": "Format",
             "type": "string"
@@ -15821,6 +15826,17 @@
             "const": "elapsed_hms",
             "title": "Kind",
             "type": "string"
+          },
+          "minutes_first": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes First"
           }
         },
         "required": [
@@ -55423,6 +55439,18 @@
         "additionalProperties": false,
         "description": "An instant written in one enumerated format.",
         "properties": {
+          "clock_column": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Column"
+          },
           "format": {
             "enum": [
               "iso8601",
@@ -55430,7 +55458,12 @@
               "mm/dd/yyyy hh:mm:ss am/pm",
               "mm/dd/yyyy hh:mm",
               "day_first",
-              "month_first"
+              "month_first",
+              "year_first",
+              "unix_s",
+              "unix_ms",
+              "excel_1900",
+              "excel_1904"
             ],
             "title": "Format",
             "type": "string"

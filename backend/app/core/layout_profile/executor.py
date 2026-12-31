@@ -12,7 +12,9 @@ from app.core.layout_profile.cells import (
     CellRejected,
     When,
     bare_unit,
+    clock_zone,
     is_missing,
+    join_clock,
     moment,
 )
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
@@ -33,11 +35,18 @@ from app.core.layout_profile.refusal import (
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.series import require_one_label
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Omissions, Unread
-from app.core.layout_profile.value_formats import percent_fields
+from app.core.layout_profile.value_formats import EXTRA_REASONS, percent_fields
 from app.core.layout_profile.workbook import SheetTable, read_sheet
-from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, measurement
+from app.core.layout_profile.workbook_cells import (
+    Cell,
+    cell_text,
+    cell_time,
+    check_epoch,
+    measurement,
+)
 from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
@@ -84,7 +93,7 @@ class _Execution:
         self.extra = {
             p: c.reason
             for p, c in enumerate(profile.columns)
-            if c.role == "unread" and c.reason in {"flag", "side"}
+            if c.role == "unread" and c.reason in EXTRA_REASONS
         }
         self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
 
@@ -130,21 +139,13 @@ class _Execution:
         check_time_units(self.profile, self.table, self.times, self.missing)
         if self.profile.series is None:
             require_one_series(self.table.series_rows)
-        labels = self.profile.labels()
-        if self.profile.series is None and len(set(labels.values())) > 1:
-            first, *rest = labels.items()
-            second = next(item for item in rest if item[1] != first[1])
-            raise LayoutRefusal(
-                LAYOUT_SEVERAL_SERIES,
-                f"Value column {second[0]} declares the series {echo(second[1])!r} after "
-                f"{echo(first[1])!r}, and the profile selects none",
-                {
-                    "column": echo(self.find[second[0]]),
-                    "column_position": second[0],
-                    "value": echo(second[1]),
-                    "first_value": echo(first[1]),
-                },
-            )
+        require_one_label(self.profile)
+        pairs = {
+            p: encoding.clock_column
+            for p in self.times
+            if isinstance(encoding := self._time_column(p).time, Timestamp)
+            and encoding.clock_column is not None
+        }
         for index, cells in self.table.rows(len(self.find), self.unselected):
             if cells is None:
                 self.counts["blank_rows"] += 1
@@ -152,6 +153,8 @@ class _Execution:
                 self.counts["rows_unread"] += 1
             elif self._selected(index, cells):
                 before, lost = self.read_count(), self.omissions.count
+                for day, clock in pairs.items():
+                    cells[day] = join_clock(cell_text(cells[day]), cell_text(cells[clock]))
                 self._read_row(index, cells)
                 if self.read_count() > before:
                     self.omissions.kept_rows += 1
@@ -250,7 +253,7 @@ class _Execution:
                     cell,
                     decimal=self.profile.number.decimal,
                     grouping=self.profile.number.grouping,
-                    zone=self.timezone,
+                    zone=clock_zone(self._time_column(position).time, self.find, self.timezone),
                     row_number=index + 1,
                     column_name=self.find[position],
                 )
@@ -271,7 +274,7 @@ class _Execution:
             if (text := cell_text(cells[p])).strip():
                 error = self._refuse(
                     "value_not_numeric",
-                    "is a flag" if reason == "flag" else "belongs to a side table",
+                    EXTRA_REASONS[reason],
                     index,
                     p,
                     text,
@@ -469,7 +472,9 @@ def read_file(data: bytes, profile: TableLayout) -> Table | SheetTable:
     """
     container = profile.container
     if isinstance(container, WorkbookContainer):
-        return read_sheet(data, profile, container)
+        sheet = read_sheet(data, profile, container)
+        check_epoch(profile, sheet.parts.date1904, container.sheet)
+        return sheet
     return read_table(data, profile, container)
 
 

@@ -89,6 +89,8 @@ class Sheet:
     stray: frozenset[int] = frozenset()
     label: Callable[[int, int], str] | None = None
     leading: tuple[tuple[int, list[str]], ...] = ()
+    time_axis: int | None = None
+    labview: bool = False
 
     packed: PackedRows | None = None
     records: UnreadRows | None = None
@@ -256,7 +258,22 @@ def read_sheet(
     if "\x00" in text:
         raise _not_tabular("The file holds NUL characters, so it is not text", "nul")
     lines = split_lines(text)
-    delimiter, width = _delimiter(lines)
+    labview = bool(lines and lines[0].startswith("LabVIEW Measurement"))
+    if labview:
+        heads = [i for i, line in enumerate(lines) if line.startswith("X_Value\t")]
+        if (
+            len(heads) != 1
+            or not any(line.startswith("X_Dimension\tTime") for line in lines)
+            or any(line.startswith("Time_Pref\tAbsolute") for line in lines)
+        ):
+            raise _not_tabular(
+                "Export one LabVIEW segment as tab-separated text with elapsed seconds.", "labview"
+            )
+        header_row = heads[0] + 1
+        delimiter: Delimiter = "tab"
+        width = len(loose_cells(lines[heads[0]], "\t"))
+    else:
+        delimiter, width = _delimiter(lines)
     char = DELIMITERS[delimiter]
     container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
     records = None
@@ -279,6 +296,12 @@ def read_sheet(
     units = None
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
+    axis = None
+    if "X_Value" in header:
+        for line in lines[:header_index]:
+            fields = loose_cells(line, char)
+            if len(fields) > 1 and fields[0] == "X_Dimension" and set(fields[1:]) == {"Time"}:
+                axis = header.index("X_Value")
     packed = None
     omitted = []
     body = []
@@ -305,6 +328,8 @@ def read_sheet(
         header,
         units,
         tuple(body),
+        time_axis=axis,
+        labview=labview,
         packed=packed,
         records=records,
         omitted=tuple(omitted),

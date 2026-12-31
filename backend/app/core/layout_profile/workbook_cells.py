@@ -16,9 +16,22 @@ from app.core.layout_profile.cells import (
     read_time,
     read_value,
 )
-from app.core.layout_profile.columns import Elapsed, ElapsedDate, ElapsedHms, TimeEncoding
+from app.core.layout_profile.columns import (
+    Elapsed,
+    ElapsedDate,
+    ElapsedHms,
+    TimeColumn,
+    TimeEncoding,
+    Timestamp,
+)
+from app.core.layout_profile.grammar import TableLayout
 from app.core.layout_profile.numbers import NONDETECTS, measurement_token, single_group, ungroup
-from app.core.layout_profile.refusal import LAYOUT_CELL_TYPE_MISMATCH, LAYOUT_DISPLAY_SCALED
+from app.core.layout_profile.refusal import (
+    LAYOUT_CELL_TYPE_MISMATCH,
+    LAYOUT_DISPLAY_SCALED,
+    LAYOUT_PROFILE_INVALID,
+    LayoutRefusal,
+)
 from app.core.parse_refusal_codes import NON_FINITE_VALUE
 from app.core.strict_timestamp import TimestampParseError, place_timestamp
 
@@ -240,6 +253,14 @@ def cell_time(
         CellRejected: ``layout_cell_type_mismatch`` for a typed cell the encoding does not
             take, or the codes of :func:`read_time`.
     """
+    if isinstance(encoding, Timestamp) and encoding.format in {
+        "excel_1900",
+        "excel_1904",
+        "unix_s",
+        "unix_ms",
+    }:
+        if isinstance(cell, Typed) and _number(cell.value) is not None:
+            cell, decimal = cell.raw, "."
     if isinstance(cell, str):
         return read_time(
             encoding,
@@ -276,3 +297,18 @@ def cell_time(
         )
     except TimestampParseError as exc:
         raise CellRejected(exc.code, exc.rule) from exc
+
+
+def check_epoch(profile: TableLayout, date1904: bool, name: str) -> None:
+    other = "excel_1900" if date1904 else "excel_1904"
+    for column in profile.columns:
+        if (
+            isinstance(column, TimeColumn)
+            and isinstance(column.time, Timestamp)
+            and column.time.format == other
+        ):
+            raise LayoutRefusal(
+                LAYOUT_PROFILE_INVALID,
+                "This workbook counts dates from a different year. Review its dates again.",
+                {"sheet": name},
+            )
