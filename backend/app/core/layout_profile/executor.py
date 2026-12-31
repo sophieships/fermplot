@@ -23,7 +23,13 @@ from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, TableLayout, WorkbookContainer
 from app.core.layout_profile.joint_keys import RowSelection
 from app.core.layout_profile.record_batch import RecordBatch, RecordBuffer
-from app.core.layout_profile.records import header_rows, place_records, raw_record, table_metadata
+from app.core.layout_profile.records import (
+    SampleLabels,
+    header_rows,
+    place_records,
+    raw_record,
+    table_metadata,
+)
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_FORMULA_UNCACHED,
@@ -94,6 +100,7 @@ class _Execution:
             for p, c in enumerate(profile.columns)
             if c.role == "unread" and c.reason in EXTRA_REASONS
         }
+        self.samples = SampleLabels(profile, table)
         self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
 
     def read_count(self) -> int:
@@ -168,6 +175,8 @@ class _Execution:
                         cells[day] = join_clock(cell_text(cells[day]), cell_text(cells[clock]))
                 self._read_row(index, cells)
                 if self.read_count() > before:
+                    if batch is None:
+                        self.samples.remember(index, cells, self.missing)
                     self.omissions.kept_rows += 1
                 elif self.omissions.count > lost:
                     self.omissions.lost_rows += 1
@@ -439,6 +448,7 @@ class _Execution:
                 "accounting": {
                     **header_rows(self.table),
                     **self.counts,
+                    **({"sample_codes": self.samples.codes} if self.samples.codes else {}),
                     **self.omissions.accounting(),
                     "unread_row_numbers": self.unread.rows,
                     "unread_sample": self.unread.shown,

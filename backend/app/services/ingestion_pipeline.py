@@ -1013,7 +1013,7 @@ class IngestionPipeline:
                 ),
                 **{
                     k: accounting[k]
-                    for k in ("excel_time_rows", "omissions", "source_marks")
+                    for k in ("excel_time_rows", "omissions", "source_marks", "sample_codes")
                     if k in accounting
                 },
                 "total_rows": result["metadata"].get("total_rows", 0),

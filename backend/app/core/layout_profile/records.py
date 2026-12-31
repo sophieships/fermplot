@@ -5,18 +5,57 @@ from datetime import datetime
 from itertools import islice
 
 from app.core.elapsed import elapsed_hours, project_instant
-from app.core.layout_profile.cells import When
+from app.core.layout_profile.across import AcrossTable
+from app.core.layout_profile.cells import When, is_missing
+from app.core.layout_profile.column_names import SAMPLE_NAME
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.numbers import header_parts
 from app.core.layout_profile.refusal import cell_refusal, echo
 from app.core.layout_profile.workbook import SheetTable
-from app.core.layout_profile.workbook_cells import Cell, cell_text
+from app.core.layout_profile.workbook_cells import Cell, cell_text, shown
 from app.core.parse_refusal_codes import TIME_NOT_NUMERIC
 from app.core.record_producers import RawRecord, stated_unit
 from app.core.strict_timestamp import ParsedTimestamp
 
 FINITE_CONDITION = "finite"
+
+
+class SampleLabels:
+    """Index specimen labels by the same physical offset as the channel arrays."""
+
+    def __init__(self, profile: LayoutProfile, table: Table | SheetTable) -> None:
+        self.codes: dict[str, str] = {}
+        self.column = None
+        self.across = None
+        if isinstance(table, AcrossTable):
+            left = table.source.left
+            rows = [
+                row
+                for row in table.source.leading
+                if len(row) == table.total_rows and SAMPLE_NAME.fullmatch(shown(row[left]).strip())
+            ]
+            if len(rows) == 1:
+                self.across = rows[0]
+        else:
+            positions = [
+                p
+                for p, name in enumerate(profile.read_header())
+                if SAMPLE_NAME.fullmatch(name.strip())
+                and profile.columns[p].role in {"unread", "identifier", "series_key"}
+            ]
+            if len(positions) == 1:
+                self.column = positions[0]
+
+    def remember(self, index: int, cells: Sequence[Cell], missing: frozenset[str]) -> None:
+        if self.across is not None:
+            code = shown(self.across[index]).strip()
+        elif self.column is not None and self.column < len(cells):
+            code = cell_text(cells[self.column]).strip()
+        else:
+            return
+        if not is_missing(code, missing):
+            self.codes[str(index)] = code
 
 
 def table_metadata(table: Table | SheetTable) -> dict[str, object]:

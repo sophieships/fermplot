@@ -138,3 +138,13 @@ def test_a_short_turned_summary_does_not_take_priority_over_the_data():
     draft = propose_workbook(data, survey_workbook(data))
     assert draft.sheet == "Data"
     assert [q.kind for q in draft.proposal.questions] == ["table"]
+
+
+def test_time_across_preserves_tube_labels_by_column():
+    data = one_sheet([["Lot A", "Tube", "A1", "A2"], [None, "Age (h)", 0, 4], [None, "pH", 6, 7]])
+    result = execute(data, _layout(data), timezone=None)
+    codes = result["metadata"]["accounting"]["sample_codes"]
+    assert [(codes[str(r["row_index"])], r["value_numeric"]) for r in result["raw_records"]] == [
+        ("A1", 6),
+        ("A2", 7),
+    ]
