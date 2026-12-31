@@ -801,12 +801,18 @@ def _curation_actions(
         )
     }
     for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
-        if action.target_identity and all(
-            str(item.get("primary", item).get("data_source_id")) in removed
-            for item in action.target_identity
-        ):
-            continue
         if not curation_action_in_scope(action, allowed_run_ids):
+            continue
+        targets = action.target_identity
+        if isinstance(targets, dict):
+            targets = [targets]
+        if (
+            removed
+            and bool(targets)
+            and all(
+                str(item.get("primary", item).get("data_source_id")) in removed for item in targets
+            )
+        ):
             continue
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}
 
