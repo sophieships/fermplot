@@ -41,6 +41,7 @@ from app.models.domain import (
     RunOriginKind,
     Sample,
 )
+from app.services.run_event_times import project_events
 from app.services.run_origin_sample_hours import refuse_disagreeing_sample_hours
 
 logger = logging.getLogger(__name__)
@@ -469,6 +470,7 @@ def synchronize_derived_run_origin(
     if previous is None:
         refuse_disagreeing_sample_hours(session, run.id, candidate)
     if previous is None or advanced:
+        project_events(session, run, candidate)
         run.origin_ts_utc = candidate
         run.origin_kind = RunOriginKind.DERIVED.value
 
@@ -508,6 +510,8 @@ def declare_run_origin(
     session.execute(select(Run.id).where(Run.id == run.id).with_for_update()).scalar_one()
     previous = _as_utc(run.origin_ts_utc)
     changed = previous != origin or run.origin_kind != RunOriginKind.DECLARED
+    if changed:
+        project_events(session, run, origin)
     run.origin_ts_utc = origin
     run.origin_kind = RunOriginKind.DECLARED.value
     rows_rebased = rebase_timestamp_measurements(session, run, origin, previous)

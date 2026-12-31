@@ -443,7 +443,7 @@ def _require_active_code(
         raise Refusal(RefusalKind.INVALID, refusal, code_value=code)
 
 
-def _person_origin(context: CommandContext) -> dict[str, str]:
+def person_origin(context: CommandContext) -> dict[str, str]:
     return {
         "kind": "person",
         "actor": context.audit.actor_name,
@@ -472,7 +472,9 @@ def declare_event_kind(
     after["kind_origin"] = event.kind_origin
     revision = run.data_revision
     if before != after or event.kind_origin["kind"] != "person":
-        after["kind_origin"] = _person_origin(context)
+        after["kind_origin"] = person_origin(context)
+        if event.import_source is not None:
+            event.import_source = {**event.import_source, "edited": True}
         event.event_kind = update.event_kind
         event.trigger = after["trigger"]
         event.kind_origin = after["kind_origin"]
@@ -511,7 +513,7 @@ def declare_operation_mode(
     }
     if mode != run.operation_mode or (run.operation_mode_origin or {}).get("kind") != "person":
         run.operation_mode = mode
-        run.operation_mode_origin = _person_origin(context)
+        run.operation_mode_origin = person_origin(context)
         stage_required_audit(
             db,
             ctx=context.audit,

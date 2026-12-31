@@ -68,7 +68,13 @@ from tests.preview_fixtures import (
 from tests.preview_fixtures import (
     unanswered_budget as unanswered_budget,
 )
-from tests.response_fixtures import _put_responses, _recompute, _spec, _versions
+from tests.response_fixtures import (
+    _experiment_with_runs,
+    _put_responses,
+    _recompute,
+    _spec,
+    _versions,
+)
 from tests.response_fixtures import responses as responses
 
 SPEC = {
@@ -247,6 +253,19 @@ def test_no_consumer_inside_the_original_deadline_is_a_bounded_structured_refusa
         db.commit()
     assert _release(previewable, job.id) == (None, "preview_cancelled")
     assert _only_preview(previewable.engine).payload is None
+
+
+@pytest.mark.integration
+def test_preview_reports_an_inactive_plan_before_dispatch(responses):
+    client, engine, _, catalogue = responses
+    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=1)
+    reply = client.post(
+        f"/api/experiments/{experiment_id}/responses/preview",
+        json={"run_id": str(run_ids[0]), "spec": _spec(catalogue)},
+    )
+    assert reply.status_code == 409
+    assert reply.json()["detail"]["code"] == "pilot_plan_inactive"
+    assert _rows(engine, PreviewJob) == 0
 
 
 @pytest.mark.integration
