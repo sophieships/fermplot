@@ -90,7 +90,7 @@ export function refusalMessage(failure: unknown, fallback: string): string | nul
   }
   if (code === 'artifact_payload_too_large' && payload_bytes && max_payload_bytes) {
     const [size, allowed] = distinctFileSizes(payload_bytes, max_payload_bytes);
-    return `The prepared evidence is ${size}; one artifact holds ${allowed}. Narrow the selection and try again.`;
+    return `The prepared evidence is ${size}. The limit is ${allowed}. Narrow the selection and try again.`;
   }
   const named = REFUSAL_MESSAGES[code];
   if (named) return named;

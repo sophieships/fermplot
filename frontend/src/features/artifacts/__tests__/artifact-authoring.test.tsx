@@ -193,7 +193,7 @@ describe('artifact authoring', () => {
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
-      await screen.findByText(/is 5,242,881 bytes; one artifact holds 5,242,880 bytes\./)
+      await screen.findByText(/is 5,242,881 bytes\. The limit is 5,242,880 bytes\./)
     ).toBeInTheDocument();
   });
 
