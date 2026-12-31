@@ -341,6 +341,12 @@ class LayoutProfile(GrammarModel):
             self.container.kind != "delimited" and blocks.source is None
         ) or self.target != "timeseries":
             raise ValueError("blocks are read only from a delimited file for a timeseries target")
+        if blocks.source == "sheets" and (
+            not isinstance(self.container, WorkbookContainer)
+            or self.container.sheet not in blocks.markers()
+            or (self.series is not None and self.container.sheet != self.series.select)
+        ):
+            raise ValueError("select one of the named vessel sheets")
         if self.positions("series_key") or self.labels():
             raise ValueError("blocks name the series, so no column has a series_key or label")
         if self.unread_rows is not None:
@@ -427,7 +433,10 @@ def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
             when no read block names ``select``, or when the profile has no series key,
             series labels or blocks.
     """
-    return LayoutProfile.model_validate({**profile.model_dump(), "series": {"select": select}})
+    document = profile.model_dump()
+    if profile.blocks and profile.blocks.source == "sheets":
+        document["container"]["sheet"] = select
+    return LayoutProfile.model_validate({**document, "series": {"select": select}})
 
 
 def require_splittable(profile: LayoutProfile) -> None:

@@ -29,6 +29,7 @@ from app.core.layout_profile.time_typing import (
     type_time,
 )
 from app.core.layout_profile.unread_question import unread_question
+from app.core.layout_profile.vessels import vessel_choices
 
 _NO_MARKERS: frozenset[str] = frozenset()
 _VALUE_NAME = re.compile(
@@ -422,4 +423,4 @@ def propose_sheet(sheet: Sheet) -> Proposal:
     draft = builder.proposal()
     if sheet.across is not None:
         return across_question(draft, sheet.across)
-    return draft
+    return vessel_choices(draft, sheet)

@@ -434,4 +434,7 @@ def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer
             header the profile declares at no row, or at more than one.
     """
     parts, grid = read_grid(data, container.sheet)
-    return SheetTable(profile, container, parts, grid.rows, grid.offset, grid.merges)
+    table = SheetTable(profile, container, parts, grid.rows, grid.offset, grid.merges)
+    if profile.blocks and profile.blocks.source == "sheets" and profile.series is None:
+        table.series_rows = tuple((b.label, 0, 0) for b in profile.blocks.read)
+    return table

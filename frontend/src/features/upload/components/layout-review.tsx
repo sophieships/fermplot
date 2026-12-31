@@ -15,7 +15,7 @@ import {
   sampleSpan,
   timeColumns,
 } from '../lib/layout-answers';
-import { splitLayout } from '../lib/layout-split';
+import { splitLayout, splitSheets } from '../lib/layout-split';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutReviewMatch } from './layout-review-match';
@@ -212,7 +212,9 @@ export function LayoutReview({
     sampleSpan(sample, column, draft.fields);
   const settled = approveReason(review, draft, name);
   const reason = blockedReason ?? settled;
-  const splitProfile = current && settled === null ? splitLayout(current.profile) : null;
+  const sheets = current && settled === null ? splitSheets(current.profile, inspection.data) : null;
+  const splitProfile =
+    sheets ?? (current && settled === null ? splitLayout(current.profile) : null);
   const previewBound = draft.profile && preview.isError ? boundRefusal(preview.error) : null;
   const approveNew = async (shown: NonNullable<typeof current>) => {
     const revisionId = await approval.approve(
@@ -296,7 +298,7 @@ export function LayoutReview({
             disabled={working}
             onClick={() => review.split(splitProfile)}
           >
-            Split into runs
+            {sheets ? 'Assign matching sheets to runs' : 'Split into runs'}
           </Button>
         </div>
       )}
