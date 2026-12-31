@@ -82,6 +82,15 @@ class ParsedAssayRow:
     repeat_ordinal: int | None = None
 
     @property
+    def is_endpoint(self) -> bool:
+        """Analyzer reports have a measurement time even when collection time is unknown."""
+        return (
+            self.sample_time_hours is None
+            and self.sample_ts_utc is None
+            and self.measured_at is None
+        )
+
+    @property
     def repeat_identity(self) -> RepeatIdentity:
         """Return the labels and ordinal that distinguish readings of this assay."""
         return self.aliquot, self.injection, self.repeat_ordinal

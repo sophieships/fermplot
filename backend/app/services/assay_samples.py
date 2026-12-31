@@ -200,7 +200,7 @@ def group_endpoint_readings(rows: Sequence[ParsedAssayRow]) -> dict[str, list[di
     """Keep untimed cells on their source even if another file later dates the sample."""
     endpoints: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
-        if row.sample_time_hours is None and row.sample_ts_utc is None:
+        if row.is_endpoint:
             endpoints.setdefault(row.sample_code, []).append(
                 {
                     "row_number": row.row_number,
@@ -212,22 +212,3 @@ def group_endpoint_readings(rows: Sequence[ParsedAssayRow]) -> dict[str, list[di
                 }
             )
     return endpoints
-
-
-def stage_sample_import(
-    db: Session,
-    sample: Sample,
-    job_id: UUID,
-    data_source_id: str,
-    endpoints: list[dict[str, Any]] | None,
-) -> None:
-    """Persist the association without transferring ownership of the physical sample."""
-    db.add(
-        SampleImport(
-            endpoint_readings=endpoints,
-            sample_id=sample.id,
-            data_source_id=data_source_id,
-            ingestion_job_id=job_id,
-        )
-    )
-    db.flush()

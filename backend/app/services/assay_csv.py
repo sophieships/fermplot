@@ -394,7 +394,7 @@ def _validate_results(rows: Sequence[ParsedAssayRow], repeat_fields: Collection[
         raise AssayCSVError("Assay CSV contains no data rows")
     seen_results: dict[tuple[str, str, RepeatIdentity], int] = {}
     for row in rows:
-        if row.sample_time_hours is None and row.sample_ts_utc is None:
+        if row.is_endpoint:
             continue
         identity = (row.sample_code, row.analyte, row.repeat_identity)
         if identity in seen_results:
