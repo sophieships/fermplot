@@ -5,6 +5,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { cn } from '@/lib/utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { VesselSheetsButton } from './vessel-sheets-button';
 
 interface SelectionToolbarProps {
   selectedCount: number;
@@ -84,6 +85,7 @@ export function SelectionToolbar({
         <span className="hidden sm:inline">{'Export '}</span>CSV
       </ToolbarPrimitive.Button>
 
+      {runIds && <VesselSheetsButton ids={runIds} />}
       {runIds && <DownloadExcel selection={runIds} />}
       {onArchive ? (
         <ToolbarPrimitive.Button
