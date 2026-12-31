@@ -76,6 +76,31 @@ it('previews the reusable settings and saves a named template without sending ex
   });
 });
 
+it('continues numbered runs and checks an ambiguous paste in One run and Save as template', async () => {
+  const user = userEvent.setup();
+  const api = serveRunPage();
+  api.on('get', '/api/runs/{run_id}/setup', {
+    ...template,
+    name: 'Trial 03',
+    source: { ...template.source, kind: 'run', id: 'run-1' },
+  });
+  await renderPage('/runs/run-1', { auth: { role: 'scientist' } });
+  await user.click(await screen.findByRole('button', { name: 'New run like this one' }));
+  expect(await screen.findByLabelText('Run name')).toHaveValue('Trial 04');
+  const speed = screen.getByLabelText('Agitation (rpm)');
+  await user.click(speed);
+  await user.paste('1.200');
+  expect(speed).toHaveAccessibleDescription(/1.2 or 1200/);
+  expect(screen.getByRole('button', { name: 'Create run' })).toBeDisabled();
+  await user.click(screen.getByText('Save as template'));
+  const save = screen.getByRole('button', { name: 'Save template' });
+  expect(save).toBeDisabled();
+  await user.click(speed);
+  await user.paste('1200,5');
+  expect(speed).toHaveValue('1200.5');
+  expect(save).toBeEnabled();
+});
+
 it('grows a batch from Excel, marks the invalid cell and sends the visible run names', async () => {
   const user = userEvent.setup();
   const api = serveRuns(runNamed('Earlier'));

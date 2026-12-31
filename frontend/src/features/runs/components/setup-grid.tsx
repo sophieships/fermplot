@@ -79,15 +79,16 @@ export function SetupGrid({
           }}
           onPaste={(event) => {
             const text = event.clipboardData.getData('text/plain');
-            if (!many || !text) return;
+            if (!text || (!many && (key === 'medium' || key === 'strain'))) return;
             event.preventDefault();
             const replacing = paste && index === paste.start && column === paste.column;
             const originalLength = replacing ? paste.originalLength : rows.length;
-            const result = pasteCells(rows, base, index, column, visible, text);
+            const result = pasteCells(rows, base, index, column, visible, text, many);
             if (typeof result === 'string') {
               onPasteError({ index, column, message: result });
               return;
             }
+            if (!many) return editRows(result.rows);
             onPasteError(null);
             setPaste({
               before: rows,

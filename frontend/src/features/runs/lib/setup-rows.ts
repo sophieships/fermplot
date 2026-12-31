@@ -64,18 +64,21 @@ export function pasteCells(
   start: number,
   column: number,
   visible: readonly (typeof columns)[number][],
-  text: string
+  text: string,
+  many: boolean
 ) {
   const cells = parseCsv(text.replace(/\r\n?/g, '\n'), '\t');
   if (typeof cells === 'string') return cells;
   while (cells.at(-1)?.every((value) => !value.trim())) cells.pop();
   if (!cells.length) return 'Paste at least one value.';
+  if (!many && (cells.length !== 1 || cells[0].length !== 1))
+    return 'Paste one value or switch to Many runs.';
   const header = cells[0].map((cell) =>
     columns.find(([, label]) =>
       [label, label.split(' (')[0]].some((name) => name.toLowerCase() === cell.trim().toLowerCase())
     )
   );
-  const hasHeader = header.every((entry) => entry !== undefined);
+  const hasHeader = many && header.every((entry) => entry !== undefined);
   const targets = hasHeader ? header : visible.slice(column);
   if (hasHeader) {
     cells.shift();

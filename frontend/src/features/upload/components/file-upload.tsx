@@ -30,6 +30,7 @@ import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
   UploadCompleteAlert,
+  UploadProgress,
 } from './plain-upload-outcome';
 import { StageFiles } from './stage-files';
 import type { DestinationSelection } from './upload-destination-picker';
@@ -56,7 +57,12 @@ const REVIEW_UNIT_REASON =
   'A reviewed layout uploads as a new run on its own, not into a planned unit.';
 
 interface FileUploadProps {
-  run?: ChosenRun;
+  target?: {
+    run: ChosenRun | null;
+    fixed: boolean;
+    check: () => Promise<string | null>;
+    choose: (run: ChosenRun | null) => void;
+  };
   onUploadComplete?: (success: boolean, fileName?: string) => void;
   onUploadQueued?: (fileName: string) => void;
   scopeKey?: string;
@@ -75,7 +81,7 @@ type PlainUploadEntry = { key: string; scope: string } & (
 );
 
 export default function FileUpload({
-  run: fixedRun,
+  target,
   onUploadComplete,
   onUploadQueued,
   onStatusUnavailableChange,
@@ -85,19 +91,18 @@ export default function FileUpload({
   onDestinationBound,
   readOnlyReason = null,
 }: FileUploadProps): React.ReactElement {
+  const run = target?.run;
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
-  const [selectedTimezone, setSelectedTimezone] = useState<string>(fixedRun?.timezone ?? 'UTC');
+  const [selectedTimezone, setSelectedTimezone] = useState<string>(run?.timezone ?? 'UTC');
   const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>(
-    fixedRun?.timezone ? 'ready' : 'loading'
+    run?.timezone ? 'ready' : 'loading'
   );
   const [timezoneError, setTimezoneError] = useState<unknown>(null);
   const [timezoneAttempt, setTimezoneAttempt] = useState(0);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
-  const [picked, setPicked] = useState<{ scopeKey: string; run: ChosenRun } | null>(null);
-  const run = fixedRun ?? (picked?.scopeKey === scopeKey ? picked.run : null);
   const plainUpload = usePlainUpload(run?.id);
   const staging = useStageFiles();
   const dismissUploadFailure = plainUpload.dismiss;
@@ -193,11 +198,32 @@ export default function FileUpload({
     dismissUploadFailure();
   }
 
+  function chooseRun(next: ChosenRun | null) {
+    setUploadMessage(null);
+    if (next?.timezone) {
+      setSelectedTimezone(next.timezone);
+      setTimezoneStatus('ready');
+    } else if (run?.timezone) {
+      setSelectedTimezone('');
+      setTimezoneStatus('loading');
+      setTimezoneAttempt(0);
+    }
+    target?.choose(next);
+  }
+
   async function sendPlain(name: string, send: () => Promise<FileUploadOutcome | null>) {
     setIsUploading(true);
     setUploadProgress(0);
     setUploadMessage(null);
 
+    if (target?.run) {
+      const warning = await target.check();
+      if (warning) {
+        setIsUploading(false);
+        setUploadMessage(warning);
+        return;
+      }
+    }
     const data = await send();
     setIsUploading(false);
     setUploadProgress(100);
@@ -206,6 +232,7 @@ export default function FileUpload({
       return;
     }
     setSelectedFiles([]);
+    if (run) chooseRun(null);
     const result = classifyPlainUpload(data);
     if (result.kind === 'file') {
       const { response } = result;
@@ -303,25 +330,17 @@ export default function FileUpload({
         </div>
       )}
 
-      {!fixedRun &&
+      {target &&
+        !target.fixed &&
         !readOnlyReason &&
         !destinationActive &&
         selectedFiles.length <= 1 &&
         (run || !isAssayReader(readAs)) && (
           <ExistingRunChoice
             key={scopeKey}
-            run={run}
+            run={target.run}
             disabled={isUploading || destinationLocked}
-            onChange={(next) => {
-              if (next?.timezone) {
-                setSelectedTimezone(next.timezone);
-                setTimezoneStatus('ready');
-              } else if (run?.timezone) {
-                setSelectedTimezone('');
-                setTimezoneStatus('loading');
-              }
-              setPicked(next ? { scopeKey, run: next } : null);
-            }}
+            onChange={chooseRun}
           />
         )}
       <DestinationUploadSection
@@ -452,18 +471,7 @@ export default function FileUpload({
         />
       )}
 
-      {isUploading && (
-        <div className="mt-6">
-          <p className="text-sm font-medium text-foreground mb-1">Uploading...</p>
-          <div className="w-full bg-muted rounded-full h-4 overflow-hidden">
-            <div
-              className="bg-primary h-4 rounded-full transition-all duration-300 ease-in-out"
-              style={{ width: `${uploadProgress}%` }}
-            ></div>
-          </div>
-          <p className="text-xs text-muted-foreground text-right mt-1">{uploadProgress}%</p>
-        </div>
-      )}
+      {isUploading && <UploadProgress uploadProgress={uploadProgress} />}
 
       {isProcessing && pollError !== null && (
         <div className="mt-4">

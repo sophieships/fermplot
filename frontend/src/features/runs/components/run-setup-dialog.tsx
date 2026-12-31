@@ -206,17 +206,20 @@ function SetupForm({
   const [mode, setMode] = useState('one');
   const many = mode === 'many';
   const saving = mode === 'save';
-  const [prefix, setPrefix] = useState(preview.name);
+  const defaultPrefix = fromRun ? preview.name.replace(/ [0-9]+$/, '') : preview.name;
+  const [prefix, setPrefix] = useState(defaultPrefix);
   const number = (index: number) =>
     String(
-      BigInt(prefix.trim() === preview.name ? preview.next_number : '1') + BigInt(index)
+      BigInt(prefix.trim() === defaultPrefix ? preview.next_number : '1') + BigInt(index)
     ).padStart(2, '0');
-  const [name, setName] = useState(() => `${preview.name} ${number(0)}`);
+  const [name, setName] = useState(() => `${defaultPrefix} ${number(0)}`);
   const [templateName, setTemplateName] = useState(preview.name);
   const [feeds, setFeeds] = useState(setup.fields.planned_feeds ?? '');
   const [tags, setTags] = useState(setup.fields.tags.join('\n'));
   const [rows, setRows] = useState(() => [setupRow(setup.fields)]);
-  const [pasteError, setPasteError] = useState<PasteError | null>(null);
+  const singleError = useState<PasteError | null>(null);
+  const batchError = useState<PasteError | null>(null);
+  const [pasteError, setPasteError] = many ? batchError : singleError;
   const [batch, setBatch] = useState<typeof rows>([]);
   const values = many ? batch : rows;
   const names = values.map((_, i) =>
@@ -229,7 +232,7 @@ function SetupForm({
   const invalidName = names.some((next) => !next || next.length > 255) || (many && !prefix.trim());
   const invalidTag = tagList.some((tag) => tag.length > 255);
   const invalid =
-    (many && !!pasteError) ||
+    !!pasteError ||
     invalidName ||
     invalidTag ||
     values.some((row) => columns.some(([key]) => cellError(key, row)));
@@ -335,7 +338,7 @@ function SetupForm({
           )}
         </div>
         <SetupGrid
-          pasteError={many ? pasteError : null}
+          pasteError={pasteError}
           onPasteError={setPasteError}
           rows={values}
           base={rows[0]}
