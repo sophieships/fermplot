@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
 from app.api.ingestion_queue import active_ingestion_job
+from app.api.source_file_split_commands import taken_names
 from app.api.upload_files import (
     StagedUpload,
     UploadRequest,
@@ -237,9 +238,13 @@ def queue_plain_upload(
                     "reusing data source %s for checksum %s (actor=%s)",
                 )
 
+        if staged.new_run_name is not None and taken_names(db, workspace_id, {staged.new_run_name}):
+            raise Refusal(RefusalKind.CONFLICT, "run_name_taken")
         savepoint = db.begin_nested()
         try:
-            run_name = new_run_name(db, safe_name, staged.source_profile_revision_id, claimed)
+            run_name = staged.new_run_name or new_run_name(
+                db, safe_name, staged.source_profile_revision_id, claimed
+            )
             if claimed is not None:
                 db.delete(claimed)
             uploaded = new_uploaded_file(db, staged, workspace_id, timezone)

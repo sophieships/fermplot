@@ -55,11 +55,13 @@ class UploadRequest:
     file_kind: str
     staged_file_id: uuid.UUID | None = None
     source_profile_revision_id: uuid.UUID | None = None
+    new_run_name: str | None = None
 
     def references(self) -> dict[str, str]:
         """Return the staged file and the revision this upload names, for the request hash."""
         named = {
             "staged_file_id": self.staged_file_id,
+            "new_run_name": self.new_run_name,
             "source_profile_revision_id": self.source_profile_revision_id,
         }
         return {key: str(value) for key, value in named.items() if value is not None}
