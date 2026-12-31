@@ -2,6 +2,7 @@ import type { LayoutQuestion } from '@/lib/api/endpoints/source-files';
 import {
   answerKey,
   answerSlots,
+  asRecord,
   type ElapsedSpan,
   formatSpan,
   type LayoutAnswers,
@@ -50,7 +51,9 @@ export function LayoutReviewQuestion({
   onAnswer: (key: string, optionId: string) => void;
   spanOf: (column: number) => ElapsedSpan | null;
 }) {
-  const heading = questionHeading(question.kind);
+  const heading = asRecord(question.options[0]?.sets.unread_rows)?.reading
+    ? 'Which records hold measurements?'
+    : questionHeading(question.kind);
   const slots = answerSlots(question);
   return (heading === undefined && slots.length === 0 ? [null] : slots).map((column) => {
     const key = answerKey(question, column);

@@ -10,7 +10,9 @@ import {
   isTimeoutError,
   isValidationError,
 } from '@/lib/api/errors';
-import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
+import { problemDetail } from '@/lib/api/problem';
+import { getApiErrorMessage } from '@/lib/error-utils';
+import { importText } from '@/lib/import-message';
 import type { UploadDestination } from '@/lib/validation/upload-destination.schema';
 
 export type UnitEligibility = 'eligible' | 'has_execution' | 'retired';
@@ -90,19 +92,6 @@ export type DestinationUploadFailure =
   | { kind: 'rejected'; message: string }
   | { kind: 'uncertain'; reason: 'network' | 'response' };
 
-export const REJECTION_MESSAGES: Readonly<Record<string, string>> = {
-  ...SHARED_REFUSALS,
-  unit_bound: 'This planned unit already has an execution. Choose an empty unit.',
-  unit_retired: 'This planned unit has been retired. Choose an active unit.',
-  experiment_not_editable: 'This experiment is completed or archived and no longer takes uploads.',
-  experiment_capacity_exceeded: 'This experiment already holds as many runs as it can take.',
-  upload_destination_requires_new_run:
-    'A planned-unit upload always creates a new run; it cannot target an existing run.',
-  invalid_upload_destination: 'The chosen destination could not be sent. Choose it again.',
-  retained_capacity_exhausted: 'The server is out of storage for uploads.',
-  upload_too_large: 'This file exceeds the upload size limit.',
-};
-
 // Only a decoded 4xx is a decision. A 2xx whose body failed validation, a transport failure or
 // an unknown throw may sit on top of a committed receipt, so the request and key stay.
 export function classifyDestinationUploadFailure(error: unknown): DestinationUploadFailure {
@@ -116,13 +105,13 @@ export function classifyDestinationUploadFailure(error: unknown): DestinationUpl
   const code = detail?.code ?? null;
   if (error.status === 412) return { kind: 'precondition' };
   if (code === 'command_busy') return { kind: 'busy' };
-  const message =
-    (code && REJECTION_MESSAGES[code]) ??
-    detail?.message ??
-    (typeof error.body === 'object' &&
-    error.body &&
-    typeof (error.body as { detail?: unknown }).detail === 'string'
-      ? ((error.body as { detail: string }).detail satisfies string)
-      : 'The upload was not accepted. Review the file and destination.');
+  const message = code
+    ? importText(code)
+    : typeof error.body === 'object' &&
+        error.body &&
+        'detail' in error.body &&
+        typeof error.body.detail === 'string'
+      ? getApiErrorMessage(error)
+      : 'The upload was not accepted. Review the file and destination.';
   return { kind: 'rejected', message };
 }

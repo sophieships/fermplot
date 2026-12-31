@@ -31,6 +31,7 @@ from app.models.domain import (
     Job,
     MeasurementChannel,
     MeasurementPointOverride,
+    Note,
     PreviewJob,
     ProcessPhase,
     ReferenceMember,
@@ -182,6 +183,7 @@ def _check_dependencies(
             DelegatedCredentialRun.credential_id,
             run(DelegatedCredentialRun.run_id),
         ),
+        (Note, Note.id, run(Note.run_id)),
         (RunCalibration, RunCalibration.id, run(RunCalibration.run_id)),
         (RunSolution, RunSolution.id, run(RunSolution.run_id)),
         (
