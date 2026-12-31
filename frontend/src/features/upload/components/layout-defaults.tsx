@@ -1,5 +1,6 @@
 import type { LayoutProposal } from '@/lib/api/endpoints/source-files';
 import type { LayoutAnswers } from '../lib/layout-answers';
+import { SELECT_CLASS } from './upload-read-options';
 
 export function LayoutDefaults({
   proposal,
@@ -16,13 +17,19 @@ export function LayoutDefaults({
   return (
     <fieldset className="space-y-2 text-sm">
       <legend className="font-medium">Import choices</legend>
-      {proposal.defaults.map(({ id, columns, options, evidence }) => (
-        <label key={id} className="flex flex-wrap items-center gap-2">
-          <span className="break-all">
-            {header[columns[0]]}: {evidence[0]?.text}
+      {proposal.defaults.map(({ id, kind, columns, options, evidence }) => (
+        <label key={id} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_16rem]">
+          <span className="max-h-24 overflow-auto break-words">
+            {kind === 'time_column'
+              ? 'Time column'
+              : kind === 'decimal'
+                ? `Decimal separator · ${evidence[0]?.text}`
+                : columns
+                    .map((p) => `${header[p]}: ${evidence.find((cell) => cell.column === p)?.text}`)
+                    .join(' · ')}
           </span>
           <select
-            className="rounded-md border bg-background px-2 py-1"
+            className={SELECT_CLASS}
             value={answers[id] ?? options[0].id}
             onChange={(event) => onAnswer(id, event.target.value)}
           >

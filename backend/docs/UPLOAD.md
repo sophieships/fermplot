@@ -145,15 +145,20 @@ The preview and confirmation routes are documented in OpenAPI under
   measures process time. For integration and retention times, supply a
   separate sample collection time. Use original readings for a table that
   reports means, standard deviations and replicate counts.
-  Use **Setpoint** to leave out a constant target. Check the rows labeled as
+  **Import choices** shows constant labels and values. Steady measurements and
+  setpoints stay in the readings. Choose **Not imported** to leave one out, or
+  **Identifier** to use a label as a check on the file. Check the rows labeled as
   blanks, standards, controls or rejected injections in the preview.
   Choose the table by its source rows or columns. Tables can start below
   instrument notes. When a well name repeats on different plates, select
-  plate and well together. Confirm whether changing labels name separate
-  series, even when the sample times differ. A return to zero starts one new
+  plate and well together. Sample IDs used at only one time stay together.
+  Process states and operator names on a steadily increasing clock default to
+  one run. Select a label to preview a separate series. Confirm unknown labels
+  and sample IDs that recur at different times. A return to zero starts one new
   run per vessel across all channels. Reference rows cannot restart the clock.
   Review a saved layout again for new control or rejection labels, or if a
-  previously unique sample name repeats.
+  previously unique sample name appears at several times. When a profile
+  name is taken, review the suggested numbered name before approval.
   Repeated key-value preambles appear as metadata ranges in table selection.
   A named quality column applies to its measurement. A single generic quality
   column applies to the whole row. If each measurement has a separate quality

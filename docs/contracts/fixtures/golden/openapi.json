@@ -49285,6 +49285,17 @@
             "title": "Sheets",
             "type": "array"
           },
+          "suggested_profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Profile Name"
+          },
           "vessels": {
             "items": {
               "type": "string"
@@ -54770,6 +54781,17 @@
           "timed": {
             "title": "Timed",
             "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "units_row": {
             "title": "Units Row",

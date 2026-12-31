@@ -2,9 +2,12 @@
 
 import re
 
+from app.core.layout_profile.cells import CellRejected, moment, read_time
 from app.core.layout_profile.column_names import INSTRUMENT
+from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.proposal import Option, Question
 from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
+from app.core.layout_profile.sections import names_clock
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import Cells, TimeTyping, is_number, time_role, type_time
 from app.core.layout_profile.units import header_unit, time_unit
@@ -75,3 +78,63 @@ def clocks_for(position: int, clocks: list[int]) -> list[int]:
     while run[-1] - 1 in clocks:
         run.append(run[-1] - 1)
     return sorted(run)
+
+
+def preferred_clock(
+    sheet: Sheet, filled: list[Cells], typings: dict[int, TimeTyping], decimal: str
+) -> int | None:
+    """Prefer a complete named clock when the other is sparse or gives the same times."""
+    if len(typings) != 2:
+        return None
+    left, right = sorted(typings)
+    if right != left + 1:
+        return None
+    count = len(sheet.packed.indices) if sheet.packed else len(sheet.rows)
+    candidates = [p for p in typings if names_clock(sheet.header[p]) and len(filled[p]) == count]
+    if not candidates:
+        return None
+    primary = candidates[0]
+    other = right if primary == left else left
+    clock = typings[primary].time
+    alternate = typings[other].time
+    if clock is None or alternate is None or count < 2:
+        return None
+    equivalent = clock.kind == alternate.kind
+    previous = None
+    spare = iter(filled[other])
+    point = next(spare, None)
+    for index, text in filled[primary]:
+        try:
+            current = moment(
+                read_time(
+                    clock,
+                    text,
+                    decimal=decimal,
+                    zone="UTC",
+                    row_number=index + 1,
+                    column_name=sheet.header[primary],
+                )
+            )
+            if previous is not None and current <= previous:
+                return None
+            previous = current
+            if point and point[0] == index:
+                if isinstance(clock, Timestamp) and text != point[1]:
+                    # A naive timestamp and an offset time can coincide only in the test zone.
+                    equivalent = False
+                equivalent &= current == moment(
+                    read_time(
+                        alternate,
+                        point[1],
+                        decimal=decimal,
+                        zone="UTC",
+                        row_number=index + 1,
+                        column_name=sheet.header[other],
+                    )
+                )
+                point = next(spare, None)
+        except CellRejected:
+            return None
+    if equivalent or (len(filled[other]) < count and not names_clock(sheet.header[other])):
+        return primary
+    return None

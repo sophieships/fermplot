@@ -210,3 +210,56 @@ def test_a_monotone_first_measurement_is_not_a_clock(name):
         (2, 5),
         (2, 8),
     ]
+
+
+@pytest.mark.parametrize("header", ["Sample ID", "Bottle", "Sample name"])
+def test_samples_at_one_time_each_do_not_split_the_run(header):
+    data = f"Time (h),{header},Tag,Value\n0,S1,A,6\n0,S1,B,3\n1,S2,A,7\n1,S2,B,4".encode()
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [6, 3, 7, 4]
+
+
+@pytest.mark.parametrize(
+    ("heading", "first", "last"),
+    [
+        ("Phase", "Batch", "Feed"),
+        ("Stage", "Batch", "Feed"),
+        ("Operator", "A", "B"),
+        ("Valve 2", "Open", "Closed"),
+        ("Pump state", "On", "Off"),
+    ],
+)
+def test_changing_state_is_optional_only_on_a_continuous_clock(heading, first, last):
+    data = f"Time (h),{heading},pH\n0,{first},7\n1,{last},6".encode()
+    draft = propose(data)
+    result = execute(data, answer(draft, {}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 6]
+    selected = execute(data, answer(draft, {"series": f"1:{last}"}), timezone=None)
+    assert [r["value_numeric"] for r in selected["raw_records"]] == [6]
+    assert [q.kind for q in propose(data.replace(b"\n1,", b"\n0,")).questions] == ["series"]
+
+
+@pytest.mark.parametrize("label", ["Type", "Vessel", "Reactor"])
+def test_one_row_per_unknown_label_or_vessel_still_asks(label):
+    draft = propose(f"Time (h),{label},pH\n0,F1,7\n1,F2,6".encode())
+    assert [q.kind for q in draft.questions] == ["series"]
+
+
+@pytest.mark.parametrize("tag", ["A", "1"])
+def test_reactor_choice_keeps_all_tag_readings_and_their_units(tag):
+    data = (
+        f"Time (h),Reactor,Tag,Value,Unit\n0,R1,{tag},5,g/L\n0,R1,2,6,%\n"
+        f"0,R2,{tag},7,g/L\n0,R2,2,8,%"
+    ).encode()
+    draft = propose(data)
+    (question,) = draft.questions
+    result = execute(data, answer(draft, {question.id: "1:R2"}), timezone=None)
+    assert [
+        (r["column_name"], r["unit_raw"], r["value_numeric"]) for r in result["raw_records"]
+    ] == [(tag, "g/L", 7), ("2", "%", 8)]
+
+
+def test_competing_reactor_and_batch_labels_still_need_review():
+    data = b"Time (h),Reactor,Batch,Tag,Value\n0,R1,A,X,2\n0,R1,B,Y,3\n0,R2,A,X,4"
+    (question,) = propose(data).questions
+    assert (question.kind, question.columns) == ("series", (1, 2))

@@ -8,7 +8,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from itertools import chain, islice
 
 from app.core.layout_profile.cells import CellRejected, is_missing, join_clock, moment, read_time
-from app.core.layout_profile.column_names import SAMPLE_NAME, VESSEL_NAME
+from app.core.layout_profile.column_names import SAMPLE_NAME, STATE_NAME, VESSEL_NAME
 from app.core.layout_profile.columns import TimeEncoding, Timestamp
 from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
@@ -66,15 +66,21 @@ def series_question(
     shown: dict[Clock, list[Cell]] = {}
     explained: Counter[int] = Counter()
     count = breaks = 0
+    complete = len(clocks) == 1
     restart = False
     for index, cells in sheet.all_rows():
-        if index in labels.excluded or (clocks and not any(cells[p].strip() for p in clocks)):
+        if index in labels.excluded:
+            continue
+        if clocks and not any(cells[p].strip() for p in clocks):
+            complete = False
             continue
         count += 1
         for c, values in distinct.items():
             if len(values) <= MAX_LABELS:
                 values[cells[c].strip()] = None
+        valid = False
         for clock, when in instants(index, cells):
+            valid = True
             previous = last.get(clock)
             if previous is None:
                 if len(last) >= MAX_LABELS:
@@ -89,6 +95,7 @@ def series_question(
                     if cells[c].strip() != previous[1][c].strip():
                         explained[c] += 1
             last[clock] = when, cells
+        complete &= valid
     group = [c for c in identifiers if len(distinct[c]) > 1] or identifiers[:1]
     if group and all("" not in distinct[c] for c in group):
         starts = []
@@ -145,6 +152,13 @@ def series_question(
 
     viable = [c for c in pool if clean([c]) or (c in grouping and not restart)]
     pool = [c for c in pool if c not in samples or c in viable]
+    optional = (
+        samples - labels.repeated if clocks and (not restart or set(viable) - samples) else set()
+    )
+    if complete and not breaks and tag is None:
+        optional.update(c for c in grouping if STATE_NAME.fullmatch(header[c]))
+    if any(c not in optional for c in viable):
+        viable = [c for c in viable if c not in optional]
     if named.intersection(viable):
         viable = [c for c in viable if c not in samples or len(distinct[c]) < count]
     if not viable and not restart:
@@ -170,6 +184,16 @@ def series_question(
             0,
         )
     )
+    if viable and optional.issuperset(viable):
+        columns = tuple(sorted(viable))
+        first = Option("none", "One run · labels not imported", {"series": None})
+        shown_labels = tuple(
+            Cell(sheet.header_index + 1, c, ", ".join(k for k in distinct[c] if k)) for c in columns
+        )
+        labels.defaults.append(
+            Question("series", "series", columns, (first, *options[:-1]), shown_labels)
+        )
+        return None
     columns = tuple(sorted(viable or pool))
     evidence = tuple(islice(chain.from_iterable(shown.values()), EVIDENCE_BREAKS))
     if not evidence:

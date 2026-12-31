@@ -88,7 +88,7 @@ export function LayoutReview(props: ReviewProps) {
 function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
   const { file, timezone, busy, blockedReason, onUpload, existingId, dropRuns, onSplit } = props;
   const { stagedId, inspection, proposal, draft, preview } = review;
-  const approval = useProfileApproval(stagedId);
+  const approval = useProfileApproval(stagedId, review.setName);
   const stem = file.name.replace(/\.[^.]+$/, '');
   const { name, setName } = review;
   const working = busy || approval.busy;

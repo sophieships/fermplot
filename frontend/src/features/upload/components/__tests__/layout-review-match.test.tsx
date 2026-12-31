@@ -396,19 +396,25 @@ it('offers several partial matches and extends the one picked', async () => {
 });
 
 it('reviews a matched file as a new profile on request', async () => {
-  openMatched([profileMatch('exact')]);
+  openMatched([profileMatch('exact')], {
+    ...twoChannelInspection,
+    suggested_profile_name: 'export 3',
+  });
 
   fireEvent.click(await screen.findByRole('button', { name: 'New profile' }));
 
   expect(await screen.findByRole('heading', { name: 'Review the layout' })).toBeVisible();
-  expect(screen.getByRole('textbox', { name: 'Profile name' })).toHaveValue('export');
+  expect(screen.getByRole('textbox', { name: 'Profile name' })).toHaveValue('export 3');
 });
 
-it('names a profile name already taken and uploads nothing', async () => {
+it('suggests the next free name after a concurrent creation and waits for approval', async () => {
   api.on(
     'post',
     PROFILES,
-    inTurn(refusal(409, { code: 'source_profile_name_taken' }), creationReceipt)
+    inTurn(
+      refusal(409, { code: 'source_profile_name_taken', suggested_name: 'export 2' }),
+      creationReceipt
+    )
   );
   openMatched([]);
   const approve = await screen.findByRole('button', { name: 'Approve' });
@@ -417,14 +423,12 @@ it('names a profile name already taken and uploads nothing', async () => {
   fireEvent.click(approve);
 
   expect(
-    await screen.findByText('A profile with this name exists. Choose another name.')
+    await screen.findByText('That name was taken. Check the suggested name and approve again.')
   ).toBeVisible();
   expect(onUpload).not.toHaveBeenCalled();
   expect(api.requestsTo('post', APPROVE)).toEqual([]);
 
-  fireEvent.change(screen.getByRole('textbox', { name: 'Profile name' }), {
-    target: { value: 'export 2' },
-  });
+  expect(screen.getByRole('textbox', { name: 'Profile name' })).toHaveValue('export 2');
   fireEvent.click(approve);
   await waitFor(() => expect(onUpload).toHaveBeenCalled());
   expect(createdProfiles(api)[1].name).toBe('export 2');

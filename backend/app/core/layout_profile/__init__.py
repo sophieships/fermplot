@@ -73,9 +73,9 @@ from app.core.layout_profile.samples import SAMPLE_CODE_CHARS, preview_samples, 
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.units import elapsed_unit_name
+from app.core.layout_profile.workbook_headers import HeaderRows
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import (
-    HeaderRows,
     SheetSurvey,
     Survey,
     Unlikely,

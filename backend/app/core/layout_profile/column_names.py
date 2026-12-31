@@ -10,8 +10,10 @@ from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
 VALUE_NAME = re.compile(
     r"(?:values?|werte?|val|reading|result|messwert|quantit[ée])(?:\s*[(\[].*[)\]])?", re.IGNORECASE
 )
+TAG_COLUMN = re.compile(r"tag(?:[ _-]?(?:name|id))?", re.I)
 TAG_NAME = re.compile(
-    r"tag|variable|parameter|channel|signal|analyte|kanal|compos[ée]", re.IGNORECASE
+    rf"(?<![a-z]){TAG_COLUMN.pattern}(?![a-z])|variable|parameter|channel|signal|analyte|kanal|compos[ée]",
+    re.IGNORECASE,
 )
 UNIT_NAME = re.compile(
     r"^(?:(?:engineering|eng|display|physical)[ _.-]*)?(?:units?|einheit|unit[ée]s?|uom|eu)$",
@@ -28,11 +30,21 @@ SAMPLE_NAME = re.compile(
     r"(?:[ _.-]*(?:name|code|id|no|number|nr|#)\.?)?$",
     re.IGNORECASE,
 )
+STATE_NAME = re.compile(
+    r"^(?:(?:process|run|culture)[ _-]*)?(?:phase|stage|step|mode|operator|analyst|shift)"
+    r"(?:[ _-]*(?:name|id|no|number))?$|"
+    r"^(?:.*[ _-])?(?:valve|pump)(?:[ _-]*\d+)?(?:[ _-]*(?:state|status|mode|on/off))?$",
+    re.I,
+)
 _STATUS = re.compile(
     r"^(?:quality|inj(?:ection)?\.?|(?:tr|retention time)\s*\(min\))$",
     re.IGNORECASE,
 )
 _UNIT_TOKEN = re.compile(r"[%°/]|^(?:pH|rpm|vvm|s|min|h|[µmk]?g|m?l|[µmn]?m|au)$", re.I)
+
+
+def explicit_tag(header: str) -> bool:
+    return TAG_COLUMN.fullmatch(header) is not None
 
 
 def possible_key(header: str, cells: Iterable[tuple[int, str]]) -> bool:
@@ -81,14 +93,14 @@ def check_raw(header: Sequence[str], filled: Sequence[Iterable[tuple[int, str]]]
             )
 
 
-_CORRECTED = re.compile(
+CORRECTED = re.compile(
     r"(?:dilution|verdünnung).*(?:applied|corrected|verrechnet|berücksichtigt)", re.I
 )
 
 
 def metadata(name: str) -> bool:
     return bool(
-        _CORRECTED.search(name)
+        CORRECTED.search(name)
         or _DESCRIPTION.fullmatch(name)
         or INSTRUMENT.search(name)
         or SAMPLE_TYPE.fullmatch(name)

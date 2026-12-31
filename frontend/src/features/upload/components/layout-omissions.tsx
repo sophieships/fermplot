@@ -43,11 +43,13 @@ export function LayoutOmissions({
         ? 'identifier check only'
         : column.reason === 'setpoint'
           ? 'setpoint'
-          : column.reason === 'comment'
-            ? 'comment'
-            : column.reason === 'text'
-              ? 'text or identifier'
-              : 'excluded by layout';
+          : column.reason === 'constant'
+            ? 'constant label'
+            : column.reason === 'comment'
+              ? 'comment'
+              : column.reason === 'text'
+                ? 'text or identifier'
+                : 'excluded by layout';
     return [
       <li key={position}>
         {location} · {String(name) || 'Unnamed'} · {reason}

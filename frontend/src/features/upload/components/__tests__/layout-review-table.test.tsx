@@ -325,3 +325,24 @@ it('cancels a pending preview when another table replaces it', async () => {
   expect(api.lastRequest('delete', job).pathParams.job_id).toBe('previous');
   expect(screen.queryByText('Reading file…')).toBeNull();
 });
+
+it('shows the excluded table title and range alongside the selected readings', async () => {
+  const { proposal, sheets } = workbookInspection;
+  serveInspection(api, {
+    ...workbookInspection,
+    proposal: { ...proposal, questions: [] },
+    sheets: sheets.map((sheet) => ({
+      ...sheet,
+      tables: sheet.tables.map((table) =>
+        table.header_row === 1 ? { ...table, title: 'Setup', timed: false } : table
+      ),
+    })),
+  });
+  openWorkbook();
+  const tables = within(await screen.findByRole('group', { name: 'Table' }));
+  expect(tables.getByRole('radio', { name: /^A8:C48/ })).toBeChecked();
+  const setup = tables.getByRole('radio', { name: /Setup.*A1:B6.*Not imported/ });
+  api.on('get', INSPECTION, inspectedTable);
+  fireEvent.click(setup);
+  expect(await screen.findByRole('cell', { name: 'OD600' })).toBeVisible();
+});

@@ -21,11 +21,13 @@ from app.core.layout_profile.refusal import (
     LayoutRefusal,
     echo,
 )
-from app.core.layout_profile.sections import sections
+from app.core.layout_profile.sections import names_clock, sections
 from app.core.layout_profile.sniff import Sheet, across_sheet, header_row_refusal
 from app.core.layout_profile.time_typing import EVIDENCE_CELLS
+from app.core.layout_profile.vessels import vessel_label
 from app.core.layout_profile.workbook_cells import raw_text, shown
-from app.core.layout_profile.workbook_survey import Candidate, SheetCells, SheetSurvey, Survey
+from app.core.layout_profile.workbook_headers import Candidate
+from app.core.layout_profile.workbook_survey import SheetCells, SheetSurvey, Survey
 from app.core.layout_profile.xlsx_bounds import invalid
 from app.core.layout_profile.xlsx_grid import read_grid
 from app.core.layout_profile.xlsx_parts import REPORTED_SHEET_LIMIT
@@ -200,6 +202,15 @@ def _drafted(
         )
     else:
         candidate = chosen.primary
+        for other in chosen.candidates:
+            if (
+                other.header_rows == 1
+                and _same_readings(candidate, other)
+                and all(other.header)
+                and any(names_clock(h) for h in other.header)
+            ):
+                candidate = other
+                break
     if candidate.unnamed:
         container = WorkbookContainer(kind="workbook", sheet=chosen.name, header_rows=1)
         body = tuple(
@@ -245,9 +256,8 @@ def _drafted(
             candidate = cells.chosen(repeats[0].header)
     table = _read(cells, chosen.name, candidate, parts.facts, parts.date1904)
     if not repeats and any(
-        other.timed
-        and other.header_row > candidate.last_row + 1
-        and not cells.filled(other.header_row - 1)
+        other.header_row > candidate.last_row + 1
+        and (not cells.filled(other.header_row - 1) or other.title is not None)
         for other in chosen.candidates
     ):
         table = replace(table, end_row=candidate.last_row + 1, trailing=(), stray=frozenset())
@@ -295,13 +305,34 @@ def _option(number: int, sheet: str, candidate: Candidate, *, drafted: bool) -> 
     return Option(f"t{number}", _label(sheet, candidate), sets, table=table)
 
 
+def _same_readings(a: Candidate, b: Candidate) -> bool:
+    if (
+        a.data_start != b.data_start
+        or a.header_rows == b.header_rows
+        or a.left != b.left
+        or a.right != b.right
+    ):
+        return False
+    two, one = (a, b) if a.header_rows == 2 else (b, a)
+    if not two.timed or not one.timed or two.groups is None:
+        return False
+    if len({label for group in two.groups if (label := vessel_label(group)) is not None}) > 1:
+        return False
+    return all(
+        not group
+        or (trailing_unit(group) is None and not names_clock(group))
+        or (names_clock(group) and name.startswith(("[", "(")))
+        for group, name in zip(two.groups, one.header, strict=True)
+    )
+
+
 def _others(
     survey: Survey, sheet: SheetSurvey, drafted: Candidate, chosen: bool
 ) -> list[tuple[str, Candidate]]:
     others = [
         (sheet.name, candidate)
         for candidate in sheet.candidates
-        if candidate != drafted and (candidate.timed or candidate.data_start == drafted.data_start)
+        if candidate != drafted and candidate.timed and not _same_readings(drafted, candidate)
     ]
     if chosen:
         return others

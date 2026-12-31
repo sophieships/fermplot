@@ -148,15 +148,12 @@ def test_a_header_row_drafts_from_the_table_it_names_and_asks_no_table() -> None
     assert [q.kind for q in draft.proposal.questions] == []
 
 
-def test_a_header_of_one_row_or_two_is_asked_and_either_can_be_drafted() -> None:
+def test_the_header_with_the_only_clock_is_selected_and_can_be_changed() -> None:
     draft = _draft(ONE_OR_TWO)
-    question = draft.proposal.questions[0]
     one_row = _draft(ONE_OR_TWO, header_row=2)
 
-    assert (question.kind, _tables(question)) == (
-        "table",
-        [("Vessel 1", 1, True), ("Vessel 1", 2, False)],
-    )
+    result = execute(ONE_OR_TWO, answer(draft.proposal, {}), timezone=None)
+    assert len(result["raw_records"]) == 90
     assert draft.proposal.fields["container.header_rows"] == 2
     assert one_row.proposal.fields["container.header_rows"] == 1
     assert one_row.proposal.fields["header.find"] == ["", "Temp (°C)", "pH", "DO (%)"]
@@ -266,3 +263,49 @@ def test_sheets_past_the_cells_a_survey_walks_are_unread_unless_named_first(monk
         "survey_cells",
         None,
     ]
+
+
+def test_one_reading_table_between_setup_and_summary_is_selected_and_bounded():
+    data = one_sheet(
+        [
+            ["Setup"],
+            ["Parameter", "Setting"],
+            ["Speed", 200],
+            ["Volume", 5],
+            [],
+            ["Time (h)", "pH"],
+            [0, 7],
+            [1, 6],
+            [],
+            ["Summary"],
+            ["Metric", "Mean"],
+            ["pH", 6.5],
+            ["Count", 2],
+        ]
+    )
+    draft = _draft(data)
+    result = execute(data, answer(draft.proposal, {}), timezone=None)
+    assert [(r["row_index"], r["value_numeric"]) for r in result["raw_records"]] == [(6, 7), (7, 6)]
+    assert [
+        (t.title, t.header_row, t.last_row) for t in survey_workbook(data).sheets[0].candidates
+    ] == [("Setup", 1, 3), (None, 5, 7), ("Summary", 10, 12)]
+
+
+def test_a_text_legend_has_its_own_range_outside_the_readings():
+    data = one_sheet(
+        [
+            ["Time (h)", "pH"],
+            [0, 7],
+            [1, 6],
+            [],
+            ["Legend"],
+            ["Code", "Meaning"],
+            ["A", "Initial"],
+            ["B", "End"],
+        ]
+    )
+    draft = _draft(data)
+    result = execute(data, answer(draft.proposal, {}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 6]
+    legend = survey_workbook(data).sheets[0].candidates[-1]
+    assert (legend.title, legend.header_row, legend.last_row) == ("Legend", 5, 7)

@@ -3,6 +3,7 @@
 from typing import Any
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
+from app.core.layout_profile.column_names import STATE_NAME
 from app.core.layout_profile.columns import ElapsedHms, TimeColumn
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile
@@ -120,6 +121,7 @@ def unread_values(find: tuple[str, ...], filled: list[Cells]) -> dict[int, dict[
         for p, cells in enumerate(filled)
         if p > side
         or cells
+        and not STATE_NAME.fullmatch(find[p])
         and all(text.casefold() in {"true", "false", "on", "off"} for _, text in cells)
     }
 

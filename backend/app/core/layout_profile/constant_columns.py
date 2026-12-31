@@ -52,7 +52,7 @@ def constant_choices(
     draft: Proposal, sheet: Sheet, filled: list[Cells], quality: Collection[int], decimal: str
 ) -> Proposal:
     fields = dict(draft.fields)
-    choices = []
+    choices = list(draft.defaults)
     assigned = {path for q in draft.questions for option in q.options for path in option.sets}
     for p, name in enumerate(sheet.header):
         path = f"columns.{p}"
@@ -71,18 +71,29 @@ def constant_choices(
         ):
             continue
         row, text = next(iter(filled[p]))
-        if kind in {"identifier", "unread"}:
-            if is_number(text, decimal):
-                continue
-            kind = "unread"
-            role = {"role": "unread", "reason": "constant"}
-            fields[path] = role
-        labels = {"value": "Measurement", "unread": "Not imported", "unit": "Unit of each reading"}
-        options = [
-            Option(kind, labels[kind], {path: role}),
-            Option("identifier", "Identifier", {path: {"role": "identifier"}}),
-        ]
-        if kind != "unread":
+        if kind == "identifier" and fields["shape"] == "long":
+            # One vessel applies to every tag, even when their timestamps differ.
+            options = [
+                Option("identifier", "Not imported · verify one vessel", {path: role}),
+                Option("unread", "Not imported", {path: {"role": "unread", "reason": "constant"}}),
+            ]
+        else:
+            if kind in {"identifier", "unread"}:
+                if is_number(text, decimal):
+                    continue
+                kind = "unread"
+                role = {"role": "unread", "reason": "constant"}
+                fields[path] = role
+            labels = {
+                "value": "Measurement",
+                "unread": "Not imported",
+                "unit": "Unit of each reading",
+            }
+            options = [
+                Option(kind, labels[kind], {path: role}),
+                Option("identifier", "Identifier", {path: {"role": "identifier"}}),
+            ]
+        if kind in {"unit", "value"}:
             reason = "setpoint" if setpoint(name) else "other"
             options.append(
                 Option(reason, "Not imported", {path: {"role": "unread", "reason": reason}})

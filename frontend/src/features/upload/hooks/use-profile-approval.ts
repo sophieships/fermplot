@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { z } from 'zod';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import {
@@ -8,6 +9,8 @@ import {
   sourceProfilesAPI,
 } from '@/lib/api/endpoints/source-profiles';
 import type { FileKind } from '@/lib/api/endpoints/upload';
+import { isAPIError } from '@/lib/api/errors';
+import { problemDetail } from '@/lib/api/problem';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -55,11 +58,26 @@ export function useProfileDecision() {
  * Proposes a revision on a staged example file and approves it with the preview digest a
  * person saw. A step that committed is not sent again when a later one is retried.
  */
-export function useProfileApproval(stagedId: string | null) {
+export function useProfileApproval(stagedId: string | null, suggestName?: (name: string) => void) {
   const { scopeKey } = useCurrentUser();
   const command = useReceiptCommand<SourceProfileReceipt>({
     invalidate: [['source-profiles', scopeKey]],
-    refusal: uploadRefusal('approveSourceProfile'),
+    refusal: (failure) => {
+      const conflict =
+        isAPIError(failure) &&
+        problemDetail(
+          failure.body,
+          z.object({
+            code: z.literal('source_profile_name_taken'),
+            suggested_name: z.string(),
+          })
+        );
+      if (conflict && suggestName) {
+        suggestName(conflict.suggested_name);
+        return { error: 'That name was taken. Check the suggested name and approve again.' };
+      }
+      return uploadRefusal('approveSourceProfile')(failure);
+    },
   });
   const decision = useProfileDecision();
   const [reading, setReading] = useState(false);

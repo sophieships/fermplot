@@ -58,6 +58,7 @@ from app.services.source_file_preview import (
     refusal_read,
     unit_ref,
 )
+from app.services.source_profile_names import available_name
 
 SAMPLE_ROWS = 20
 CANDIDATES = 5
@@ -156,6 +157,9 @@ def _sheet_read(sheet: SheetSurvey) -> SheetRead:
                 first_column=column_letters(table.left),
                 last_column=column_letters(table.right),
                 timed=table.timed,
+                title=echo(table.title or " · ".join(h for h in table.header if h))
+                if not table.timed
+                else None,
             )
             for table in sheet.candidates
         ],
@@ -237,6 +241,9 @@ class _Inspected:
             groups=self.groups,
             sample=_sample(table),
             vessels=_vessels(table),
+            suggested_profile_name=available_name(
+                db, self.row.workspace_id, Path(self.row.original_name).stem
+            ),
             proposal=ProposalRead.model_validate(proposal, from_attributes=True),
             has_resolved_metric=resolved,
             channels=_candidates(db, resolver, _channels(table, proposal)),

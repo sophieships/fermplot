@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from app.core.layout_profile.column_names import INSTRUMENT, SAMPLE_NAME, UNIT_NAME, possible_key
-from app.core.layout_profile.columns import UNREAD_TEXT_CHARS, UNREAD_TEXTS, UnreadColumn
+from app.core.layout_profile.column_names import (
+    CORRECTED,
+    INSTRUMENT,
+    SAMPLE_NAME,
+    UNIT_NAME,
+    possible_key,
+)
+from app.core.layout_profile.columns import (
+    UNREAD_TEXT_CHARS,
+    UNREAD_TEXTS,
+    TimeEncoding,
+    Timestamp,
+    UnreadColumn,
+)
 from app.core.layout_profile.draft_rows import too_many_labels
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.proposal import Cell, Option, Question
@@ -34,6 +46,17 @@ def _disposition(text: str) -> str | None:
     return None
 
 
+def _clock_fields(clocks: Mapping[int, TimeEncoding]) -> list[int]:
+    return [
+        *clocks,
+        *(
+            clock.clock_column
+            for clock in clocks.values()
+            if isinstance(clock, Timestamp) and clock.clock_column is not None
+        ),
+    ]
+
+
 class Labels:
     def __init__(
         self,
@@ -42,9 +65,11 @@ class Labels:
         filled: list[Cells],
         ignored: Collection[int],
         tag: int | None,
-        clocks: Collection[int],
+        clocks: Mapping[int, TimeEncoding],
     ) -> None:
         self.columns: list[int] = []
+        self.repeated: set[int] = set()
+        self.defaults: list[Question] = []
         self.references: set[int] = set()
         self.excluded: set[int] = set()
         self.question: Question | None = None
@@ -54,7 +79,7 @@ class Labels:
             role = fields.get(f"columns.{p}", {})
             if p in ignored or role.get("reason") != "text" or not filled[p]:
                 continue
-            if INSTRUMENT.search(h) or h.casefold() == "event":
+            if INSTRUMENT.search(h) or CORRECTED.search(h) or h.casefold() == "event":
                 continue
             if UNIT_NAME.fullmatch(h) and not possible_key(h, filled[p]):
                 continue
@@ -69,9 +94,10 @@ class Labels:
             if tag is not None
             and re.fullmatch(r"(?:tag[ _-]?)?(description|desc)", sheet.header[p], re.I)
         }
-        sample: dict[int, set[str]] = {
-            p: set() for p in self.columns if SAMPLE_NAME.fullmatch(sheet.header[p])
+        sample: dict[int, dict[str, tuple[str, ...]]] = {
+            p: {} for p in self.columns if SAMPLE_NAME.fullmatch(sheet.header[p])
         }
+        timing = _clock_fields(clocks)
         for i, row in sheet.all_rows():
             for p in self.columns:
                 label = sheet.matched(i, row, p)
@@ -98,15 +124,15 @@ class Labels:
                         del descriptions[p]
             if clocks and not any(row[p].strip() for p in clocks):
                 continue
+            instant = tuple(row[c].strip() for c in timing) if sample else ()
             for p, seen in sample.items():
                 value = row[p].strip()
-                if value in seen:
+                if value and seen.setdefault(value, instant) != instant:
+                    self.repeated.add(p)
                     path = f"columns.{p}"
                     fields[path] = {**fields[path], "repeated": True}
-                elif value:
-                    seen.add(value)
-                    if len(seen) > 65536:
-                        raise too_many_labels()
+                if len(seen) > 65536:
+                    raise too_many_labels()
         self.columns = [p for p in self.columns if p not in descriptions]
         if not texts:
             return
@@ -151,13 +177,15 @@ def changed_labels(layout: LayoutProfile, rows: Iterable[Sequence[str]]) -> bool
         and c.reason in {"text", "constant"}
         or c.role in {"series_key", "identifier"}
     ]
-    samples: dict[int, set[str]] = {
-        p: set()
+    samples: dict[int, dict[str, tuple[str, ...]]] = {
+        p: {}
         for p in columns
         if SAMPLE_NAME.fullmatch(layout.header.find[p])
         and isinstance(c := layout.columns[p], UnreadColumn)
+        and c.reason == "text"
         and not c.repeated
     }
+    clocks = _clock_fields({i: c.time for i, c in enumerate(layout.columns) if c.role == "time"})
     constants = {
         p
         for p in columns
@@ -183,10 +211,9 @@ def changed_labels(layout: LayoutProfile, rows: Iterable[Sequence[str]]) -> bool
                 return True
         if any(rule.holds(cells[rule.column]) for rule in rules):
             continue
+        instant = tuple(cells[c].strip() for c in clocks) if samples else ()
         for p, seen in samples.items():
             value = cells[p].strip()
-            if value in seen:
+            if value and seen.setdefault(value, instant) != instant:
                 return True
-            if value:
-                seen.add(value)
     return False
