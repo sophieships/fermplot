@@ -12,8 +12,14 @@ from app.db.database import engine
 from app.models.domain import MeasurementChannel, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from tests.channel_eligibility_fixtures import channel_point_reasons
-from tests.layout_profile_fixtures import HOURS, document, profile, value
-from tests.unit_resolution_support import activate_ph_plan, create_run, run_data_admission
+from tests.layout_profile_fixtures import HOURS, TAG, document, profile, value
+from tests.unit_resolution_support import (
+    activate_ph_plan,
+    choose_mapping_and_reprocess,
+    create_run,
+    mapping_for,
+    run_data_admission,
+)
 from tests.upload_fixtures import (
     _approved_revision,
     _ingest,
@@ -145,6 +151,21 @@ def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(profil
     _assert_withheld_alike(client, profiling.admin["Authorization"], run_id, series, expected)
 
 
+def _new_sugar_metric(profiling, client, *, classified=True):
+    catalogue_admin(profiling.admin)
+    created = client.post(
+        "/api/metrics",
+        headers=profiling.admin,
+        json={
+            "display_name": "Broth sugar",
+            "measurement_category": "offline_assay",
+            **({"quantity_kind": "concentration", "species": "glucose"} if classified else {}),
+        },
+    )
+    assert created.status_code == 201, created.text
+    return created.json()["code"]
+
+
 @pytest.mark.parametrize(
     ("column", "unit", "admitted"),
     [
@@ -159,20 +180,8 @@ def test_reviewed_file_unit_on_a_new_metric_reaches_run_data(
     headers = profiling.session()
     data = f"Time (h),{column}\n0,2.5\n1,1.25\n".encode()
     staged_id = _staged(client, headers, "sugar.csv", data)
-    catalogue_admin(profiling.admin)
-    created = client.post(
-        "/api/metrics",
-        headers=profiling.admin,
-        json={
-            "display_name": "Broth sugar",
-            "measurement_category": "offline_assay",
-            "quantity_kind": "concentration",
-            "species": "glucose",
-        },
-    )
-    assert created.status_code == 201, created.text
+    code = _new_sugar_metric(profiling, client)
     headers = profiling.session()
-    code = created.json()["code"]
     layout = document(["Time (h)", column], [HOURS, value()])
     channels = {column: metric_rule(code, unit)}
     preview = _preview(client, headers, staged_id, layout, "UTC", channels=channels)
@@ -189,3 +198,33 @@ def test_reviewed_file_unit_on_a_new_metric_reaches_run_data(
     assert preview.json()["series"][0]["withheld"] == (
         None if admitted else "unit_evidence_unreviewed"
     )
+
+
+@pytest.mark.parametrize("classified", [True, False])
+def test_confirming_a_tag_reuses_its_reported_unit_only_for_a_classified_metric(
+    profiling, client, classified
+):
+    code = _new_sugar_metric(profiling, client, classified=classified)
+    headers = profiling.session()
+    column = "Sugar assay (g/L)"
+    data = f"Time,Tag,Value\n0,{column},2.5\n1,{column},1.25\n".encode()
+    staged_id = _staged(client, headers, "tags.csv", data)
+    layout = profile(["Time", "Tag", "Value"], [HOURS, TAG, value()], shape="long", units="none")
+    run_id = create_run("tagged")
+    _promoted(client, headers, staged_id, layout, "UTC", run_id)
+    _ingest()
+    mapping = mapping_for(run_id, column)
+    assert mapping.unit_symbol_raw == "g/L"
+    auth = profiling.admin["Authorization"]
+    choose_mapping_and_reprocess(
+        client,
+        auth,
+        run_id,
+        column,
+        mapping.data_source_id,
+        {"measurement_type_code": code, "unit_symbol": "g/L"},
+    )
+    expected = (
+        ({code: [2.5, 1.25]}, []) if classified else ({}, [(code, "unit_evidence_unreviewed", 2)])
+    )
+    assert run_data_admission(client, auth, run_id) == expected

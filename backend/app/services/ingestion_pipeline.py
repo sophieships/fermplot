@@ -1221,10 +1221,11 @@ class IngestionPipeline:
         )
 
         unit_fingerprints = unit_evidence_fingerprints(self._db)
+        # A long-table tag can carry the unit even when no row has a separate unit cell.
         reviewed_units = {
             name: reviewed_file_unit(
                 metric,
-                column_units[name],
+                mapping.unit_symbol_raw,
                 mapping.unit_id,
                 unit_resolver,
                 unit_fingerprints,
