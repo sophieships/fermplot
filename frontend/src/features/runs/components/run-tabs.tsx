@@ -94,6 +94,7 @@ export function RunTabs({
           <FlaggedPointsPanel runId={run.id} dataRevision={run.data_revision} cell={pointCell} />
         )}
         <DataTab
+          draft={run.status === 'draft'}
           runId={run.id}
           dataRevision={run.data_revision}
           hasGasSource={run.has_gas_source}

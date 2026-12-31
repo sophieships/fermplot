@@ -24,8 +24,10 @@ from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
     Run,
+    RunTemplate,
     ScientificInputManifest,
     UploadedFile,
+    Vessel,
     Workspace,
 )
 from app.services import retained_storage
@@ -237,10 +239,33 @@ def test_reset_removes_a_split_uploads_original_and_no_other_workspaces_file(
 
     with Session(engine) as db:
         workspace = db.get_one(Workspace, DEVELOPMENT_SANDBOX_ID)
+        vessel = Vessel(
+            workspace_id=workspace.id,
+            name="Bench",
+            total_volume_l=3,
+            tank_diameter_m=0.13,
+            impeller_type="rushton_turbine",
+            impeller_count=1,
+            impeller_diameter_m=0.06,
+            baffle_count=4,
+            sparger_type="ring",
+        )
+        db.add(vessel)
+        db.flush()
+        db.add(RunTemplate(workspace_id=workspace.id, vessel_id=vessel.id, name="Bench", setup={}))
+        db.commit()
+        dry = reset_workspace(db, workspace=workspace, confirmation=None, dry_run=True)
+        assert dry.counts["run_templates"] == 1
         inventory = reset_workspace(
             db, workspace=workspace, confirmation=f"RESET {workspace.slug}", storage_root=tmp_path
         )
 
+        assert (
+            db.scalar(select(RunTemplate.id).where(RunTemplate.workspace_id == workspace.id))
+            is None
+        )
+        assert db.scalar(select(Vessel.id).where(Vessel.workspace_id == workspace.id)) is None
+    assert inventory.counts["run_templates"] == 1
     assert inventory.counts["data_sources"] == 2
     assert inventory.cleanup_errors == []
     assert not originals[DEVELOPMENT_SANDBOX_ID].exists()

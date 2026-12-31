@@ -113,6 +113,28 @@ function render(
 }
 
 describe('Summary plot projection', () => {
+  it('identifies each run, second factor and limit in the plotted data', () => {
+    const { response, runs } = fixture();
+    const model = summaryPlotModel(response, runs, options, theme);
+    const chart = summaryPlotOption(model.panels[0], model, response, options, theme);
+    expect(chart.series).toMatchObject([
+      {
+        data: [
+          { name: 'Run 0 · Shift: on' },
+          { name: 'Run 1 · Shift: off' },
+          { name: 'Run 2 · Shift: on' },
+        ],
+      },
+      {
+        markLine: {
+          data: [
+            { name: 'Lower limit', yAxis: 2 },
+            { name: 'Upper limit', yAxis: 4 },
+          ],
+        },
+      },
+    ]);
+  });
   it('renders round numeric ticks on both axes around the data and objective limits', () => {
     const { response, runs } = fixture();
     const [first, second] = response.plot.points;

@@ -450,6 +450,7 @@ describe('Response preview result', () => {
 
 describe('Response preview refusals', () => {
   it.each([
+    [409, 'pilot_plan_inactive', 'Ask an administrator to activate a reviewed catalog plan'],
     [503, 'preview_busy', 'The preview runtime is busy.'],
     [500, 'preview_internal_error', 'The preview returned no result.'],
   ])('names the %s refusal %s in words', async (status, code, text) => {

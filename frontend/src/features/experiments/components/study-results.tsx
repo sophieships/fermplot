@@ -331,7 +331,7 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
                   })
                 }
               />
-              {!canSaveResultsSelection(study) && (
+              {capabilities.can('artifacts.create') && !canSaveResultsSelection(study) && (
                 <p className="text-muted-foreground text-sm">
                   This table uses a setting this version of the page cannot save. Reload the page to
                   save it as an artifact.
