@@ -1,0 +1,90 @@
+from uuid import UUID
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.models.domain import Run
+from tests.planning_fixtures import _execution_rows
+from tests.planning_fixtures import planning as planning
+from tests.scientific_query_fixtures import _metric_type
+from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
+
+pytestmark = pytest.mark.integration
+
+
+def _save(client, ids):
+    res = client.post(
+        "/api/reference-sets",
+        json={"name": "Seed train", "run_ids": ids},
+        headers={"Idempotency-Key": "seed-train-reference"},
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["result"]["id"]
+
+
+@pytest.mark.reference
+def test_irregular_readings_use_the_local_range_and_stop_at_a_missing_value(planning):
+    client, engine, _ = planning
+    target, *refs = _execution_rows(engine, statuses=("completed",) * 5)
+    with Session(engine) as db:
+        metric = _metric_type(db)
+        for key, samples in zip(
+            [target, *refs],
+            [
+                [(0, 1), (1, 10), (2, 2), (3, 9), (4, 6)],
+                [(0, 2), (2, 4), (4, 6)],
+                [(0, 4), (2, 6), (3, 7), (4, 8)],
+                [(0, 6), (2, 8), (3, 9), (4, 10)],
+                [(0, 8), (2, 10)],
+            ],
+            strict=True,
+        ):
+            run = db.get(Run, UUID(key))
+            readings = [
+                curated_measurement(
+                    run,
+                    metric,
+                    time_hours=h,
+                    value=y,
+                    quality="bad" if key == refs[2] and h == 3 else "good",
+                )
+                for h, y in samples
+            ]
+            establish_scientific_read_fixture(db, readings=readings)
+        db.commit()
+    set_id = _save(client, refs)
+    response = client.get(f"/api/reference-sets/{set_id}/runs/{target}")
+    assert response.status_code == 200, response.text
+    [band] = response.json()["bands"]
+
+    def point(t):
+        i = band["hours"].index(t)
+        return tuple(band[k][i] for k in ("n", "low", "median", "high"))
+
+    assert point(1) == (4, 3, 6, 9)
+    assert point(3) == (2, None, None, None)
+    assert point(4) == (3, 6, 8, 10)
+    assert band["individual"][refs[0]][band["hours"].index(3)] == 5
+    assert {band["hours"][int(i)]: v for i, v in band["differences"].items()} == {
+        0: -1,
+        1: 1,
+        2: -2,
+    }
+
+
+def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
+    client, engine, _ = planning
+    target, ref = _execution_rows(engine, statuses=("completed",) * 2)
+    key = _save(client, [ref])
+    assert _save(client, [ref]) == key
+    [saved] = client.get("/api/reference-sets").json()
+    assert saved == {"name": "Seed train", "id": key, "run_ids": [ref], "archived": False}
+    path = f"/api/reference-sets/{key}/runs/"
+    assert client.get(path + ref).status_code == 422
+    with Session(engine) as db:
+        run = db.get(Run, UUID(ref))
+        assert run is not None
+        run.status = "archived"
+        db.commit()
+    assert client.get("/api/reference-sets").json()[0]["archived"]
+    assert client.get(path + target).status_code == 409

@@ -11,6 +11,35 @@ residual degrees of freedom, or required strata. Authoritative schemas, refusal 
 and numerical tolerances live in the backend modules and their `@pytest.mark.reference`
 tests.
 
+## Reference runs (golden batch)
+
+A workspace set stores the IDs of 1–11 selected runs. A separate target fills the
+last Compare slot. Each read uses one current snapshot. An archived member blocks the
+comparison until it is restored or the reader chooses another set. No saved treatment
+result or study model changes.
+
+- Match Compare panels by metric and version, unit, method, basis, channel or assay,
+  and elapsed or event-relative frame. Use good and suspect readings. Withhold a run
+  from a panel if the alignment cannot place it or multiple eligible series compete.
+- Evaluate on the union of aligned sample times, including every target reading.
+  Interpolate between neighboring values by the two-node
+  [Lagrange formula](https://dlmf.nist.gov/3.3.E1). Never extrapolate or bridge
+  unavailable readings, conflicting duplicates or excluded quality. As in treatment
+  comparisons, break channel gaps over four times the median positive interval.
+  Assays follow sample collection times without a regular cadence assumption.
+  Additional midpoints expose support changes between adjacent observations.
+- Count distinct contributing references at each time. With three or more, show the
+  [median](https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm)
+  (average the middle two for even counts) and endpoints of the observed
+  [range](https://www.itl.nist.gov/div898/handbook/eda/section3/eda356.htm).
+  Three is a display convention so a middle observation can differ from both extremes.
+  With fewer, show individual traces only. The range describes this selection and
+  supplies no statistical control limits or quality decisions.
+- Only actual target observations strictly outside the range receive a marker.
+  The signed difference is the reading minus the nearest boundary. For example,
+  references 3, 5, 7 and 9 at 1 h give a median of 6 and a reading of 10 is 1 above.
+  At an unsupported time no difference is reported.
+
 ## Coding, conditioning, and linear algebra
 
 - **Factor coding and aliasing:** central composite designs code factorial points to `±1`
