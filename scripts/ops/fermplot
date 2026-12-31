@@ -37,6 +37,7 @@ check_space() {
 # Compose gives exported settings precedence even over an explicit --env-file.
 compose() (
     cd "$project"
+    if [[ -f tls.yml ]]; then set -- -f tls.yml "$@"; fi
     /usr/bin/env -i PATH="$PATH" HOME="$HOME" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" \
         DOCKER_HOST="${DOCKER_HOST:-}" DOCKER_CONTEXT="${DOCKER_CONTEXT:-}" \
         docker compose -p "$project" --env-file settings -f docker-compose.base.yml \
@@ -57,6 +58,11 @@ prepare() {
             "$active/settings" > "$project/settings"
     else
         credentials "$revision"
+    fi
+    local source=${active:-${snapshot:-}}
+    if [[ -n $source && -d $source/tls ]]; then
+        cp -R "$source/tls" "$project/"
+        sharing
     fi
     echo "$revision" > "$project/revision"
     compose pull --quiet backend frontend
@@ -144,6 +150,53 @@ check_networks() {
     docker network rm "${probes[@]}" >/dev/null
 }
 
+certificate() {
+    local name=$1 san=DNS dir=$project/new
+    [[ $name =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]] ||
+        die "Give a host name or IPv4 address without a scheme or port."
+    if [[ $name =~ ^[0-9.]+$ ]]; then san=IP; fi
+    mkdir -p "$dir"
+    openssl req -sha256 -newkey rsa:2048 -nodes -x509 -days 365 -keyout "$dir/key" -out "$dir/cert" -config /dev/stdin <<EOF
+[req]
+prompt=no
+distinguished_name=dn
+x509_extensions=server
+[dn]
+CN=fermPlot
+[server]
+basicConstraints=critical,CA:false
+extendedKeyUsage=serverAuth
+subjectAltName=$san:$name
+EOF
+    echo "$name" > "$dir/host"
+}
+
+sharing() {
+    local origin=http://localhost:$port name bind=0.0.0.0
+    if [[ -d $project/tls ]]; then
+        name=$(cat "$project/tls/host")
+        origin=https://$name:8443
+        if [[ $name =~ ^[0-9.]+$ ]]; then bind=$name; fi
+        # The client connects directly. Never trust forwarded addresses on this listener.
+        sed -e '/set_real_ip_from/d' -e 's/proxy_add_x_forwarded_for/remote_addr/g' \
+            -e '/listen 80;/a\
+    listen 8443 ssl; ssl_certificate /tls/cert; ssl_certificate_key /tls/key;
+' "$project/docker/nginx/nginx.conf.template" > "$project/https.conf"
+        cat > "$project/tls.yml" <<EOF
+services:
+  nginx:
+    ports: ["$bind:8443:8443"]
+    volumes:
+      - ./tls:/tls:ro
+      - ./https.conf:/etc/nginx/nginx.conf.template:ro
+EOF
+    fi
+    sed -e "s@^PUBLIC_APP_URL=.*@PUBLIC_APP_URL=$origin@" \
+        -e "s@^ALLOWED_ORIGINS=.*@ALLOWED_ORIGINS=http://localhost:$port,$origin@" \
+        "$project/settings" > "$project/settings.new"
+    mv "$project/settings.new" "$project/settings"
+}
+
 latest_revision() {
     local image=ghcr.io/sophieships/fermplot/backend:latest
     docker pull -q "$image" >&2 || die "Cannot check for a new release. Check your network and retry."
@@ -157,6 +210,13 @@ start() {
     code=$(curl --retry 4 --retry-connrefused --noproxy '*' --max-time 10 -sS -o /dev/null -w '%{http_code}' "$url/api/runs")
     [[ $code == 401 ]] || die "API health check expected a sign-in challenge (401), received $code."
     compose exec -T worker true
+    if [[ -f $project/tls.yml ]]; then
+        local host address=127.0.0.1
+        host=$(cat "$project/tls/host")
+        if [[ $host =~ ^[0-9.]+$ ]]; then address=$host; fi
+        curl --noproxy '*' --max-time 10 -fsS --cacert "$project/tls/cert" \
+            --resolve "$host:8443:$address" "https://$host:8443/" -o /dev/null
+    fi
     if [[ -f $project/retire ]]; then
         local old
         old=$(cat "$project/retire")
@@ -175,10 +235,12 @@ files() { compose run --rm -T --no-deps --entrypoint tar backend -C /app "$@"; }
 
 checksums() (
     cd "$1"
+    set -- database.dump files.tar revision network
+    if [[ -d tls ]]; then set -- "$@" tls/host tls/key tls/cert; fi
     if command -v sha256sum >/dev/null; then
-        sha256sum database.dump files.tar revision network
+        sha256sum "$@"
     else
-        shasum -a 256 database.dump files.tar revision network
+        shasum -a 256 "$@"
     fi
 )
 
@@ -207,6 +269,7 @@ backup() {
     files -cf - data storage > "$staging/files.tar"
     tar -tf "$staging/files.tar" > /dev/null
     cp "$project/revision" "$project/network" "$staging/"
+    if [[ -d $project/tls ]]; then cp -R "$project/tls" "$staging/"; fi
     checksums "$staging" > "$staging/SHA256"
     snapshot="backups/$(date -u +%Y%m%dT%H%M%SZ)-$(random_hex 4)"
     mv "$staging" "$snapshot"
@@ -304,7 +367,7 @@ recover() {
         fi
         docker volume inspect "${project}_fermplot_"{pgdata,data,storage} >/dev/null ||
             die "Missing data volumes. Check your Docker context or restore a backup into a new directory."
-        if [[ -f resume ]]; then
+        if [[ -f resume && $action != share ]]; then
             echo "Restarting the active installation." >&2
             start
         fi
@@ -394,6 +457,23 @@ case ${1:-} in
         fi
         if [[ $1 == install ]]; then echo "Create the first administrator with: bash fermplot admin"; fi
         ;;
+    share)
+        [[ $# == 2 ]] || die "Use bash fermplot share HOST or share off."
+        if [[ $2 != off ]]; then
+            command -v openssl >/dev/null || die "Install OpenSSL to create a local certificate."
+            certificate "$2"
+        fi
+        touch resume
+        compose rm -sf nginx
+        rm -rf "$project/tls" "$project/tls.yml"
+        if [[ $2 != off ]]; then mv "$project/new" "$project/tls"; fi
+        sharing
+        start
+        if [[ $2 != off ]]; then
+            echo "The browser warns because this certificate was issued here. Only accept it if its SHA-256 fingerprint matches:"
+            openssl x509 -in "$project/tls/cert" -noout -sha256 -fingerprint
+        fi
+        ;;
     admin) compose exec backend /app/drop-owner-credentials.sh python -m app.db.bootstrap_admin ;;
     backup)
         check_capacity 1
@@ -424,5 +504,5 @@ case ${1:-} in
         remove_containers
         echo "Kept Docker volumes for $project and settings in $PWD. Run bash fermplot install to restart."
         ;;
-    *) die "Use bash fermplot install [PORT], admin, backup, restore BACKUP_DIRECTORY [PORT], upgrade or uninstall." ;;
+    *) die "Use bash fermplot install [PORT], admin, share HOST|off, backup, restore BACKUP_DIRECTORY [PORT], upgrade or uninstall." ;;
 esac
