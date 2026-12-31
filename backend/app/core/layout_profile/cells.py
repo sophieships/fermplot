@@ -13,8 +13,10 @@ from app.core.layout_profile.columns import (
     ElapsedHms,
     ElapsedUnit,
     TimeEncoding,
+    Timestamp,
     TimestampFormat,
 )
+from app.core.layout_profile.numbers import header_parts, ungroup
 from app.core.layout_profile.refusal import LAYOUT_ELAPSED_HMS_INVALID
 from app.core.numeric_cells import MISSING_MARKERS, CellReading, read_cell
 from app.core.parse_refusal_codes import NON_FINITE_VALUE, TIME_NOT_NUMERIC, VALUE_NOT_NUMERIC
@@ -32,7 +34,7 @@ _HOURS_PER_UNIT: dict[ElapsedUnit, tuple[int, int]] = {
     "h": (1, 1),
     "d": (24, 1),
 }
-_HMS = re.compile(r"(\d+):([0-5]\d):([0-5]\d)(\.\d+)?", re.ASCII)
+_HMS = re.compile(r"(\d+):([0-5]\d)(?::([0-5]\d)(\.\d+)?)?", re.ASCII)
 _DAY = r"(?P<day>\d{1,2})"
 _MONTH = r"(?P<month>\d{1,2})"
 _YEAR = r"(?P<year>\d{4})"
@@ -47,6 +49,7 @@ _TIME = (
 TIMESTAMP_PATTERNS: dict[TimestampFormat, re.Pattern[str]] = {
     "day_first": re.compile(rf"{_DAY}{_SEP}{_MONTH}(?P=separator){_LOCAL_YEAR}{_TIME}", re.ASCII),
     "month_first": re.compile(rf"{_MONTH}{_SEP}{_DAY}(?P=separator){_LOCAL_YEAR}{_TIME}", re.ASCII),
+    "year_first": re.compile(rf"{_LOCAL_YEAR}{_SEP}{_MONTH}(?P=separator){_DAY}{_TIME}", re.ASCII),
     "dd.mm.yyyy hh:mm:ss": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
     "mm/dd/yyyy hh:mm:ss am/pm": re.compile(
         rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}{_SECONDS}{_MERIDIEM}", re.ASCII
@@ -145,7 +148,7 @@ def elapsed_in_hours(value: float, unit: ElapsedUnit) -> float:
 
 
 def _elapsed_hours(text: str, encoding: Elapsed, decimal: str) -> float:
-    reading, value = _read_number(text, decimal)
+    reading, value = _read_number(ungroup(text, decimal), decimal)
     if reading is CellReading.NON_FINITE:
         raise CellRejected(NON_FINITE_VALUE, "must be a finite number")
     if value is None:
@@ -158,7 +161,7 @@ def _hms_hours(text: str) -> float:
     if match is None:
         raise CellRejected(LAYOUT_ELAPSED_HMS_INVALID, "is not elapsed time written h:mm:ss")
     hours, minutes, seconds, fraction = match.groups()
-    total = float(hours) + int(minutes) / 60 + (int(seconds) + float(fraction or 0)) / 3600
+    total = float(hours) + int(minutes) / 60 + (int(seconds or 0) + float(fraction or 0)) / 3600
     if not math.isfinite(total):
         raise CellRejected(LAYOUT_ELAPSED_HMS_INVALID, "has too many hours to hold as a number")
     return total
@@ -178,6 +181,8 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
         if not 1 <= hour <= 12:
             raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has an hour outside 1 to 12 with AM/PM")
         hour = hour % 12 + (12 if meridiem.casefold() == "pm" else 0)
+    if hour > 23 or int(parts["minute"] or 0) > 59 or int(parts.get("second") or 0) > 59:
+        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside the clock range")
     fraction = parts.get("fraction") or ""
     try:
         stamp = datetime(  # noqa: DTZ001 - a wall time the declared timezone places later
@@ -190,8 +195,34 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
             int(fraction[1:].ljust(6, "0")) if fraction else 0,
         )
     except ValueError:
-        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "names no real date and time") from None
+        raise CellRejected(
+            "timestamp_calendar_invalid",
+            "is not a calendar date and time in this order. Check the date order",
+        ) from None
     return stamp
+
+
+def _serial_date(raw: str, decimal: str, *, date1904: bool) -> datetime:
+    serial = read_value(raw, decimal)
+    if not 0 <= serial < 2_958_466 or (not date1904 and 60 <= serial < 61):
+        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is not a valid Excel date")
+    # Excel reserves serial 60 for a nonexistent leap day in the 1900 system.
+    epoch = date(1904, 1, 1) if date1904 else date(1899, 12, 31 if serial < 60 else 30)
+    try:
+        return datetime.combine(epoch, time()) + timedelta(days=serial)
+    except OverflowError:
+        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside the Excel date range") from None
+
+
+def clock_zone(encoding: TimeEncoding, headers: tuple[str, ...], zone: str | None) -> str | None:
+    if isinstance(encoding, Timestamp) and encoding.clock_column is not None:
+        if re.search(r"(?<![a-z])(?:UTC|GMT)(?![a-z])", headers[encoding.clock_column], re.I):
+            return "UTC"
+    return zone
+
+
+def join_clock(day: str, clock: str) -> str:
+    return f"{day.strip().removesuffix('T00:00:00')} {clock.strip()}"
 
 
 def _since_epoch(stamp: datetime, epoch: date) -> float:
@@ -228,10 +259,21 @@ def read_time(
     if isinstance(encoding, Elapsed):
         return _elapsed_hours(text, encoding, decimal)
     if isinstance(encoding, ElapsedHms):
+        if encoding.minutes_first is True and text.count(":") == 1:
+            return _hms_hours(text) / 60
         return _hms_hours(text)
     raw = text.strip()
     try:
-        if encoding.format == "iso8601":
+        if isinstance(encoding, Timestamp) and encoding.clock_column is not None and ":" not in raw:
+            raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has no time of day")
+        if encoding.format in {"unix_s", "unix_ms"}:
+            seconds = read_value(raw, decimal) / (1000 if encoding.format == "unix_ms" else 1)
+            if not 946684800 <= seconds < 4133980800:
+                raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside 2000–2100 in Unix time")
+            stamp = datetime.fromtimestamp(seconds, UTC)
+        elif encoding.format in {"excel_1900", "excel_1904"}:
+            stamp = _serial_date(raw, decimal, date1904=encoding.format == "excel_1904")
+        elif encoding.format == "iso8601":
             stamp = parse_iso(raw, row_number=row_number, column_name=column_name)
         else:
             stamp = _wall_time(raw, encoding.format)
@@ -252,6 +294,7 @@ def bare_unit(text: str) -> str | None:
 
 def trailing_unit(header: str) -> str | None:
     """Return the text of the ``(…)`` or ``[…]`` that ends a header cell, or None."""
+    header = header_parts(header)[0]
     closing = header[-1:] if header else ""
     opening = _BRACKETS.get(closing)
     if opening is None:

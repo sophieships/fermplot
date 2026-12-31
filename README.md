@@ -9,8 +9,9 @@
 [![Python](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fsophieships%2Ffermplot%2Fmain%2Fbackend%2Fpyproject.toml&query=%24.project%5B%27requires-python%27%5D&label=python)](backend/pyproject.toml)
 
 fermPlot keeps a shared record of bioprocess runs (one fermentation per vessel). Upload
-online bioreactor exports, offline lab assays and event logs; review the table layout, source
-cells, event labels and rows left out before importing. Retained source files, ingested channels, and
+online bioreactor exports, offline lab assays and event logs. Reviewed layouts keep clear readings
+and list what was left out in the preview, run sources and export. Files with no readable majority
+or an unsafe layout are refused. Retained source files, ingested channels, and
 scientist point overrides stay separate so plots, comparisons, material balances,
 experiments, and exported run bundles remain traceable.
 
@@ -43,15 +44,22 @@ mucic acid*. Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.584
 
 ## Files it reads
 
+Drop a folder, several files or a ZIP on Upload. Check the proposed readers and runs,
+then confirm the ready files together. Review a new layout once to save it for matching
+files.
+
 | File | How |
 | --- | --- |
 | Run events (CSV, TSV, TXT, XLSX) | Events → Import events. Select time and label columns, plus a run name for multiple runs |
 | Time-series CSV | Plain parser (`Time (h)` or `Timestamp`, plus channel columns) |
 | Assay CSV | Plain parser (`sample_code`, `analyte`, `value`, `unit`, `sample_time_hours` or `sample_timestamp`) |
-| Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
+| Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.lvm`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
 | ambr 250 station export | ZIP built with `scripts/pack_ambr_station.py` with channel and interval selection |
 | Roche Cedex Bio HT, Beckman Vi-CELL XR, ChemoMetec NucleoView NC-200 | Dedicated analyzer readers with per-analyte metric mapping |
 
+Reviewed layouts read decimal commas, grouped digits, percentages, elapsed days and clocks
+longer than 24 hours. They can combine date and time columns and ask which date comes
+first when the file supports both day-first and month-first dates.
 Naive timestamps use the upload timezone and refuse nonexistent or ambiguous local times
 without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upload modes.
 

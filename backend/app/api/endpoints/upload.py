@@ -16,10 +16,11 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
+from pydantic import ValidationError, WithJsonSchema
 from sqlalchemy.orm import Session
 
 from app.api import refusals
+from app.api.endpoints.source_file_preview import PREVIEW_UNAVAILABLE
 from app.api.refusals import TEXT, refusal_responses, validation_responses
 from app.api.upload_commands import PlainUploadResponse, queue_plain_upload, replay_plain_upload
 from app.api.upload_destination_commands import (
@@ -45,9 +46,9 @@ from app.api.upload_options import (
     STATION_REFUSALS,
     AmbrOptionsField,
     AssayReaderField,
-    AssayReaderFormat,
     SpecifiedSchemaField,
     UploadLayout,
+    UploadLimits,
     ambr_interpretation,
     assay_reader_formats,
     coded_refusal,
@@ -86,10 +87,16 @@ from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.models.domain import Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
+from app.schemas.source_file_split import RUN_NAME_CHARS
 from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.services import upload_storage
 from app.services.audit import resolve_audit_actor_name
-from app.services.file_kind_inference import FILE_KIND_SAMPLE_BYTES, FileKindInference, infer_upload
+from app.services.file_kind_inference import (
+    FILE_KIND_SAMPLE_BYTES,
+    REACTOR_TERMS,
+    FileKindInference,
+    infer_upload,
+)
 from app.services.specified_schema import SCHEMA_EXTENSIONS, parse_schema, verify_schema
 from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
@@ -132,24 +139,6 @@ def _resolve_effective_timezone(
     return requested_timezone
 
 
-class UploadLimits(BaseModel):
-    """What the upload route will accept, for the form that has to say so up front.
-
-    Filled from the route's own constants: a hint that drifts from the check is worse
-    than none.
-    """
-
-    max_file_size_bytes: int = Field(..., ge=1)
-    accepted_extensions: list[str]
-    accepted_media_types: list[str]
-    layout_profile_extensions: list[str]
-    specified_schema_extensions: list[str]
-    layout_profile_media_types: list[str]
-    layout_profile_max_bytes: int = Field(..., ge=1)
-    station_extensions: list[str]
-    assay_readers: list[AssayReaderFormat]
-
-
 @router.get("/upload/limits", response_model=UploadLimits)
 @limiter.limit(DATA_LIMIT)
 def get_upload_limits(
@@ -167,6 +156,7 @@ def get_upload_limits(
         layout_profile_max_bytes=LAYOUT_PROFILE_MAX_BYTES,
         station_extensions=list(STATION_EXTENSIONS),
         assay_readers=assay_reader_formats(),
+        reactor_terms=list(REACTOR_TERMS),
     )
 
 
@@ -233,6 +223,7 @@ def _upload_source(
     response_model=UploadDestinationAccepted | FileUploadAcceptedResponse | FileUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
     responses={
+        **PREVIEW_UNAVAILABLE,
         **refusal_responses(404, "Not in this workspace", refusals.coded_refusal("not_found")),
         409: {
             "description": "Conflicts with a stored upload, a receipt or a promoted staged "
@@ -240,6 +231,7 @@ def _upload_source(
         },
         **validation_responses(
             refusals.coded_refusal("upload_source_invalid"),
+            refusals.coded_refusal("run_name_invalid"),
             refusals.coded_refusal(LAYOUT_CONFLICT),
             refusals.coded_refusal("specified_schema_invalid"),
             *LAYOUT_FIELD_REFUSALS,
@@ -267,6 +259,7 @@ def upload_file(
     response: Response,
     source: _UploadSource = Depends(_upload_source),
     run_id: str | None = Form(None),
+    new_run_name: str | None = Form(None, max_length=RUN_NAME_CHARS),
     force_reprocess: bool = Form(False),
     timezone: str | None = Form(None),
     file_kind: UploadFileKind = Form("timeseries"),
@@ -297,9 +290,20 @@ def upload_file(
     pinned channel rules and preview digest from the specified-schema endpoint.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     ``staged_file_id`` in place of ``file`` promotes a staged source file under the same
-    admission, consuming it in the upload's command.
+    admission, consuming it in the upload's command. A promotion creating a run can
+    name it with ``new_run_name``.
     """
     file, staged_source = source
+    if new_run_name is not None:
+        new_run_name = new_run_name.strip()
+        if (
+            not new_run_name
+            or run_id is not None
+            or destination is not None
+            or staged_source is None
+            or "\x00" in new_run_name
+        ):
+            raise Refusal(RefusalKind.INVALID, "run_name_invalid")
     is_ambr = file_kind == AMBR_FILE_KIND
     source_kind = "timeseries" if is_ambr else file_kind
     if destination is not None and (run_id is not None or force_reprocess):
@@ -411,6 +415,7 @@ def upload_file(
             file_kind=file_kind,
             staged_file_id=staged_file_id,
             source_profile_revision_id=layout.revision_id,
+            new_run_name=new_run_name,
         )
 
     replayed: UploadDestinationAccepted | PlainUploadResponse | None
@@ -438,7 +443,7 @@ def upload_file(
     if replayed is not None:
         return replayed
     if schema is not None:
-        verify_schema(db, workspace_id, schema, staged_source, effective_timezone)
+        verify_schema(db, actor, schema, staged_source, effective_timezone)
     # The worker module reaches this endpoint through the pipeline; handing the queue
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
@@ -458,6 +463,7 @@ def upload_file(
             created_paths=streamed.created_paths,
             staged_file_id=staged_file_id,
             source_profile_revision_id=layout.revision_id,
+            new_run_name=new_run_name,
         )
         if destination is not None:
             return queue_destination_upload(

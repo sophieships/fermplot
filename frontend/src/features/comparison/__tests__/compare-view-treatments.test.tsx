@@ -312,6 +312,38 @@ describe('Compare treatment mean lines', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
   });
 
+  it('links a missing planned value and an unbound run to their assignment tabs', async () => {
+    const { grouped, search } = serveTreatments(api, [2, 1, 1]);
+    for (const run of grouped.runs) run.experiment_id = RUN_A;
+    const [complete, incomplete, unbound] = grouped.treatments!;
+    complete.factor_values = [
+      {
+        factor_name: 'Temperature',
+        factor_id: RUN_B,
+        factor_version_id: RUN_A,
+        unit_id: null,
+        unit_symbol: null,
+        dimensionless: true,
+        value_numeric: '37',
+        value_categorical: null,
+      },
+    ];
+    incomplete.kind = 'incomplete_planned_values';
+    unbound.kind = 'no_binding';
+    await renderView(<CompareView />, search);
+    const reasons = within(await screen.findByRole('list', { name: 'Runs shown separately' }));
+    expect(reasons.getByText('Setpoint 2 · No planned value for Temperature')).toBeVisible();
+    expect(reasons.getByRole('link', { name: 'Set planned values' })).toHaveAttribute(
+      'href',
+      `/experiments/${RUN_A}?tab=conditions`
+    );
+    expect(reasons.getByText('Setpoint 3 · No planned unit assigned')).toBeVisible();
+    expect(reasons.getByRole('link', { name: 'Assign run' })).toHaveAttribute(
+      'href',
+      `/experiments/${RUN_A}?tab=runs`
+    );
+  });
+
   it('shows two contributors for the missing assay and three for the channel in overlay', async () => {
     const { search } = serveTreatments(api, [3, 1], { withAssay: true });
     await renderView(<CompareView />, `${search}&view=overlay`);
@@ -321,9 +353,10 @@ describe('Compare treatment mean lines', () => {
     );
     fireEvent.mouseMove(overlay, { clientX: 60, clientY: 120 });
     const card = within(await screen.findByTestId('metric-hover-card'));
-    expect(card.getByText(/mean ± 1 SD, n = 2 runs/)).toBeVisible();
-    expect(card.getByText(/mean ± 1 SD, n = 3 runs/)).toBeVisible();
-    expect(card.getByText('n = 1 run')).toBeVisible();
+    expect(card.getByText(/mean ± 1 SD, n = 2 of 3/)).toBeVisible();
+    expect(card.getByText(/mean ± 1 SD, n = 3 of 3/)).toBeVisible();
+    expect(card.getByText('n = 1 of 1')).toBeVisible();
+    expect(card.getByText('n = 0 of 1')).toBeVisible();
     expect(plotted().bands).toHaveLength(2);
     expect(within(screen.getByTestId('treatment-strip')).getByText('n = 3')).toBeVisible();
   });

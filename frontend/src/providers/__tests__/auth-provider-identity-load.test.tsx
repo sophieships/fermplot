@@ -1,7 +1,8 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deferredBody } from '@/__tests__/fetch-stub';
+import { withTabStorage } from '@/__tests__/session-storage';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { apiClient } from '@/lib/api/client';
@@ -38,6 +39,19 @@ describe('AuthProvider identity load', () => {
   afterEach(cleanUpAuthHarness);
 
   describe('remembered workspace', () => {
+    it('reopens this tab’s workspace after another tab switches', async () => {
+      await withTabStorage(new Map(), async () => {
+        answerMe(admin({ active_workspace: sandbox }), admin({ active_workspace: sandbox }));
+        await renderProvider();
+        await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
+        cleanup();
+        rememberWorkspace(adminId, companyId);
+        await renderProvider();
+        await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
+        expect(askedWorkspaces()).toEqual([null, sandboxId]);
+      });
+    });
+
     it('asks again without a workspace when the answer names another active workspace', async () => {
       rememberWorkspace(adminId, companyId);
       answerMe(

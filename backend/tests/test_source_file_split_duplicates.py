@@ -38,7 +38,12 @@ def test_a_new_split_is_refused_after_a_lost_response_and_the_original_replays(s
                 SourceFileSplitSeries.data_source_id == source.id
             )
         )
-        original = {"id": str(source.id), "name": "original.csv", "run_id": str(source.run_id)}
+        original = {
+            "id": str(source.id),
+            "name": "original.csv",
+            "run_id": str(source.run_id),
+            "status": "processing",
+        }
     assert client.get(f"/api/source-files/{staged_id}").status_code == 404
 
     replay = _stage(client, {}, content=content, filename="original.csv", key="stage-original")
@@ -54,6 +59,7 @@ def test_a_new_split_is_refused_after_a_lost_response_and_the_original_replays(s
     assert detail.status_code == 200, detail.text
     assert detail.json()["duplicate"] == "ingested"
     assert detail.json()["ingested_source"] == original
+    assert detail.json()["imported_series"]["labels"] == ["A01"]
 
     before = _counts(engine)
     refused = _split(client, copy_id, [{"series": "A01", "new_run_name": "Copy A01"}])
@@ -69,3 +75,16 @@ def test_a_new_split_is_refused_after_a_lost_response_and_the_original_replays(s
     assert replay.headers["Command-Replayed"] == "true"
     assert replay.json()["result"]["id"] == str(receipt_id)
     assert _counts(engine) == before
+
+    remaining = _split(
+        client, copy_id, [{"series": "A02", "new_run_name": "Plate A02"}], key="remaining"
+    )
+    assert remaining.status_code == 202, remaining.text
+    last = _stage(client, {}, content=content, filename="again.csv", key="stage-again").json()[
+        "result"
+    ]["id"]
+    assert client.get(f"/api/source-files/{last}").json()["imported_series"]["labels"] == [
+        "A01",
+        "A02",
+    ]
+    assert _split(client, last, rows, key="split-repeat").status_code == 409

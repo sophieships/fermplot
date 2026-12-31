@@ -27,8 +27,10 @@ export function uploadRefusal(operation: string, messages: Readonly<Record<strin
   return (failure: unknown): CommandRefusal | null => {
     logError(failure, { operation });
     if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure), retain: true };
-    if (!isAPIError(failure) || failure.status >= 500) return null;
+    if (!isAPIError(failure)) return null;
     const code = problemCode(failure.body);
+    if (code === 'source_preview_pending') return { error: importText(code), retain: true };
+    if (failure.status >= 500) return null;
     const message =
       ambrRefusalText(failure.body) ??
       (code && Object.hasOwn(messages, code)
@@ -74,7 +76,7 @@ export function usePlainUpload(runId?: string) {
   }
 
   function uploadStaged(
-    file: File,
+    file: Pick<File, 'name'>,
     stagedId: string,
     fileKind: UploadFileKind,
     timezone: string,
@@ -102,7 +104,7 @@ export function usePlainUpload(runId?: string) {
   }
 
   const promote = (
-    file: File,
+    file: Pick<File, 'name'>,
     stagedId: string,
     revisionId: string,
     fileKind: FileKind,

@@ -39,12 +39,11 @@ from app.schemas.run_quantities import (
 )
 from app.schemas.scientific_specs import ScientificSpecV1, SpecInput, dimensionless_pointer
 from app.services.audit import stage_required_audit
-from app.services.balance.retained import ResponsePlanAdmission
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_responses import event_window_authoring_issue
 from app.services.growth_window import doubling_time
 from app.services.jobs import NewJob, enqueue
-from app.services.pilot_catalogue_plans import require_current_plan_catalogue
+from app.services.pilot_catalogue_plans import inactive_plan_refusal
 from app.services.pilot_plan_selection import active_plan
 from app.services.response_dependencies import (
     ConsumedDependencies,
@@ -56,6 +55,7 @@ from app.services.response_implementations import response_implementation_digest
 from app.services.response_input_digests import ResponseInputDigests
 from app.services.response_preview import (
     check_bound_instances,
+    check_preview_plan,
     preview_refusal,
     storage_refusal_code,
 )
@@ -125,18 +125,10 @@ def _pins(
         raise Refusal(RefusalKind.INVALID, issue["code"], detail_fields=issue)
     plan = active_plan(db, lock=lock)
     if plan is None:
-        raise Refusal(
-            RefusalKind.CONFLICT,
-            "pilot_plan_missing",
-            message="Ask an administrator to activate a reviewed catalog plan.",
-        )
+        raise inactive_plan_refusal(db, spec)
     registration = plan.registration
     epoch = read_catalog_epoch(db)
-    require_current_plan_catalogue(db, registration, epoch)
-    admission = ResponsePlanAdmission(db, registration.plan)
-    refusal = admission.spec_refusal(spec)
-    if refusal:
-        raise Refusal(RefusalKind.CONFLICT, refusal[0])
+    check_preview_plan(db, plan, epoch, spec)
     evaluator, resolver = response_implementation_digests(spec.calculation.method)
     review = canonical_digest(
         [

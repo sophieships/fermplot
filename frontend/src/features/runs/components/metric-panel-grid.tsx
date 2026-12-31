@@ -1,3 +1,4 @@
+import type { EChartsInstance } from 'echarts-for-react';
 import { useCallback, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { RunEventMarker } from '@/components/charts/event-label-placement';
@@ -60,6 +61,7 @@ export interface MetricPanelSpec extends MetricPanelPlot {
 }
 
 interface MetricPanelGridProps {
+  inspect?: (instance: EChartsInstance, slot: number) => React.ReactNode;
   panels: readonly MetricPanelPlot[];
   groupId: string;
   originLabel?: string;
@@ -85,6 +87,7 @@ export const PANEL_GRID_CLASS = 'grid gap-4 grid-cols-1 @[700px]:grid-cols-2 @[1
 
 export function MetricPanelGrid({
   panels,
+  inspect,
   groupId,
   originLabel,
   xDomain,
@@ -221,6 +224,7 @@ export function MetricPanelGrid({
                 onErrorChange={(error) => markFailed(panel.code, error !== null)}
               >
                 <MetricPanel
+                  inspect={inspect && ((instance) => inspect(instance, slot))}
                   groupId={groupId}
                   footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
                   chart={charts[slot]}
@@ -243,6 +247,7 @@ export function MetricPanelGrid({
                   }
                   cursorHours={cursorHours}
                   cursorStops={panel.cursorStops}
+                  onInspect={setPointer}
                   onCursorChange={setCursorHours}
                   onZoomChange={onZoomChange}
                   figureIndex={slot}

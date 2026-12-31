@@ -340,6 +340,7 @@ export function inspectionOf(patch: Partial<SourceFileInspection> = {}): SourceF
     sheets: [],
     groups: [],
     sample: [],
+    accepted_readers: ['timeseries'],
     proposal: null,
     channels: [],
     refusal: null,
