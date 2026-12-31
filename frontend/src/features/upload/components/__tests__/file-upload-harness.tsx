@@ -1,5 +1,6 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
+import { vi } from 'vitest';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestAuth } from '@/__tests__/test-auth';
 import { settle } from '../../__tests__/upload-api';
@@ -18,6 +19,7 @@ export async function selectFiles(...files: (File | string)[]): Promise<File[]> 
     target: { files: selected },
   });
   await settle();
+  await act(() => vi.dynamicImportSettled());
   return selected;
 }
 
