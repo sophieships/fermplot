@@ -1,5 +1,6 @@
 """Project reusable run settings, save workspace templates and stage independent drafts."""
 
+import re
 from typing import Literal
 from uuid import UUID
 
@@ -189,7 +190,8 @@ def visible_source(
 
 def preview_run(db: Session, workspace_id: UUID, run_id: UUID) -> SetupPreview:
     run = visible_source(db, workspace_id, "run", run_id)
-    return _preview(db, run, _next_numbers(db, workspace_id).get(run.name, 1))
+    prefix = re.sub(r" [0-9]+$", "", run.name)
+    return _preview(db, run, _next_numbers(db, workspace_id).get(prefix, 1))
 
 
 def templates(db: Session, workspace_id: UUID) -> list[SetupPreview]:

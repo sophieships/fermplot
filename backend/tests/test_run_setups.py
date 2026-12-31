@@ -104,6 +104,9 @@ def test_batch_replays_once_and_keeps_template_revision(client, scientist):
     assert conflict.status_code == 409
     assert all(row["name"] in conflict.json()["detail"]["message"] for row in drafts)
     assert client.get(path, headers=scientist).json()[0]["next_number"] == "4"
+    copied = client.get(f"/api/runs/{first.json()['result']['id']}/setup", headers=scientist).json()
+    assert copied["name"] == "Standard 01"
+    assert copied["next_number"] == "4"
     edit = {**save, "source": template["source"], "fields": {**fields, "medium": "LB"}}
     changed = client.post(path, headers=keyed(scientist), json=edit)
     assert changed.status_code == 200, changed.text
@@ -128,10 +131,12 @@ def test_batch_replays_once_and_keeps_template_revision(client, scientist):
     )
     assert stale.status_code == 409
     current = client.get(path, headers=scientist).json()[0]
-    response = client.delete(
-        delete, params={"digest": current["source"]["digest"]}, headers=keyed(scientist)
-    )
+    params = {"digest": current["source"]["digest"]}
+    delete_headers = keyed(scientist)
+    response = client.delete(delete, params=params, headers=delete_headers)
     assert response.status_code == 200, response.text
+    assert client.delete(delete, params=params, headers=delete_headers).json() == response.json()
+    assert client.delete(delete, params=params, headers=keyed(scientist)).status_code == 404
     assert client.get(path, headers=scientist).json() == []
     new = first.json()["result"]["id"]
     detail = client.get(f"/api/runs/{new}", headers=scientist).json()
