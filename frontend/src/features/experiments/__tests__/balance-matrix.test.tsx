@@ -1,20 +1,13 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { balanceResult } from '@/__tests__/fixtures/response';
 import type { components } from '@/lib/api/generated/openapi';
 import { balanceDisplay } from '@/lib/results-display';
 import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { RetainedBalanceResultSchema } from '@/lib/validation/retained-response-result.schema';
 import { MatrixTable } from '../components/results-matrix';
 import { emptyMatrixSelection } from '../hooks/use-study-results';
-import {
-  balanceResult,
-  cell,
-  ids,
-  run,
-  scalarResult,
-  study,
-  withBalance,
-} from './study-results-fixtures';
+import { cell, ids, run, scalarResult, study, withBalance } from './study-results-fixtures';
 
 it('does not flag missing samples for a viable cell integral', () => {
   const integral = balanceResult({

@@ -388,8 +388,7 @@ def test_layout_detects_new_reference_or_repeated_sample_but_allows_renaming(xls
         if xlsx
         else propose_sheet(read_sheet(data))
     )
-    (question,) = draft.questions
-    layout = answer(draft, {question.id: "none"})
+    layout = answer(draft, {q.id: "none" for q in draft.questions})
     known = _known("reviewed", data, layout)
     matches = _workbook if xlsx else _delimited
     assert "reviewed" in matches(table("S9", "S10"), known).exact

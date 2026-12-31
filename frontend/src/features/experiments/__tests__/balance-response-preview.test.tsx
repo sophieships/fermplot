@@ -1,10 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { balanceResult } from '@/__tests__/fixtures/response';
 import type { components } from '@/lib/api/generated/openapi';
 import { BalancePreviewFacts } from '../components/balance-preview-facts';
 import { glucose, storedBalance } from './balance-response-fixtures';
 import { openResponses } from './response-editor-harness';
-import { balanceResult, ids } from './study-results-fixtures';
+import { ids } from './study-results-fixtures';
 
 const previewButton = () => screen.getByRole('button', { name: 'Preview on this run' });
 const resultPanel = () => screen.findByRole('region', { name: 'Preview result' });

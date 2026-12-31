@@ -398,7 +398,11 @@ class CurrentResponseDigests:
                 if active
                 else None
             )
-            self.approval_digests[spec_id] = plan_approval_digest(spec, approval, rate)
+            partner = None
+            if active and spec.formula and spec.formula.right:
+                metric_id = spec.formula.right.input.metric_id
+                partner = next((a for a in active.metrics if a.metric_id == metric_id), None)
+            self.approval_digests[spec_id] = plan_approval_digest(spec, approval, rate, partner)
         return ResponseInputDigests(catalogue, self.approval_digests[spec_id])
 
     def _registration(self, registration_id: UUID) -> PilotCataloguePlan:

@@ -20,6 +20,10 @@ def _consumed_units(context: RetainedManifestContext) -> list[RetainedUnit]:
     units = {unit.id: unit for unit in context.units}
     consumed = set()
     roots = [context.spec.output.unit_id, context.plan.consumed_approval.canonical_unit_id]
+    if context.spec.formula:
+        roots.append(context.spec.formula.input_unit_id)
+        if context.spec.formula.right:
+            roots.append(context.spec.formula.right.unit_id)
     if context.rate is not None:
         roots.extend(
             [
@@ -88,7 +92,7 @@ def history_science[*Columns](
         scalar = RetainedScalarResult.model_validate_json(output)
         metric_name = context.metric.get("name")
         if (
-            scalar != context.result
+            (scalar != context.result and scalar != context.result.for_matrix())
             or context.plan.plan_digest != row.plan_digest
             or not isinstance(metric_name, str)
         ):
@@ -97,7 +101,7 @@ def history_science[*Columns](
         science = ResponseHistoryScience(
             spec=context.spec,
             choices=context.choices,
-            scalar=scalar,
+            scalar=context.result,
             units=units,
             rate=context.rate,
             input_evidence=_input_evidence(row),

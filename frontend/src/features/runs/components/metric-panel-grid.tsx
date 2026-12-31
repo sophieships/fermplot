@@ -66,6 +66,7 @@ interface MetricPanelGridProps {
   groupId: string;
   originLabel?: string;
   xDomain: [number, number];
+  visibleWindow?: ChartWindow | null;
   xMode: RunTimeAxisMode;
   clockOriginMs: number | null;
   events: readonly RunEventMarker[];
@@ -91,6 +92,7 @@ export function MetricPanelGrid({
   groupId,
   originLabel,
   xDomain,
+  visibleWindow,
   xMode,
   clockOriginMs,
   events,
@@ -249,6 +251,7 @@ export function MetricPanelGrid({
                   cursorStops={panel.cursorStops}
                   onInspect={setPointer}
                   onCursorChange={setCursorHours}
+                  visibleWindow={visibleWindow}
                   onZoomChange={onZoomChange}
                   figureIndex={slot}
                   figure={

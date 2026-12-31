@@ -87,7 +87,10 @@ def specification_choices(
             },
             False,
         ),
-        "response_method": (method, False),
+        "response_method": (
+            {"method": method, "formula": spec["formula"]} if spec.get("formula") else method,
+            False,
+        ),
         "response_output_unit": (spec["output"], False),
         "response_acquisition": (
             acquisition,

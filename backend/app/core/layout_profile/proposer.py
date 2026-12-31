@@ -1,4 +1,4 @@
-"""Drafting a grammar 1 layout profile from a delimited export, with questions for the rest."""
+"""Draft a profile for a delimited export."""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ from app.core.layout_profile.proposal import (
     numbered,
 )
 from app.core.layout_profile.quality_proposal import QualityReview
+from app.core.layout_profile.sample_groups import row_questions
 from app.core.layout_profile.sections import section_question
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
@@ -288,7 +289,7 @@ class _Draft:
         return None, values
 
     def proposal(self) -> Proposal:
-        """Return the draft: every field the cells settle and a question for each they do not."""
+        """Ask about fields the cells cannot settle."""
         units = self.sheet.units
         typings: dict[int, TimeTyping] = {}
         constants: list[int] = []
@@ -436,17 +437,18 @@ class _Draft:
         unread = labels.question or unread_question(self.sheet, drafted, clocks, self.decimal)
         if unread is not None:
             self.questions.append(unread)
+        self.questions.extend(row_questions(self.sheet, [*sorted(clocks), *pairs.values()], values))
         draft_units(self.sheet, self.find, long, self.fields, self.evidence)
         return Proposal(dict(self.fields), numbered(self.questions), dict(self.evidence))
 
 
 def propose(data: bytes, header_row: int | None = None) -> Proposal:
-    """Draft the delimited table at the chosen one-based header row or the detected header."""
+    """Draft a table using a one-based header row."""
     return propose_sheet(read_sheet(data, header_row))
 
 
 def propose_sheet(sheet: Sheet) -> Proposal:
-    """Return the draft ``propose`` gives for a table already read from a file's bytes."""
+    """Draft a table from parsed cells."""
     builder = _Draft(sheet)
     if sheet.header_index < 0:
         return unnamed_proposal(builder.fields, builder.questions, builder.filled, builder.decimal)

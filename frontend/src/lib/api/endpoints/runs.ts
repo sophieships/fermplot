@@ -194,6 +194,9 @@ export const runsAPI = {
       { ...config, params: undefined }
     ),
 
+  comparisonMetrics: (runIds: string[], config: RequestConfig = {}) =>
+    openapiRequest('post', '/api/runs/compare/metrics', { body: { run_ids: runIds } }, config),
+
   compare: async (
     request: Omit<RunComparisonRequest, 'series_representation'>,
     config: RequestConfig = {}
@@ -307,36 +310,6 @@ export const runsAPI = {
       },
       config
     ),
-  quantityReadings: (
-    runId: string,
-    analysisId: string,
-    offset: number,
-    config: RequestConfig = {}
-  ) =>
-    openapiRequest(
-      'get',
-      '/api/runs/{run_id}/quantities/readings',
-      {
-        cache: 'no-store',
-        params: { path: { run_id: runId }, query: { analysis_id: analysisId, offset } },
-      },
-      config
-    ),
-  quantityInputs: (runId: string, suspect: boolean, config: RequestConfig = {}) =>
-    openapiRequest(
-      'get',
-      '/api/runs/{run_id}/quantities/inputs',
-      {
-        cache: 'no-store',
-        params: { path: { run_id: runId }, query: { include_suspect: suspect } },
-      },
-      config
-    ),
-  previewQuantity: (runId: string, spec: QuantitySpec) =>
-    openapiRequest('post', '/api/runs/{run_id}/quantities/preview', {
-      body: spec,
-      params: { path: { run_id: runId } },
-    }),
   writeQuantity: (runId: string, body: QuantityCommand, key: string) =>
     openapiRequest('post', '/api/runs/{run_id}/quantities', {
       body,

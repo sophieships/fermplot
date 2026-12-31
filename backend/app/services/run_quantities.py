@@ -1,4 +1,4 @@
-"""Retained scalar declarations whose only owner is one run."""
+"""Retained quantity declarations whose only owner is one run."""
 
 from time import monotonic
 from uuid import UUID
@@ -24,10 +24,16 @@ from app.models.domain import (
     ScientificInputManifest,
     TargetType,
 )
+from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
+from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
 from app.schemas.rate_interval import rate_interval
 from app.schemas.response_templates import HARVEST_TITER
+from app.schemas.retained_balance import BalanceManifestContext, BalanceSnapshotContext
+from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedManifestContext, ScalarSnapshotContext
 from app.schemas.run_quantities import (
+    BalanceReading,
+    BalanceValue,
     DeclareQuantity,
     EditQuantity,
     QuantityCommand,
@@ -38,9 +44,16 @@ from app.schemas.run_quantities import (
     RemoveQuantity,
 )
 from app.schemas.scientific_specs import ScientificSpecV1, SpecInput, dimensionless_pointer
+from app.services.analysis_conventions import current_analysis_convention
 from app.services.audit import stage_required_audit
+from app.services.balance.retained import (
+    balance_output,
+    balance_response_metrics,
+    preview_balance,
+)
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_responses import event_window_authoring_issue
+from app.services.formula_units import valid_declaration
 from app.services.growth_window import doubling_time
 from app.services.jobs import NewJob, enqueue
 from app.services.pilot_catalogue_plans import inactive_plan_refusal
@@ -100,15 +113,22 @@ def _check_method(db: Session, run: Run, given: SpecInput) -> None:
 
 
 def _pins(
-    db: Session, run: Run, spec: ScientificSpecV1, *, lock: bool
-) -> tuple[UUID, int, str, str, str]:
+    db: Session, run: Run, spec: ResponseSpec, *, lock: bool
+) -> tuple[UUID, int, str, str, str | None, str]:
     def same_run(bound: UUID) -> None:
         if bound != run.id:
             raise NotVisible()
 
     check_bound_instances(db, spec, same_run)
-    _check_method(db, run, spec.input)
-    if spec.selection.window == HARVEST_TITER.window and spec.input.titer_basis is not None:
+    for given in [spec.input] if isinstance(spec, ScientificSpecV1) else spec_inputs(spec).values():
+        _check_method(db, run, given)
+    if isinstance(spec, ScientificSpecV1) and spec.formula and spec.formula.right:
+        _check_method(db, run, spec.formula.right.input)
+    if (
+        isinstance(spec, ScientificSpecV1)
+        and spec.selection.window == HARVEST_TITER.window
+        and spec.input.titer_basis is not None
+    ):
         metric = select(harvest_titer_metric()).where(MeasurementType.id == spec.input.metric_id)
         if db.scalar(metric.with_for_update(read=True) if lock else metric) is not True:
             raise Refusal(
@@ -118,7 +138,7 @@ def _pins(
             )
     if run.status == ARCHIVED_RUN_STATUS:
         raise Refusal(RefusalKind.CONFLICT, "run_archived")
-    if dimensionless_pointer(spec) is not None:
+    if isinstance(spec, ScientificSpecV1) and dimensionless_pointer(spec) is not None:
         raise Refusal(RefusalKind.INVALID, "dimensionless_unsupported")
     issue = event_window_authoring_issue(db, run.workspace_id, spec, "/spec")
     if issue is not None:
@@ -128,7 +148,20 @@ def _pins(
         raise inactive_plan_refusal(db, spec)
     registration = plan.registration
     epoch = read_catalog_epoch(db)
-    check_preview_plan(db, plan, epoch, spec)
+    admission = check_preview_plan(db, plan, epoch, spec)
+    convention = None
+    if isinstance(spec, ScientificSpecV2):
+        missing = admission.run_refusal(run.workspace_id, run.id, spec)
+        if missing is not None:
+            raise Refusal(
+                RefusalKind.CONFLICT,
+                "metric_not_approved",
+                role=missing,
+                message=f"Review the unit for {missing} in the catalog plan.",
+            )
+        balance_response_metrics(db, spec, "/spec", lock=lock)
+        balance_output(db, spec, "/spec")
+        convention = current_analysis_convention(db).document_digest
     evaluator, resolver = response_implementation_digests(spec.calculation.method)
     review = canonical_digest(
         [
@@ -139,10 +172,11 @@ def _pins(
             epoch,
             evaluator,
             resolver,
+            convention,
         ],
         ASCII_COMPACT_FINITE,
     )
-    return registration.id, epoch, evaluator, resolver, review
+    return registration.id, epoch, evaluator, resolver, convention, review
 
 
 def _value(snapshot: ScalarSnapshotContext) -> QuantityValue:
@@ -165,11 +199,32 @@ def _value(snapshot: ScalarSnapshotContext) -> QuantityValue:
     )
 
 
+def _balance_value(snapshot: BalanceSnapshotContext, result: RetainedBalanceResult) -> BalanceValue:
+    return BalanceValue(
+        convention_version=snapshot.convention_version,
+        spec=snapshot.spec,
+        result=result,
+        interval=rate_interval(result),
+        doubling_time_hours=doubling_time(result.value)
+        if result.method == "growth_rate_on_amounts:v1"
+        else None,
+        inputs={
+            role: BalanceReading(
+                metric=str(info.metric["name"]),
+                acquisition=info.acquisition,
+                window=info.window,
+                resolver_exclusions=dict(info.resolver_exclusions),
+            )
+            for role, info in snapshot.inputs.items()
+        },
+    )
+
+
 def preview_quantity(
-    db: Session, workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1
+    db: Session, workspace_id: UUID, run_id: UUID, spec: ResponseSpec
 ) -> QuantityPreview:
     run = visible_run(db, workspace_id, run_id)
-    registration, _, _, _, review = _pins(db, run, spec, lock=False)
+    registration, _, _, _, _, review = _pins(db, run, spec, lock=False)
     seconds = PREVIEW_POLICY.wall_deadline_seconds
     deadline = monotonic() + seconds
 
@@ -178,6 +233,22 @@ def preview_quantity(
             raise preview_refusal("preview_deadline_exceeded")
 
     try:
+        if isinstance(spec, ScientificSpecV2):
+            balance = preview_balance(
+                db,
+                workspace_id,
+                run.id,
+                spec,
+                experiment_id=None,
+                catalogue_plan=registration,
+                storage_root=resolve_upload_storage_dir(),
+                checkpoint=checkpoint,
+            )
+            return QuantityPreview(
+                data_revision=str(run.data_revision),
+                review=review,
+                value=_balance_value(balance.snapshot, balance.result),
+            )
         snapshot = _stream_scalar_snapshot(
             db,
             workspace_id=workspace_id,
@@ -232,7 +303,7 @@ def write_quantity(
             )
         else:
             assert previous is not None
-            name, spec = previous.name, ScientificSpecV1.model_validate(previous.spec)
+            name, spec = previous.name, RESPONSE_SPEC.validate_python(previous.spec)
             selection = db.get_one(Job, previous.id).payload.get("selection")
         if db.scalar(live.where(func.lower(RunQuantity.name) == func.lower(name))) is not None:
             raise Refusal(
@@ -243,7 +314,7 @@ def write_quantity(
             assert_queue_capacity(db, ctx.workspace_id, 1)
         except AdmissionRefused as exc:
             raise Refusal(RefusalKind.CONFLICT, exc.code, detail_fields=exc.detail) from exc
-        plan, epoch, evaluator, resolver, review = _pins(db, run, spec, lock=True)
+        plan, epoch, evaluator, resolver, convention, review = _pins(db, run, spec, lock=True)
         if (
             isinstance(body, (DeclareQuantity, EditQuantity)) and body.review != review
         ) or locked_catalog_epoch(db) != epoch:
@@ -252,12 +323,18 @@ def write_quantity(
                 "quantity_review_changed",
                 message="The inputs changed. Preview the quantity again.",
             )
+        if isinstance(spec, ScientificSpecV1) and not valid_declaration(db, spec):
+            raise Refusal(
+                RefusalKind.INVALID,
+                "output_unit_incompatible",
+                message="Choose compatible units for this calculation.",
+            )
         job_id = enqueue(
             db,
             ctx,
             NewJob(
                 kind=QUANTITY_JOB_KIND,
-                payload={"selection": selection},
+                payload={"selection": selection, "convention_digest": convention},
                 max_attempts=FAMILY_POLICIES["response"].max_attempts,
             ),
         )
@@ -318,9 +395,22 @@ def _publication(
     if row is None:
         return None
     previous, analysis, result, context = row
-    snapshot = RetainedManifestContext.model_validate_json(
-        canonical_bytes(context, ASCII_COMPACT_FINITE)
-    )
+    payload = canonical_bytes(context, ASCII_COMPACT_FINITE)
+    convention_changed = False
+    value: QuantityValue | BalanceValue
+    if previous.spec["schema_version"] == 2:
+        balance = BalanceManifestContext.model_validate_json(payload)
+        convention_changed = (
+            balance.convention_digest != current_analysis_convention(db).document_digest
+        )
+        value = _balance_value(
+            balance,
+            RetainedBalanceResult.model_validate_json(
+                canonical_bytes(result.scalar_outputs, ASCII_COMPACT_FINITE)
+            ),
+        )
+    else:
+        value = _value(RetainedManifestContext.model_validate_json(payload))
     consumed = ConsumedDependencies(
         previous.spec_version_id,
         run.workspace_id,
@@ -334,7 +424,7 @@ def _publication(
         previous.plan_registration_id,
         ResponseInputDigests(result.catalogue_digest, result.plan_approval_digest),
     )
-    digests.specs[previous.spec_version_id] = snapshot.spec
+    digests.specs[previous.spec_version_id] = value.spec
     reasons = stale_reasons(
         consumed,
         CurrentCellInputs(
@@ -347,8 +437,8 @@ def _publication(
         analysis_result_id=result.id,
         manifest_id=analysis.input_manifest_id,
         computed_at=analysis.created_at,
-        stale_reasons=reasons,
-        value=_value(snapshot),
+        stale_reasons=[*reasons, "convention_changed"] if convention_changed else [*reasons],
+        value=value,
     )
 
 
@@ -377,7 +467,7 @@ def read_quantities(db: Session, workspace_id: UUID, run_id: UUID) -> list[Quant
         QuantityRead(
             id=item.quantity_id,
             name=item.name,
-            spec=ScientificSpecV1.model_validate(item.spec),
+            spec=RESPONSE_SPEC.validate_python(item.spec),
             job_id=job.id,
             selection=job.payload.get("selection"),
             state=job.state,

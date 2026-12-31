@@ -355,6 +355,7 @@ class SourceMarkRead(Closed):
 
 
 class OmittedReading(Closed):
+    note: str | None = Field(default=None, exclude_if=lambda note: note is None)
     row: int
     cell: str
     channel: str

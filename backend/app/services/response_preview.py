@@ -129,6 +129,8 @@ def check_bound_instances(
     db: Session, spec: ResponseSpec, check_run: Callable[[UUID], None]
 ) -> None:
     inputs = (spec.input,) if spec.schema_version == 1 else spec_inputs(spec).values()
+    if spec.schema_version == 1 and spec.formula and spec.formula.right:
+        check_bound_instances(db, spec.formula.right.specification(), check_run)
     for given in inputs:
         acquisitions = given.acquisition_selection
         if acquisitions.policy == "explicit_per_run:v1":
@@ -152,7 +154,9 @@ def request_digest(request: ResponsePreviewRequest) -> str:
     return canonical_spec_digest(request.model_dump(mode="json"))
 
 
-def check_preview_plan(db: Session, plan: ActivePlan, epoch: int, spec: ResponseSpec) -> None:
+def check_preview_plan(
+    db: Session, plan: ActivePlan, epoch: int, spec: ResponseSpec
+) -> ResponsePlanAdmission:
     """Apply the same input, partner and output checks as a saved response."""
     admission = ResponsePlanAdmission(db, plan.registration, epoch, strict=True)
     if issue := admission.spec_refusal(spec):
@@ -160,6 +164,7 @@ def check_preview_plan(db: Session, plan: ActivePlan, epoch: int, spec: Response
             {"metric_code": admission.missing_code} if admission.missing_code is not None else {}
         )
         raise Refusal(RefusalKind.CONFLICT, issue[0], headers=NO_STORE, detail_fields=fields)
+    return admission
 
 
 def admit_preview(

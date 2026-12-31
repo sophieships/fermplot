@@ -51,7 +51,8 @@ export const FRESHNESS_LABELS: Record<Freshness, string> = {
   unavailable: 'Unavailable',
 };
 
-export const FRESHNESS_REASON_LABELS: Record<FreshnessReason, string> = {
+export const FRESHNESS_REASON_LABELS: Record<FreshnessReason | 'convention_changed', string> = {
+  convention_changed: 'the analysis convention changed',
   spec_changed: 'the definition changed',
   method_changed: 'the method implementation changed',
   resolver_changed: 'the input resolver changed',
@@ -69,6 +70,9 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 
 const REASON_LABELS: Record<ReasonCode, string> = {
   balance_role_invalid: 'the input does not meet the requirements for this role',
+  series_limit: 'too many readings. Choose a shorter interval (up to 100,000 readings per input)',
+  calculation_censored: 'a detection limit can change this calculation',
+  zero_divisor: 'the divisor is zero. Choose a nonzero quantity',
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',
   acquisition_ambiguous: 'more than one acquisition matched this definition',
@@ -232,7 +236,9 @@ export type CellDisplay = {
 
 export const SAMPLE_EXCLUSION = 'Analytical samples excluded because draw records are incomplete';
 
-function excludesAnalyticalSamples(result: Pick<DisplayedBalance, 'method' | 'withdrawal_source'>) {
+export function excludesAnalyticalSamples(
+  result: Pick<DisplayedBalance, 'method' | 'withdrawal_source'>
+) {
   return (
     result.method !== 'viable_cell_integrals:v1' && result.withdrawal_source === 'not_supplied'
   );
@@ -313,6 +319,7 @@ export function scalarDisplay(
     | 'titer_partners'
     | 'censoring'
     | 'reporting_limit'
+    | 'calculated'
   >,
   output: { symbol: string | null; dimensionless: boolean; unknownReason?: string },
   format: MeasurementFormatter = formatMeasurement
@@ -335,7 +342,7 @@ export function scalarDisplay(
   return {
     outcome: 'value',
     text: format(scalar.value, output.symbol),
-    detail: output.dimensionless ? 'dimensionless' : null,
+    detail: scalar.calculated ? 'Calculated' : output.dimensionless ? 'dimensionless' : null,
   };
 }
 

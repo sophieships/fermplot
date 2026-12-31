@@ -26,3 +26,18 @@ export function dataZoomWindow(event: DataZoomEvent, domain: ChartWindow): Chart
   }
   return [start, end];
 }
+
+export function keyboardWindow(
+  { key, shiftKey }: React.KeyboardEvent,
+  domain: ChartWindow,
+  [start, end]: ChartWindow,
+  cursor?: number | null
+): ChartWindow | null {
+  const pan = shiftKey && (key === 'ArrowLeft' || key === 'ArrowRight');
+  if (!pan && key !== '+' && key !== '=' && key !== '-') return null;
+  const width = (end - start) * (pan ? 1 : key === '-' ? 2 : 0.5);
+  const midpoint = (start + end) / 2;
+  const center = pan ? midpoint + (key === 'ArrowLeft' ? -width : width) / 4 : (cursor ?? midpoint);
+  const left = Math.max(domain[0], Math.min(center - width / 2, domain[1] - width));
+  return [left, Math.min(left + width, domain[1])];
+}

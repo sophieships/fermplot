@@ -2,12 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
-import { type QuantityRead, runsAPI } from '@/lib/api/endpoints/runs';
+import { quantityReviewAPI } from '@/lib/api/endpoints/quantity-review';
+import { type QuantityRead } from '@/lib/api/endpoints/runs';
 import { balanceRoleLabel } from '@/lib/balance-role-labels';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { QuantityPlot } from './quantity-plot';
+import { QuantityPlot, resolvedBounds } from './quantity-plot';
 
 type Publication = NonNullable<QuantityRead['published']>;
 export default function QuantityReadings({
@@ -23,25 +24,27 @@ export default function QuantityReadings({
   const page = (start: number) => ({
     queryKey: runKeys.quantityReadings(scopeKey, runId, id, start),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      runsAPI.quantityReadings(runId, id, start, { signal }),
+      quantityReviewAPI.quantityReadings(runId, id, start, { signal }),
     staleTime: Infinity,
   });
   const first = useQuery(page(0));
   const query = useQuery(page(offset));
   const { value } = published;
   const readings = query.data?.readings ?? [];
-  const { window } = value;
   if (first.isError) return <LoadError error={first.error} onRetry={() => void first.refetch()} />;
   return (
     <div className="space-y-3">
       {first.data?.plots.map((plot) => (
         <QuantityPlot
           key={[plot.role, plot.unit].join('/')}
-          series={{ ...plot, name: value.metric }}
-          bounds={[
-            String(window.start_hours ?? window.event_hours ?? ''),
-            String(window.end_hours ?? window.event_hours ?? ''),
-          ]}
+          series={{
+            ...plot,
+            name:
+              'inputs' in value
+                ? (value.inputs[plot.role ?? '']?.metric ?? balanceRoleLabel(plot.role ?? ''))
+                : value.metric,
+          }}
+          bounds={resolvedBounds(value, plot.role)}
         />
       ))}
       {query.isError ? (
