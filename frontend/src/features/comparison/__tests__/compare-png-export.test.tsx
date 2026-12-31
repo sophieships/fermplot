@@ -73,7 +73,7 @@ async function exportPng(metric = 'Product Concentration') {
   await userEvent.click(screen.getByRole('button', { name: `${metric} panel menu` }));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Export PNG' }));
   await waitFor(() => expect(downloads).toHaveLength(1));
-  expect(atob(String(downloads[0].source).split(',')[1])).toContain('"calculation_version":1');
+  expect(await (downloads[0].source as Blob).text()).toContain('"calculation_version":1');
   return rasterizedChart();
 }
 
@@ -90,6 +90,9 @@ it('exports the spread band, individual runs and quality markers a treatment pan
   await openView(search);
 
   const sd = await exportPng();
+  expect(sd.getOption().graphic).toContainEqual(
+    expect.objectContaining({ style: expect.objectContaining({ text: 'Run mean ± 1 SD' }) })
+  );
   expect(layers(sd)).toEqual(layers(liveChart()));
   expect(ofType(sd, 'line')).toHaveLength(1);
   expect(ofType(sd, 'scatter')).toHaveLength(0);
@@ -113,12 +116,17 @@ it('exports the spread band, individual runs and quality markers a treatment pan
   await userEvent.click(screen.getByRole('radio', { name: 'Range' }));
   await screen.findByText('Run mean · Range of runs');
   const range = await exportPng();
+  expect(range.getOption().graphic).toContainEqual(
+    expect.objectContaining({
+      style: expect.objectContaining({ text: 'Run mean · Range of runs' }),
+    })
+  );
   expect(layers(range)).toEqual(layers(liveChart()));
   expect(ofType(range, 'line')).toHaveLength(1);
   expect(ofType(range, 'custom')).toMatchObject([{ data: [[0, 3.5, 4.5], expect.anything()] }]);
 });
 
-it('exports a zoomed treatment panel at full range on its own axes', async () => {
+it('exports the visible treatment window on its own axes', async () => {
   const { search } = serveTreatments(api, [3]);
   await openView(search);
   liveChart().dispatchAction({ type: 'dataZoom', start: 25, end: 75 });
@@ -126,7 +134,7 @@ it('exports a zoomed treatment panel at full range on its own axes', async () =>
   const exported = await exportPng();
 
   expect(liveChart().zoomWindow()).toMatchObject({ start: 25, end: 75 });
-  expect(exported.zoomWindow()).toBeUndefined();
+  expect(exported.zoomWindow()).toMatchObject({ start: 25, end: 75 });
   expect(exported.getOption()).toMatchObject({
     xAxis: [{ min: 0, max: 12, name: 'Elapsed hours' }],
     yAxis: [{ name: 'g/L' }],
@@ -259,4 +267,111 @@ it('exports every run at full strength while one is highlighted', async () => {
   await waitFor(() => expect(strokes(liveChart())).not.toEqual(plain));
 
   expect(strokes(await exportPng())).toEqual(plain);
+});
+
+it('uses light colors for the figure, including flagged markers, when the screen is dark', async () => {
+  const style = document.createElement('style');
+  style.textContent =
+    ':root { --chart-1: #eeffee; --chart-axis: #ffffff; } .chart-light { --chart-1: #001122; --chart-axis: #112233; }';
+  document.head.appendChild(style);
+  try {
+    serveCompare(api, () =>
+      comparison([series(RUN_A, { qualities: ['good', 'suspect'] }), series(RUN_B)])
+    );
+    await openView();
+    const exported = await exportPng();
+    expect(liveChart().getOption()).toMatchObject({ yAxis: [{ axisLabel: { color: '#ffffff' } }] });
+    expect(exported.getOption()).toMatchObject({ yAxis: [{ axisLabel: { color: '#112233' } }] });
+    expect(
+      (exported.getOption().series as { type: string }[]).find((s) => s.type === 'scatter')
+    ).toMatchObject({ itemStyle: { color: 'transparent', borderColor: '#001122' } });
+  } finally {
+    style.remove();
+  }
+});
+
+it('copies a PNG with the same displayed data without a download', async () => {
+  serveCompare(api, () => comparison([series(RUN_A), series(RUN_B)]));
+  await openView();
+  const downloads = captureDownloads();
+  const write = vi.spyOn(navigator.clipboard, 'write').mockResolvedValue(undefined);
+  vi.stubGlobal(
+    'ClipboardItem',
+    class {
+      constructor(readonly items: Record<string, Promise<Blob>>) {}
+      getType(type: string) {
+        return this.items[type];
+      }
+    }
+  );
+  try {
+    await userEvent.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy image' }));
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    const image = await write.mock.calls[0][0][0].getType('image/png');
+    expect(image.type).toBe('image/png');
+    expect(await image.text()).toContain('Elapsed hours,g/L');
+    expect(downloads).toHaveLength(0);
+  } finally {
+    vi.unstubAllGlobals();
+    write.mockRestore();
+  }
+});
+
+it('prints partial run coverage, reduction and exclusions alongside the plotted numbers', async () => {
+  const selected = series(RUN_A, { downsampled: true, original_point_count: 240 });
+  serveCompare(api, () => ({
+    ...comparison([selected]),
+    quality_exclusions: [
+      {
+        descriptor: selected.descriptor,
+        run_id: RUN_A,
+        variable_name: 'product_concentration',
+        unit: 'g/L',
+        quality: 'bad',
+        count: 3,
+      },
+    ],
+  }));
+  await openView();
+  const chart = await exportPng();
+  const notes = (chart.getOption().graphic as { style?: { text?: string } }[])
+    .map((item) => item.style?.text)
+    .join(' ');
+  expect(notes).toContain('1 of 2 runs');
+  expect(notes).toContain('2 of 240 points');
+  expect(notes).toContain('3 excluded');
+});
+
+it('distinguishes duplicate run names and attributes only matching exclusions', async () => {
+  const a = series(RUN_A);
+  const other = {
+    ...a.descriptor,
+    acquisition: { ...a.descriptor.acquisition, id: RUN_B, source_kind: 'assay' as const },
+  };
+  const response = comparison([a, series(RUN_B)]);
+  serveCompare(api, () => ({
+    ...response,
+    runs: response.runs.map((run) => ({ ...run, name: 'Vessel' })),
+    quality_exclusions: [a.descriptor, other, { ...a.descriptor, unit_id: RUN_B }].map(
+      (descriptor, i) => ({
+        descriptor,
+        run_id: RUN_A,
+        variable_name: 'product_concentration',
+        unit: 'g/L',
+        quality: 'bad' as const,
+        count: i + 1,
+      })
+    ),
+  }));
+  await openView();
+  const chart = await exportPng();
+  const labels = (chart.getOption().graphic as { style?: { text?: string } }[]).map(
+    (g) => g.style?.text
+  );
+  expect(labels).toContain('[1] Vessel (1)');
+  expect(labels).toContain('[2] Vessel (2)');
+  expect(labels.filter((t) => t?.includes('excluded'))).toEqual([
+    expect.stringMatching(/^Vessel \(1\) · Online .*1 excluded/),
+  ]);
 });

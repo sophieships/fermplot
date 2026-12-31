@@ -12,6 +12,7 @@ import type { EChartsInstance } from 'echarts-for-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { showChartCursor } from '@/components/charts/chart-cursor';
 import { EChart } from '@/components/charts/echart';
+import { FigureButton, visibleOption } from '@/components/charts/figure-menu';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -41,7 +42,7 @@ import {
   overlayPickerNote,
 } from '@/features/comparison/lib/compare-overlay-option';
 import { plotLabelWithRange } from '@/lib/chart-rules';
-import { useChartTheme } from '@/lib/chart-theme';
+import { lightChartTheme, useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatUnitSymbol } from '@/lib/units';
 import { type ComparisonGroup, MAX_OVERLAY_METRICS } from '@/lib/validation/runs.schema';
@@ -63,6 +64,7 @@ const AXIS_SIDES = ['left', 'right'] as const;
 type OverlayChoice = readonly [readonly string[] | null, (codes: readonly string[]) => void];
 
 interface CompareOverlayProps {
+  overlayNotes?: (code: string) => string[];
   panels: readonly CohortPlot[];
   cohortRunCount: number;
   group?: ComparisonGroup;
@@ -79,6 +81,7 @@ interface CompareOverlayProps {
 }
 
 export function CompareOverlay({
+  overlayNotes,
   panels,
   cohortRunCount,
   group = 'run',
@@ -104,8 +107,8 @@ export function CompareOverlay({
   const chosen = useMemo(() => overlayChosenPanels(panels, chosenCodes), [panels, chosenCodes]);
   const choices = overlayMetricChoices(panels, chosen);
   const axes = useMemo(() => overlayAxisGroup(chosen), [chosen]);
-  const option = useMemo(
-    () =>
+  const build = useCallback(
+    (theme: ReturnType<typeof lightChartTheme>) =>
       buildCompareOverlayOption({
         panels: chosen,
         xDomain,
@@ -114,8 +117,9 @@ export function CompareOverlay({
         eventBands,
         theme,
       }),
-    [chosen, xDomain, xMode, clockOriginMs, eventBands, theme]
+    [chosen, xDomain, xMode, clockOriginMs, eventBands]
   );
+  const option = useMemo(() => build(theme), [build, theme]);
 
   // The highlight merges into the live chart instead of rebuilding `option`, which would
   // reset the zoom. A layout effect, so a rebuilt option is faded again before it is painted.
@@ -225,6 +229,33 @@ export function CompareOverlay({
     >
       <header className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
         <span className="text-sm font-medium">Overlay</span>
+        <FigureButton
+          read={() => ({
+            name: 'comparison-overlay-' + plotted.map((p) => p.name).join('-'),
+            panels: [
+              {
+                title: axes
+                  .flatMap((group, index) =>
+                    group.map((panel) =>
+                      [
+                        panel.name,
+                        formatUnitSymbol(panel.unit),
+                        axes.length > 1 ? AXIS_SIDES[index] : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')
+                    )
+                  )
+                  .join(' · '),
+                notes: [
+                  `${runCount} of ${cohortRunCount} ${pluralize(cohortRunCount, member)}`,
+                  ...plotted.flatMap((p) => overlayNotes?.(p.code) ?? []),
+                ],
+                option: visibleOption(build(lightChartTheme()), instance),
+              },
+            ],
+          })}
+        />
         <span className="text-xs text-muted-foreground">
           ·{' '}
           {runCount !== cohortRunCount && (
