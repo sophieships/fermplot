@@ -70,9 +70,9 @@ def test_a_merged_two_row_header_joins_each_group_to_its_names() -> None:
     )
     draft = _draft(data)
 
-    result = execute(data, answer(draft.proposal, {}), timezone="UTC")
+    (question,) = draft.proposal.questions
+    result = execute(data, answer(draft.proposal, {question.id: "one"}), timezone="UTC")
 
-    assert (draft.proposal.fields["container.header_rows"], draft.proposal.questions) == (2, ())
     assert draft.proposal.fields["header.find"] == [
         "Time (h)",
         "Temp (°C) / R1",

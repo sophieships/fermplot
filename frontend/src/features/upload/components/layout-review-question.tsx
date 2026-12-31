@@ -41,6 +41,8 @@ function OptionHint({
 }
 
 function reviewHeading(question: LayoutQuestion) {
+  if (question.options[0]?.id === 'unplaced') return 'No vessel named · where does this column go?';
+  if (question.options[0]?.id === 'vessels') return 'Which columns belong to each vessel?';
   const fields = question.options[0]?.sets;
   if (asRecord(fields?.unread_rows)?.reading) return 'Which records hold measurements?';
   if (asRecord(fields?.blocks)?.source === 'headers') return 'What do the repeated headers mean?';

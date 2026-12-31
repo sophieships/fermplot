@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Literal
@@ -252,3 +253,19 @@ class Selection:
     def outside(self, key: str) -> frozenset[int]:
         """Return the positions unread in a row whose trimmed series key is ``key``."""
         return self.unread if key in self.series else self.elsewhere
+
+
+class NumberFormat(GrammarModel):
+    decimal: Literal[".", ","]
+    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
+    missing: tuple[str, ...] = ()
+
+    @field_validator("missing")
+    @classmethod
+    def _distinct_markers(cls, missing: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not marker or marker != marker.strip() for marker in missing):
+            raise ValueError("a missing marker is blank or has surrounding whitespace")
+        folded = Counter(marker.casefold() for marker in missing)
+        if any(count > 1 for count in folded.values()):
+            raise ValueError("missing markers repeat, ignoring case")
+        return tuple(sorted(missing))

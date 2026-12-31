@@ -88,6 +88,7 @@ class Candidate:
     groups: tuple[str, ...] | None
     across: bool = False
     unnamed: bool = False
+    readings: int = 0
 
     @property
     def data_start(self) -> int:
@@ -228,7 +229,19 @@ class SheetCells:
             unit_cells = tuple(shown(self.value(names + 1, c)) for c in range(left, right + 1))
         last = data[-1] if data else start - 1
         timed = self._timed(header, data, left)
-        return Candidate(top, rows, units, left, right, last, timed, header, unit_cells, groups)
+        return Candidate(
+            top,
+            rows,
+            units,
+            left,
+            right,
+            last,
+            timed,
+            header,
+            unit_cells,
+            groups,
+            readings=len(data),
+        )
 
     def chosen(self, top: int) -> Candidate:
         """Return the table a person's header row gives, read without the data check."""

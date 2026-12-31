@@ -60,7 +60,9 @@ class Blocks(GrammarModel):
     read: tuple[ReadBlock, ...] = Field(min_length=1, max_length=MAX_BLOCKS)
     unread: tuple[Marker, ...] = Field(default=(), max_length=MAX_BLOCKS)
 
-    source: Literal["headers"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    source: Literal["headers", "sheets"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     @field_validator("read")
     @classmethod

@@ -118,6 +118,7 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
   let unreadable: string | null = null;
   let unknownQuestion = false;
   for (const question of proposal.questions) {
+    if (question.options[0]?.id === 'unplaced' && !fields.series) continue;
     if (questionHeading(question.kind) === undefined) {
       unknownQuestion = true;
       continue;

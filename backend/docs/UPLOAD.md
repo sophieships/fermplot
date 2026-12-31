@@ -132,6 +132,10 @@ The preview and confirmation routes are documented in OpenAPI under
   For a numeric table without a header, choose the time column and scale. Row 1 is
   a measurement. The column numbers identify the channels for mapping. For a table
   with notes, check the header row, expanded group names, and any units below them.
+  For vessel columns, confirm the groups before selecting **Split into runs**. For
+  a workbook with a matching table on each vessel sheet, choose **Assign matching
+  sheets to runs**. Check the names and row counts, choose a destination for each
+  vessel, and submit once. Hidden tabs stay out of this group.
 - **ambr 250 station ZIP (`file_kind=ambr250_station`):** ZIP built with
   `scripts/pack_ambr_station.py` containing `VariableIdentifiers.txt`,
   `ambr250 Experiment.txt`, and `*.all.csv`. Requires an IANA `timezone` for the station's

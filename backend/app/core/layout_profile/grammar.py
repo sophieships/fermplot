@@ -11,6 +11,7 @@ from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.columns import (
     AnalyteColumn,
     Column,
+    NumberFormat,
     Selection,
     TimeColumn,
     Timestamp,
@@ -68,22 +69,6 @@ class Header(GrammarModel):
         if padded:
             raise ValueError(f"header cells {padded} have surrounding whitespace")
         return find
-
-
-class NumberFormat(GrammarModel):
-    decimal: Literal[".", ","]
-    grouping: bool = Field(default=False, exclude_if=lambda v: not v)
-    missing: tuple[str, ...] = ()
-
-    @field_validator("missing")
-    @classmethod
-    def _distinct_markers(cls, missing: tuple[str, ...]) -> tuple[str, ...]:
-        if any(not marker or marker != marker.strip() for marker in missing):
-            raise ValueError("a missing marker is blank or has surrounding whitespace")
-        folded = Counter(marker.casefold() for marker in missing)
-        if any(count > 1 for count in folded.values()):
-            raise ValueError("missing markers repeat, ignoring case")
-        return tuple(sorted(missing))
 
 
 class Series(GrammarModel):
@@ -346,6 +331,12 @@ class LayoutProfile(TableLayout):
             self.container.kind != "delimited" and blocks.source is None
         ) or self.target != "timeseries":
             raise ValueError("blocks are read only from a delimited file for a timeseries target")
+        if blocks.source == "sheets" and (
+            not isinstance(self.container, WorkbookContainer)
+            or self.container.sheet not in blocks.markers()
+            or (self.series is not None and self.container.sheet != self.series.select)
+        ):
+            raise ValueError("select one of the named vessel sheets")
         if self.positions("series_key") or self.labels():
             raise ValueError("blocks name the series, so no column has a series_key or label")
         if self.unread_rows is not None:
@@ -432,7 +423,10 @@ def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
             when no read block names ``select``, or when the profile has no series key,
             series labels or blocks.
     """
-    return LayoutProfile.model_validate({**profile.model_dump(), "series": {"select": select}})
+    document = profile.model_dump()
+    if profile.blocks and profile.blocks.source == "sheets":
+        document["container"]["sheet"] = select
+    return LayoutProfile.model_validate({**document, "series": {"select": select}})
 
 
 def require_splittable(profile: LayoutProfile) -> None:
