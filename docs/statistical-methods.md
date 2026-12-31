@@ -37,6 +37,43 @@ tests.
   [Higham][higham], [Horn and Johnson][horn], [Moore, Kearfott, and Cloud][moore],
   [Stewart (1977)][stewart], and Abramowitz and Stegun (§§6.6, 26.6).
 
+## Principal component analysis in Compare
+
+Use **Run similarity (PCA)** to compare 3–48 runs on 2–32 numeric variables. A point
+represents one run. Nearby points have similar scores on the first two axes. Other axes
+can still separate them. Similarity alone cannot show cause.
+
+- Each declared result uses the current eligible value from the home study summary.
+  Each planned or recorded condition uses its own factor version. Categorical conditions
+  can color points. An absent color level leaves a run in the analysis.
+- Final, minimum, maximum and sample mean use the run list's full-resolution channel
+  summaries over the whole run. Good and suspect readings count. Multiple eligible series,
+  a tie for the final reading, or incompatible units or metric versions withhold the
+  affected values. The selected channels together can contain up to 4,320,000 readings.
+- Review missing cells first, then change the selection, drop every incomplete run, or
+  drop every incomplete variable. No values are imputed. The fit requires at least
+  three complete rows, two nonconstant columns and rank at least two. Remove any
+  constant column before fitting.
+
+Following [Smith (2002), §3.1][smith-pca], subtract each column mean. By default divide
+each centered column by its sample SD (denominator `n − 1`). Center only uses a divisor
+of one, so a change of units can change the plot. For the resulting matrix
+`Z = U S Vᵀ`, loadings are columns of `V`, scores are `Z V`, and explained variance
+fractions are `s² / Σ s²`. The largest absolute loading of each displayed axis is positive
+(first in selection order for exact ties). Equal singular values admit multiple rotations.
+
+For a selected row `z`, let `t` be its two plotted scores and `P` the corresponding
+loading columns. The table compares the observed difference from the cohort mean with
+the two-axis reconstruction `r = t Pᵀ` multiplied by the column divisors to restore
+the original units. Rows are ranked by `zⱼ rⱼ`. These signed terms sum to `t₁² + t₂²`,
+the squared distance to the plot center. A negative term offsets other variables.
+
+[Reference tests](../backend/tests/test_principal_components.py) check Smith's figures
+3.1 and 3.3, the [scikit-learn PCA example][sklearn-pca] and an independent
+[statsmodels PCA][statsmodels-pca] eigendecomposition of 20 runs by 15 variables.
+The CSV records the comparison and PCA versions, selection, revisions, fingerprints,
+exclusions and variance fractions alongside the fitted rows.
+
 ## Inference and model families
 
 - **Type II ANOVA, marginal means, and prediction intervals:** Type II sums of squares
@@ -80,6 +117,9 @@ tests.
   and [NIST prediction][nist-pmd512], [Bonferroni][nist-prc473], and
   [Wilson][nist-prc241] intervals.
 
+[smith-pca]: https://www.cs.toronto.edu/~fleet/courses/C11/Handouts/pca-smithTutorial.pdf
+[sklearn-pca]: https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html
+[statsmodels-pca]: https://www.statsmodels.org/stable/generated/statsmodels.multivariate.pca.PCA.html
 [wicklin]: https://blogs.sas.com/content/iml/2020/01/29/collinearity-diagnostics-centering.html
 [golub]: https://www.press.jhu.edu/books/title/10678/matrix-computations
 [goldberg]: https://doi.org/10.1145/103162.103163
