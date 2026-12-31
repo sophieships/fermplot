@@ -226,8 +226,9 @@ it('requires a fresh preview when the reviewed bindings have changed', async () 
 
 it('requires one source file before staging', async () => {
   await select('run.csv', 'second.csv');
-  expect(uploadButton()).toHaveAccessibleDescription('Select one file for a specified schema.');
-  expect(uploadButton()).toBeDisabled();
+  const upload = await screen.findByRole('button', { name: 'Upload' });
+  expect(upload).toHaveAccessibleDescription('Select one file for a specified schema.');
+  expect(upload).toBeDisabled();
   expect(stagedFiles(api)).toEqual([]);
 });
 
