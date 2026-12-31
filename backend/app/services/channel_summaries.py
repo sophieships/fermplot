@@ -13,15 +13,18 @@ from app.services.channel_points import ChannelPoints
 _SUMMARY_QUALITY_CODES = [CHANNEL_QUALITY_CODES.index(name) for name in DEFAULT_QUALITY_FILTER]
 
 
-def summary_usable_points(points: ChannelPoints) -> NDArray[np.bool_]:
-    """Mark plottable readings of good or suspect quality."""
-    return points.plottable & np.isin(points.quality, _SUMMARY_QUALITY_CODES)
+def summary_candidates(points: ChannelPoints) -> NDArray[np.bool_]:
+    """Treatment lines keep filtered numbers as breaks. Only a source NaN can block an endpoint."""
+    return np.isin(points.quality, _SUMMARY_QUALITY_CODES) & (
+        ~points.unavailable | np.isnan(points.value)
+    )
 
 
 def summarize_channel_points(points: ChannelPoints) -> SeriesSummary | None:
     """Aggregate the selected readings before the chart's point reduction."""
-    usable = summary_usable_points(points)
-    unread = points.unavailable & np.isin(points.quality, _SUMMARY_QUALITY_CODES)
+    candidates = summary_candidates(points)
+    usable = candidates & points.plottable
+    unread = candidates & points.unavailable
     return summarize_readings(
         points.time_hours[usable],
         points.value[usable],

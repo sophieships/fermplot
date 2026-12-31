@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session
 from app.core.elapsed import exact_time_distance
 from app.core.quality import MeasurementQuality
 from app.models.domain import (
-    CHANNEL_QUALITY_CODES,
     Acquisition,
     AssayResult,
     MeasurementType,
@@ -35,6 +34,7 @@ from app.services.channel_series import (
     ChannelSeriesIdentity,
     ChannelSeriesRead,
 )
+from app.services.channel_summaries import summary_candidates
 from app.services.run_companions import assay_effective_unit, sample_in_phase
 from app.services.run_frame_hours import place_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -211,8 +211,8 @@ class ComparisonAtTimes:
         self, series: ChannelSeries, anchor_ts: datetime | None
     ) -> _Readings | None:
         points = series.points
-        selected = points.quality != CHANNEL_QUALITY_CODES.index("bad")
-        values = np.where(points.unavailable[selected], np.nan, points.value[selected])
+        selected = summary_candidates(points)
+        values = points.value[selected]
         if not values.size:
             return None
         if anchor_ts is None:
