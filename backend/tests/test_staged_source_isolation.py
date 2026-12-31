@@ -234,7 +234,7 @@ def test_a_split_refuses_only_a_matching_source_in_its_own_workspace(two_workspa
     )
     assert own.status_code == 202, own.text
     refused = _split(
-        client, copied_file, [{"series": "A02", "new_run_name": "Copy A02"}], headers=owner
+        client, copied_file, [{"series": "A01", "new_run_name": "Copy A01"}], headers=owner
     )
     assert refused.status_code == 409, refused.text
     source = refused.json()["detail"]["ingested_source"]
