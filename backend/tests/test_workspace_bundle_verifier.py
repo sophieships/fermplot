@@ -684,7 +684,7 @@ def _write_complete_outputs_bundle(
     snap_id = uuid4()
     digest = "b" * 64
     # Values whose JSON spelling differs between Python, PostgreSQL and pydantic.
-    effects_payload = {
+    effects_payload: dict[str, Any] = {
         "kind": "effects:v1",
         "model_version": 48,
         "estimates": [1.0, 1e-07, 0.1 + 0.2, 1e16, None],
@@ -919,6 +919,30 @@ def _write_complete_outputs_bundle(
         .model_dump_json(indent=2)
         .encode()
     )
+    report_items = [
+        ReportPublicationItemRecord(
+            ordinal=ordinal,
+            item_key=key,
+            artifact_id=ids[0],
+            version_id=ids[1],
+            materialization_id=ids[2],
+            input_manifest_id=ids[3],
+            kind=payload["kind"],
+            definition_hash=digest,
+            payload_hash=payload_digest(payload),
+            presentation_hash=digest,
+            input_vector_hash=digest,
+            payload_bytes=42,
+            retained_point_count=0,
+            layout=layout,
+        )
+        for ordinal, (key, ids, payload, layout) in enumerate(
+            (
+                ("effects", (art_id, ver_id, mat_id, man_id), effects_payload, {"width": "full"}),
+                ("notes", (note_id, note_ver_id, note_mat_id, note_man_id), notes_payload, {}),
+            )
+        )
+    ]
     files[f"reports/{pub_id}/report.json"] = (
         ReportBundleRecord(
             id=pub_id,
@@ -936,14 +960,13 @@ def _write_complete_outputs_bundle(
                 "manifest_kind": "publication:v1",
                 "items": [
                     {
-                        "item_key": key,
-                        "materialization_id": str(materialization_id),
-                        "payload_hash": payload_digest(payload),
+                        "item_key": item.item_key,
+                        "materialization_id": str(item.materialization_id),
+                        "payload_hash": item.payload_hash,
                         "payload": payload,
                     }
-                    for key, materialization_id, payload in (
-                        ("effects", mat_id, effects_payload),
-                        ("notes", note_mat_id, notes_payload),
+                    for item, payload in zip(
+                        report_items, (effects_payload, notes_payload), strict=True
                     )
                 ],
             },
@@ -958,39 +981,7 @@ def _write_complete_outputs_bundle(
             receipt_id=uuid4(),
             published_at=NOW,
             created_at=NOW,
-            items=[
-                ReportPublicationItemRecord(
-                    ordinal=0,
-                    item_key="effects",
-                    artifact_id=art_id,
-                    version_id=ver_id,
-                    materialization_id=mat_id,
-                    input_manifest_id=man_id,
-                    kind="effects:v1",
-                    definition_hash=digest,
-                    payload_hash=payload_digest(effects_payload),
-                    presentation_hash=digest,
-                    input_vector_hash=digest,
-                    payload_bytes=42,
-                    retained_point_count=0,
-                    layout={"width": "full"},
-                ),
-                ReportPublicationItemRecord(
-                    ordinal=1,
-                    item_key="notes",
-                    artifact_id=note_id,
-                    version_id=note_ver_id,
-                    materialization_id=note_mat_id,
-                    input_manifest_id=note_man_id,
-                    kind="markdown:v1",
-                    definition_hash=digest,
-                    payload_hash=payload_digest(notes_payload),
-                    presentation_hash=digest,
-                    input_vector_hash=digest,
-                    payload_bytes=42,
-                    retained_point_count=0,
-                ),
-            ],
+            items=report_items,
             citations=[
                 ReportPublicationCitationRecord(
                     narrative_item_key="notes",
