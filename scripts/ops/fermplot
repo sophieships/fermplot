@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+die() { echo "fermPlot: $*" >&2; exit 1; }
+random_hex() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+check_docker() {
+    command -v docker >/dev/null || die "Install Docker Desktop or Docker Engine with the Compose plugin."
+    local version arch memory
+    version=$(docker version --format '{{.Server.Version}}') || die "Start Docker and check permission to use it."
+    [[ ${version%%.*} -ge 25 ]] || die "Upgrade Docker Engine to 25 or newer."
+    version=$(docker compose version --short) || die "Install the Docker Compose plugin."
+    version=${version#v}
+    [[ $version =~ ^([0-9]+)\.([0-9]+) ]] || die "Cannot read the Docker Compose version."
+        (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 25) )) ||
+        die "Upgrade Docker Compose to 2.25 or newer."
+    arch=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
+    case $arch in
+        linux/amd64|linux/arm64) ;;
+        *) die "Docker reports $arch. Use Linux containers on an amd64 or arm64 machine." ;;
+    esac
+    memory=$(docker info --format '{{.MemTotal}}')
+    (( memory >= 3750000000 )) || die "Allocate at least 4 GB of memory to Docker."
+}
+
+check_space() {
+    local available
+    available=$(df -Pk . | awk 'END {print $4}')
+    (( available >= 8388608 )) || die "Free at least 8 GiB on the installation disk."
+    available=$(docker run --rm -p "127.0.0.1:$port:80" postgres:16-alpine df -Pk / | awk 'END {print $4}') ||
+        die "Check Docker's error above. If port $port is busy, choose another with bash fermplot install PORT."
+    (( available >= 8388608 )) || die "Free at least 8 GiB on Docker's disk."
+}
+
+# Compose gives exported settings precedence even over an explicit --env-file.
+compose() (
+    cd "$project"
+    /usr/bin/env -i PATH="$PATH" HOME="$HOME" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" \
+        DOCKER_HOST="${DOCKER_HOST:-}" DOCKER_CONTEXT="${DOCKER_CONTEXT:-}" \
+        docker compose -p "$project" --env-file settings -f docker-compose.base.yml \
+        -f docker-compose.prod.yml -f lab.yml "$@"
+)
+
+prepare() {
+    local revision=$1 file owner runtime jwt
+    [[ $revision =~ ^[0-9a-f]{40}$ ]] || die "Missing or invalid image revision."
+    mkdir -p "$project/docker/nginx"
+    for file in docker-compose.base.yml docker-compose.prod.yml docker/nginx/{entrypoint.sh,nginx.conf.template,maintenance.html}; do
+        curl -fsSL --retry 2 "https://raw.githubusercontent.com/sophieships/fermplot/$revision/$file" -o "$project/$file"
+    done
+    chmod 755 "$project/docker/nginx/entrypoint.sh"
+    chmod 644 "$project/docker/nginx/"{nginx.conf.template,maintenance.html}
+    owner=$(random_hex 32)
+    runtime=$(random_hex 32)
+    jwt=$(random_hex 48)
+    cat > "$project/settings" <<EOF
+IMAGE_TAG=sha-${revision:0:9}
+CONTAINER_PREFIX=$project
+FERMPLOT_ENV_FILE=./settings
+NGINX_HOST_PORT=$port
+PUBLIC_APP_URL=http://localhost:$port
+ALLOWED_ORIGINS=\${PUBLIC_APP_URL}
+POSTGRES_DB=fermplot
+POSTGRES_USER=fermplot
+POSTGRES_PASSWORD=$owner
+MIGRATION_DATABASE_URL=postgresql+psycopg://fermplot:$owner@db:5432/fermplot
+DATABASE_URL=postgresql+psycopg://fermplot_app:$runtime@db:5432/fermplot
+JWT_SECRET=$jwt
+EMAIL_BACKEND=disabled
+EOF
+    cat > "$project/lab.yml" <<'EOF'
+services:
+  db:
+    volumes: !override
+      - fermplot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      interval: 3s
+  backend:
+    build: !reset null
+    volumes: !override
+      - fermplot_data:/app/data
+      - fermplot_storage:/app/storage
+    healthcheck:
+      start_interval: 3s
+  worker:
+    build: !reset null
+    volumes: !override
+      - fermplot_storage:/app/storage
+  frontend:
+    build: !reset null
+    healthcheck:
+      start_interval: 3s
+EOF
+    echo "$revision" > "$project/revision"
+    compose pull --quiet backend frontend
+    compose run --rm -T --no-deps --user root --entrypoint sh backend \
+        -ec 'mkdir -p /app/storage/uploads; chown appuser:appgroup /app/data /app/storage /app/storage/uploads'
+}
+
+latest_revision() {
+    local image=ghcr.io/sophieships/fermplot/backend:latest
+    docker pull -q "$image" >&2
+    docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+}
+
+start() {
+    compose up -d --no-build --wait --wait-timeout 240
+    local url="http://127.0.0.1:$port"
+    curl --noproxy '*' --max-time 10 -fsS "$url/" -o /dev/null
+    [[ $(curl --noproxy '*' --max-time 10 -sS -o /dev/null -w '%{http_code}' "$url/api/runs") == 401 ]] ||
+        die "The API did not require sign-in."
+    echo "Open $(sed -n 's/^PUBLIC_APP_URL=//p' "$project/settings")"
+}
+
+cd "$(dirname "$0")"
+mkdir -p .fermplot
+cd .fermplot
+mkdir lock 2>/dev/null || die "Another command is running. If it was interrupted, remove .fermplot/lock."
+trap 'rmdir lock' EXIT
+check_docker
+project=""
+if [[ -f current ]]; then
+    project=$(cat current)
+    port=$(sed -n 's/^NGINX_HOST_PORT=//p' "$project/settings")
+elif [[ ${1:-} != install ]]; then
+    die "Run bash fermplot install first."
+fi
+
+case ${1:-} in
+    install)
+        if [[ -z $project ]]; then
+            port=${2:-8080}
+            [[ $port =~ ^[1-9][0-9]{3,4}$ && $port -ge 1024 && $port -le 65535 ]] ||
+                die "Choose a port from 1024 to 65535."
+            check_space
+            project=lab-$(random_hex 8)
+            revision=$(latest_revision)
+            prepare "$revision"
+            echo "$project" > current
+        fi
+        start
+        echo "Create the first administrator with: bash fermplot admin"
+        ;;
+    admin) compose exec backend python -m app.db.bootstrap_admin ;;
+    *) die "Use bash fermplot install [PORT] or admin." ;;
+esac
