@@ -120,6 +120,9 @@ def series_question(
         return not _breaks(sequences, rows, lambda cells: tuple(cells[c].strip() for c in columns))
 
     viable = [c for c in pool if clean([c]) or (c in grouping and not restart)]
+    pool = [c for c in pool if c not in samples or c in viable]
+    if named.intersection(viable):
+        viable = [c for c in viable if c not in samples or len(distinct[c]) < len(rows)]
     if not viable and not restart:
         return None
     options: list[Option] = []
