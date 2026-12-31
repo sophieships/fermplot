@@ -46,6 +46,19 @@ flowchart LR
   `docs/contracts/workspace-route-permissions.json` and
   `docs/contracts/workspace-read-scopes/`.
 
+## Run and experiment notes
+
+Workspace viewers can read discussions. Technicians and higher roles can post notes and
+reply. Authors and workspace admins can edit or delete them. Deletion clears the text and
+pin while retaining the thread identity for replies. Audit entries identify the note and
+its subject without copying the text.
+
+Experiment pins also appear on the selected run. Time pins use elapsed hours. Reading pins
+record a source cell and its elapsed hour. Notes leave quality flags and data revisions
+unchanged. Run search includes discussion text. Run bundles include notes in `run.json`
+with metadata, and full workspace bundles include `notes.jsonl` when notes exist.
+Delegated credentials cannot access or search discussions.
+
 ## Reads, data revisions, and snapshots
 
 Each run carries a monotonic integer `data_revision` incremented once per committed

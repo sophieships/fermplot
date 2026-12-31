@@ -409,6 +409,7 @@ from app.models.metrics import (
 from app.models.metrics import (
     MetricRevision as MetricRevision,
 )
+from app.models.notes import Note as Note
 from app.models.organisms import Organism as Organism
 from app.models.preparation import (
     ScientificPreparationAdmission as ScientificPreparationAdmission,

@@ -20,6 +20,7 @@ from sqlalchemy import (
     and_,
     case,
     cast,
+    false,
     func,
     literal,
     not_,
@@ -39,7 +40,7 @@ from app.core.elapsed import InvalidRunFilter, parse_day_bound
 from app.core.listing import escape_like
 from app.core.record_producers import OriginKind
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
-from app.models.domain import Experiment, Organism, Run
+from app.models.domain import Experiment, Note, Organism, Run
 from app.schemas.runs import MAX_SEED, MIN_SEED, RunSortField, RunSortOrder
 from app.services.flagged_channel_points import holds_flagged_point
 
@@ -259,6 +260,8 @@ class _Filterable(Protocol):
 def apply_run_discovery_filters[Statement: _Filterable](
     query: Statement,
     filters: RunDiscoveryFilters,
+    *,
+    search_notes: bool = True,
 ) -> Statement:
     """Narrow a run query to the runs the filters select."""
     if filters.ids:
@@ -280,6 +283,18 @@ def apply_run_discovery_filters[Statement: _Filterable](
             or_(
                 Run.name.ilike(pattern, escape="\\"),
                 Run.description.ilike(pattern, escape="\\"),
+                select(Note.id)
+                .where(
+                    Note.workspace_id == Run.workspace_id,
+                    or_(
+                        Note.run_id == Run.id,
+                        and_(Note.run_id.is_(None), Note.experiment_id == Run.experiment_id),
+                    ),
+                    Note.text.ilike(pattern, escape="\\"),
+                )
+                .exists()
+                if search_notes
+                else false(),
             )
         )
     for field in DISCOVERY_STRING_FIELDS:

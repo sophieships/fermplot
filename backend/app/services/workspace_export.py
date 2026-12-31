@@ -44,6 +44,7 @@ from app.portable.fermplot.workspace_bundle_models import (
 from app.portable.fermplot.workspace_bundle_schemas import bundle_json_schemas
 from app.schemas.auth import Principal
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
+from app.services.notes import export_notes
 from app.services.run_detail import run_detail_read
 from app.services.run_export import (
     BundleTooLarge,
@@ -484,6 +485,8 @@ def _iter_workspace_members(
             )
 
         if include_audit:
+            if notes := export_notes(db, workspace.id):
+                yield from _write_json_lines(archive, buffer, "notes.jsonl", notes)
             yield from _write_json_lines(
                 archive,
                 buffer,
