@@ -4,6 +4,8 @@
   "GET /health": "public",
   "GET /api/auth/me": "authenticated",
   "GET /api/auth/mode": "public",
+  "GET /api/auth/oidc/callback": "public",
+  "POST /api/auth/oidc/start": "public",
   "POST /api/auth/login": "public",
   "POST /api/auth/logout": "public",
   "POST /api/auth/refresh": "public",
