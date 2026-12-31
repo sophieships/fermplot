@@ -155,9 +155,11 @@ class Probe:
     keyed: bool = False
     viewer: bool = False
     export: bool = False
+    watcher: bool = False
 
 
 ALLOWED_REQUESTS = {
+    "POST /api/source-files": Probe("post", "/api/source-files", 422, keyed=True, watcher=True),
     "GET /api/capabilities": Probe("get", "/api/capabilities", 200),
     "GET /api/event-kinds": Probe("get", "/api/event-kinds", 200, viewer=True),
     "GET /api/metrics": Probe("get", "/api/metrics", 200),
@@ -621,8 +623,17 @@ def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated):
     scientist, _ = _mint(client, scopes=EVERY_SCOPE, role_ceiling="scientist")
     with _signed_in(ADMIN) as admin_client:
         exporter, _ = _mint(admin_client, scopes=["export:read"], role_ceiling="scientist")
+    watcher, _ = _mint(client, scopes=["files:stage"], role_ceiling="technician")
     for operation, probe in sorted(ALLOWED_REQUESTS.items()):
-        token = exporter if probe.export else viewer if probe.viewer else scientist
+        token = (
+            watcher
+            if probe.watcher
+            else exporter
+            if probe.export
+            else viewer
+            if probe.viewer
+            else scientist
+        )
         headers = _bearer(token)
         if probe.keyed:
             headers["Idempotency-Key"] = str(uuid4())
@@ -1030,3 +1041,67 @@ def test_a_read_is_private_and_records_its_use_once_per_interval(delegated, monk
     assert used() == first
     listed = client.get("/api/api-tokens", headers=HUMAN).json()["credentials"][0]
     assert datetime.fromisoformat(listed["last_used_at"]) == last_used_at
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_folder_token_only_stages_versions_in_its_workspace(delegated, monkeypatch, tmp_path):
+    client, engine = delegated
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    secret, minted = _mint(client, scopes=["files:stage"], role_ceiling="technician")
+    token = minted["credential"]["id"]
+    headers = _bearer(secret)
+    for method, path in [
+        ("GET", "/api/capabilities"),
+        ("GET", "/api/artifact-kinds"),
+        ("GET", "/api/source-files"),
+        ("GET", "/api/runs"),
+        ("POST", "/api/upload"),
+        ("POST", "/api/api-tokens"),
+        ("DELETE", f"/api/source-files/{uuid4()}"),
+    ]:
+        assert client.request(method, path, headers=headers).status_code == 403
+    other = _bearer(secret, str(COMPANY_HISTORY_ID))
+    assert client.post("/api/source-files", headers=other).status_code == 404
+
+    watch_path = str(uuid4())
+
+    def stage(key, data, folder="Controller"):
+        return client.post(
+            "/api/source-files",
+            headers={**headers, "Idempotency-Key": key},
+            data={"folder": folder, "watch_path": watch_path, "version": "1"},
+            files={"file": ("vessel.csv", data, "text/csv")},
+        )
+
+    data = b"Time (h),pH\n0,7\n1,6.8\n"
+    key = str(uuid4())
+    first = stage(key, data)
+    assert first.status_code == 201, first.text
+    assert stage(key, data).json() == first.json()
+    assert stage(key, data, "Other").status_code == 409
+    assert stage(str(uuid4()), data, "../Other").status_code == 422
+    assert stage(str(uuid4()), b"Index,Reading\n0,12\n").status_code == 201
+    rows = client.get("/api/source-files?inbox=true", headers=HUMAN).json()["items"]
+    assert len(rows) == 2
+    assert rows[0]["inbox"]["file_kind"] is None
+    assert rows[1]["inbox"]["folder"] == "Controller"
+    assert rows[1]["inbox"]["file_kind"] == "timeseries"
+    assert rows[1]["id"] == first.json()["result"]["id"]
+    assert client.get("/api/api-tokens", headers=HUMAN).json()["credentials"][0]["last_used_at"]
+    with Session(engine) as db:
+        uses = db.query(AuditLog).filter_by(target_id=token, action="upload").all()
+        assert len(uses) == 5
+        assert db.query(AuditLog).filter_by(target_id=token, action="refuse").count() == 8
+        assert all(
+            use.after_json is not None
+            and use.after_json["fingerprint"] == minted["credential"]["fingerprint"]
+            for use in uses
+        )
+        assert db.query(Run).count() == 2
+    revoked = client.post(
+        f"/api/api-tokens/{token}/revoke",
+        headers={**HUMAN, "Idempotency-Key": str(uuid4())},
+    )
+    assert revoked.is_success
+    _assert_unusable(stage(key, data))

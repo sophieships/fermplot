@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { plainUploadRefusal } from '@/features/upload/hooks/use-plain-upload';
-import { fileIdentity } from '@/features/upload/lib/upload-destination';
+import { fileIdentity, type ReviewFile } from '@/features/upload/lib/upload-destination';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 
@@ -12,7 +12,7 @@ const UNCONFIRMED = 'The result could not be confirmed. Stage again to recover i
  * keeps its key, so staging it again replays the first attempt. Leaving the page, or its
  * workspace, stops the files not yet sent.
  */
-export function useStageFiles(afterStage?: (file: File, id: string) => Promise<void>) {
+export function useStageFiles(afterStage?: (file: ReviewFile, id: string) => Promise<void>) {
   const keys = useRef(new Map<number, string>());
   const staged = useRef(new Set<number>());
   const [failures, setFailure] = useState<ReadonlyMap<number, string | null>>(new Map());
@@ -25,7 +25,7 @@ export function useStageFiles(afterStage?: (file: File, id: string) => Promise<v
     };
   }, []);
 
-  async function stage(files: readonly File[]) {
+  async function stage(files: readonly ReviewFile[]) {
     setBusy(true);
     for (const file of files) {
       if (!live.current) return;
@@ -34,8 +34,11 @@ export function useStageFiles(afterStage?: (file: File, id: string) => Promise<v
       const key = keys.current.get(id) ?? newIdempotencyKey();
       keys.current.set(id, key);
       try {
-        const receipt = await sourceFilesAPI.stage(file, key, { retry: STAGE_RETRY });
-        if (live.current) await afterStage?.(file, receipt.result.id);
+        const stagedId =
+          'staged' in file
+            ? file.staged.id
+            : (await sourceFilesAPI.stage(file, key, { retry: STAGE_RETRY })).result.id;
+        if (live.current) await afterStage?.(file, stagedId);
         staged.current.add(id);
         setFailure((current) => new Map(current).set(id, null));
       } catch (error) {
@@ -48,8 +51,8 @@ export function useStageFiles(afterStage?: (file: File, id: string) => Promise<v
   }
 
   /** Undefined until the file is sent, null once it is staged, else why it was not. */
-  const outcomeOf = (file: File) => failures.get(fileIdentity(file));
-  function restage(file: File) {
+  const outcomeOf = (file: ReviewFile) => failures.get(fileIdentity(file));
+  function restage(file: ReviewFile) {
     const id = fileIdentity(file);
     if (staged.current.delete(id)) keys.current.delete(id);
     return stage([file]);

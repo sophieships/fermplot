@@ -29,7 +29,10 @@ export function CredentialSecretDialog({
 }): React.ReactElement {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const secret = minted?.secret ?? null;
+  const secret =
+    minted?.secret && minted.credential.scopes.includes('files:stage')
+      ? `${minted.credential.workspace_id}.${minted.secret}`
+      : (minted?.secret ?? null);
 
   async function copy() {
     if (!secret) return;
