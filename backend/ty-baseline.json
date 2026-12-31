@@ -3245,14 +3245,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_layout_profile_workbook_values.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 44,
-        "endColumn": 52,
-        "lineCount": 1
-      }
-    ],
     "tests/test_layout_skeleton.py": [
       {
         "rule": "not-subscriptable",

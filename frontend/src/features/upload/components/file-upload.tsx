@@ -3,13 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { type DropItem, ExperimentDrop, LastDrop } from '@/features/upload-batch';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
-import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { useSavedReview } from '../hooks/source-review';
 import {
   type DestinationAccess,
   useDestinationUploadSection,
@@ -20,19 +19,16 @@ import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-inges
 import type { ChosenRun } from '../lib/layout-split';
 import { fileIdentity } from '../lib/upload-destination';
 import { AmbrStationOptions } from './ambr-station-options';
+import { BoundUploadResult } from './bound-upload-result';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { ExistingRunChoice } from './existing-run-choice';
 import { FileDropZone, isSystemFile, SkippedFiles } from './file-drop-zone';
-import { LazyAssayReaderMap, LazyLayoutReview } from './lazy-readers';
-import {
-  PlainUploadTracker,
-  ResolutionStatusDisplay,
-  UploadCompleteAlert,
-  UploadProgress,
-} from './plain-upload-outcome';
+import { LazyAssayReaderMap, LazyLayoutReview, SpecifiedSchemaReview } from './lazy-readers';
+import { PlainUploadTracker, UploadCompleteAlert, UploadProgress } from './plain-upload-outcome';
 
 import { SelectedFiles } from './selected-files';
+import { ReviewHeading } from './source-review-progress';
 import type { DestinationSelection } from './upload-destination-picker';
 import {
   DestinationUnconfirmedAlert,
@@ -42,11 +38,6 @@ import {
 import { type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
-
-const SpecifiedSchemaReview = dynamic(
-  () => import('./specified-schema-review').then((module) => module.SpecifiedSchemaReview),
-  { loading: () => <Skeleton className="h-40 w-full" /> }
-);
 
 const REVIEW_UNIT_REASON =
   'A reviewed layout uploads as a new run on its own, not into a planned unit.';
@@ -193,12 +184,17 @@ export default function FileUpload({
   } = useReadChoices(firstFile);
 
   const dropNumber = useRef(0);
+  const { resume, clearReview, schema, layoutFile } = useSavedReview(firstFile, readAs);
+  const reviewKey = firstFile ? `${scopeKey}:${fileIdentity(firstFile)}` : resume?.stagedId;
+  const layoutTimezone = resume?.timezone ?? selectedTimezone;
+
   function addBatch(items: DropItem[]) {
     if (run) {
       setUploadMessage(ONE_FILE_PER_RUN);
       return;
     }
     const dropId = ++dropNumber.current;
+    clearReview();
     setBatch({
       scopeKey,
       items: [
@@ -218,8 +214,9 @@ export default function FileUpload({
       return;
     }
     if (selectedFiles.length || drop.length)
-      addBatch(files.map((file) => ({ file, path: file.name })));
-    else setSelectedFiles(files);
+      return addBatch(files.map((file) => ({ file, path: file.name })));
+    clearReview();
+    setSelectedFiles(files);
     setUploadMessage(null);
     dismissUploadFailure();
   }
@@ -257,6 +254,7 @@ export default function FileUpload({
       onUploadComplete?.(false, name);
       return;
     }
+    clearReview();
     setSelectedFiles([]);
     if (run) chooseRun(null);
     const result = classifyPlainUpload(data);
@@ -318,6 +316,7 @@ export default function FileUpload({
 
   function removeFile(fileName: string): void {
     if (destinationLocked) return;
+    clearReview();
     setSelectedFiles((prev) => prev.filter((file) => file.name !== fileName));
   }
 
@@ -423,7 +422,7 @@ export default function FileUpload({
 
       {firstFile && readAs === 'ambr250_station' && (
         <AmbrStationOptions
-          key={`${scopeKey}:${fileIdentity(firstFile)}`}
+          key={reviewKey}
           file={firstFile}
           timezone={selectedTimezone}
           timezoneStatus={timezoneStatus}
@@ -443,7 +442,7 @@ export default function FileUpload({
       {firstFile && isAssayReader(readAs) && (
         <LazyAssayReaderMap
           fixedRun={!!run}
-          key={`${scopeKey}:${fileIdentity(firstFile)}`}
+          key={reviewKey}
           file={firstFile}
           reader={readAs}
           ready={timezoneStatus !== 'loading' && !!selectedTimezone}
@@ -457,11 +456,14 @@ export default function FileUpload({
         />
       )}
 
-      {firstFile && readAs === 'specified_schema' && readOnlyReason === null && (
+      {resume && !readOnlyReason && (
+        <ReviewHeading title={`${resume.name} · ${resume.timezone}`} dismiss={clearReview} />
+      )}
+      {schema && readOnlyReason === null && (
         <SpecifiedSchemaReview
-          key={`${scopeKey}:${fileIdentity(firstFile)}`}
-          file={firstFile}
-          timezone={timezoneStatus === 'loading' ? '' : selectedTimezone}
+          key={reviewKey}
+          file={schema}
+          timezone={resume?.timezone ?? (timezoneStatus === 'loading' ? '' : selectedTimezone)}
           busy={isUploading}
           blockedReason={
             destinationActive
@@ -470,8 +472,8 @@ export default function FileUpload({
           }
           resetConflict={plainUpload.previewConflict ? dismissUploadFailure : null}
           onUpload={(stagedId, options) =>
-            void sendPlain(firstFile.name, () =>
-              plainUpload.uploadStaged(firstFile, stagedId, 'timeseries', selectedTimezone, {
+            void sendPlain(schema.name, () =>
+              plainUpload.uploadStaged(schema, stagedId, 'timeseries', layoutTimezone, {
                 specified_schema: options,
               })
             )
@@ -479,16 +481,16 @@ export default function FileUpload({
         />
       )}
 
-      {firstFile && readAs === 'layout' && (
+      {layoutFile && !readOnlyReason && (
         <LazyLayoutReview
-          key={`${scopeKey}:${fileIdentity(firstFile)}`}
-          file={firstFile}
-          timezone={selectedTimezone}
+          key={reviewKey}
+          file={layoutFile}
+          timezone={layoutTimezone}
           busy={isUploading}
           blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
           onUpload={(stagedId, revisionId, fileKind) =>
-            void sendPlain(firstFile.name, () =>
-              plainUpload.promote(firstFile, stagedId, revisionId, fileKind, selectedTimezone)
+            void sendPlain(layoutFile.name, () =>
+              plainUpload.promote(layoutFile, stagedId, revisionId, fileKind, layoutTimezone)
             )
           }
         />
@@ -526,21 +528,7 @@ export default function FileUpload({
           studyName={acceptedUpload?.place?.studyName ?? 'its study'}
           unitLabel={acceptedUpload?.place?.unitLabel ?? 'its planned unit'}
         >
-          {jobDetail.result && (
-            <div className="mt-2 space-y-1">
-              <div className="flex justify-between">
-                <span className="text-current/80">Rows Processed:</span>
-                <span className="font-mono">{jobDetail.result.rows_processed}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-current/80">Columns Detected:</span>
-                <span className="font-mono">{jobDetail.result.columns_detected.length}</span>
-              </div>
-            </div>
-          )}
-          {jobDetail.result?.resolution_status && (
-            <ResolutionStatusDisplay status={jobDetail.result.resolution_status} />
-          )}
+          {jobDetail.result && <BoundUploadResult result={jobDetail.result} />}
         </DestinationBoundAlert>
       )}
 

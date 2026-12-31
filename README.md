@@ -53,7 +53,7 @@ files.
 | Run events (CSV, TSV, TXT, XLSX) | Events → Import events. Select time and label columns, plus a run name for multiple runs |
 | Time-series CSV | Plain parser (`Time (h)` or `Timestamp`, plus channel columns) |
 | Assay CSV | Plain parser (`sample_code`, `analyte`, `value`, `unit`, `sample_time_hours` or `sample_timestamp`) |
-| Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
+| Scripted exports / other tables (`.csv`, `.tsv`, `.txt`, `.lvm`, `.xlsx`) | Specified schema or reviewed layout profiles reused across matching files |
 | ambr 250 station export | ZIP built with `scripts/pack_ambr_station.py` with channel and interval selection |
 | Roche Cedex Bio HT, Beckman Vi-CELL XR, ChemoMetec NucleoView NC-200 | Dedicated analyzer readers with per-analyte metric mapping |
 
@@ -61,6 +61,10 @@ A new installation includes reviewed units for common metrics. A run shows readi
 that still need a unit or metric review as reported in the file. The export marks them
 with the reason they are excluded from calculations and comparisons.
 
+
+Reviewed layouts read decimal commas, grouped digits, percentages, elapsed days and clocks
+longer than 24 hours. They can combine date and time columns and ask which date comes
+first when the file supports both day-first and month-first dates.
 Naive timestamps use the upload timezone and refuse nonexistent or ambiguous local times
 without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upload modes.
 

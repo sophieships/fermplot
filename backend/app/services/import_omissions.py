@@ -1,10 +1,11 @@
 """Read omissions from the published ingestion generation of each selected source."""
 
+from collections import Counter
 from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.ingestion_status import IngestionJobStatus
@@ -15,7 +16,10 @@ def import_omissions(db: Session, sources: Iterable[UUID]) -> dict[UUID, list[di
     ids = set(sources)
     if not ids:
         return {}
-    report = IngestionJob.step_details["parse"]["omissions"]
+    report = func.coalesce(
+        IngestionJob.step_details["parse"]["omissions"],
+        IngestionJob.step_details["assay_ingest"]["omissions"],
+    )
     return {
         source: groups
         for source, groups in db.execute(
@@ -32,12 +36,17 @@ def omission_page(groups: list[dict[str, Any]], offset: int) -> list[dict[str, A
     """Bound evidence per reason while keeping totals and common markers across pages."""
     page = []
     for group in groups:
+        if "common" in group:
+            page.append(group)
+            continue
         items = group["items"]
+        counts: Counter[tuple[str, str]] = Counter()
         shown = []
         index = 0
         for item in items:
             first = item["row"]
             n = item.get("end_row", first) - first + 1
+            counts[item["channel"], item["text"]] += n
             for i in range(max(0, offset - index), min(n, offset - index + 50)):
                 cell = item["cell"]
                 row = first + i
@@ -57,5 +66,10 @@ def omission_page(groups: list[dict[str, Any]], offset: int) -> list[dict[str, A
                     )
                 )
             index += n
-        page.append({**group, "items": shown})
+        common = [
+            {"channel": channel, "text": text[:100], "count": count}
+            for (channel, text), count in counts.most_common(10)
+            if count > 1
+        ]
+        page.append({**group, "items": shown, "common": common})
     return page

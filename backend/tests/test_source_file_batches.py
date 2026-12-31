@@ -401,3 +401,18 @@ def test_the_database_refuses_a_queued_batch_file_without_its_data_source(batchi
     assert refused[0] == "23514"
     pending = client.get(f"/api/source-file-batches/{batch_id}").json()
     assert [entry["status"] for entry in pending["files"]] == ["pending"]
+
+
+def test_an_ingested_batch_file_shows_the_number_of_omitted_readings(batching):
+    client, engine = batching
+    revision = _revision(client)
+    staged = _staged(client, _readings(0.2, bad=True) + b"2,0.6\n", "partial.csv")
+    plan = _plan(
+        client, revision, [{"source_file_id": staged, "new_run_name": "Partial", "timezone": "UTC"}]
+    )
+    assert plan.status_code == 201, plan.text
+    batch_id = plan.json()["result"]["id"]
+    _ingest(client, batch_id)
+    _drain(engine, 1)
+    (file,) = client.get(f"/api/source-file-batches/{batch_id}").json()["files"]
+    assert (file["status"], file["omitted_readings"]) == ("ingested", 1)

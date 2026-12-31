@@ -34,8 +34,9 @@ def _last(client, headers, run_id):
     return response.json()["runs"][0]["metrics"][0]["value"]
 
 
-def test_install_plots_and_calculates_from_explicit_units(
-    requires_postgres, monkeypatch, tmp_path, client
+@pytest.mark.parametrize("probe_headers", ["pH (pH),DO (%),OD600 (AU)", "pH,DO (%),OD600"])
+def test_starter_catalogue_plots_and_calculates_on_first_upload(
+    requires_postgres, monkeypatch, tmp_path, client, probe_headers
 ):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     with SessionLocal() as db:
@@ -47,7 +48,10 @@ def test_install_plots_and_calculates_from_explicit_units(
         seed_metrics(db, starter=True)
     headers = {"Authorization": ingest_session()}
     run_id = create_run("First culture")
-    file = "Time (h),temperature (°C),pH (pH),DO (%),OD600 (AU),glucose (mg/L)\n0,25,7,50,0.1,1000\n1,26,7.1,51,0.2,900\n"
+    file = (
+        f"Time (h),temperature (°C),{probe_headers},glucose (mg/L)\n"
+        "0,25,7,50,0.1,1000\n1,26,7.1,51,0.2,900\n"
+    )
     job = ingest(client, headers["Authorization"], "first.csv", file, run_id)
     assert job["status"] == "completed", job
     data = _data(client, headers, run_id)

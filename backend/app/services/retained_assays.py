@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.orm import Session
 
 from app.core.quantity_kinds import PAIRED_TITER_PARTNER_UNITS, TITER_MASS_CONCENTRATION_UNIT
-from app.models.domain import Acquisition, AssayResult, MeasurementType, Run, Sample
+from app.models.domain import Acquisition, AssayResult, IngestionJob, MeasurementType, Run, Sample
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval
 from app.schemas.retained_inputs import RetainedObservation
 from app.schemas.retained_numbers import RetainedNumber
@@ -40,6 +40,17 @@ def assay_query(
     evidence = model.result_metadata["scientific_unit_evidence"]
     review = model.result_metadata["scientific_unit_review"]
     source = model.data_source_id
+    gap = (
+        select(IngestionJob.id)
+        .join(MeasurementType, MeasurementType.id == given.metric_id)
+        .where(
+            IngestionJob.id == model.ingestion_job_id,
+            IngestionJob.step_details["assay_ingest"]["omitted_metrics"].op("?")(
+                MeasurementType.code
+            ),
+        )
+        .exists()
+    )
     canonical = func.coalesce(
         model.canonical_unit_id,
         cast(evidence["canonical_unit_id"].astext, model.canonical_unit_id.type),
@@ -125,6 +136,7 @@ def assay_query(
             model.ingestion_job_id.label("job_id"),
             evidence["unit_resolution"].astext.label("unit_resolution"),
             nonnumeric.label("nonnumeric_kind"),
+            gap.label("import_gap"),
             assay_ineligibility_reason(model, unit_fingerprints=unit_fingerprints).label(
                 "unit_reason"
             ),
@@ -269,7 +281,10 @@ class AssayInputs:
     def eligible_acquisitions(self) -> tuple[int, UUID | None]:
         """Count the acquisitions holding an admitted result, and name the only one."""
         candidates = (
-            select(self._base.c.acquisition_id).where(self._reason.is_(None)).distinct().subquery()
+            select(self._base.c.acquisition_id)
+            .where(self._reason.is_(None) | self._base.c.import_gap)
+            .distinct()
+            .subquery()
         )
         count = self._db.execute(select(func.count()).select_from(candidates)).scalar_one()
         sole = self._db.scalar(select(candidates.c.acquisition_id)) if count == 1 else None

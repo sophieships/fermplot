@@ -55,6 +55,8 @@ def infer_file_kind(text: str) -> SourceKind | None:
 
     A header that fits both parsers, or neither, identifies no kind: the person chooses.
     """
+    if "\x00" in text or "\ufffd" in text:
+        return None
     first, header = _header_rows(text)
     is_timeseries = header is not None and any(
         TIME_HOURS_HEADER.search(cell) or TIMESTAMP_HEADER.search(cell) for cell in header

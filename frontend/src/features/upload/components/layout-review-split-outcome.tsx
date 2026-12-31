@@ -12,8 +12,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { countLabel } from '@/lib/count-label';
 import { importText } from '@/lib/import-message';
-
 import type { LayoutSplit } from '../hooks/use-layout-split';
 
 /** Each series' run and outcome, and the failures grouped by reason, as the split's jobs end. */
@@ -83,7 +83,13 @@ export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {
                 </Link>
               </TableCell>
               <TableCell className="space-y-1">
-                <IngestionStatus status={one.status} />
+                {one.omitted_readings ? (
+                  <span className="text-warning">
+                    {countLabel(one.omitted_readings, 'reading')} left out
+                  </span>
+                ) : (
+                  <IngestionStatus status={one.status} />
+                )}
                 {one.failure && (
                   <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
                     {one.failure.message}

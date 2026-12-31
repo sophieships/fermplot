@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -88,6 +89,7 @@ class Omissions:
         self.count = 0
         self.offset: int | None = None
         self.channels: set[str] = set()
+        self.common: dict[tuple[str, str], Counter[tuple[str, str]]] = {}
         self.ends: dict[tuple[str, str, str], dict[str, Any]] = {}
 
     def add(
@@ -111,6 +113,10 @@ class Omissions:
         row = context["row"]
         group["count"] += 1
         if self.offset is not None:
+            counts = self.common.setdefault(key, Counter())
+            marker = channel, text
+            if marker in counts or len(counts) < 128:
+                counts[marker] += 1
             if not self.offset < group["count"] <= self.offset + 50:
                 return
         cell = where.get("cell", f"R{row}C{position + 1}")
@@ -152,6 +158,12 @@ class Omissions:
     def accounting(self) -> dict[str, Any]:
         if not self.groups:
             return {}
+        for key, counts in self.common.items():
+            self.groups[key]["common"] = [
+                {"channel": c, "text": t[:100], "count": n}
+                for (c, t), n in counts.most_common(10)
+                if n > 1
+            ]
         return {
             "omissions": list(self.groups.values()),
             "rows_lost": self.lost_rows,

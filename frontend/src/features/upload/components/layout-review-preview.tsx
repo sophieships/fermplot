@@ -99,7 +99,7 @@ function Reading({
   return (
     <>
       <span className="font-mono">
-        {reading.value_raw}
+        {unit === '%' && reading.value !== null ? reading.value : reading.value_raw}
         {unit && ` ${unit}`}
       </span>
       <span className="text-muted-foreground block text-xs">
@@ -210,6 +210,11 @@ export function LayoutReviewPreview({
               <TableRow key={series.channel}>
                 <TableCell className="whitespace-normal">
                   {series.channel}
+                  {/\s[x×]\s*\d+(?:[.,]\d+)?$/i.test(series.channel) && (
+                    <span className="block text-warning">
+                      Scale in header. Values shown as recorded.
+                    </span>
+                  )}
                   <span className="text-muted-foreground block text-xs">
                     {series.ignore_reason
                       ? `Ignored: ${humanizeCode(series.ignore_reason)}`

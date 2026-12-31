@@ -80,6 +80,9 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType(
             wall_deadline_seconds=600,
         ),
         "preview": PREVIEW_POLICY,
+        "source_preview": FamilyPolicy(
+            max_attempts=1, lease_seconds=30, heartbeat_seconds=0.5, wall_deadline_seconds=600
+        ),
         "source_profile_tables": FamilyPolicy(
             max_attempts=3,
             lease_seconds=60,
@@ -195,7 +198,12 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "layout_cell_outside_table": MALFORMED_INPUT,
         "layout_cell_type_mismatch": MALFORMED_INPUT,
         "layout_container_mismatch": MALFORMED_INPUT,
+        "layout_profile_invalid": MALFORMED_INPUT,
         "layout_display_scaled": MALFORMED_INPUT,
+        "number_group_ambiguous": MALFORMED_INPUT,
+        "not_detected": MALFORMED_INPUT,
+        "below_detection": MALFORMED_INPUT,
+        "above_detection": MALFORMED_INPUT,
         "layout_elapsed_hms_invalid": MALFORMED_INPUT,
         "layout_formula_uncached": MALFORMED_INPUT,
         "layout_header_cell_unnamed": MALFORMED_INPUT,

@@ -1,12 +1,17 @@
 """Raw observation provenance shared by time-series ingestion and assay preview."""
 
 from collections.abc import Sequence
+from datetime import datetime
 
+from app.core.elapsed import elapsed_hours, project_instant
 from app.core.layout_profile.cells import When
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.numbers import header_parts
+from app.core.layout_profile.refusal import cell_refusal
 from app.core.layout_profile.workbook import SheetTable
 from app.core.layout_profile.workbook_cells import Cell, cell_text
+from app.core.parse_refusal_codes import TIME_NOT_NUMERIC
 from app.core.record_producers import RawRecord, stated_unit
 from app.core.strict_timestamp import ParsedTimestamp
 
@@ -29,6 +34,7 @@ def raw_record(
     condition = FINITE_CONDITION
     if value is None:
         condition = "nan" if text.strip().casefold() in {"nan", "-nan"} else "invalid_lexical"
+    _, repeat, scale = header_parts(name)
     record: RawRecord = {
         "row_index": index,
         "column_name": name,
@@ -48,6 +54,8 @@ def raw_record(
             "tag": name if profile.shape == "long" else None,
             "unit": unit,
             **table.descriptor(position),
+            **({"repeat": repeat} if repeat is not None else {}),
+            **({"scale": scale} if scale is not None else {}),
         },
     }
     if isinstance(when, ParsedTimestamp):
@@ -62,3 +70,37 @@ def raw_record(
     else:
         record["time_hours"] = when
     return record
+
+
+def place_records(
+    records: list[RawRecord],
+    table: Table | SheetTable,
+    find: Sequence[str],
+    origin: datetime | None,
+    project: bool,
+) -> dict[str, int]:
+    """Place each channel on the run clock and return its record count."""
+    per_channel: dict[str, int] = {}
+    for record in records:
+        per_channel[record["column_name"]] = per_channel.get(record["column_name"], 0) + 1
+        ts_utc = record["ts_utc"]
+        if ts_utc is not None:
+            record["time_hours"] = 0.0 if origin is None else elapsed_hours(ts_utc, origin)
+        elif project and origin is not None:
+            try:
+                record["ts_utc"] = project_instant(record["time_hours"], origin)
+            except OverflowError as exc:
+                position = record["time_column_position"]
+                raise cell_refusal(
+                    TIME_NOT_NUMERIC,
+                    "is too many hours after the run's origin to name a date",
+                    row_index=record["row_index"],
+                    column=find[position],
+                    column_position=position,
+                    text=record["time_raw"],
+                    field="time_hours",
+                    **table.where(record["row_index"], position),
+                ) from exc
+            record["time_source"] = "projected"
+            record["raw_metadata"] = {"time_source": "projected"}
+    return per_channel
