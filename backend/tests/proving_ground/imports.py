@@ -94,6 +94,8 @@ def _read(data, profile):
     for row in read["raw_records"]:
         desc = row["channel_descriptor"]
         label = (desc["tag"] or desc["header"] or row["column_name"]).split(" / ")[-1]
+        if desc["unit"]:
+            label = label.removesuffix(f" [{desc['unit']}]")
         when = row["ts_utc"]
         points.append(
             Point(
@@ -113,7 +115,7 @@ def inspect_file(path: Path, expected: list[Point]) -> Check:
     data = path.read_bytes()
     questions = []
     try:
-        if path.suffix == ".txt":
+        if path.suffix == ".txt" and b"\t#ARC-FILE#\t" in data.partition(b"\n")[0]:
             return compare(expected, _analyzer(data))
         draft = (
             propose_workbook(data, survey_workbook(data)).proposal

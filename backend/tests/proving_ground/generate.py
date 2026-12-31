@@ -52,17 +52,28 @@ class Truth(Model):
     readings: dict[str, list[Point]]
 
 
-def simulate(lab: Lab, offset: int) -> Run:
+def simulate(lab: Lab, offset: int, scale: float) -> Run:
+    if lab.model in {"corynebacterium", "streptomyces", "chemostat"}:
+        from tests.proving_ground.microbial import simulate_tank
+
+        return simulate_tank(lab, scale, lab.seed + offset)
     recipe = RunRecipe(
         model_key=lab.model,
         seed=lab.seed + offset,
-        scale_l=lab.scale_l,
+        scale_l=scale,
         duration_h=lab.duration_h,
         dt_h=0.25,
         operation_mode="batch" if lab.feed_start_h is None else "fed_batch",
         feed_start_h=lab.feed_start_h or lab.duration_h + 24,
     )
     result = get_simulator(lab.model)(recipe)
+    if any(source.style for source in lab.files.values()):
+        from tests.proving_ground.microbial import check_balance
+
+        check_balance(result.balance)
+        if lab.model == "bacillus_secreted":
+            for row in result.rows:
+                row["pH.SP"] = result.planned_conditions["ph_setpoint"]
     by_hour = {row["Time (h)"]: row for row in result.rows}
     trajectory = reporting_grid_rows(result.rows, recipe.dt_h)
     if trajectory[-1] != result.rows[-1]:
@@ -72,10 +83,10 @@ def simulate(lab: Lab, offset: int) -> Run:
     return Run(trajectory, samples, events)
 
 
-def _workbook(path, rows, percent, merged):
+def _workbook(path, rows, percent, merged, title="Results"):
     book = Workbook()
     sheet = book.active
-    sheet.title = "Results"
+    sheet.title = title
     for row in rows:
         sheet.append(row)
     if merged:
@@ -257,19 +268,29 @@ def _cedex(path: Path, run: Run) -> list[Point]:
 
 def generate(folder: Path, destination: Path) -> Truth:
     lab = load(folder)
-    runs = {f"V{i + 1:02}": simulate(lab, i) for i in range(lab.vessels)}
+    scales = (
+        lab.scale_l
+        if isinstance(lab.scale_l, dict)
+        else {f"V{i + 1:02}": lab.scale_l for i in range(lab.vessels)}
+    )
+    runs = {v: simulate(lab, i, scale) for i, (v, scale) in enumerate(scales.items())}
     files = destination / "files"
     files.mkdir(parents=True, exist_ok=True)
     answers = [
         Answer(**target.model_dump(), vessel=vessel, value=run.trajectory[-1][target.column])
         for vessel, run in runs.items()
         for target in lab.answers
+        if target.method == "harvest"
     ]
     omitted = []
     readings = {}
     for name, source in lab.files.items():
         path = files / name
-        if source.kind == "notes":
+        if source.style:
+            from tests.proving_ground.writers_microbial import write
+
+            readings[name] = write(path, source, runs, omitted)
+        elif source.kind == "notes":
             path.write_text(
                 "".join(
                     f"{vessel} +{hour:g} h  {event}\n"
@@ -293,6 +314,12 @@ def generate(folder: Path, destination: Path) -> Truth:
             raise ValueError(f"No reading for {answer.vessel} {answer.metric} at harvest")
         if abs(round(answer.value, 3) - answer.value) > answer.tolerance:
             raise ValueError(f"Tolerance below instrument precision for {answer.metric}")
+    for target in lab.answers:
+        if target.method != "harvest":
+            from tests.proving_ground.microbial import sample_answer
+
+            for vessel, run in runs.items():
+                answers.append(sample_answer(target, vessel, run.samples, readings))
     if set(omitted) != set(lab.left_out) or len(omitted) != len(lab.left_out):
         raise ValueError(f"Check left_out against the generated omissions: {omitted}")
     truth = Truth(answers=answers, left_out=omitted, readings=readings)

@@ -1,0 +1,20 @@
+story = "We screen Corynebacterium glutamicum for lysine on glucose in Denmark. The left tank (V01) is the only batch this week. The amino acid sheet reports free base."
+job = "What was our average volumetric L-lysine productivity in g/L/h from inoculation to the 32 h draw? Use the net concentration change."
+seed = 3104
+model = "corynebacterium"
+scale_l = 3
+duration_h = 32
+answers = [
+  { metric = "L-lysine productivity", method = "productivity", inputs = ["L-lysine (g/L)"], window_h = [0, 32], unit = "g/L/h", tolerance = 0.00004 },
+]
+left_out = []
+
+[files."LYS-5.xlsx"]
+kind = "controller"
+style = "eve"
+columns = ["DO (%)", "pH"]
+
+[files."Aminosyrer.csv"]
+kind = "offline"
+style = "lysine"
+columns = ["L-lysine (g/L)", "Glucose (g/L)"]

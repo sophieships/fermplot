@@ -1,0 +1,21 @@
+story = "Our US lab grows Bacillus in Bac-14 (V01) for a secreted enzyme. The plate report has both the target protein and a host protease. The controller uses a 12-hour clock."
+job = "How fast did the secreted target accumulate between the 21 h and 36 h samples? Report the net concentration gain per hour in g/L/h."
+seed = 3106
+model = "bacillus_secreted"
+scale_l = 4
+duration_h = 36
+feed_start_h = 7
+answers = [
+  { metric = "Enzyme productivity", method = "productivity", inputs = ["Product Concentration (g/L)"], window_h = [21, 36], unit = "g/L/h", tolerance = 0.00007 },
+]
+left_out = []
+
+[files."Bac-14.csv"]
+kind = "controller"
+style = "biocommand"
+columns = ["DO.PV (%)", "pH.PV", "pH.SP"]
+
+[files."EL-09.csv"]
+kind = "offline"
+style = "enzyme"
+columns = ["Product Concentration (g/L)", "Protease Activity (AU/mL)"]
