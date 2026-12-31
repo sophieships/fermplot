@@ -20,7 +20,7 @@ function comparisonLabel({ factor, target }: Equivalence) {
   return `${factor ?? 'Unavailable factor'} ${targetDirection(target)}`;
 }
 
-function verdict(entry: Equivalence, testLevel: number) {
+export function verdict(entry: Equivalence, testLevel: number) {
   const { result } = entry;
   if (!result) return 'Contrast unavailable in this fit';
   const equivalent = result.verdict === 'equivalent';
