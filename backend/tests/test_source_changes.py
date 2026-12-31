@@ -108,17 +108,21 @@ def test_remove_rebases_remaining_channels_and_restores_original_generation(clie
 
 def test_restore_assay_preserves_id_and_shared_samples(client, scientist):
     run_id = create_run("Assays")
-    header = "sample_code,analyte,value,unit,sample_time_hours\n"
-    shared = "S0,glucose,1.0,g/L,0\n"
-    path = _import(client, scientist, run_id, header + shared + "S1,glucose,2.0,g/L,1\n", "assay")
-    _import(client, scientist, run_id, header + shared, "assay")
+    header = "sample_code,analyte,value,unit,sample_time_hours,sample_volume_ml\n"
+    shared = "S0,glucose,1.0,g/L,0,50\n"
+    path = _import(
+        client, scientist, run_id, header + shared + "S1,glucose,2.0,g/L,1,30\n", "assay"
+    )
+    _import(client, scientist, run_id, header + shared.replace("50", ""), "assay")
     with SessionLocal() as db:
         ids = {result.id for result in db.query(AssayResult)}
     body, impact = _review(client, scientist, path)
     assert (impact["samples"], impact["results"]) == (1, 2)
+    assert (impact["cleared_samples"], impact["cleared_fields"]) == (1, ["volume_ml"])
     _confirm(client, keyed(scientist), path, body)
     with SessionLocal() as db:
         assert db.query(Sample).one().sample_code == "S0"
+        assert db.query(Sample).one().volume_ml is None
         assert db.query(AssayResult).count() == 1
     restore, _ = _review(client, scientist, path, "restore")
     _confirm(client, keyed(scientist), path, restore)

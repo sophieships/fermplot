@@ -12,10 +12,10 @@ from app.services import source_file_preview
 from tests.layout_profile_fixtures import SAMPLE_CODE, SERIES_KEY, analyte, timestamp, value
 from tests.planning_fixtures import _design_seed
 from tests.planning_fixtures import planning as planning
+from tests.source_file_batch_fixtures import _ingest as _ingest_batch
+from tests.source_file_batch_fixtures import _plan
 from tests.source_file_split_fixtures import _drain, _outcome, _split
 from tests.source_file_split_fixtures import splitting as splitting
-from tests.test_source_file_batches import _ingest as _ingest_batch
-from tests.test_source_file_batches import _plan
 from tests.unit_resolution_support import create_run
 from tests.upload_fixtures import (
     _approved_revision,

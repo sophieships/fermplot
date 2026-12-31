@@ -6,7 +6,7 @@ import { fileIdentity } from '../lib/upload-destination';
 import { plainUploadRefusal } from './use-plain-upload';
 
 /** Mount once per workspace and file so review edits retain the same staged bytes. */
-export function useStagedFile(file: File, enabled = true) {
+export function useStagedFile(file: File | null, enabled = true) {
   const stage = useReceiptCommand<StagedSourceFileReceipt>({
     invalidate: [],
     refusal: plainUploadRefusal,
@@ -15,9 +15,10 @@ export function useStagedFile(file: File, enabled = true) {
   const started = useRef(false);
   const { run } = stage;
   const stageFile = useCallback(() => {
-    void run(commandSignature('source_files.stage', [fileIdentity(file)]), (key) =>
-      sourceFilesAPI.stage(file, key)
-    );
+    if (file)
+      void run(commandSignature('source_files.stage', [fileIdentity(file)]), (key) =>
+        sourceFilesAPI.stage(file, key)
+      );
   }, [file, run]);
 
   useEffect(() => {

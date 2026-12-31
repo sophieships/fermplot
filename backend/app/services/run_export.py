@@ -280,10 +280,8 @@ def iter_run_bundle(
     buffer = _ChunkedBuffer()
     audit_included = "audit" in include and _is_workspace_admin(actor)
     allowed_run_ids = delegated_allowed_run_ids(actor)
-    sources = (
-        resolve_sources(db, run, allowed_run_ids=allowed_run_ids)
-        if "sources" in include
-        else SourceSelection(included=[], omitted=[])
+    sources = resolve_sources(
+        db, run, allowed_run_ids=allowed_run_ids, include_files="sources" in include
     )
     buffer.check()
 
@@ -317,7 +315,7 @@ def _iter_members(
     audit_included: bool,
     allowed_run_ids: frozenset[UUID] | None = None,
 ) -> Iterator[bytes]:
-    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
         _write_json(
             archive,
             MANIFEST_MEMBER,
@@ -515,6 +513,7 @@ def _manifest(
             "plain_numbers_exempt": True,
         },
         "components": components,
+        **({"import_omissions": sources.reports} if sources.reports else {}),
     }
     if "assays" in include:
         manifest["assay_projection_count"] = (
@@ -538,7 +537,7 @@ def _write_timeseries(
     member_prefix: str = "",
 ) -> Iterator[bytes]:
     series_rows: list[tuple[Any, ...]] = []
-    # Write timeseries.csv before series.csv so channels stream one metric at a time without
+    # Write timeseries.csv before series.csv so channels stream without
     # a second DB pass; every ZIP reader resolves members by name from the central directory.
     with _open_text(archive, f"{member_prefix}timeseries.csv") as stream:
         SafeCsvWriter(stream).writerow(TIMESERIES_HEADER)
@@ -644,6 +643,11 @@ def _assay_projection() -> ColumnElement[bool]:
 
 
 def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
+    for _, _, row in assay_export_rows(db, run):
+        yield row
+
+
+def assay_export_rows(db: Session, run: Run) -> Iterator[tuple[UUID, int | None, tuple[Any, ...]]]:
     catalog = scientific_catalog_fingerprint(db)
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
@@ -690,7 +694,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
                 catalog_fingerprint=catalog,
                 view=view,
             )
-        yield (
+        row = (
             sample.sample_code,
             sample.sample_time_hours,
             sample.sample_ts_utc,
@@ -716,6 +720,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             if result.value_json is not None
             else None,
         )
+        yield sample.id, result.repeat_ordinal, row
 
 
 def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
@@ -782,9 +787,9 @@ def _curation_actions(
         )
     }
     for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
-        if any(
+        if action.target_identity and all(
             str(item.get("primary", item).get("data_source_id")) in removed
-            for item in action.target_identity or []
+            for item in action.target_identity
         ):
             continue
         if not curation_action_in_scope(action, allowed_run_ids):

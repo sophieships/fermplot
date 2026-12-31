@@ -68,6 +68,46 @@ include notes in `run.json` with metadata. Full workspace bundles include `notes
 when notes exist.
 Delegated credentials cannot access or search discussions.
 
+## Reusing a run setup
+
+The upload handler and `POST /api/runs` start the same draft. A setup preview projects only
+named planning fields, the organism and strain, equipment, operation mode, time zone, metric
+and unit labels, planned design factors, and recipes. Drafts have fresh recipe identities,
+including for nested stocks. Declared volume and gas sources, calibrations, opening amounts,
+solution lots and bottle changes stay with the original run. Drafts start without readings,
+recorded additions, events, samples, notes, files, results or dates. Feed plans and metric
+labels are for planning only and supply no measurement or unit evidence.
+
+Scientists can save, edit and delete named workspace templates. A preview digest covers the
+source revision and settings. Starting up to 24 drafts checks that digest and writes the batch
+in one command. Default names continue after the highest numbered run with that prefix in the
+workspace. A name conflict rejects the whole batch. The receipt identifies the first draft
+and lists the new run IDs in order.
+Each run keeps its own settings and the originating template ID, name and revision. Editing or
+deleting a template leaves those copies intact. Uploading from a draft attaches the file to
+that run.
+
+A follow-up batch selects one experiment revision and a source setup, vessel and planned
+unit per draft. Empty settings are available when starting from a design. The command locks
+the experiment and checks every source digest before binding drafts to free units or creating
+treatment copies. A copy keeps the block and note. It gets a new label, position and reviewed
+planned values. Changing any planned value clears the replicate group, replicate kind and
+design role. A validation role never transfers to a copy. Placement, execution history and
+prediction commitments stay on the original unit. The first assignment starts a planned
+experiment. A refusal rolls back drafts, assignments, planned values and activation together.
+Ordinary drafts start unassigned.
+
+The planner shows copied and planned values together. It uses the plan for matching
+temperature (Celsius), agitation (rpm), pH, strain, medium and feed settings. When a temperature
+or agitation unit matches but the name is unfamiliar, the scientist chooses whether to
+apply that factor to the setpoint. A changed medium leaves out the source medium recipe
+and mixtures that use it. The planner identifies the recipe by the source medium name,
+that name followed by “medium”, or “Medium”. Vessel changes do not scale settings.
+Assigned experiment factors govern analysis. Sampling times are free text for the vessel
+sheet and do not create observations. Browser printing reads the run, its
+current assignment, planned factors and direct seed links. The QR code encodes the same
+address printed on the sheet.
+
 ## Reads, data revisions, and snapshots
 
 Each run carries a monotonic integer `data_revision` incremented once per committed
@@ -182,21 +222,16 @@ flowchart LR
   `GET /api/runs/{run_id}/superseded-snapshots/{job_id}` remain refused). Every export logs
   an `AuditAction.EXPORT` row recording both the owning human principal and, when delegated,
   the delegated credential ID and fingerprint.
-- **Taking out an import.** A scientist reviews the change against a run revision before
-  confirming it. Both operations take the same source and run locks. Preview rolls back
-  the proposed changes. Confirmation checks the reviewed impact, records the reason and
-  advances the revision. Active reads use the same tables as ingestion. Removed rows are
-  kept separately, one record per channel chunk, result, import link or imported sample.
-  A shared sample stays live while another import or result needs it. Putting the file back
-  restores its original identities and overrides. The original upload and jobs stay in
-  history. Only active sources participate in upload deduplication. Each sample import
-  records the fields its file supplied before reconciliation. Withdrawal keeps corrections
-  and fields still supplied by another file. Legacy assay imports without this metadata
-  require reprocessing before withdrawal. When the last derived origin disappears,
-  timestamped samples recover their supplied hours, if any. Reading pins remain with
-  the run and resolve again on restore. Seed links stay on their runs. Event imports
-  have a separate source per run and filename, covering all sheets. Linked events
-  block withdrawal. Event evidence is preserved with each event.
+- **Taking out an import.** Preview locks the run then the source and rolls back.
+  Confirmation repeats the checks, records the reason and advances the revision.
+  Removed rows stay outside live tables until restored with their IDs and overrides.
+  Uploads and jobs remain in history. A withdrawn file can be uploaded again.
+  Other imports or results keep a sample live. Each import records its fields so
+  removal preserves shared fields and corrections. Reprocess legacy assays first.
+  Without a derived zero, timestamped samples recover supplied hours. A returning
+  zero reprojects sample and phase hours. A first import checks supplied hours.
+  Pins and seed links stay with the run. Event files group all sheets by run and
+  filename, retaining row evidence. Linked events block removal.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.
@@ -220,7 +255,7 @@ stateDiagram-v2
 ```
 
 Background work (ingestion, response evaluation, response previews, async artifact
-materialization, and source-profile matching) runs in the worker process from the shared
+materialization, staged file review, and source-profile matching) runs in the worker process from the shared
 `jobs` table (`docs/ops/stuck-states.md` covers recovery):
 
 - **Slots and backends:** per-workspace concurrency slot pools bound parallelism without

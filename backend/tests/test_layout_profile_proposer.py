@@ -109,11 +109,12 @@ def test_a_day_past_12_settles_the_date_order() -> None:
     assert proposal.fields["columns.0"] == timestamp(GERMAN)
 
 
-def test_an_order_grammar_1_lacks_is_refused_as_unreadable() -> None:
-    """Choosing the date order no grammar 1 format reads is refused, not guessed around."""
-    refusal = _refusal(_german(1), {"q1": "month_first"})
-
-    assert refusal.code == "layout_answer_unreadable"
+def test_the_other_plausible_date_order_reads_the_same_file() -> None:
+    data = _german(1)
+    layout = answer(propose(data), {"q1": "month_first"})
+    result = execute(data, layout, timezone="UTC")
+    stamp = result["raw_records"][0]["ts_utc"]
+    assert stamp is not None and stamp.isoformat() == "2024-01-02T10:00:00+00:00"
 
 
 def test_an_elapsed_column_with_no_unit_asks_its_unit() -> None:

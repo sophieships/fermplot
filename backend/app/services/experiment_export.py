@@ -252,6 +252,7 @@ def design_csv(manifest: ExperimentExportManifest) -> bytes:
         "sample_role",
         "design_role",
         "block_label",
+        "whole_plot_label",
         "replicate_group",
         "replicate_kind",
         "placement",
@@ -299,6 +300,7 @@ def design_csv(manifest: ExperimentExportManifest) -> bytes:
             "unit_id": unit["id"],
             "unit_position": unit["position"],
             "unit_label": unit["label"],
+            "whole_plot_label": unit.get("whole_plot_label"),
             "run_id": unit["current_run_id"],
             "run_data_revision": runs.get(unit["current_run_id"], {}).get("data_revision"),
         }
@@ -541,6 +543,7 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
         "sample_role",
         "design_role",
         "block_label",
+        "whole_plot_label",
         "replicate_group",
         "replicate_kind",
         "placement",

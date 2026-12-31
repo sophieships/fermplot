@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
+import { parseCsv } from '@/lib/parse-csv';
 import { DatetimeSchema } from '@/lib/validation/common.schema';
 
 type Schemas = components['schemas'];
@@ -35,11 +36,13 @@ export function connectedTransfers(links: SeedLink[], runId: string) {
 const transferTime = DatetimeSchema.or(z.iso.datetime({ precision: -1, offset: true }));
 
 export function pastedTransfers(text: string, runs: Train['runs']): Transfer[] | string {
-  const lines = text.replace(/[\r\n]+$/, '').split(/\r?\n/);
+  const lines = parseCsv(text.replace(/[\r\n]+$/, ''), '\t');
+  if (typeof lines === 'string') return lines;
+  if (!lines.length) return 'Paste a source and recipient.';
   if (lines.length > 200) return 'Paste up to 200 rows at once.';
   const add: Transfer[] = [];
   for (const [index, line] of lines.entries()) {
-    const [source, recipient, volume, time, ...extra] = line.split('\t').map((cell) => cell.trim());
+    const [source, recipient, volume, time, ...extra] = line.map((cell) => cell.trim());
     const row = 'Row ' + (index + 1);
     if (!source || !recipient || extra.length)
       return row + ' needs a source and recipient, then optional mL and time.';

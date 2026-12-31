@@ -25,7 +25,7 @@ from app.models.domain import (
 from app.models.effects_captures import ExperimentConfirmation
 from app.services.analysis_plans import CaptureControl, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.experiment_conditions import carry_recorded_conditions
+from app.services.experiment_conditions import carry_recorded_conditions, stage_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _capacity, _json_value
 from app.services.experiment_lifecycle import apply_transition, transition_allowed
 from app.services.experiments import (
@@ -206,6 +206,7 @@ def bind_executions(
     ) + 1
     changes = []
     new_units = []
+    planned = []
     new_homes = 0
     destinations = {}
     for index, item in enumerate(items):
@@ -240,6 +241,7 @@ def bind_executions(
                 **content,
             )
             new_units.append(unit)
+            planned.extend({**value, "unit_id": str(unit.id)} for value in item.get("planned", ()))
         new_homes += run.experiment_id is None
         changes.append((run, unit))
     _capacity(
@@ -309,7 +311,7 @@ def bind_executions(
         db, context.workspace_id, new_bindings
     ).items():
         after[str(run_id)]["carried_assignments"] = carried
-    before_snapshot = {"bindings": before}
+    before_snapshot: dict[str, object] = {"bindings": before}
     after_snapshot: dict[str, object] = {"bindings": after} if after else {}
     if new_units:
         before_snapshot["units"] = {str(row.id): None for row in new_units}
@@ -317,6 +319,13 @@ def bind_executions(
             str(row.id): {field: _json_value(getattr(row, field)) for field in UNIT_FIELDS}
             for row in new_units
         }
+    if planned:
+        db.flush()
+        prior, assigned = stage_conditions(
+            db, context, experiment, change_id, planned, lambda _: None
+        )
+        before_snapshot["assignments"] = prior
+        after_snapshot["assignments"] = assigned
     if changes and transition_allowed(experiment, "start"):
         started_before, started_after = apply_transition(db, experiment, {"action": "start"})
         before_snapshot.update(started_before)

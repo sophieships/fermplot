@@ -81,7 +81,15 @@ def _read(data: bytes, layout: lp.LayoutProfile, profile: str | None) -> Report:
             result = lp.execute(data, selected, timezone="UTC")
         if not result["success"]:
             return _refused(result["error_code"], result.get("error_context", {}))
-        count = result["metadata"]["accounting"]["rows_read"]
+        accounting = result["metadata"]["accounting"]
+        if groups := accounting.get("omissions"):
+            return {
+                "status": "preview",
+                "questions": ["omissions"],
+                "omitted_readings": sum(group["count"] for group in groups),
+                "cell": groups[0]["items"][0]["cell"],
+            }
+        count = accounting["rows_read"]
         # Side-by-side vessels share physical rows, unlike a series key in each row.
         rows = count if labels else rows + count
         for record in result["raw_records"]:

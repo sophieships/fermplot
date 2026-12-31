@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,6 +23,8 @@ import { type ChangeReason, toRequiredChangeReasonPayload } from '@/lib/change-r
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { RUN_DATA_REVISION_CHANNEL } from '@/lib/run-data-revision-sync';
+import { humanizeCode } from '@/lib/status';
+import { toast } from '@/lib/toast';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -44,6 +45,12 @@ interface Props {
   onChanged?: (revision: DataRevision) => void;
 }
 
+const sampleFields: Record<string, string> = {
+  volume_ml: 'volume (mL)',
+  sample_time_hours: 'elapsed time (h)',
+  sample_ts_utc: 'timestamp',
+};
+
 function Impact({ data }: { data: SourceImpact }) {
   return (
     <div className="space-y-2 rounded-md border p-3 text-sm">
@@ -51,6 +58,15 @@ function Impact({ data }: { data: SourceImpact }) {
       <div>
         {data.readings} readings · {data.samples} samples · {data.results} assay results
       </div>
+      {(data.cleared_samples ?? 0) > 0 && (
+        <div>
+          Samples staying in the run with fields cleared — {data.cleared_samples}
+          {' · '}
+          {data.cleared_fields
+            ?.map((field) => sampleFields[field] ?? humanizeCode(field))
+            .join(', ')}
+        </div>
+      )}
       {data.empty_metrics.length > 0 && (
         <div>Metrics left empty — {data.empty_metrics.join(', ')}</div>
       )}

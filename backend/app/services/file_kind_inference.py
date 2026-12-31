@@ -55,6 +55,8 @@ def infer_file_kind(text: str) -> SourceKind | None:
 
     A header that fits both parsers, or neither, identifies no kind: the person chooses.
     """
+    if "\x00" in text or "\ufffd" in text:
+        return None
     first, header = _header_rows(text)
     is_timeseries = header is not None and any(
         TIME_HOURS_HEADER.search(cell) or TIMESTAMP_HEADER.search(cell) for cell in header
@@ -78,12 +80,28 @@ def infer_reader(data: bytes) -> tuple[AssayReaderName | None, bool]:
     else:
         return None, False
     try:
+        if len(data) == FILE_KIND_SAMPLE_BYTES:
+            data = data[: max(data.rfind(b"\n"), data.rfind(b"\r")) + 1]
         return name, bool(reader.keys(data))
     except LayoutRefusal:
         return name, False
 
 
 FILE_KIND_SAMPLE_BYTES = 64 * 1024
+REACTOR_TERMS = (
+    "br",
+    "r",
+    "v",
+    "f",
+    "run",
+    "vessel",
+    "reactor",
+    "bioreactor",
+    "fermenter",
+    "tank",
+    "ferm",
+    "unit",
+)
 
 
 class FileKindInference(BaseModel):
