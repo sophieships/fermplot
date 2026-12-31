@@ -82,6 +82,8 @@ export interface CohortPanel {
   canUseRunAnnotations: boolean;
   code: string;
   name: string;
+  /** `name` before the method and basis that tell a treatment chart apart. */
+  metricName?: string;
   unit: string | null;
   series: CohortRunSeries[];
   excluded: CohortExclusion[];
@@ -117,6 +119,7 @@ export type CohortPlot = Pick<
   CohortPanel,
   | 'code'
   | 'name'
+  | 'metricName'
   | 'unit'
   | 'coordinateKey'
   | 'coordinateLabel'

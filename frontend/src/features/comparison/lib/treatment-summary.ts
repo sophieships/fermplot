@@ -1,6 +1,6 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
-import { frameAxisName } from '@/lib/series-identity';
+import { frameAxisName, withSuffix } from '@/lib/series-identity';
 import {
   comparisonRunNames,
   type TreatmentExclusion,
@@ -55,11 +55,12 @@ function metricPanels(
             .filter(Boolean)
             .join(' · ')
         : '';
-    const name = panel?.name ?? label;
     return {
       panelId,
       unit: identity.unit_symbol,
-      name: detail ? `${name} · ${detail}` : name,
+      name: detail
+        ? withSuffix(panel?.metricName ?? panel?.name ?? label, detail)
+        : (panel?.name ?? label),
       exclusions: new Map(
         (comparison.treatment_series ?? [])
           .filter((line) => line.panel_id === panelId)

@@ -129,6 +129,10 @@ function meanSeries(
   } satisfies CohortRunSeries;
 }
 
+function measuredBy({ panel }: TreatmentGrid): string {
+  return [panel.method, panel.basis].filter(Boolean).join(' · ');
+}
+
 function plottedUnit(grid: TreatmentGrid): string | null {
   return formatUnitSymbol(grid.panel.unit_symbol) ?? null;
 }
@@ -179,12 +183,15 @@ export function treatmentPanels(
       formatUnitSymbol(panelUnit(runIds.flatMap((id) => unitsByRun.get(id) ?? []))) ?? null;
     const visible = matching.filter((grid) => units === 'warn' || plottedUnit(grid) === majority);
     const hasChannels = visible.some(({ panel }) => panel.source_kind === 'timeseries');
+    const mixedMethods = new Set(visible.map(measuredBy)).size > 1;
     return visible.map((grid, index): CohortPanel => {
       const { frame, unit_symbol: unit, source_kind } = grid.panel;
       const anchor = frame === 'anchor_relative' ? comparison.event_alignment : null;
       const anchorKind = anchor?.event_kind;
       const anchorLabel = anchor?.label ?? (anchorKind ? humanizeCode(anchorKind) : undefined);
       const label = metricNameWithoutUnit(metric?.variable_display_name ?? metricCode, unit);
+      const metricName =
+        source_kind === 'assay' && hasChannels ? withSuffix(label, 'assay') : label;
       const tolerance = Math.max(
         0,
         ...grid.times.slice(1).map((time, i) => (time - grid.times[i]) / 2)
@@ -215,7 +222,8 @@ export function treatmentPanels(
       return {
         code: index === 0 ? metricCode : grid.panel_id,
         metricCode,
-        name: source_kind === 'assay' && hasChannels ? withSuffix(label, 'assay') : label,
+        name: withSuffix(metricName, mixedMethods ? measuredBy(grid) : ''),
+        metricName,
         unit,
         coordinateKey: frame,
         coordinateLabel: anchorLabel ? `Hours from ${anchorLabel}` : frameAxisName(frame),
