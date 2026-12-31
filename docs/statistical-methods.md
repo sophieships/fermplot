@@ -11,6 +11,55 @@ residual degrees of freedom, or required strata. Authoritative schemas, refusal 
 and numerical tolerances live in the backend modules and their `@pytest.mark.reference`
 tests.
 
+## Reference runs (golden batch)
+
+A workspace set stores the IDs of 1–11 selected runs. A separate target fills the
+last Compare slot. Each read uses one current snapshot. An archived member blocks the
+comparison until it is restored or the reader chooses another set. No saved treatment
+result or study model changes.
+
+- Match Compare panels by metric and version, unit, method, basis, channel or assay,
+  and elapsed or event-relative frame. Use good and suspect readings. Withhold a run
+  from a panel if the alignment cannot place it or multiple eligible series compete.
+- Evaluate differences at every actual target reading, before reducing the plot.
+  Interpolate between neighboring values by the two-node
+  [Lagrange formula](https://dlmf.nist.gov/3.3.E1). Never extrapolate or bridge
+  unavailable readings, conflicting duplicates or excluded quality. As in treatment
+  comparisons, break channel gaps over four times the median positive interval.
+  Assays follow sample collection times without a regular cadence assumption.
+  For channels classified at their recorded metric version as inlet gas setpoints
+  or feed rates, use the previous value within a valid bracket
+  ([zero-order hold](https://www.mathworks.com/help/ident/ug/input-intersample-behavior-for-continuous-time-estimation.html)).
+  Unclassified channels use linear interpolation even if their labels suggest steps.
+  A step from 2 to 8 can therefore differ from a straight line by up to 6 units.
+- The plot uses at most 1,000 grid points per panel. Use the union of sample times
+  when it fits and the regular treatment grid otherwise, reserving space for trace
+  endpoints and listed readings. Break the band unless at least three references
+  span the entire interval without a gap. Show up to 1,000 measured assay points per
+  trace, keeping bucket extrema on dense series.
+- Count distinct contributing references at each time. With three or more, show the
+  [median](https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm)
+  (average the middle two for even counts) and endpoints of the observed
+  [range](https://www.itl.nist.gov/div898/handbook/eda/section3/eda356.htm).
+  Three is a display convention so a middle observation can differ from both extremes.
+  With fewer, show individual traces only. The range describes this selection and
+  supplies no statistical control limits or quality decisions.
+- For assays, if either edge depends entirely on interpolated samples, group a
+  potential departure under **Between reference samples** with the bracketing times.
+  Exclude it from outside counts and markers. An observation tied at the edge
+  establishes it directly. For example, values 1 and 9 at 0 and 24 h interpolate to
+  5 at 12 h, but a measured 3 at 12 h alone cannot establish a departure.
+- Treat readings within four binary64 steps of the edge as equal. Measure the step
+  at the largest absolute value among the reading, edge and both endpoints of
+  every contributing linear interpolation. On a fall from 10 to 0 over 10 h,
+  rounding at the scale of 10 can affect the computed 0.1 at 9.9 h.
+  Count all remaining departures. In each panel show the 25 largest absolute
+  differences per group (earliest first on ties) and report how many remain.
+  Only the displayed outside readings receive markers.
+  The signed difference is the reading minus the nearest boundary. For example,
+  references 3, 5, 7 and 9 at 1 h give a median of 6 and a reading of 10 is 1 above.
+  At an unsupported time no difference is reported.
+
 ## Coding, conditioning, and linear algebra
 
 - **Factor coding and aliasing:** central composite designs code factorial points to `±1`

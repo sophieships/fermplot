@@ -35,6 +35,7 @@ SYSTEM_OPERATIONS = frozenset({SYSTEM_REFRESH_OPERATION})
 UNGATED_OPERATIONS = frozenset(
     {
         "delegated_credential.admin_revoke",
+        "reference_set.create",
         "experiment.create",
         "experiment.duplicate",
         "experiment.update",
