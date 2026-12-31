@@ -19,7 +19,9 @@ UNIT_CHARS = 50
 SERIES_LABEL_CHARS = 100
 
 ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other", "setpoint", "flag", "side", "labview_comment"]
+UnreadReason = Literal[
+    "constant", "text", "comment", "other", "setpoint", "flag", "side", "labview_comment"
+]
 TimestampFormat = Literal[
     "iso8601",
     "dd.mm.yyyy hh:mm:ss",

@@ -2,9 +2,8 @@
 
 import re
 
-from app.core.gas_references import is_setpoint_label
 from app.core.layout_profile.column_names import INSTRUMENT
-from app.core.layout_profile.proposal import Cell, Option, Question
+from app.core.layout_profile.proposal import Option, Question
 from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.time_typing import Cells, TimeTyping, is_number, time_role, type_time
@@ -76,38 +75,3 @@ def clocks_for(position: int, clocks: list[int]) -> list[int]:
     while run[-1] - 1 in clocks:
         run.append(run[-1] - 1)
     return sorted(run)
-
-
-def identifier_question(
-    constants: list[int],
-    clocks: list[int],
-    long: bool,
-    filled: list[Cells],
-    decimal: str,
-    header: tuple[str, ...],
-) -> Question:
-    named = {f"columns.{p}": {"role": "identifier"} for p in constants}
-    options = [Option("identifier", "Identifier", named)]
-    sets: dict[str, dict[str, dict[str, str | int]]] = {
-        k: {} for k in ("value", "setpoint", "unread")
-    }
-    evidence = []
-    for p in constants:
-        path = f"columns.{p}"
-        row, text = next(iter(filled[p]))
-        evidence.append(Cell(row + 1, p, text))
-        numeric = is_number(text, decimal)
-        if not numeric or long:
-            sets["unread"][path] = {"role": "unread", "reason": "other" if numeric else "text"}
-        else:
-            fitting = clocks_for(p, clocks)
-            if len(fitting) == 1:
-                sets["value"][path] = {"role": "value", "time_column": fitting[0]}
-            if is_setpoint_label(header[p]) or re.search(
-                r"(?<![a-z])target(?![a-z])", header[p], re.I
-            ):
-                sets["setpoint"][path] = {"role": "unread", "reason": "setpoint"}
-    options.extend(Option(key, key.title(), roles) for key, roles in sets.items() if roles)
-    return Question(
-        "", "identifier", tuple(constants), tuple(options), tuple(evidence), per_column=True
-    )

@@ -18,6 +18,7 @@ import {
   timeColumns,
 } from '../lib/layout-answers';
 import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
+import { LayoutDefaults } from './layout-defaults';
 import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
@@ -288,6 +289,14 @@ function ReviewBody({ review, ...props }: ReviewProps & { review: Review }) {
         blocks={stale ? [] : current?.preview.accounting?.block_sample}
         timeColumns={timeColumns(draft, proposal)}
       />
+      {review.tableConfirmed && (
+        <LayoutDefaults
+          proposal={proposal}
+          header={header?.cells ?? []}
+          answers={review.answers}
+          onAnswer={review.answer}
+        />
+      )}
       {proposal.questions
         .filter(
           (question) =>

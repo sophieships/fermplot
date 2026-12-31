@@ -39,7 +39,9 @@ def test_ambiguous_calendar_next_to_utc_clock_asks_for_order():
 def test_set_a_constant_target_aside_directly(label):
     data = f"Time (h),pH,{label}\n0,6,7\n1,8,7".encode()
     draft = propose(data)
-    (role,) = draft.questions
+    kept = execute(data, answer(draft, {}), timezone=None)
+    assert [r["value_numeric"] for r in kept["raw_records"]] == [6, 7, 8, 7]
+    (role,) = draft.defaults
     result = execute(data, answer(draft, {role.id: "setpoint"}), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [6, 8]
 

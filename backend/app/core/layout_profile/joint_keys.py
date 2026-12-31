@@ -59,7 +59,11 @@ class RowSelection:
         self.profile = profile
         self.missing = missing
         self._refuse = refuse
-        self.identifier_positions = profile.positions("identifier")
+        self.identifier_positions = [
+            p
+            for p, c in enumerate(profile.columns)
+            if c.role == "identifier" or c.role == "unread" and c.reason == "constant"
+        ]
         self.key_position = next(iter(profile.positions("series_key")), None)
         self.keys = joint_key(profile.columns)
         self.identifiers: dict[int, tuple[int, str]] = {}

@@ -140,8 +140,8 @@ def test_clock_choice_does_not_hide_missing_codes():
 def test_missing_codes_in_a_constant_column_offered_as_a_measurement():
     data = b"Time (h),pH,DO (%)\n0,6,-999\n1,7,-999"
     draft = propose(data)
-    role, missing = draft.questions
-    result = execute(data, answer(draft, {role.id: "value", missing.id: "omit"}), timezone=None)
+    (missing,) = draft.questions
+    result = execute(data, answer(draft, {missing.id: "omit"}), timezone=None)
     assert [r["value_numeric"] for r in result["raw_records"]] == [6, 7]
 
 

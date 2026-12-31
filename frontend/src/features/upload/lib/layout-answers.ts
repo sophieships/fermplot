@@ -147,6 +147,10 @@ export function draftLayout(proposal: LayoutProposal, answers: LayoutAnswers): L
       }
     }
   }
+  for (const decision of proposal.defaults ?? []) {
+    const option = decision.options.find((item) => item.id === answers[decision.id]);
+    if (option) Object.assign(fields, option.sets);
+  }
   const profile =
     unknownQuestion || unanswered || unreadable !== null ? null : profileDocument(fields);
   return { fields, profile, unreadable, unknownQuestion };

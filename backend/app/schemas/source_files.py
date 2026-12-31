@@ -142,6 +142,9 @@ class ProposalRead(Closed):
     fields: dict[str, Any]
     questions: list[QuestionRead]
     evidence: dict[str, list[SourceCellRead]]
+    defaults: list[QuestionRead] = Field(
+        default_factory=list, description="Editable choices, selected option first."
+    )
 
 
 class UnitRef(Closed):

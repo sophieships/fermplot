@@ -76,11 +76,25 @@ def test_bytes_holding_nul_are_refused_as_not_text() -> None:
 
 def test_constant_text_is_listed_without_a_question() -> None:
     data = _rows("Time (h),Site,Operator,Batch,pH", "0,Basel,Ann,B7,7.0", "1,Basel,Ann,B7,7.1")
-    drafted = answer(propose(data), {})
-    assert drafted == profile(
-        ["Time (h)", "Site", "Operator", "Batch", "pH"],
-        [HOURS, UNREAD_TEXT, UNREAD_TEXT, IDENTIFIER, value()],
+    draft = propose(data)
+    assert answer(draft, {}).positions("unread") == [1, 2, 3]
+    assert answer(draft, {"columns.3": "identifier"}).positions("identifier") == [3]
+    changed = data.replace(b"1,Basel", b"1,Paris")
+    assert (
+        execute(changed, answer(draft, {}), timezone=None)["error_code"]
+        == "layout_identifier_changed"
     )
+
+
+def test_constant_channels_are_read_in_full():
+    data = _rows("Time (h),T (°C),pH", "0,37.0,7", "1,37.0,7")
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    assert [(r["column_name"], r["value_numeric"]) for r in result["raw_records"]] == [
+        ("T (°C)", 37),
+        ("pH", 7),
+        ("T (°C)", 37),
+        ("pH", 7),
+    ]
 
 
 def test_a_date_order_both_readings_fit_is_asked() -> None:

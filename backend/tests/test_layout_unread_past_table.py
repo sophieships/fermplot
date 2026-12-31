@@ -205,13 +205,9 @@ CASES = {
     ),
     "a notes row past the table with one pH": (
         _elapsed([7.1] * 6),
-        [TEXT, TEXT, HOURS, None, HOURS, value(4), NOTE, NOTE],
-        [("identifier", (3,), ["Identifier", "Value"]), SERIES, FEED],
-        {
-            f"{ph},{key}": outcome
-            for ph, read in (("identifier", (3, 2, [4])), ("value", (3, 5, [4])))
-            for key, outcome in _by_run(read, (4, 3 if ph == "identifier" else 5, [4])).items()
-        },
+        [TEXT, TEXT, HOURS, value(2), HOURS, value(4), NOTE, NOTE],
+        [SERIES, FEED],
+        _by_run((3, 5, [4]), (4, 5, [4])),
     ),
     "a notes row past the table with changing pH": (
         _elapsed([7.1, 7.2, 7.3, 7.4, 7.5, 7.6]),

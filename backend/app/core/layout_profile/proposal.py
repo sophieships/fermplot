@@ -120,11 +120,13 @@ class Proposal:
             answer's ``sets`` replace them.
         questions: The questions whose answers complete the profile.
         evidence: The cells behind settled fields, by path.
+        defaults: Editable decisions already in fields. The first option is selected.
     """
 
     fields: Mapping[str, Any]
     questions: tuple[Question, ...]
     evidence: Mapping[str, tuple[Cell, ...]]
+    defaults: tuple[Question, ...] = ()
 
 
 def _invalid(message: str, **context: object) -> LayoutRefusal:
@@ -224,7 +226,7 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
             has no grammar 1 profile; ``layout_profile_invalid`` when the answered
             fields are not a grammar 1 profile.
     """
-    known = {question.id for question in proposal.questions}
+    known = {question.id for question in (*proposal.questions, *proposal.defaults)}
     unknown = sorted(set(answers) - known)
     if unknown:
         raise _invalid(f"No question has the id {echo(unknown[0])!r}", question=echo(unknown[0]))
@@ -238,6 +240,9 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
             if path.startswith("columns.") and "series" in value:
                 value = {**fields[path], **value}
             fields[path] = value
+    for decision in proposal.defaults:
+        if decision.id in answers:
+            fields.update(_applied(decision, answers[decision.id]))
     return parse_profile(canonical_bytes(_document(fields), UTF8_COMPACT))
 
 

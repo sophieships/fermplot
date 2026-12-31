@@ -40,7 +40,7 @@ TEXT = {"role": "unread", "reason": "text"}
 FEED = {"column": 1, "texts": ["BC12_Feed"]}
 STALE = {"column": 1, "texts": ["BC13_Feed", "BC12_Feed"]}
 CSV_FIND = ["Strain", "Sample", "Time (h)", "Glucose (g/L)", "Ethanol (g/L)"]
-CSV_COLUMNS = [TEXT, TEXT, HOURS, value(2), value(2)]
+CSV_COLUMNS = [{"role": "unread", "reason": "constant"}, TEXT, HOURS, value(2), value(2)]
 CSV_ROWS = [
     "BC12,BC12_1,0,40.1,0",
     "BC12,BC12_2,24,30.5,4.2",

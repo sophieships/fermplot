@@ -30692,6 +30692,14 @@
         "additionalProperties": false,
         "description": "The draft profile's settled fields by path, its questions and the cells behind it.",
         "properties": {
+          "defaults": {
+            "description": "Editable choices, selected option first.",
+            "items": {
+              "$ref": "#/components/schemas/QuestionRead"
+            },
+            "title": "Defaults",
+            "type": "array"
+          },
           "evidence": {
             "additionalProperties": {
               "items": {

@@ -148,7 +148,7 @@ def changed_labels(layout: LayoutProfile, rows: Iterable[Sequence[str]]) -> bool
         p
         for p, c in enumerate(layout.columns)
         if isinstance(c, UnreadColumn)
-        and c.reason == "text"
+        and c.reason in {"text", "constant"}
         or c.role in {"series_key", "identifier"}
     ]
     samples: dict[int, set[str]] = {
@@ -158,6 +158,12 @@ def changed_labels(layout: LayoutProfile, rows: Iterable[Sequence[str]]) -> bool
         and isinstance(c := layout.columns[p], UnreadColumn)
         and not c.repeated
     }
+    constants = {
+        p
+        for p in columns
+        if isinstance(c := layout.columns[p], UnreadColumn) and c.reason == "constant"
+    }
+    first: dict[int, str] = {}
     if not columns:
         return False
     for cells in rows:
@@ -169,6 +175,8 @@ def changed_labels(layout: LayoutProfile, rows: Iterable[Sequence[str]]) -> bool
             continue
         for p in columns:
             value = cells[p].strip()
+            if p in constants and value and first.setdefault(p, value) != value:
+                return True
             if _disposition(value) is not None and not any(
                 rule.column == p and rule.holds(value) for rule in rules
             ):

@@ -8,7 +8,6 @@ from typing import Any
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.clock_questions import (
     clocks_for,
-    identifier_question,
     process_time,
     resolve_temps,
 )
@@ -24,6 +23,12 @@ from app.core.layout_profile.column_names import (
     possible_key,
 )
 from app.core.layout_profile.columns import Timestamp
+from app.core.layout_profile.constant_columns import (
+    ambiguous_number,
+    constant,
+    constant_choices,
+    identifier_question,
+)
 from app.core.layout_profile.draft_rows import Filled
 from app.core.layout_profile.headerless import unnamed_proposal
 from app.core.layout_profile.label_review import Labels
@@ -118,14 +123,6 @@ class _Draft:
         per_column: bool = False,
     ) -> None:
         self.questions.append(Question("", kind, columns, tuple(options), evidence, per_column))
-
-    def _constant(self, position: int) -> bool:
-        cells = self.filled[position]
-        if len(cells) < 2:
-            return False
-        it = iter(cells)
-        first = next(it)[1]
-        return all(text == first for _, text in it)
 
     def _whole(self, position: int) -> bool:
         return all(text.lstrip("+-").isdigit() for _, text in self.filled[position])
@@ -259,7 +256,7 @@ class _Draft:
         if not tags and not loose and len(named) == 1:
             loose = [p for p in texts if p != unit]
         unit_in_header = any(trailing_unit(find[p]) for p in named)
-        settled = len(tags) == 1 and not self._constant(tags[0]) and len(named) == 1
+        settled = len(tags) == 1 and not constant(self.filled[tags[0]]) and len(named) == 1
         if settled and named == numbers and not loose and not unit_in_header:
             self.fields["shape"] = "long"
             self.evidence["shape"] = self._first(tags[0])
@@ -329,13 +326,13 @@ class _Draft:
             if p in self.quality.columns or (self.sheet.records and p == self.sheet.records.column):
                 self._set(p, _UNREAD_TEXT)
             elif VESSEL_NAME.fullmatch(header.split(" / ")[-1]):
-                self._set(p, {"role": "identifier"} if self._constant(p) else _UNREAD_TEXT)
+                self._set(p, {"role": "identifier"} if constant(cells) else _UNREAD_TEXT)
             elif (
                 SAMPLE_NAME.fullmatch(header)
                 or metadata(header)
                 or (
                     header.casefold() == "unit"
-                    and not self._constant(p)
+                    and not constant(cells)
                     and cells
                     and possible_key(header, cells)
                 )
@@ -351,7 +348,7 @@ class _Draft:
                 and all(is_number(t, self.decimal) or t.casefold() == "bad input" for _, t in cells)
             ):
                 numbers.append(p)
-            elif self._constant(p) and is_number(next(iter(cells))[1], self.decimal):
+            elif ambiguous_number(self.sheet, p, cells, self.decimal):
                 constants.append(p)
             elif not cells:
                 empty.append(p)
@@ -361,7 +358,7 @@ class _Draft:
                 texts.append(p)
         process_time(self.sheet, self.filled, self.decimal, typings, self.questions)
         resolve_temps(typings, numbers, self.sheet, self.decimal)
-        still = [p for p in typings if self._constant(p)]
+        still = [p for p in typings if constant(self.filled[p])]
         if len(still) < len(typings):
             constants = sorted([*constants, *still])
             typings = {p: typing for p, typing in typings.items() if p not in still}
@@ -399,7 +396,6 @@ class _Draft:
                     long,
                     self.filled,
                     self.decimal,
-                    self.find,
                 )
             )
         if self.mixed:
@@ -468,4 +464,5 @@ def propose_sheet(sheet: Sheet) -> Proposal:
         return across_question(
             draft, sheet.across, sheet.leading, getattr(sheet.container, "sheet", None)
         )
-    return builder.quality.apply(vessel_choices(draft, sheet))
+    draft = builder.quality.apply(vessel_choices(draft, sheet))
+    return constant_choices(draft, sheet, builder.filled, builder.quality.columns, builder.decimal)
