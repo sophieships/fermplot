@@ -1,10 +1,7 @@
 # fermPlot scientific methods
 
-Published equations, conventions, and literature references behind fermPlot's scalar,
-reactor-balance, off-gas, and bioreactor-scale calculations. Statistical modeling and
-design-of-experiments methods live in [`docs/statistical-methods.md`](statistical-methods.md).
-Authoritative input schemas, refusal codes, and edge-case rules live in the backend
-services and their `@pytest.mark.reference` tests.
+See also [statistical methods and experimental design](statistical-methods.md).
+Backend services and their `reference` tests define input and refusal rules.
 
 ## Incomplete time-series imports
 
@@ -79,6 +76,9 @@ and moments in exact rationals before a single final binary64 rounding.
   how treatment lines, requested times and saved results use readings. Interpolation
   follows [NIST DLMF 3.3.E14][dlmf-3-3-14] and the summaries follow
   [NIST/SEMATECH][nist-eda352] ([scale][nist-eda356]).
+
+- **Run ranking (`competition:v1`):** rank = 1 + the count of strictly better
+  values in one column ([SciPy rankdata, min](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.rankdata.html)).
 
 ## Reactor material balances
 

@@ -12,6 +12,7 @@ from typing import Any
 from xlsxwriter import Workbook
 
 from app.kernel.refusals import Refusal, RefusalKind
+from app.schemas.meeting_sheet import MeetingSheet
 from app.services.channel_fetch import EPOCH, MICROSECOND
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -96,6 +97,7 @@ class ExcelData:
 
     def __init__(self, spool: sqlite3.Connection, version: str) -> None:
         self.spool = spool
+        self.meeting: MeetingSheet | None = None
         self.summary: list[dict[str, Any]] = []
         self.about: list[tuple[str, object]] = [
             ("fermPlot", version),
@@ -298,6 +300,10 @@ class ExcelData:
         summary = Sheet(book, "Summary", headers or ["Run"], notices)
         for row in self.summary:
             summary.append(row.get(key) for key in headers)
+        if self.meeting:
+            table = Sheet(book, "Meeting table", [*self.meeting.headers, "Run ID"], notices)
+            for row, run_id in zip(self.meeting.rows, self.meeting.run_ids, strict=True):
+                table.append([*row, run_id])
         names = [row["Run"] for row in self.summary]
         for kind in ("Online", "Offline"):
             self._readings(book, kind, names, notices)

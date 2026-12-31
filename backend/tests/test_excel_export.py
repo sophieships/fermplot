@@ -204,6 +204,27 @@ def _comparison_book(study, **options):
     return load_workbook(BytesIO(response.content))
 
 
+def test_displayed_table_retains_typed_numbers_and_literal_sources(series_study):
+    ids = list(map(str, series_study.run_ids))
+    request = {
+        "comparison": {"series_representation": "acquisition-v2", "run_ids": ids},
+        "meeting": {
+            "headers": ["Run", "Peak", "Source"],
+            "run_ids": ids[::-1],
+            "rows": [["=label", 3.346, "Assay"] for _ in ids],
+        },
+    }
+    path = "/api/runs/export.xlsx"
+    response = series_study.client.post(path, json=request)
+    assert response.status_code == 200, response.text
+    book = load_workbook(BytesIO(response.content))
+    sheet = book["Meeting table"]
+    assert sheet["A2"].data_type == "s"
+    assert list(sheet.values)[1] == ("=label", 3.346, "Assay", ids[-1])
+    request["meeting"]["rows"].pop()
+    assert series_study.client.post(path, json=request).status_code == 422
+
+
 def test_absolute_comparison_includes_both_clocks(series_study):
     book = _comparison_book(series_study, alignment="absolute")
     row = list(book["Online tidy"].values)[3]

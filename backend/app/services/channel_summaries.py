@@ -38,4 +38,8 @@ def summarize_readings(
         max=float(values.max()),
         mean=math.fsum(values.tolist()) / values.size,
         last_tie_count=tie_count,
+        first_hours=float(times.min()),
+        last_hours=float(times.max()),
+        min_hours=float(times[values == values.min()].min()),
+        max_hours=float(times[values == values.max()].min()),
     )
