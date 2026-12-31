@@ -74,6 +74,8 @@ export function FileDropZone({
 
   return (
     <div
+      role="group"
+      aria-label="File upload"
       onDragOver={(event) => drag(event, true)}
       onDragLeave={(event) => drag(event, false)}
       onDrop={(event) => {

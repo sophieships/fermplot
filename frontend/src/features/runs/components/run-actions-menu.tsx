@@ -11,7 +11,6 @@ import {
   IconWind,
 } from '@tabler/icons-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { Button } from '@/components/ui/button';
 import {
@@ -40,6 +39,7 @@ import {
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
+import { toast } from '@/lib/toast';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useRunCommand } from '../hooks/use-run-command';
 import {
