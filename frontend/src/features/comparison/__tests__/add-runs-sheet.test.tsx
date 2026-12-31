@@ -5,6 +5,7 @@ import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { testQueryWrapper } from '@/__tests__/query-client';
+import { renderApp } from '@/__tests__/test-app';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
 import type { components } from '@/lib/api/generated/openapi';
 import { AddRunsSheet } from '../components/add-runs-sheet';
@@ -481,11 +482,16 @@ describe('the run library behind the sheet', () => {
     await waitFor(() => expect(api.requestsTo('get', RUNS).length).toBeGreaterThan(before));
   });
 
-  it('says the search matched nothing, rather than drawing nothing', async () => {
+  it('offers upload when there are no runs to choose', async () => {
     api.on('get', RUNS, runPage([]));
-    renderSheet(cohortOf(1));
-
-    expect(await screen.findByText('No run matches these filters.')).toBeInTheDocument();
+    await renderApp(
+      <AddRunsSheet open onOpenChange={vi.fn()} cohort={[]} cap={CAP} onApply={vi.fn()} />,
+      { auth: { role: 'technician' } }
+    );
+    expect(await screen.findByRole('link', { name: 'Upload a file' })).toHaveAttribute(
+      'href',
+      '/upload'
+    );
   });
 
   it('names the status filter in words rather than its stored value', async () => {

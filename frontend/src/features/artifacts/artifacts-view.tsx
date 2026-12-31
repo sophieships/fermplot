@@ -226,7 +226,7 @@ export default function ArtifactsView() {
                   ? 'No artifact matched in the pages read so far. Load more to keep looking.'
                   : narrowed
                     ? 'No artifact in this workspace matches these filters.'
-                    : 'No artifact has been saved in this workspace yet.'}
+                    : 'Save plots and tables as artifacts to use them on boards and in reports.'}
               </p>
             ) : null}
           </div>

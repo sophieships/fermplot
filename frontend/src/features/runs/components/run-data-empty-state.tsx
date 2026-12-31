@@ -6,23 +6,27 @@ import { Button } from '@/components/ui/button';
 export function RunDataEmptyState({
   runId,
   hasVariables,
+  withheld,
 }: {
   runId: string;
   hasVariables: boolean;
+  withheld: boolean;
 }) {
   return (
     <EmptyState
       className="rounded-lg border border-dashed bg-card"
       icon={IconChartLine}
-      title="No measurements yet"
+      title={withheld ? 'No readings available to plot' : 'No measurements yet'}
       description={
-        hasVariables
-          ? 'The reactor export has not been ingested, or every point was curated out.'
-          : 'This run produced no mapped columns.'
+        withheld
+          ? 'Readings were withheld. Open the notice above for the affected measurements and check their units in Mappings.'
+          : hasVariables
+            ? 'The reactor export has not been ingested, or every point was curated out.'
+            : 'This run produced no mapped columns.'
       }
       action={
         <Button asChild size="sm">
-          {hasVariables ? (
+          {hasVariables || withheld ? (
             <Link to="/runs/$id" params={{ id: runId }} search={{ tab: 'mappings' }}>
               Review column mapping
             </Link>

@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -14,10 +15,14 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { useSourceProfilePages } from './hooks/use-source-profiles';
 
 export default function SourceProfilesView() {
   const query = useSourceProfilePages();
+  const { principal } = useCurrentUser();
+  const canUpload = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const profiles = query.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
@@ -34,6 +39,22 @@ export default function SourceProfilesView() {
         )}
         {query.isPending ? (
           <Skeleton className="h-40 w-full" />
+        ) : query.isSuccess && profiles.length === 0 ? (
+          <EmptyState
+            title="No source profiles yet"
+            description={
+              canUpload
+                ? 'Save a file layout for repeat uploads. Choose “Another layout, reviewed” when you upload a file.'
+                : 'Source profiles store the column names and units for repeat uploads.'
+            }
+            action={
+              canUpload && (
+                <Button asChild>
+                  <Link to="/upload">Upload an example file</Link>
+                </Button>
+              )
+            }
+          />
         ) : (
           <Table>
             <TableHeader>
@@ -64,9 +85,6 @@ export default function SourceProfilesView() {
               ))}
             </TableBody>
           </Table>
-        )}
-        {query.isSuccess && profiles.length === 0 && (
-          <p className="text-muted-foreground py-6 text-sm">No source profiles.</p>
         )}
         {query.hasNextPage && (
           <Button

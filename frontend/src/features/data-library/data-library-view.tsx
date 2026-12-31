@@ -147,12 +147,23 @@ function DataLibraryContent(): React.ReactElement {
       />
     );
   } else if (jobs.length === 0 && filenameSearch) {
-    sources = <EmptyState icon={IconDatabase} title="No matching filenames" />;
+    sources = (
+      <EmptyState
+        icon={IconDatabase}
+        title="No matching filenames"
+        action={
+          <Button variant="outline" onClick={() => write({ search: null, page: null })}>
+            Clear search
+          </Button>
+        }
+      />
+    );
   } else if (jobs.length === 0) {
     sources = (
       <EmptyState
         icon={IconDatabase}
-        title="Nothing ingested yet"
+        title="No files uploaded yet"
+        description="Find original files and check the status of each upload here."
         action={
           <Button asChild size="sm">
             <Link to="/upload">

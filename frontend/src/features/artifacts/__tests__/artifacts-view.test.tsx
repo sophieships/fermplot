@@ -23,7 +23,9 @@ describe('artifacts list', () => {
   it('offers a viewer no way to create an artifact', async () => {
     await openList({ role: 'viewer' });
     expect(
-      await screen.findByText('No artifact has been saved in this workspace yet.')
+      await screen.findByText(
+        'Save plots and tables as artifacts to use them on boards and in reports.'
+      )
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New artifact' })).not.toBeInTheDocument();
   });
@@ -36,7 +38,9 @@ describe('artifacts list', () => {
   it('reports an empty workspace rather than an empty table', async () => {
     await openList();
     expect(
-      await screen.findByText('No artifact has been saved in this workspace yet.')
+      await screen.findByText(
+        'Save plots and tables as artifacts to use them on boards and in reports.'
+      )
     ).toBeInTheDocument();
   });
 
@@ -55,7 +59,7 @@ describe('artifacts list', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(
-      screen.queryByText('No artifact has been saved in this workspace yet.')
+      screen.queryByText('Save plots and tables as artifacts to use them on boards and in reports.')
     ).not.toBeInTheDocument();
 
     const reads = api.requestsTo('get', ARTIFACTS).length;

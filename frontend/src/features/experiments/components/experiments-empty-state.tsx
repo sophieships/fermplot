@@ -9,6 +9,7 @@ export function ExperimentsOnboarding() {
       className="bg-card rounded-lg border border-dashed"
       icon={IconFlask}
       title="No experiments yet"
+      description="Group related runs to compare conditions and results."
       action={<ExperimentAuthoring />}
       data-testid="experiments-onboarding"
     />

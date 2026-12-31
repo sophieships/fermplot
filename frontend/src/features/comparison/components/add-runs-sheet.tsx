@@ -42,6 +42,7 @@ import {
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CohortTreatment } from '../lib/compare-treatments';
 import type { CohortRun } from './cohort-strip';
+import { EmptyRunLibrary } from './compare-states';
 
 /** A Radix Select item may not hold the empty string, so "no filter" is a word. */
 const ANY = 'any';
@@ -322,9 +323,14 @@ export function AddRunsSheet({
           ) : library.loading ? (
             <ResultsSkeleton />
           ) : library.runs.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              No run matches these filters.
-            </p>
+            <EmptyRunLibrary
+              filtered={Boolean(library.settledSearch || Object.keys(query).length)}
+              onClear={() => {
+                setFilters(NO_FILTERS);
+                library.setSearch('');
+                changePage(0);
+              }}
+            />
           ) : (
             <div>
               <div className="flex min-h-[26px] items-center gap-1.5 text-xs font-medium text-muted-foreground">

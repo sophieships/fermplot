@@ -887,6 +887,16 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
 
   beforeEach(() => serveData(({ query }) => runData(withheld, query)));
 
+  it('points to mappings when all uploaded readings were withheld', async () => {
+    serveData(runData({ assays: [], variables: [], eligibility_exclusions: [withheldOd600] }));
+    await renderTab();
+    expect(await screen.findByText('No readings available to plot')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Review column mapping' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('tab=mappings')
+    );
+  });
+
   it('keeps the metric on the chip bar and says why its results are withheld', async () => {
     await renderTab(search);
 
