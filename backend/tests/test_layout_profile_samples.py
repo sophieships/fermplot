@@ -166,7 +166,7 @@ def test_a_series_select_reads_only_the_selected_vessel():
 @pytest.mark.parametrize(
     ("data", "code", "cell"),
     [
-        (b"S1,0,10.00%,1,\n", "value_not_numeric", (2, "Glucose (g/L)", "value", "10.00%")),
+        (b"S1,0,10.00%,1,\n", "layout_display_scaled", (2, "Glucose (g/L)", "value", "10.00%")),
         (b",0,5.1,1,\n", "layout_sample_code_missing", (2, "Sample", "sample_code", "")),
         (b"S1,,5.1,,\n", "time_missing", (2, "Time (h)", "time_hours", "")),
         (b"S1,1 h,5.1,,\n", "time_not_numeric", (2, "Time (h)", "time_hours", "1 h")),
@@ -448,3 +448,16 @@ def test_nondetects_stay_in_the_sample_report_without_becoming_zero():
         ("R2C3", "n.d."),
         ("R3C3", "<LOD"),
     ]
+
+
+def test_early_non_detects_count_as_read_and_declared_markers_take_priority():
+    data = b"Sample,Time (h),Glucose (g/L)\nA,0,n.d.\nB,1,n.d.\nC,2,0.9\n"
+    for missing in [(), ("n.d.",)]:
+        layout = _samples(
+            ["Sample", "Time (h)", "Glucose (g/L)"],
+            [SAMPLE_CODE, HOURS, analyte("glucose")],
+            missing=missing,
+        )
+        assay = read_samples(data, layout, timezone=None)
+        assert [r.value for r in assay.rows] == [0.9]
+        assert [g["count"] for g in assay.omissions] == ([] if missing else [2])

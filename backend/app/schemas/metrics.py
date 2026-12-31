@@ -13,6 +13,7 @@ from app.schemas.common import JsonInteger, ResponseModel, StrictNumber
 from app.services.quality_rules import validate_rule_configs
 
 Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
+MetricName = Annotated[str, Field(min_length=1, max_length=100, pattern=r"\S")]
 AnalysisRole = Literal["biomass", "product", "substrate", "peak"]
 
 
@@ -54,7 +55,7 @@ class MetricBase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str = Field(..., max_length=100)
+    display_name: MetricName
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -100,7 +101,7 @@ class MetricUpdate(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str | MISSING = Field(MISSING, max_length=100)
+    display_name: MetricName | MISSING = MISSING
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -143,7 +144,7 @@ class MetricResponse(MetricBase, ResponseModel):
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
-    display_name: str = Field(..., validation_alias="name")
+    display_name: str = Field(min_length=1)
     validation_min: Optional[float] = Field(None, validation_alias="valid_range_min")
     validation_max: Optional[float] = Field(None, validation_alias="valid_range_max")
     id: UUID
@@ -199,7 +200,7 @@ class MetricListItem(ResponseModel):
 
     id: UUID
     code: str = Field(..., min_length=1)
-    display_name: str = Field(..., validation_alias="name", min_length=1)
+    display_name: str = Field(min_length=1)
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
     method: Optional[str] = Field(None, max_length=100)

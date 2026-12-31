@@ -36,12 +36,40 @@ def omission_page(groups: list[dict[str, Any]], offset: int) -> list[dict[str, A
     """Bound evidence per reason while keeping totals and common markers across pages."""
     page = []
     for group in groups:
+        if "common" in group:
+            page.append(group)
+            continue
         items = group["items"]
-        counts = Counter((item["channel"], item["text"]) for item in items)
+        counts: Counter[tuple[str, str]] = Counter()
+        shown = []
+        index = 0
+        for item in items:
+            first = item["row"]
+            n = item.get("end_row", first) - first + 1
+            counts[item["channel"], item["text"]] += n
+            for i in range(max(0, offset - index), min(n, offset - index + 50)):
+                cell = item["cell"]
+                row = first + i
+                if i:
+                    cell = (
+                        cell.removesuffix(str(first)) + str(row)
+                        if group["sheet"]
+                        else cell.replace(f"R{first}C", f"R{row}C")
+                    )
+                shown.append(
+                    dict(
+                        row=row,
+                        cell=cell,
+                        channel=item["channel"],
+                        text=item["text"],
+                        time_text=item["times"][i] if "times" in item else item["time_text"],
+                    )
+                )
+            index += n
         common = [
             {"channel": channel, "text": text[:100], "count": count}
             for (channel, text), count in counts.most_common(10)
             if count > 1
         ]
-        page.append({**group, "items": items[offset : offset + 50], "common": common})
+        page.append({**group, "items": shown, "common": common})
     return page

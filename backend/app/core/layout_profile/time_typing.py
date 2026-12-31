@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date
+from itertools import islice
 from typing import Any, get_args
 
 from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, read_time, read_value
@@ -15,11 +16,13 @@ from app.core.layout_profile.columns import (
     Timestamp,
     TimestampFormat,
 )
+from app.core.layout_profile.draft_rows import Filled
 from app.core.layout_profile.numbers import ungroup
 from app.core.layout_profile.proposal import Cell, Option, Question, QuestionKind
 from app.core.layout_profile.sniff import TIMEISH
 from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
 
+Cells = list[tuple[int, str]] | Filled
 EVIDENCE_CELLS = 3
 UNREAD_OTHER = {"role": "unread", "reason": "other"}
 _TIME_NAME = re.compile(
@@ -93,7 +96,7 @@ def is_number(text: str, decimal: str) -> bool:
     return True
 
 
-def _fits(encoding: TimeEncoding, cells: list[tuple[int, str]], decimal: str) -> int:
+def _fits(encoding: TimeEncoding, cells: Cells, decimal: str) -> int:
     fitting = 0
     for index, text in cells:
         try:
@@ -106,7 +109,7 @@ def _fits(encoding: TimeEncoding, cells: list[tuple[int, str]], decimal: str) ->
     return fitting
 
 
-def _swapped_fits(form: TimestampFormat, cells: list[tuple[int, str]]) -> bool:
+def _swapped_fits(form: TimestampFormat, cells: Cells) -> bool:
     for _, text in cells:
         match = TIMESTAMP_PATTERNS[form].fullmatch(text)
         assert match is not None
@@ -128,7 +131,7 @@ def _date_order(form: TimestampFormat, shown: _Shown) -> TimeTyping:
     return TimeTyping(None, "date_order", (day, month), shown, written)
 
 
-def _encodings(cells: list[tuple[int, str]], decimal: str, shown: _Shown) -> TimeTyping:
+def _encodings(cells: Cells, decimal: str, shown: _Shown) -> TimeTyping:
     choices = [Choice("unread", "Not a time column", UNREAD_OTHER)]
     counts = {
         "elapsed_hms": ("h:mm:ss", sum(_HMS.fullmatch(text) is not None for _, text in cells)),
@@ -145,7 +148,7 @@ def _encodings(cells: list[tuple[int, str]], decimal: str, shown: _Shown) -> Tim
 
 
 def _elapsed(
-    header: str, unit_cell: str | None, cells: list[tuple[int, str]], decimal: str, shown: _Shown
+    header: str, unit_cell: str | None, cells: Cells, decimal: str, shown: _Shown
 ) -> TimeTyping:
     stated = (header_unit(header), None if unit_cell is None else time_unit(unit_cell))
     named = {unit for unit in stated if unit is not None}
@@ -161,9 +164,9 @@ def _elapsed(
     return TimeTyping(None, "elapsed_unit", choices, shown, Elapsed(kind="elapsed", unit="h"))
 
 
-def _hms(matches: list[re.Match[str]], shown: _Shown) -> TimeTyping:
+def _hms(past_day: bool, shown: _Shown) -> TimeTyping:
     encoding = ElapsedHms(kind="elapsed_hms")
-    if any(int(match[1]) >= 24 for match in matches):
+    if past_day:
         return TimeTyping(encoding, evidence=shown)
     choices = (
         Choice("elapsed_hms", "Elapsed h:mm:ss", time_role(encoding)),
@@ -176,7 +179,7 @@ def _hms(matches: list[re.Match[str]], shown: _Shown) -> TimeTyping:
 def type_time(
     position: int,
     header: str,
-    cells: list[tuple[int, str]],
+    cells: Cells,
     decimal: str,
     unit_cell: str | None,
 ) -> TimeTyping | None:
@@ -191,16 +194,22 @@ def type_time(
     """
     if not cells:
         return None
-    shown = tuple(Cell(index + 1, position, text) for index, text in cells[:EVIDENCE_CELLS])
+    shown = tuple(Cell(index + 1, position, text) for index, text in islice(cells, EVIDENCE_CELLS))
+    first = [next(iter(cells))]
     for form in _FORMATS:
         encoding = Timestamp(kind="timestamp", format=form)
-        if _fits(encoding, cells[:1], decimal) and _fits(encoding, cells, decimal) == len(cells):
+        if _fits(encoding, first, decimal) and _fits(encoding, cells, decimal) == len(cells):
             if form != "iso8601" and _swapped_fits(form, cells):
                 return _date_order(form, shown)
             return TimeTyping(encoding, evidence=shown)
-    matches = [_HMS.fullmatch(text) for _, text in cells]
-    if all(matches):
-        return _hms([match for match in matches if match is not None], shown)
+    past_day = False
+    for _, text in cells:
+        match = _HMS.fullmatch(text)
+        if not match:
+            break
+        past_day |= int(match[1]) >= 24
+    else:
+        return _hms(past_day, shown)
     named = _TIME_NAME.search(header) is not None
     stamped = _STAMP_NAME.search(header) is not None
     if all(is_number(text, decimal) for _, text in cells):

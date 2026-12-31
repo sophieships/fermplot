@@ -173,7 +173,13 @@ export default function FileUpload({
   }, []);
 
   const firstFile = selectedFiles[0] ?? null;
-  const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
+  const {
+    choices: readChoices,
+    readAs,
+    setReadAs,
+    inferring,
+    suggestion,
+  } = useReadChoices(firstFile);
 
   function addFiles(files: File[]): void {
     setSelectedFiles((prev) => [...prev, ...files]);
@@ -305,6 +311,7 @@ export default function FileUpload({
             readAs={readAs}
             onReadAsChange={setReadAs}
             inferring={inferring}
+            suggestion={suggestion}
             locked={destinationLocked}
             timezone={selectedTimezone}
             onTimezoneChange={setSelectedTimezone}
@@ -469,7 +476,7 @@ export default function FileUpload({
                 </p>
               ) : null}
               <div className="flex justify-between">
-                <span className="text-current/80">Rows Processed:</span>
+                <span className="text-current/80">Input rows</span>
                 <span className="font-mono">{jobDetail.result.rows_processed}</span>
               </div>
               <div className="flex justify-between">

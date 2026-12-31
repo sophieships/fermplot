@@ -1,6 +1,7 @@
 import { IconArrowsLeftRight } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import type * as React from 'react';
+import { DownloadExcel } from '@/components/download-excel';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -109,6 +110,7 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
             <IconArrowsLeftRight aria-hidden="true" />
             Compare
           </Button>
+          <DownloadExcel selection={[run.id]} />
           <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
           <RunActionsMenu run={run} onArchived={onArchived} workspaceRole={workspaceRole} />
         </div>

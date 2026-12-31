@@ -8,27 +8,9 @@ services and their `@pytest.mark.reference` tests.
 
 ## Incomplete time-series imports
 
-A reviewed layout keeps each usable reading on its own clock. When a cell cannot be
-read, the file must still yield readings on more than half the selected rows with
-nonblank measurements. A tie or minority may describe a different part of the run.
-Blank rows and rows outside the selection provide no evidence of coverage. A clock
-restart or a change of vessel still requires a corrected layout.
-
-The preview, run sources and every export manifest list omitted readings by reason with their
-original text and coordinates. A missing timestamp cannot be localized to a calculation
-window. The affected channel is therefore withheld across its full span from response and
-balance inputs, run summaries, growth fits, gas and scale calculations and comparisons.
-An omitted peak could otherwise lower a maximum by the entire observed range. No value
-is imputed. Unaffected channels retain their original values.
-
-Reviewed layouts accept groups of three digits before the declared decimal separator.
-A single group like `1,234` needs explicit approval before the separator is removed.
-Excel stores a percentage as a fraction. A stored 0.29 displayed as 29% contributes 29
-percentage points in unit `%`. Text such as `29%` already states percentage points.
-Plain cells among Excel percentages are withheld. In time series,
-`<0.05` and `n.d.` mark unavailable readings with their original text in the omission
-report. Neither a detection limit nor zero replaces the missing value. Assays retain
-numeric censoring bounds and list non-detects.
+Calculations withhold channels with missing readings identified during layout import.
+See [import methods](import-methods.md) for coverage, number formats and how omissions
+affect reported results.
 
 ## Scalar methods
 
@@ -123,8 +105,11 @@ consumed, and ratios of concentration differences are not yields.
   using prior harvest concentration at `final_harvest` and pre-harvest working volume
   `V_final`: `final_pre_harvest` (`/ (V_final · Δt)`), `culture_average` (adding back
   samples and partial harvests, `/ ∫ V(t) dt`), `production_phase` (from a chosen start
-  event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). Continuous and
-  perfusion runs refuse. `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
+  event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). The
+  `final_pre_harvest`, `production_phase` and `whole_cycle` variants add back product
+  removed in partial harvests during the calculation interval and exclude product
+  removed in analytical samples. Continuous and perfusion runs refuse.
+  `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
   `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all
   four variants, volumes after the last of these before `final_harvest` exclude the final

@@ -1,5 +1,7 @@
 # fermPlot
 
+[Install fermPlot for your lab](docs/self-host.md) · Docker on Linux or Mac, no build required.
+
 [![Checks on main](https://img.shields.io/github/checks-status/sophieships/fermplot/main?label=checks%20on%20main)](https://github.com/sophieships/fermplot/commits/main)
 [![Release](https://img.shields.io/github/v/release/sophieships/fermplot)](https://github.com/sophieships/fermplot/releases/latest)
 [![Coverage](https://codecov.io/gh/sophieships/fermplot/graph/badge.svg?branch=main)](https://app.codecov.io/gh/sophieships/fermplot)

@@ -18,6 +18,7 @@ from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     Acquisition,
     CurationAction,
+    DataSource,
     IngestionJob,
     MeasurementChannel,
     MeasurementPointOverride,
@@ -128,10 +129,16 @@ class ChannelStats:
 def _import_gap() -> Exists:
     return (
         select(IngestionJob.id)
+        .join(DataSource, DataSource.id == IngestionJob.data_source_id)
+        .correlate(MeasurementChannel, MeasurementType)
         .where(
-            IngestionJob.id == MeasurementChannel.ingestion_job_id,
-            IngestionJob.step_details["parse"]["omitted_channels"].op("?")(
+            DataSource.run_id == MeasurementChannel.run_id,
+            IngestionJob.status == "completed",
+            IngestionJob.step_details["parse"]["omitted_channels"].bool_op("?")(
                 MeasurementChannel.column_name
+            )
+            | IngestionJob.step_details["parse"]["omitted_metrics"].bool_op("?")(
+                MeasurementType.code
             ),
         )
         .exists()

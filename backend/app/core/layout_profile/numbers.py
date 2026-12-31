@@ -60,3 +60,18 @@ def looks_measured(text: str, decimal: str) -> bool:
         return True
     comma, point = number_formats(text)
     return point if decimal == "." else comma
+
+
+_SUFFIX = re.compile(
+    r"(?:\s+(?P<scale>[x×]\s*\d+(?:[.,]\d+)?)|(?<=[)\]])\s+(?P<repeat>\d+))$", re.I
+)
+
+
+def header_parts(header: str) -> tuple[str, str | None, str | None]:
+    """Separate a display scale and repeat number without changing a reported value."""
+    repeat = scale = None
+    while match := _SUFFIX.search(header):
+        repeat = match["repeat"] or repeat
+        scale = match["scale"] or scale
+        header = header[: match.start()].strip()
+    return header, repeat, scale

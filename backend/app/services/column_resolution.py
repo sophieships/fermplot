@@ -106,6 +106,8 @@ def resolve_column(
     """
     label = producer.column_label(column_name)
     result = metrics.resolve(label)
+    if unit_symbol == "vvm" and result.metric is not None and result.metric.code == "airflow_lpm":
+        result = metrics.resolve("airflow_vvm")
 
     def resolve(name: str) -> HeaderResolution:
         return _header_resolution(name, result if name == label else metrics.resolve(name))
