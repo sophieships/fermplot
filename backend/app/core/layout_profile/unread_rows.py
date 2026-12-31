@@ -219,7 +219,7 @@ class Omissions:
         *,
         label: bool = False,
     ) -> None:
-        if not label:
+        if key[0] == "source_excluded" and not label:
             self.channels.add(channel)
         group = self._group(*key, where)
         group["count"] += 1

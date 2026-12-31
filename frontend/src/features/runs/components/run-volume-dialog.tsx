@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -32,6 +31,7 @@ import {
 import { isAPIError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { runKeys } from '@/lib/run-query-keys';
+import { toast } from '@/lib/toast';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal, VOLUME_DENIED } from '../lib/run-write';
 import {

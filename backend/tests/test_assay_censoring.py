@@ -444,3 +444,22 @@ def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twic
     assert response.status_code == 200, response.text
     [cell] = response.json()["at_time_results"]
     assert (cell["series_count"], cell["value"]) == (1, 1.0)
+
+
+@pytest.mark.parametrize(("censored", "expected"), [(0, 7.4), (1, None)])
+def test_a_last_sample_cannot_be_replaced_by_an_earlier_number(scalar_fixture, censored, expected):
+    fixture = scalar_fixture
+    payload = fixture.spec.model_dump(mode="json")
+    payload["input"] = {
+        "metric_id": str(fixture.spec.input.metric_id),
+        "source_kind": "assay_results",
+        "assay_method": "analyser",
+    }
+    payload["calculation"] = {"method": "last:v1"}
+    fixture.spec = ScientificSpecV1.model_validate(payload)
+    ids = _analyser_results(fixture, [(0.0, 0.05), (72.0, 7.4)])
+    _censor(ids[censored], "left", session=partial(Session, fixture.engine))
+    prepared, _ = prepare(fixture)
+    result = prepared.context.result
+    assert result.value == expected
+    assert result.reason == ("result_censored" if expected is None else None)

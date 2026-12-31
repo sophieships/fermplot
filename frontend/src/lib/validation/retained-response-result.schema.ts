@@ -24,6 +24,8 @@ export const ReasonCodeSchema = z.enum([
   'native_time_frame_incompatible',
   'no_eligible_observations',
   'no_candidate_within_tolerance',
+  'assay_not_detected',
+  'result_censored',
   'non_finite_value',
   'insufficient_rate_observations',
   'degenerate_rate_time',
@@ -89,7 +91,9 @@ const RetainedRateFitSchema = z
     standard_error: z.number().finite().min(0).nullable(),
     degrees_of_freedom: z.number().int().min(1).nullable(),
     residual_autocorrelation: z.number().min(-1).max(1).nullable(),
-    standard_error_reason: z.enum(['autocorrelated_residuals', 'fit_unavailable']).nullable(),
+    standard_error_reason: z
+      .enum(['autocorrelated_residuals', 'insufficient_distinct_times', 'fit_unavailable'])
+      .nullable(),
   })
   .refine(consistentFit, FIT_MESSAGE)
   .refine(
@@ -115,7 +119,17 @@ export const RetainedScalarResultSchema = z
     time_hours: z.number().finite().nullable(),
     event_time_hours: z.number().finite().nullable(),
     distance_hours: z.number().finite().nullable(),
-    evaluator_version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    censoring: z.enum(['left', 'right']).optional(),
+    reporting_limit: z.number().finite().optional(),
+    evaluator_version: z.union([
+      z.literal(1),
+      z.literal(2),
+      z.literal(3),
+      z.literal(4),
+      z.literal(5),
+      z.literal(6),
+      z.literal(7),
+    ]),
     implementation_digest: DigestSchema,
     titer_basis: TiterBasisSchema.optional(),
     titer_partners: z

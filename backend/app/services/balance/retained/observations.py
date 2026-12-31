@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.core.feed_rates import FEED_RATES
 from app.core.quantity_kinds import CELL_DENSITY_ROOT, REPORTED_IVCD_ROOT
 from app.models.domain import MeasurementType, Unit
+from app.schemas.balance_roles import BALANCE_INPUT_UNITS
 from app.schemas.catalogue_readiness import PilotMetricApproval
-from app.schemas.gas_specs import GAS_INPUT_UNITS
 from app.schemas.retained_balance import (
     BalanceInputSnapshot,
     BalanceSnapshotContext,
@@ -35,23 +35,11 @@ from app.services.retained_records import _observation, resolved_window_instance
 from app.services.retained_snapshot import titer_unit
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_catalog import gas_fraction_factor
-from app.services.scientific_methods import Observation, ResolvedAcquisition, Unresolved
+from app.services.scientific_methods import NonDetect, Observation, ResolvedAcquisition, Unresolved
 from app.services.scientific_outcomes import ReasonCode
 from app.services.species_conversion import load_species_rows, root_pair, species_basis
 from app.services.species_rules import composition
 from app.services.unit_conversion import conversion_root
-
-_BASIS = {
-    "concentration": "g/L",
-    "cumulative_volume_withdrawn": "L",
-    "cumulative_volume_delivered": "L",
-    "cumulative_amount_delivered": "g",
-    "cumulative_amount_removed": "g",
-    "cumulative_mass_delivered": "g",
-    "bottle_mass": "g",
-    "vessel_mass": "g",
-    "density": "g/L",
-}
 
 
 def balance_basis(
@@ -69,7 +57,7 @@ def balance_basis(
     symbol = (
         root
         if cell_basis and root in (CELL_DENSITY_ROOT, REPORTED_IVCD_ROOT)
-        else GAS_INPUT_UNITS.get(kind) or _BASIS.get(kind)
+        else BALANCE_INPUT_UNITS.get(kind)
     )
     if kind in FEED_RATES:
         target = units.get(metric.default_unit_id)
@@ -95,7 +83,7 @@ def balance_basis(
 def balance_observation(record: RetainedObservation) -> Observation:
     """Recover the evaluator observation and its repeat identity from a retained record."""
     observation = _observation(record)
-    if record.assay_result_id is None:
+    if record.assay_result_id is None or isinstance(observation, NonDetect):
         return observation
     if record.sample_id is None or record.sample_code is None:
         error = RetainedStorageError("retained_balance_sample_identity")

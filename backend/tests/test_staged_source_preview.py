@@ -219,8 +219,8 @@ def test_partial_preview_is_published_with_the_run_and_export(previewing, client
     )
     assert compare.status_code == 200, compare.text
     assert [entry["variable_name"] for entry in compare.json()["series"]] == ["temperature"]
-    gap = next(w for w in compare.json()["warnings"] if w["code"] == "import_gap")
-    assert (gap["detail"]["run_id"], gap["detail"]["variable_name"]) == (run_id, "ph")
+    skipped = next(w for w in compare.json()["warnings"] if w["code"] == "non_numeric_skipped")
+    assert (skipped["detail"]["run_id"], skipped["detail"]["variable_name"]) == (run_id, "ph")
     sources = client.get(f"/api/runs/{run_id}/data-sources", headers=previewing).json()
     assert sources["data_sources"][0]["omissions"] == [group]
     bundle = client.get(f"/api/runs/{run_id}/export?include=timeseries", headers=previewing)
@@ -513,9 +513,10 @@ def test_a_preview_counts_readings_across_batches_and_keeps_the_last_cell(previe
 @pytest.mark.parametrize("second", [6.1, "n.d."])
 def test_a_gap_in_another_source_prevents_a_misleading_nearest_value(previewing, client, second):
     run = create_run("competing pH")
-    for name, values in [("one", [7, 7.1, 7.2]), ("two", ["n.d.", "n.d.", second])]:
+    for name, values in [("one", [7, 7.1, 7.2]), ("two", [7, 8, second])]:
+        hours = (0, 5, 10) if name == "one" else (0, None, 10)
         data = one_sheet(
-            [VESSEL, *[[hour, 37, value] for hour, value in zip((0, 5, 10), values, strict=True)]]
+            [VESSEL, *[[hour, 37, value] for hour, value in zip(hours, values, strict=True)]]
         )
         staged = _staged(client, previewing, name + ".xlsx", data)
         _promoted(client, previewing, staged, VESSEL_PROFILE, "UTC", run)

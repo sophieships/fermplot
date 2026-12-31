@@ -84,6 +84,7 @@ def test_changed_conversion_stales_the_registered_plan_until_a_fresh_registratio
     assert stale.status_code == 409
     assert stale.json()["detail"] == {
         "code": "pilot_plan_stale",
+        "metric_code": "synthetic_titer",
         "changed_rows": [{"table": "units", "key": str(source_id)}],
     }
     fresh = _activate_plan(engine, catalogue, source_unit_ids=[source_id])
@@ -116,6 +117,7 @@ def test_new_alias_that_collides_with_an_approved_symbol_stales_the_plan(respons
     assert stale.status_code == 409
     assert stale.json()["detail"] == {
         "code": "pilot_plan_stale",
+        "metric_code": "synthetic_titer",
         "changed_rows": [
             {"table": "units", "key": str(other_id)},
             {"table": "unit_aliases", "key": str(alias_id)},

@@ -51,7 +51,8 @@ export const FRESHNESS_LABELS: Record<Freshness, string> = {
   unavailable: 'Unavailable',
 };
 
-export const FRESHNESS_REASON_LABELS: Record<FreshnessReason, string> = {
+export const FRESHNESS_REASON_LABELS: Record<FreshnessReason | 'convention_changed', string> = {
+  convention_changed: 'the analysis convention changed',
   spec_changed: 'the definition changed',
   method_changed: 'the method implementation changed',
   resolver_changed: 'the input resolver changed',
@@ -94,6 +95,8 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   event_kind_mismatch: 'the bound event has a different kind',
   native_time_frame_incompatible: 'the observations and the window use different time frames',
   no_eligible_observations: 'no observation passed the selection',
+  assay_not_detected: 'the selected sample was below detection',
+  result_censored: 'the selected reading is a reporting limit',
   no_candidate_within_tolerance: 'no observation fell within the event tolerance',
   non_finite_value: 'the selected observation or result is not a finite number',
   insufficient_rate_observations: 'a rate needs at least three included observations',
@@ -229,6 +232,16 @@ export type CellDisplay = {
   detail: string | null;
 };
 
+export const SAMPLE_EXCLUSION = 'Analytical samples excluded because draw records are incomplete';
+
+export function excludesAnalyticalSamples(
+  result: Pick<DisplayedBalance, 'method' | 'withdrawal_source'>
+) {
+  return (
+    result.method !== 'viable_cell_integrals:v1' && result.withdrawal_source === 'not_supplied'
+  );
+}
+
 export function balanceDisplay(
   result: Omit<DisplayedBalance, 'unit'> & { unit: string },
   roleLabel: (role: string) => string = balanceRoleLabel,
@@ -236,14 +249,12 @@ export function balanceDisplay(
 ): CellDisplay {
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
-  const sampling =
-    result.method === 'net_formation:v1' && result.withdrawal_source === 'not_supplied'
-      ? 'Analytical samples excluded because draw records are incomplete'
-      : null;
+  const sampling = excludesAnalyticalSamples(result) ? SAMPLE_EXCLUSION : null;
   if (outcome === 'value') {
     const productivity = result.productivity;
     const detail = productivity
       ? [
+          sampling,
           productivity.sample_share === null
             ? 'Sample share unavailable'
             : `Sample share ${formatMeasurement(productivity.sample_share * 100, '%')}`,
@@ -299,12 +310,20 @@ export function balanceDisplay(
 export function scalarDisplay(
   scalar: Pick<
     components['schemas']['RetainedScalarResult'],
-    'reason' | 'outcome' | 'value' | 'titer_basis' | 'titer_partners'
+    | 'reason'
+    | 'outcome'
+    | 'value'
+    | 'titer_basis'
+    | 'titer_partners'
+    | 'censoring'
+    | 'reporting_limit'
   >,
   output: { symbol: string | null; dimensionless: boolean; unknownReason?: string },
   format: MeasurementFormatter = formatMeasurement
 ): CellDisplay {
   let detail = scalar.reason === null ? null : reasonPhrase(scalar.reason, output.unknownReason);
+  if (scalar.reason === 'result_censored' && scalar.censoring && scalar.reporting_limit != null)
+    detail = `Reading ${scalar.censoring === 'left' ? '<' : '>'}${format(scalar.reporting_limit, output.symbol)}`;
   if (scalar.reason === 'titer_partner_missing' || scalar.reason === 'titer_partner_ambiguous') {
     const partner = scalar.titer_basis === 'cell_content' ? 'dry cell weight' : 'broth density';
     const sample = scalar.titer_partners?.[0]?.sample_code;

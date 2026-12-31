@@ -8,7 +8,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StudyResponseClosureCards } from '@/features/runs/components/closure-distribution-card';
-import { GrowthSuggestionCard } from '@/features/runs/components/growth-suggestion-card';
 import {
   ANALYSIS_READ_DENIED,
   ANALYSIS_RUN_PAGE_SIZE,
@@ -19,6 +18,7 @@ import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { RunQuantities } from './run-quantities';
 
 // Index keys: warnings carry no id and code+message can be byte-identical. The list is
 // never reordered or filtered here.
@@ -149,12 +149,14 @@ function AnalysisHistory({ runId, olderThan }: { runId: string; olderThan?: stri
 }
 
 interface AnalysisTabProps {
+  canEdit?: boolean;
   runId: string;
   dataRevision: DataRevision;
   catalogFingerprint: string;
 }
 
 export function AnalysisTab({
+  canEdit = false,
   runId,
   dataRevision,
   catalogFingerprint,
@@ -162,7 +164,9 @@ export function AnalysisTab({
   const latest = useRunAnalysisRuns(runId, ANALYSIS_RUN_PAGE_SIZE, 0, { group_responses: true });
   return (
     <div className="space-y-6" data-testid="run-analysis-tab">
-      <GrowthSuggestionCard
+      <RunQuantities
+        key={dataRevision + catalogFingerprint}
+        canEdit={canEdit}
         runId={runId}
         dataRevision={dataRevision}
         catalogFingerprint={catalogFingerprint}

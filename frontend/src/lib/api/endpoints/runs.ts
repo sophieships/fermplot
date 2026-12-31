@@ -60,8 +60,15 @@ export type ProcessPhase = Schemas['ProcessPhaseRead'];
 export type RunDataWarning = Schemas['RunDataWarning'];
 export type RunDataUnresolvedUnit = Schemas['RunDataUnresolvedUnit'];
 export type RunAcquisitionPage = Schemas['RunAcquisitionPage'];
-export type GrowthSuggestion = Schemas['GrowthSuggestionRead'];
-export type GrowthSuggestionCandidate = Schemas['SuggestionCandidate'];
+export type QuantityCommand =
+  | Schemas['DeclareQuantity']
+  | Schemas['EditQuantity']
+  | Schemas['RemoveQuantity']
+  | Schemas['RecomputeQuantity'];
+export type QuantitySpec = Schemas['DeclareQuantity']['spec'];
+export type QuantitySeries = Schemas['QuantitySeries'];
+export type QuantityRead = Schemas['QuantityRead'];
+
 export type RunReceipt = Schemas['RunCommandReceiptRead'];
 
 export interface RunsListParams {
@@ -287,17 +294,21 @@ export const runsAPI = {
       { ...config, params: undefined }
     ),
 
-  growthSuggestion: (
-    runId: string,
-    params: { metric_id?: string; quality?: 'good' | 'good,suspect' } = {},
-    config: RequestConfig = {}
-  ) =>
+  quantities: (runId: string, config: RequestConfig = {}) =>
     openapiRequest(
       'get',
-      '/api/runs/{run_id}/growth-suggestion',
-      { cache: 'no-store', params: { path: { run_id: runId }, query: params } },
-      { ...config, params: undefined }
+      '/api/runs/{run_id}/quantities',
+      {
+        cache: 'no-store',
+        params: { path: { run_id: runId } },
+      },
+      config
     ),
+  writeQuantity: (runId: string, body: QuantityCommand, key: string) =>
+    openapiRequest('post', '/api/runs/{run_id}/quantities', {
+      body,
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+    }),
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a
   // synchronous throw past the caller's `catch`.

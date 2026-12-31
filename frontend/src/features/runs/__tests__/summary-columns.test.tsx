@@ -86,6 +86,16 @@ function metricCell(row: HTMLElement, header = 'Titer'): HTMLElement {
 }
 
 describe('summary columns', () => {
+  it('shows the number of skipped readings with the reported value', async () => {
+    await renderTable(
+      [run(1)],
+      [entry(1, { metrics: [summaryMetric({ value: 14.82, skipped_readings: 2 })] })]
+    );
+    const result = metricCell(dataRows()[0]);
+    expect(result).toHaveTextContent('14.82');
+    expect(result).toHaveTextContent('2 skipped');
+  });
+
   it('names the metric, its unit and its aggregation in the header', async () => {
     await renderTable([run(1)], [entry(1)]);
 

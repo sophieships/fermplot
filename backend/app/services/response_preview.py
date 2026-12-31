@@ -1,6 +1,7 @@
 """Admission, nested visibility, outcome and fenced release of response preview jobs."""
 
 import json
+from collections.abc import Callable
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -34,15 +35,13 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.scientific_specs import dimensionless_pointer, event_selectors
+from app.services.balance.retained import ResponsePlanAdmission
 from app.services.cohort import active_cohort_runs
 from app.services.experiment_responses import canonical_spec_digest, event_window_authoring_issue
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel, visible_job
-from app.services.pilot_catalogue_plans import (
-    plan_admission_refusal,
-    require_current_plan_catalogue,
-)
-from app.services.pilot_plan_selection import active_plan
+from app.services.pilot_catalogue_plans import approval_refusal
+from app.services.pilot_plan_selection import ActivePlan, active_plan
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import AdmissionRefused, admit_preparation, release_job
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
@@ -121,28 +120,49 @@ def check_preview_visibility(
     """
     visible_experiment(db, workspace_id, experiment_id)
     _visible_run(db, workspace_id, experiment_id, run_id)
+    check_bound_instances(
+        db, spec, lambda bound: _visible_run(db, workspace_id, experiment_id, bound)
+    )
+
+
+def check_bound_instances(
+    db: Session, spec: ResponseSpec, check_run: Callable[[UUID], None]
+) -> None:
     inputs = (spec.input,) if spec.schema_version == 1 else spec_inputs(spec).values()
     for given in inputs:
         acquisitions = given.acquisition_selection
         if acquisitions.policy == "explicit_per_run:v1":
             for binding in acquisitions.bindings:
-                _visible_run(db, workspace_id, experiment_id, binding.run_id)
+                check_run(binding.run_id)
                 _visible_instance(db, Acquisition, binding.acquisition_id, binding.run_id)
     window = spec.selection.window
     if window.kind == "phase" and window.phase.policy == "explicit_per_run:v1":
         for binding in window.phase.bindings:
-            _visible_run(db, workspace_id, experiment_id, binding.run_id)
+            check_run(binding.run_id)
             _visible_instance(db, ProcessPhase, binding.phase_id, binding.run_id)
     for _, selector in event_selectors(window):
         if selector.policy == "explicit_per_run:v1":
             for binding in selector.bindings:
-                _visible_run(db, workspace_id, experiment_id, binding.run_id)
+                check_run(binding.run_id)
                 _visible_instance(db, RunEvent, binding.event_id, binding.run_id)
 
 
 def request_digest(request: ResponsePreviewRequest) -> str:
     """Return the canonical digest of the whole accepted preview request."""
     return canonical_spec_digest(request.model_dump(mode="json"))
+
+
+def check_preview_plan(
+    db: Session, plan: ActivePlan, epoch: int, spec: ResponseSpec
+) -> ResponsePlanAdmission:
+    """Apply the same input, partner and output checks as a saved response."""
+    admission = ResponsePlanAdmission(db, plan.registration, epoch, strict=True)
+    if issue := admission.spec_refusal(spec):
+        fields = (
+            {"metric_code": admission.missing_code} if admission.missing_code is not None else {}
+        )
+        raise Refusal(RefusalKind.CONFLICT, issue[0], headers=NO_STORE, detail_fields=fields)
+    return admission
 
 
 def admit_preview(
@@ -191,15 +211,9 @@ def admit_preview(
         ) from exc
     plan = active_plan(db)
     if plan is None:
-        raise _conflict("pilot_plan_inactive")
+        raise approval_refusal(db, request.spec.input.metric_id, "pilot_plan_inactive")
     epoch = read_catalog_epoch(db)
-    require_current_plan_catalogue(db, plan.registration, epoch)
-    uncovered = plan_admission_refusal(
-        plan.registration.plan,
-        spec=request.spec,
-    )
-    if uncovered is not None:
-        raise _conflict(uncovered)
+    check_preview_plan(db, plan, epoch, request.spec)
     job_id = enqueue_unreceipted(
         db, actor, NewJob(kind=PREVIEW_JOB_KIND, max_attempts=_POLICY.max_attempts)
     )
@@ -310,7 +324,7 @@ def release_preview_payload(
     if plan is None or plan.registration.id != preview.plan_registration_id:
         return None, "preview_plan_changed"
     epoch = read_catalog_epoch(db)
-    require_current_plan_catalogue(db, plan.registration, epoch)
+    check_preview_plan(db, plan, epoch, ResponsePreviewRequest.model_validate(preview.request).spec)
     try:
         # Strict decoding from JSON, not from the driver's dict: JSONB gives back UUIDs and
         # timestamps as strings, which a strict model rejects.

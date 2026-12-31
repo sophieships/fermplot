@@ -39,7 +39,7 @@ from app.services.command_receipts import (
 )
 from app.services.experiments import assert_experiment_revision, visible_experiment
 from app.services.jobs import NewJob, enqueue_many
-from app.services.pilot_catalogue_plans import require_current_plan_catalogue
+from app.services.pilot_catalogue_plans import inactive_plan_refusal
 from app.services.pilot_plan_selection import ActivePlan, active_plan
 from app.services.prepared_cells import prepared_cell
 from app.services.prepared_study import _responses, _retained
@@ -79,13 +79,14 @@ class _Admission:
     matching: dict[str, MatchingResponseJob]
 
 
-def _selection_conflict(pointer: str, code: str) -> None:
+def _selection_conflict(pointer: str, code: str, metric: str | None = None) -> None:
     raise HTTPException(
         409,
         detail={
             "code": "selection_ineligible",
             "errors": [{"pointer": pointer, "code": code}],
             "error_total": 1,
+            **({"metric_code": metric} if metric is not None else {}),
         },
     )
 
@@ -211,9 +212,9 @@ def _prepare_admission(
     versions = _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
     plan = active_plan(db)
     if plan is None:
-        raise HTTPException(409, detail={"code": "pilot_plan_inactive"})
+        spec = RESPONSE_SPEC.validate_python(versions[body["spec_version_ids"][0]].spec)
+        raise inactive_plan_refusal(db, spec)
     epoch = read_catalog_epoch(db)
-    require_current_plan_catalogue(db, plan.registration, epoch)
     lock_workspace_control(db, workspace_id)
     experiment = visible_experiment(db, workspace_id, experiment_id, lock=True)
     if mode == "system":
@@ -271,7 +272,7 @@ def _prepare_admission(
         ).scalars()
     }
     eligible_versions = []
-    approval = ResponsePlanAdmission(db, plan.registration.plan)
+    approval = ResponsePlanAdmission(db, plan.registration, epoch, strict=mode != "system")
     specs = {}
     for index, version in enumerate(ordered_versions):
         pointer = f"/spec_version_ids/{index}"
@@ -290,7 +291,7 @@ def _prepare_admission(
         if refusal is None:
             eligible_versions.append(version)
         elif mode != "system":
-            _selection_conflict(pointer, refusal)
+            _selection_conflict(pointer, refusal, approval.missing_code)
     eligible = set()
     for run_index, run_id in enumerate(run_ids):
         if run_id not in runs:
@@ -301,7 +302,9 @@ def _prepare_admission(
                 eligible.add((run_id, version.id))
             elif mode != "system":
                 _selection_conflict(
-                    f"/run_ids/{run_index}/inputs/{key}", "run_fact_metric_unapproved"
+                    f"/run_ids/{run_index}/inputs/{key}",
+                    "run_fact_metric_unapproved",
+                    approval.missing_code,
                 )
     dependencies = {
         (run_id, version.id): current_response_dependencies(

@@ -6,10 +6,12 @@ import { Input } from '@/components/ui/input';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import type { NoteCreate, NoteTarget } from '@/lib/api/endpoints/notes';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { parseElapsedHours } from '@/lib/elapsed-hours-input';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
 import { runKeys } from '@/lib/run-query-keys';
 import { textareaClass } from '@/lib/textarea-class';
+import type { PointAddress } from '@/lib/validation/curation.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const pinOptions = [
@@ -18,8 +20,24 @@ const pinOptions = [
   { value: 'reading', label: 'Pin to reading' },
 ];
 
-export const emptyDraft = { text: '', mode: 'none', run: '', hours: '', metric: '', cell: '' };
-type Draft = typeof emptyDraft;
+export type ChartPin = { channel: string; hours: number; point?: PointAddress };
+type Draft = {
+  text: string;
+  mode: string;
+  run: string;
+  hours: string;
+  metric: string;
+  cell: string;
+  pin?: ChartPin;
+};
+export const emptyDraft: Draft = {
+  text: '',
+  mode: 'none',
+  run: '',
+  hours: '',
+  metric: '',
+  cell: '',
+};
 
 export function NoteComposer({
   composer: [draft, setDraft],
@@ -35,7 +53,7 @@ export function NoteComposer({
   submit: (note: NoteCreate) => void;
 }) {
   const { scopeKey } = useCurrentUser();
-  const { mode, hours, metric, cell } = draft;
+  const { mode, hours, metric, cell, pin } = draft;
   const [near] = useDebounce(hours, 300);
   const timed = mode !== 'none';
   const reading = mode === 'reading';
@@ -54,9 +72,10 @@ export function NoteComposer({
   const metrics = useQuery({
     queryKey: runKeys.curationMetrics(scopeKey, run),
     queryFn: () => curationAPI.listRunCurationMetrics(run),
-    enabled: reading && !!run,
+    enabled: reading && !pin && !!run,
   });
-  const hour = Number(near);
+  const parsed = parseElapsedHours(hours);
+  const hour = parsed ?? 0;
   const window = {
     measurementTypeId: metric,
     startHours: hour - 0.5,
@@ -69,7 +88,7 @@ export function NoteComposer({
       items
         .toSorted((a, b) => Math.abs(a.time_hours - hour) - Math.abs(b.time_hours - hour))
         .slice(0, 50),
-    enabled: reading && !!metric && !!near && near === hours,
+    enabled: reading && !!metric && parsed != null && near === hours,
   });
   const choices = points.data?.map(
     ({ data_source_id, column_name, row_index, time_hours, curated_value_numeric, unit }) => {
@@ -81,9 +100,13 @@ export function NoteComposer({
       };
     }
   );
-  const point = choices?.find((entry) => entry.value === cell)?.point;
+  const point = pin?.point ?? choices?.find((entry) => entry.value === cell)?.point;
   const blocked = ambiguous && mode === 'time';
-  const disabled = pending || blocked || (timed && !run) || (reading && (!point || hours !== near));
+  const disabled =
+    pending ||
+    blocked ||
+    (timed && (!run || parsed == null)) ||
+    (reading && (!point || hours !== near));
   const error = (timed && runs.error) || (reading && (metrics.error || points.error));
   return (
     <form
@@ -95,7 +118,7 @@ export function NoteComposer({
         submit({
           text,
           run_id: experiment && timed ? run : undefined,
-          time_hours: mode === 'time' ? Number(hours) : undefined,
+          time_hours: mode === 'time' ? hour : undefined,
           point: reading ? point : undefined,
         });
       }}
@@ -115,25 +138,32 @@ export function NoteComposer({
           aria-label="Pin note"
           className="w-auto"
           value={mode}
-          onChange={(mode) => setDraft({ ...draft, mode })}
+          onChange={(mode) => setDraft({ ...draft, mode, pin: undefined })}
           options={ambiguous ? pinOptions.filter((p) => p.value !== 'time') : pinOptions}
         />
         {timed && (
           <Input
             aria-label="Elapsed hours"
             className="w-32"
-            type="number"
-            step="any"
+            inputMode="decimal"
+            aria-invalid={parsed === undefined}
             placeholder={reading ? 'Near (h)' : 'Time (h)'}
             required
             value={hours}
-            onChange={(e) => setDraft({ ...draft, hours: e.target.value, cell: '' })}
+            onChange={(e) =>
+              setDraft({ ...draft, hours: e.target.value, cell: '', pin: undefined })
+            }
           />
         )}
         <Button className="ml-auto" size="sm" disabled={disabled}>
           Post note
         </Button>
       </div>
+      {timed && parsed === undefined && (
+        <p role="alert" className="text-sm text-destructive">
+          Enter hours as a number, such as 1.5 or 1,5.
+        </p>
+      )}
       {timed && experiment && (
         <OptionSelect
           aria-label="Run"
@@ -153,7 +183,12 @@ export function NoteComposer({
           Load more runs
         </Button>
       )}
-      {reading && run && (
+      {pin?.point && (
+        <div className="text-sm wrap-anywhere">
+          {pin.channel} · {pin.point.column_name} · row {pin.point.row_index}
+        </div>
+      )}
+      {reading && run && !pin && (
         <OptionSelect
           aria-label="Metric"
           value={metric}
