@@ -4,11 +4,21 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, Text, select
+from sqlalchemy import (
+    CheckConstraint,
+    ColumnElement,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+    select,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID
 from sqlalchemy.engine import Connection
 from sqlalchemy.engine.default import DefaultExecutionContext
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import InstrumentedAttribute, Mapped, mapped_column
 from sqlalchemy.sql import text
 
 from app.core.run_event_limits import (
@@ -127,6 +137,7 @@ class RunEvent(Base):
     )
     timezone: Mapped[str | None] = mapped_column(String(TIMEZONE_MAX), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    import_source: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     event_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
@@ -135,3 +146,13 @@ class RunEvent(Base):
         server_default=text("CURRENT_TIMESTAMP"),
     )
     created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+def event_order() -> tuple[ColumnElement[object] | InstrumentedAttribute[object], ...]:
+    """Order equal-time imports by source row even after a revised file moves a row."""
+    return (
+        func.coalesce(RunEvent.import_source["hours"].as_float(), float("inf")),
+        func.coalesce(RunEvent.import_source["row"].as_integer(), 2147483647),
+        RunEvent.created_at,
+        RunEvent.id,
+    )

@@ -12,28 +12,9 @@ import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import type { FileUploadOutcome } from '@/lib/api/upload-outcome';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { importText } from '@/lib/import-message';
 import { ambrRefusalText } from '../lib/ambr-refusals';
-import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
-
-const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
-  source_profile_series_review_required:
-    'Review the selected columns and approve a revision for this file.',
-  source_profile_name_taken: 'A profile with this name exists. Choose another name.',
-  preview_digest_mismatch: 'The file reads differently now. Check the readings and approve again.',
-  source_profile_preview_refused: 'The file is refused under this layout.',
-  source_profile_rules_stale:
-    'A metric or unit these channel rules name has changed in the catalog. Review the rules again.',
-  source_profile_revision_decided: 'This revision has already been decided. Check profile history.',
-  source_profile_revision_superseded: 'A newer revision is approved. Check profile history.',
-  source_profile_revision_not_approved: 'This profile revision is not approved.',
-  source_profile_retired: 'This profile is retired.',
-  source_profile_example_mismatch: 'This file is not the example the revision was proposed on.',
-  session_credential_required: 'Only a person signed in on their own session approves a profile.',
-  channel_rule_invalid: 'A chosen metric or unit is no longer in the catalog.',
-  precondition_failed: 'The profile changed while you reviewed it. Approve again.',
-};
-
-const MESSAGES: Readonly<Record<string, string>> = { ...REJECTION_MESSAGES, ...PROFILE_REFUSALS };
+import { fileIdentity } from '../lib/upload-destination';
 
 type StagedUploadFields =
   | { source_profile_revision_id: string }
@@ -52,8 +33,8 @@ export function uploadRefusal(operation: string, messages: Readonly<Record<strin
       ambrRefusalText(failure.body) ??
       (code && Object.hasOwn(messages, code)
         ? messages[code]
-        : code && Object.hasOwn(MESSAGES, code)
-          ? MESSAGES[code]
+        : code
+          ? importText(code)
           : getApiErrorMessage(failure));
     return {
       error: message,

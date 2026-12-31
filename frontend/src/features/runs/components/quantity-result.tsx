@@ -6,6 +6,31 @@ import { humanizeCode } from '@/lib/status';
 
 type Value = components['schemas']['QuantityValue'];
 
+function FitDetails({
+  fit,
+  unit,
+}: {
+  fit: NonNullable<Value['result']['fit']>;
+  unit: string | null;
+}) {
+  return (
+    <>
+      {fit.r_squared != null && <div>R² · {fit.r_squared}</div>}
+      {'standard_error' in fit && fit.standard_error != null && (
+        <div>Standard error · {formatMeasurement(fit.standard_error, unit ?? '')}</div>
+      )}
+      {'standard_error_reason' in fit &&
+        fit.standard_error_reason === 'autocorrelated_residuals' && (
+          <div>95% interval withheld because successive residuals are correlated.</div>
+        )}
+      {'standard_error_reason' in fit &&
+        fit.standard_error_reason === 'insufficient_distinct_times' && (
+          <div>95% interval requires readings at three distinct times.</div>
+        )}
+    </>
+  );
+}
+
 function windowLabel(window: Value['window']) {
   if (window.kind === 'all') return 'All readings';
   if (window.kind === 'event') return `Event at ${window.event_hours} h`;
@@ -52,6 +77,7 @@ export function QuantityResult({ value }: { value: Value }) {
       {result.time_hours != null && <div>Reading at {result.time_hours} h</div>}
       <details className="text-muted-foreground">
         <summary className="cursor-pointer">Reading details</summary>
+        {result.fit && <FitDetails fit={result.fit} unit={unit} />}
         <div>
           {value.acquisition?.channel_label ??
             value.acquisition?.instrument_label ??

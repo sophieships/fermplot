@@ -13,10 +13,10 @@ from app.schemas.auth import Principal
 from app.schemas.run_quantities import QuantityInputs, QuantitySeries
 from app.schemas.scientific_specs import IntervalWindow
 from app.services.channel_decimation import decimate_series
-from app.services.growth_suggestion_read import BIOMASS_SPECIES, numeric_series
 from app.services.growth_window import growth_window
 from app.services.pilot_catalogue_plans import registered_plan, require_current_plan_catalogue
 from app.services.pilot_plan_selection import active_plan
+from app.services.quantity_series import BIOMASS_SPECIES, numeric_series
 from app.services.run_commands import visible_run
 from app.services.scientific_catalog import read_catalog_epoch
 
@@ -35,7 +35,7 @@ def quantity_inputs(
         )
     require_current_plan_catalogue(db, active.registration, read_catalog_epoch(db))
     approvals = {m.metric_id: m for m in registered_plan(active.registration).metrics}
-    available = numeric_series(db, actor, run_id, run.origin_ts_utc, prefer_channels=False)
+    available = numeric_series(db, actor, run_id, run.origin_ts_utc)
     metrics = db.scalars(
         select(MeasurementType)
         .where(MeasurementType.id.in_(available), MeasurementType.is_active)
@@ -53,7 +53,7 @@ def quantity_inputs(
             if (
                 sum(
                     other.acquisition.id == item.acquisition.id
-                    and other.assay_method == item.assay_method
+                    and (item.assay_method is None or other.assay_method == item.assay_method)
                     for other in available[metric.id]
                 )
                 > 1
@@ -72,6 +72,7 @@ def quantity_inputs(
             times = [t for t, _ in points]
             values = [v for _, v in points]
             suggested = None
+            window = None
             rates = [
                 r
                 for r in approval.rate_approvals or ()
@@ -98,6 +99,16 @@ def quantity_inputs(
                     assay_method=item.assay_method,
                     log_rate=rates[0] if len(rates) == 1 else None,
                     suggested=suggested,
+                    budget_exceeded=window is not None and window.budget_exceeded,
+                    starts_at_first_reading=window is not None and window.starts_at_first_reading,
+                    od_valid_max=(
+                        float(metric.valid_range_max)
+                        if metric.quantity_kind == "optical_density"
+                        and metric.default_unit_id == item.unit_id
+                        and metric.valid_range_max is not None
+                        and max(values) > metric.valid_range_max
+                        else None
+                    ),
                     points=[points[int(i)] for i in kept],
                     reading_count=len(points),
                 )

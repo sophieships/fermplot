@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import StringConstraints
 
+from app.core.response_job_status import ResponseFailureCode
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.catalogue_readiness import RateApproval
 from app.schemas.common import Closed, Digest, Revision
@@ -29,6 +30,9 @@ class QuantitySeries(Closed):
     assay_method: str | None
     log_rate: RateApproval | None
     suggested: IntervalWindow | None
+    budget_exceeded: bool
+    starts_at_first_reading: bool
+    od_valid_max: float | None
     points: list[tuple[float, float]]
     reading_count: int
 
@@ -106,6 +110,6 @@ class QuantityRead(Closed):
     spec: ScientificSpecV1
     job_id: UUID
     state: JobStateName
-    failure: str | None
+    failure: ResponseFailureCode | None
     selection: QuantitySelection | None
     published: QuantityPublication | None

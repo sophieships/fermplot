@@ -2,33 +2,33 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
+import { RunsOnboarding } from '@/components/runs-onboarding';
 import { RunsNoMatches } from '../runs-empty-state';
-import { RunsOnboarding } from '../runs-onboarding';
+
+vi.mock('echarts-for-react/lib/core', () => ({ default: () => null }));
 
 describe('RunsOnboarding', () => {
-  it('offers exactly one way out: the upload page', async () => {
+  it('guides a file through upload, review and plotting', async () => {
     await renderAt('/', <RunsOnboarding />);
-
-    expect(screen.getByRole('link', { name: /Upload a file/ })).toHaveAttribute('href', '/upload');
-    expect(screen.getAllByRole('link')).toHaveLength(1);
-  });
-
-  it('names the three steps between a file and a plot, in order', async () => {
-    await renderAt('/', <RunsOnboarding />);
-
-    expect(screen.getAllByRole('listitem').map((item) => item.textContent?.slice(0, 20))).toEqual([
-      '1Upload a fileBiorea',
-      '2Review mappingsConf',
-      '3Plot, compare, anal',
-    ]);
-  });
-
-  it('names the upload size cap in IEC units', async () => {
-    await renderAt('/', <RunsOnboarding />);
-
+    expect(screen.getByRole('link', { name: 'Upload a file' })).toHaveAttribute('href', '/upload');
+    expect(screen.getByText(/50 MiB/)).toBeVisible();
     expect(
-      screen.getByText('Bioreactor, ambr 250 or analyser export, up to 50 MiB.')
-    ).toBeInTheDocument();
+      screen.getAllByRole('listitem').map((item) => item.querySelector('h3')?.textContent)
+    ).toEqual(['Choose a file', 'Check the readings', 'View the plot']);
+  });
+
+  it('opens and closes an example without leaving the empty workspace', async () => {
+    const user = userEvent.setup();
+    await renderAt('/', <RunsOnboarding />);
+    const trigger = screen.getByRole('button', { name: 'Open example project' });
+    await user.click(trigger);
+    expect(screen.getByRole('dialog')).toHaveTextContent('Simulated data');
+    await user.click(await screen.findByRole('button', { name: 'Glucose (g/L)' }));
+    await user.click(screen.getByText('Readings · Glucose (g/L)'));
+    expect(screen.getByRole('table', { name: 'Glucose' })).toHaveTextContent('19.5 g/L');
+    await user.click(screen.getByRole('button', { name: 'Close example' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(trigger).toHaveFocus();
   });
 
   it('does not offer a clear-filters action', async () => {

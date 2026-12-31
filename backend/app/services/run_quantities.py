@@ -15,6 +15,7 @@ from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
+    AssayResult,
     AuditAction,
     Job,
     Run,
@@ -34,7 +35,7 @@ from app.schemas.run_quantities import (
     QuantityValue,
     RemoveQuantity,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
+from app.schemas.scientific_specs import ScientificSpecV1, SpecInput, dimensionless_pointer
 from app.services.audit import stage_required_audit
 from app.services.balance.retained import ResponsePlanAdmission
 from app.services.command_receipts import CommandContext, CommandResult
@@ -74,6 +75,24 @@ from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_e
 from app.services.upload_storage import resolve_upload_storage_dir
 
 
+def _check_method(db: Session, run: Run, given: SpecInput) -> None:
+    selection = given.acquisition_selection
+    if given.source_kind != "assay_results" or given.assay_method is not None:
+        return
+    query = select(AssayResult.method).where(
+        AssayResult.run_id == run.id, AssayResult.measurement_type_id == given.metric_id
+    )
+    if selection.policy == "explicit_per_run:v1":
+        ids = [b.acquisition_id for b in selection.bindings if b.run_id == run.id]
+        query = query.where(AssayResult.acquisition_id.in_(ids))
+    if len(db.scalars(query.distinct().limit(2)).all()) > 1:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "ambiguous_assay_method",
+            message="This acquisition contains several assay methods. Choose one method.",
+        )
+
+
 def _pins(
     db: Session, run: Run, spec: ScientificSpecV1, *, lock: bool
 ) -> tuple[UUID, int, str, str, str]:
@@ -82,6 +101,7 @@ def _pins(
             raise NotVisible()
 
     check_bound_instances(db, spec, same_run)
+    _check_method(db, run, spec.input)
     if run.status == ARCHIVED_RUN_STATUS:
         raise Refusal(RefusalKind.CONFLICT, "run_archived")
     if dimensionless_pointer(spec) is not None:
@@ -355,7 +375,7 @@ def read_quantities(db: Session, workspace_id: UUID, run_id: UUID) -> list[Quant
             job_id=job.id,
             selection=job.payload.get("selection"),
             state=job.state,
-            failure=(job.error_detail or {}).get("refusal", job.error_code),
+            failure=job.error_code,
             published=_publication(db, run, item, digests),
         )
         for item, job in rows

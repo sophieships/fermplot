@@ -32,19 +32,59 @@ const series: QuantitySeries = {
     [5, 16],
   ],
   reading_count: 5,
+  budget_exceeded: false,
+  starts_at_first_reading: true,
+  od_valid_max: null,
 };
 
-it('reviews a typed window with the plotted acquisition and quality before saving', async () => {
+async function openQuantities(inputs: QuantitySeries[]) {
   const api = stubApiFetch();
   api.on('get', '/api/runs/{run_id}/quantities', []);
-  api.on('get', '/api/runs/{run_id}/quantities/inputs', { data_revision: '3', series: [series] });
+  api.on('get', '/api/runs/{run_id}/quantities/inputs', { data_revision: '3', series: inputs });
   api.on('post', '/api/runs/{run_id}/quantities/preview', () => new Promise(() => {}));
   await renderApp(
     <RunQuantities runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} canEdit />
   );
-  const user = userEvent.setup();
+  return { api, user: userEvent.setup() };
+}
+
+it.each([
+  [true, /too long and noisy/],
+  [false, /No exponential window found/],
+] as const)(
+  'distinguishes an exhausted search from a completed search (%s)',
+  async (budget, message) => {
+    const { user } = await openQuantities([
+      { ...series, suggested: null, starts_at_first_reading: false, budget_exceeded: budget },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Add growth rate' }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+  }
+);
+
+it('asks before choosing between dry weight and optical density', async () => {
+  const od = {
+    ...series,
+    metric_id: 'od',
+    name: 'Optical density',
+    quantity_kind: 'optical_density',
+    species: null,
+    od_valid_max: 2,
+  };
+  const { user } = await openQuantities([series, od]);
+  await user.click(await screen.findByRole('button', { name: 'Add growth rate' }));
+  const select = await screen.findByRole('combobox', { name: 'Biomass series' });
+  expect(select).toHaveValue('');
+  await user.selectOptions(select, screen.getByRole('option', { name: /Optical density/ }));
+  expect(await screen.findByText(/exceeds the declared maximum of 2/)).toBeVisible();
+});
+
+it('reviews a typed window with the plotted acquisition and quality before saving', async () => {
+  const { api, user } = await openQuantities([series]);
   await user.click(await screen.findByRole('button', { name: 'Add growth rate' }));
   expect(await screen.findByRole('img', { name: /window from 1 to 5 hours/ })).toBeVisible();
+  expect(screen.getByText(/may include lag/)).toBeVisible();
   const start = screen.getByLabelText('Start (h)');
   await user.clear(start);
   await user.type(start, '2');

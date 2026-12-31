@@ -7,7 +7,7 @@ from array import array
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Literal, Protocol, TypedDict
+from typing import Protocol, TypedDict
 from uuid import UUID
 
 import numpy as np
@@ -33,6 +33,7 @@ from app.schemas.scientific_specs import (
     Window,
     evaluator_input_basis,
 )
+from app.services.rate_uncertainty import RateFitEvidence, rational_sqrt, uncertainty_reason
 from app.services.scientific_outcomes import (
     ACQUISITION_REASONS,
     EVENT_REASONS,
@@ -49,7 +50,7 @@ from app.services.scientific_outcomes import (
     ReasonCode as ReasonCode,
 )
 
-EVALUATOR_VERSION = 3
+EVALUATOR_VERSION = 4
 ORIGIN_SAMPLE_LIMIT = 8
 
 
@@ -215,27 +216,6 @@ class RateObservationAccounting(ObservationAccounting):
 
 
 @dataclass(frozen=True, slots=True)
-class RateFitEvidence:
-    """Fit cardinality, determination, slope uncertainty and actual included native-hour bounds.
-
-    ``standard_error`` covers only the scatter of the observations about the fit and is
-    withheld, with ``standard_error_reason``, when the residuals are serially correlated.
-    """
-
-    n: int = 0
-    r_squared: float | None = None
-    r_squared_reason: Literal["constant_response", "fit_unavailable"] | None = "fit_unavailable"
-    actual_start_hours: float | None = None
-    actual_end_hours: float | None = None
-    standard_error: float | None = None
-    degrees_of_freedom: int | None = None
-    residual_autocorrelation: float | None = None
-    standard_error_reason: Literal["autocorrelated_residuals", "fit_unavailable"] | None = (
-        "fit_unavailable"
-    )
-
-
-@dataclass(frozen=True, slots=True)
 class ScalarResult:
     """The outcome of one method on one run, with bounded provenance.
 
@@ -359,12 +339,6 @@ class _SampleMean:
         )
 
 
-def _sqrt(value: Fraction) -> float:
-    shift = max(0, 129 - (value.numerator.bit_length() - value.denominator.bit_length()) // 2)
-    root = math.isqrt((value.numerator << 2 * shift) // value.denominator)
-    return float(Fraction(root, 1 << shift))
-
-
 class RateFit:
     """Exact one-pass least squares of value, or its natural log, on native hours."""
 
@@ -441,17 +415,13 @@ class RateFit:
         residual_squares = yy - xy * xy / xx
         try:
             slope = float(xy / xx)
-            standard_error = _sqrt(residual_squares / (n - 2) / xx)
+            standard_error = rational_sqrt(residual_squares / (n - 2) / xx)
         except OverflowError:
             return _Reduced(
                 Outcome.INCOMPATIBLE, reason=ReasonCode.NON_FINITE_VALUE, fit=self.unavailable()
             )
         autocorrelation = self._residual_autocorrelation() if residual_squares else None
-        withheld = (
-            autocorrelation is not None
-            and autocorrelation > 0
-            and n * autocorrelation * autocorrelation > 4
-        )
+        withheld = uncertainty_reason(self.times, self.start, self.end, autocorrelation)
         r_squared = float(xy * xy / (xx * yy)) if yy else None
         return _Reduced(
             Outcome.VALUE,
@@ -467,7 +437,7 @@ class RateFit:
                 residual_autocorrelation=None
                 if autocorrelation is None
                 else float(autocorrelation),
-                standard_error_reason="autocorrelated_residuals" if withheld else None,
+                standard_error_reason=withheld,
             ),
         )
 

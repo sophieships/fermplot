@@ -19,6 +19,8 @@ import {
   stubStorage,
 } from './runs-view-fixtures';
 
+vi.mock('echarts-for-react/lib/core', () => ({ default: () => null }));
+
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 preloadRunsTable();
@@ -152,7 +154,7 @@ describe('empty workspace', () => {
     serveRuns();
     await renderRuns();
 
-    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
+    expect(await screen.findByText('Plot your first run')).toBeInTheDocument();
     expect(screen.queryByText('No runs yet in this workspace')).not.toBeInTheDocument();
     expect(screen.queryByTestId('runs-filter-chips')).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
@@ -167,7 +169,8 @@ describe('empty workspace', () => {
       principal: { workspaces: [active, demo], example_workspace_id: demo.id },
     });
 
-    await userEvent.click(await screen.findByRole('button', { name: 'See a demo run' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Open example project' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Open shared workspace' }));
 
     expect(selectWorkspace).toHaveBeenCalledWith('demo-workspace');
   });
@@ -179,9 +182,9 @@ describe('empty workspace', () => {
     serveRuns();
     await renderRuns('', { principal: { workspaces: [active], example_workspace_id } });
 
-    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'See a demo run' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Plot your first run')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open example project' }));
+    expect(screen.queryByRole('button', { name: 'Open shared workspace' })).not.toBeInTheDocument();
   });
 
   it('keeps the filters and the table header when the filters match nothing', async () => {
@@ -191,7 +194,7 @@ describe('empty workspace', () => {
     expect(await screen.findByTestId('runs-no-matches')).toBeInTheDocument();
     expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Archived');
     expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
-    expect(screen.queryByText('No runs yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('Plot your first run')).not.toBeInTheDocument();
   });
 });
 
@@ -219,6 +222,19 @@ describe('CSV export', () => {
       limit,
     });
     const api = serveRuns();
+    api.on('get', '/api/seed-links', {
+      runs: [{ id: 'filtered-run-1', name: 'Filtered Run 1', strain: null, status: 'completed' }],
+      links: [
+        {
+          id: 'link',
+          run_id: 'filtered-run-1',
+          bank: 'Working bank',
+          lot: '3',
+          passage: 0,
+          volume_ml: 10,
+        },
+      ],
+    });
     api.on('get', /^\/api\/runs$/, ({ query }: RecordedRequest) => {
       if (Number(query.get('limit')) !== EXPORT_LIMIT) return pageAt(SCREEN_ROWS, 0);
       const offset = Number(query.get('offset'));
@@ -290,7 +306,9 @@ describe('CSV export', () => {
 
     const lines = await savedLines();
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toContain('Filtered Run 1');
+    expect(lines[1]).toContain(
+      'Working bank · Lot 3 · Passage 0 → Filtered Run 1 (filtered-run-1) · 10 mL'
+    );
     expect(exportQueries()).toHaveLength(0);
   });
 

@@ -105,6 +105,34 @@ function inputFor(item: QuantitySeries, runId: string): QuantitySpec['input'] {
   };
 }
 
+function GrowthSuggestion({ item }: { item: QuantitySeries }) {
+  const window = item.suggested;
+  return (
+    <div className="text-sm" role="status">
+      {window ? (
+        <>
+          Steepest qualifying window for {item.name} · {window.start_hours} to {window.end_hours} h
+          {item.starts_at_first_reading && (
+            <div>Window starts at the first reading and may include lag.</div>
+          )}
+        </>
+      ) : (
+        <>
+          {item.budget_exceeded
+            ? 'Series too long and noisy to search for a window.'
+            : 'No exponential window found.'}{' '}
+          Enter a window or drag across the plot.
+        </>
+      )}
+      {item.od_valid_max != null && (
+        <div>
+          Optical density exceeds the declared maximum of {item.od_valid_max} {item.unit}.
+        </div>
+      )}
+    </div>
+  );
+}
+
 function initialBounds(item: QuantitySeries, row?: QuantityRead): Bounds {
   const window = row?.spec.selection.window ?? item.suggested;
   return window?.kind === 'interval'
@@ -132,7 +160,10 @@ export function QuantityEditor(props: EditorProps) {
     ? choices.find((item) => seriesKey(item) === selection)
     : current
       ? choices.find(
-          (item) => item.acquisition.id === current && item.metric_id === row?.spec.input.metric_id
+          (item) =>
+            item.acquisition.id === current &&
+            item.metric_id === row?.spec.input.metric_id &&
+            item.assay_method === row.spec.input.assay_method
         )
       : choices.length === 1
         ? choices[0]
@@ -257,15 +288,7 @@ function QuantityForm({
           Suggest window
         </Button>
       </div>
-      {item.suggested ? (
-        <div className="text-sm text-muted-foreground">
-          Steepest qualifying window · {item.suggested.start_hours} to {item.suggested.end_hours} h
-        </div>
-      ) : (
-        <div role="status">
-          No exponential window found. Enter a window or drag across the plot.
-        </div>
-      )}
+      <GrowthSuggestion item={item} />
       {!rate && (
         <div role="alert">
           No log-linear rate is approved for this series and unit. Check the catalog plan.
