@@ -49,6 +49,7 @@ class PcaFit(Closed):
     explained: list[FiniteFloat]
     scores: list[tuple[FiniteFloat, FiniteFloat]]
     loadings: list[tuple[FiniteFloat, FiniteFloat]]
+    residual_distances: list[FiniteFloat]
     distance_terms: list[list[FiniteFloat]]
     projected_differences: list[list[FiniteFloat]]
 

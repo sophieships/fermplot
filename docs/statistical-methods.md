@@ -53,24 +53,34 @@ can still separate them. Similarity alone cannot show cause.
 - Review missing cells first, then change the selection, drop every incomplete run, or
   drop every incomplete variable. No values are imputed. The fit requires at least
   three complete rows, two nonconstant columns and rank at least two. Remove any
-  constant column before fitting.
+  constant column before fitting. Treat a column as constant when its sample SD is
+  at most `10⁻⁹` times its largest absolute value. This keeps tiny differences in
+  the mean of an unchanged setpoint from receiving full weight.
 
 Following [Smith (2002), §3.1][smith-pca], subtract each column mean. By default divide
 each centered column by its sample SD (denominator `n − 1`). Center only uses a divisor
 of one, so a change of units can change the plot. For the resulting matrix
 `Z = U S Vᵀ`, loadings are columns of `V`, scores are `Z V`, and explained variance
-fractions are `s² / Σ s²`. The largest absolute loading of each displayed axis is positive
-(first in selection order for exact ties). Equal singular values admit multiple rotations.
+fractions are `s² / Σ s²`. Orient each axis so the first selected variable within
+`10⁻¹²` of the largest absolute loading has a positive loading. This resolves rounding
+ties for two standardized variables. Equal singular values admit multiple rotations.
 
 For a selected row `z`, let `t` be its two plotted scores and `P` the corresponding
 loading columns. The table compares the observed difference from the cohort mean with
 the two-axis reconstruction `r = t Pᵀ` multiplied by the column divisors to restore
-the original units. Rows are ranked by `zⱼ rⱼ`. These signed terms sum to `t₁² + t₂²`,
-the squared distance to the plot center. A negative term offsets other variables.
+the original units. The signed contribution `zⱼ rⱼ` follows the partial decomposition
+in [Van den Kerkhof et al. (2013), equation 10][pca-pd] with `M = P Pᵀ`. The terms
+sum to `z M zᵀ = t₁² + t₂²`, the squared distance to the plot center. A negative term
+offsets other variables. Rank by absolute contribution. The distance outside the
+plot is `‖z − r‖₂`, the square root of the residual sum of squares. Compare it with
+the mean distance across runs to see differences hidden by the two-axis view.
+This comparison sets no alarm threshold.
 
 [Reference tests](../backend/tests/test_principal_components.py) check Smith's figures
-3.1 and 3.3, the [scikit-learn PCA example][sklearn-pca] and an independent
-[statsmodels PCA][statsmodels-pca] eigendecomposition of 20 runs by 15 variables.
+3.1 and 3.3 and the [scikit-learn PCA example][sklearn-pca]. For unit variance,
+the [32-row R mtcars data][pca-cars] reproduce the loadings in [Essential R][pca-r]
+and the variance fractions in [Fieller, §2.1.10][pca-fieller]. An independent
+[statsmodels PCA][statsmodels-pca] eigendecomposition checks 20 runs by 15 variables.
 The CSV records the comparison and PCA versions, selection, revisions, fingerprints,
 exclusions and variance fractions alongside the fitted rows.
 
@@ -117,6 +127,10 @@ exclusions and variance fractions alongside the fitted rows.
   and [NIST prediction][nist-pmd512], [Bonferroni][nist-prc473], and
   [Wilson][nist-prc241] intervals.
 
+[pca-pd]: https://skoge.folk.ntnu.no/prost/proceedings/ecc-2013/data/papers/0912.pdf#page=2
+[pca-r]: https://online.stat.psu.edu/statprogram/sites/statprogram/files/EssentialR.pdf#page=81
+[pca-fieller]: https://people.stat.sc.edu/hansont/stat730/Fieller2011.pdf#page=107
+[pca-cars]: https://vincentarelbundock.github.io/Rdatasets/csv/datasets/mtcars.csv
 [smith-pca]: https://www.cs.toronto.edu/~fleet/courses/C11/Handouts/pca-smithTutorial.pdf
 [sklearn-pca]: https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html
 [statsmodels-pca]: https://www.statsmodels.org/stable/generated/statsmodels.multivariate.pca.PCA.html

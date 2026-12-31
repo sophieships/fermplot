@@ -12,7 +12,10 @@ from app.auth import active_workspace
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
+    Experiment,
+    ExperimentDesignUnit,
     ExperimentResponseDefinition,
+    ExperimentResponseSpecVersion,
     MeasurementChannel,
     MeasurementType,
     Unit,
@@ -22,10 +25,12 @@ from app.schemas.comparison_pca import PcaGap, PcaRequest, PcaResponse, PcaVaria
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.run_summaries import RunSummaryAggregation, RunSummaryColumnSelection
+from app.services.channel_fetch import CHANNEL_UNIT_SYMBOL
 from app.services.comparison_collectors import COMPARISON_CALCULATION_VERSION
 from app.services.comparison_treatments import MAX_TREATMENT_READINGS
-from app.services.prepared_study import prepare_cohort
+from app.services.prepared_study import prepare_cohort, read_unit_conditions
 from app.services.principal_components import principal_components
+from app.services.response_spec_versions import latest_spec_versions
 from app.services.run_summaries import summarize_metric_columns
 from app.services.series_queries import SeriesScope, resolve_series_scope
 from app.services.study_summary import summary_exclusion
@@ -39,7 +44,9 @@ class _Inputs:
     sources: dict[str, str] = field(default_factory=dict)
 
 
-def _study_inputs(db: Session, workspace: UUID, scope: SeriesScope, inputs: _Inputs) -> None:
+def _study_inputs(
+    db: Session, workspace: UUID, scope: SeriesScope, request: PcaRequest, inputs: _Inputs
+) -> None:
     homes: dict[UUID, list[UUID]] = defaultdict(list)
     for run in scope.runs:
         if run.experiment_id:
@@ -47,28 +54,82 @@ def _study_inputs(db: Session, workspace: UUID, scope: SeriesScope, inputs: _Inp
     if not homes:
         return
     symbols = {key: symbol for key, symbol in db.execute(select(Unit.id, Unit.symbol))}
-    definition = ExperimentResponseDefinition
-    for experiment, ids in homes.items():
-        responses = db.scalars(
-            select(definition.id)
-            .where(
-                definition.workspace_id == workspace,
-                definition.experiment_id == experiment,
-                definition.retired_at.is_(None),
+    prefixes = {
+        key: f"{name} · " if len(homes) > 1 else ""
+        for key, name in db.execute(
+            select(Experiment.id, Experiment.name).where(
+                Experiment.workspace_id == workspace, Experiment.id.in_(homes)
             )
-            .order_by(definition.position, definition.id)
-        ).all()
+        )
+    }
+    definition, spec = ExperimentResponseDefinition, ExperimentResponseSpecVersion
+    versions = (
+        latest_spec_versions()
+        .with_only_columns(spec.id, spec.response_id, spec.output_unit_id)
+        .where(spec.workspace_id == workspace, spec.experiment_id.in_(homes))
+        .subquery()
+    )
+    selected: dict[UUID, list[UUID]] = defaultdict(list)
+    for response, version, unit_id in db.execute(
+        select(definition, versions.c.id, versions.c.output_unit_id)
+        .join(versions, versions.c.response_id == definition.id)
+        .where(
+            definition.workspace_id == workspace,
+            definition.experiment_id.in_(homes),
+            definition.retired_at.is_(None),
+        )
+        .order_by(definition.experiment_id, definition.position, definition.id)
+    ):
+        key = f"result:{response.id}"
+        inputs.options[key] = PcaVariable(
+            label=f"{prefixes[response.experiment_id]}Result · {response.label}",
+            unit=symbols.get(unit_id),
+        )
+        inputs.sources[key] = str(version)
+        if key in request.variables:
+            selected[response.experiment_id].append(response.id)
+
+    unit = ExperimentDesignUnit
+    bindings = db.execute(
+        select(unit.id, unit.experiment_id, unit.current_run_id)
+        .where(
+            unit.workspace_id == workspace,
+            unit.current_run_id.in_(request.run_ids),
+            unit.retired_at.is_(None),
+        )
+        .order_by(unit.experiment_id, unit.position)
+    ).all()
+    assignments = read_unit_conditions(db, workspace, [row.id for row in bindings])
+    for binding, experiment, run in bindings:
+        run_id = str(run)
+        prefix = prefixes[experiment]
+        for condition in assignments.get(binding, []):
+            if condition.kind not in ("planned", "recorded"):
+                continue
+            key = f"{condition.kind}:{condition.factor_version_id}"
+            numeric = condition.value_numeric
+            option = inputs.options.setdefault(
+                key,
+                PcaVariable(
+                    label=f"{prefix}{condition.kind.title()} · {condition.factor_name}",
+                    unit=symbols.get(condition.unit_id) if condition.unit_id else None,
+                    numeric=numeric is not None,
+                    levels={},
+                ),
+            )
+            assert option.levels is not None
+            option.levels[run_id] = numeric or condition.value_categorical or ""
+            if numeric is not None:
+                inputs.values[run_id, key] = float(numeric)
+
+    # Only selected results need the study's retained-cell freshness and exclusion checks.
+    for experiment, responses in selected.items():
         study = prepare_cohort(
             db,
             workspace,
             experiment,
-            PreparedSelection(run_ids=ids, response_ids=list(responses) or None),
+            PreparedSelection(run_ids=homes[experiment], response_ids=responses),
         )
-        prefix = f"{study.experiment_name} · " if len(homes) > 1 else ""
-        for response in study.responses:
-            key = f"result:{response.id}"
-            inputs.options[key] = PcaVariable(label=f"{prefix}Result · {response.label}")
-            inputs.sources[key] = str(response.spec_version_id)
         for row in study.rows:
             run_id = str(row.id)
             for cell in row.cells:
@@ -87,24 +148,6 @@ def _study_inputs(db: Session, workspace: UUID, scope: SeriesScope, inputs: _Inp
                     inputs.options[key] = inputs.options[key].model_copy(
                         update={"unit": cell.evidence.output_unit.symbol}
                     )
-            for condition in row.unit.conditions if row.unit else []:
-                if condition.kind not in ("planned", "recorded"):
-                    continue
-                key = f"{condition.kind}:{condition.factor_version_id}"
-                numeric = condition.value_numeric
-                option = inputs.options.setdefault(
-                    key,
-                    PcaVariable(
-                        label=f"{prefix}{condition.kind.title()} · {condition.factor_name}",
-                        unit=symbols.get(condition.unit_id) if condition.unit_id else None,
-                        numeric=numeric is not None,
-                        levels={},
-                    ),
-                )
-                assert option.levels is not None
-                option.levels[run_id] = numeric or condition.value_categorical or ""
-                if numeric is not None:
-                    inputs.values[run_id, key] = float(numeric)
 
 
 def _series_inputs(db: Session, actor: Principal, request: PcaRequest, inputs: _Inputs) -> None:
@@ -115,8 +158,12 @@ def _series_inputs(db: Session, actor: Principal, request: PcaRequest, inputs: _
             metric.name,
             func.sum(channel.point_count),
             func.count(channel.measurement_type_version.distinct()),
+            func.min(CHANNEL_UNIT_SYMBOL),
+            func.max(CHANNEL_UNIT_SYMBOL),
         )
+        .select_from(metric)
         .join(channel, channel.measurement_type_id == metric.id)
+        .outerjoin(Unit, Unit.id == channel.unit_id)
         .where(
             channel.workspace_id == active_workspace(actor).id, channel.run_id.in_(request.run_ids)
         )
@@ -125,12 +172,14 @@ def _series_inputs(db: Session, actor: Principal, request: PcaRequest, inputs: _
     )
     requested = []
     points = 0
-    for code, name, count, versions in metrics:
+    for code, name, count, versions, first, last in metrics:
         selected = False
         for aggregation in get_args(RunSummaryAggregation):
             key = f"{aggregation}:{code}"
             label = "Final" if aggregation == "last" else aggregation.title()
-            inputs.options[key] = PcaVariable(label=f"{label} · {name}")
+            inputs.options[key] = PcaVariable(
+                label=f"{label} · {name}", unit=first if first == last else None
+            )
             if key in request.variables:
                 if versions > 1:
                     for run in request.run_ids:
@@ -169,7 +218,8 @@ def _series_inputs(db: Session, actor: Principal, request: PcaRequest, inputs: _
         elif units:
             for run in request.run_ids:
                 if inputs.values.pop((str(run), key), None) is not None:
-                    inputs.reasons[str(run), key] = "mixed units, use a common unit"
+                    symbol = summaries[str(run), code].unit or "unknown"
+                    inputs.reasons[str(run), key] = f"mixed units ({symbol}), use a common unit"
 
 
 def compare_pca(db: Session, actor: Principal, request: PcaRequest) -> PcaResponse:
@@ -178,7 +228,7 @@ def compare_pca(db: Session, actor: Principal, request: PcaRequest) -> PcaRespon
         db, actor, [str(key) for key in request.run_ids], missing_code="comparison_runs_not_found"
     )
     inputs = _Inputs()
-    _study_inputs(db, active_workspace(actor).id, scope, inputs)
+    _study_inputs(db, active_workspace(actor).id, scope, request, inputs)
     _series_inputs(db, actor, request, inputs)
     runs = {str(row.id): row.name for row in scope.runs}
     gaps = []
@@ -197,7 +247,7 @@ def compare_pca(db: Session, actor: Principal, request: PcaRequest) -> PcaRespon
                     )
                 )
     fit, message = principal_components(request, inputs.options, inputs.values, gaps)
-    version = f"comparison-{COMPARISON_CALCULATION_VERSION}/pca-1"
+    version = f"comparison-{COMPARISON_CALCULATION_VERSION}/pca-2"
     revisions = list(scope.input_revisions)
     fingerprint = canonical_digest(
         {

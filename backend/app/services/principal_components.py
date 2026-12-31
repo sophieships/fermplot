@@ -3,6 +3,7 @@
 import numpy as np
 
 from app.schemas.comparison_pca import PcaFit, PcaGap, PcaRequest, PcaVariable
+from app.services.effects.fit.tolerances import ZERO_VARIANCE_RATIO
 
 
 def principal_components(
@@ -29,29 +30,29 @@ def principal_components(
     if len(variables) < 2:
         return None, "Select at least two complete numeric variables."
     matrix = np.array([[values[run, key] for key in variables] for run in runs], dtype=float)
-    constant = np.flatnonzero(np.all(matrix == matrix[0], axis=0))
-    if constant.size:
-        labels = ", ".join(options[variables[i]].label for i in constant)
-        return None, f"Remove constant variables or add runs where they vary ({labels})."
-
     try:
         with np.errstate(over="raise", invalid="raise", divide="raise"):
             means = matrix.mean(axis=0)
-            scales = (
-                matrix.std(axis=0, ddof=1)
-                if request.scaling == "unit_variance"
-                else np.ones(len(variables))
-            )
+            deviations = matrix.std(axis=0, ddof=1)
+            # Averaging identical setpoints over different run lengths can leave rounding noise.
+            constant = np.flatnonzero(deviations <= ZERO_VARIANCE_RATIO * abs(matrix).max(axis=0))
+            if constant.size:
+                labels = ", ".join(options[variables[i]].label for i in constant)
+                return None, f"Remove constant variables or add runs where they vary ({labels})."
+            scales = deviations if request.scaling == "unit_variance" else np.ones(len(variables))
             centered = (matrix - means) / scales
             _, singular, vectors = np.linalg.svd(centered, full_matrices=False)
             if singular[1] <= singular[0] * max(matrix.shape) * np.finfo(float).eps:
                 return None, "Only one direction varies. Add a variable that changes independently."
             axes = vectors[:2].T
-            # Singular vectors can change sign. Orient each by its largest absolute loading.
-            axes *= np.sign(axes[np.argmax(abs(axes), axis=0), [0, 1]])
+            # Two standardized variables tie in absolute loading up to SVD roundoff.
+            magnitude = abs(axes)
+            anchors = np.argmax(magnitude >= magnitude.max(axis=0) - 1e-12, axis=0)
+            axes *= np.sign(axes[anchors, [0, 1]])
             scores = centered @ axes
             variance = (singular / singular[0]) ** 2
             reconstruction = scores @ axes.T
+            residuals = np.linalg.norm(centered - reconstruction, axis=1)
             terms = centered * reconstruction
             projected = reconstruction * scales
             if not np.isfinite(projected).all() or not np.isfinite(terms).all():
@@ -67,6 +68,7 @@ def principal_components(
         explained=(variance[: min(len(runs) - 1, len(variables))] / variance.sum()).tolist(),
         scores=scores.tolist(),
         loadings=axes.tolist(),
+        residual_distances=residuals.tolist(),
         distance_terms=terms.tolist(),
         projected_differences=projected.tolist(),
     ), None

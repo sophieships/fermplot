@@ -25337,6 +25337,13 @@
             "title": "Projected Differences",
             "type": "array"
           },
+          "residual_distances": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Residual Distances",
+            "type": "array"
+          },
           "run_ids": {
             "items": {
               "type": "string"
@@ -25395,6 +25402,7 @@
           "explained",
           "scores",
           "loadings",
+          "residual_distances",
           "distance_terms",
           "projected_differences"
         ],

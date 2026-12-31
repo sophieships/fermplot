@@ -1,3 +1,4 @@
+from pathlib import Path
 from uuid import UUID
 
 import numpy as np
@@ -60,6 +61,42 @@ def test_scikit_learn_pca_worked_example():
 
 
 @pytest.mark.reference
+def test_essential_r_standardized_mtcars():
+    path = Path(__file__).parent / "fixtures" / "mtcars.csv"
+    fit, message = _compare(np.loadtxt(path, delimiter=",", skiprows=1))
+    assert fit, message
+    np.testing.assert_allclose(fit.explained[:2], [0.6007637, 0.2409516], atol=5e-8)
+    # Essential R orients PC2 toward lower quarter-mile times.
+    np.testing.assert_allclose(
+        np.asarray(fit.loadings)[[0, 1, 6]],
+        [[-0.3625305, -0.01612440], [0.3739160, -0.04374371], [-0.2004563, 0.46337482]],
+        atol=5e-8,
+    )
+
+
+@pytest.mark.reference
+def test_standardized_pair_preserves_orientation_across_run_order_and_units():
+    data = np.array([[1, 4], [2, 6], [3, 5], [4, 9]])
+    fit, message = _compare(data)
+    assert fit, message
+    assert min(fit.loadings[0]) > 0
+    for rows, factors in [([3, 2, 1, 0], [1, 1]), ([0, 1, 2, 3], [0.001, 1000])]:
+        changed, message = _compare(data[rows] * factors)
+        assert changed, message
+        np.testing.assert_allclose(changed.loadings, fit.loadings)
+        np.testing.assert_allclose(changed.scores, np.asarray(fit.scores)[rows])
+
+
+@pytest.mark.reference
+def test_setpoint_roundoff_does_not_create_variation_between_runs():
+    ph = [7.2] * 7 + [7.200000000000001]
+    for other in (np.arange(8), ph[::-1]):
+        fit, message = _compare(np.column_stack((ph, other)))
+        assert fit is None
+        assert message and "constant" in message and "v0" in message
+
+
+@pytest.mark.reference
 def test_default_scaling_and_displacements_match_statsmodels_eigen_decomposition():
     from statsmodels.multivariate.pca import PCA
 
@@ -78,6 +115,9 @@ def test_default_scaling_and_displacements_match_statsmodels_eigen_decomposition
     )
     np.testing.assert_allclose(
         np.sum(fit.distance_terms, axis=1), np.sum(np.asarray(oracle.scores)[:, :2] ** 2, axis=1)
+    )
+    np.testing.assert_allclose(
+        fit.residual_distances, np.linalg.norm(scaled - oracle.project(ncomp=2), axis=1)
     )
     np.testing.assert_allclose(
         fit.projected_differences,
