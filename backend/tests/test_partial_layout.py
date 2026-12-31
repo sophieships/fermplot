@@ -1,4 +1,5 @@
 from app.core.layout_profile.executor import execute
+from app.core.layout_profile.proposal import answer
 from app.core.layout_profile.proposer import propose
 from tests.layout_profile_fixtures import HOURS, profile, timestamp, value
 from tests.workbook_fixtures import Cell, one_sheet, sheet_profile
@@ -61,3 +62,12 @@ def test_workbook_errors_and_uncached_formulas_leave_their_neighbors_intact():
         ("'Vessel 1'!B4", "#DIV/0!"),
     ]
     assert formulas["items"][0]["text"] == "=7*2"
+
+
+def test_flags_and_a_side_table_are_listed_beside_good_readings():
+    data = b"Time (h),pH,Alarm,,Note,Amount\n0,7,True,,feed,2\n1,7.1,on,,salt,1\n"
+    result = execute(data, answer(propose(data), {}), timezone=None)
+    assert [record["value_numeric"] for record in result["raw_records"]] == [7, 7.1]
+    flags, side = result["metadata"]["accounting"]["omissions"]
+    assert [item["text"] for item in flags["items"]] == ["True", "on"]
+    assert side["count"] == 4

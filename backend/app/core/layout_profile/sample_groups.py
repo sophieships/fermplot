@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass, replace
-from itertools import groupby
+from dataclasses import dataclass
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
@@ -17,14 +16,19 @@ from app.core.layout_profile.refusal import LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.unread_rows import Omissions
 from app.core.layout_profile.workbook import SheetTable
+from app.core.layout_profile.workbook_cells import Cell as SourceCell
 from app.core.layout_profile.workbook_cells import cell_text
 
-_SAMPLE = re.compile(r"sample(?:[ _-]?(?:id|code|number|no\.?))?|sample[ _-]?#", re.I)
+_SAMPLE = re.compile(r"sample(?:[ _-]?(?:id|name|code|number|no\.?))?|sample[ _-]?#", re.I)
 _LABEL = re.compile(
-    r"(?:vessel|reactor|run|well|replicate|repeat|aliquot|injection|inj\.?)"
+    r"(?:vessel|reactor|tank|run|well|replicate|repeat|aliquot|injection|inj\.?)"
     r"(?:[ _-]?(?:id|number|no\.?|#))?",
     re.I,
 )
+
+
+def sample_column(name: str) -> bool:
+    return _SAMPLE.fullmatch(name.split(" / ")[-1]) is not None
 
 
 def _number(text: str) -> str:
@@ -44,12 +48,12 @@ class SampleGroup:
     def candidates(self) -> list[int]:
         first: dict[tuple[str, ...], int] = {}
         for index, cells in self.rows:
-            first.setdefault(tuple(_number(cells[p]) for p in self.values), index)
+            first.setdefault(cells, index)
         return list(first.values())
 
     @property
     def signature(self) -> str:
-        return sha256_hex(canonical_bytes(self.rows, UTF8_COMPACT))
+        return sha256_hex(canonical_bytes([self.rows, self.values], UTF8_COMPACT))
 
 
 def _groups(
@@ -74,25 +78,74 @@ def _groups(
         key = tuple(_number(cells[p]) if p in times else cells[p] for p in identity)
         seen.setdefault(key, []).append((index, cells))
     for items in seen.values():
-        if len(items) > 1:
-            yield SampleGroup(items[0][1][samples[0]], items, values)
+        if len(items) < 2:
+            continue
+        overlaps: dict[tuple[int, ...], list[int]] = {}
+        for p in values:
+            present = tuple(i for i, (_, row) in enumerate(items) if row[p])
+            if len(present) > 1:
+                overlaps.setdefault(present, []).append(p)
+        for indices, positions in overlaps.items():
+            yield SampleGroup(items[0][1][samples[0]], [items[i] for i in indices], positions)
 
 
 def row_questions(
-    sheet: Sheet, times: Sequence[int], values: Sequence[int], tag: int | None
+    sheet: Sheet,
+    times: Sequence[int],
+    values: Sequence[int],
+    tag: int | None,
+    questions: Sequence[Question],
+) -> Iterator[Question]:
+    samples = _positions(sheet.header, _SAMPLE)
+    if len(samples) != 1:
+        return
+    shape = next((q for q in questions if q.kind == "shape"), None)
+    series = next((q for q in questions if q.kind == "series"), None)
+    shapes = [(None, tag, values)] if shape is None else []
+    if shape is not None:
+        for option in shape.options:
+            if option.id == "wide":
+                shapes.append(("wide", None, values))
+            elif option.sets:
+                label, value = map(int, option.id.split(":"))
+                shapes.append((option.id, label, [value]))
+    keys: set[int | None] = {None}
+    if series is not None:
+        keys = {
+            None if option.id == "none" else int(option.id.split(":")[0])
+            for option in series.options
+            if option.sets
+        }
+    for shape_id, label, positions in shapes:
+        for key in sorted(keys, key=lambda p: -1 if p is None else p):
+            group_keys = [p for p in (key, label) if p is not None]
+            measured = [p for p in positions if p not in group_keys]
+            yield from _questions(
+                sheet, samples, times, measured, group_keys, shape_id, series, key
+            )
+
+
+def _questions(
+    sheet: Sheet,
+    samples: list[int],
+    times: Sequence[int],
+    values: Sequence[int],
+    keys: Sequence[int],
+    shape: str | None,
+    series: Question | None,
+    key: int | None,
 ) -> Iterator[Question]:
     names = sheet.header
-    samples = _positions(names, _SAMPLE)
     rows = (
         (i + 1, tuple(sheet.matched(i, cells, p) for p in range(len(names))))
-        for i, cells in sheet.rows
+        for i, cells in sheet.all_rows()
     )
-    for group in _groups(rows, names, samples, times, values, [] if tag is None else [tag]):
+    for group in _groups(rows, names, samples, times, values, keys):
         choices = group.candidates()
         if len(choices) < 2:
             continue
         path = f"row_choices.{group.signature}"
-        changed = [p for p in values if len({row[p] for _, row in group.rows}) > 1]
+        changed = [p for p in range(len(names)) if len({row[p] for _, row in group.rows}) > 1]
         options = []
         available = set(choices)
         for index, cells in group.rows:
@@ -101,16 +154,34 @@ def row_questions(
                 options.append(Option(str(index), f"Row {index} · {detail}", {path: index}))
         first, cells = group.rows[0]
         evidence = tuple(Cell(first, p, cells[p]) for p in [*samples, *times])
-        yield Question("", "sample_result", tuple(changed), tuple(options), evidence)
+        requires = {} if shape is None else {"shape": shape}
+        if series is not None:
+            requires["series"] = "none" if key is None else f"{key}:{cells[key]}"
+        yield Question(
+            "", "sample_result", tuple(changed), tuple(options), evidence, requires=requires or None
+        )
+
+
+@dataclass
+class ReviewedRows:
+    skipped: dict[int, set[int]]
+    results: list[int]
+
+    def exclude(self, index: int, cells: list[str] | list[SourceCell]) -> bool:
+        if index not in self.skipped:
+            return False
+        for position in self.skipped[index]:
+            cells[position] = ""
+        return not any(cell_text(cells[p]).strip() for p in self.results)
 
 
 def review_rows(
     profile: LayoutProfile, table: Table | SheetTable, omissions: Omissions
-) -> set[int]:
+) -> ReviewedRows:
     names = profile.read_header()
     samples = profile.positions("sample_code") or _positions(names, _SAMPLE)
     if len(samples) != 1:
-        return set()
+        return ReviewedRows({}, [])
     selected = profile.outside_selection()
     times = [p for p in profile.positions("time") if p not in selected.unread]
     for p in times.copy():
@@ -124,19 +195,7 @@ def review_rows(
     values = [
         p
         for p, c in enumerate(profile.columns)
-        if c.role
-        not in {
-            "unread",
-            "time",
-            "identifier",
-            "sample_code",
-            "series_key",
-            "tag",
-            "aliquot",
-            "injection",
-            "repeat",
-        }
-        and p not in selected.unread
+        if c.role in {"value", "analyte"} and p not in selected.unread
     ]
     keys = [
         p
@@ -156,7 +215,7 @@ def review_rows(
                 continue
             yield i + 1, row
 
-    skip: set[int] = set()
+    skip: dict[int, set[int]] = {}
     for group in _groups(rows(), names, samples, times, values, keys):
         choices = group.candidates()
         keep = choices[0] if len(choices) == 1 else profile.row_choices.get(group.signature)
@@ -169,8 +228,12 @@ def review_rows(
         for number, cells in group.rows:
             if number == keep:
                 continue
-            skip.add(number - 1)
-            entry = " · ".join(f"{names[p]} {cells[p]}" for p in values)
+            skip.setdefault(number - 1, set()).update(group.values)
+            entry = " · ".join(
+                f"{name} {cells[p]}"
+                for p, name in enumerate(names)
+                if p in group.values or p not in values and cells[p]
+            )
             omissions.repeat(
                 number,
                 keep,
@@ -180,7 +243,7 @@ def review_rows(
                 table.where(number - 1, samples[0]),
                 len(choices) == 1,
             )
-    return skip
+    return ReviewedRows(skip, values)
 
 
 def unique_assay_rows(
@@ -189,28 +252,21 @@ def unique_assay_rows(
     original: dict[int, dict[str, str]],
 ) -> list[ParsedAssayRow]:
     """Compare all fields of a source row, including the reader's repeat labels."""
-    first: dict[tuple[object, ...], tuple[int, list[ParsedAssayRow]]] = {}
+    first: dict[tuple[tuple[str, str], ...], int] = {}
     kept: list[ParsedAssayRow] = []
-    for number, group in groupby(rows, key=lambda reading: reading.row_number):
-        readings = list(group)
-        sample = readings[0]
-        time: object = sample.sample_ts_raw or sample.sample_time_hours
+    for reading in rows:
+        number = reading.row_number
+        time: object = reading.sample_ts_raw or reading.sample_time_hours
         if time is None:
-            time = sample.measured_at
+            time = reading.measured_at
         text = original.get(number)
-        key = (sample.sample_code, time, tuple((r.analyte, r.repeat_identity) for r in readings))
-        previous, earlier = first.setdefault(key, (number, readings))
-        if (
-            time is None
-            or previous == number
-            or earlier != [replace(r, row_number=previous) for r in readings]
-        ):
-            kept.extend(readings)
+        if time is None or text is None:
+            kept.append(reading)
             continue
-        values = (
-            " · ".join(f"{k} {v}" for k, v in text.items())
-            if text is not None
-            else " · ".join(f"{row.source_field} {row.value} {row.unit}" for row in readings)
-        )
-        report.repeat(number, previous, sample.sample_code, values, str(time), {}, True)
+        previous = first.setdefault(tuple(text.items()), number)
+        if previous == number:
+            kept.append(reading)
+            continue
+        values = " · ".join(f"{k} {v}" for k, v in text.items())
+        report.repeat(number, previous, reading.sample_code, values, str(time), {}, True)
     return kept

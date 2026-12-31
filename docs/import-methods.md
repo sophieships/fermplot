@@ -17,31 +17,45 @@ is imputed. Unaffected channels retain their original values.
 
 ## Numbers and limits
 
+A repeat number after a bracketed unit identifies the source column. A scale such
+as `OD x10` stays visible and never multiplies the reading. Air flow in `vvm`
+uses an independent unit of air volume per working volume per minute. It cannot be
+converted into a volumetric flow without the working volume.
+
 Reviewed layouts accept groups of three digits before the declared decimal separator.
 A single group like `1,234` needs explicit approval before the separator is removed.
 Excel stores a percentage as a fraction. A stored 0.29 displayed as 29% contributes 29
 percentage points in unit `%`. Text such as `29%` already states percentage points.
-Plain cells among Excel percentages are withheld. In time series,
+Plain cells among percentages are withheld. In time series,
 `<0.05` and `n.d.` mark unavailable readings with their original text in the omission
 report. Neither a detection limit nor zero replaces the missing value. Assays retain
-non-detect evidence and numeric censoring bounds as described in [scientific methods](scientific-methods.md).
+numeric censoring bounds and list non-detects. Compare warns when any sample of the metric was omitted.
 
 ## Dates and elapsed time
 
 Date order is resolved from the whole selected column. If day-first and month-first
-both fit, review shows file values and requires a choice. Two-digit years use the fixed
+both fit and give different dates, review shows file values and requires a choice.
+Two-digit years can also appear first. Dates without a clock start at midnight. Two-digit years use the fixed
 window 1930–2029. Midnight is 12 AM and noon is 12 PM. Paired date and time columns
 supply one wall time. A paired clock labeled UTC or GMT uses that zone. Other naive
 wall times require a timezone and cannot cross a
 daylight-saving gap or fold without an explicit offset. A numeric Excel date counts days
 in the workbook's 1900 or 1904 system. Serial 60 in the 1900 system has no real date.
-Elapsed days are 24 hours each, and elapsed hours do not wrap at midnight.
+Excel serial dates are inferred only from 2000 onward. Smaller numeric clocks require
+a unit. Two-part elapsed times follow a heading such as `mm:ss` or `h:mm`. Without
+a unit, review asks which pair was recorded. Elapsed days are 24 hours each, and
+elapsed hours do not wrap at midnight.
 
+Single-segment, tab-separated LabVIEW exports with a relative time axis use elapsed
+seconds. Comments remain in the source report. A disconnected probe marked `-9999`
+in this format supplies no numeric value.
 
 ## Repeated sample results
 
 The reader compares the sample ID, vessel, time, analyte and replicate labels before
-expanding a row into readings. Identical results keep the first source row. A conflict
+expanding a row into readings. Complementary columns contribute their own results.
+A copy must match every source column, including detector labels. The reader
+keeps the first copy. A conflict
 requires a choice among the source rows. The choice is tied to the recorded rows and
 their contents. A changed result needs a new decision.
 

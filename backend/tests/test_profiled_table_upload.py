@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 
+from app.core.layout_profile import answer, propose
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import SessionLocal
 from app.models.domain import (
@@ -308,7 +309,7 @@ def test_a_tab_separated_file_needs_a_profile(ingest_env, client):
     assert profiled.status_code == 202, profiled.text
     limits = client.get("/api/upload/limits", headers={"Authorization": ingest_env}).json()
     assert limits["accepted_extensions"] == [".csv"]
-    assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt", ".xlsx"]
+    assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt", ".lvm", ".xlsx"]
     assert "text/tab-separated-values" in limits["layout_profile_media_types"]
     assert limits["layout_profile_max_bytes"] == 512 * 1024
 
@@ -419,3 +420,14 @@ def test_an_xlsx_name_over_bytes_that_are_not_a_zip_archive_is_refused(ingest_en
 
     assert response.status_code == 415, response.text
     assert _sources(run_id) == []
+
+
+def test_two_different_samples_at_one_instant_survive_ingestion(ingest_env, client):
+    run_id = create_run("profiled-samples")
+    data = b"Timestamp,Sample ID,pH\n2025-05-01T10:00:00Z,S1,6\n2025-05-01T10:00:00Z,S2,7\n2025-05-01T10:01:00Z,S3,8\n"
+    layout = answer(propose(data), {}).model_dump(mode="json")
+    response = _upload(client, ingest_env, run_id, data, layout)
+    assert response.status_code == 202, response.text
+    job_id = response.json()["job_id"]
+    _run_worker()
+    assert [r[2] for r in _records(job_id)] == [6, 7, 8]

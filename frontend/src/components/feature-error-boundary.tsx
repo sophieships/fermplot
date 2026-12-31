@@ -74,9 +74,6 @@ export function ErrorFallbackCard({
           ) : null}
         </CardHeader>
         <CardContent>
-          <div className="rounded-lg bg-muted p-4 mb-4 space-y-1">
-            <p className="text-sm text-muted-foreground font-mono">{error.message}</p>
-          </div>
           <div className="flex gap-2">
             <Button
               onClick={staleChunk ? () => window.location.reload() : reset}

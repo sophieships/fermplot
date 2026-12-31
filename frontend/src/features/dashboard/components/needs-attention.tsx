@@ -98,13 +98,13 @@ export function NeedsAttention(): React.ReactElement {
       </div>
     );
   } else if (failedTotal === 0 && flaggedTotal === 0) {
-    body = <p className="text-sm text-muted-foreground">No failed ingestions or flagged runs</p>;
+    body = <p className="text-sm text-muted-foreground">No failed imports or flagged runs</p>;
   } else {
     body = (
       <div className="space-y-4">
         {failedTotal > 0 ? (
           <AttentionSection
-            heading="Failed ingestions"
+            heading="Failed imports"
             icon={IconFileAlert}
             total={failedTotal}
             more={{ to: '/data-library' }}

@@ -125,7 +125,11 @@ def _read(
         if not re.fullmatch(r"(?:excel[ _])?(?:date|timestamp|serial date)", header_name, re.I):
             continue
         if p in stored and all(
-            not text[p] or (i in stored[p] and 1 <= float(text[p].replace(",", ".")) < 100_000)
+            not text[p]
+            or (
+                i in stored[p]
+                and (35064 if date1904 else 36526) <= float(text[p].replace(",", ".")) < 100_000
+            )
             for i, text in body
         ):
             times[p] = Timestamp(

@@ -10,8 +10,9 @@ import type { SourceProfileRevision } from '@/lib/api/endpoints/source-profiles'
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { importText } from '@/lib/import-message';
 import { retryUnlessRefused } from '@/lib/query-client';
-import { humanizeCode } from '@/lib/status';
+
 import {
   BatchRowsRefusalSchema,
   type SourceFileBatchBody,
@@ -21,7 +22,6 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { csvPlaces, fillRows } from '../lib/batch-fill';
 import {
   asksTimezone,
-  BATCH_ROW_MESSAGES,
   type BatchRow,
   batchRequest,
   holdReason,
@@ -66,8 +66,9 @@ function batchRefusal(
 ): CommandRefusal | null {
   const detail = isAPIError(failure) ? problemDetail(failure.body, BatchRowsRefusalSchema) : null;
   if (detail) {
-    const message = (code: string) => BATCH_ROW_MESSAGES[code] ?? humanizeCode(code);
-    onRows(Object.fromEntries(detail.errors.map((row) => [row.source_file_id, message(row.code)])));
+    onRows(
+      Object.fromEntries(detail.errors.map((row) => [row.source_file_id, importText(row.code)]))
+    );
     return { error: 'The marked rows were refused. Nothing was ingested.' };
   }
   if (isAPIError(failure) && failure.status === 412) {

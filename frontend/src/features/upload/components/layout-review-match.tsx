@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useSourceProfileRevision } from '@/hooks/use-source-profile-revision';
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
+import { formatTimestampIn } from '@/lib/format-timestamp';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { fileKindOf } from '../hooks/use-profile-approval';
 import { previewOptions } from '../hooks/use-rule-preview';
@@ -31,6 +32,7 @@ function NewHeaders({ match }: { match: SourceProfileMatch }) {
 /** Offer a single matching profile or ask the user to choose among several. */
 export function LayoutReviewMatch({
   matches,
+  ambiguousDate,
   busy,
   blockedReason,
   stagedId,
@@ -40,6 +42,7 @@ export function LayoutReviewMatch({
   onReview,
 }: {
   matches: readonly SourceProfileMatch[];
+  ambiguousDate: boolean;
   busy: boolean;
   blockedReason: string | null;
   stagedId: string;
@@ -63,6 +66,15 @@ export function LayoutReviewMatch({
       timezone || null
     )
   );
+  const columns = revision.data?.layout.columns;
+  const formats = Array.isArray(columns)
+    ? columns.map((c) => asRecord(asRecord(c)?.time)?.format)
+    : [];
+  const order = formats.find(
+    (f) => typeof f === 'string' && /^(?:[dm] |dd|mm|day|month|year)/.test(f)
+  );
+  const first = preview.data?.preview.series[0]?.first.ts_utc;
+  const last = preview.data?.preview.series[0]?.last.ts_utc;
   const failed = [revision, preview].find((query) => query.isError);
   const bound = boundRefusal(failed?.error);
   const reason = !picked
@@ -114,6 +126,14 @@ export function LayoutReviewMatch({
             </label>
           ))}
         </fieldset>
+      )}
+      {ambiguousDate && typeof order === 'string' && first && last && (
+        <p className="text-warning text-sm">
+          This file allows more than one date order. The saved layout uses{' '}
+          {order.startsWith('d') ? 'day' : order.startsWith('m') ? 'month' : 'year'} first.{' '}
+          {formatTimestampIn(first, timezone || 'UTC')} –{' '}
+          {formatTimestampIn(last, timezone || 'UTC')}
+        </p>
       )}
       {bound ? (
         <LayoutRefusalAlert title="Too large to preview" refusal={bound} />

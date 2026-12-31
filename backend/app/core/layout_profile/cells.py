@@ -16,7 +16,7 @@ from app.core.layout_profile.columns import (
     Timestamp,
     TimestampFormat,
 )
-from app.core.layout_profile.numbers import ungroup
+from app.core.layout_profile.numbers import header_parts, ungroup
 from app.core.layout_profile.refusal import LAYOUT_ELAPSED_HMS_INVALID
 from app.core.numeric_cells import MISSING_MARKERS, CellReading, read_cell
 from app.core.parse_refusal_codes import NON_FINITE_VALUE, TIME_NOT_NUMERIC, VALUE_NOT_NUMERIC
@@ -49,7 +49,7 @@ _TIME = (
 TIMESTAMP_PATTERNS: dict[TimestampFormat, re.Pattern[str]] = {
     "day_first": re.compile(rf"{_DAY}{_SEP}{_MONTH}(?P=separator){_LOCAL_YEAR}{_TIME}", re.ASCII),
     "month_first": re.compile(rf"{_MONTH}{_SEP}{_DAY}(?P=separator){_LOCAL_YEAR}{_TIME}", re.ASCII),
-    "year_first": re.compile(rf"{_YEAR}{_SEP}{_MONTH}(?P=separator){_DAY}{_TIME}", re.ASCII),
+    "year_first": re.compile(rf"{_LOCAL_YEAR}{_SEP}{_MONTH}(?P=separator){_DAY}{_TIME}", re.ASCII),
     "dd.mm.yyyy hh:mm:ss": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
     "mm/dd/yyyy hh:mm:ss am/pm": re.compile(
         rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}{_SECONDS}{_MERIDIEM}", re.ASCII
@@ -181,7 +181,7 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
         if not 1 <= hour <= 12:
             raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has an hour outside 1 to 12 with AM/PM")
         hour = hour % 12 + (12 if meridiem.casefold() == "pm" else 0)
-    if hour > 23 or int(parts["minute"]) > 59 or int(parts.get("second") or 0) > 59:
+    if hour > 23 or int(parts["minute"] or 0) > 59 or int(parts.get("second") or 0) > 59:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, "is outside the clock range")
     fraction = parts.get("fraction") or ""
     try:
@@ -259,6 +259,10 @@ def read_time(
     if isinstance(encoding, Elapsed):
         return _elapsed_hours(text, encoding, decimal)
     if isinstance(encoding, ElapsedHms):
+        if encoding.minutes_first:
+            if text.count(":") != 1:
+                raise CellRejected(LAYOUT_ELAPSED_HMS_INVALID, "is not elapsed m:ss")
+            return _hms_hours(text) / 60
         return _hms_hours(text)
     raw = text.strip()
     try:
@@ -287,6 +291,7 @@ def bare_unit(text: str) -> str | None:
 
 def trailing_unit(header: str) -> str | None:
     """Return the text of the ``(…)`` or ``[…]`` that ends a header cell, or None."""
+    header = header_parts(header)[0]
     closing = header[-1:] if header else ""
     opening = _BRACKETS.get(closing)
     if opening is None:

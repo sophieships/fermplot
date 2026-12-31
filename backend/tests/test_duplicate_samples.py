@@ -85,3 +85,33 @@ def test_labeled_replicates_at_the_same_time_keep_their_individual_results():
     data = b"Time (h),Sample ID,Replicate,Glucose (g/L)\n0,S1,1,1.2\n0,S1,2,1.4\n"
     read = read_samples(data, layout, timezone=None)
     assert [(r.repeat_ordinal, r.value) for r in read.rows] == [(1, 1.2), (2, 1.4)]
+
+
+def test_complementary_samples_keep_both_analytes_and_skip_only_a_selected_cell():
+    data = HEADER + BODY.splitlines(keepends=True)[0] + b"1,S2,18,\n1,S2,,0.4\n"
+    layout = answer(propose(data), {})
+    result = execute(data, layout, timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]][-2:] == [18, 0.4]
+    data += b"1,S2,19,\n"
+    proposal = propose(data)
+    (q,) = proposal.questions
+    result = execute(data, answer(proposal, {q.id: "3"}), timezone=None)
+    assert [r["value_numeric"] for r in result["raw_records"]][-2:] == [18, 0.4]
+
+
+def test_sample_names_with_different_detectors_require_a_choice():
+    data = b"Time (h),Sample Name,pH,Detector\n0,S1,5,RI\n1,S2,6,RI\n1,S2,6,UV\n"
+    draft = propose(data)
+    conflict = next(q for q in draft.questions if q.kind == "sample_result")
+    assert [o.label for o in conflict.options] == ["Row 3 · Detector RI", "Row 4 · Detector UV"]
+
+
+def test_only_the_selected_vessels_sample_conflict_needs_a_choice():
+    data = b"Time (h),Sample ID,Vessel,pH\n0,S1,A,5\n1,S2,A,6\n1,S2,B,7\n1,S2,A,8\n"
+    draft = propose(data)
+    series = draft.questions[0]
+    conflict = next(q for q in draft.questions if q.requires == {"series": "2:A"})
+    b = answer(draft, {series.id: "2:B"})
+    assert [r["value_numeric"] for r in execute(data, b, timezone=None)["raw_records"]] == [7]
+    a = answer(draft, {series.id: "2:A", conflict.id: "5"})
+    assert [r["value_numeric"] for r in execute(data, a, timezone=None)["raw_records"]] == [5, 8]
