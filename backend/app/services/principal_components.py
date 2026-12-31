@@ -3,7 +3,7 @@
 import numpy as np
 
 from app.schemas.comparison_pca import PcaFit, PcaGap, PcaRequest, PcaVariable
-from app.services.effects.fit.tolerances import ZERO_VARIANCE_RATIO
+from app.services.effects.fit import ZERO_VARIANCE_RATIO
 
 
 def principal_components(
