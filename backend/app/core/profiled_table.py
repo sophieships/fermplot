@@ -12,6 +12,7 @@ from app.core.layout_profile import (
     MAX_RECORDS,
     LayoutProfile,
     LayoutRefusal,
+    RecordBatch,
     bound_refusal,
     canonical_json,
     cell_refusal,
@@ -107,14 +108,17 @@ def _too_wide(
     return None
 
 
-def _unstorable(profile: LayoutProfile, result: ParseResult) -> LayoutRefusal | None:
+def unstorable(
+    profile: LayoutProfile,
+    records: list[RawRecord],
+    header_row: int,
+    first_units: dict[str, tuple[int, str | None]],
+) -> LayoutRefusal | None:
     """Return the refusal of the first record its channel cannot store, if any."""
     find = profile.read_header()
     tag = next(iter(profile.positions("tag")), None)
     unit_column = next(iter(profile.positions("unit")), None)
-    header_row = result["metadata"]["accounting"]["header_row"]
-    first_units: dict[str, tuple[int, str | None]] = {}
-    for record in result["raw_records"]:
+    for record in records:
         refusal = _too_wide(record, find, tag, header_row)
         if refusal is not None:
             return refusal
@@ -171,7 +175,13 @@ class ProfiledTableProducer:
         """Build the producer for one stored layout interpretation and run origin."""
         return cls(interpretation, origin_ts_utc, origin_kind)
 
-    def parse_to_raw(self, file_path: str, *, expected_checksum: str | None = None) -> ParseResult:
+    def parse_to_raw(
+        self,
+        file_path: str,
+        *,
+        expected_checksum: str | None = None,
+        batch: RecordBatch | None = None,
+    ) -> ParseResult:
         """Read the stored file under the stored profile into raw records.
 
         Returns:
@@ -195,10 +205,13 @@ class ProfiledTableProducer:
             origin_ts_utc=self.origin_ts_utc,
             origin_kind=self.origin_kind,
             max_records=self.max_records,
+            batch=batch,
         )
         if not result["success"]:
             return result
-        refusal = _unstorable(profile, result)
+        refusal = unstorable(
+            profile, result["raw_records"], result["metadata"]["accounting"]["header_row"], {}
+        )
         return result if refusal is None else _failure(refusal)
 
     def column_label(self, column_name: str) -> str:

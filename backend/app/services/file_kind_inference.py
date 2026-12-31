@@ -78,6 +78,8 @@ def infer_reader(data: bytes) -> tuple[AssayReaderName | None, bool]:
     else:
         return None, False
     try:
+        if len(data) == FILE_KIND_SAMPLE_BYTES:
+            data = data[: max(data.rfind(b"\n"), data.rfind(b"\r")) + 1]
         return name, bool(reader.keys(data))
     except LayoutRefusal:
         return name, False

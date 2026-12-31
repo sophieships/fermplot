@@ -1,6 +1,7 @@
 """Read and change run recipes validated against the current catalog."""
 
 from collections.abc import Mapping
+from graphlib import TopologicalSorter
 from itertools import pairwise
 from uuid import UUID, uuid4
 
@@ -393,13 +394,60 @@ def declare_solution(
     """Declare a recipe and move the run's data revision once."""
     run = locked_run(db, context, run_id)
     rows = locked_solutions(db, run)
+    row = _insert_recipe(db, context, run, rows, declaration)
+    return _result(db, context, run, row.id, None, _evidence(row))
+
+
+def _insert_recipe(
+    db: Session,
+    context: CommandContext,
+    run: Run,
+    rows: dict[UUID, RunSolution],
+    declaration: RunSolutionDeclare,
+) -> RunSolution:
     solution_id = uuid4()
     kind = _validate_declaration(db, run, solution_id, declaration)
     units = _validate_strengths(db, rows, solution_id, declaration, kind)
     row = RunSolution(id=solution_id, run_id=run.id, workspace_id=run.workspace_id)
     db.add(row)
     _store_recipe(db, context, row, declaration, units)
-    return _result(db, context, run, row.id, None, _evidence(row))
+    return row
+
+
+def start_recipes(
+    db: Session, context: CommandContext, run: Run, recipes: dict[UUID, RunSolutionDeclare]
+) -> None:
+    """Rebuild stocks before mixtures so every reference belongs to the new run."""
+    order = TopologicalSorter(
+        {
+            key: [
+                line.solution_id for line in recipe.lines if isinstance(line, StockLineDeclaration)
+            ]
+            for key, recipe in recipes.items()
+        }
+    )
+    rows: dict[UUID, RunSolution] = {}
+    ids: dict[UUID, UUID] = {}
+    for key in order.static_order():
+        recipe = recipes[key]
+        lines = [
+            line.model_copy(update={"solution_id": ids[line.solution_id]})
+            if isinstance(line, StockLineDeclaration)
+            else line
+            for line in recipe.lines
+        ]
+        row = _insert_recipe(db, context, run, rows, recipe.model_copy(update={"lines": lines}))
+        ids[key] = row.id
+        rows[row.id] = row
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=AuditAction.CREATE,
+            target_type=TargetType.RUN_SOLUTION,
+            target_id=str(row.id),
+            after=_evidence(row),
+            workspace_id=run.workspace_id,
+        )
 
 
 def replace_solution(

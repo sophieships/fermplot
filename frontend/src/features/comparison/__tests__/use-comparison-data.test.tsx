@@ -197,21 +197,25 @@ afterEach(() => {
 });
 
 describe('the first load', () => {
-  it('fetches immediately, without waiting out the debounce', async () => {
-    vi.useFakeTimers();
-    const { result } = compare();
-    await advance(0);
+  it.each([true, false])(
+    'fetches once as soon as the initial metrics are ready (enabled=%s)',
+    async (enabled) => {
+      vi.useFakeTimers();
+      const { result, rerender } = compare({ enabled });
+      if (!enabled) rerender({ enabled: true });
+      await advance(0);
 
-    expect(result.current.comparison).not.toBeNull();
-    expect(compared()).toMatchObject([
-      {
-        run_ids: [RUN_A],
-        metrics: ['ph'],
-        alignment: 'relative',
-        event_anchor_kind: 'inoculation',
-      },
-    ]);
-  });
+      expect(result.current.comparison).not.toBeNull();
+      expect(compared()).toMatchObject([
+        {
+          run_ids: [RUN_A],
+          metrics: ['ph'],
+          alignment: 'relative',
+          event_anchor_kind: 'inoculation',
+        },
+      ]);
+    }
+  );
 
   it('asks for elapsed time with no anchor and keeps runs that have neither events nor clock time', async () => {
     const onFallback = vi.fn();

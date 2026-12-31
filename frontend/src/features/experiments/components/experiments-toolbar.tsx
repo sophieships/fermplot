@@ -39,8 +39,8 @@ export function ExperimentsToolbar({
         />
         <Input
           type="search"
-          aria-label="Search experiments"
-          placeholder="Search experiments"
+          aria-label="Search experiments and notes"
+          placeholder="Search experiments and notes"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
           className="h-8 pl-9"

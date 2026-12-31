@@ -45,6 +45,7 @@ class IngestedSourceRead(Closed):
     id: UUID
     name: str
     run_id: UUID
+    status: Literal["processing", "completed", "failed"] | None = None
 
 
 class SourceFileDetailRead(SourceFileRead):
