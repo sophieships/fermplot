@@ -204,3 +204,42 @@ def test_two_methods_retain_their_results_in_a_plain_assay_file(write_csv):
         )
     )
     assert [(row.method, row.value) for row in rows] == [("HPLC", 18), ("YSI", 18.3)]
+
+
+@pytest.mark.parametrize("marker", ["#N/A", "NA", "ND", "<0.05"])
+def test_exact_copies_of_markers_are_removed_before_repeats(write_csv, marker):
+    data = f"A,0,{marker},1\nA,0,{marker},1\nA,0,{marker},2\nB,72,7.4,1\n"
+    samples = profile(
+        ["Sample", "Time (h)", "Glucose", "repeat"],
+        [SAMPLE_CODE, HOURS, analyte("glucose", "g/L"), {"role": "repeat"}],
+        target="samples",
+    )
+    wide = read_samples(
+        ("Sample,Time (h),Glucose,repeat\n" + data).encode(), samples, timezone=None
+    )
+    path = write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit,repeat\n"
+        + "".join(
+            f"{code},{hour},glucose,{text},g/L,{repeat}\n"
+            for code, hour, text, repeat in (row.split(",") for row in data.splitlines())
+        )
+    )
+    for read in (wide, parse_assay_csv(path)):
+        assert [(r.row_number, r.repeat_ordinal) for r in read.rows] == [(2, 1), (4, 2), (5, 1)]
+        assert sum(g["count"] for g in read.omissions if g["code"] == "duplicate_sample") == 1
+        if marker != "<0.05":
+            assert [r.value_text for r in read.rows] == [marker, marker, None]
+            assert sum(g["count"] for g in read.omissions) == 3
+
+
+def test_empty_assay_cell_is_distinct_from_a_missing_final_reading(write_csv):
+    path = write_csv(
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "A,70,glucose,7.4,g/L\nB,72,glucose,#N/A,g/L\nC,74,glucose,,g/L\n"
+    )
+    read = parse_assay_csv(path)
+    assert [(r.sample_time_hours, r.value, r.value_text) for r in read.rows] == [
+        (70, 7.4, None),
+        (72, None, "#N/A"),
+    ]
+    assert read.omissions[0]["items"][0]["cell"] == "R3C4"

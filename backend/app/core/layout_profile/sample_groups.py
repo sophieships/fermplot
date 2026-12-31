@@ -12,7 +12,7 @@ from app.core.layout_profile.column_names import SAMPLE_NAME
 from app.core.layout_profile.columns import TimeColumn, Timestamp
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.grammar import LayoutProfile, Selection
-from app.core.layout_profile.numbers import number_formats
+from app.core.layout_profile.numbers import NONDETECTS, number_formats
 from app.core.layout_profile.proposal import Cell, Option, Question
 from app.core.layout_profile.refusal import LayoutRefusal, echo
 from app.core.layout_profile.sniff import Sheet
@@ -74,6 +74,13 @@ def _groups(
     for items in seen.values():
         if len(items) < 2:
             continue
+        copies: dict[tuple[str, ...], list[tuple[int, tuple[str, ...]]]] = {}
+        for item in items:
+            copies.setdefault(item[1], []).append(item)
+        for same in copies.values():
+            if len(same) > 1:
+                yield SampleGroup(same[0][1][samples[0]], same, values)
+        items = [same[0] for same in copies.values()]
         overlaps: dict[tuple[int, ...], list[int]] = {}
         for p in values:
             present = tuple(i for i, (_, row) in enumerate(items) if _reading(row[p]))
@@ -213,10 +220,11 @@ def unique_assay_rows(
             continue
         previous = first.setdefault(tuple(text.items()), number)
         if previous == number and reading.value_text is not None:
-            report.add(
-                LayoutRefusal(
-                    "not_detected", "Not detected", {"rule": "Not detected", "row": number}
-                ),
+            report.record(
+                ("not_detected", "Not detected")
+                if reading.value_text.strip().casefold() in NONDETECTS
+                else ("value_not_numeric", "Missing value"),
+                number,
                 reading.analyte,
                 reading.value_text,
                 list(text).index("value"),
