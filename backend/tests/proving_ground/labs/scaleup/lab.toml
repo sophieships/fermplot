@@ -1,0 +1,23 @@
+story = "We transferred a glucose-fed E. coli process from Bench-02 (2 L) to Pilot-30 (30 L). Both shifts sent results to one SEC workbook. The draws use hours since each tank was inoculated."
+job = "Put the 24 h product titers for the 2 L and 30 L vessels side by side in g/L so I can see which scale gave the higher concentration."
+vessel_labels = ["Bench-02", "Pilot-30"]
+seed = 3108
+model = "ecoli_glucose"
+scale_l = { Bench-02 = 2, Pilot-30 = 30 }
+vessels = 2
+duration_h = 24
+feed_start_h = 8
+answers = [{ metric = "Product Concentration", code = "product_concentration", time = 24, unit = "g/L", tolerance = 0.0005 }]
+left_out = []
+
+[files."Lucullus-19.csv"]
+kind = "controller"
+style = "lucullus"
+columns = ["Agitation (RPM)", "Airflow (vvm)", "DO (%)"]
+faults = ["several_vessels"]
+
+[files."Transfer 19.xlsx"]
+kind = "offline"
+style = "sec"
+columns = ["Product Concentration (g/L)"]
+faults = ["several_vessels"]

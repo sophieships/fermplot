@@ -1,6 +1,5 @@
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -14,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { logError } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { toast } from '@/lib/toast';
 
 export interface IssuedInvite {
   email: string;

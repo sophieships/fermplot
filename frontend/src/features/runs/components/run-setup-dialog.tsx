@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
 import { OptionSelect } from '@/components/option-select';
 import {
@@ -39,6 +38,7 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import { textareaClass } from '@/lib/textarea-class';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { invalidateRunListings } from '../lib/run-listings';
