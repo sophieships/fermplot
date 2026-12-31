@@ -236,7 +236,7 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
 
 
 def across_question(
-    draft: Proposal, top: int, leading: tuple[tuple[int, list[str]], ...]
+    draft: Proposal, top: int, leading: tuple[tuple[int, list[str]], ...], sheet: str | None
 ) -> Proposal:
     fields = {"header.across": top}
     option = Option("across", f"Time across row {top + 1}, measurements below", fields)
@@ -245,7 +245,8 @@ def across_question(
         row, labels = leading[0]
         example = " · ".join(t for t in labels[:5] if t)
         evidence = (Cell(row + 1, 0, f"Row {row + 1} left out of readings · {example}"),)
-    question = Question("orientation", "shape", (), (option,), evidence)
+    down = Option("down", "Time down the first column", {}, table=Table(sheet, top + 1))
+    question = Question("orientation", "shape", (), (option, down), evidence)
     return Proposal({**draft.fields, **fields}, (question, *draft.questions), draft.evidence)
 
 

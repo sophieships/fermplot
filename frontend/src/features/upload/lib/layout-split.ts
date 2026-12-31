@@ -82,6 +82,24 @@ export function splitSheets(
     : null;
 }
 
+export function skippedSheets(profile: LayoutFields, inspection: SourceFileInspection) {
+  if (!isRecord(profile.blocks) || profile.blocks.source !== 'sheets') return [];
+  const included = new Set(
+    Array.isArray(profile.blocks.read)
+      ? profile.blocks.read.map((part: unknown) => (isRecord(part) ? part.marker : null))
+      : []
+  );
+  return inspection.sheets
+    .filter((sheet) => !included.has(sheet.name))
+    .map((sheet) => ({
+      name: sheet.name,
+      reason: sheet.hidden
+        ? 'Hidden sheet'
+        : (sheet.refusal?.message ??
+          (sheet.unlikely ? 'No matching table' : 'Different columns or units')),
+    }));
+}
+
 function placeKey(place: SplitPlace, runsShared: boolean): string | null {
   if (place.kind === 'new') return `new:${place.name.trim()}`;
   if (place.kind === 'run') return runsShared ? null : place.run && `run:${place.run.id}`;

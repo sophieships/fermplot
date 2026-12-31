@@ -142,7 +142,7 @@ def _adapted(
         if unread is None:
             return None
         document["unread_rows"]["column"] = unread
-    document["header"] = {"find": list(header)}
+    document["header"]["find"] = list(header)
     document["columns"] = columns
     if sheet is not None and document["container"]["kind"] == "workbook":
         document["container"]["sheet"] = sheet

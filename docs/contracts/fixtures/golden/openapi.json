@@ -45989,6 +45989,17 @@
         "additionalProperties": false,
         "description": "A parser row and channel within one retained source.",
         "properties": {
+          "cell": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cell"
+          },
           "column_name": {
             "minLength": 1,
             "title": "Column Name",
