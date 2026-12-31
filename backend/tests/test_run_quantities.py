@@ -1,10 +1,13 @@
 import io
 import json
 import zipfile
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.orm import Session
 
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.models.domain import AnalysisRun, ResponseJob, ScientificInputManifest
 from app.workers.response_control import QUANTITY_KIND
 from tests.response_fixtures import _spec, claim_response, publish_next_response, run_claimed
 from tests.response_fixtures import responses as responses
@@ -24,10 +27,12 @@ def _declare(study):
     return path
 
 
-def test_same_retained_result_on_run_and_experiment(retained_study, monkeypatch):
+def test_same_retained_result_on_run_and_experiment(
+    retained_study, monkeypatch, api_client, principal_factory
+):
     study = retained_study
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(study.root))
-    publish_next_response(study)
+    response = publish_next_response(study)
     path = _declare(study)
     claim = claim_response(study.engine, QUANTITY_KIND)
     assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
@@ -37,12 +42,36 @@ def test_same_retained_result_on_run_and_experiment(retained_study, monkeypatch)
     ][0]
     assert result["published"]["value"]["result"]["value"] == cell["scalar"]["value"] == 2
     assert result["published"]["stale_reasons"] == []
+    with Session(study.engine) as db:
+        job = db.get_one(ResponseJob, response.job_id)
+        analysis = db.get_one(AnalysisRun, job.analysis_run_id)
+        experiment = db.get_one(ScientificInputManifest, analysis.input_manifest_id)
+        run = db.get_one(ScientificInputManifest, UUID(result["published"]["manifest_id"]))
+        expected = {c["key"]: c for c in experiment.context["choices"]}
+        evidence = {c["key"]: c for c in run.context["choices"]}
+        assert evidence["result_method_and_version"] == expected["result_method_and_version"]
+        assert evidence["raw_reading_immutable"] == expected["raw_reading_immutable"]
+        assert {k: v["value"] for k, v in evidence.items()} == {
+            k: v["value"] for k, v in expected.items()
+        }
+    page = study.client.get(
+        path + "/readings", params={"analysis_id": result["published"]["analysis_run_id"]}
+    )
+    assert page.status_code == 200, page.text
+    assert [item["value"] for item in page.json()["readings"]] == [1, 3, 8, None]
+    assert page.json()["plots"][0]["points"] == [[0, 1], [1, 3]]
     bundle = study.client.get(f"/api/runs/{study.run_id}/export?include=metadata")
     assert bundle.status_code == 200, bundle.text
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
         (exported,) = json.loads(archive.read("run.json"))["quantities"]
     assert exported["published"]["analysis_result_id"] == result["published"]["analysis_result_id"]
     assert exported["published"]["value"]["result"]["value"] == 2
+    admin = principal_factory("admin", id=DEVELOPER_USER_ID, workspace_id=DEVELOPMENT_SANDBOX_ID)
+    workspace = api_client(authorization=admin).get("/api/workspace-export")
+    assert workspace.status_code == 200, workspace.text
+    with zipfile.ZipFile(io.BytesIO(workspace.content)) as archive:
+        document = json.loads(archive.read(f"runs/{study.run_id}/run.json"))
+    assert document["quantities"] == [exported]
 
 
 def test_removed_declaration_fences_a_claim(retained_study, monkeypatch):

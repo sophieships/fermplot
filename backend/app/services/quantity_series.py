@@ -1,0 +1,87 @@
+"""Independent channel and assay series for the run editor."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.core.assay_rows import Censoring
+from app.models.domain import CHANNEL_QUALITY_CODES
+from app.schemas.auth import Principal
+from app.schemas.series import AcquisitionRead
+from app.services.channel_points import ChannelPoints
+from app.services.channel_series import read_channel_series
+from app.services.run_companions import RunAssayObservation, read_run_assay_observations
+
+BIOMASS_SPECIES = ("biomass", "viable_cells")
+
+
+@dataclass(slots=True)
+class PlotReading:
+    time_hours: float | None
+    value: float | None
+    quality: str
+    censoring: Censoring | None = None
+
+
+@dataclass(slots=True)
+class _SuggestionSeries:
+    acquisition: AcquisitionRead
+    unit_id: UUID | None
+    unit: str | None
+    points: ChannelPoints | list[PlotReading]
+    assay_method: str | None = None
+
+    def suggestion_points(self) -> list[PlotReading]:
+        points = self.points
+        if isinstance(points, list):
+            return points
+        return [
+            PlotReading(time, value if numeric else None, CHANNEL_QUALITY_CODES[quality])
+            for time, value, numeric, quality in zip(
+                points.time_hours.tolist(),
+                points.value.tolist(),
+                points.plottable.tolist(),
+                points.quality.tolist(),
+                strict=True,
+            )
+        ]
+
+
+def _assay_series(
+    observations: Iterable[RunAssayObservation],
+) -> list[tuple[UUID, _SuggestionSeries]]:
+    groups: dict[tuple[UUID, UUID, int | None, UUID | None, str | None], list[PlotReading]] = {}
+    series: list[tuple[UUID, _SuggestionSeries]] = []
+    for row in observations:
+        key = (row.metric_id, row.acquisition.id, row.metric_version, row.unit_id, row.method)
+        if key not in groups:
+            points: list[PlotReading] = []
+            groups[key] = points
+            series.append(
+                (
+                    row.metric_id,
+                    _SuggestionSeries(row.acquisition, row.unit_id, row.unit, points, row.method),
+                )
+            )
+        groups[key].append(PlotReading(row.time_hours, row.value, row.quality, row.censoring))
+    return series
+
+
+def numeric_series(
+    db: Session, actor: Principal, run_id: UUID, origin: datetime | None
+) -> dict[UUID, list[_SuggestionSeries]]:
+    numeric: dict[UUID, list[_SuggestionSeries]] = {}
+    for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
+        identity = channel.identity
+        series = _SuggestionSeries(
+            identity.acquisition, identity.unit_id, identity.unit, channel.points
+        )
+        numeric.setdefault(identity.measurement_type_id, []).append(series)
+    for metric_id, series in _assay_series(read_run_assay_observations(db, run_id, origin=origin)):
+        numeric.setdefault(metric_id, []).append(series)
+    return numeric

@@ -1,5 +1,7 @@
 """The upload form's file-kind inference from a CSV header."""
 
+from pathlib import Path
+
 import pytest
 
 
@@ -70,3 +72,24 @@ def test_a_header_cut_off_by_the_sample_limit_leaves_the_choice_open(api_client,
     response = _infer(api_client, principal_factory, header + b"S-1,4,glucose,12.5,g/L\n")
 
     assert response.json() == {"file_kind": None}
+
+
+@pytest.mark.parametrize(
+    ("filename", "reader"),
+    [
+        ("roche_cedex_bioht_example04.txt", "cedex_bio_ht"),
+        ("Beckman_Vi-Cell-XR_example07_instrumentOutput.txt", "vi_cell_xr"),
+        ("chemometec_nucleoview_example01.csv", "nucleoview"),
+    ],
+)
+def test_reader_selected_from_report_bytes(api_client, principal_factory, filename, reader):
+    content = (Path(__file__).parent / "fixtures" / "analysers" / filename).read_bytes()
+    assert _infer(api_client, principal_factory, content).json() == {
+        "file_kind": None,
+        "reader": reader,
+    }
+
+
+def test_unknown_report_version_only_suggests_reader(api_client, principal_factory):
+    response = _infer(api_client, principal_factory, b"Vi-CELL XR 3.0\n")
+    assert response.json() == {"file_kind": None, "suggestion": "vi_cell_xr"}

@@ -10,6 +10,8 @@ function slopeUncertainty(fit: Scalar['fit'], interval?: RateInterval | null) {
   if (!fit || !('standard_error' in fit)) return 'Not recorded';
   if (fit.standard_error_reason === 'autocorrelated_residuals')
     return 'Withheld — autocorrelated residuals';
+  if (fit.standard_error_reason === 'insufficient_distinct_times')
+    return 'Withheld — fewer than three distinct times';
   if (fit.standard_error_reason === 'fit_unavailable') return 'Withheld — fit unavailable';
   if (fit.standard_error_reason !== null) return 'Withheld — reason unavailable';
   if (!interval || interval.interval_low === null || interval.interval_high === null)

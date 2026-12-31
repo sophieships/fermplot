@@ -8,6 +8,8 @@ import { runDataQueryKey, runDataRunKey } from './run-data-query';
  * revision is a new key and the old one is dropped rather than refetched in place.
  */
 export const runKeys = {
+  allStatusFacets: (scopeKey: string) => ['run-facets', scopeKey, 'all-statuses'] as const,
+  seedTrain: (scopeKey: string) => ['seed-train', scopeKey] as const,
   detail: (scopeKey: string, runId: string) => ['run', scopeKey, runId] as const,
   factCatalog: (scopeKey: string, catalog: string) =>
     ['run-fact-catalog', scopeKey, catalog] as const,
@@ -78,6 +80,8 @@ export const runKeys = {
   ) => ['analysis', scopeKey, runId, 'runs', page] as const,
   quantities: (scopeKey: string, runId: string, revision: DataRevision, catalog: string) =>
     ['run-quantities', scopeKey, runId, revision, catalog] as const,
+  quantityReadings: (scope: string, id: string, analysis: string, offset: number) =>
+    ['quantity-readings', scope, id, analysis, offset] as const,
   quantityInputs: (
     scopeKey: string,
     runId: string,

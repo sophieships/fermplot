@@ -111,6 +111,34 @@ function inputFor(item: QuantitySeries, runId: string): QuantitySpec['input'] {
   };
 }
 
+function GrowthSuggestion({ item }: { item: QuantitySeries }) {
+  const window = item.suggested;
+  return (
+    <div className="text-sm" role="status">
+      {window ? (
+        <>
+          Steepest qualifying window for {item.name} · {window.start_hours} to {window.end_hours} h
+          {item.starts_at_first_reading && (
+            <div>Window starts at the first reading and may include lag.</div>
+          )}
+        </>
+      ) : (
+        <>
+          {item.budget_exceeded
+            ? 'Series too long and noisy to search for a window.'
+            : 'No exponential window found.'}{' '}
+          Enter a window or drag across the plot.
+        </>
+      )}
+      {item.od_valid_max != null && (
+        <div>
+          Optical density exceeds the declared maximum of {item.od_valid_max} {item.unit}.
+        </div>
+      )}
+    </div>
+  );
+}
+
 function initialBounds(item: QuantitySeries, row?: QuantityRead): Bounds {
   const window = row?.spec.selection.window ?? item.suggested;
   return window?.kind === 'interval'
@@ -139,19 +167,21 @@ export function QuantityEditor(props: EditorProps) {
   const choices = query.data.series.filter((item) =>
     growth
       ? isBiomass(item)
-      : !harvest || (item.quantity_kind === 'concentration' && !isBiomass(item))
+      : !harvest || (item.harvest_titer && item.quantity_kind === 'concentration')
   );
-  const preferred = harvest ? choices.filter((item) => item.species === 'product') : choices;
   const bound = row?.spec.input.acquisition_selection;
   const current = bound?.policy === 'explicit_per_run:v1' ? bound.bindings[0].acquisition_id : null;
   const selected = selection
     ? choices.find((item) => seriesKey(item) === selection)
     : current
       ? choices.find(
-          (item) => item.acquisition.id === current && item.metric_id === row?.spec.input.metric_id
+          (item) =>
+            item.acquisition.id === current &&
+            item.metric_id === row?.spec.input.metric_id &&
+            item.assay_method === row.spec.input.assay_method
         )
-      : preferred.length === 1
-        ? preferred[0]
+      : choices.length === 1
+        ? choices[0]
         : undefined;
   return (
     <fieldset disabled={props.busy} className="space-y-3">
@@ -355,17 +385,7 @@ function QuantityForm({
           Last reading at or before final harvest, within {item.event_tolerance_hours} h
         </div>
       )}
-      {growth &&
-        (item.suggested ? (
-          <div className="text-sm text-muted-foreground">
-            Steepest qualifying window · {item.suggested.start_hours} to {item.suggested.end_hours}{' '}
-            h
-          </div>
-        ) : (
-          <div role="status">
-            No exponential window found. Enter a window or drag across the plot.
-          </div>
-        ))}
+      {growth && <GrowthSuggestion item={item} />}
       {growth && !rate && (
         <div role="alert">
           No log-linear rate is approved for this series and unit. Check the catalog plan.

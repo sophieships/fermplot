@@ -11,7 +11,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.analysis_event_choices import EVENT_CHOICES, EventChoiceKey
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import RunEvent
-from app.models.run_events import EventKind
+from app.models.run_events import EventKind, event_order
 from app.schemas.analysis_choice_records import ChoiceFact, DefaultOrigin
 from app.schemas.runs import ComparisonRequestOrigin
 from app.schemas.series import EventAlignment, EventAnchorResolution, EventOccurrence
@@ -102,7 +102,7 @@ def resolve_event_kind_alignment(
     for event in (
         db.query(RunEvent)
         .filter(RunEvent.run_id.in_(run_ids), RunEvent.event_kind == event_kind)
-        .order_by(RunEvent.event_ts_utc.asc().nullslast(), RunEvent.id)
+        .order_by(RunEvent.event_ts_utc.asc().nullslast(), *event_order())
         .all()
     ):
         events_by_run[str(event.run_id)].append(event)
@@ -159,8 +159,7 @@ def resolve_event_anchor_alignment_inputs(
         .order_by(
             RunEvent.run_id,
             RunEvent.event_ts_utc.asc().nullslast(),
-            RunEvent.created_at.asc(),
-            RunEvent.id.asc(),
+            *event_order(),
         )
         .all()
     )

@@ -33,11 +33,11 @@ from app.services.balance.kernel import (
     VolumeSource,
     WithdrawalSource,
 )
+from app.services.rate_uncertainty import RateFitEvidence
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
     IMPLEMENTATION_DIGEST,
     Outcome,
-    RateFitEvidence,
     RateObservationAccounting,
     ReasonCode,
 )

@@ -1,21 +1,29 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { QuantityResult } from '@/components/quantity-result';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { type QuantityCommand, type QuantityRead, runsAPI } from '@/lib/api/endpoints/runs';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { FRESHNESS_REASON_LABELS, reasonLabel } from '@/lib/results-display';
+import { FRESHNESS_REASON_LABELS, jobFailureText } from '@/lib/results-display';
 import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal } from '../lib/run-write';
-import { QuantityEditor, QuantityRemoval } from './quantity-editor';
+
+const QuantityReadings = lazy(() => import('./quantity-readings'));
+const QuantityEditor = lazy(() =>
+  import('./quantity-editor').then((m) => ({ default: m.QuantityEditor }))
+);
+const QuantityRemoval = lazy(() =>
+  import('./quantity-editor').then((m) => ({ default: m.QuantityRemoval }))
+);
 
 export function RunQuantities({
   canEdit,
@@ -47,6 +55,8 @@ export function RunQuantities({
   const quantities = useQuery({
     queryKey: runKeys.quantities(scopeKey, runId, dataRevision, catalogFingerprint),
     queryFn: ({ signal }) => runsAPI.quantities(runId, { signal }),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     refetchInterval: (query) =>
       query.state.data?.some((row) => row.state === 'queued' || row.state === 'running')
         ? 2000
@@ -78,7 +88,7 @@ export function RunQuantities({
       <CardContent className="space-y-3">
         {command.error && <div role="alert">{command.error}</div>}
         {canEdit && editor && (
-          <>
+          <Suspense fallback={<Skeleton className="h-24" />}>
             {editor.action === 'remove' && editor.row ? (
               <QuantityRemoval row={editor.row} save={save} busy={command.busy} />
             ) : (
@@ -103,7 +113,7 @@ export function RunQuantities({
             >
               Cancel
             </Button>
-          </>
+          </Suspense>
         )}
         <ul className="divide-y">
           {quantities.data.map((row) => {
@@ -142,7 +152,7 @@ export function RunQuantities({
                 </div>
                 {state !== 'succeeded' && (
                   <div role="status">
-                    {humanizeCode(state)} {failure && reasonLabel(failure)}
+                    {humanizeCode(state)} {failure && jobFailureText(failure)}
                   </div>
                 )}
                 {published && (
@@ -156,6 +166,16 @@ export function RunQuantities({
                       </div>
                     )}
                     <QuantityResult value={published.value} />
+                    <Collapsible key={published.analysis_run_id}>
+                      <CollapsibleTrigger className="min-h-7 text-sm underline underline-offset-4">
+                        Plot and saved readings
+                      </CollapsibleTrigger>
+                      <CollapsibleContent>
+                        <Suspense fallback={<Skeleton className="h-24" />}>
+                          <QuantityReadings runId={runId} published={published} />
+                        </Suspense>
+                      </CollapsibleContent>
+                    </Collapsible>
                     <time
                       dateTime={published.computed_at}
                       className="text-xs text-muted-foreground"

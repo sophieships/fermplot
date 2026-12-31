@@ -52,3 +52,13 @@ workspace ZIP archives include the same array under `quantities` in each
 `run.json` for human exports. Its `published` field is null until publication
 and its `stale_reasons` belong to that published value. Delegated exports omit
 these declarations.
+
+A closer censored harvest observation withholds the titer and preserves the
+limit and direction. A missing numeric result may leave an earlier eligible
+observation within tolerance. The reported time identifies it.
+
+`GET /readings?analysis_id=…&offset=0` reads at most 200 observations per
+page from the retained analysis. The first page also holds a reduced plot
+over the whole saved input for each role and unit, with separate markers
+for detection limits. Later pages change the table only. A legacy censored
+record lacking a direction cannot supply a plotted point or a bare value.

@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import StringConstraints
 
+from app.core.assay_rows import Censoring
+from app.core.response_job_status import ResponseFailureCode
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.catalogue_readiness import RateApproval
 from app.schemas.common import Closed, Digest, Revision
@@ -19,7 +21,14 @@ QuantityName = Annotated[
 ]
 
 
-class QuantitySeries(Closed):
+class QuantityPlotData(Closed):
+    points: list[tuple[float, float]]
+    limits: list[tuple[float, float, Censoring]]
+    reading_count: int
+
+
+class QuantitySeries(QuantityPlotData):
+    harvest_titer: bool
     metric_id: UUID
     name: str
     species: str | None
@@ -30,8 +39,9 @@ class QuantitySeries(Closed):
     assay_method: str | None
     log_rate: RateApproval | None
     suggested: IntervalWindow | None
-    points: list[tuple[float, float]]
-    reading_count: int
+    budget_exceeded: bool
+    starts_at_first_reading: bool
+    od_valid_max: float | None
     event_tolerance_hours: float
 
 
@@ -109,6 +119,28 @@ class QuantityRead(Closed):
     spec: ScientificSpecV1
     job_id: UUID
     state: JobStateName
-    failure: str | None
+    failure: ResponseFailureCode | None
     selection: QuantitySelection | None
     published: QuantityPublication | None
+
+
+class QuantityReading(Closed):
+    role: str | None
+    time_hours: float | None
+    value: float | None
+    unit: str | None
+    quality: str
+    censoring: Censoring | None
+    exclusion: str | None
+    sample: str | None
+
+
+class SavedQuantityPlot(QuantityPlotData):
+    role: str | None
+    unit: str | None
+
+
+class QuantityReadings(Closed):
+    plots: list[SavedQuantityPlot]
+    total: int
+    readings: list[QuantityReading]

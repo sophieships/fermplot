@@ -9,21 +9,24 @@ export function QuantityPlot({
   bounds,
   onChange,
 }: {
-  series: QuantitySeries;
+  series: Pick<QuantitySeries, 'name' | 'points' | 'reading_count' | 'unit' | 'limits'>;
   bounds: Bounds;
   onChange?: (next: Bounds) => void;
 }) {
   const drag = useRef<number | null>(null);
-  const { points } = series;
-  const first = points[0][0];
-  const last = points[points.length - 1][0];
-  const values = points.map(([, value]) => value);
+  const { points, limits } = series;
+  const readings = [...points, ...limits];
+  const times = readings.map(([t]) => t);
+  const [start, end] = bounds.map((v) => (v.trim() ? Number(v) : NaN));
+  const valid = Number.isFinite(start) && Number.isFinite(end) && start <= end;
+  if (valid && !onChange) times.push(start, end);
+  const first = Math.min(...times);
+  const last = Math.max(...times);
+  const values = readings.map(([, value]) => value);
   const low = Math.min(...values),
     high = Math.max(...values);
   const x = (t: number) => 52 + (506 * (t - first)) / (last - first || 1);
   const y = (v: number) => 148 - (130 * (v - low)) / (high - low || 1);
-  const [start, end] = bounds.map((v) => (v.trim() ? Number(v) : NaN));
-  const valid = Number.isFinite(start) && Number.isFinite(end) && start <= end;
   const left = Math.max(52, x(start)),
     right = Math.min(558, x(end));
   function move(event: React.PointerEvent<SVGSVGElement>) {
@@ -40,7 +43,7 @@ export function QuantityPlot({
     <figure className="max-w-2xl text-xs text-muted-foreground">
       <figcaption>
         {series.name} ({series.unit}) · {series.reading_count} readings
-        {series.reading_count > points.length && ` · ${points.length} plotted`}
+        {series.reading_count > readings.length && ` · ${readings.length} plotted`}
       </figcaption>
       <svg
         role="img"
@@ -84,6 +87,19 @@ export function QuantityPlot({
             ))}
           </g>
         )}
+        {limits.map(([t, v, direction], i) => (
+          <path
+            key={`limit-${t}-${v}-${i}`}
+            d={`M${x(t) - 4} ${y(v)}h8l-4 ${direction === 'left' ? 6 : -6}Z`}
+            fill="currentColor"
+            className="text-primary"
+          >
+            <title>
+              {t} h · {direction === 'left' ? '<' : '>'}
+              {v} {series.unit}
+            </title>
+          </path>
+        ))}
         {points.map(([t, v], i) => (
           <circle
             key={`${t}:${v}:${i}`}
