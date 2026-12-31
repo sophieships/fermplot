@@ -125,13 +125,38 @@ describe('a profile revision', () => {
     await press('Cancel review');
     expect(api.lastRequest('delete', job).pathParams.job_id).toBe('inspection');
     api.on('get', job, refusal(409, { code: 'source_preview_cancelled' }));
-    await advance(1000);
+    await advance(1800);
     expect(screen.getByText(/Review cancelled/)).toBeVisible();
     api.on('get', INSPECTION, inspectionReply(semicolon));
     await press('Retry');
     await advance(10);
     expect(screen.getByRole('heading', { name: 'Review the layout' })).toBeVisible();
     expect(api.requestsTo('post', STAGE)).toHaveLength(1);
+  });
+
+  it('restores the profile name after a completed inspection without restaging', async () => {
+    api.on('get', INSPECTION, inspectionReply(semicolon));
+    const first = await openLayout(PLATE_FILE);
+    await advance(10);
+    fireEvent.change(screen.getByLabelText('Profile name'), {
+      target: { value: 'Plate from lab' },
+    });
+    first.unmount();
+    await renderUpload();
+    await advance(10);
+    expect(screen.getByLabelText('Profile name')).toHaveValue('Plate from lab');
+    expect(stageKeys()).toHaveLength(1);
+  });
+
+  it('retries a failed worker read without staging again', async () => {
+    api.on('get', INSPECTION, refusal(503, { code: 'source_preview_failed' }));
+    await reviewLayout();
+    expect(screen.getByText(/Could not finish reading/)).toBeVisible();
+    api.on('get', INSPECTION, inspectionReply(semicolon));
+    await press('Retry');
+    await advance(10);
+    expect(screen.getByRole('heading', { name: 'Review the layout' })).toBeVisible();
+    expect(stageKeys()).toHaveLength(1);
   });
 
   it.each([true, false])(
@@ -365,7 +390,9 @@ it('clears an uncertain staging hold after its receipt is recovered', async () =
   await openLayout(PLATE_FILE);
   await screen.findByRole('heading', { name: 'Review the layout' });
   expect(stageKeys()[1]).toBe(stageKeys()[0]);
-  expect(tab.size).toBe(0);
+  expect([...tab.values()].map((value) => JSON.parse(value))).toEqual([
+    expect.objectContaining({ stagedId: STAGED }),
+  ]);
 });
 
 it('shows the original source and disables a new split of its staged duplicate', async () => {

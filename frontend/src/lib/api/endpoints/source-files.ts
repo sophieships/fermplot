@@ -76,9 +76,17 @@ export function parseProfileDocument<T extends { layout: unknown; channels: Chan
 
 export type PendingReview = Schemas['SourcePreviewPending'];
 
+const previewCheck = z.unknown().superRefine((value, ctx) => {
+  if (value && typeof value === 'object' && 'job_id' in value) return;
+  const checked = PreviewReadChecks.safeParse(value);
+  if (!checked.success)
+    for (const issue of checked.error.issues)
+      ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
+});
+
 export interface ReviewTracker {
   resume: string | null;
-  progress: (pending: PendingReview | null) => void;
+  progress: (pending: PendingReview | null, retain?: boolean) => void;
 }
 
 async function reviewResult(
@@ -87,28 +95,42 @@ async function reviewResult(
     | PendingReview
     | Schemas['SourceFileInspection']
     | SourceFilePreview
+    | SourceFileSeries
     | Schemas['SpecifiedSchemaReview']
   >,
   config: RequestConfig,
   tracker?: ReviewTracker
 ) {
-  const read = (job_id: string) =>
-    openapiRequest(
-      'get',
-      '/api/source-files/{source_file_id}/jobs/{job_id}',
-      { params: { path: { source_file_id: id, job_id } }, cache: 'no-store' },
-      { ...config, params: undefined }
-    );
+  let delay = 1500;
+  const read = async (job_id: string) => {
+    for (;;) {
+      try {
+        return await openapiRequest(
+          'get',
+          '/api/source-files/{source_file_id}/jobs/{job_id}',
+          { params: { path: { source_file_id: id, job_id } }, cache: 'no-store' },
+          { ...config, params: undefined }
+        );
+      } catch (error) {
+        if (!isAPIError(error) || error.status !== 429) throw error;
+        await waitForRetry(5000, config.signal ?? undefined);
+      }
+    }
+  };
+  let retain = false;
   try {
     let result = tracker?.resume ? await read(tracker.resume) : await start();
     while ('job_id' in result) {
       tracker?.progress(result);
-      await waitForRetry(850, config.signal ?? undefined);
+      await waitForRetry(delay, config.signal ?? undefined);
+      delay = Math.min(5000, delay * 1.5);
       result = await read(result.job_id);
     }
     return result;
   } catch (error) {
     if (isAPIError(error)) {
+      if (error.status === 404)
+        throw new Error('This file is no longer available. Upload it again.');
       const code = problemCode(error.body);
       if (code === 'source_preview_cancelled')
         throw new Error('Review cancelled. Retry to start again.');
@@ -116,10 +138,10 @@ async function reviewResult(
         throw new Error(
           'Could not finish reading this file. Retry, or check that the worker is running.'
         );
-    }
+    } else retain = true;
     throw error;
   } finally {
-    if (!config.signal?.aborted) tracker?.progress(null);
+    tracker?.progress(null, retain || config.signal?.aborted);
   }
 }
 
@@ -154,26 +176,22 @@ export const sourceFilesAPI = {
     config: RequestConfig = {},
     tracker?: ReviewTracker
   ) => {
-    const inspection = await reviewResult(
-      id,
-      () =>
-        openapiRequest(
-          'get',
-          '/api/source-files/{source_file_id}/inspection',
-          {
-            params: {
-              path: { source_file_id: id },
-              query: {
-                sheet: choice.sheet ?? undefined,
-                header_row: choice.headerRow ?? undefined,
-              },
+    const start = () =>
+      openapiRequest(
+        'get',
+        '/api/source-files/{source_file_id}/inspection',
+        {
+          params: {
+            path: { source_file_id: id },
+            query: {
+              sheet: choice.sheet ?? undefined,
+              header_row: choice.headerRow ?? undefined,
             },
           },
-          { ...config, params: undefined }
-        ),
-      config,
-      tracker
-    );
+        },
+        { ...config, params: undefined }
+      );
+    const inspection = await reviewResult(id, start, config, tracker);
     if (!('proposal' in inspection))
       throw new Error('The file inspection is unavailable. Retry the review.');
     const { proposal } = inspection;
@@ -203,26 +221,20 @@ export const sourceFilesAPI = {
     config: RequestConfig = {},
     tracker?: ReviewTracker
   ) => {
-    const result = await reviewResult(
-      id,
-      () =>
-        openapiRequest(
-          'post',
-          '/api/source-files/{source_file_id}/preview',
-          {
-            params: { path: { source_file_id: id } },
-            body,
-            headers: { 'Content-Type': 'application/json' },
-          },
-          config
-        ),
-      config,
-      tracker
-    );
-    if (!('series' in result))
+    const options = { ...config, schema: previewCheck };
+    const start = () =>
+      openapiRequest(
+        'post',
+        '/api/source-files/{source_file_id}/preview',
+        {
+          params: { path: { source_file_id: id } },
+          body,
+        },
+        options
+      );
+    const result = await reviewResult(id, start, options, tracker);
+    if (!('accounting' in result))
       throw new Error('The file preview is unavailable. Retry the review.');
-    const checked = PreviewReadChecks.safeParse(result);
-    if (!checked.success) throw new ValidationError('Response validation failed', checked.error);
     return result;
   },
 
@@ -232,18 +244,14 @@ export const sourceFilesAPI = {
     config: RequestConfig = {},
     tracker?: ReviewTracker
   ) => {
-    const result = await reviewResult(
-      id,
-      () =>
-        openapiRequest(
-          'post',
-          '/api/source-files/{source_file_id}/specified-schema',
-          { params: { path: { source_file_id: id } }, body },
-          config
-        ),
-      config,
-      tracker
-    );
+    const start = () =>
+      openapiRequest(
+        'post',
+        '/api/source-files/{source_file_id}/specified-schema',
+        { params: { path: { source_file_id: id } }, body },
+        config
+      );
+    const result = await reviewResult(id, start, config, tracker);
     if (!('columns' in result))
       throw new Error('The schema review is unavailable. Retry the review.');
     return result;
@@ -265,17 +273,27 @@ export const sourceFilesAPI = {
       { ...config, params: undefined }
     ),
 
-  series: (id: string, body: { layout_profile: LayoutFields }, config: RequestConfig = {}) =>
-    openapiRequest(
-      'post',
-      '/api/source-files/{source_file_id}/series',
-      {
-        params: { path: { source_file_id: id } },
-        body,
-        headers: { 'Content-Type': 'application/json' },
-      },
-      config
-    ),
+  series: async (
+    id: string,
+    body: { layout_profile: LayoutFields },
+    config: RequestConfig = {},
+    tracker?: ReviewTracker
+  ) => {
+    const start = () =>
+      openapiRequest(
+        'post',
+        '/api/source-files/{source_file_id}/series',
+        {
+          params: { path: { source_file_id: id } },
+          body,
+        },
+        config
+      );
+    const result = await reviewResult(id, start, config, tracker);
+    if (!('series' in result) || 'accounting' in result)
+      throw new Error('Could not list the series. Retry the review.');
+    return result;
+  },
 
   split: (id: string, body: SourceFileSplitBody, key: string, config: RequestConfig = {}) =>
     openapiRequest(

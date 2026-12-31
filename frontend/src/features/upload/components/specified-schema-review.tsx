@@ -1,5 +1,5 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
@@ -7,8 +7,9 @@ import { Label } from '@/components/ui/label';
 import { useUnitCatalogue } from '@/hooks/use-unit-symbols';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { type SpecifiedSchemaUpload, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import { writeSessionJson } from '@/lib/storage';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { trackReview } from '../hooks/source-review';
+import { reviewSlot, type SavedSchema, trackReview } from '../hooks/source-review';
 import { useStagedFile } from '../hooks/use-staged-file';
 import { boundRefusal, CommandError, ReasonedButton } from './layout-review-approve';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
@@ -49,7 +50,7 @@ export function SpecifiedSchemaReview({
   resetConflict,
   onUpload,
 }: {
-  file: File;
+  file: File | SavedSchema;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
@@ -57,11 +58,24 @@ export function SpecifiedSchemaReview({
   onUpload: (stagedId: string, options: SpecifiedSchemaUpload) => void;
 }) {
   const { scopeKey } = useCurrentUser();
-  const stage = useStagedFile(file, blockedReason === null);
-  const { stagedId } = stage;
-  const [worksheet, setWorksheet] = useState<{ name: string; choices: string[] } | null>(null);
+  const saved = 'stagedId' in file ? file : null;
+  const stage = useStagedFile('stagedId' in file ? null : file, blockedReason === null);
+  const stagedId = saved?.stagedId ?? stage.stagedId;
+  const [worksheet, setWorksheet] = useState<{ name: string; choices: string[] } | null>(
+    saved?.worksheet ?? null
+  );
   const [showFormat, setShowFormat] = useState(false);
-  const [corrections, setCorrections] = useState<Record<string, string>>({});
+  const [corrections, setCorrections] = useState<Record<string, string>>(saved?.corrections ?? {});
+  useEffect(() => {
+    if (stagedId && timezone)
+      writeSessionJson(reviewSlot(scopeKey), {
+        name: file.name,
+        stagedId,
+        timezone,
+        worksheet,
+        corrections,
+      });
+  }, [scopeKey, file.name, stagedId, timezone, worksheet, corrections]);
   const sheet = worksheet?.name ?? null;
   const request = { sheet, timezone, corrections };
   const review = useQuery({
@@ -139,11 +153,6 @@ export function SpecifiedSchemaReview({
             ))}
           </select>
         </div>
-      )}
-      {(stage.busy || review.isFetching) && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Reading the file…
-        </p>
       )}
       {bound ? (
         <LayoutRefusalAlert title="Too large to preview" refusal={bound} />

@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { readDurableCommand, sessionCommandHold } from '@/hooks/use-durable-command';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
-import type { PendingReview, StagedSourceFileReceipt } from '@/lib/api/endpoints/source-files';
+import type { StagedSourceFileReceipt } from '@/lib/api/endpoints/source-files';
 import { sourceFilesAPI, type TableChoice } from '@/lib/api/endpoints/source-files';
 import { removeSession, signedInStorageKey, writeSessionJson } from '@/lib/storage';
 import { SourceFileSplitBodySchema } from '@/lib/validation/source-file-splits.schema';
@@ -18,7 +18,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { draftLayout, type LayoutAnswers } from '../lib/layout-answers';
 import { SPLIT_OPERATION } from '../lib/layout-split';
 import { type MatchRoute, opening } from '../lib/profile-matches';
-import { reviewKey, reviewSlot, type SavedLayoutReview, trackReview } from './source-review';
+import { reviewSlot, type SavedLayoutReview, trackReview, useReplaceReview } from './source-review';
 import { plainUploadRefusal } from './use-plain-upload';
 import { useRulePreview } from './use-rule-preview';
 
@@ -77,12 +77,16 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
     },
   });
   const stagedId = restored?.stagedId ?? stage.receipt?.result.id ?? null;
+  const replaceReview = useReplaceReview(scopeKey, stagedId);
   const [choice, setChoice] = useState<TableChoice>(restored?.choice ?? PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>(
     restored?.answered ?? {}
   );
-  const [route, setRoute] = useState<MatchRoute>(restored?.creating ? 'new' : 'matches');
+  const [route, setRoute] = useState<MatchRoute>(restored?.route ?? 'matches');
 
+  const [profileName, setName] = useState(
+    restored?.profileName ?? file.name.replace(/\.[^.]+$/, '')
+  );
   const inspectionOf = (target: TableChoice) => inspectionOptions(scopeKey, stagedId, target);
   const inspection = useQuery({ ...inspectionOf(choice), enabled: splitting === null });
   // The table shown changes only once its inspection is in: a refused choice keeps the last one.
@@ -106,20 +110,16 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
       ? opening(route, inspection.data.matches)
       : null;
   const rules = useRulePreview(
-    splitting?.recovering ? null : stagedId,
+    splitting || reinspect.isPending ? null : stagedId,
     opened === null ? profile : null,
     zone,
     { initialEdits: restored?.edited }
   );
 
-  const { data: pending } = useQuery<PendingReview | null>({
-    queryKey: reviewKey(scopeKey, stagedId ?? ''),
-    queryFn: skipToken,
-  });
   const target = reinspect.isPending ? reinspect.variables : choice;
   useEffect(() => {
     if (splitting) removeSession(reviewSlot(scopeKey));
-    else if (stagedId && (pending || restored)) {
+    else if (stagedId) {
       writeSessionJson(reviewSlot(scopeKey), {
         stagedId,
         name: file.name,
@@ -127,7 +127,8 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
         choice: target,
         answered,
         edited: rules.edited,
-        creating: route === 'new',
+        route,
+        profileName,
       });
     }
   }, [
@@ -140,16 +141,19 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
     route,
     rules.edited,
     splitting,
-    pending,
-    restored,
+    profileName,
   ]);
 
-  const answer = (key: string, optionId: string) =>
+  const answer = (key: string, optionId: string) => {
+    if (answers[key] !== optionId) replaceReview();
     setAnswered((current) => ({
       ...current,
       [choiceKey]: { ...current[choiceKey], [key]: optionId },
     }));
+  };
   const choose = (target: TableChoice) => {
+    replaceReview();
+    if (reinspect.isPending) void client.cancelQueries(inspectionOf(reinspect.variables));
     if (opened && 'extend' in opened) setRoute(opened.extend);
     reinspect.mutate(target, { onSuccess: () => setChoice(target) });
   };
@@ -166,6 +170,8 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
   };
 
   return {
+    name: profileName,
+    setName,
     stage: () =>
       'stagedId' in file
         ? undefined
@@ -178,6 +184,7 @@ export function useLayoutReview(file: File | SavedLayoutReview, timezone: string
     choice,
     choosing: reinspect.isPending ? reinspect.variables : null,
     choiceError: reinspect.error,
+    retryChoice: () => reinspect.variables && choose(reinspect.variables),
     choose,
     chooseTable,
     tableQuestion,

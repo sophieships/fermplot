@@ -97,12 +97,12 @@ export default function LayoutReviewExtend({
       aria-labelledby={repair ? undefined : 'layout-extend-heading'}
       className="mt-6 space-y-5"
     >
+      {repair && <SourceReviewProgress id={stagedId} />}
       {!repair && (
         <h3 id="layout-extend-heading" className="text-lg font-medium">
           {editable.length ? 'New columns' : 'Review layout'} for {profile.name}
         </h3>
       )}
-      {stagedId && <SourceReviewProgress id={stagedId} />}
       {children}
       {series && !wrongTable && (
         <LayoutReviewSeries

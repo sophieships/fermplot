@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -63,10 +63,26 @@ export function LayoutReview({
   onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
 }) {
   const review = useLayoutReview(file, timezone);
+  return (
+    <>
+      {review.stagedId && <SourceReviewProgress id={review.stagedId} />}
+      <ReviewBody {...{ review, file, timezone, busy, blockedReason, onUpload }} />
+    </>
+  );
+}
+
+function ReviewBody({
+  review,
+  file,
+  timezone,
+  busy,
+  blockedReason,
+  onUpload,
+}: Parameters<typeof LayoutReview>[0] & { review: Review }) {
   const { stagedId, inspection, proposal, draft, preview } = review;
   const approval = useProfileApproval(stagedId);
   const stem = file.name.replace(/\.[^.]+$/, '');
-  const [name, setName] = useState(stem);
+  const { name, setName } = review;
   const working = busy || approval.busy;
 
   if (stagedId === null) {
@@ -107,7 +123,6 @@ export function LayoutReview({
   if (inspection.isPending)
     return (
       <>
-        <SourceReviewProgress id={stagedId} />
         <Skeleton className="mt-6 h-40 w-full" />
       </>
     );
@@ -191,7 +206,7 @@ export function LayoutReview({
     return (
       <div className="mt-6 space-y-5">
         {table}
-        <SourceReviewProgress id={stagedId} />
+
         {review.unknownContainer && (
           <div className="text-center">
             <Button type="button" size="lg" disabled>
@@ -237,7 +252,7 @@ export function LayoutReview({
         Review the layout
       </h3>
       {table}
-      <SourceReviewProgress id={stagedId} />
+
       <LayoutReviewCells
         sample={sample}
         headerRow={inspection.data.header_row}

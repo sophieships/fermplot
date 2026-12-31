@@ -27,7 +27,6 @@ import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
 import { FileDropZone } from './file-drop-zone';
-import { LayoutReview } from './layout-review';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
@@ -44,6 +43,9 @@ import { type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
 
+const LayoutReview = dynamic(() => import('./layout-review').then((m) => m.LayoutReview), {
+  loading: () => <Skeleton className="h-40 w-full" />,
+});
 const SpecifiedSchemaReview = dynamic(
   () => import('./specified-schema-review').then((module) => module.SpecifiedSchemaReview),
   { loading: () => <Skeleton className="h-40 w-full" /> }
@@ -183,7 +185,20 @@ export default function FileUpload({
   const firstFile = selectedFiles[0] ?? null;
   const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
 
-  const layoutFile = firstFile ? (readAs === 'layout' ? firstFile : null) : resume;
+  const layoutFile = firstFile
+    ? readAs === 'layout'
+      ? firstFile
+      : null
+    : resume && 'choice' in resume
+      ? resume
+      : null;
+  const schema = firstFile
+    ? readAs === 'specified_schema'
+      ? firstFile
+      : null
+    : resume && 'corrections' in resume
+      ? resume
+      : null;
   const layoutTimezone = resume?.timezone ?? selectedTimezone;
 
   function addFiles(files: File[]): void {
@@ -393,11 +408,21 @@ export default function FileUpload({
         />
       )}
 
-      {firstFile && readAs === 'specified_schema' && readOnlyReason === null && (
+      {resume && !readOnlyReason && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="break-all font-medium">
+            {resume.name} · {resume.timezone}
+          </h3>
+          <Button type="button" variant="outline" onClick={clearReview}>
+            Dismiss review
+          </Button>
+        </div>
+      )}
+      {schema && readOnlyReason === null && (
         <SpecifiedSchemaReview
-          key={`${scopeKey}:${fileIdentity(firstFile)}`}
-          file={firstFile}
-          timezone={timezoneStatus === 'loading' ? '' : selectedTimezone}
+          key={firstFile ? fileIdentity(firstFile) : resume?.stagedId}
+          file={schema}
+          timezone={resume?.timezone ?? (timezoneStatus === 'loading' ? '' : selectedTimezone)}
           busy={isUploading}
           blockedReason={
             selectedFiles.length > 1
@@ -408,8 +433,8 @@ export default function FileUpload({
           }
           resetConflict={plainUpload.previewConflict ? dismissUploadFailure : null}
           onUpload={(stagedId, options) =>
-            void sendPlain(firstFile.name, () =>
-              plainUpload.uploadStaged(firstFile, stagedId, 'timeseries', selectedTimezone, {
+            void sendPlain(schema.name, () =>
+              plainUpload.uploadStaged(schema, stagedId, 'timeseries', layoutTimezone, {
                 specified_schema: options,
               })
             )
@@ -418,30 +443,18 @@ export default function FileUpload({
       )}
 
       {layoutFile && !readOnlyReason && (
-        <>
-          {resume && (
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              <h3 className="break-all font-medium">
-                {resume.name} · {resume.timezone}
-              </h3>
-              <Button type="button" variant="outline" onClick={clearReview}>
-                Dismiss review
-              </Button>
-            </div>
-          )}
-          <LayoutReview
-            key={firstFile ? `${scopeKey}:${fileIdentity(firstFile)}` : resume?.stagedId}
-            file={layoutFile}
-            timezone={layoutTimezone}
-            busy={isUploading}
-            blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
-            onUpload={(stagedId, revisionId, fileKind) =>
-              void sendPlain(layoutFile.name, () =>
-                plainUpload.promote(layoutFile, stagedId, revisionId, fileKind, layoutTimezone)
-              )
-            }
-          />
-        </>
+        <LayoutReview
+          key={firstFile ? `${scopeKey}:${fileIdentity(firstFile)}` : resume?.stagedId}
+          file={layoutFile}
+          timezone={layoutTimezone}
+          busy={isUploading}
+          blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
+          onUpload={(stagedId, revisionId, fileKind) =>
+            void sendPlain(layoutFile.name, () =>
+              plainUpload.promote(layoutFile, stagedId, revisionId, fileKind, layoutTimezone)
+            )
+          }
+        />
       )}
 
       {isUploading && (
