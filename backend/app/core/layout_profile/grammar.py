@@ -125,6 +125,9 @@ class TableLayout(GrammarModel):
     shape: Literal["wide", "long"]
     series: Series | None = None
     # Omit when None so profiles without optional fields keep their canonical digest.
+    row_choices: dict[
+        Annotated[str, Field(pattern="^[0-9a-f]{64}$")], Annotated[int, Field(ge=1)]
+    ] = Field(default_factory=dict, exclude_if=lambda answers: not answers)
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
 

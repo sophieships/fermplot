@@ -6678,6 +6678,94 @@
             "title": "ExplicitPhases",
             "type": "object"
           },
+          "Formula": {
+            "additionalProperties": false,
+            "description": "A single operation with explicit observation units and no nesting.",
+            "properties": {
+              "factor": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Factor"
+              },
+              "factor_unit": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "1",
+                      "g/L per OD"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Factor Unit"
+              },
+              "input_unit_id": {
+                "format": "uuid",
+                "title": "Input Unit Id",
+                "type": "string"
+              },
+              "intercept": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Intercept"
+              },
+              "left_name": {
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Left Name",
+                "type": "string"
+              },
+              "operation": {
+                "enum": [
+                  "sum:v1",
+                  "difference:v1",
+                  "ratio:v1",
+                  "scale:v1",
+                  "series_ratio:v1",
+                  "series_difference:v1",
+                  "linear:v1"
+                ],
+                "title": "Operation",
+                "type": "string"
+              },
+              "right": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Operand"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "operation",
+              "input_unit_id",
+              "left_name"
+            ],
+            "title": "Formula",
+            "type": "object"
+          },
           "GasConstant": {
             "additionalProperties": false,
             "description": "A fraction or a volume declared once for the rig, in place of a metric.",
@@ -6835,6 +6923,75 @@
               "parameters"
             ],
             "title": "MassClosureCalculation",
+            "type": "object"
+          },
+          "Operand": {
+            "additionalProperties": false,
+            "description": "A named summary copied by value, never a lookup of another result.",
+            "properties": {
+              "input": {
+                "$ref": "#/$defs/SpecInput"
+              },
+              "method": {
+                "enum": [
+                  "last:v1",
+                  "sample_mean:v1",
+                  "min:v1",
+                  "max:v1"
+                ],
+                "title": "Method",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "quality": {
+                "items": {
+                  "enum": [
+                    "good",
+                    "suspect"
+                  ],
+                  "type": "string"
+                },
+                "title": "Quality",
+                "type": "array"
+              },
+              "unit_id": {
+                "format": "uuid",
+                "title": "Unit Id",
+                "type": "string"
+              },
+              "window": {
+                "discriminator": {
+                  "mapping": {
+                    "all": "#/$defs/AllWindow",
+                    "interval": "#/$defs/IntervalWindow"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/AllWindow"
+                  },
+                  {
+                    "$ref": "#/$defs/IntervalWindow"
+                  }
+                ],
+                "title": "Window"
+              }
+            },
+            "required": [
+              "name",
+              "input",
+              "window",
+              "quality",
+              "method",
+              "unit_id"
+            ],
+            "title": "Operand",
             "type": "object"
           },
           "OutletFlowSpec": {
@@ -7568,6 +7725,17 @@
                   }
                 ],
                 "title": "Calculation"
+              },
+              "formula": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Formula"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "input": {
                 "$ref": "#/$defs/ScalarSpecInput"

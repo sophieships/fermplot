@@ -255,7 +255,7 @@ def _projected_instants(times: NDArray[np.float64], origin: datetime) -> NDArray
     )
 
 
-def _stored_channel_metadata_statement(
+def stored_channel_metadata_statement(
     workspace_id: UUID,
     *,
     run_ids: Sequence[str | UUID],
@@ -349,7 +349,7 @@ def stored_channel_statement(
     *tuple[object, ...],
 ]:
     """Build the statement that selects channel rows and their binary point arrays."""
-    return _stored_channel_metadata_statement(
+    return stored_channel_metadata_statement(
         workspace_id,
         run_ids=run_ids,
         metric_codes=metric_codes,
@@ -403,7 +403,7 @@ def fetch_stored_channels(
             for callers that only inspect canonical values.
     """
     rows = db.execute(
-        _stored_channel_metadata_statement(
+        stored_channel_metadata_statement(
             workspace_id,
             run_ids=run_ids,
             metric_codes=metric_codes,

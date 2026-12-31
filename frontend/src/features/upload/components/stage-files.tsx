@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { fileIdentity } from '@/features/upload/lib/upload-destination';
+import { fileIdentity, type ReviewFile } from '@/features/upload/lib/upload-destination';
 import type { FileStaging } from '../hooks/use-stage-files';
 
 /** Stages every selected file, each as its own command, for a batch screen to ingest. */
@@ -8,7 +8,7 @@ export function StageFiles({
   automatic = false,
   staging: { stage, busy, outcomeOf },
 }: {
-  files: readonly File[];
+  files: readonly ReviewFile[];
   automatic?: boolean;
   staging: FileStaging;
 }) {

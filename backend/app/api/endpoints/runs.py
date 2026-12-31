@@ -62,15 +62,16 @@ from app.schemas.audit import ChangeReasonPayload
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
 from app.schemas.data_revision import parse_data_revision_wire
-from app.schemas.run_series import LiveSeriesRepresentation, RunDataVariable
+from app.schemas.run_series import LiveSeriesRepresentation, RunAssayPlotGroup, RunDataVariable
 from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.schemas.runs import (
     RUN_DETAIL_REPRESENTATION,
     ClassifiedRunEventRead,
+    ComparisonMetricList,
+    ComparisonMetricSelection,
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseUpdate,
-    RunAssayPlotGroup,
     RunCommandReceiptRead,
     RunComparisonRequest,
     RunComparisonResponse,
@@ -90,6 +91,7 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.services.command_receipts import command_body
+from app.services.comparison_metrics import comparison_metrics
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
     visible_run,
@@ -362,6 +364,21 @@ def get_run_summaries(
         return RunSummaryResponse()
 
     return summarize_runs(db, actor, visible, requested, candidates)
+
+
+@router.post(
+    "/runs/compare/metrics",
+    dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_comparison_metrics(
+    request: Request,
+    selection: ComparisonMetricSelection,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db, scope="function"),
+) -> ComparisonMetricList:
+    """List metrics available for an elapsed-time comparison at default quality."""
+    return comparison_metrics(db, actor, list(dict.fromkeys(map(str, selection.run_ids))))
 
 
 @router.post(

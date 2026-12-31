@@ -451,3 +451,26 @@ it('renders export:read label on listed credentials', async () => {
   const row = await screen.findByRole('row', { name: /Nightly reporter/ });
   expect(row).toHaveTextContent('Export scientific bundles');
 });
+
+it('replaces all permissions with a workspace-bound folder token', async () => {
+  const secret = `fp_${'b'.repeat(43)}`;
+  api.on('post', '/api/api-tokens', {
+    credential: {
+      ...live,
+      name: 'Controller',
+      scopes: ['files:stage'],
+      role_ceiling: 'technician',
+    },
+    secret,
+    secret_available: true,
+  });
+  await openView();
+  await mint('Controller', () => userEvent.click(screen.getByLabelText('Folder upload only')));
+  expect(await screen.findByLabelText('Secret')).toHaveValue(`${live.workspace_id}.${secret}`);
+  expect(mints()[0].body).toMatchObject({
+    scopes: ['files:stage'],
+    role_ceiling: 'technician',
+    resource_mode: 'workspace',
+    run_ids: [],
+  });
+});

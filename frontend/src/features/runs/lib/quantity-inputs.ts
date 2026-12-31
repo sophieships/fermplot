@@ -47,10 +47,7 @@ function isBiomass(item: QuantitySeries) {
       (item.species === 'biomass' || item.species === 'viable_cells'))
   );
 }
-export function inputFor(
-  item: QuantitySeries,
-  runId: string
-): components['schemas']['SpecInput-Input'] {
+export function inputFor(item: QuantitySeries, runId: string) {
   return {
     metric_id: item.metric_id,
     source_kind: item.acquisition.source_kind === 'assay' ? 'assay_results' : 'measurements',
@@ -59,7 +56,7 @@ export function inputFor(
       policy: 'explicit_per_run:v1',
       bindings: [{ run_id: runId, acquisition_id: item.acquisition.id }],
     },
-  };
+  } satisfies components['schemas']['SpecInput-Input'];
 }
 export function seriesChoices(
   series: QuantitySeries[],

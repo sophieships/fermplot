@@ -81,15 +81,10 @@ def test_a_resolvable_near_millisecond_step_still_names_the_rows(start, end):
     assert result["metadata"]["accounting"]["excel_time_rows"] == (2, 3)
 
 
-def test_an_identical_excel_date_has_the_ordinary_duplicate_message():
+def test_identical_excel_dates_with_distinct_anonymous_readings_are_retained():
     data = one_sheet([HEADER, [_at(100), 7], [_at(100), 7.1]])
-    code, detail = refusal(data, PROFILE, "UTC")
-
-    assert code == "duplicate_timestamp"
-    assert safe_failure_message(code, detail) == (
-        "Cell 'Vessel 1'!B3, column 'pH': a second reading of 'pH' at "
-        "2026-01-08T10:15:00+00:00, after row 2."
-    )
+    result = read_ok(data, PROFILE, "UTC")
+    assert [r["value_numeric"] for r in result["raw_records"]] == [7, 7.1]
 
 
 def test_dates_just_inside_the_same_rounding_boundary_explain_the_duplicate():

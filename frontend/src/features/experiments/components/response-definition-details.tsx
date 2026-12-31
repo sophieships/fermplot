@@ -81,6 +81,15 @@ export function ResponseDefinitionDetails({
                 ? spec.calculation.method
                 : 'Unknown method'}
             </dd>
+            {spec.formula && (
+              <>
+                <dt>Calculated</dt>
+                <dd>
+                  {spec.formula.left_name} · {spec.formula.operation} ·{' '}
+                  {spec.formula.right?.name ?? `${spec.formula.factor} ${spec.formula.factor_unit}`}
+                </dd>
+              </>
+            )}
             {rate && (
               <>
                 <dt className="text-muted-foreground">Rate fit</dt>

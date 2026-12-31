@@ -70,6 +70,9 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 
 const REASON_LABELS: Record<ReasonCode, string> = {
   balance_role_invalid: 'the input does not meet the requirements for this role',
+  series_limit: 'too many readings. Choose a shorter interval (up to 100,000 readings per input)',
+  calculation_censored: 'a detection limit can change this calculation',
+  zero_divisor: 'the divisor is zero. Choose a nonzero quantity',
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',
   acquisition_ambiguous: 'more than one acquisition matched this definition',
@@ -316,6 +319,7 @@ export function scalarDisplay(
     | 'titer_partners'
     | 'censoring'
     | 'reporting_limit'
+    | 'calculated'
   >,
   output: { symbol: string | null; dimensionless: boolean; unknownReason?: string },
   format: MeasurementFormatter = formatMeasurement
@@ -338,7 +342,7 @@ export function scalarDisplay(
   return {
     outcome: 'value',
     text: format(scalar.value, output.symbol),
-    detail: output.dimensionless ? 'dimensionless' : null,
+    detail: scalar.calculated ? 'Calculated' : output.dimensionless ? 'dimensionless' : null,
   };
 }
 

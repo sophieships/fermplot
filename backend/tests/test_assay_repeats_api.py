@@ -46,7 +46,7 @@ def test_assay_upload_stores_repeats_in_one_sample_and_acquisition(
         assert rows[0]["observation_origin"] != rows[1]["observation_origin"]
 
 
-def test_assay_upload_refuses_a_byte_identical_row(
+def test_assay_upload_reports_a_byte_identical_row_once(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     auth = prepare_ingest_env(monkeypatch, tmp_path)
@@ -56,13 +56,15 @@ def test_assay_upload_refuses_a_byte_identical_row(
         "sample_code,sample_time_hours,analyte,value,unit,aliquot,injection,repeat\n" + row * 2
     )
     job = ingest(client, auth, "duplicate.csv", content, run_id, file_kind="assay")
-    assert (job["status"], job["error_code"]) == ("dead_letter", "assay_duplicate_result")
-    assert job["safe_error_message"] == (
-        "Rows 2 and 3 repeat glucose for sample S10. "
-        "Shared repeat fields are aliquot 'A', injection 'I1', repeat 1."
-    )
-    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"Authorization": auth})
-    assert response.json()["assay_results"] == []
+    assert job["status"] == "completed"
+    assert job["result"]["omitted_readings"] == 1
+    headers = {"Authorization": auth}
+    sources = client.get(f"/api/runs/{run_id}/data-sources", headers=headers).json()
+    (group,) = sources["data_sources"][0]["omissions"]
+    assert group["items"][0]["note"] == "same as row 2"
+    response = client.get(f"/api/runs/{run_id}/assay-results", headers=headers)
+    (result,) = response.json()["assay_results"]
+    assert result["value_numeric"] == 5
 
 
 def test_assay_upload_names_the_invalid_repeat_cell(
