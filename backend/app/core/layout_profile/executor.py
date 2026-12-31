@@ -23,8 +23,6 @@ from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
 from app.core.layout_profile.records import place_records, raw_record
 from app.core.layout_profile.refusal import (
-    LAYOUT_CELL_ERROR,
-    LAYOUT_FORMULA_UNCACHED,
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
     LAYOUT_SEVERAL_SERIES,
@@ -34,6 +32,7 @@ from app.core.layout_profile.refusal import (
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.sample_groups import review_rows
 from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Omissions, Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
@@ -152,10 +151,11 @@ class _Execution:
             if isinstance(encoding := self._time_column(p).time, Timestamp)
             and encoding.clock_column is not None
         }
+        skipped = review_rows(self.profile, self.table, self.omissions)
         for index, cells in self.table.rows(len(self.find), self.unselected):
             if cells is None:
                 self.counts["blank_rows"] += 1
-            elif self.unread.holds(index, cells):
+            elif index in skipped or self.unread.holds(index, cells):
                 self.counts["rows_unread"] += 1
             elif self._selected(index, cells):
                 before, lost = self.read_count(), self.omissions.count
@@ -228,18 +228,6 @@ class _Execution:
             )
         return True
 
-    def _fault(self, index: int, position: int, text: str, field: str) -> LayoutRefusal:
-        if text.startswith("="):
-            return self._refuse(
-                LAYOUT_FORMULA_UNCACHED,
-                "is a formula with no cached value",
-                index,
-                position,
-                text,
-                field,
-            )
-        return self._refuse(LAYOUT_CELL_ERROR, "is an Excel error", index, position, text, field)
-
     def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         tag = self._tag(index, cells) if self.long else None
         times: dict[int, When | LayoutRefusal | None] = {}
@@ -247,7 +235,9 @@ class _Execution:
             cell = cells[position]
             text = cell_text(cell)
             if self.table.flagged(index, position):
-                times[position] = self._fault(index, position, text, self._time_field(position))
+                times[position] = self.omissions.fault(
+                    self._refuse, index, position, text, self._time_field(position)
+                )
                 continue
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 times[position] = None
@@ -339,7 +329,7 @@ class _Execution:
                 value_column=echo(self.find[position]),
             )
         if self.table.flagged(index, position):
-            when = self._fault(index, position, text, "value")
+            when = self.omissions.fault(self._refuse, index, position, text, "value")
         if isinstance(when, LayoutRefusal):
             self.omissions.add(
                 when, name, text, position, self.table.where(index, position), time_text
@@ -372,7 +362,7 @@ class _Execution:
             context = {}
             if isinstance(self.table, SheetTable):
                 context = self.table.timestamp_context(index, time_position, first)
-            if first != index:
+            if first != index and context.get("excel_rounding") is True:
                 raise self._refuse(
                     DUPLICATE_TIMESTAMP_CODE,
                     f"is a second reading of {echo(name)!r} at {when.utc.isoformat()}, "

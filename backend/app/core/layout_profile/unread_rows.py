@@ -8,6 +8,8 @@ from typing import Any
 from app.core.layout_profile.grammar import MAX_COLUMNS, UNREAD_TEXTS, UnreadRows
 from app.core.layout_profile.refusal import (
     ECHO_CHARS,
+    LAYOUT_CELL_ERROR,
+    LAYOUT_FORMULA_UNCACHED,
     LAYOUT_UNREAD_TEXT_ABSENT,
     LayoutRefusal,
     echo,
@@ -87,6 +89,18 @@ class Omissions:
         self.kept_rows = 0
         self.count = 0
 
+    def _group(self, category: str, reason: str, where: dict[str, str]) -> dict[str, Any]:
+        return self.groups.setdefault(
+            (category, reason),
+            {
+                "code": category,
+                "reason": reason,
+                "sheet": where.get("sheet"),
+                "count": 0,
+                "items": [],
+            },
+        )
+
     def add(
         self,
         error: LayoutRefusal,
@@ -100,16 +114,7 @@ class Omissions:
             self.first = error
         self.count += 1
         context = error.context
-        group = self.groups.setdefault(
-            (error.code, str(context["rule"])),
-            {
-                "code": error.code,
-                "reason": context["rule"],
-                "sheet": where.get("sheet"),
-                "count": 0,
-                "items": [],
-            },
-        )
+        group = self._group(error.code, str(context["rule"]), where)
         row = context["row"]
         group["count"] += 1
         group["items"].append(
@@ -119,6 +124,46 @@ class Omissions:
                 "channel": channel,
                 "text": text,
                 "time_text": time_text,
+            }
+        )
+
+    @staticmethod
+    def fault(
+        refuse: Callable[..., LayoutRefusal], index: int, position: int, text: str, field: str
+    ) -> LayoutRefusal:
+        if text.startswith("="):
+            return refuse(
+                LAYOUT_FORMULA_UNCACHED,
+                "is a formula with no cached value",
+                index,
+                position,
+                text,
+                field,
+            )
+        return refuse(LAYOUT_CELL_ERROR, "is an Excel error", index, position, text, field)
+
+    def repeat(
+        self,
+        row: int,
+        kept: int,
+        sample: str,
+        text: str,
+        time_text: str,
+        where: dict[str, str],
+        same: bool,
+    ) -> None:
+        code = "duplicate_sample" if same else "sample_choice"
+        reason = "Repeated sample" if same else "Conflicting sample results"
+        group = self._group(code, reason, where)
+        group["count"] += 1
+        group["items"].append(
+            {
+                "row": row,
+                "cell": f"Row {row}",
+                "channel": sample,
+                "text": text,
+                "time_text": time_text,
+                "note": f"same as row {kept}" if same else f"chose row {kept}",
             }
         )
 

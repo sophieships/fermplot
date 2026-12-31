@@ -10,6 +10,7 @@ from app.core.layout_profile.cells import is_missing, join_clock, trailing_unit
 from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.numbers import decimal_evidence, looks_measured
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
+from app.core.layout_profile.sample_groups import row_questions
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.time_typing import (
@@ -391,6 +392,9 @@ class _Draft:
         unread = unread_question(self.sheet, drafted, clocks, self.decimal)
         if unread is not None:
             self.questions.append(unread)
+        self.questions.extend(
+            row_questions(self.sheet, [*sorted(clocks), *pairs.values()], values, tag)
+        )
         self._units(long)
         ordered = sorted(self.questions, key=lambda question: _ORDER.index(question.kind))
         numbered = tuple(replace(q, id=f"q{n}") for n, q in enumerate(ordered, start=1))

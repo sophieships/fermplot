@@ -983,6 +983,7 @@ class IngestionPipeline:
             {
                 item["channel"]
                 for group in accounting.get("omissions", [])
+                if group["code"] not in {"duplicate_sample", "sample_choice"}
                 for item in group["items"]
             }
         )
@@ -1750,6 +1751,7 @@ class IngestionPipeline:
                             {
                                 item["channel"]
                                 for group in parsed.omissions
+                                if group["code"] not in {"duplicate_sample", "sample_choice"}
                                 for item in group["items"]
                             }
                         ),

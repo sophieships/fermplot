@@ -148,6 +148,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "number_group_ambiguous": "Check the thousands separator.",
         "below_detection": "Below the reporting limit.",
         "above_detection": "Above the reporting limit.",
+        "sample_results_conflict": "Sample results disagree. Choose a row.",
         "not_detected": "Too few measured samples. Check detection limits.",
         "layout_profile_invalid": "Review the workbook date system before reuse.",
         "timestamp_calendar_invalid": "A date is invalid. Check the day and month order.",

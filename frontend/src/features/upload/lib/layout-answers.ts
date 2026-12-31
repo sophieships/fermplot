@@ -34,6 +34,7 @@ const QUESTION_HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {
   identifier: 'Constant column',
   series: 'Series',
   shape: 'Table shape',
+  sample_result: 'Which row counts for this sample?',
   unread_rows: 'Rows with no time',
 };
 

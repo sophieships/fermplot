@@ -403,6 +403,7 @@ def _read_preview(
                 {
                     item["channel"]
                     for group in metadata["accounting"].get("omissions", [])
+                    if group["code"] not in {"duplicate_sample", "sample_choice"}
                     for item in group["items"]
                     if item["channel"] not in gathered
                 }

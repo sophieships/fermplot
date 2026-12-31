@@ -24543,6 +24543,17 @@
             "title": "Channel",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "row": {
             "title": "Row",
             "type": "integer"
@@ -30124,6 +30135,7 @@
               "identifier",
               "series",
               "shape",
+              "sample_result",
               "unread_rows"
             ],
             "title": "Kind",

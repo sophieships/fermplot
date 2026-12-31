@@ -25,10 +25,11 @@ QuestionKind = Literal[
     "identifier",
     "series",
     "shape",
+    "sample_result",
     "unread_rows",
 ]
 Answer = str | Mapping[int, str]
-_NESTED = ("container", "header", "number")
+_NESTED = ("container", "header", "number", "row_choices")
 
 
 @dataclass(frozen=True)

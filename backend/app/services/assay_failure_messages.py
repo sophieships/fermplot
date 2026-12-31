@@ -64,7 +64,7 @@ def duplicate_assay_message(detail: Mapping[str, object]) -> str:
     ]
     if shared:
         message += f" Shared repeat fields are {', '.join(shared)}."
-    return message
+    return message + " Which row counts? Keep that row or label the repeats and upload again."
 
 
 def invalid_assay_repeat_message(detail: Mapping[str, object]) -> str:

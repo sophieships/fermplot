@@ -36,3 +36,16 @@ wall times require a timezone and cannot cross a
 daylight-saving gap or fold without an explicit offset. A numeric Excel date counts days
 in the workbook's 1900 or 1904 system. Serial 60 in the 1900 system has no real date.
 Elapsed days are 24 hours each, and elapsed hours do not wrap at midnight.
+
+
+## Repeated sample results
+
+The reader compares the sample ID, vessel, time, analyte and replicate labels before
+expanding a row into readings. Identical results keep the first source row. A conflict
+requires a choice among the source rows. The choice is tied to the recorded rows and
+their contents. A changed result needs a new decision.
+
+A repeated row is listed separately from a measurement gap because its replacement
+is known. Replicates with distinct labels and samples with distinct IDs retain their
+own readings. Different anonymous readings at one time also remain separate. Excel
+dates so close that they round to the same instant still require a more precise export.
