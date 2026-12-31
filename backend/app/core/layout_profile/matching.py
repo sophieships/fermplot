@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Hashable, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -18,19 +18,22 @@ from app.core.layout_profile.container import (
     Table,
     decode,
     loose_cells,
-    read_table,
     split_lines,
 )
+from app.core.layout_profile.executor import read_file
 from app.core.layout_profile.fingerprint import fingerprint_layout, signature
 from app.core.layout_profile.grammar import (
     DelimitedContainer,
     LayoutProfile,
     WorkbookContainer,
 )
+from app.core.layout_profile.label_review import changed_labels
 from app.core.layout_profile.proposal import Proposal
+from app.core.layout_profile.quality_proposal import quality_signal
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.sniff import Sheet
 from app.core.layout_profile.workbook import SheetTable
+from app.core.layout_profile.workbook_cells import cell_text
 from app.core.layout_profile.workbook_survey import Survey
 from app.core.layout_profile.xlsx_grid import Grid, read_grid
 from app.core.layout_profile.xlsx_parts import Parts
@@ -88,11 +91,26 @@ def _trimmed(line: str, container: DelimitedContainer) -> tuple[str, ...]:
     return tuple(cell.strip() for cell in loose_cells(line, DELIMITERS[container.delimiter]))
 
 
+def unreviewed_quality(layout: LayoutProfile, table: Table | SheetTable) -> bool:
+    header = layout.read_header()
+
+    def rows() -> Iterator[list[str]]:
+        for _, cells in table.rows(len(header), layout.outside_selection()):
+            if cells is not None:
+                yield [cell_text(c) for c in cells]
+
+    return layout.target == "timeseries" and (
+        changed_labels(layout, rows()) or layout.quality is None and quality_signal(header, rows())
+    )
+
+
 def _confirmed[Key: Hashable](
     known: Known[Key], read: Callable[[], Table | SheetTable]
 ) -> Signature | None:
     try:
         table = read()
+        if unreviewed_quality(known.layout, table):
+            return None
     except LayoutRefusal:
         return None
     found = signature(known.layout, table.units, table.header_groups())
@@ -129,9 +147,9 @@ def _exact_delimited[Key: Hashable](
             continue
         found = _holding(lines, container, {item.layout.read_header() for item in group})
         for item in group:
-            if item.layout.read_header() not in found:
+            if item.layout.header.across is None and item.layout.read_header() not in found:
                 continue
-            found_signature = _confirmed(item, partial(read_table, data, item.layout, container))
+            found_signature = _confirmed(item, partial(read_file, data, item.layout))
             if found_signature is not None:
                 exact[item.key] = found_signature
     return exact
@@ -162,11 +180,18 @@ def _exact_workbook[Key: Hashable](
         assert isinstance(container, WorkbookContainer)
         sheet = survey.sheet(container.sheet)
         if sheet is None or not any(
-            table.header_rows == container.header_rows and table.header == item.layout.header.find
+            table.header_rows == container.header_rows
+            and table.header == item.layout.header.find
+            and table.across == (item.layout.header.across is not None)
             for table in sheet.candidates
         ):
             continue
-        found = _confirmed(item, partial(sheets.table, item.layout, container))
+        read = (
+            partial(read_file, data, item.layout)
+            if item.layout.header.across is not None
+            else partial(sheets.table, item.layout, container)
+        )
+        found = _confirmed(item, read)
         if found is not None:
             exact[item.key] = found
     return exact
@@ -174,12 +199,16 @@ def _exact_workbook[Key: Hashable](
 
 def _reads_draft[Key: Hashable](known: Known[Key], draft: Sheet, text: _Text | None) -> bool:
     container, drafted = known.layout.container, draft.container
+    if known.layout.header.across != draft.across:
+        return False
     if isinstance(container, WorkbookContainer) or isinstance(drafted, WorkbookContainer):
         return (
             isinstance(container, WorkbookContainer)
             and isinstance(drafted, WorkbookContainer)
             and container.header_rows == drafted.header_rows
         )
+    if draft.across is not None:
+        return container == drafted
     lines = None if text is None else text.lines(container.encoding)
     if lines is None or draft.header_index >= len(lines):
         return False
@@ -210,6 +239,7 @@ def match[Key: Hashable](
     match needs the ``draft`` table and its ``proposal``: the layout adapted to the drafted
     header comes with it.
     """
+    known = [item for item in known if not item.layout.positional()]
     delimited = [item for item in known if isinstance(item.layout.container, DelimitedContainer)]
     workbook = [item for item in known if isinstance(item.layout.container, WorkbookContainer)]
     text = _Text(data) if delimited else None
@@ -217,7 +247,11 @@ def match[Key: Hashable](
     if survey is not None:
         exact.update(_exact_workbook(data, survey, workbook))
     matches: Matches[Key] = Matches(exact=exact)
-    if draft is None or proposal is None:
+    if (
+        draft is None
+        or proposal is None
+        or quality_signal(draft.header, (row for _, row in draft.all_rows()))
+    ):
         return matches
     drafted = settled_columns(proposal)
     sheet = draft.container.sheet if isinstance(draft.container, WorkbookContainer) else None
@@ -226,7 +260,7 @@ def match[Key: Hashable](
             continue
         same_clocks = only_clock_units_changed(item.layout, draft.header)
         if same_clocks or _holds_a_reading(item.layout, draft.header):
-            matches.partial[item.key] = adapt(
+            adapted = adapt(
                 item.layout,
                 draft.header,
                 drafted,
@@ -234,4 +268,8 @@ def match[Key: Hashable](
                 units=draft.units,
                 same_clocks=same_clocks,
             )
+            if adapted.layout is None or not changed_labels(
+                adapted.layout, (row for _, row in draft.all_rows())
+            ):
+                matches.partial[item.key] = adapted
     return matches
