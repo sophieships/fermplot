@@ -1,3 +1,4 @@
+import { logError } from '@/lib/error-utils';
 import type { ArchiveItem } from './archive';
 
 export type DropItem = ArchiveItem;
@@ -20,7 +21,8 @@ async function* walk(entry: FileSystemEntry): AsyncGenerator<DropItem> {
       if (!page.length) return;
       for (const child of page) yield* walk(child);
     }
-  } catch {
+  } catch (error) {
+    logError(error, { operation: 'openFolder' });
     yield { path, error: 'Cannot open this item. Check file permissions.' };
   }
 }

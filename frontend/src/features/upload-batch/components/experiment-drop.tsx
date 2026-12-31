@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { fileIdentity, StageFiles, useStageFiles } from '@/features/upload';
+import { logError } from '@/lib/error-utils';
 import type { DropItem } from '../lib/drop';
 import { fileProblem, type Reading, readDrop, readingLabel } from '../lib/drop-reading';
 
@@ -19,6 +20,7 @@ export function ExperimentDrop({
     try {
       read = await readDrop(file, id, seen.current);
     } catch (error) {
+      logError(error, { operation: 'inspectDrop' });
       read = { id, digest: '', error: fileProblem(error) };
     }
     setReadings((current) => new Map(current).set(file, read));

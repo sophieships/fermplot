@@ -1,4 +1,5 @@
 import { BlobReader, type Entry, type FileEntry, ZipReader } from '@zip.js/zip.js';
+import { logError } from '@/lib/error-utils';
 
 const MIB = 1024 * 1024;
 const MAX_ENTRIES = 1000;
@@ -103,13 +104,15 @@ export async function* archiveFiles(file: File): AsyncGenerator<ArchiveItem> {
           ) {
             yield { path, error: 'Extract nested archives first.' };
           } else yield { path, file: child };
-        } catch {
+        } catch (error) {
+          logError(error, { operation: 'extractEntry' });
           yield { path, error: 'Damaged ZIP entry. Export this file again.' };
         }
         if (budget.remaining < 0) return;
       }
     }
-  } catch {
+  } catch (error) {
+    logError(error, { operation: 'openArchive' });
     yield { path, error: 'Cannot read the ZIP. Create a new archive and try again.' };
   } finally {
     await reader.close();
