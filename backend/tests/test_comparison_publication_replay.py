@@ -16,9 +16,9 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from tests.artifact_fixtures import _timeseries_spec
 from tests.artifact_fixtures import series_study as series_study
-from tests.report_publication_fixtures import _artifact
+from tests.condition_fixtures import _assign, _condition_cells
+from tests.report_publication_fixtures import _artifact, _publish_chart
 from tests.test_compare_capture_api import _record_shift
-from tests.test_timeseries_conditions import _assign, _condition_cells, _publish_chart
 from tests.test_workspace_export_complete_api import _export_admin_client
 
 pytestmark = pytest.mark.integration

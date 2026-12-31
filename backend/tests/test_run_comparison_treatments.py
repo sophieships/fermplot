@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.models.domain import AssayResult, MeasurementType, Run, RunEvent
+from tests.assay_upload_fixtures import _upload_assays
 from tests.planning_fixtures import _design_edit, _execution_rows, plan_treatment_cohort
 from tests.planning_fixtures import planning as planning
 from tests.scientific_query_fixtures import (
@@ -22,7 +23,6 @@ from tests.scientific_query_fixtures import (
     comparison_body,
 )
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
-from tests.test_run_comparison_assays import _upload_assays
 from tests.test_run_comparison_assays import assay_auth as assay_auth
 from tests.unit_resolution_support import create_run, ingest, manual_result, manual_sample
 

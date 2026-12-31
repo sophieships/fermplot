@@ -10,6 +10,7 @@ from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development
 from app.models.domain import AssayResult, ProcessPhase, Run, RunEvent, Sample, Unit
 from app.services.scientific_eligibility import EVIDENCE_KEY
+from tests.assay_upload_fixtures import _upload_assays
 from tests.planning_fixtures import plan_treatment_cohort
 from tests.scientific_query_fixtures import compare_cohort
 from tests.scientific_query_fixtures import compare_env as compare_env
@@ -28,18 +29,6 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def assay_auth(requires_postgres, jwt_session_mode, monkeypatch, tmp_path):
     return prepare_ingest_env(monkeypatch, tmp_path)
-
-
-def _upload_assays(client, auth, run_id, rows):
-    job = ingest(
-        client,
-        auth,
-        "comparison-assays.csv",
-        "sample_code,sample_name,sample_time_hours,analyte,value,unit,quality\n" + rows,
-        run_id,
-        file_kind="assay",
-    )
-    assert job["status"] == "completed", job
 
 
 def _compare(client, auth, run_ids, **options):

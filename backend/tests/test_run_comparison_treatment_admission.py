@@ -6,10 +6,10 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.db.database import engine
+from tests.assay_upload_fixtures import _upload_assays
 from tests.planning_fixtures import _create, _execution_rows, plan_treatment_cohort
 from tests.planning_fixtures import planning as planning
 from tests.scientific_query_fixtures import compare_treatment_cohort, comparison_body
-from tests.test_run_comparison_assays import _upload_assays
 from tests.test_run_comparison_assays import assay_auth as assay_auth
 from tests.test_run_comparison_treatments import _channel
 from tests.unit_resolution_support import create_run, ingest
