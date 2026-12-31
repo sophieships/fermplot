@@ -12,7 +12,6 @@ import CompareView from '../compare-view';
 import { cohortHoverRows, cohortPanels } from '../lib/compare-cohort';
 import { assaySeries } from './compare-assay-fixtures';
 import {
-  COMPARE,
   charted,
   comparison,
   fakeTimerUser,
@@ -20,6 +19,7 @@ import {
   RUN_B,
   renderView,
   series,
+  serveCompare,
   stubCompareApi,
 } from './compare-view-fixtures';
 
@@ -40,7 +40,7 @@ describe('Compare derived gas series', () => {
   const RUN_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
   it('overlays derived OUR for two runs and shows the third run’s gas source refusal', async () => {
-    api.on('post', COMPARE, comparison([series(RUN_A), series(RUN_B)], [RUN_A, RUN_B, RUN_C]));
+    serveCompare(api, comparison([series(RUN_A), series(RUN_B)], [RUN_A, RUN_B, RUN_C]));
     api.on('get', GAS, ({ pathParams: { run_id } }) =>
       run_id === RUN_C
         ? jsonResponse(GAS_SOURCE_MISSING, { status: 422 })
@@ -145,7 +145,7 @@ describe('Compare assay series', () => {
 
   it('enables Metabolites and plots Methanol and Glycerol from assays', async () => {
     const user = fakeTimerUser();
-    api.on('post', COMPARE, {
+    serveCompare(api, {
       ...comparison([]),
       metrics,
       assay_series: [methanol, glycerol],
@@ -164,7 +164,7 @@ describe('Compare assay series', () => {
 
   it('names the run with unplaceable samples under induction alignment', async () => {
     const missing = assaySeries(RUN_B);
-    api.on('post', COMPARE, {
+    serveCompare(api, {
       ...comparison([]),
       metrics,
       assay_series: [methanol],
@@ -189,7 +189,7 @@ describe('Compare assay series', () => {
   });
 
   it('withholds each summary aggregation when a run has a channel and an assay for the metric', async () => {
-    api.on('post', COMPARE, {
+    serveCompare(api, {
       ...comparison([
         series(RUN_A, { variable_name: 'methanol_conc', variable_display_name: 'Methanol' }),
       ]),
@@ -207,7 +207,7 @@ describe('Compare assay series', () => {
   });
 
   it('disables saving an assay-only comparison and explains why', async () => {
-    api.on('post', COMPARE, {
+    serveCompare(api, {
       ...comparison([]),
       metrics: [methanolMetric],
       assay_series: [methanolForSave],
@@ -228,7 +228,7 @@ describe('Compare assay series', () => {
   it('saves the plotted channel and names the omitted assay', async () => {
     const user = userEvent.setup();
     const channel = comparison([series(RUN_A)]);
-    api.on('post', COMPARE, {
+    serveCompare(api, {
       ...channel,
       metrics: [...channel.metrics, methanolMetric],
       assay_series: [methanolForSave],

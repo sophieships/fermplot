@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, JsonValue, field_validator, model_validator
+from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from app.core.assay_rows import Censoring
 from app.core.quality import MeasurementQuality
@@ -321,6 +321,25 @@ class RetainedRateContext(_RetainedModel):
     approval: RateApproval
 
 
+class FormulaReading(Closed):
+    model_config = ConfigDict(frozen=False)
+
+    instant: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
+    hours: FiniteFloat | None
+    value: FiniteFloat | None
+    sample: UUID | None
+    reason: str | None
+
+
+class CalculationEvidence(Closed):
+    model_config = ConfigDict(frozen=False)
+    formula: str
+    left: list[FormulaReading]
+    right: list[FormulaReading]
+    omitted: int
+    series: list[FormulaReading] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
 class RetainedScalarResult(_RetainedModel, ResponseModel):
     """The scalar evaluator outcome stored in existing AnalysisResult history."""
 
@@ -338,6 +357,7 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
     censoring: Censoring | None = Field(default=None, exclude_if=lambda v: v is None)
     reporting_limit: FiniteFloat | None = Field(default=None, exclude_if=lambda v: v is None)
     evaluator_version: Literal[1, 2, 3, 4, 5, 6]
+    calculated: CalculationEvidence | None = Field(default=None, exclude_if=lambda v: v is None)
     titer_basis: TiterBasis | None = Field(default=None, exclude_if=lambda value: value is None)
     titer_partners: tuple[TiterPartner, ...] | None = Field(
         default=None, max_length=8, exclude_if=lambda value: value is None
@@ -362,6 +382,22 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
             ):
                 raise ValueError("Only an unavailable fit withholds as fit_unavailable")
         return self
+
+    def for_matrix(self) -> Self:
+        """Keep calculation rows in the input manifest, outside the matrix byte budget."""
+        evidence = self.calculated
+        if evidence is None:
+            return self
+        summary = CalculationEvidence(
+            formula=evidence.formula,
+            left=[],
+            right=[],
+            omitted=evidence.omitted
+            + len(evidence.left)
+            + len(evidence.right)
+            + len(evidence.series or []),
+        )
+        return self.model_copy(update={"calculated": summary})
 
     @classmethod
     def from_result(cls, result: ScalarResult) -> RetainedScalarResult:
@@ -390,6 +426,12 @@ class ScalarSnapshotContext(_RetainedModel, ResponseModel):
     catalogue_epoch: int = Field(ge=0)
     plan: RetainedPlanIdentity
     spec: ScientificSpecV1
+    partner_approval: PilotMetricApproval | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    partner_acquisition: AcquisitionRead | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     rate: RetainedRateContext | None = Field(default=None, exclude_if=lambda v: v is None)
     metric: dict[str, JsonValue]
     units: tuple[RetainedUnit, ...]

@@ -7,11 +7,6 @@ import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { PinnedSnapshotRef } from './use-comparison-data';
 
-// Only the metric list is needed, so the request asks for the smallest series the endpoint
-// sends (`max_points_per_series` floor 10); unfiltered, a cohort change fetched a megabyte.
-
-const CATALOG_POINTS_PER_SERIES = 10;
-
 export interface CohortMetrics {
   metrics: PlottableMetric[];
   events: RunComparisonResponse['events'];
@@ -47,18 +42,13 @@ export function useCohortMetrics(
     queryKey: ['cohort-metrics', scopeKey, runIds],
     queryFn: async ({ signal }) => {
       // Serial discovery leaves the second demo slot free for the plotted comparison.
-      const responses: RunComparisonResponse[] = [];
+      const responses: Awaited<ReturnType<typeof runsAPI.comparisonMetrics>>[] = [];
       for (let offset = 0; offset < runIds.length; offset += MAX_COMPARISON_RUNS) {
         signal.throwIfAborted();
         responses.push(
-          await runsAPI.compare(
-            {
-              run_ids: runIds.slice(offset, offset + MAX_COMPARISON_RUNS),
-              max_points_per_series: CATALOG_POINTS_PER_SERIES,
-              event_anchor_kind: null,
-            },
-            { signal }
-          )
+          await runsAPI.comparisonMetrics(runIds.slice(offset, offset + MAX_COMPARISON_RUNS), {
+            signal,
+          })
         );
         if (offset === 0 && runIds.length > MAX_COMPARISON_RUNS && !signal.aborted) {
           setFirstPage({ selection, metrics: responses[0].metrics.map(metricOption), signal });

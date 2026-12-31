@@ -54,6 +54,25 @@ Single-segment, tab-separated LabVIEW exports with a relative time axis use elap
 seconds. Comments remain in the source report. A disconnected probe marked `-9999`
 in this format supplies no numeric value.
 
+## Repeated sample results
+
+A sample ID that recurs at different times can name a series. For example,
+alternating rows for Flask A and Flask B at hours 0 and 2 prompt a series choice.
+A different sample ID at every time needs no such choice.
+
+Two results compete only when the sample, time and every other label match
+and both rows hold a number for the same analyte. Complementary columns contribute
+their own results. Different detectors or methods retain separate readings.
+Assays without repeat labels use source order to distinguish these results.
+The reader keeps the first copy of an identical result. A conflict
+requires a choice among the source rows. The choice is tied to the recorded rows and
+their contents. A changed result needs a new decision.
+
+A repeated row is listed separately from a measurement gap because its replacement
+is known. Replicates with distinct labels and samples with distinct IDs retain their
+own readings. Different anonymous readings at one time also remain separate. Excel
+dates so close that they round to the same instant still require a more precise export.
+
 ## Withdrawing and restoring files
 
 Taking out or restoring a file recomputes derived time zero from the earliest remaining

@@ -117,6 +117,12 @@ read-only PostgreSQL snapshot returning points, companions, and revisions cohere
 Browser query keys include `data_revision` so cache invalidation never serves stale series
 data across writes.
 
+Compare lists metrics at default quality on the elapsed-time axis through
+`POST /api/runs/compare/metrics`. Discovery checks channel metadata and eligible
+numeric assays. Where a review or a quality edit can change availability it checks
+row identifiers and sparse status flags together. It never loads time or value
+arrays. The plotted comparison reports exclusions and computes summaries.
+
 ## Command runners, receipts, and audit trail
 
 Workspace mutations execute through `run_scoped_command`
@@ -240,6 +246,8 @@ flowchart LR
   zero reprojects sample and phase hours. A first import checks supplied hours.
   Pins and seed links stay with the run. Event files group all sheets by run and
   filename, retaining row evidence. Linked events block removal.
+  See [withdrawing and restoring files](import-methods.md#withdrawing-and-restoring-files)
+  for the effect on derived time zero and saved results.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.
