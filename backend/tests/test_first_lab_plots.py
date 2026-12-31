@@ -14,6 +14,7 @@ from app.db.database import SessionLocal
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType
+from app.portable.fermplot.workspace_bundle import verify_workspace_bundle
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import create_run, ingest, ingest_session
 from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged
@@ -292,9 +293,18 @@ def test_endpoint_values_stay_on_the_source_sample(
     check()
     archive = client.get(f"/api/runs/{run}/export?include=assays", headers=headers)
     with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
-        rows = list(csv.DictReader(io.StringIO(bundle.read("endpoints.csv").decode())))
+        endpoints = bundle.read("endpoints.csv")
+        rows = list(csv.DictReader(io.StringIO(endpoints.decode())))
     assert [row["sample_code"] for row in rows] == [entry[0] for entry in expected]
     assert all(row["ineligibility_reason"] == "sample_time_missing" for row in rows)
+    workspace = client.get("/api/workspace-export", headers=headers)
+    assert workspace.status_code == 200, workspace.text
+    path = tmp_path / "workspace.zip"
+    path.write_bytes(workspace.content)
+    report = verify_workspace_bundle(path)
+    assert report.ok, report.errors
+    with zipfile.ZipFile(path) as bundle:
+        assert bundle.read(f"runs/{run}/endpoints.csv") == endpoints
     workbook = client.post("/api/runs/export.xlsx", json=[run], headers=headers)
     assert workbook.status_code == 200, workbook.text
     book = load_workbook(io.BytesIO(workbook.content))

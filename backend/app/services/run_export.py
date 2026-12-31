@@ -37,6 +37,7 @@ from app.models.domain import (
 from app.models.run_events import event_order
 from app.portable.fermplot.workspace_bundle_models import (
     ASSAYS_HEADER,
+    ENDPOINTS_HEADER,
     EVENTS_HEADER,
     MANIFEST_MEMBER,
     PHASES_HEADER,
@@ -366,7 +367,7 @@ def _iter_members(
                     archive,
                     buffer,
                     "endpoints.csv",
-                    endpoint_readings.HEADER,
+                    ENDPOINTS_HEADER,
                     endpoint_readings.csv_rows(db, run.id),
                 )
         if "events" in include:

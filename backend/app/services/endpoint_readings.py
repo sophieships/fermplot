@@ -9,18 +9,6 @@ from sqlalchemy.orm import Session
 from app.models.domain import Sample, SampleImport
 from app.schemas.samples import EndpointReading
 
-HEADER = (
-    "sample_code",
-    "name",
-    "value",
-    "unit",
-    "quality",
-    "data_source_id",
-    "row_number",
-    "field",
-    "ineligibility_reason",
-)
-
 
 def readings_by_sample(db: Session, run_id: UUID) -> Iterator[tuple[UUID, EndpointReading]]:
     """Yield each untimed cell with its original sample and source address."""
