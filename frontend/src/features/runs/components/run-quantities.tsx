@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { QuantityResult } from '@/components/quantity-result';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
@@ -14,8 +16,8 @@ import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { commandRefusal } from '../lib/run-write';
-import { QuantityResult } from './quantity-result';
 
+const QuantityReadings = lazy(() => import('./quantity-readings'));
 const QuantityEditor = lazy(() =>
   import('./quantity-editor').then((m) => ({ default: m.QuantityEditor }))
 );
@@ -38,6 +40,7 @@ export function RunQuantities({
   const [editor, setEditor] = useState<{
     action: 'declare' | 'remove' | 'edit';
     row?: QuantityRead;
+    initialMethod?: 'event_value:v1';
   } | null>(null);
   const command = useReceiptCommand({
     invalidate: [runKeys.quantities(scopeKey, runId, dataRevision, catalogFingerprint)],
@@ -52,6 +55,8 @@ export function RunQuantities({
   const quantities = useQuery({
     queryKey: runKeys.quantities(scopeKey, runId, dataRevision, catalogFingerprint),
     queryFn: ({ signal }) => runsAPI.quantities(runId, { signal }),
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     refetchInterval: (query) =>
       query.state.data?.some((row) => row.state === 'queued' || row.state === 'running')
         ? 2000
@@ -66,9 +71,18 @@ export function RunQuantities({
       <CardHeader className="flex flex-wrap items-center justify-between">
         <CardTitle>Run quantities</CardTitle>
         {canEdit && !editor && (
-          <Button size="sm" onClick={() => setEditor({ action: 'declare' })}>
-            Add growth rate
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditor({ action: 'declare', initialMethod: 'event_value:v1' })}
+            >
+              Add quantity
+            </Button>
+            <Button size="sm" onClick={() => setEditor({ action: 'declare' })}>
+              Add growth rate
+            </Button>
+          </div>
         )}
       </CardHeader>
       <CardContent className="space-y-3">
@@ -79,6 +93,7 @@ export function RunQuantities({
               <QuantityRemoval row={editor.row} save={save} busy={command.busy} />
             ) : (
               <QuantityEditor
+                initialMethod={editor.initialMethod}
                 runId={runId}
                 dataRevision={dataRevision}
                 catalogFingerprint={catalogFingerprint}
@@ -117,15 +132,14 @@ export function RunQuantities({
                       >
                         Recompute
                       </Button>
-                      {row.spec.calculation.method === 'rate:v1' && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setEditor({ action: 'edit', row })}
-                        >
-                          Edit
-                        </Button>
-                      )}
+
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEditor({ action: 'edit', row })}
+                      >
+                        Edit
+                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -152,6 +166,16 @@ export function RunQuantities({
                       </div>
                     )}
                     <QuantityResult value={published.value} />
+                    <Collapsible key={published.analysis_run_id}>
+                      <CollapsibleTrigger className="min-h-7 text-sm underline underline-offset-4">
+                        Plot and saved readings
+                      </CollapsibleTrigger>
+                      <CollapsibleContent>
+                        <Suspense fallback={<Skeleton className="h-24" />}>
+                          <QuantityReadings runId={runId} published={published} />
+                        </Suspense>
+                      </CollapsibleContent>
+                    </Collapsible>
                     <time
                       dateTime={published.computed_at}
                       className="text-xs text-muted-foreground"

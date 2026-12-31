@@ -64,7 +64,11 @@ and moments in exact rationals before a single final binary64 rounding.
   same-sample broth density in g/L is divided by 1,000 to give kg/L before multiplication
   ([BIPM SI prefixes][si-prefixes]). `harvest_titer` uses
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
-  refuse).
+  refuse). A reported detection limit at the closest eligible time withholds the
+  result as `result_censored`. The saved evidence preserves its direction and limit.
+  A missing conversion partner withholds a selected limit. A genuinely absent
+  value can still leave an earlier reading within tolerance. Manual and imported
+  samples use the same run clock.
 - **Growth-window suggestion:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting

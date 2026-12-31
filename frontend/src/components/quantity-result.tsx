@@ -46,7 +46,12 @@ export function QuantityResult({ value }: { value: Value }) {
       ? spec.calculation.parameters.fit === 'log_linear'
         ? 'Slope of the natural log over time'
         : 'Slope over time'
-      : METHOD_LABELS[spec.calculation.method];
+      : spec.calculation.method === 'event_value:v1' &&
+          spec.calculation.parameters.selection === 'prior'
+        ? 'Last reading at or before the event within ' +
+          spec.calculation.parameters.tolerance_hours +
+          ' h'
+        : METHOD_LABELS[spec.calculation.method];
   return (
     <div className="space-y-1 text-sm tabular-nums">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -74,7 +79,15 @@ export function QuantityResult({ value }: { value: Value }) {
             This signal rate excludes dilution and sampling corrections.
           </div>
         )}
-      {result.time_hours != null && <div>Reading at {result.time_hours} h</div>}
+      {result.time_hours != null && (
+        <div>
+          Reading at {result.time_hours} h
+          {window.kind === 'event' &&
+            result.distance_hours != null &&
+            result.distance_hours > 0 &&
+            ` · ${result.distance_hours} h from the event`}
+        </div>
+      )}
       <details className="text-muted-foreground">
         <summary className="cursor-pointer">Reading details</summary>
         {result.fit && <FitDetails fit={result.fit} unit={unit} />}

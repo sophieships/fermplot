@@ -1,9 +1,13 @@
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.domain import AssayResult
+from app.workers.response_control import QUANTITY_KIND
 from tests.balance_response_fixtures import _ASSAY, _assays, _review_metrics
+from tests.response_fixtures import claim_response, run_claimed
 from tests.retained_balance_fixtures import _activate, _online, _upload
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -41,6 +45,83 @@ def test_an_unspecified_assay_method_cannot_select_rows_of_another_method(lab):
     refused = lab.client.post(lab.url + "/quantities/preview", json=spec)
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"]["code"] == "ambiguous_assay_method"
+
+
+def test_substrate_is_not_a_harvest_titer_and_limit_marks_the_final_time(lab):
+    _assays(lab, "A,0,8.2\nB,4,<0.1\n", "glucose")
+    _activate(lab)
+    path = lab.url + "/quantities"
+    reply = lab.client.get(path + "/inputs")
+    assert reply.status_code == 200, reply.text
+    (item,) = reply.json()["series"]
+    assert item["reading_count"] == 2
+    assert item["limits"] == [[4, 0.1, "left"]]
+    assert not item["harvest_titer"]
+    template = reply.json()["harvest_titer"]
+    spec = {
+        "input": {
+            "source_kind": "assay_results",
+            "metric_id": item["metric_id"],
+            "titer_basis": "concentration",
+        },
+        "selection": {"window": template["window"]},
+        "calculation": {
+            "method": "event_value:v1",
+            "parameters": {
+                "selection": "prior",
+                "tolerance_rule": template["tolerance_rule"],
+                "tolerance_hours": item["event_tolerance_hours"],
+            },
+        },
+        "output": {"unit_id": item["unit_id"]},
+    }
+    refused = lab.client.post(path + "/preview", json=spec)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["code"] == "response_quantity_mismatch"
+
+
+def test_saved_plot_spans_all_pages_and_preserves_a_limit(lab, guarded_database):
+    rows = "".join(f"S{i},{i},1\n" for i in range(202))
+    _assays(lab, rows + "Final,202,<0.1\n", "glucose")
+    _activate(lab)
+    path = lab.url + "/quantities"
+    metric, unit = lab.metrics["glucose"]
+    spec = {
+        "input": {"source_kind": "assay_results", "metric_id": str(metric)},
+        "output": {"unit_id": str(unit)},
+        "calculation": {"method": "last:v1"},
+    }
+    preview = lab.client.post(path + "/preview", json=spec)
+    assert preview.status_code == 200, preview.text
+    declared = lab.client.post(
+        path,
+        json={
+            "name": "Last measured",
+            "action": "declare",
+            "spec": spec,
+            "review": preview.json()["review"],
+        },
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert declared.status_code == 200, declared.text
+    claim = claim_response(lab.fixture.engine, QUANTITY_KIND)
+    assert (
+        run_claimed(
+            claim, database_url=guarded_database.database_url, storage_root=lab.fixture.root
+        )
+        is None
+    )
+    analysis = lab.client.get(path).json()[0]["published"]["analysis_run_id"]
+    page = lab.client.get(path + "/readings", params={"analysis_id": analysis}).json()
+    assert len(page["readings"]) == 200
+    (plot,) = page["plots"]
+    assert plot["reading_count"] == 203
+    assert plot["points"][-1] == [201, 1]
+    assert plot["limits"] == [[202, 0.1, "left"]]
+    end = lab.client.get(path + "/readings", params={"analysis_id": analysis, "offset": 200}).json()
+    assert len(end["readings"]) == 3
+    (limit,) = [r for r in page["readings"] + end["readings"] if r["time_hours"] == 202]
+    assert (limit["censoring"], limit["value"]) == ("left", 0.1)
 
 
 def test_growth_search_uses_only_the_approved_source_units(lab):

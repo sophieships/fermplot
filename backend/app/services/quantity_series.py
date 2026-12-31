@@ -9,6 +9,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.assay_rows import Censoring
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.auth import Principal
 from app.schemas.catalogue_readiness import PilotMetricApproval
@@ -25,6 +26,7 @@ class PlotReading:
     time_hours: float | None
     value: float | None
     quality: str
+    censoring: Censoring | None = None
 
 
 @dataclass(slots=True)
@@ -74,7 +76,7 @@ def _assay_series(
                     _SuggestionSeries(row.acquisition, row.unit_id, row.unit, points, row.method),
                 )
             )
-        groups[key].append(PlotReading(row.time_hours, row.value, row.quality))
+        groups[key].append(PlotReading(row.time_hours, row.value, row.quality, row.censoring))
     return series
 
 

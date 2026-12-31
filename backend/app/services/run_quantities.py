@@ -18,12 +18,14 @@ from app.models.domain import (
     AssayResult,
     AuditAction,
     Job,
+    MeasurementType,
     Run,
     RunQuantity,
     ScientificInputManifest,
     TargetType,
 )
 from app.schemas.rate_interval import rate_interval
+from app.schemas.response_templates import HARVEST_TITER
 from app.schemas.retained_inputs import RetainedManifestContext, ScalarSnapshotContext
 from app.schemas.run_quantities import (
     DeclareQuantity,
@@ -71,7 +73,11 @@ from app.services.scientific_admission import (
     assert_queue_capacity,
     lock_workspace_control,
 )
-from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
+from app.services.scientific_catalog import (
+    harvest_titer_metric,
+    locked_catalog_epoch,
+    read_catalog_epoch,
+)
 from app.services.upload_storage import resolve_upload_storage_dir
 
 
@@ -102,6 +108,14 @@ def _pins(
 
     check_bound_instances(db, spec, same_run)
     _check_method(db, run, spec.input)
+    if spec.selection.window == HARVEST_TITER.window and spec.input.titer_basis is not None:
+        metric = select(harvest_titer_metric()).where(MeasurementType.id == spec.input.metric_id)
+        if db.scalar(metric.with_for_update(read=True) if lock else metric) is not True:
+            raise Refusal(
+                RefusalKind.INVALID,
+                "response_quantity_mismatch",
+                message="A harvest titer requires a product titer metric.",
+            )
     if run.status == ARCHIVED_RUN_STATUS:
         raise Refusal(RefusalKind.CONFLICT, "run_archived")
     if dimensionless_pointer(spec) is not None:

@@ -86,6 +86,7 @@ BODIES = {
 V2 = {"series_representation": "acquisition-v2"}
 QUERIES = {
     "DELETE /api/run-templates/{template_id}": {"digest": "0" * 64},
+    "GET /api/runs/{run_id}/quantities/readings": {"analysis_id": str(uuid4())},
     "GET /api/runs/{run_id}/data": V2,
     "DELETE /api/runs/{run_id}": {"change_reason": "cleanup"},
 }
@@ -294,6 +295,8 @@ def _names_missing_target(case, response, identifiers, acquisition_ids, study):
         return False
     if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
         return True
+    if case.operation.path.endswith("/quantities/readings"):
+        return "analysis_id" in query
     runs = set(map(str, study.run_ids))
     named_runs = ("/api/reference-sets", "/api/runs/export.xlsx")
     if case.operation.path.startswith(named_runs) and case.method in {"POST", "PUT"}:

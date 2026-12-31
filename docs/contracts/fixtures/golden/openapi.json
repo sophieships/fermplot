@@ -31229,6 +31229,9 @@
             "title": "Data Revision",
             "type": "string"
           },
+          "harvest_titer": {
+            "$ref": "#/components/schemas/HarvestTiterTemplate"
+          },
           "series": {
             "items": {
               "$ref": "#/components/schemas/QuantitySeries"
@@ -31238,6 +31241,7 @@
           }
         },
         "required": [
+          "harvest_titer",
           "data_revision",
           "series"
         ],
@@ -31397,6 +31401,138 @@
         "title": "QuantityRead",
         "type": "object"
       },
+      "QuantityReading": {
+        "additionalProperties": false,
+        "properties": {
+          "censoring": {
+            "anyOf": [
+              {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Censoring"
+          },
+          "exclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusion"
+          },
+          "quality": {
+            "title": "Quality",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample"
+          },
+          "time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Hours"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "role",
+          "time_hours",
+          "value",
+          "unit",
+          "quality",
+          "censoring",
+          "exclusion",
+          "sample"
+        ],
+        "title": "QuantityReading",
+        "type": "object"
+      },
+      "QuantityReadings": {
+        "additionalProperties": false,
+        "properties": {
+          "plots": {
+            "items": {
+              "$ref": "#/components/schemas/SavedQuantityPlot"
+            },
+            "title": "Plots",
+            "type": "array"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/QuantityReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plots",
+          "total",
+          "readings"
+        ],
+        "title": "QuantityReadings",
+        "type": "object"
+      },
       "QuantitySelection": {
         "additionalProperties": false,
         "properties": {
@@ -31443,6 +31579,38 @@
           "budget_exceeded": {
             "title": "Budget Exceeded",
             "type": "boolean"
+          },
+          "event_tolerance_hours": {
+            "title": "Event Tolerance Hours",
+            "type": "number"
+          },
+          "harvest_titer": {
+            "title": "Harvest Titer",
+            "type": "boolean"
+          },
+          "limits": {
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "left",
+                    "right"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Limits",
+            "type": "array"
           },
           "log_rate": {
             "anyOf": [
@@ -31553,6 +31721,10 @@
           }
         },
         "required": [
+          "points",
+          "limits",
+          "reading_count",
+          "harvest_titer",
           "metric_id",
           "name",
           "species",
@@ -31567,8 +31739,7 @@
           "budget_exceeded",
           "starts_at_first_reading",
           "od_valid_max",
-          "points",
-          "reading_count"
+          "event_tolerance_hours"
         ],
         "title": "QuantitySeries",
         "type": "object"
@@ -32705,6 +32876,7 @@
           "event_span_reversed",
           "native_time_frame_incompatible",
           "no_eligible_observations",
+          "result_censored",
           "no_candidate_within_tolerance",
           "non_finite_value",
           "untimed_observation",
@@ -38871,6 +39043,21 @@
           "accounting": {
             "$ref": "#/components/schemas/RetainedAccounting"
           },
+          "censoring": {
+            "anyOf": [
+              {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Censoring"
+          },
           "distance_hours": {
             "anyOf": [
               {
@@ -38887,7 +39074,9 @@
               1,
               2,
               3,
-              4
+              4,
+              5,
+              6
             ],
             "title": "Evaluator Version",
             "type": "integer"
@@ -38954,6 +39143,17 @@
                 "type": "null"
               }
             ]
+          },
+          "reporting_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporting Limit"
           },
           "run_id": {
             "format": "uuid",
@@ -45512,6 +45712,87 @@
           "cells"
         ],
         "title": "SampleRowRead",
+        "type": "object"
+      },
+      "SavedQuantityPlot": {
+        "additionalProperties": false,
+        "properties": {
+          "limits": {
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "left",
+                    "right"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "reading_count": {
+            "title": "Reading Count",
+            "type": "integer"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "points",
+          "limits",
+          "reading_count",
+          "role",
+          "unit"
+        ],
+        "title": "SavedQuantityPlot",
         "type": "object"
       },
       "SavedReview": {
@@ -103215,6 +103496,188 @@
           }
         },
         "summary": "Preview Run Quantity",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/quantities/readings": {
+      "get": {
+        "operationId": "run_quantity_readings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 25000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuantityReadings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_dev_persona",
+                                      "invalid_run_quantity",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_run_quantity",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Quantity Readings",
         "tags": [
           "runs"
         ]

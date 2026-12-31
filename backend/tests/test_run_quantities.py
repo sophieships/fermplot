@@ -1,9 +1,13 @@
+import io
+import json
+import zipfile
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import AnalysisRun, ResponseJob, ScientificInputManifest
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.models.domain import AnalysisRun, ResponseJob, Run, ScientificInputManifest
 from app.workers.response_control import QUANTITY_KIND
 from tests.response_fixtures import _spec, claim_response, publish_next_response, run_claimed
 from tests.response_fixtures import responses as responses
@@ -23,7 +27,9 @@ def _declare(study):
     return path
 
 
-def test_same_retained_result_on_run_and_experiment(retained_study, monkeypatch):
+def test_same_retained_result_on_run_and_experiment(
+    retained_study, monkeypatch, api_client, principal_factory
+):
     study = retained_study
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(study.root))
     response = publish_next_response(study)
@@ -48,6 +54,42 @@ def test_same_retained_result_on_run_and_experiment(retained_study, monkeypatch)
         assert {k: v["value"] for k, v in evidence.items()} == {
             k: v["value"] for k, v in expected.items()
         }
+    page = study.client.get(
+        path + "/readings", params={"analysis_id": result["published"]["analysis_run_id"]}
+    )
+    assert page.status_code == 200, page.text
+    assert [item["value"] for item in page.json()["readings"]] == [1, 3, 8, None]
+    assert page.json()["plots"][0]["points"] == [[0, 1], [1, 3]]
+    bundle = study.client.get(f"/api/runs/{study.run_id}/export?include=metadata")
+    assert bundle.status_code == 200, bundle.text
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        (exported,) = json.loads(archive.read("run.json"))["quantities"]
+    assert exported["published"]["analysis_result_id"] == result["published"]["analysis_result_id"]
+    assert exported["published"]["value"]["result"]["value"] == 2
+    admin = principal_factory("admin", id=DEVELOPER_USER_ID, workspace_id=DEVELOPMENT_SANDBOX_ID)
+    workspace = api_client(authorization=admin).get("/api/workspace-export")
+    assert workspace.status_code == 200, workspace.text
+    with zipfile.ZipFile(io.BytesIO(workspace.content)) as archive:
+        document = json.loads(archive.read(f"runs/{study.run_id}/run.json"))
+    assert document["quantities"] == [exported]
+
+
+def test_same_spec_needs_a_new_review_after_the_run_changes(retained_study, monkeypatch):
+    study = retained_study
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(study.root))
+    path = f"/api/runs/{study.run_id}/quantities"
+    spec = _spec(study.catalogue, "sample_mean:v1")
+    review = study.client.post(path + "/preview", json=spec).json()["review"]
+    with Session(study.engine) as db, db.begin():
+        db.get_one(Run, study.run_id).data_revision += 1
+    response = study.client.post(
+        path,
+        json={"action": "declare", "name": "Mean", "spec": spec, "review": review},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "quantity_review_changed"
+    assert study.client.get(path).json() == []
 
 
 def test_removed_declaration_fences_a_claim(retained_study, monkeypatch):

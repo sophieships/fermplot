@@ -271,6 +271,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "PUT /api/runs/{run_id}/operation-mode",
         "GET /api/runs/{run_id}/superseded-snapshots/{job_id}",
         "GET /api/runs/{run_id}/quantities",
+        "GET /api/runs/{run_id}/quantities/readings",
         "GET /api/runs/{run_id}/quantities/inputs",
         "POST /api/runs/{run_id}/quantities/preview",
         "POST /api/runs/{run_id}/quantities",

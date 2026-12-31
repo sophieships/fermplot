@@ -32,6 +32,9 @@ const series: QuantitySeries = {
     [5, 16],
   ],
   reading_count: 5,
+  limits: [],
+  harvest_titer: false,
+  event_tolerance_hours: 1,
   nonpositive_excluded: 0,
   budget_exceeded: false,
   starts_at_first_reading: true,
@@ -41,7 +44,23 @@ const series: QuantitySeries = {
 async function openQuantities(inputs: QuantitySeries[]) {
   const api = stubApiFetch();
   api.on('get', '/api/runs/{run_id}/quantities', []);
-  api.on('get', '/api/runs/{run_id}/quantities/inputs', { data_revision: '3', series: inputs });
+  api.on('get', '/api/runs/{run_id}/quantities/inputs', {
+    data_revision: '3',
+    series: inputs,
+    harvest_titer: {
+      quantity: 'harvest_titer',
+      label: 'Harvest titer',
+      method: 'event_value:v1',
+      window: {
+        kind: 'event',
+        event: { policy: 'unique_event_kind:v1', event_kind: 'final_harvest' },
+      },
+      selection: 'prior',
+      tolerance_rule: 'event_value_tolerance_by_source:v1',
+      source_kind: 'assay_results',
+      titer_basis: 'concentration',
+    },
+  });
   api.on('post', '/api/runs/{run_id}/quantities/preview', () => new Promise(() => {}));
   await renderApp(
     <RunQuantities runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} canEdit />
@@ -108,4 +127,23 @@ it('reviews a typed window with the plotted acquisition and quality before savin
     })
   );
   expect(api.requestsTo('post', '/api/runs/{run_id}/quantities')).toHaveLength(0);
+});
+
+it('offers only a harvest product and shows the censored endpoint on its plot', async () => {
+  const { user } = await openQuantities([
+    { ...series, name: 'Glucose', species: 'glucose' },
+    {
+      ...series,
+      metric_id: 'prod',
+      name: 'Titer',
+      species: 'ethanol',
+      harvest_titer: true,
+      reading_count: 6,
+      limits: [[6, 0.1, 'left']],
+    },
+  ]);
+  await user.click(await screen.findByRole('button', { name: 'Add quantity' }));
+  expect(await screen.findByRole('img', { name: /Titer over time/ })).toBeVisible();
+  expect(screen.queryByRole('option', { name: /Glucose/ })).not.toBeInTheDocument();
+  expect(screen.getByText(/6 h · <0.1 g/)).toBeInTheDocument();
 });

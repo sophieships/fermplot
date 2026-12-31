@@ -11,6 +11,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Row, func, or_, select
 from sqlalchemy.orm import Query, Session, aliased
 
+from app.core.assay_rows import Censoring
 from app.core.quality import MeasurementQuality, validate_quality_value
 from app.models.domain import (
     Acquisition,
@@ -92,6 +93,7 @@ class RunAssayObservation:
     time_hours: float | None
     value: float | None
     quality: MeasurementQuality
+    censoring: Censoring | None
 
 
 def run_event_summary(row: RunEvent) -> RunEventSummary:
@@ -229,7 +231,9 @@ def read_run_assay_observations(
     assays, projection, reason = assay_selection(db, [run_id], metric_codes=None)
     effective_unit = aliased(Unit)
     rows = (
-        assays.filter(~projection, ~assay_import_gap(), reason.is_(None))
+        assays.filter(
+            ~projection, ~assay_import_gap(), reason.is_(None) | (reason == RESULT_CENSORED)
+        )
         .outerjoin(
             effective_unit,
             effective_unit.id == _assay_effective_unit(),
@@ -241,6 +245,7 @@ def read_run_assay_observations(
             effective_unit.id,
             effective_unit.symbol,
             AssayResult.method,
+            AssayResult.censoring,
             AssayResult.unit_id,
             Sample.sample_time_hours,
             Sample.sample_ts_utc,
@@ -258,6 +263,7 @@ def read_run_assay_observations(
         unit_id,
         unit,
         method,
+        censoring,
         source_unit_id,
         hours,
         instant,
@@ -273,6 +279,7 @@ def read_run_assay_observations(
             unit_id=unit_id,
             unit=unit,
             method=method,
+            censoring=censoring,
             source_unit_id=source_unit_id,
             time_hours=sample_run_hours(hours, instant, origin),
             value=value,
