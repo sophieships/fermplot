@@ -42,6 +42,8 @@ class RunDataSourceRead(BaseModel):
 
     id: UUID
     removed: bool = False
+    replacing: bool = False
+    replacement_error: str | None = None
     source_type: str
     source_kind: str
     source_name: str | None

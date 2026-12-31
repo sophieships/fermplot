@@ -3,7 +3,7 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import Unit
-from app.schemas.retained_inputs import RetainedObservation, RetainedWindow
+from app.schemas.retained_inputs import FormulaReading, RetainedObservation, RetainedWindow
 from app.schemas.retained_numbers import RetainedNumber
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import AcquisitionRead
@@ -42,7 +42,7 @@ def _capture(start, end, operation="linear:v1", **options):
         )
         for t in range(20000)
     )
-    for _ in rows.capture(records, spec, window, "left"):
+    for _ in rows.capture(records, spec, window, "left", endpoints_only=operation == "change:v1"):
         pass
     return unit, spec, rows
 
@@ -86,3 +86,54 @@ def test_window_limit_excludes_unselected_rows_and_evidence_does_not_truncate_th
     assert len(evidence.left) + len(evidence.series) + evidence.omitted == 40000
     compact = result.for_matrix().calculated
     assert compact is not None and compact.omitted == 40000
+
+
+def test_counter_endpoints_ignore_thousands_of_interior_rows():
+    unit, spec, left = _capture(0.0, 19999.0, "change:v1")
+    _, _, right = _capture(1.0, 19997.0, "change:v1")
+    assert [r.hours for r in left.rows] == [0, 19999]
+    assert [r.hours for r in right.rows] == [1, 19997]
+    assert left.omitted == right.omitted == 0
+
+
+@pytest.mark.parametrize("operation", ["area:v1", "duration:v1"])
+def test_actual_coverage_and_both_window_edges(operation):
+
+    options = {} if operation == "area:v1" else {"threshold": 0, "comparison": "above"}
+    unit, spec, _ = _capture(0.0, 100.0, operation, gap_hours=12, **options)
+    output = Unit(id=uuid4(), symbol="g·h/L" if operation == "area:v1" else "h", unit_type="result")
+    spec = spec.model_copy(update={"output": spec.output.model_copy(update={"unit_id": output.id})})
+    run = uuid4()
+    source = uuid4()
+    acquisition = _acquisition(
+        run, dict(kind="source_relative", schema_version=1, data_source_id=source)
+    )
+
+    def evaluate(hours):
+        readings = Readings(
+            [FormulaReading(hours=h, value=1.0, sample=None, reason=None) for h in hours],
+            interval=(0.0, 100.0),
+        )
+        return calculate(
+            spec,
+            {unit.id: unit, output.id: output},
+            None,
+            ScalarResult(
+                run, "max:v1", Outcome.VALUE, ObservationAccounting(included=len(hours)), value=1.0
+            ),
+            None,
+            readings,
+            Readings(),
+            acquisition,
+            None,
+            None,
+        )
+
+    partial = evaluate([40, 50])
+    assert partial.reason == "calculation_gap"
+    assert partial.calculated is not None
+    assert "40 to 50 h of 0 to 100 h" in partial.calculated.formula
+    assert f"file clock {source}" in partial.calculated.formula
+    assert evaluate([5]).reason == "insufficient_observations"
+    assert evaluate(range(5, 96, 10)).value == 90
+    assert evaluate(range(5, 86, 10)).reason == "calculation_gap"

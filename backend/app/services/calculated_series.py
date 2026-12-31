@@ -18,7 +18,7 @@ class SeriesCalculation:
     reason: ReasonCode | None = None
 
 
-def _index(
+def index_readings(
     rows: list[FormulaReading], by_sample: bool, use_utc: bool
 ) -> dict[UUID | float | datetime, list[FormulaReading]]:
     index: dict[UUID | float | datetime, list[FormulaReading]] = defaultdict(list)
@@ -54,7 +54,7 @@ def paired_series(
     if not by_sample and not same_clock:
         result.reason = ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE
         return result
-    a, b = _index(left, by_sample, use_utc), _index(right, by_sample, use_utc)
+    a, b = index_readings(left, by_sample, use_utc), index_readings(right, by_sample, use_utc)
     for key in dict.fromkeys([*a, *b]):
         xs, ys = a[key], b[key]
         if len(xs) != 1 or len(ys) != 1:

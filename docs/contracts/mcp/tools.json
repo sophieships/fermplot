@@ -6682,6 +6682,24 @@
             "additionalProperties": false,
             "description": "A single operation with explicit observation units and no nesting.",
             "properties": {
+              "comparison": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "above",
+                      "below",
+                      "at_least",
+                      "at_most"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Comparison"
+              },
               "factor": {
                 "anyOf": [
                   {
@@ -6709,6 +6727,19 @@
                 ],
                 "default": null,
                 "title": "Factor Unit"
+              },
+              "gap_hours": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Gap Hours"
               },
               "input_unit_id": {
                 "format": "uuid",
@@ -6741,7 +6772,18 @@
                   "scale:v1",
                   "series_ratio:v1",
                   "series_difference:v1",
-                  "linear:v1"
+                  "linear:v1",
+                  "change:v1",
+                  "log_change:v1",
+                  "two_point_rate:v1",
+                  "two_point_log_rate:v1",
+                  "change_difference:v1",
+                  "first_reach:v1",
+                  "episodes:v1",
+                  "duration:v1",
+                  "after_peak:v1",
+                  "area:v1",
+                  "viable_area:v1"
                 ],
                 "title": "Operation",
                 "type": "string"
@@ -6756,6 +6798,18 @@
                   }
                 ],
                 "default": null
+              },
+              "threshold": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Threshold"
               }
             },
             "required": [

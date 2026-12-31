@@ -118,7 +118,7 @@ from app.services.run_companions import (
 )
 from app.services.run_comparison import build_run_comparison
 from app.services.run_data_warnings import run_data_warnings
-from app.services.run_detail import run_detail_read
+from app.services.run_detail import replacement_pending, run_detail_read
 from app.services.run_discovery import (
     DEFAULT_RUN_SORT,
     DEFAULT_RUN_SORT_ORDER,
@@ -425,10 +425,11 @@ def get_run(
     organism_stamp = "" if run.organism is None else run.organism.updated_at.isoformat()
     citation = active_workspace(actor).dataset_citation
     citation_stamp = "" if citation is None else citation.model_dump_json()
+    pending = replacement_pending(db, run)
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
         f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}:"
-        f"{organism_stamp}:{citation_stamp}"
+        f"{organism_stamp}:{citation_stamp}:{pending}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
@@ -441,7 +442,9 @@ def get_run(
     for name, value in cache_headers.items():
         response.headers[name] = value
 
-    return run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint)
+    return run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint).model_copy(
+        update={"replacing_file": pending}
+    )
 
 
 @router.patch(

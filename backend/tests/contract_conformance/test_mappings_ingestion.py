@@ -135,6 +135,8 @@ def _change_input_absent(case, engine, workspace_id):
     model, field = StagedSourceFile, "staged_file_id"
     if action == "move":
         model, field = Run, "destination_id"
+    if action == "reread":
+        model, field = SourceProfileRevision, "profile_revision_id"
     target = body.get(field)
     if not isinstance(target, str):
         return False

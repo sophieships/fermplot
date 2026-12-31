@@ -76,14 +76,9 @@ the same time retain their readings.
 
 ### Calculations on declared quantities
 
-See [calculation evidence, examples and limits](quantity-calculations.md).
-In the following definitions x and y have the same reviewed unit. Division by zero refuses.
-
-| Operation | Definition |
-| --- | --- |
-| `sum:v1`, `difference:v1`, `ratio:v1` | x + y, x − y, x / y on two named summaries. |
-| `scale:v1`, `linear:v1` | f x on a summary, f x + b on each reading. |
-| `series_ratio:v1`, `series_difference:v1` | x / y or x − y on exact sample or time pairs. |
+Run quantities and experiment responses share the same calculations for named
+summaries, paired readings, changes, rates, thresholds and concentration integrals.
+See [operation definitions, evidence and worked examples](quantity-calculations.md).
 
 ## Reactor material balances
 
@@ -244,6 +239,11 @@ consumed, and ratios of concentration differences are not yields.
 | Volumetric gas flow (`vvm`) | `Q / V` (`Q` in L/min, `V` in L) | [Nienow (2006)][nienow] |
 | Superficial gas velocity `u_s` (m/s) | `Q_vessel / (π · T² / 4)` (`Q_vessel` at `T_vessel`, `1 atm`) | [Garcia-Ochoa and Gomez (2009)][garcia-ochoa] |
 | Impeller Reynolds number `Re` | `ρ · N · D² / μ` | [Oldshue (1966)][oldshue], [Nienow (2006)][nienow] |
+
+[Equipment windows](contracts/equipment-windows.md) average each derived
+trace over elapsed time using trapezoids. Add independent impeller powers.
+Use stated vessel pressure for gas velocity. The window contract specifies
+clock alignment, data coverage and the Reynolds number warning.
 
 ## Reproducibility and version constants
 

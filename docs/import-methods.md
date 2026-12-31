@@ -74,6 +74,36 @@ timestamped readings and sample times shift by the full difference between origi
 If no timestamped source remains, the derived zero is cleared. Saved results retain
 their original input revision. See [source history](architecture.md#ingestion-layers-channel-rows-and-curation).
 
+## Comparing daily exports
+
+A scientist can check a newer time-series file against an existing source. Matching
+requires the same interpretation, columns, metrics and units. The comparison uses each
+column's original instant or elapsed hour and its reported value before curation.
+Repeated times in one column cannot be paired unambiguously. The review counts
+additions, omissions and changes, and shows old and new values for the first 200 changes. Confirmation either
+keeps both acquisitions or withdraws the earlier generation and reapplies point edits,
+quality marks and deviation notes only to unchanged readings. Kept column mappings
+follow the interpretation. A declared clock alignment stays with the old source.
+Restoring a replaced file withdraws its replacement in the same command.
+
+Moving a file locks both runs in ID order, imports the original bytes with the stored
+interpretation into the destination and withdraws the original generation. Both run
+revisions change together. The original source keeps its run-specific curation.
+Restoring it reverses the move across both runs.
+
+Reading a source again with a different approved profile or time zone reuses the
+retained upload. Its new interpretation has a separate identity. The old generation
+and its corrections stay recoverable. For a small file, a failed read rolls the change back.
+A time zone change includes other assay files connected through shared samples, so
+the affected files can be read and restored together.
+
+For a large file the review warns that confirmation withdraws the original and
+queues a normal ingestion job in the same transaction. Growing exports are estimated
+at the earlier file's readings per byte. Kept mappings follow the same layout.
+Corrections, exclusions, notes, pins and alignment stay with the earlier source.
+After the worker finishes or fails the scientist can restore the previous generation.
+The interim revision has no readings from either version.
+
 ## Repeated sample results
 
 A sample ID that recurs at different times can name a series. For example,

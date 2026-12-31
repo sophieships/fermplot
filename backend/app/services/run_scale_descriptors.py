@@ -207,14 +207,20 @@ def _kelvin(celsius: float, time_hours: float, acquisition_id: UUID) -> ScaleInp
     )
 
 
+def airflow_basis(native: Unit, source: Unit) -> tuple[Unit, GasReference] | None:
+    basis = source if source.symbol in _GAS_BASIS else native
+    reference = _GAS_BASIS.get(basis.symbol)
+    return (basis, reference) if reference is not None else None
+
+
 def _airflow(point: _Reading | None) -> tuple[ScaleInput, GasReference] | None:
     if point is None:
         return None
     reading, native, source = point
-    basis = source if source.symbol in _GAS_BASIS else native
-    reference = _GAS_BASIS.get(basis.symbol)
-    if reference is None:
+    resolved = airflow_basis(native, source)
+    if resolved is None:
         return None
+    basis, reference = resolved
     at_basis = _convert(reading, native, basis)
     if at_basis is None:
         return None
@@ -263,12 +269,9 @@ def _geometry(vessel: Vessel) -> VesselGeometry:
     )
 
 
-def read_scale_descriptors(
-    db: Session, actor: Principal, run: Run, *, gas_source: RunGasSource | None
-) -> RunScaleDescriptors:
-    """Read one bounded set of descriptor values in the run detail snapshot."""
-    if run.vessel_id is None:
-        return derive_scale_descriptors(None)
+def volume_inputs(
+    db: Session, run: Run, gas_source: RunGasSource | None
+) -> tuple[float | None, RunVolumeSource | None, list[str]]:
     volume_codes: list[str] = []
     fixed = (
         None
@@ -289,6 +292,16 @@ def read_scale_descriptors(
         volume_codes.extend(
             db.scalars(select(MeasurementType.code).where(MeasurementType.id.in_(metric_ids)))
         )
+    return fixed, source, volume_codes
+
+
+def read_scale_descriptors(
+    db: Session, actor: Principal, run: Run, *, gas_source: RunGasSource | None
+) -> RunScaleDescriptors:
+    """Read one bounded set of descriptor values in the run detail snapshot."""
+    if run.vessel_id is None:
+        return derive_scale_descriptors(None)
+    fixed, source, volume_codes = volume_inputs(db, run, gas_source)
     primary = [_AGITATION, _AIRFLOW]
     _, stats = channel_stats(
         db,
