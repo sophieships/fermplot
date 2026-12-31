@@ -10,6 +10,7 @@ from tests.unit_resolution_support import (
     create_run,
     curated_codes,
     ingest,
+    mapping_for,
     prepare_ingest_env,
     stored_unit_values,
     unit_evidence,
@@ -63,7 +64,7 @@ def test_grams_and_milliliters_are_stored_in_the_metric_unit(ingest_env, client)
         assert stored_unit_values(run_id, "vessel_volume") == ({"L"}, [0.0043, 1.5])
 
 
-def test_millimoles_on_a_mass_metric_wait_at_unit_review(ingest_env, client):
+def test_millimoles_on_a_mass_metric_need_mapping_review(ingest_env, client):
     run_id = create_run("amount-mmol-run")
     detail = ingest(
         client,
@@ -75,11 +76,9 @@ def test_millimoles_on_a_mass_metric_wait_at_unit_review(ingest_env, client):
 
     assert channel_rows(run_id, "Glucose Delivered (mmol)") == []
     assert "glucose_delivered" not in curated_codes(run_id)
-    assert detail["step_details"]["normalize"]["unresolved_units"]["columns"] == [
-        {
-            "column_name": "Glucose Delivered (mmol)",
-            "unit_symbol": "mmol",
-            "row_count": 1,
-            "reason": "incompatible",
-        }
-    ]
+    mapping = mapping_for(run_id, "Glucose Delivered (mmol)")
+    assert mapping.measurement_type_id is None
+    assert mapping.unit_symbol_raw == "mmol"
+    assert detail["result"]["resolution_status"]["ambiguous"] == {
+        "Glucose Delivered (mmol)": {"selected": "", "candidates": ["glucose_delivered"]}
+    }
