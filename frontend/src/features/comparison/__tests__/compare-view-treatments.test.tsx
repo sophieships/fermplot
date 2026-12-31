@@ -85,6 +85,29 @@ describe('Compare treatment mean lines', () => {
     );
   });
 
+  it('plots all 48 runs after one page confirms the selection, without a second plot request', async () => {
+    fakeTimerUser();
+    const { respond, search } = treatmentCohort([12, 12, 12, 12]);
+    const nextPage = Promise.withResolvers<void>();
+    let pages = 0;
+    serveCompare(api, async (request) => {
+      if (request.group_by !== 'treatment' && ++pages > 1) await nextPage.promise;
+      return respond(request);
+    });
+    await renderView(<CompareView />, search);
+    try {
+      await screen.findByTestId('echarts');
+      expect(plotted().means).toHaveLength(4);
+      expect(compared(api)).toHaveLength(3);
+      expect(compared(api).at(-1)?.run_ids).toHaveLength(48);
+    } finally {
+      nextPage.resolve();
+    }
+    await waitFor(() => expect(pages).toBe(4));
+    await settleChart();
+    expect(compared(api)).toHaveLength(5);
+  });
+
   it('plots FP-101 as nine treatments and requests its 28 members on demand', async () => {
     const user = fakeTimerUser();
     const { grouped, respond, search } = treatmentCohort([4, 4, 4, 4, 4, 2, 2, 2, 2]);
