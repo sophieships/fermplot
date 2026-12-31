@@ -5,8 +5,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db.seeds.workspaces import COMPANY_HISTORY_ID
 from app.models.domain import AuditLog, Run, RunEvent
-from tests.planning_fixtures import _execution_rows
+from tests.planning_fixtures import _execution_rows, _planning_role
 from tests.planning_fixtures import planning as planning
 from tests.scientific_query_fixtures import BASE_TS, _metric_type
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
@@ -198,3 +199,31 @@ def test_scientist_replaces_members_once_and_cannot_overwrite_a_newer_revision(p
         assert audit.before_json is not None and audit.after_json is not None
         assert audit.before_json["run_ids"] == [first]
         assert audit.after_json["name"] == "Weekly runs"
+
+
+def test_reference_edits_refuse_foreign_and_archived_runs_and_viewers(planning):
+    client, engine, actor = planning
+    first, archived = _execution_rows(engine, statuses=("completed", "archived"))
+    key = _save(client, [first])
+    with Session(engine) as db:
+        other = Run(workspace_id=COMPANY_HISTORY_ID, name="Other workspace", status="completed")
+        db.add(other)
+        db.commit()
+        foreign = str(other.id)
+
+    def edit(member):
+        return client.put(
+            f"/api/reference-sets/{key}",
+            headers={
+                "Idempotency-Key": f"replace-{member}",
+                "If-Match": f'"reference_set:{key}:1"',
+            },
+            json={"name": "Other runs", "run_ids": [member]},
+        )
+
+    assert edit(foreign).status_code == 404
+    assert edit(archived).status_code == 404
+    _planning_role(engine, actor, "viewer")
+    assert edit(first).status_code == 403
+    [saved] = client.get("/api/reference-sets").json()
+    assert saved["name"] == "Seed train" and saved["run_ids"] == [first]

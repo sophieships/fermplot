@@ -195,6 +195,17 @@ function Departures({ band, data, between = false }: PanelProps & { between?: bo
   );
 }
 
+function Exclusions({
+  excluded,
+  names,
+}: Pick<ReferenceBand, 'excluded'> & Pick<ReferenceComparison, 'names'>) {
+  return Object.entries(excluded).map(([id, reason]) => (
+    <div key={id} className="text-xs">
+      {names[id]} · {reasons[reason]}
+    </div>
+  ));
+}
+
 function BandPanel(props: PanelProps) {
   const { band, data, runId } = props;
   const [cursor, setCursor] = useState<number | null>(null);
@@ -254,11 +265,7 @@ function BandPanel(props: PanelProps) {
         aria-valuetext={label}
         onChange={(e) => setCursor(band.hours[e.target.valueAsNumber])}
       />
-      {Object.entries(band.excluded).map(([id, reason]) => (
-        <div key={id} className="text-xs">
-          {data.names[id]} · {reasons[reason]}
-        </div>
-      ))}
+      <Exclusions excluded={band.excluded} names={data.names} />
       <Departures {...props} />
       <Departures {...props} between />
     </div>
@@ -285,6 +292,7 @@ export function ReferenceChart({ data, runId }: { data: ReferenceComparison; run
         <div key={JSON.stringify(row.panel)} className="text-sm">
           {metric(row)} {formatUnitSymbol(row.panel.unit_symbol)} · {data.names[runId]} ·{' '}
           {reasons[row.reason]}
+          <Exclusions excluded={row.excluded} names={data.names} />
         </div>
       ))}
       {data.bands.map((band) => (

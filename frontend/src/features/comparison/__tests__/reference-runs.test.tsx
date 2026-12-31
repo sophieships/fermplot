@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import { inTurn, refusal } from '@/__tests__/fetch-stub';
 import { ReferenceRuns } from '../components/reference-runs';
 import { charted, RUN_A, RUN_B, renderView, stubCompareApi } from './compare-view-fixtures';
 
@@ -28,7 +29,23 @@ it('shows the local range, marks actual departures and switches to individual ru
     input_revisions: [RUN_A, RUN_B, 'c', 'd'].map((run_id) => ({ run_id, data_revision: '7' })),
     anchor: null,
     record_revision: '1',
-    withheld: [],
+    withheld: [
+      {
+        panel: {
+          metric_id: RUN_B,
+          metric_code: 'glucose',
+          unit_symbol: 'g/L',
+          metric_version: 1,
+          unit_id: null,
+          basis: null,
+          method: null,
+          frame: 'run_relative',
+          source_kind: 'assay',
+        },
+        reason: 'no_matching_references',
+        excluded: { [RUN_B]: 'other_unit', c: 'no_readings', d: 'multiple_series' },
+      },
+    ],
     bands: [
       {
         panel: {
@@ -79,6 +96,10 @@ it('shows the local range, marks actual departures and switches to individual ru
       name: /1 h.*Biomass.*2 g\/L above.*outside the range of these 3 runs/i,
     })
   ).toBeVisible();
+  expect(screen.getByText(/Glucose.*No matching references/)).toBeVisible();
+  expect(screen.getByText('Pilot B · Different unit')).toBeVisible();
+  expect(screen.getByText('Pilot C · No usable readings')).toBeVisible();
+  expect(screen.getByText('Pilot D · Multiple series · withheld')).toBeVisible();
   await waitFor(() =>
     expect(charted.options.at(-1)).toMatchObject({
       series: expect.arrayContaining([
@@ -152,4 +173,24 @@ it('saves a scientist selection and shows when its member has been archived', as
   });
   await user.click(screen.getByRole('button', { name: 'Edit set' }));
   expect(screen.getByRole('button', { name: 'Remove Pilot B' })).toBeVisible();
+});
+
+it('keeps an unsaved selection through a failed reload, a new shared set and an outside click', async () => {
+  const api = stubCompareApi();
+  const user = userEvent.setup();
+  api.on(
+    'get',
+    '/api/reference-sets',
+    inTurn<(typeof saved)[]>([], refusal(503, 'Unavailable'), [saved])
+  );
+  await renderView(<ReferenceRuns runs={[{ id: RUN_A, name: 'Today' }]} />, undefined, 'scientist');
+  await user.click(screen.getByRole('button', { name: 'Reference runs' }));
+  await user.type(await screen.findByLabelText('Set name'), 'Weekly');
+  await user.click(await screen.findByRole('checkbox', { name: 'run_b' }));
+  fireEvent.focus(window);
+  await user.click(await screen.findByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull());
+  fireEvent.pointerDown(document.body);
+  expect(screen.getByLabelText('Set name')).toHaveValue('Weekly');
+  expect(screen.getByRole('checkbox', { name: 'run_b' })).toBeChecked();
 });

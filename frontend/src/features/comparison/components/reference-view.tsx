@@ -241,6 +241,7 @@ export default function ReferenceView({ runs }: { runs: readonly TargetRun[] }) 
     };
   }, [selected, runId, scopeKey, refresh]);
   const canSave = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
+  if (canSave && sets.data?.length === 0 && !setId) setSetId('new');
   return (
     <>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -335,11 +336,12 @@ export default function ReferenceView({ runs }: { runs: readonly TargetRun[] }) 
         </Button>
       </div>
       {(sets.isFetching || band.isFetching) && <div role="status">Checking for changes…</div>}
-      {sets.error ? (
+      {sets.error && (
         <LoadError error={getApiErrorMessage(sets.error)} onRetry={() => void sets.refetch()} />
-      ) : sets.isPending ? (
-        'Loading sets…'
-      ) : canSave && (editing || setId === 'new' || sets.data?.length === 0) ? (
+      )}
+      {!sets.data ? (
+        sets.isPending && 'Loading sets…'
+      ) : canSave && (editing || setId === 'new') ? (
         <SetEditor
           existing={selected}
           key={runId + setId}

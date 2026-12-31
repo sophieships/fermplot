@@ -22,7 +22,10 @@ export function ReferenceRuns({ runs }: { runs: readonly TargetRun[] }) {
           Reference runs
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl"
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader reserveCloseSpace>
           <DialogTitle>Reference runs</DialogTitle>
           <DialogDescription className="sr-only">

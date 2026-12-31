@@ -1,2 +1,5 @@
 export { ReferenceRuns } from './components/reference-runs';
-export { SavedTreatmentComparison } from './components/saved-treatment-comparison';
+export const loadSavedTreatmentComparison = () =>
+  import('./components/saved-treatment-comparison').then(
+    ({ SavedTreatmentComparison }) => SavedTreatmentComparison
+  );
