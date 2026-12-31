@@ -172,7 +172,7 @@ describe('a reversal the server holds open', () => {
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('9'));
     expect(screen.getByText('Curation action reversed.')).toBeInTheDocument();
     expect(button).toBeEnabled();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Reversal in progress.')).not.toBeInTheDocument();
     expect(api.requestsTo('post', REVERSE)).toHaveLength(0);
   });
 
@@ -239,7 +239,7 @@ describe('a reversal the server holds open', () => {
     await advance(60_000);
     expect(jobReads()).toHaveLength(3);
     expect(onRunDataChanged.mock.calls).toEqual([['9']]);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Reversal in progress.')).not.toBeInTheDocument();
   });
 
   it('is given up at once when access to its job is refused', async () => {

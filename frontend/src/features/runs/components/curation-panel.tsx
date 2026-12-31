@@ -42,6 +42,7 @@ import {
   validateChangeReason,
 } from '@/lib/change-reason';
 import { countLabel } from '@/lib/count-label';
+import { parseElapsedHours } from '@/lib/elapsed-hours-input';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { runKeys } from '@/lib/run-query-keys';
@@ -95,10 +96,6 @@ function mutationRevision(
   return response.run_data_revisions?.find((entry) => entry.run_id === runId)?.data_revision;
 }
 
-function parseHours(value: string): number | null {
-  return value.trim() === '' ? null : Number(value);
-}
-
 export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const { principal, scopeKey } = useCurrentUser();
   const canCurate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
@@ -134,15 +131,18 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     enabled: canCurate,
     staleTime: 0,
   });
+  const start = parseElapsedHours(startHours);
+  const end = parseElapsedHours(endHours);
+  const validHours = start !== undefined && end !== undefined;
   const rowWindow = {
     measurementTypeId: metricId,
-    startHours: parseHours(startHours),
-    endHours: parseHours(endHours),
+    startHours: start ?? null,
+    endHours: end ?? null,
   };
   const rows = useQuery({
     queryKey: runKeys.curationRows(scopeKey, runId, rowWindow),
     queryFn: async () => (await curationAPI.listMetricMeasurements(runId, rowWindow)).measurements,
-    enabled: canCurate && metricId !== '',
+    enabled: canCurate && metricId !== '' && validHours,
     staleTime: 0,
   });
   const { refetch: refetchHistory } = history;
@@ -150,7 +150,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const { refetch: refetchRows } = rows;
   const actions = history.data?.actions ?? NO_ACTIONS;
   const metrics = metricList.data?.metrics ?? NO_METRICS;
-  const selected = rows.data ?? NO_POINTS;
+  const selected = validHours ? (rows.data ?? NO_POINTS) : NO_POINTS;
   const readError = history.error ?? metricList.error ?? rows.error;
   const shownError = error ?? command.error;
 
@@ -170,7 +170,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         await Promise.all([
           refetchHistory({ throwOnError: true }),
           refetchMetrics({ throwOnError: true }),
-          ...(metricId ? [refetchRows({ throwOnError: true })] : []),
+          ...(metricId && validHours ? [refetchRows({ throwOnError: true })] : []),
         ]);
         if (refreshRun) onRunDataChanged(dataRevision);
       } catch (refetchError) {
@@ -178,7 +178,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         setError('Data may be stale; please refresh.');
       }
     },
-    [refetchHistory, refetchMetrics, refetchRows, metricId, onRunDataChanged]
+    [refetchHistory, refetchMetrics, refetchRows, metricId, validHours, onRunDataChanged]
   );
   const reverseJob = useReversalJob(runId, settleReverseJob);
 
@@ -208,8 +208,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     setChangeReasonError(null);
     const selectionQuery = {
       measurement_type_id: metricId,
-      start_hours: parseHours(startHours),
-      end_hours: parseHours(endHours),
+      start_hours: rowWindow.startHours,
+      end_hours: rowWindow.endHours,
     };
     const payload = {
       points,
@@ -306,8 +306,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
         <CardContent className="space-y-4">
           {/* Radix Select opens on pointerdown regardless of a disabled fieldset, so the Selects
               also take `disabled` themselves. */}
-          <fieldset disabled={!canCurate} className="min-w-0 space-y-4">
-            <div className="grid gap-3 lg:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
+          <fieldset disabled={!canCurate} className="@container min-w-0 space-y-4">
+            <div className="grid gap-3 @lg:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-[160px_minmax(180px,1fr)_96px_96px_minmax(200px,1fr)_auto]">
               <div className="space-y-2">
                 <Label htmlFor="curation-action">Action</Label>
                 <Select
@@ -345,7 +345,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 <Label htmlFor="curation-start-hours">From (h)</Label>
                 <Input
                   id="curation-start-hours"
-                  type="number"
+                  inputMode="decimal"
+                  aria-invalid={start === undefined}
                   value={startHours}
                   onChange={(event) => setStartHours(event.target.value)}
                 />
@@ -354,7 +355,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                 <Label htmlFor="curation-end-hours">To (h)</Label>
                 <Input
                   id="curation-end-hours"
-                  type="number"
+                  inputMode="decimal"
+                  aria-invalid={end === undefined}
                   value={endHours}
                   onChange={(event) => setEndHours(event.target.value)}
                 />
@@ -373,7 +375,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                   }
                 />
               </div>
-              <div className="flex items-end gap-2">
+              <div className="flex flex-wrap items-end gap-2">
                 {/* title goes on the wrapper span: `disabled:pointer-events-none` suppresses
                     hover on the button, so a title on the button itself never fires. */}
                 <span title={writeBlockedReason}>
@@ -381,7 +383,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                     onClick={() => {
                       submitSelectionAction().catch(handleActionFailure);
                     }}
-                    disabled={submitting || rows.isFetching}
+                    disabled={submitting || rows.isFetching || !validHours}
                   >
                     <IconDeviceFloppy className="mr-2 size-4" />
                     Apply
@@ -430,12 +432,20 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           {writeBlockedReason && (
             <p className="text-sm text-muted-foreground">{writeBlockedReason}</p>
           )}
-          {metricId ? (
+          {!validHours ? (
+            <p role="alert" className="text-sm text-destructive">
+              Enter hours as a number, such as 1.5 or 1,5.
+            </p>
+          ) : metricId ? (
             <p className="text-sm text-muted-foreground">
               {countLabel(selected.length, 'measurement')} selected
             </p>
           ) : null}
-          {shownError && <p className="text-sm text-destructive">{shownError}</p>}
+          {shownError && (
+            <p role="alert" className="text-sm text-destructive">
+              {shownError}
+            </p>
+          )}
           {readError && (
             <LoadError
               error={readError}
@@ -446,7 +456,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               }}
             />
           )}
-          {message && <p className="text-sm text-muted-foreground">{message}</p>}
+          {message && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {message}
+            </p>
+          )}
           {reverseJob.active && (
             <p role="status" className="text-sm text-muted-foreground">
               Reversal in progress.

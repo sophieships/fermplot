@@ -92,6 +92,12 @@ export function LoginForm(): React.ReactElement {
     <Card>
       <CardHeader>
         <CardTitle>Sign in</CardTitle>
+        {search.expired === '1' && (
+          <p role="alert" className="text-sm text-destructive">
+            Your session ended. Unsaved edits were lost. Sign in and check your last changes before
+            retrying.
+          </p>
+        )}
       </CardHeader>
       {institution && (
         <CardContent>

@@ -16,6 +16,7 @@ const FILTER_HINTS: Partial<Record<RunComparisonWarningCode, string>> = {
     'one for its relative-frame rows.',
   missing_relative_time: 'Switch the alignment to Clock time.',
   metadata_incomplete: 'These points are missing the metric metadata a comparison needs.',
+  import_gap: 'Check the readings left out in Data sources.',
   non_numeric_skipped: 'The source values behind these points are not numeric.',
   unit_mismatch: 'No unit is reported by every run.',
   unsafe_conversion: 'The unit conversion was refused.',

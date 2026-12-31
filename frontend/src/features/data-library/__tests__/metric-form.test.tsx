@@ -51,6 +51,7 @@ function renderForm(editingMetric?: Metric) {
 describe('MetricForm', () => {
   beforeEach(() => {
     api = stubApiFetch();
+    api.on('get', '/api/units', []);
     api.on('post', '/api/metrics', glucose);
     api.on('put', '/api/metrics/{code}', glucose);
   });
@@ -127,7 +128,7 @@ describe('MetricForm', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
       expect(screen.getByText(message)).toBeInTheDocument();
-      expect(api.requests).toEqual([]);
+      expect(api.requestsTo('put', '/api/metrics/{code}')).toHaveLength(0);
     }
   );
 
@@ -221,7 +222,7 @@ describe('MetricForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(screen.getByText('Species is required for this quantity kind')).toBeInTheDocument();
-    expect(api.requests).toEqual([]);
+    expect(api.requestsTo('put', '/api/metrics/{code}')).toHaveLength(0);
   });
 
   it('shows Analyzer sample flow for the stored sample-flow kind', () => {

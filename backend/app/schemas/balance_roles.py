@@ -24,6 +24,20 @@ from app.schemas.balance_specs import (
 from app.schemas.gas_specs import EXCHANGE_SPECIES, GAS_INPUT_UNITS, GasFormSpec, gas_inputs
 from app.schemas.species import UsedByCells
 
+BALANCE_INPUT_UNITS = {
+    **GAS_INPUT_UNITS,
+    "concentration": "g/L",
+    "cumulative_volume_withdrawn": "L",
+    "cumulative_volume_delivered": "L",
+    "cumulative_amount_delivered": "g",
+    "cumulative_amount_removed": "g",
+    "cumulative_mass_delivered": "g",
+    "bottle_mass": "g",
+    "vessel_mass": "g",
+    "density": "g/L",
+}
+
+
 ROLE_QUANTITY_KINDS: Mapping[BalanceRole, QuantityKind] = {
     "volume": "volume",
     "sampled_volume": "cumulative_volume_withdrawn",
