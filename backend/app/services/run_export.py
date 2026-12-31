@@ -314,7 +314,7 @@ def _iter_members(
     audit_included: bool,
     allowed_run_ids: frozenset[UUID] | None = None,
 ) -> Iterator[bytes]:
-    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as archive:
         _write_json(
             archive,
             MANIFEST_MEMBER,

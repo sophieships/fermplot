@@ -130,5 +130,5 @@ def test_a_reading_is_small_enough_for_two_hundred_thousand_to_fit_the_budget(ex
 
     assert ts_info.file_size / readings < 80
     assert ts_info.file_size / readings * 200_000 < run_export.BUNDLE_MAX_BYTES
-    assert sum(len(chunk) for chunk in chunks) < ts_info.file_size
+    assert sum(len(chunk) for chunk in chunks) < ts_info.file_size / 3
     assert len(_rows(archive, "series.csv")) == channels_count
