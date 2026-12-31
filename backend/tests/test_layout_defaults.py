@@ -64,6 +64,12 @@ def test_sparse_clock_must_agree_with_the_complete_clock():
         ("Phase", "Inoculum"),
         ("Step", "Preculture"),
         ("Stage", "N-1"),
+        ("Stage", "Vorkultur"),
+        ("Stage", "Inokulum"),
+        ("Stage", "Seedtrain"),
+        ("Stage", "Seed1"),
+        ("Stage", "Preinoculum"),
+        ("Stage", "Starter"),
     ],
 )
 def test_inoculum_to_production_can_be_separate_runs(heading, first):
