@@ -172,7 +172,7 @@ def _reduce(
             size_g=error.size_g,
         ), gas
     evaporation = declared_evaporation(declaration, channels)
-    if evaporation is None:
+    if evaporation is None and declaration.evaporation is not None:
         return Refusal(RefusalReason.NO_ONLINE_BRACKET, Channel.REMOVED), gas
     unmeasured_harvests = tuple(
         sample.sample_time_hours

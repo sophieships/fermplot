@@ -143,6 +143,11 @@ class MeasurementType(Base):
         onupdate=text("CURRENT_TIMESTAMP"),
     )
 
+    @property
+    def display_name(self) -> str:
+        """Use the stable code for legacy metrics saved without a name."""
+        return self.name if self.name.strip() else self.code
+
 
 class MetricRevision(Base):
     """Historical snapshot of a metric definition before a mutable edit.

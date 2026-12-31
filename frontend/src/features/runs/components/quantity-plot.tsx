@@ -29,21 +29,25 @@ export function resolvedBounds(
 export function QuantityPlot({
   series,
   bounds,
+  fixedStart,
   onChange,
 }: {
-  series: Pick<QuantitySeries, 'name' | 'points' | 'reading_count' | 'unit'>;
+  series: Pick<QuantitySeries, 'name' | 'points' | 'reading_count' | 'unit' | 'limits'>;
   bounds: Bounds;
+  fixedStart?: number | null;
   onChange?: (next: Bounds) => void;
 }) {
   const drag = useRef<number | null>(null);
-  const { points } = series;
+  const { points, limits } = series;
+  const readings = [...points, ...limits];
+  const times = readings.map(([t]) => t);
   const [start, end] = bounds.map((v) => (v.trim() ? Number(v) : NaN));
   const valid = Number.isFinite(start) && Number.isFinite(end) && start <= end;
-  const times = points.map(([t]) => t);
-  if (!onChange && valid) times.push(start, end);
+  if (fixedStart != null) times.push(fixedStart);
+  if (valid && (!onChange || fixedStart != null)) times.push(start, end);
   const first = Math.min(...times);
   const last = Math.max(...times);
-  const values = points.map(([, value]) => value);
+  const values = readings.map(([, value]) => value);
   const low = Math.min(...values),
     high = Math.max(...values);
   const x = (t: number) => 52 + (506 * (t - first)) / (last - first || 1);
@@ -57,14 +61,18 @@ export function QuantityPlot({
       first +
       Math.min(1, Math.max(0, (((event.clientX - rect.left) * 600) / rect.width - 52) / 506)) *
         (last - first);
+    if (fixedStart != null) {
+      onChange([String(fixedStart), String(Math.max(fixedStart, hr))]);
+      return;
+    }
     const anchor = drag.current;
     onChange([String(Math.min(anchor, hr)), String(Math.max(anchor, hr))]);
   }
   return (
     <figure className="max-w-2xl text-xs text-muted-foreground">
       <figcaption>
-        {series.name} {series.unit && '(' + series.unit + ')'} · {series.reading_count} readings
-        {series.reading_count > points.length && ` · ${points.length} plotted`}
+        {series.name} ({series.unit}) · {series.reading_count} readings
+        {series.reading_count > readings.length && ` · ${readings.length} plotted`}
       </figcaption>
       <svg
         role="img"
@@ -108,6 +116,19 @@ export function QuantityPlot({
             ))}
           </g>
         )}
+        {limits.map(([t, v, direction], i) => (
+          <path
+            key={`limit-${t}-${v}-${i}`}
+            d={`M${x(t) - 4} ${y(v)}h8l-4 ${direction === 'left' ? 6 : -6}Z`}
+            fill="currentColor"
+            className="text-primary"
+          >
+            <title>
+              {t} h · {direction === 'left' ? '<' : '>'}
+              {v} {series.unit}
+            </title>
+          </path>
+        ))}
         {points.map(([t, v], i) => (
           <circle
             key={`${t}:${v}:${i}`}

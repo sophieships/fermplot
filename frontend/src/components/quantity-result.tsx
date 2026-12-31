@@ -7,6 +7,31 @@ import { humanizeCode } from '@/lib/status';
 
 type Value = components['schemas']['QuantityValue'];
 
+function FitDetails({
+  fit,
+  unit,
+}: {
+  fit: NonNullable<Value['result']['fit']>;
+  unit: string | null;
+}) {
+  return (
+    <>
+      {fit.r_squared != null && <div>R² · {fit.r_squared}</div>}
+      {'standard_error' in fit && fit.standard_error != null && (
+        <div>Standard error · {formatMeasurement(fit.standard_error, unit ?? '')}</div>
+      )}
+      {'standard_error_reason' in fit &&
+        fit.standard_error_reason === 'autocorrelated_residuals' && (
+          <div>95% interval withheld because successive residuals are correlated.</div>
+        )}
+      {'standard_error_reason' in fit &&
+        fit.standard_error_reason === 'insufficient_distinct_times' && (
+          <div>95% interval requires readings at three distinct times.</div>
+        )}
+    </>
+  );
+}
+
 function windowLabel(window: Value['window']) {
   if (window.kind === 'all') return 'All readings';
   if (window.kind === 'event') return `Event at ${window.event_hours} h`;
@@ -64,9 +89,18 @@ function ScalarResult({ value }: { value: Value }) {
             This signal rate excludes dilution and sampling corrections.
           </div>
         )}
-      {result.time_hours != null && <div>Reading at {result.time_hours} h</div>}
+      {result.time_hours != null && (
+        <div>
+          Reading at {result.time_hours} h
+          {window.kind === 'event' &&
+            result.distance_hours != null &&
+            result.distance_hours > 0 &&
+            ` · ${result.distance_hours} h from the event`}
+        </div>
+      )}
       <details className="text-muted-foreground">
         <summary className="cursor-pointer">Reading details</summary>
+        {result.fit && <FitDetails fit={result.fit} unit={unit} />}
         <div>
           {value.acquisition?.channel_label ??
             value.acquisition?.instrument_label ??
@@ -103,9 +137,12 @@ function balanceMethod(value: Balance) {
     case 'net_formation:v1':
       return 'Change in vessel amount minus feed plus withdrawals';
     case 'volumetric_productivity:v1':
-      return calc.parameters.variant === 'culture_average'
-        ? 'Net product formed per liter-hour of culture'
-        : 'Product formed per final liter per hour';
+      return {
+        culture_average: 'Net product formed per liter-hour of culture',
+        final_pre_harvest: 'Product formed per final liter per hour to harvest',
+        whole_cycle: `Product formed per final liter per cycle hour, including ${calc.parameters.turnaround_hours} h turnaround`,
+        production_phase: 'Product formed per final liter per hour of the production phase',
+      }[calc.parameters.variant];
     case 'specific_rate:v1':
       return 'Slope of net ' + calc.parameters.direction + ' against cumulative biomass exposure';
     case 'mean_specific_rate:v1':
@@ -120,6 +157,18 @@ function balanceMethod(value: Balance) {
 function BalanceResult({ value }: { value: Balance }) {
   const { result, interval, inputs } = value;
   const display = balanceDisplay(result);
+  const counters =
+    result.method === 'yield:v1'
+      ? [
+          ['formed_concentration', 'formed_delivered'],
+          ['consumed_concentration', 'consumed_delivered'],
+        ]
+      : result.method === 'growth_rate_on_amounts:v1'
+        ? []
+        : [['concentration' in inputs ? 'concentration' : 'species', 'delivered']];
+  const withoutCounters = counters.flatMap(([source, counter]) =>
+    inputs[source] && !inputs[counter] ? [inputs[source].metric] : []
+  );
   const start = result.actual_start_hours ?? result.fit?.actual_start_hours;
   const end = result.actual_end_hours ?? result.fit?.actual_end_hours;
   return (
@@ -135,7 +184,16 @@ function BalanceResult({ value }: { value: Balance }) {
           </span>
         )}
       </div>
-      <div>{balanceMethod(value)}</div>
+      <div>
+        {balanceMethod(value)} · Analysis convention v{value.convention_version}
+      </div>
+      {withoutCounters.length > 0 && (
+        <div>
+          No delivery counter for {withoutCounters.join(', ')}. Only recorded feeds and additions
+          count.
+        </div>
+      )}
+      {result.withdrawal_source === 'samples' && <div>Withdrawals use run samples only.</div>}
       {start != null && end != null && (
         <div>
           {start} to {end} h
@@ -147,6 +205,7 @@ function BalanceResult({ value }: { value: Balance }) {
       {result.volume_warning && <div>{humanizeCode(result.volume_warning)}</div>}
       <details className="text-muted-foreground">
         <summary className="cursor-pointer">Reading details</summary>
+        {result.fit && <FitDetails fit={result.fit} unit={result.basis ?? result.unit} />}
         <div>Maximum gap · {value.spec.calculation.parameters.max_bracket_gap_hours} h</div>
         <div>Quality · {value.spec.selection.quality.join(', ')}</div>
         {result.volume_source && <div>Volume · {humanizeCode(result.volume_source)}</div>}
@@ -155,7 +214,8 @@ function BalanceResult({ value }: { value: Balance }) {
         )}
         {Object.entries(inputs).map(([role, input]) => (
           <div key={role} className="mt-1">
-            {balanceRoleLabel(role)} · {input.metric} · {windowLabel(input.window)}
+            {balanceRoleLabel(role)} · {input.metric}
+            {result.method !== 'net_formation:v1' && ` · ${windowLabel(input.window)}`}
             <div>
               {input.acquisition?.channel_label ??
                 input.acquisition?.instrument_label ??

@@ -28,6 +28,12 @@ Published analysis runs, results and input manifests survive removal.
 
 ## Growth review
 
+Run quantities use the same scalar and balance
+methods as experiment responses. A growth suggestion supplies a candidate window
+on the measured signal. A log-linear rate on concentration excludes dilution and
+sampling corrections. For a volume-corrected estimate, use growth on amounts.
+Both report doubling time as ln(2) divided by the fitted rate when it is positive.
+
 Opening the editor requests `GET /inputs`. It lists distinct approved acquisitions
 and proposes an interval with the [growth search](../scientific-methods.md#scalar-methods)
 on the selected qualities. No fit is reported at this step. The scatter plot keeps
@@ -53,6 +59,16 @@ workspace ZIP archives include the same array under `quantities` in each
 and its `stale_reasons` belong to that published value. Delegated exports omit
 these declarations.
 
+A closer censored harvest observation withholds the titer and preserves the
+limit and direction. A missing numeric result may leave an earlier eligible
+observation within tolerance. The reported time identifies it.
+
+`GET /readings?analysis_id=…&offset=0` reads at most 200 observations per
+page from the retained analysis. The first page also holds a reduced plot
+over the whole saved input for each role and unit, with separate markers
+for detection limits. Later pages change the table only. A legacy censored
+record lacking a direction cannot supply a plotted point or a bare value.
+
 ## Balances and saved observations
 
 The run editor uses the experiment input roles for growth on amounts, net formation,
@@ -60,10 +76,12 @@ yield, volumetric productivity and specific rates. The scientist supplies the ma
 gap between bracketing readings. The shared resolver applies run volume, feed,
 opening amounts and withdrawals. A missing input yields the same refusal as it does
 in an experiment. The run uses the current analysis convention. A change between
-review and publication prevents that job from publishing.
+review and publication prevents that job from publishing. A later change to the
+convention document marks the published result stale. Its original convention
+version stays visible.
 
-`GET /readings?analysis_id=…&offset=0` reads up to 200 observations from the
-published analysis in this run and workspace. Rows include the input role, canonical
-value and unit, elapsed time, sample, censoring, quality and resolver exclusion.
-The list includes excluded observations so the reader can check the evaluator's
-accounting. Later edits to the run do not change these files.
+For a matching cumulative delivery or sampled-volume series, choose the series
+or explicitly use only the run's feed or sample records. Saved channel bindings
+survive editing. The preview and saved result distinguish these sources. The
+net formation editor accepts a closing bound. Its reported interval starts at
+the evidenced opening and ends at the last usable observation up to that bound.

@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import StringConstraints
 
 from app.core.assay_rows import Censoring
+from app.core.response_job_status import ResponseFailureCode
 from app.schemas.audit import ChangeReasonPayload
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.catalogue_readiness import RateApproval
@@ -23,7 +24,14 @@ QuantityName = Annotated[
 ]
 
 
-class QuantitySeries(Closed):
+class QuantityPlotData(Closed):
+    points: list[tuple[float, float]]
+    limits: list[tuple[float, float, Censoring]]
+    reading_count: int
+
+
+class QuantitySeries(QuantityPlotData):
+    harvest_titer: bool
     metric_id: UUID
     name: str
     species: str | None
@@ -34,12 +42,14 @@ class QuantitySeries(Closed):
     assay_method: str | None
     log_rate: RateApproval | None
     suggested: IntervalWindow | None
-    points: list[tuple[float, float]]
-    reading_count: int
+    budget_exceeded: bool
+    starts_at_first_reading: bool
+    od_valid_max: float | None
     event_tolerance_hours: float
 
 
 class QuantityInputs(Closed):
+    inoculation_hours: float | None
     harvest_titer: HarvestTiterTemplate
     data_revision: Revision
     series: list[QuantitySeries]
@@ -100,6 +110,7 @@ class BalanceReading(Closed):
 
 
 class BalanceValue(Closed):
+    convention_version: int
     spec: ScientificSpecV2
     inputs: dict[str, BalanceReading]
     result: RetainedBalanceResult
@@ -118,7 +129,7 @@ class QuantityPublication(Closed):
     analysis_result_id: UUID
     manifest_id: UUID
     computed_at: datetime
-    stale_reasons: list[FreshnessReason]
+    stale_reasons: list[FreshnessReason | Literal["convention_changed"]]
     value: QuantityValue | BalanceValue
 
 
@@ -128,7 +139,7 @@ class QuantityRead(Closed):
     spec: ResponseSpec
     job_id: UUID
     state: JobStateName
-    failure: str | None
+    failure: ResponseFailureCode | None
     selection: QuantitySelection | None
     published: QuantityPublication | None
 
@@ -144,6 +155,12 @@ class QuantityReading(Closed):
     sample: str | None
 
 
+class SavedQuantityPlot(QuantityPlotData):
+    role: str | None
+    unit: str | None
+
+
 class QuantityReadings(Closed):
+    plots: list[SavedQuantityPlot]
     total: int
     readings: list[QuantityReading]

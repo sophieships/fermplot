@@ -15,16 +15,19 @@ from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
+    AssayResult,
     AuditAction,
     Job,
+    MeasurementType,
     Run,
     RunQuantity,
     ScientificInputManifest,
     TargetType,
 )
-from app.schemas.balance_specs import ScientificSpecV2
+from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
 from app.schemas.rate_interval import rate_interval
+from app.schemas.response_templates import HARVEST_TITER
 from app.schemas.retained_balance import BalanceManifestContext, BalanceSnapshotContext
 from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedManifestContext, ScalarSnapshotContext
@@ -40,7 +43,7 @@ from app.schemas.run_quantities import (
     QuantityValue,
     RemoveQuantity,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
+from app.schemas.scientific_specs import ScientificSpecV1, SpecInput, dimensionless_pointer
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.audit import stage_required_audit
 from app.services.balance.retained import (
@@ -82,8 +85,30 @@ from app.services.scientific_admission import (
     assert_queue_capacity,
     lock_workspace_control,
 )
-from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
+from app.services.scientific_catalog import (
+    harvest_titer_metric,
+    locked_catalog_epoch,
+    read_catalog_epoch,
+)
 from app.services.upload_storage import resolve_upload_storage_dir
+
+
+def _check_method(db: Session, run: Run, given: SpecInput) -> None:
+    selection = given.acquisition_selection
+    if given.source_kind != "assay_results" or given.assay_method is not None:
+        return
+    query = select(AssayResult.method).where(
+        AssayResult.run_id == run.id, AssayResult.measurement_type_id == given.metric_id
+    )
+    if selection.policy == "explicit_per_run:v1":
+        ids = [b.acquisition_id for b in selection.bindings if b.run_id == run.id]
+        query = query.where(AssayResult.acquisition_id.in_(ids))
+    if len(db.scalars(query.distinct().limit(2)).all()) > 1:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "ambiguous_assay_method",
+            message="This acquisition contains several assay methods. Choose one method.",
+        )
 
 
 def _pins(
@@ -94,6 +119,20 @@ def _pins(
             raise NotVisible()
 
     check_bound_instances(db, spec, same_run)
+    for given in [spec.input] if isinstance(spec, ScientificSpecV1) else spec_inputs(spec).values():
+        _check_method(db, run, given)
+    if (
+        isinstance(spec, ScientificSpecV1)
+        and spec.selection.window == HARVEST_TITER.window
+        and spec.input.titer_basis is not None
+    ):
+        metric = select(harvest_titer_metric()).where(MeasurementType.id == spec.input.metric_id)
+        if db.scalar(metric.with_for_update(read=True) if lock else metric) is not True:
+            raise Refusal(
+                RefusalKind.INVALID,
+                "response_quantity_mismatch",
+                message="A harvest titer requires a product titer metric.",
+            )
     if run.status == ARCHIVED_RUN_STATUS:
         raise Refusal(RefusalKind.CONFLICT, "run_archived")
     if isinstance(spec, ScientificSpecV1) and dimensionless_pointer(spec) is not None:
@@ -125,9 +164,8 @@ def _pins(
                 role=missing,
                 message=f"Review the unit for {missing} in the catalog plan.",
             )
-        if lock:
-            balance_response_metrics(db, spec, "/spec")
-            balance_output(db, spec, "/spec")
+        balance_response_metrics(db, spec, "/spec", lock=lock)
+        balance_output(db, spec, "/spec")
         convention = current_analysis_convention(db).document_digest
     evaluator, resolver = response_implementation_digests(spec.calculation.method)
     review = canonical_digest(
@@ -168,6 +206,7 @@ def _value(snapshot: ScalarSnapshotContext) -> QuantityValue:
 
 def _balance_value(snapshot: BalanceSnapshotContext, result: RetainedBalanceResult) -> BalanceValue:
     return BalanceValue(
+        convention_version=snapshot.convention_version,
         spec=snapshot.spec,
         result=result,
         interval=rate_interval(result),
@@ -356,9 +395,13 @@ def _publication(
         return None
     previous, analysis, result, context = row
     payload = canonical_bytes(context, ASCII_COMPACT_FINITE)
+    convention_changed = False
     value: QuantityValue | BalanceValue
     if previous.spec["schema_version"] == 2:
         balance = BalanceManifestContext.model_validate_json(payload)
+        convention_changed = (
+            balance.convention_digest != current_analysis_convention(db).document_digest
+        )
         value = _balance_value(
             balance,
             RetainedBalanceResult.model_validate_json(
@@ -393,7 +436,7 @@ def _publication(
         analysis_result_id=result.id,
         manifest_id=analysis.input_manifest_id,
         computed_at=analysis.created_at,
-        stale_reasons=reasons,
+        stale_reasons=[*reasons, "convention_changed"] if convention_changed else [*reasons],
         value=value,
     )
 
@@ -427,7 +470,7 @@ def read_quantities(db: Session, workspace_id: UUID, run_id: UUID) -> list[Quant
             job_id=job.id,
             selection=job.payload.get("selection"),
             state=job.state,
-            failure=(job.error_detail or {}).get("refusal", job.error_code),
+            failure=job.error_code,
             published=_publication(db, run, item, digests),
         )
         for item, job in rows

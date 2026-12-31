@@ -470,6 +470,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
         source="weight_over_density",
         metric_id=str(scale),
         broth_mass_tared=True,
+        evaporation={"form": "constant", "g_per_h": 0, "source": "Closed vessel"},
         density=DENSITY,
     )
     mass = evaluate_balance_spec(

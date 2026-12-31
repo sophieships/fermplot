@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
-import type { QuantitySeries } from '@/lib/api/endpoints/runs';
+import type { QuantityRead, QuantitySeries } from '@/lib/api/endpoints/runs';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import { RunQuantities } from '../run-quantities';
 import { runId } from './analysis-tab-fixtures';
@@ -32,15 +32,21 @@ const series: QuantitySeries = {
     [5, 16],
   ],
   reading_count: 5,
+  limits: [],
+  harvest_titer: false,
   event_tolerance_hours: 1,
+  budget_exceeded: false,
+  starts_at_first_reading: true,
+  od_valid_max: null,
 };
 
-async function openQuantities(inputs: QuantitySeries[]) {
+async function openQuantities(inputs: QuantitySeries[], rows: QuantityRead[] = []) {
   const api = stubApiFetch();
-  api.on('get', '/api/runs/{run_id}/quantities', []);
+  api.on('get', '/api/runs/{run_id}/quantities', rows);
   api.on('get', '/api/runs/{run_id}/phases', { run_id: runId, phases: [], total: 0 });
   api.on('get', '/api/runs/{run_id}/quantities/inputs', {
     data_revision: '3',
+    inoculation_hours: 0,
     series: inputs,
     harvest_titer: {
       quantity: 'harvest_titer',
@@ -63,10 +69,43 @@ async function openQuantities(inputs: QuantitySeries[]) {
   return { api, user: userEvent.setup() };
 }
 
+it.each([
+  [true, /too long and noisy/],
+  [false, /No exponential window found/],
+] as const)(
+  'distinguishes an exhausted search from a completed search (%s)',
+  async (budget, message) => {
+    const { user } = await openQuantities([
+      { ...series, suggested: null, starts_at_first_reading: false, budget_exceeded: budget },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Add growth rate' }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+  }
+);
+
+it('asks before choosing between dry weight and optical density', async () => {
+  const od = {
+    ...series,
+    metric_id: 'od',
+    name: 'Optical density',
+    quantity_kind: 'optical_density',
+    species: null,
+    od_valid_max: 2,
+  };
+  const { user } = await openQuantities([series, od]);
+  await user.click(await screen.findByRole('button', { name: 'Add growth rate' }));
+  const select = await screen.findByRole('combobox', { name: 'Biomass series' });
+  expect(select).toHaveValue('');
+  await user.selectOptions(select, screen.getByRole('option', { name: /Optical density/ }));
+  expect(await screen.findByText(/exceeds the declared maximum of 2/)).toBeVisible();
+});
+
 it('reviews a typed window with the plotted acquisition and quality before saving', async () => {
   const { api, user } = await openQuantities([series]);
   await user.click(await screen.findByRole('button', { name: 'Add growth rate' }));
   expect(await screen.findByRole('img', { name: /window from 1 to 5 hours/ })).toBeVisible();
+  expect(screen.getByText(/may include lag/)).toBeVisible();
   const start = screen.getByLabelText('Start (h)');
   await user.clear(start);
   await user.type(start, '2');
@@ -94,11 +133,37 @@ it('proposes distinct product and substrate series and requires a reviewed gap',
     series,
     { ...series, metric_id: 'product', name: 'Product', species: 'product' },
     { ...series, metric_id: 'glucose', name: 'Glucose', species: 'glucose' },
+    {
+      ...series,
+      metric_id: 'feed',
+      name: 'Glucose feed',
+      species: 'glucose',
+      quantity_kind: 'cumulative_amount_delivered',
+      unit: 'g',
+    },
+    {
+      ...series,
+      metric_id: 'samples',
+      name: 'Sample counter',
+      species: null,
+      quantity_kind: 'cumulative_volume_withdrawn',
+      unit: 'L',
+    },
   ]);
   await user.click(await screen.findByRole('button', { name: 'Add quantity' }));
   await user.selectOptions(await screen.findByRole('combobox', { name: 'Quantity' }), 'yield:v1');
   expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
   await user.type(screen.getByLabelText('Maximum gap (h)'), '4');
+  expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+  await user.selectOptions(
+    screen.getByLabelText('Consumed delivered'),
+    screen.getByRole('option', { name: /Glucose feed/ })
+  );
+  expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+  await user.selectOptions(
+    screen.getByLabelText('Sampled volume'),
+    screen.getByRole('option', { name: /Sample counter/ })
+  );
   await user.click(screen.getByRole('button', { name: 'Preview' }));
   await waitFor(() =>
     expect(api.lastRequest('post', '/api/runs/{run_id}/quantities/preview').body).toMatchObject({
@@ -106,9 +171,108 @@ it('proposes distinct product and substrate series and requires a reviewed gap',
       inputs: {
         formed_concentration: { metric_id: 'product' },
         consumed_concentration: { metric_id: 'glucose' },
+        consumed_delivered: { metric_id: 'feed' },
+        sampled_volume: { metric_id: 'samples' },
       },
       selection: { quality: ['good'], window: { kind: 'all' } },
       calculation: { method: 'yield:v1', parameters: { max_bracket_gap_hours: 4 } },
+    })
+  );
+});
+
+it('offers only a harvest product and shows the censored endpoint on its plot', async () => {
+  const { user } = await openQuantities([
+    { ...series, name: 'Glucose', species: 'glucose' },
+    {
+      ...series,
+      metric_id: 'prod',
+      name: 'Titer',
+      species: 'ethanol',
+      harvest_titer: true,
+      reading_count: 6,
+      limits: [[6, 0.1, 'left']],
+    },
+  ]);
+  await user.click(await screen.findByRole('button', { name: 'Add quantity' }));
+  expect(await screen.findByRole('img', { name: /Titer over time/ })).toBeVisible();
+  expect(screen.queryByRole('option', { name: /Glucose/ })).not.toBeInTheDocument();
+  expect(screen.getByText(/6 h · <0.1 g/)).toBeInTheDocument();
+});
+
+it('anchors a net formation cutoff at inoculation', async () => {
+  const { api, user } = await openQuantities([{ ...series, species: 'product' }]);
+  await user.click(await screen.findByRole('button', { name: 'Add quantity' }));
+  await user.selectOptions(
+    await screen.findByRole('combobox', { name: 'Quantity' }),
+    'net_formation:v1'
+  );
+  await user.type(screen.getByLabelText('Maximum gap (h)'), '4');
+  await user.click(screen.getByLabelText('All readings'));
+  expect(screen.queryByLabelText('Start (h)')).not.toBeInTheDocument();
+  const end = screen.getByLabelText('End (h)');
+  await user.clear(end);
+  await user.type(end, '4');
+  expect(screen.getByRole('img', { name: /window from 0 to 4 hours/ })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Preview' }));
+  await waitFor(() =>
+    expect(api.lastRequest('post', '/api/runs/{run_id}/quantities/preview').body).toMatchObject({
+      selection: { window: { kind: 'interval', start_hours: 0, end_hours: 4 } },
+    })
+  );
+});
+
+it('keeps the delivery counter when editing and protects a whole-cycle definition', async () => {
+  const product = { ...series, name: 'Ethanol', metric_id: 'ethanol', species: 'ethanol' };
+  const delivered = {
+    ...product,
+    name: 'Ethanol added',
+    metric_id: 'fed',
+    quantity_kind: 'cumulative_amount_delivered',
+  };
+  const binding = (metric_id: string) => ({
+    metric_id,
+    assay_method: null,
+    source_kind: 'measurements' as const,
+    acquisition_selection: {
+      policy: 'explicit_per_run:v1' as const,
+      bindings: [{ run_id: runId, acquisition_id: series.acquisition.id }],
+    },
+  });
+  const rows: QuantityRead[] = (['whole_cycle', 'culture_average'] as const).map((variant) => ({
+    id: variant,
+    name: variant,
+    job_id: variant,
+    state: 'succeeded',
+    failure: null,
+    published: null,
+    selection: null,
+    spec: {
+      schema_version: 2,
+      selection: {
+        quality: ['good'],
+        window: { kind: 'all' },
+        missing_policy: 'no_result_with_reason',
+      },
+      inputs: { concentration: binding('ethanol'), delivered: binding('fed') },
+      calculation: {
+        method: 'volumetric_productivity:v1',
+        parameters: {
+          variant,
+          max_bracket_gap_hours: 5,
+          ...(variant === 'whole_cycle' ? { turnaround_hours: 4 } : {}),
+        },
+      },
+    },
+  }));
+  const { user, api } = await openQuantities([product, delivered], rows);
+  expect(await screen.findByText(/cannot be edited here/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(await screen.findByLabelText('Delivered')).toHaveDisplayValue(/Ethanol added/);
+  await user.click(screen.getByRole('button', { name: 'Preview' }));
+  await waitFor(() =>
+    expect(api.lastRequest('post', '/api/runs/{run_id}/quantities/preview').body).toMatchObject({
+      inputs: { delivered: { metric_id: 'fed' } },
+      calculation: { parameters: { variant: 'culture_average' } },
     })
   );
 });

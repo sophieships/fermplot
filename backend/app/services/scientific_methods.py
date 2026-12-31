@@ -7,7 +7,7 @@ from array import array
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Literal, Protocol, TypedDict
+from typing import Protocol, TypedDict
 from uuid import UUID
 
 import numpy as np
@@ -33,6 +33,7 @@ from app.schemas.scientific_specs import (
     Window,
     evaluator_input_basis,
 )
+from app.services.rate_uncertainty import RateFitEvidence, rational_sqrt, uncertainty_reason
 from app.services.scientific_outcomes import (
     ACQUISITION_REASONS,
     EVENT_REASONS,
@@ -49,7 +50,7 @@ from app.services.scientific_outcomes import (
     ReasonCode as ReasonCode,
 )
 
-EVALUATOR_VERSION = 3
+EVALUATOR_VERSION = 5
 ORIGIN_SAMPLE_LIMIT = 8
 
 
@@ -215,27 +216,6 @@ class RateObservationAccounting(ObservationAccounting):
 
 
 @dataclass(frozen=True, slots=True)
-class RateFitEvidence:
-    """Fit cardinality, determination, slope uncertainty and actual included native-hour bounds.
-
-    ``standard_error`` covers only the scatter of the observations about the fit and is
-    withheld, with ``standard_error_reason``, when the residuals are serially correlated.
-    """
-
-    n: int = 0
-    r_squared: float | None = None
-    r_squared_reason: Literal["constant_response", "fit_unavailable"] | None = "fit_unavailable"
-    actual_start_hours: float | None = None
-    actual_end_hours: float | None = None
-    standard_error: float | None = None
-    degrees_of_freedom: int | None = None
-    residual_autocorrelation: float | None = None
-    standard_error_reason: Literal["autocorrelated_residuals", "fit_unavailable"] | None = (
-        "fit_unavailable"
-    )
-
-
-@dataclass(frozen=True, slots=True)
 class ScalarResult:
     """The outcome of one method on one run, with bounded provenance.
 
@@ -257,6 +237,8 @@ class ScalarResult:
     time_hours: float | None = None
     event_time_hours: float | None = None
     distance_hours: float | None = None
+    censoring: Censoring | None = None
+    reporting_limit: float | None = None
     evaluator_version: int = EVALUATOR_VERSION
     implementation_digest: str = IMPLEMENTATION_DIGEST
     titer_basis: TiterBasis | None = None
@@ -280,6 +262,8 @@ class _Reduced:
     time_hours: float | None = None
     event_time_hours: float | None = None
     distance_hours: float | None = None
+    censoring: Censoring | None = None
+    reporting_limit: float | None = None
     fit: RateFitEvidence | None = None
     titer_partners: tuple[TiterPartner, ...] | None = None
 
@@ -359,12 +343,6 @@ class _SampleMean:
         )
 
 
-def _sqrt(value: Fraction) -> float:
-    shift = max(0, 129 - (value.numerator.bit_length() - value.denominator.bit_length()) // 2)
-    root = math.isqrt((value.numerator << 2 * shift) // value.denominator)
-    return float(Fraction(root, 1 << shift))
-
-
 class RateFit:
     """Exact one-pass least squares of value, or its natural log, on native hours."""
 
@@ -441,17 +419,13 @@ class RateFit:
         residual_squares = yy - xy * xy / xx
         try:
             slope = float(xy / xx)
-            standard_error = _sqrt(residual_squares / (n - 2) / xx)
+            standard_error = rational_sqrt(residual_squares / (n - 2) / xx)
         except OverflowError:
             return _Reduced(
                 Outcome.INCOMPATIBLE, reason=ReasonCode.NON_FINITE_VALUE, fit=self.unavailable()
             )
         autocorrelation = self._residual_autocorrelation() if residual_squares else None
-        withheld = (
-            autocorrelation is not None
-            and autocorrelation > 0
-            and n * autocorrelation * autocorrelation > 4
-        )
+        withheld = uncertainty_reason(self.times, self.start, self.end, autocorrelation)
         r_squared = float(xy * xy / (xx * yy)) if yy else None
         return _Reduced(
             Outcome.VALUE,
@@ -467,7 +441,7 @@ class RateFit:
                 residual_autocorrelation=None
                 if autocorrelation is None
                 else float(autocorrelation),
-                standard_error_reason="autocorrelated_residuals" if withheld else None,
+                standard_error_reason=withheld,
             ),
         )
 
@@ -503,8 +477,11 @@ class _EventValue:
     def finish(self) -> _Reduced:
         winner = self.best.winner()
         return _Reduced(
-            Outcome.VALUE,
-            value=winner.value,
+            Outcome.MISSING if winner.censoring else Outcome.VALUE,
+            value=None if winner.censoring else winner.value,
+            reason=ReasonCode.RESULT_CENSORED if winner.censoring else None,
+            censoring=winner.censoring,
+            reporting_limit=winner.value if winner.censoring else None,
             origin_ids=tuple(self.best.origin_ids),
             tie_count=self.best.tie_count,
             titer_partners=tuple(self.best.partners) or None,
@@ -743,6 +720,8 @@ class _ResultFields(TypedDict):
     time_hours: float | None
     event_time_hours: float | None
     distance_hours: float | None
+    censoring: Censoring | None
+    reporting_limit: float | None
     implementation_digest: str
     titer_basis: TiterBasis | None
     titer_partners: tuple[TiterPartner, ...] | None
@@ -799,7 +778,11 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             counts["quality_excluded"] += 1
             continue
         reading = classify_reading(value)
-        if observation.censoring is not None or value is None or reading == "missing":
+        if (
+            (observation.censoring is not None and not isinstance(reducer, _EventValue))
+            or value is None
+            or reading == "missing"
+        ):
             counts["missing_value"] += 1
         elif time is None:
             if untimed is None:
@@ -823,7 +806,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             counts["nonpositive"] += 1
         else:
             reducer.observe(observation, value, time)
-            counts["included"] += 1
+            counts["missing_value" if observation.censoring else "included"] += 1
 
     accounting = (RateObservationAccounting if is_rate else ObservationAccounting)(**counts)
     fit = rate.unavailable() if rate is not None else None
@@ -838,7 +821,8 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         return _non_value(spec, run_input, ReasonCode.NON_FINITE_VALUE, accounting, fit)
     if accounting.untimed and bounds is None and not is_rate:
         return _non_value(spec, run_input, ReasonCode.UNTIMED_OBSERVATION, accounting)
-    if accounting.included < definition.minimum_observations:
+    censored_candidate = isinstance(reducer, _EventValue) and reducer.best.observation is not None
+    if accounting.included < definition.minimum_observations and not censored_candidate:
         return _non_value(spec, run_input, definition.empty_reason, accounting, fit)
 
     reduced = reducer.finish()
@@ -852,6 +836,8 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         time_hours=reduced.time_hours,
         event_time_hours=reduced.event_time_hours,
         distance_hours=reduced.distance_hours,
+        censoring=None if tie_reason is not None else reduced.censoring,
+        reporting_limit=None if tie_reason is not None else reduced.reporting_limit,
         implementation_digest=definition.implementation_digest,
         titer_basis=spec.input.titer_basis,
         titer_partners=reduced.titer_partners,

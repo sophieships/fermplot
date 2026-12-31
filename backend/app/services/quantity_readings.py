@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.assay_rows import Censoring
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AnalysisRun,
@@ -15,7 +16,8 @@ from app.models.domain import (
     ScientificManifestChunk,
 )
 from app.schemas.retained_inputs import RetainedObservation
-from app.schemas.run_quantities import QuantityReading, QuantityReadings
+from app.schemas.run_quantities import QuantityReading, QuantityReadings, SavedQuantityPlot
+from app.services.quantity_inputs import quantity_plot
 from app.services.retained_input_files import read_retained_chunk
 from app.services.retained_storage import RetainedStorageError
 from app.services.upload_storage import resolve_upload_storage_dir
@@ -53,7 +55,13 @@ def read_quantity_observations(
         )
         .order_by(chunk.ordinal)
     ).all()
+    include_plot = offset == 0
+    qualities = manifest.context["spec"]["selection"]["quality"]
     readings = []
+    groups: dict[
+        tuple[str | None, str | None],
+        tuple[list[tuple[float, float]], list[tuple[float, float, Censoring]]],
+    ] = {}
     deadline = monotonic() + 5
 
     def checkpoint() -> None:
@@ -78,23 +86,48 @@ def read_quantity_observations(
                 "quantity_inputs_unavailable",
                 message="Cannot verify the saved readings. Ask an administrator to check storage.",
             ) from exc
-        for line in payload.splitlines()[offset : offset + 200 - len(readings)]:
+        for line in payload.splitlines()[offset:]:
+            if not include_plot and len(readings) == 200:
+                break
             record = RetainedObservation.model_validate_json(line)
             time = record.evaluation_time_hours
             value = record.canonical_value
-            readings.append(
-                QuantityReading(
-                    role=record.input_key,
-                    time_hours=time.decode() if time.kind == "finite" else None,
-                    value=value.decode() if value.kind == "finite" else None,
-                    unit=units.get(str(record.canonical_unit_id)),
-                    quality=record.quality,
-                    censoring=record.censoring,
-                    exclusion=record.exclusion,
-                    sample=record.sample_code,
+            hours = time.decode() if time.kind == "finite" else None
+            number = value.decode() if value.kind == "finite" else None
+            unit = units.get(str(record.canonical_unit_id))
+            if record.exclusion == "result_censored" and not record.censoring:
+                number = None
+            if len(readings) < 200:
+                readings.append(
+                    QuantityReading(
+                        role=record.input_key,
+                        time_hours=hours,
+                        value=number,
+                        unit=unit,
+                        quality=record.quality,
+                        censoring=record.censoring,
+                        exclusion=record.exclusion,
+                        sample=record.sample_code,
+                    )
                 )
-            )
+            if (
+                include_plot
+                and hours is not None
+                and number is not None
+                and record.exclusion in {None, "result_censored"}
+                and record.quality in qualities
+            ):
+                points, limits = groups.setdefault((record.input_key, unit), ([], []))
+                if record.censoring is not None:
+                    limits.append((hours, number, record.censoring))
+                else:
+                    points.append((hours, number))
         offset = 0
-        if len(readings) == 200:
+        checkpoint()
+        if not include_plot and len(readings) == 200:
             break
-    return QuantityReadings(total=sum(count for count, _ in blobs), readings=readings)
+    plots = [
+        SavedQuantityPlot(role=role, unit=unit, **quantity_plot(points, limits).model_dump())
+        for (role, unit), (points, limits) in groups.items()
+    ]
+    return QuantityReadings(total=sum(count for count, _ in blobs), readings=readings, plots=plots)

@@ -80,7 +80,7 @@ PREVIEW_LOCK_MS = 250
 PREVIEW_ROW_LIMIT = 1_000_000
 
 
-RESOLVER_VERSION = 12
+RESOLVER_VERSION = 13
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
@@ -329,6 +329,7 @@ def prepare_retained_scalar(
     catalogue_plan: PilotCataloguePlan | UUID,
     storage_root: Path,
     spec_version_id: UUID | None = None,
+    run_quantity: bool = False,
 ) -> retained_publication.PreparedScalarExecution:
     """Stream and freeze scalar evidence under a caller-held reservation without publishing it."""
     workspace_id = active_workspace(actor).id
@@ -355,7 +356,7 @@ def prepare_retained_scalar(
             writer=writer,
         )
         choices = (
-            result_choices(db, spec_version_id, snapshot.context)
+            result_choices(db, spec_version_id, snapshot.context, run_quantity=run_quantity)
             if spec_version_id is not None
             else None
         )

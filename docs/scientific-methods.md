@@ -8,11 +8,7 @@ services and their `@pytest.mark.reference` tests.
 
 ## Scalar methods
 
-[Run quantities](contracts/run-quantities.md) use the same scalar and balance
-methods as experiment responses. A growth suggestion supplies a candidate window
-on the measured signal. A log-linear rate on concentration excludes dilution and
-sampling corrections. For a volume-corrected estimate, use growth on amounts.
-Both report doubling time as ln(2) divided by the fitted rate when it is positive.
+[Run quantities](contracts/run-quantities.md) and experiment responses use the same evaluators.
 
 Scalar responses (`backend/app/services/scientific_methods.py`) evaluate one catalog metric
 from one acquisition per run over a closed time window (`all`, finite interval, phase,
@@ -32,7 +28,11 @@ and moments in exact rationals before a single final binary64 rounding.
 - **Rate uncertainty and autocorrelation gate (`rate:v1`):** `Sxx = Σ x² − (Σ x)² / n`,
   `Sxy = Σ xy − (Σ x)(Σ y) / n`, `Syy = Σ y² − (Σ y)² / n`, `slope = Sxy / Sxx`,
   `RSS = Syy − Sxy² / Sxx`, `SE = sqrt(RSS / (n − 2) / Sxx)`. Because OLS assumes
-  independent residuals, `SE` is withheld (`autocorrelated_residuals`) when lag-1 residual
+  independent residuals, fermPlot requires three distinct times for uncertainty,
+  even if repeated observations allow a slope at only two times. The slope stays
+  unchanged. With two distinct times the linear model has no
+  degrees of freedom to check [lack of fit](https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd446.htm).
+  The standard error is also withheld (`autocorrelated_residuals`) when lag-1 residual
   autocorrelation `r = Σ(e_i e_{i+1}) / Σ(e_i²) > 2 / sqrt(n)`. The 95% confidence
   interval `slope ± t(0.975, n − 2) · SE` is derived on read and covers fit scatter only.
 - **GF07 worked example (`sample_mean:v1`):** for readings `(0 h, 0 g/L)`, `(1 h, 10 g/L)`,
@@ -44,7 +44,9 @@ and moments in exact rationals before a single final binary64 rounding.
   (`g/g × dry_cell_weight`), `mass_fraction` (`wt% × broth_density (kg/L) × 10`), and
   `active_titer` (activity/volume, disjoint from mass units). `harvest_titer` uses
   `event_value:v1` (`prior`) against the unique `final_harvest` event (continuous runs
-  refuse).
+  refuse). A reported detection limit at the closest eligible time withholds the
+  result as `result_censored`. The saved evidence preserves its direction and limit.
+  A genuinely absent value can still leave an earlier reading within tolerance.
 - **Growth-window suggestion and run comparison:** exponential growth-window suggestion
   (`backend/app/services/growth_window.py`) selects the shortest window of at least
   `min(5, n)` positive points whose log-linear fit spans at least one doubling, adopting
@@ -105,8 +107,11 @@ consumed, and ratios of concentration differences are not yields.
   using prior harvest concentration at `final_harvest` and pre-harvest working volume
   `V_final`: `final_pre_harvest` (`/ (V_final · Δt)`), `culture_average` (adding back
   samples and partial harvests, `/ ∫ V(t) dt`), `production_phase` (from a chosen start
-  event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). Continuous and
-  perfusion runs refuse. `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
+  event), and `whole_cycle` (`/ (V_final · (Δt + turnaround_hours))`). The
+  `final_pre_harvest`, `production_phase` and `whole_cycle` variants add back product
+  removed in partial harvests during the calculation interval and exclude product
+  removed in analytical samples. Continuous and perfusion runs refuse.
+  `∫ V(t) dt` is the trapezoid rule over the merged vessel clock:
   every volume or weight reading, plus the density, off-gas and evaporation readings that
   `V(t)` uses. The gap cap still applies to the volume or weight readings alone. In all
   four variants, volumes after the last of these before `final_harvest` exclude the final
@@ -147,6 +152,12 @@ consumed, and ratios of concentration differences are not yields.
   above a declared acceptance limit refuses (`repeats_disagree`) per
   [FDA OOS Guidance (May 2022), §§IV.C.1, V.B.2][fda-oos], and without a limit emits an
   advisory above 10%.
+- **Product limits and sample records:** a censored formed-product assay within
+  the yield window withholds the result. A censored last product reading before
+  harvest cannot be replaced by an older quantitative reading for productivity.
+  A partial analytical draw list cannot erase known withdrawals. Supply the
+  missing times and volumes or an eligible cumulative sampling channel.
+  A wholly unrecorded draw stream remains labeled as excluded on the result.
 - **Left-censored substrate assays (`< LLOQ`):** evaluated across exact `[0, LLOQ]`
   interval endpoints rather than substituting `0` or `LLOQ/2`, following
   [Helsel, *Statistics for Censored Environmental Data*][helsel-2012] and
@@ -179,7 +190,10 @@ consumed, and ratios of concentration differences are not yields.
   `calculated_end_mass = start_mass + solutions_delivered + net_O₂_uptake − net_CO₂_release − samples − partial_harvests − evaporation`,
   `mass_closure = calculated_end_mass / measured_end_mass`. A cumulative solution,
   sampling or evaporation total that decreases within the window refuses
-  (`decreasing_counter`); net gas exchange is signed and may decrease.
+  (`decreasing_counter`). Net gas exchange is signed and may decrease.
+  Undeclared evaporation leaves the ledger arithmetic unchanged but marks
+  coverage as partial. The ledger keeps the calculated ratio and withholds the
+  reported closure until an evaporation record or explicit zero is supplied.
 
 ## Off-gas exchange, oxygen transfer, and scale
 

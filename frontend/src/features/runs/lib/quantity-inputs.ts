@@ -75,19 +75,20 @@ export function seriesChoices(
   const concentration = isBalance(method) || method === 'event_value:v1';
   const choices = series.filter((item) => {
     if (method === 'rate:v1') return isBiomass(item);
+    if (method === 'event_value:v1')
+      return item.harvest_titer && item.quantity_kind === 'concentration';
     if (!concentration) return true;
     if (item.quantity_kind !== 'concentration' || !item.species) return false;
     if (biomass) return isBiomass(item);
     if (secondary) return primary.species !== item.species;
     return yieldMethod || method === 'net_formation:v1' || !isBiomass(item);
   });
-  const preferred = biomass
-    ? choices.filter((s) => s.quantity_kind === 'concentration')
-    : !concentration
+  const preferred =
+    biomass || !concentration || method === 'event_value:v1'
       ? choices
       : secondary
-        ? choices.filter((s) => !isBiomass(s) && s.species !== 'product')
-        : choices.filter((s) => s.species === 'product');
+        ? choices.filter((s) => !isBiomass(s) && !s.harvest_titer && s.species !== 'product')
+        : choices.filter((s) => s.harvest_titer || s.species === 'product');
   const role = yieldMethod
     ? secondary
       ? 'consumed_concentration'
@@ -99,6 +100,15 @@ export function seriesChoices(
       : 'concentration';
   const saved = row?.spec.calculation.method === method ? row.spec : undefined;
   const input = saved?.schema_version === 2 ? saved.inputs[role] : saved?.input;
+  return { choices, selected: selectedSeries(choices, key, input, preferred) };
+}
+
+export function selectedSeries(
+  choices: QuantitySeries[],
+  key: string | undefined,
+  input?: components['schemas']['SpecInput-Output'],
+  preferred: QuantitySeries[] = []
+) {
   const bound = input?.acquisition_selection;
   const acquisition =
     bound?.policy === 'explicit_per_run:v1' ? bound.bindings[0].acquisition_id : null;
@@ -112,7 +122,7 @@ export function seriesChoices(
             (!acquisition || item.acquisition.id === acquisition)
         )
       : preferred;
-  return { choices, selected: matches.length === 1 ? matches[0] : undefined };
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function balanceSpec(
@@ -123,13 +133,14 @@ export function balanceSpec(
   selection: components['schemas']['BalanceSelection-Input'],
   gap: string,
   direction: 'consumption' | 'formation',
-  variant: 'final_pre_harvest' | 'culture_average'
+  variant: 'final_pre_harvest' | 'culture_average',
+  streams: Record<string, ReturnType<typeof inputFor>>
 ): QuantitySpec | null {
   if (!gap.trim() || !Number.isFinite(Number(gap)) || Number(gap) < 0) return null;
   const parameters = { max_bracket_gap_hours: Number(gap) };
   const common = { schema_version: 2 as const, selection };
   const primary = inputFor(item, runId);
-  const inputs = { concentration: primary };
+  const inputs = { concentration: primary, ...streams };
   if (method === 'volumetric_productivity:v1')
     return { ...common, inputs, calculation: { method, parameters: { ...parameters, variant } } };
   if (method === 'growth_rate_on_amounts:v1' || method === 'net_formation:v1')
@@ -139,12 +150,12 @@ export function balanceSpec(
   if (method === 'yield:v1')
     return {
       ...common,
-      inputs: { formed_concentration: primary, consumed_concentration: secondary },
+      inputs: { formed_concentration: primary, consumed_concentration: secondary, ...streams },
       calculation: { method, parameters },
     };
   return {
     ...common,
-    inputs: { species: primary, biomass: secondary },
+    inputs: { species: primary, biomass: secondary, ...streams },
     calculation: { method, parameters: { ...parameters, direction } },
   };
 }

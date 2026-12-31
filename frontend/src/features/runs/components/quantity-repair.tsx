@@ -15,6 +15,21 @@ export function QuantityRepair({
 }) {
   const [open, setOpen] = useState(false);
   const { reason } = value.result;
+  if (
+    reason === 'analytical_withdrawal_missing' ||
+    ('inputs' in value && !reason && value.result.withdrawal_source === 'not_supplied')
+  ) {
+    return (
+      <Link
+        to="/runs/$id"
+        params={{ id: runId }}
+        search={{ tab: 'assays' }}
+        className="text-sm underline underline-offset-4"
+      >
+        Review sample times and volumes
+      </Link>
+    );
+  }
   if (!reason) return null;
   const role = 'inputs' in value ? value.result.role : null;
   if (reason === 'opening_amount_missing')

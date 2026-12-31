@@ -31,11 +31,11 @@ import {
   type Method,
   seriesChoices,
   seriesKey,
-  seriesLabel,
 } from '../lib/quantity-inputs';
 import { QuantityPhase } from './quantity-phase';
 import { type Bounds, QuantityPlot, resolvedBounds } from './quantity-plot';
 import { QuantityRepair } from './quantity-repair';
+import { SeriesPicker, useStreamInputs } from './quantity-streams';
 
 type Actions = { save: (command: QuantityCommand) => void; busy: boolean };
 type Harvest = components['schemas']['HarvestTiterTemplate'];
@@ -86,35 +86,31 @@ export function QuantityRemoval({ row, save, busy }: Actions & { row: QuantityRe
   );
 }
 
-function SeriesPicker({
-  label,
-  choices,
-  selected,
-  onChange,
-}: {
-  label: string;
-  choices: QuantitySeries[];
-  selected: QuantitySeries | undefined;
-  onChange: (key: string) => void;
-}) {
+function GrowthSuggestion({ item }: { item: QuantitySeries }) {
+  const window = item.suggested;
   return (
-    <label className="grid min-w-0 max-w-full gap-1 text-sm">
-      {label}
-      <select
-        className="h-9 min-w-0 max-w-full rounded-md border bg-background px-2"
-        value={selected ? seriesKey(selected) : ''}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="" disabled>
-          Choose a series
-        </option>
-        {choices.map((item) => (
-          <option key={seriesKey(item)} value={seriesKey(item)}>
-            {seriesLabel(item)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="text-sm" role="status">
+      {window ? (
+        <>
+          Steepest qualifying window for {item.name} · {window.start_hours} to {window.end_hours} h
+          {item.starts_at_first_reading && (
+            <div>Window starts at the first reading and may include lag.</div>
+          )}
+        </>
+      ) : (
+        <>
+          {item.budget_exceeded
+            ? 'Series too long and noisy to search for a window.'
+            : 'No exponential window found.'}{' '}
+          Enter a window or drag across the plot.
+        </>
+      )}
+      {item.od_valid_max != null && (
+        <div>
+          Optical density exceeds the declared maximum of {item.od_valid_max} {item.unit}.
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -143,7 +139,11 @@ export function QuantityEditor(props: EditorProps) {
   if (query.data.data_revision !== dataRevision)
     return <div role="alert">The run changed. Refresh before choosing a window.</div>;
   const signal = seriesChoices(query.data.series, 'rate:v1').selected;
-  const method = chosen ?? (signal && !signal.log_rate ? 'growth_rate_on_amounts:v1' : 'rate:v1');
+  const method =
+    chosen ??
+    (signal?.quantity_kind === 'concentration' && !signal.log_rate
+      ? 'growth_rate_on_amounts:v1'
+      : 'rate:v1');
   const growth = isGrowth(method);
   const harvest = method === 'event_value:v1';
   const { selected, choices } = seriesChoices(query.data.series, method, row, selection);
@@ -218,7 +218,14 @@ export function QuantityEditor(props: EditorProps) {
       )}
       {selected && (!pair || other?.selected) && (
         <QuantityForm
-          key={method + seriesKey(selected) + suspect}
+          key={
+            method +
+            seriesKey(selected) +
+            (other?.selected ? seriesKey(other.selected) : '') +
+            suspect
+          }
+          series={query.data.series}
+          inoculation={query.data.inoculation_hours}
           method={method}
           harvest={query.data.harvest_titer}
           {...props}
@@ -232,6 +239,8 @@ export function QuantityEditor(props: EditorProps) {
 }
 
 function QuantityForm({
+  series,
+  inoculation,
   method,
   harvest,
   partner,
@@ -243,6 +252,8 @@ function QuantityForm({
   busy,
   dataRevision,
 }: EditorProps & {
+  series: QuantitySeries[];
+  inoculation: number | null;
   item: QuantitySeries;
   partner?: QuantitySeries;
   suspect: boolean;
@@ -251,7 +262,10 @@ function QuantityForm({
 }) {
   const growth = isGrowth(method);
   const titer = method === 'event_value:v1';
-  const fixed = titer || method === 'volumetric_productivity:v1';
+  const closingOnly = method === 'net_formation:v1';
+  const fixed =
+    titer || method === 'volumetric_productivity:v1' || (closingOnly && inoculation == null);
+  const streams = useStreamInputs(series, method, runId, item, partner, row);
   const params = row?.spec.schema_version === 2 ? row.spec.calculation.parameters : null;
   const [gap, setGap] = useState(params ? String(params.max_bracket_gap_hours) : '');
   const [direction, setDirection] = useState<'formation' | 'consumption'>(
@@ -266,14 +280,17 @@ function QuantityForm({
   );
   const savedWindow = row?.spec.selection.window;
   const [phaseId, setPhaseId] = useState(
-    savedWindow?.kind === 'phase' && savedWindow.phase.policy === 'explicit_per_run:v1'
+    !closingOnly &&
+      savedWindow?.kind === 'phase' &&
+      savedWindow.phase.policy === 'explicit_per_run:v1'
       ? savedWindow.phase.bindings[0].phase_id
       : ''
   );
   const [all, setAll] = useState(
     fixed || (!growth && !phaseId && row?.spec.selection.window.kind !== 'interval')
   );
-  const [bounds, setBounds] = useState<Bounds>(() => initialBounds(item, row));
+  const [entered, setBounds] = useState<Bounds>(() => initialBounds(item, row));
+  const bounds: Bounds = closingOnly ? [String(inoculation ?? ''), entered[1]] : entered;
   const [name, setName] = useState(
     row?.name ??
       (method === 'rate:v1'
@@ -304,7 +321,7 @@ function QuantityForm({
     : { kind: 'interval' as const, start_hours: start, end_hours: end };
   let spec: QuantitySpec | null = null;
   if (isBalance(method)) {
-    if (all || valid)
+    if (streams.ready && (all || valid))
       spec = balanceSpec(
         method,
         runId,
@@ -313,7 +330,8 @@ function QuantityForm({
         { quality, window: all ? { kind: 'all' } : window },
         gap,
         direction,
-        variant
+        variant,
+        streams.inputs
       );
   } else if (method === 'event_value:v1') {
     spec = {
@@ -374,8 +392,13 @@ function QuantityForm({
     <>
       <QuantityPlot
         series={item}
+        fixedStart={closingOnly ? inoculation : null}
         bounds={
-          reviewed && (all || phaseId) ? resolvedBounds(reviewed.value) : all ? ['', ''] : bounds
+          reviewed && (all || phaseId || closingOnly)
+            ? resolvedBounds(reviewed.value)
+            : all
+              ? ['', '']
+              : bounds
         }
         onChange={
           fixed
@@ -392,6 +415,7 @@ function QuantityForm({
           Name
           <Input maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
         </label>
+        {streams.controls}
         {isBalance(method) && (
           <label className="grid gap-1 text-sm">
             Maximum gap (h)
@@ -438,7 +462,7 @@ function QuantityForm({
             </select>
           </label>
         )}
-        {!fixed && (
+        {!fixed && !closingOnly && (
           <QuantityPhase
             runId={runId}
             revision={dataRevision}
@@ -459,20 +483,22 @@ function QuantityForm({
         {!fixed &&
           !phaseId &&
           !all &&
-          (['Start (h)', 'End (h)'] as const).map((label, i) => (
-            <label key={label} className="grid gap-1 text-sm">
-              {label}
-              <Input
-                type="number"
-                step="any"
-                className="w-32"
-                value={bounds[i]}
-                onChange={(e) =>
-                  setBounds(i === 0 ? [e.target.value, bounds[1]] : [bounds[0], e.target.value])
-                }
-              />
-            </label>
-          ))}
+          (['Start (h)', 'End (h)'] as const).map((label, i) =>
+            closingOnly && i === 0 ? null : (
+              <label key={label} className="grid gap-1 text-sm">
+                {label}
+                <Input
+                  type="number"
+                  step="any"
+                  className="w-32"
+                  value={bounds[i]}
+                  onChange={(e) =>
+                    setBounds(i === 0 ? [e.target.value, bounds[1]] : [bounds[0], e.target.value])
+                  }
+                />
+              </label>
+            )
+          )}
         {growth && (
           <Button
             variant="outline"
@@ -491,17 +517,7 @@ function QuantityForm({
           Last reading at or before final harvest, within {item.event_tolerance_hours} h
         </div>
       )}
-      {growth &&
-        (item.suggested ? (
-          <div className="text-sm text-muted-foreground">
-            Steepest qualifying window for {item.name} · {item.suggested.start_hours} to{' '}
-            {item.suggested.end_hours} h
-          </div>
-        ) : (
-          <div role="status">
-            No exponential window found. Enter a window or drag across the plot.
-          </div>
-        ))}
+      {growth && <GrowthSuggestion item={item} />}
       {method === 'rate:v1' && !rate && (
         <div role="alert">
           No log-linear rate is approved for this series and unit. Check the catalog plan.

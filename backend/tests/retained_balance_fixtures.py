@@ -7,7 +7,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile.grammar import canonical_json
+from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import (
     MeasurementType,
     Run,
@@ -216,3 +218,22 @@ def _replay(lab, prepared):
         storage_root=fixture.root,
         checkpoint=lambda: None,
     )
+
+
+def publish_convention(lab, version, threshold):
+    document = {
+        "schema_version": 1,
+        "confidence_level": 0.95,
+        "power": 0.80,
+        "repeat_relative_difference": threshold,
+    }
+    with Session(lab.fixture.engine) as db, db.begin():
+        db.add(
+            AnalysisConventionVersion(
+                version=version,
+                document=document,
+                document_digest=canonical_digest(document, ARTIFACT_V1),
+                reason="Review assay spread",
+                actor_name="Reviewer",
+            )
+        )

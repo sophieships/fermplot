@@ -56,6 +56,33 @@ function servePinnedConflict() {
 }
 
 describe('CompareView', () => {
+  it('drops a removed run quantity when Compare regains focus', async () => {
+    const user = userEvent.setup();
+    api.on('get', /\/quantities$/, []);
+    api.on('get', new RegExp(RUN_A + '/quantities$'), [
+      {
+        id: 'qty',
+        name: 'Harvest check',
+        state: 'failed',
+        failure: 'storage_refused',
+        published: null,
+      },
+    ]);
+    await renderWithProviders(<CompareView />, {
+      url: `/analytics/compare?runs=${RUN_A},${RUN_B}`,
+      queryClient: makeQueryClient(),
+    });
+    await user.click(await screen.findByText('Declared run quantities'));
+    expect(await screen.findByText('Harvest check')).toBeVisible();
+    api.on('get', /\/quantities$/, []);
+    try {
+      await act(async () => focusManager.setFocused(true));
+      await waitFor(() => expect(screen.queryByText('Harvest check')).not.toBeInTheDocument());
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+
   it('offers a viewer no way to save the comparison as an artifact', async () => {
     await renderView(<CompareView />, undefined, 'viewer');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());

@@ -32,6 +32,7 @@ from app.services.balance.kernel import Series
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     UNIT_REASONS,
+    Observation,
     Outcome,
     ReasonCode,
     ResolvedAcquisition,
@@ -53,6 +54,7 @@ def classify_balance_observations(
     logged: bool,
     allow_left_censored: bool,
     bracket_start: bool = False,
+    product_limits: list[Observation] | None = None,
 ) -> tuple[BalanceInputAccounting, list[AdmittedReading], tuple[CensoredAssay, ...]]:
     """Bucket one input's observations and keep the provenance of admitted readings.
 
@@ -76,6 +78,8 @@ def classify_balance_observations(
         elif observation.censoring is not None and (
             not allow_left_censored or observation.censoring != "left"
         ):
+            if product_limits is not None and time is not None and bounds[0] <= time <= bounds[1]:
+                product_limits.append(observation)
             counts["missing_value"] += 1
         elif value is None or classify_reading(value) == "missing":
             counts["missing_value"] += 1
@@ -307,18 +311,42 @@ def admit_inputs(
         observation_bounds = (-math.inf, bounds[1]) if key in unassayed_delivery else bounds
         if production_phase and key == "sampled_volume" and opening_hours is not None:
             observation_bounds = (opening_hours, bounds[1])
+        product_limits: list[Observation] = []
         accounting[key], readings, censored = classify_balance_observations(
             run_input,
             quality,
             observation_bounds,
             online=key not in offline,
             bracket_start=production_phase and key == "concentration",
+            product_limits=product_limits
+            if key == "formed_concentration"
+            or (key == "concentration" and closing_hours is not None)
+            else None,
             logged=key == logged,
             allow_left_censored=key == censored_role and active[key].source_kind == "assay_results",
         )
         unread.remove(key)
         if key in unused:
             continue
+        if product_limits:
+            limit = max(
+                product_limits,
+                key=lambda o: o.time_hours if o.time_hours is not None else -math.inf,
+            )
+            assert limit.time_hours is not None
+            if key == "formed_concentration" or not any(
+                t > limit.time_hours for t, _, _ in readings
+            ):
+                sign = "<" if limit.censoring == "left" else ">"
+                return replace(
+                    result,
+                    reason=ReasonCode.RESULT_CENSORED,
+                    role=key,
+                    time_hours=limit.time_hours,
+                    message=f"Product reading {sign}{limit.value} g/L at {limit.time_hours} h",
+                    accounting=accounting,
+                    unread_inputs=tuple(k for k in specified if k in unread),
+                )
         if active[key].source_kind == "assay_results":
             repeat_input = run_input if isinstance(run_input, BalanceEvaluationInput) else None
             reduced = reduce_assay_repeats(
