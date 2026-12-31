@@ -2,15 +2,25 @@
 
 from datetime import datetime
 from typing import Any, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from app.core.ingestion_status import IngestionJobStatus
 from app.core.listing import OffsetPage
+from app.schemas.audit import ChangeReasonPayload
 from app.schemas.bioprocess import ResolutionStatus
 from app.schemas.common import ResponseModel
 from app.schemas.data_revision import DataRevision
 from app.schemas.upload_destination import BoundUploadDestination
+
+
+class ReprocessPayload(ChangeReasonPayload):
+    """Optionally reuse one confirmed mapping for identical unassigned columns."""
+
+    apply_mapping_to_layout: UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class IngestionJobSummary(ResponseModel):

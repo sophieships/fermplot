@@ -136,7 +136,9 @@ def serialize_channel_record(channel: MeasurementChannel) -> dict[str, Any]:
         "acquisition_source_segment_id": str(channel.acquisition_source_segment_id),
         "chunk_no": channel.chunk_no,
         "column_name": channel.column_name,
-        "measurement_type_id": str(channel.measurement_type_id),
+        "measurement_type_id": (
+            str(channel.measurement_type_id) if channel.measurement_type_id is not None else None
+        ),
         "measurement_type_version": channel.measurement_type_version,
         "variable_name": channel.variable_name,
         "variable_display_name": channel.variable_display_name,

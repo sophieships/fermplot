@@ -196,6 +196,7 @@ flowchart LR
   retaining the original uploaded source file. An unresolved unit can be stored for
   display. An incompatible unit is still rejected. Run data keeps reported readings
   separate from eligible series so scientific queries cannot request them by accident.
+  [Unassigned channels](import-methods.md#unassigned-channels) retain their workspace and source mapping.
 - **Run origin:** `runs.origin_ts_utc` is the instant elapsed hours count from. A person
   declares it, or a successful ingestion derives it from the earliest timestamp in its
   file; a derived origin never replaces a declared one. The first derived origin gives

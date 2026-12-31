@@ -96,6 +96,8 @@ def numeric_series(
     }
     for channel in channels:
         identity = channel.identity
+        if identity.measurement_type_id is None:
+            continue
         if (identity.measurement_type_id, identity.acquisition.id) in gaps:
             continue
         series = _SuggestionSeries(

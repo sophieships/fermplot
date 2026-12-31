@@ -34,6 +34,7 @@ _PARTITION_MODULES = (
     "run_events",
     "run_solutions",
     "run_volumes",
+    "sample_imports",
     "staged_sources",
     "corpus",
     "source_profiles",

@@ -175,6 +175,7 @@ class ComparisonTraces:
         )
 
     def _channel(self, identity: ChannelSeriesIdentity, anchored: bool) -> dict[UUID, _Readings]:
+        assert identity.measurement_type_id is not None
         panel = TreatmentPanel(
             metric_code=identity.variable_name,
             metric_id=identity.measurement_type_id,
@@ -229,6 +230,7 @@ class ComparisonTraces:
         An excluded series still opens its panel, so its run is listed among the excluded runs.
         """
         acquisition = descriptor.acquisition
+        assert descriptor.metric_id is not None
         panel = TreatmentPanel(
             metric_code=code,
             metric_id=descriptor.metric_id,

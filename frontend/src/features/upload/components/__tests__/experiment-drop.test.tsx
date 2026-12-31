@@ -454,14 +454,14 @@ it('reprocesses a failed file and shows failure', async () => {
   expect(uploads(api)[0].get('force_reprocess')).toBe('true');
 });
 
-it('keeps Time (h) exports with no mapped channel out of the import', async () => {
+it('flags a readable column for review without blocking import', async () => {
   api.on('get', INSPECTION, inspectionReply(inspectionOf({ has_resolved_metric: false })));
   await renderUpload();
   await selectFiles(await archive([['R1.csv', 'Time (h),mystery\n1,2']]));
   await screen.findByText('1 of 1 staged');
-  expect(screen.getByText('Needs one answer')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Review layout' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: /Confirm runs/ })).toBeDisabled();
+  expect(await screen.findByText(/Reported only · Assign metrics/)).toBeVisible();
+  await press('Confirm runs and import 1 file');
+  expect(uploads(api)[0].get('new_run_name')).toBe('R1');
 });
 
 it.each([true, false])('confirms the eight existing BR runs together (new %s)', async (create) => {
