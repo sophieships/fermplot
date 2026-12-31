@@ -100,7 +100,7 @@ def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
     for sets in offered:
         for path, role in sets.items():
             head, _, position = path.partition(".")
-            if head == "columns" and isinstance(role, Mapping):
+            if head == "columns" and isinstance(role, Mapping) and "role" in role:
                 roles[int(position)].add(role["role"])
     long = proposal.fields.get("shape") == "long"
     channels: dict[str, int] = {}
