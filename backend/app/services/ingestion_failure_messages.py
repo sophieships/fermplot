@@ -145,10 +145,11 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "timestamp_ambiguous_local_time": (
             "The file has a local time that occurs twice on a clock change."
         ),
-        "number_group_ambiguous": "Check whether the separator marks thousands or decimals.",
-        "below_detection": "The reading is below the reporting limit.",
-        "above_detection": "The reading is above the reporting limit.",
-        "not_detected": "Too few samples have measured values. Check the detection limits.",
+        "number_group_ambiguous": "Check the thousands separator.",
+        "below_detection": "Below the reporting limit.",
+        "above_detection": "Above the reporting limit.",
+        "not_detected": "Too few measured samples. Check detection limits.",
+        "layout_profile_invalid": "Review the workbook date system before reuse.",
         "timestamp_calendar_invalid": "A date is invalid. Check the day and month order.",
         "timestamp_format_invalid": ("The file has a timestamp that is not an ISO-8601 instant."),
         "timestamp_locale_ambiguous": (

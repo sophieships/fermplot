@@ -195,6 +195,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "layout_cell_outside_table": MALFORMED_INPUT,
         "layout_cell_type_mismatch": MALFORMED_INPUT,
         "layout_container_mismatch": MALFORMED_INPUT,
+        "layout_profile_invalid": MALFORMED_INPUT,
         "layout_display_scaled": MALFORMED_INPUT,
         "number_group_ambiguous": MALFORMED_INPUT,
         "not_detected": MALFORMED_INPUT,
