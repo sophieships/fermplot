@@ -1,8 +1,9 @@
 import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { fileIdentity, StageFiles, useStageFiles } from '@/features/upload';
+import { fileIdentity, StageFiles } from '@/features/upload';
 import { logError } from '@/lib/error-utils';
+import { useDropStage } from '../hooks/use-drop-stage';
 import type { DropItem } from '../lib/drop';
 import { fileProblem, type Reading, readDrop, readingLabel } from '../lib/drop-reading';
 
@@ -15,7 +16,7 @@ export function ExperimentDrop({
 }) {
   const [readings, setReadings] = useState(new Map<File, Reading>());
   const seen = useRef(new Set<string>());
-  const staging = useStageFiles(async (file, id) => {
+  const staging = useDropStage(async (file, id) => {
     let read: Reading;
     try {
       read = await readDrop(file, id, seen.current);
@@ -34,6 +35,11 @@ export function ExperimentDrop({
     for (const file of pending) started.current.add(file);
     void staging.stage(pending);
   }, [files, staging]);
+  async function discard(item: DropItem, file: File | null, read?: Reading | null) {
+    if (file && !(await staging.discard(file))) return;
+    if (read && !read.error) seen.current.delete(read.digest);
+    remove(item);
+  }
   return (
     <section className="mt-6 space-y-3">
       <h3 className="text-lg font-medium">Files to import</h3>
@@ -50,12 +56,15 @@ export function ExperimentDrop({
             >
               <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                 <strong>{item.path}</strong>
+                {file && staging.failure === file && (
+                  <p role="alert">Could not remove the staged file. Try again.</p>
+                )}
                 {read && !read.duplicate && <div>{readingLabel(read)}</div>}
                 {problem ? (
                   <p className="text-destructive">Not readable · {problem}</p>
                 ) : read?.duplicate ? (
                   <Link className="underline" to="/runs/$id" params={{ id: read.duplicate }}>
-                    Already imported · View run
+                    {read.processing ? 'Import in progress' : 'Already imported'} · View run
                   </Link>
                 ) : !read ? (
                   'Reading…'
@@ -69,7 +78,8 @@ export function ExperimentDrop({
                 variant="ghost"
                 size="sm"
                 aria-label={'Remove ' + item.path}
-                onClick={() => remove(item)}
+                disabled={staging.busy}
+                onClick={() => void discard(item, file, read)}
               >
                 Remove
               </Button>

@@ -4,7 +4,7 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { type DropItem, ExperimentDrop } from '@/features/upload-batch';
+import { type DropItem, ExperimentDrop, LastDrop } from '@/features/upload-batch';
 import { apiClient } from '@/lib/api/client';
 import type { BoundUploadDestination, FileUploadResponse } from '@/lib/api/endpoints/upload';
 import { classifyPlainUpload, type FileUploadOutcome } from '@/lib/api/upload-outcome';
@@ -23,7 +23,7 @@ import { AmbrStationOptions } from './ambr-station-options';
 import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
-import { FileDropZone } from './file-drop-zone';
+import { FileDropZone, isSystemFile } from './file-drop-zone';
 import { LazyLayoutReview } from './lazy-layout-review';
 import {
   PlainUploadTracker,
@@ -89,6 +89,7 @@ export default function FileUpload({
   const plainUpload = usePlainUpload();
   const [batch, setBatch] = useState({ scopeKey, items: [] as DropItem[] });
   const drop = batch.scopeKey === scopeKey ? batch.items : [];
+  const skipped = drop.filter(({ path }) => isSystemFile(path));
   const dismissUploadFailure = plainUpload.dismiss;
   const onUploadCompleteRef = useRef(onUploadComplete);
   const onUploadQueuedRef = useRef(onUploadQueued);
@@ -271,11 +272,27 @@ export default function FileUpload({
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
       <FileDropZone readOnlyReason={readOnlyReason} onFiles={addFiles} onBatch={addBatch} />
-      {drop.length > 0 && !readOnlyReason && (
+      {!drop.length && !readOnlyReason && <LastDrop key={scopeKey} scopeKey={scopeKey} />}
+      {skipped.length > 0 && (
+        <details className="mt-3 text-sm">
+          <summary>Skipped system files ({skipped.length})</summary>
+          <ul>
+            {skipped.map((item, index) => (
+              <li key={item.path + index}>{item.path}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {drop.length > skipped.length && !readOnlyReason && (
         <ExperimentDrop
           key={scopeKey}
-          items={drop}
-          remove={(item) => setBatch({ scopeKey, items: drop.filter((row) => row !== item) })}
+          items={drop.filter((item) => !skipped.includes(item))}
+          remove={(item) =>
+            setBatch((current) => ({
+              ...current,
+              items: current.items.filter((row) => row !== item),
+            }))
+          }
         />
       )}
 

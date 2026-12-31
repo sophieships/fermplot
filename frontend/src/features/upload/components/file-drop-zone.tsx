@@ -4,6 +4,10 @@ import { type DropItem, dropped } from '@/features/upload-batch';
 
 export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
 
+export function isSystemFile(path: string) {
+  return /(?:^|\/)(?:__MACOSX(?:\/|$)|\.DS_Store$|Thumbs\.db$|~\$)/i.test(path);
+}
+
 export function FileDropZone({
   readOnlyReason,
   onFiles,
@@ -38,7 +42,13 @@ export function FileDropZone({
         rows.push(row);
       }
       const [only] = rows;
-      if (rows.length === 1 && 'file' in only && only.path === only.file.name) onFiles([only.file]);
+      if (
+        rows.length === 1 &&
+        'file' in only &&
+        only.path === only.file.name &&
+        !isSystemFile(only.path)
+      )
+        onFiles([only.file]);
       else onBatch(rows.length ? rows : [{ path: 'Folder', error: 'No files found.' }]);
     } finally {
       setReading(false);

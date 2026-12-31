@@ -175,6 +175,13 @@ describe('FileUpload selection', () => {
     expect(screen.queryByText('Uploading...')).toBeNull();
   });
 
+  it('groups system files without staging them', async () => {
+    await renderUpload();
+    await selectFiles('one.csv', '.DS_Store', 'Thumbs.db', '~$book.xlsx', '__MACOSX/copy.csv');
+    expect(screen.getByText('Skipped system files (4)')).toBeVisible();
+    expect(api.requestsTo('post', '/api/source-files')).toHaveLength(1);
+  });
+
   it('removes only the file asked for', async () => {
     await renderUpload();
     await selectFiles('one.csv', 'two.csv');

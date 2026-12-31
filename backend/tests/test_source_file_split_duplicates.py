@@ -38,7 +38,12 @@ def test_a_new_split_is_refused_after_a_lost_response_and_the_original_replays(s
                 SourceFileSplitSeries.data_source_id == source.id
             )
         )
-        original = {"id": str(source.id), "name": "original.csv", "run_id": str(source.run_id)}
+        original = {
+            "id": str(source.id),
+            "name": "original.csv",
+            "run_id": str(source.run_id),
+            "status": "processing",
+        }
     assert client.get(f"/api/source-files/{staged_id}").status_code == 404
 
     replay = _stage(client, {}, content=content, filename="original.csv", key="stage-original")

@@ -13,6 +13,7 @@ export interface Reading {
   digest: string;
   inspection?: SourceFileInspection;
   duplicate?: string;
+  processing?: boolean;
   kind?: ReadAs;
   suggestion?: AssayReaderName;
   error?: string;
@@ -39,7 +40,9 @@ export function fileProblem(error: unknown) {
 export async function readDrop(file: File, id: string, seen: Set<string>): Promise<Reading> {
   const detail = await sourceFilesAPI.get(id);
   const row = { id, digest: detail.sha256 };
-  if (detail.ingested_source) return { ...row, duplicate: detail.ingested_source.run_id };
+  const previous = detail.ingested_source;
+  if (previous && previous.status !== 'failed')
+    return { ...row, duplicate: previous.run_id, processing: previous.status === 'processing' };
   if (seen.has(detail.sha256)) return { ...row, error: 'Already in this drop.' };
   const header = /\.(txt|csv)$/i.test(file.name) ? await uploadAPI.inferFileKind(file) : null;
   if (header?.reader && isAssayReader(header.reader)) {

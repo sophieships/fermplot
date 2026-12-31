@@ -19656,6 +19656,22 @@
             "format": "uuid",
             "title": "Run Id",
             "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "processing",
+                  "completed",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           }
         },
         "required": [
@@ -106133,6 +106149,22 @@
                                   "format": "uuid",
                                   "title": "Run Id",
                                   "type": "string"
+                                },
+                                "status": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "processing",
+                                        "completed",
+                                        "failed"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ],
+                                  "title": "Status"
                                 }
                               },
                               "required": [
