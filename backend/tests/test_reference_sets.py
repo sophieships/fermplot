@@ -2,10 +2,12 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Run, RunEvent
-from tests.planning_fixtures import _execution_rows
+from app.db.seeds.workspaces import COMPANY_HISTORY_ID
+from app.models.domain import AuditLog, Run, RunEvent
+from tests.planning_fixtures import _execution_rows, _planning_role
 from tests.planning_fixtures import planning as planning
 from tests.scientific_query_fixtures import BASE_TS, _metric_type
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
@@ -85,6 +87,8 @@ def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
         "record_revision": "1",
         "run_ids": [ref],
         "archived": False,
+        "archived_run_ids": [],
+        "names": {ref: "Execution 1"},
     }
     duplicate = client.post(
         "/api/reference-sets",
@@ -114,7 +118,7 @@ def test_saved_membership_replays_and_archiving_stops_the_comparison(planning):
         assert run is not None
         run.status = "archived"
         db.commit()
-    assert client.get("/api/reference-sets").json()[0]["archived"]
+    assert client.get("/api/reference-sets").json()[0]["archived_run_ids"] == [ref]
     assert client.get(path + target).status_code == 409
 
 
@@ -165,3 +169,61 @@ def test_inoculation_aligns_three_references_and_names_the_missing_anchor(planni
     [withheld] = second.json()["withheld"]
     assert withheld["reason"] == "no_matching_references"
     assert withheld["excluded"] == dict.fromkeys(refs, "no_anchor")
+
+
+def test_scientist_replaces_members_once_and_cannot_overwrite_a_newer_revision(planning):
+    client, engine, actor = planning
+    target, first, *others = _execution_rows(engine, statuses=("completed",) * 50)
+    key = _save(client, [first])
+    path = f"/api/reference-sets/{key}"
+    headers = {"Idempotency-Key": "replace-run-members", "If-Match": f'"reference_set:{key}:1"'}
+    body = {"name": "Weekly runs", "run_ids": others}
+    changed = client.put(path, json=body, headers=headers)
+    assert changed.status_code == 200, changed.text
+    assert client.put(path, json=body, headers=headers).headers["Command-Replayed"] == "true"
+    assert (
+        client.put(
+            path, json=body, headers={**headers, "Idempotency-Key": "outdated-members"}
+        ).status_code
+        == 412
+    )
+    [saved] = client.get("/api/reference-sets").json()
+    assert saved["name"] == "Weekly runs" and len(saved["run_ids"]) == 48
+    result = client.get(f"{path}/runs/{target}").json()
+    assert result["record_revision"] == "2" and len(result["input_revisions"]) == 49
+    with Session(engine) as db:
+        [audit] = db.scalars(
+            select(AuditLog).where(AuditLog.target_id == key, AuditLog.action == "update")
+        )
+        assert audit.actor == actor.display_name
+        assert audit.before_json is not None and audit.after_json is not None
+        assert audit.before_json["run_ids"] == [first]
+        assert audit.after_json["name"] == "Weekly runs"
+
+
+def test_reference_edits_refuse_foreign_and_archived_runs_and_viewers(planning):
+    client, engine, actor = planning
+    first, archived = _execution_rows(engine, statuses=("completed", "archived"))
+    key = _save(client, [first])
+    with Session(engine) as db:
+        other = Run(workspace_id=COMPANY_HISTORY_ID, name="Other workspace", status="completed")
+        db.add(other)
+        db.commit()
+        foreign = str(other.id)
+
+    def edit(member):
+        return client.put(
+            f"/api/reference-sets/{key}",
+            headers={
+                "Idempotency-Key": f"replace-{member}",
+                "If-Match": f'"reference_set:{key}:1"',
+            },
+            json={"name": "Other runs", "run_ids": [member]},
+        )
+
+    assert edit(foreign).status_code == 404
+    assert edit(archived).status_code == 404
+    _planning_role(engine, actor, "viewer")
+    assert edit(first).status_code == 403
+    [saved] = client.get("/api/reference-sets").json()
+    assert saved["name"] == "Seed train" and saved["run_ids"] == [first]
