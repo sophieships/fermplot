@@ -238,6 +238,10 @@ def test_runs(
 
 
 def _names_missing_target(case, response, identifiers, acquisition_ids, study):
+    if case.operation.path == "/api/runs/compare/pca":
+        return response.json() == {"detail": {"code": "comparison_runs_not_found"}} and any(
+            key not in {str(run) for run in study.run_ids} for key in case.body["run_ids"]
+        )
     query = case.query or {}
     if response.json() == {"detail": {"code": "metric_not_found"}}:
         return case.operation.path.endswith("/growth-suggestion") and "metric_id" in query
