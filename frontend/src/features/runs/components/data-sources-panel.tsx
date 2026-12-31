@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { ImportOmissions } from '@/components/import-omissions';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
@@ -158,6 +159,7 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                           </Badge>
                         )}
                     </div>
+                    <ImportOmissions groups={source.omissions} />
                   </TableCell>
                   <TableCell>
                     {source.source_profile && (

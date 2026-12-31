@@ -323,7 +323,7 @@ class _Draft:
                 constants.append(p)
             elif not cells:
                 empty.append(p)
-            elif all(is_number(text, self.decimal) for _, text in cells):
+            elif sum(is_number(text, self.decimal) for _, text in cells) * 2 > len(cells):
                 numbers.append(p)
             else:
                 texts.append(p)

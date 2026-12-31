@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import CurationAction, DataSource, Run, UploadedFile
 from app.schemas.auth import Principal
+from app.services.import_omissions import import_omissions
 from app.services.source_profile_references import profile_reference, profiled_revisions
 from app.services.upload_storage import resolve_upload_path
 
@@ -69,6 +70,7 @@ def resolve_sources(
     omitted: list[dict[str, Any]] = []
     used: set[str] = set()
     sources = _data_source_uploads(db, run)
+    reports = import_omissions(db, (source.id for source, _ in sources))
     profiled = _read_under(db, (data_source for data_source, _ in sources))
     shared_outside = _uploads_shared_outside_scope(
         db,
@@ -96,6 +98,8 @@ def resolve_sources(
                 },
             )
             continue
+        if data_source.id in reports:
+            read_under = {**read_under, "omissions": reports[data_source.id]}
         path, reason = _source_status(uploaded)
         if uploaded is None or path is None:
             omitted.append(

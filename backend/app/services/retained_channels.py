@@ -127,7 +127,9 @@ class ChannelInputs:
         for stored in self._cells.channels:
             channel = stored.channel
             source = channel.source_unit_id
-            if channel.unit_id != approval.canonical_unit_id or not (
+            if stored.import_gap:
+                exclusion = "import_gap"
+            elif channel.unit_id != approval.canonical_unit_id or not (
                 source in approval.source_unit_ids
                 or (approval.absent_unit == "adopt_canonical" and source is None)
             ):

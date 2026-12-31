@@ -978,7 +978,14 @@ class IngestionPipeline:
             data_source.layout_signature = layout
             data_source.layout_fingerprint = fingerprint_layout(layout)
 
-        excel_rows = result["metadata"].get("accounting", {}).get("excel_time_rows")
+        accounting = result["metadata"].get("accounting", {})
+        omitted = sorted(
+            {
+                item["channel"]
+                for group in accounting.get("omissions", [])
+                for item in group["items"]
+            }
+        )
         variables = result["metadata"].get("variables", [])
         self._record_step(
             job,
@@ -986,7 +993,8 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(raw_records),
-                **({"excel_time_rows": excel_rows} if excel_rows is not None else {}),
+                **({"omitted_channels": omitted} if omitted else {}),
+                **{k: accounting[k] for k in ("excel_time_rows", "omissions") if k in accounting},
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,

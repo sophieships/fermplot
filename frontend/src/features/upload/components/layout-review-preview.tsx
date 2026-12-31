@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ExcelTimeNote } from '@/components/excel-time-note';
+import { ImportOmissions } from '@/components/import-omissions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   Table,
@@ -115,6 +116,7 @@ function Selection({ accounting }: { accounting: NonNullable<SourceFilePreview['
     <div className="mb-3 space-y-1 text-sm">
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
       <ExcelTimeNote rows={accounting.excel_time_rows} />
+      <ImportOmissions groups={accounting.omissions} />
       {[
         { label: 'Preamble', cells: preamble_sample },
         { label: 'Selected readings', cells: selected_sample },
@@ -210,6 +212,7 @@ export function LayoutReviewPreview({
             {formatCount(accounting.rows_read)} rows read, {formatCount(accounting.rows_excluded)}{' '}
             excluded, {formatCount(accounting.rows_unread)} unread,{' '}
             {formatCount(accounting.blank_rows)} blank
+            {!!accounting.rows_lost && `, ${formatCount(accounting.rows_lost)} left out`}
             {accounting.rows_outside_block != null &&
               `, ${formatCount(accounting.rows_outside_block)} outside the selected block`}
           </p>

@@ -423,6 +423,7 @@ def prepare_series(
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
         quality_breaks=treatments is not None,
+        require_complete=include_summary or collector is not None,
     )
     growth_anchor_metrics = tuple(
         sorted(

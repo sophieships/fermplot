@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from typing import Any
 
 from app.core.layout_profile.grammar import MAX_COLUMNS, UNREAD_TEXTS, UnreadRows
 from app.core.layout_profile.refusal import (
@@ -74,3 +75,64 @@ class Unread:
                 f"No data row holds {text!r} in column {column!r}, a text unread_rows lists",
                 {"column": column, "column_position": position, "text": text},
             )
+
+
+class Omissions:
+    """Group lost readings without truncating their evidence or inventing timestamps."""
+
+    def __init__(self) -> None:
+        self.groups: dict[str, dict[str, Any]] = {}
+        self.first: LayoutRefusal | None = None
+        self.lost_rows = 0
+        self.kept_rows = 0
+        self.count = 0
+
+    def add(
+        self,
+        error: LayoutRefusal,
+        channel: str,
+        text: str,
+        position: int,
+        where: dict[str, str],
+        time_text: str,
+    ) -> None:
+        if self.first is None:
+            self.first = error
+        self.count += 1
+        context = error.context
+        group = self.groups.setdefault(
+            error.code,
+            {
+                "code": error.code,
+                "reason": context["rule"],
+                "sheet": where.get("sheet"),
+                "count": 0,
+                "items": [],
+            },
+        )
+        row = context["row"]
+        group["count"] += 1
+        group["items"].append(
+            {
+                "row": row,
+                "cell": where.get("cell", f"R{row}C{position + 1}"),
+                "channel": channel,
+                "text": text,
+                "time_text": time_text,
+            }
+        )
+
+    def require_majority(self) -> None:
+        if self.first is not None and self.lost_rows >= self.kept_rows:
+            error = self.first
+            raise LayoutRefusal(
+                error.code,
+                f"{error}. At least half the rows with readings could not be read. "
+                "Check the time and value columns.",
+                {**error.context, "rows_lost": self.lost_rows, "rows_kept": self.kept_rows},
+            )
+
+    def accounting(self) -> dict[str, Any]:
+        if not self.groups:
+            return {}
+        return {"omissions": list(self.groups.values()), "rows_lost": self.lost_rows}

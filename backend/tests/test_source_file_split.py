@@ -240,7 +240,7 @@ def test_a_split_checks_the_studys_etag_and_refuses_a_bound_unit(splitting):
 def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(splitting):
     client, engine = splitting
     wells = ["A01", "A02", "A03", "A04"]
-    staged_id = _staged(client, _plate(wells, bad=("A02", 1)))
+    staged_id = _staged(client, _plate(wells, hours=2, bad=("A02", 1)))
     rows = [{"series": well, "new_run_name": f"Plate {well}"} for well in wells]
 
     split = _split(client, staged_id, rows)
@@ -259,7 +259,7 @@ def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(split
 
     again = _plain_upload(
         client,
-        content=_plate(wells, bad=("A02", 1)),
+        content=_plate(wells, hours=2, bad=("A02", 1)),
         filename="plate.csv",
         run_id=outcome["series"][1]["run"]["id"],
         layout_profile=json.dumps({**PROFILE, "series": {"select": "A02"}}),

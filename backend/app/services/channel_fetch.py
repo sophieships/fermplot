@@ -18,6 +18,7 @@ from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     Acquisition,
     CurationAction,
+    IngestionJob,
     MeasurementChannel,
     MeasurementPointOverride,
     MeasurementType,
@@ -102,6 +103,7 @@ class StoredChannel:
     quality: NDArray[np.int16]
     quality_action_ids: dict[int, UUID]
     unavailable: NDArray[np.bool_]
+    import_gap: bool
 
 
 class _PointOverride(NamedTuple):
@@ -120,6 +122,20 @@ class ChannelStats:
     eligibility: ChannelIneligibility
     complete: bool
     last_ties: int
+    import_gap: bool
+
+
+def _import_gap() -> Exists:
+    return (
+        select(IngestionJob.id)
+        .where(
+            IngestionJob.id == MeasurementChannel.ingestion_job_id,
+            IngestionJob.step_details["parse"]["omitted_channels"].op("?")(
+                MeasurementChannel.column_name
+            ),
+        )
+        .exists()
+    )
 
 
 def applied_point_override(*, quality_only: bool = False) -> Exists:
@@ -178,7 +194,15 @@ def channel_stats(
         else_=0,
     )
     rows = db.execute(
-        select(MeasurementType.code, MeasurementType.name, row, CHANNEL_UNIT_SYMBOL, complete, ties)
+        select(
+            MeasurementType.code,
+            MeasurementType.name,
+            row,
+            CHANNEL_UNIT_SYMBOL,
+            complete,
+            ties,
+            _import_gap(),
+        )
         .select_from(MeasurementType)
         .outerjoin(
             row,
@@ -210,12 +234,12 @@ def channel_stats(
     )
     names = {}
     groups: dict[tuple[str, str], list[ChannelStats]] = {}
-    for code, name, channel, unit, whole, count in rows:
+    for code, name, channel, unit, whole, count, gap in rows:
         names[code] = name
         if channel is not None:
             eligibility = stored_channel_ineligibility(channel, unit_fingerprints=fingerprints)
             groups.setdefault((str(channel.run_id), code), []).append(
-                ChannelStats(channel, unit, eligibility, whole, count)
+                ChannelStats(channel, unit, eligibility, whole, count, gap)
             )
     return names, groups
 
@@ -305,6 +329,7 @@ def _stored_channel_metadata_statement(
     str | None,
     str | None,
     str,
+    bool,
 ]:
     """Select channel metadata, acquisition, metric, and run origin without point arrays."""
     filters = [
@@ -334,6 +359,7 @@ def _stored_channel_metadata_statement(
             MeasurementType.method,
             MeasurementType.basis,
             CHANNEL_UNIT_SYMBOL,
+            _import_gap(),
         )
         .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
         .join(Acquisition, Acquisition.id == MeasurementChannel.acquisition_id)
@@ -369,6 +395,7 @@ def stored_channel_statement(
     str | None,
     str | None,
     str,
+    bool,
     bytes,
     *tuple[object, ...],
 ]:
@@ -459,6 +486,7 @@ def fetch_stored_channels(
         method,
         basis,
         unit,
+        gap,
     ) in rows:
         decoded = arrays_by_id.get(channel.id)
         if decoded is None:
@@ -505,6 +533,7 @@ def fetch_stored_channels(
                 if include_quality_actions
                 else {},
                 unavailable=unavailable,
+                import_gap=gap,
             )
         )
     return stored

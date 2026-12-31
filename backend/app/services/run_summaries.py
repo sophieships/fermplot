@@ -196,6 +196,8 @@ def _series_key(part: ChannelStats) -> ChannelSeriesKey[UUID]:
 def _stored_summary(
     chunks: list[ChannelStats], all_bad: set[UUID], need_points: bool
 ) -> MetricSummary | None:
+    if any(part.import_gap for part in chunks):
+        return MetricSummary(0, 0, sum(part.channel.point_count for part in chunks), "import_gap")
     if any(part.eligibility.reviewed for part in chunks):
         return None
     eligible = [part for part in chunks if part.eligibility.reason is None]

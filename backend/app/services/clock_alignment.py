@@ -27,6 +27,7 @@ from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.channel_rules import stale_rules_by_revision
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.import_omissions import import_omissions
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_profile_references import source_profile_references
 
@@ -68,6 +69,7 @@ def list_run_data_sources(
         .limit(limit)
         .offset(offset)
     ).all()
+    reports = import_omissions(db, (source.id for source, _, _ in rows))
     profiles = source_profile_references(db, (source for source, _, _ in rows))
     pins = {
         source.channel_rules_revision_id
@@ -111,6 +113,7 @@ def list_run_data_sources(
                 ),
                 source_profile=profiles.get(source.id),
                 channel_rules_revision_id=source.channel_rules_revision_id,
+                omissions=reports.get(source.id, []),
                 rules_stale=source.channel_rules_revision_id in stale_pins,
             )
             for source, filename, alignment in rows
