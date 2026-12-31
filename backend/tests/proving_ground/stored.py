@@ -1,9 +1,9 @@
 """Compare completed generations with the lab, including what scientific reads withhold."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
-from math import isclose
+from math import isclose, isfinite
 
 from pydantic import Field
 from sqlalchemy import select
@@ -18,6 +18,7 @@ from app.models.domain import (
     AssayResult,
     DataSource,
     IngestionJob,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Run,
@@ -30,6 +31,8 @@ from app.services.channel_fetch import EPOCH, NO_INSTANT, fetch_stored_channels
 from app.services.channel_series import point_reasons
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import run_assay_ineligibility_reason
+from app.services.unit_conversion import conversion_coefficients, units_share_dimension
+from app.services.unit_resolution import load_unit_resolver
 from scripts.synth_data.run_table import split_unit
 from tests.proving_ground.generate import START, Point, canonical
 from tests.proving_ground.imports import Check
@@ -37,12 +40,20 @@ from tests.proving_ground.manifest import load
 
 
 class Stored(Check):
+    friction: list[str] = Field(default_factory=list)
     withheld: dict[str, int] = Field(default_factory=dict)
     runs: dict[str, str] = Field(default_factory=dict)
     problems: list[str] = Field(default_factory=list)
     unread: list[str] = Field(default_factory=list)
     lost_samples: list[str] = Field(default_factory=list)
     harvest: list[Point] = Field(default_factory=list)
+
+
+def _value(value, check):
+    if value is None or not isfinite(value):
+        check.withheld["unavailable"] = check.withheld.get("unavailable", 0) + 1
+        return None
+    return float(value)
 
 
 def _channels(rows, vessel, labels, fingerprints, check, source, absolute):
@@ -70,12 +81,12 @@ def _channels(rows, vessel, labels, fingerprints, check, source, absolute):
                 vessel=vessel,
                 metric=labels.get(stored.metric_code, stored.metric_code),
                 unit=stored.unit,
-                value=float(stored.value[i]),
+                value=_value(stored.value[i], check),
                 time=float(stored.time_hours[i]),
             )
 
 
-def _assays(db, job, vessel, labels, fingerprints, check, source, clocks):
+def _assays(db, job, vessel, labels, fingerprints, check, source, clocks, unused):
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=fingerprints
     )
@@ -87,7 +98,12 @@ def _assays(db, job, vessel, labels, fingerprints, check, source, clocks):
         .where(AssayResult.ingestion_job_id == job.id)
     )
     for result, sample, code, unit, excluded in db.execute(query):
-        if result.run_id != source.run_id or sample.run_id != source.run_id:
+        unused.pop(result.id, None)
+        if (
+            result.data_source_id != source.id
+            or result.run_id != source.run_id
+            or sample.run_id != source.run_id
+        ):
             check.problems.append(f"Wrong run for {sample.sample_code}")
         row = result.result_metadata["source_row_number"]
         if row in clocks:
@@ -109,7 +125,7 @@ def _assays(db, job, vessel, labels, fingerprints, check, source, clocks):
             sample=sample.sample_code,
             unit=unit,
             time=sample.sample_time_hours,
-            value=result.canonical_value_numeric,
+            value=_value(result.canonical_value_numeric, check),
         )
 
 
@@ -132,6 +148,32 @@ def _accounting(source, data):
     sheet = accounting.get("sheet")
     prefix = f"{sheet}!" if sheet else ""
     return [prefix + str(row) for row in accounting["unread_row_numbers"]], profile.series
+
+
+class Installation:
+    """Express the independent key in the configured units before reading any observations."""
+
+    def __init__(self, db, catalog):
+        self.resolver = load_unit_resolver(db)
+        defaults = dict(
+            db.execute(select(MeasurementType.code, MeasurementType.default_unit_id)).all()
+        )
+        self.units = {
+            label: self.resolver.by_id(defaults.get(m.code)) for label, m in catalog.items()
+        }
+
+    def convert(self, point):
+        target = self.units.get(point.metric)
+        if not target or point.unit == target.symbol or point.value is None:
+            return point
+        source = self.resolver.resolve(point.unit).unit
+        if not source or not units_share_dimension(source, target):
+            return point
+        scale, offset = conversion_coefficients(source, target)
+        change = dict(unit=target.symbol, value=float(point.value * scale + offset))
+        if hasattr(point, "tolerance"):
+            change["tolerance"] = float(point.tolerance * scale)
+        return point.model_copy(update=change)
 
 
 def _expected(point, source, draws):
@@ -166,8 +208,13 @@ def _compare(check, expected, actual, unresolved, duration):
                         and isclose(got.time, want.time, abs_tol=1e-10, rel_tol=0)
                     )
                 )
-                and got.value is not None
-                and isclose(got.value, want.value, abs_tol=1e-12, rel_tol=1e-13)
+                and (
+                    got.value is None
+                    or (
+                        want.value is not None
+                        and isclose(got.value, want.value, abs_tol=1e-12, rel_tol=1e-13)
+                    )
+                )
             ):
                 candidates.remove(got)
                 break
@@ -194,9 +241,46 @@ def _compare(check, expected, actual, unresolved, duration):
         check.status = "lost sample IDs"
 
 
-def stored(db, slug, folder, truth):
+def _workspace_inventory(db, workspace):
+    sources = dict(
+        db.execute(
+            select(DataSource.id, DataSource.source_name).where(
+                DataSource.workspace_id == workspace
+            )
+        ).all()
+    )
+    channels = dict(
+        db.execute(
+            select(MeasurementChannel.id, MeasurementChannel.ingestion_job_id).where(
+                MeasurementChannel.workspace_id == workspace
+            )
+        ).all()
+    )
+    assays = dict(
+        db.execute(
+            select(AssayResult.id, AssayResult.ingestion_job_id)
+            .join(Run, Run.id == AssayResult.run_id)
+            .where(Run.workspace_id == workspace)
+        ).all()
+    )
+    return sources, channels, assays
+
+
+def _duplicates(results, observed, repeats):
+    for (vessel, metric, time), files in observed.items():
+        if len(files) <= 1 + repeats[vessel, metric, time]:
+            continue
+        for file in set(files):
+            check = results[file]
+            check.status = "silently wrong import"
+            check.problems.append(f"{len(files)} values for {vessel} {metric} at {time} h")
+
+
+def stored(db, slug, folder, truth, installation=None):
     lab = load(folder)
-    labels = {m.code: label for label, m in lab.catalog().items() if m.code}
+    catalog = lab.catalog()
+    labels = {m.code: label for label, m in catalog.items() if m.code}
+    installation = installation or Installation(db, catalog)
     workspace = db.scalars(select(Workspace.id).where(Workspace.slug == slug)).one()
     query = (
         select(DataSource, IngestionJob, SourceFileSplitSeries.series, Run.name)
@@ -205,6 +289,9 @@ def stored(db, slug, folder, truth):
         .outerjoin(SourceFileSplitSeries, SourceFileSplitSeries.data_source_id == DataSource.id)
         .where(DataSource.workspace_id == workspace, IngestionJob.status != "superseded")
     )
+    unclaimed, unused_channels, unused_assays = _workspace_inventory(db, workspace)
+    populated = set(unused_channels.values()) | set(unused_assays.values())
+    observed, repeats = defaultdict(list), Counter()
     sources, channels = defaultdict(list), defaultdict(list)
     runs = set()
     for source, job, series, name in db.execute(query):
@@ -216,9 +303,20 @@ def stored(db, slug, folder, truth):
     results, by_vessel, by_run = {}, {}, {}
     for file, points in truth.readings.items():
         data = (folder / "files" / file).read_bytes()
-        entries = sources[sha256_hex(data)]
-        statuses = {job.status for _, job, _, _ in entries}
+        entries = sources.pop(sha256_hex(data), [])
         check = results[file] = Stored(status="read", expected=len(points))
+        for source, *_ in entries:
+            unclaimed.pop(source.id, None)
+        if any(job.status == "completed" for _, job, _, _ in entries):
+            kept = []
+            for entry in entries:
+                job = entry[1]
+                if job.status in {"failed", "dead_letter"} and job.id not in populated:
+                    check.friction.append(f"{file} imported after an empty failed attempt")
+                else:
+                    kept.append(entry)
+            entries = kept
+        statuses = {job.status for _, job, _, _ in entries}
         if statuses != {"completed"}:
             check.status = ", ".join(sorted(statuses)) or "not imported"
             continue
@@ -238,10 +336,19 @@ def stored(db, slug, folder, truth):
                 check.problems.append(f"Wrong run for {vessel} in {name}")
             check.runs[vessel] = run
             if source.source_kind == "assay":
-                actual.extend(_assays(db, job, vessel, labels, fingerprints, check, source, clocks))
+                actual.extend(
+                    _assays(
+                        db, job, vessel, labels, fingerprints, check, source, clocks, unused_assays
+                    )
+                )
             else:
                 rows = channels[job.id]
-                if any(r.channel.run_id != source.run_id for r in rows):
+                for r in rows:
+                    unused_channels.pop(r.channel.id, None)
+                if any(
+                    r.channel.run_id != source.run_id or r.channel.data_source_id != source.id
+                    for r in rows
+                ):
                     check.problems.append(f"Channel in wrong run for {vessel}")
                 actual.extend(
                     _channels(rows, vessel, labels, fingerprints, check, source, bool(clocks))
@@ -253,6 +360,18 @@ def stored(db, slug, folder, truth):
                     )
                 )
                 unresolved.update((vessel, split_unit(c.split(" / ")[-1])[0]) for c in columns)
-        expected = [_expected(p, lab.files[file], truth.draws) for p in points]
+        expected = [
+            installation.convert(_expected(p, lab.files[file], truth.draws)) for p in points
+        ]
+        for point in actual:
+            if point.time is not None and point.value is not None:
+                observed[point.vessel, point.metric, point.time].append(file)
+        repeats.update((p.vessel, p.metric, p.time) for p in expected if p.replicate)
         _compare(check, expected, actual, unresolved, lab.duration_h)
+    _duplicates(results, observed, repeats)
+    if unclaimed or unused_channels or unused_assays:
+        details = [f"Unclaimed source {name or key}" for key, name in unclaimed.items()]
+        details.extend(f"Unclaimed channel {key}" for key in unused_channels)
+        details.extend(f"Unclaimed assay {key}" for key in unused_assays)
+        results["Workspace"] = Stored(status="silently wrong import", expected=0, problems=details)
     return results

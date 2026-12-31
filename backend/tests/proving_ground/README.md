@@ -79,8 +79,13 @@ matching sample IDs, metric identities, canonical units, values, and elapsed
 times. Readings withheld from analysis block a finish. Only fermPlot's row
 accounting can establish an expected omission. The scorer checks harvest
 values at full precision against the recipe tolerances. It separately
-checks the visible run table against those stored values to half the last
-displayed digit. The default reader's initial proposal is scored separately
+checks the visible run table against those stored values to half a unit in the fourth
+significant digit. A clipped table or a nonnumeric result appears as
+**Not shown**. The configured canonical unit determines how both the key
+and its tolerance are expressed. An empty failed import followed by success
+counts as friction. Unexpected workspace data or competing readings for the
+same vessel, metric and time block a finish. Mark each intended additional
+reading with `replicate = true` in the key. The default reader's initial proposal is scored separately
 so a successful correction can still finish.
 
 ## Drive with a model

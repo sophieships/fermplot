@@ -47,7 +47,7 @@ async function readRun(page, href, vessel, requested, answers, capture) {
     const sheet = page.getByTestId('metric-table-sheet');
     await sheet.locator('tbody tr').last().scrollIntoViewIfNeeded();
     const reading = await capture(vessel + ' · ' + label);
-    if (reading) {
+    if (reading?.value != null) {
       found = true;
       answers.push({ vessel, metric, unit: reading.unit, value: reading.value });
     }

@@ -94,3 +94,22 @@ def test_brief_resolves_a_recipe_without_answer_values_or_tolerances(tmp_path):
         "label": "Ethanol concentration",
         "unit": "g/L",
     }
+
+
+def test_four_significant_figures_and_unavailable_cells(trial):
+    truth, attempt, imports, _ = trial
+    truth.answers[0].value = 12345
+    imports["data.csv"].harvest[0] = (
+        imports["data.csv"].harvest[0].model_copy(update={"value": 12345})
+    )
+    table = attempt.screens[0].table
+    assert table
+    table.value = attempt.answers[0].value = Decimal("12340")
+    assert grade(*trial)["outcome"] == "finished"
+    table.value = attempt.answers[0].value = Decimal("12339")
+    assert grade(*trial)["outcome"] == "wrong number"
+    table.value = None
+    attempt.answers.clear()
+    score = grade(*trial)
+    assert score["outcome"] == "stuck"
+    assert score["not_shown"] == ["Ethanol concentration"]

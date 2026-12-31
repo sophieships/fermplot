@@ -9,16 +9,16 @@ const password = process.env.BROWSER_JOURNEY_PASSWORD;
 
 async function visibleReading(page) {
   const sheet = page.getByTestId('metric-table-sheet');
-  if (!(await sheet.isVisible()) || (await sheet.getByText(/First .* of .* points/).count()))
-    return null;
-  const header = sheet
-    .locator('th')
-    .filter({ hasText: await sheet.getByRole('heading').innerText() })
-    .first();
+  if (!(await sheet.isVisible())) return null;
+  const label = await sheet.getByRole('heading').innerText();
+  const header = sheet.locator('th').filter({ hasText: label }).first();
+  const unit = (await header.locator('span').allInnerTexts()).join('') || '—';
+  const clipped = await sheet.getByText(/First .* of .* points/).count();
   const col = await header.evaluate((cell) => cell.cellIndex);
-  const unit = await header.locator('span').innerText();
-  const value = await sheet.locator('tbody tr').last().locator('td').nth(col).innerText();
-  return { label: await sheet.getByRole('heading').innerText(), unit, value };
+  const cell = sheet.locator('tbody tr').last().locator('td').nth(col);
+  const text = !clipped && (await cell.count()) ? (await cell.innerText()).trim() : '';
+  const value = text && Number.isFinite(Number(text)) ? text : null;
+  return { label, unit, value };
 }
 
 for (const { email, workspace, output, brief } of tasks) {

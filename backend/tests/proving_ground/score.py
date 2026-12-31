@@ -21,7 +21,7 @@ class Submission(Model):
 class Table(Model):
     label: Text
     unit: Text
-    value: Decimal
+    value: Decimal | None
 
 
 class Screen(Model):
@@ -55,9 +55,9 @@ def _shown(screens, run, label, submitted, value):
             or table.value != submitted.value
         ):
             continue
-        places = table.value.as_tuple().exponent
-        half_digit = Decimal("0.5").scaleb(int(places))
-        if abs(table.value - Decimal(str(value))) <= half_digit:
+        number = Decimal(str(value))
+        half_digit = Decimal("0.5").scaleb(number.adjusted() - 3) if number else 0
+        if abs(table.value - number) <= half_digit:
             return True
     return False
 
@@ -108,6 +108,7 @@ def grade(truth, attempt, imports, catalog):
     return dict(
         outcome=outcome,
         wrong=wrong,
+        not_shown=[s.table.label for s in attempt.screens if s.table and s.table.value is None],
         missing=[" ".join(k) for k in remaining],
         unverified=unverified,
         omissions_match=omissions,
@@ -147,7 +148,7 @@ def _page(report):
             for screen in score["screens"]
         )
         rows = "".join(
-            f"<tr><td>{escape(file)}</td><td>{escape(score['readers'][file]['status'])}</td>"
+            f"<tr><td>{escape(file)}</td><td>{escape(score['readers'].get(file, {}).get('status', '—'))}</td>"
             f"<td>{escape(check['status'])}<br>{_evidence(check)}</td>"
             f"<td>{check['read']} / {check['expected']}</td></tr>"
             for file, check in score["imports"].items()
@@ -173,6 +174,7 @@ def _page(report):
         sections.append(f"""
         <section>{heading}<p>{escape(score["job"])}</p><pre>{escape(score["stuck"] or "")}</pre>
         <p>{score["question_count"]} questions · {escape(", ".join(score["questions"]))}</p>
+        <p>Not shown · {escape(", ".join(score["not_shown"])) or "None"}</p>
         <p>Friction · {escape(", ".join(score["friction"])) or "None"}</p>
         <table><tr><th>File</th><th>Reader</th><th>Browser import</th><th>Stored / expected</th></tr>
         {rows}</table><p>Expected omissions · {escape(omitted) or "None"}</p>
@@ -208,12 +210,19 @@ def _trial(folder, workspace):
         raise RuntimeError(result["error"])
     attempt = Attempt.model_validate(result)
     from app.db.database import engine, scientific_read_session
-    from tests.proving_ground.stored import stored
+    from tests.proving_ground.stored import Installation, stored
 
     with scientific_read_session(engine) as db:
-        checks = stored(db, workspace, folder, truth)
+        catalog = lab.catalog()
+        installation = Installation(db, catalog)
+        checks = stored(db, workspace, folder, truth, installation)
+        truth = truth.model_copy(
+            update={"answers": [installation.convert(a) for a in truth.answers]}
+        )
+    for check in checks.values():
+        attempt.friction.extend(check.friction)
     return dict(
-        **grade(truth, attempt, checks, lab.catalog()),
+        **grade(truth, attempt, checks, catalog),
         **attempt.model_dump(mode="json"),
         job=lab.job,
         expected=[a.model_dump() for a in truth.answers],

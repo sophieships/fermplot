@@ -39,6 +39,7 @@ class Point(Model, frozen=True):
     value: float | None
     time: float | str | None
     sample: str | None = None
+    replicate: bool = False
 
 
 class Answer(Target):

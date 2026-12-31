@@ -1,24 +1,29 @@
+from hashlib import sha256
+
 import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementChannel, Unit
-from tests.proving_ground.generate import Point, Truth
-from tests.proving_ground.stored import stored
+from app.models.domain import DataSource, MeasurementChannel, Unit
+from tests.proving_ground.generate import Answer, Point, Truth
+from tests.proving_ground.stored import Installation, stored
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_SLUG,
+    adopt_default_units,
     create_run,
     ingest,
     prepare_ingest_env,
+    seed_failed_source,
 )
 
 pytestmark = pytest.mark.integration
 
 
-def test_converted_readings_must_keep_unit_value_elapsed_time_and_run(
-    requires_postgres, client, tmp_path, monkeypatch
-):
+@pytest.fixture
+def flask(requires_postgres, client, tmp_path, monkeypatch, request):
     auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    if getattr(request, "param", None):
+        adopt_default_units({"glucose": request.param})
     run = create_run("Flask")
     files = tmp_path / "files"
     files.mkdir()
@@ -47,6 +52,12 @@ columns = ["Glucose (g/L)"]
         for i, value in enumerate([2000, 1750, 1500])
     ]
     truth = Truth(answers=[], left_out=[], readings={"data.csv": points})
+    return auth, run, truth
+
+
+def test_converted_readings_must_keep_unit_value_elapsed_time_and_run(flask, client, tmp_path):
+    auth, _, truth = flask
+    files = tmp_path / "files"
     with SessionLocal() as db:
 
         def check():
@@ -66,6 +77,14 @@ columns = ["Glucose (g/L)"]
                 db.flush()
                 assert check().status == "silently wrong import", field
                 change.rollback()
+        with db.begin_nested() as change:
+            channel.value_condition = [0, 1, 0]
+            channel.value = [2.0, float("nan"), 1.5]
+            db.flush()
+            unavailable = check()
+            assert unavailable.status == "withheld"
+            assert unavailable.withheld["unavailable"] == 1
+            change.rollback()
         channel.unit_evidence = None
         db.flush()
         assert check().status == "withheld"
@@ -80,3 +99,61 @@ columns = ["Glucose (g/L)"]
         checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
         assert checks["later.csv"].status == "silently wrong import"
         assert checks["later.csv"].problems
+
+
+def test_a_context_file_cannot_contribute_readings(flask, client, tmp_path):
+    auth, run, truth = flask
+    ingest(client, auth, "extra.csv", "Time (h),Glucose (g/L)\n3,7\n", run)
+    with SessionLocal() as db:
+        checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
+        assert checks["data.csv"].status == "read"
+        assert checks["Workspace"].status == "silently wrong import"
+        assert any("extra.csv" in issue for issue in checks["Workspace"].problems)
+        assert any("channel" in issue for issue in checks["Workspace"].problems)
+
+
+def test_a_correction_cannot_leave_two_active_values(flask, client, tmp_path):
+    auth, run, truth = flask
+    payload = "Time (h),Glucose (g/L)\n1,1.8\n"
+    (tmp_path / "files" / "later.csv").write_text(payload)
+    ingest(client, auth, "later.csv", payload, run)
+    second = Point(row=2, column=2, vessel="V01", metric="Glucose", unit="g/L", value=1.8, time=1)
+    truth.readings["later.csv"] = [second]
+    with SessionLocal() as db:
+        checks = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)
+        assert checks["later.csv"].status == "silently wrong import"
+        assert "2 values" in checks["later.csv"].problems[0]
+        truth.readings["later.csv"] = [second.model_copy(update={"replicate": True})]
+        assert all(
+            c.status == "read" for c in stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth).values()
+        )
+
+
+def test_failed_attempt_without_points_is_friction_after_a_retry(flask, tmp_path):
+    _, _, truth = flask
+    _, source_id, _ = seed_failed_source("parse_error")
+    with SessionLocal() as db:
+        source = db.get(DataSource, source_id)
+        assert source
+        source.checksum = sha256((tmp_path / "files" / "data.csv").read_bytes()).hexdigest()
+        db.flush()
+        check = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth)["data.csv"]
+        assert check.status == "read"
+        assert len(check.friction) == 1
+
+
+@pytest.mark.parametrize("flask", ["mg/L"], indirect=True)
+def test_an_installation_with_milligrams_scores_in_its_own_unit(flask, tmp_path):
+    from tests.proving_ground.manifest import load
+
+    _, _, truth = flask
+    with SessionLocal() as db:
+        units = Installation(db, load(tmp_path).catalog())
+        answer = units.convert(
+            Answer(vessel="V01", metric="Glucose", unit="g/L", value=1.5, tolerance=0.001)
+        )
+        assert (answer.value, answer.unit, answer.tolerance) == (1500, "mg/L", 1)
+        check = stored(db, INGEST_WORKSPACE_SLUG, tmp_path, truth, units)["data.csv"]
+        assert check.status == "read"
+        assert check.harvest[0].value == 1500
+        assert check.harvest[0].unit == "mg/L"
