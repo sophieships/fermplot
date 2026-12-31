@@ -15,7 +15,7 @@ import {
   sampleSpan,
   timeColumns,
 } from '../lib/layout-answers';
-import { splitLayout, splitSheets } from '../lib/layout-split';
+import { skippedSheets, splitLayout, splitSheets } from '../lib/layout-split';
 import { LayoutOmissions } from './layout-omissions';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
@@ -257,7 +257,12 @@ export function LayoutReview({
             question={question}
             header={header?.cells ?? []}
             answers={review.answers}
-            onAnswer={review.answer}
+            onAnswer={(key, id) => {
+              const target = question.options.find((option) => option.id === id)?.table;
+              if (target && id === 'down')
+                review.choose({ sheet: target.sheet ?? null, headerRow: target.header_row });
+              else review.answer(key, id);
+            }}
             spanOf={spanOf}
           />
         ))}
@@ -306,6 +311,12 @@ export function LayoutReview({
           >
             {sheets ? 'Assign matching sheets to runs' : 'Split into runs'}
           </Button>
+          {sheets &&
+            skippedSheets(sheets, inspection.data).map(({ name, reason }) => (
+              <p key={name} className="text-sm text-muted-foreground">
+                Left out · {name} · {reason}
+              </p>
+            ))}
         </div>
       )}
     </section>

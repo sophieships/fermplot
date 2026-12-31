@@ -18,9 +18,9 @@ from app.core.layout_profile.container import (
     Table,
     decode,
     loose_cells,
-    read_table,
     split_lines,
 )
+from app.core.layout_profile.executor import read_file
 from app.core.layout_profile.fingerprint import fingerprint_layout, signature
 from app.core.layout_profile.grammar import (
     DelimitedContainer,
@@ -129,9 +129,9 @@ def _exact_delimited[Key: Hashable](
             continue
         found = _holding(lines, container, {item.layout.read_header() for item in group})
         for item in group:
-            if item.layout.read_header() not in found:
+            if item.layout.header.across is None and item.layout.read_header() not in found:
                 continue
-            found_signature = _confirmed(item, partial(read_table, data, item.layout, container))
+            found_signature = _confirmed(item, partial(read_file, data, item.layout))
             if found_signature is not None:
                 exact[item.key] = found_signature
     return exact
@@ -162,11 +162,18 @@ def _exact_workbook[Key: Hashable](
         assert isinstance(container, WorkbookContainer)
         sheet = survey.sheet(container.sheet)
         if sheet is None or not any(
-            table.header_rows == container.header_rows and table.header == item.layout.header.find
+            table.header_rows == container.header_rows
+            and table.header == item.layout.header.find
+            and table.across == (item.layout.header.across is not None)
             for table in sheet.candidates
         ):
             continue
-        found = _confirmed(item, partial(sheets.table, item.layout, container))
+        read = (
+            partial(read_file, data, item.layout)
+            if item.layout.header.across is not None
+            else partial(sheets.table, item.layout, container)
+        )
+        found = _confirmed(item, read)
         if found is not None:
             exact[item.key] = found
     return exact
@@ -174,12 +181,16 @@ def _exact_workbook[Key: Hashable](
 
 def _reads_draft[Key: Hashable](known: Known[Key], draft: Sheet, text: _Text | None) -> bool:
     container, drafted = known.layout.container, draft.container
+    if known.layout.header.across != draft.across:
+        return False
     if isinstance(container, WorkbookContainer) or isinstance(drafted, WorkbookContainer):
         return (
             isinstance(container, WorkbookContainer)
             and isinstance(drafted, WorkbookContainer)
             and container.header_rows == drafted.header_rows
         )
+    if draft.across is not None:
+        return container == drafted
     lines = None if text is None else text.lines(container.encoding)
     if lines is None or draft.header_index >= len(lines):
         return False
@@ -210,6 +221,7 @@ def match[Key: Hashable](
     match needs the ``draft`` table and its ``proposal``: the layout adapted to the drafted
     header comes with it.
     """
+    known = [item for item in known if not item.layout.header.unnamed]
     delimited = [item for item in known if isinstance(item.layout.container, DelimitedContainer)]
     workbook = [item for item in known if isinstance(item.layout.container, WorkbookContainer)]
     text = _Text(data) if delimited else None

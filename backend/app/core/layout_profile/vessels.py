@@ -5,18 +5,19 @@ from dataclasses import replace
 from typing import Any
 
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
+from app.core.layout_profile.sections import title_key
 from app.core.layout_profile.sniff import Sheet
 
 _VESSEL = re.compile(
     r"(?<![A-Za-z0-9])(?:[VR]\d+|(?:vessel|reactor|fermenter|well|tank)"
-    r"[ _#-]*[A-Za-z0-9]+)(?![A-Za-z0-9])",
+    r"[ _#-]*(?:[A-Za-z]\d*|\d+))(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
 
 
 def _label(name: str) -> str | None:
     matches = _VESSEL.findall(name)
-    return matches[0] if len(set(matches)) == 1 else None
+    return matches[0] if len({title_key(m) for m in matches}) == 1 else None
 
 
 def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
@@ -39,14 +40,13 @@ def vessel_choices(draft: Proposal, sheet: Sheet) -> Proposal:
         return draft
     names = sheet.header
     groups: dict[str, list[int]] = {}
+    spellings: dict[str, str] = {}
     for position, role in values.items():
-        clock = role["time_column"]
-        labels = {
-            name for name in (_label(names[position]), _label(names[clock])) if name is not None
-        }
-        if len(labels) != 1:
+        name = _label(names[position]) or _label(names[role["time_column"]])
+        if name is None:
             break
-        groups.setdefault(labels.pop(), []).append(position)
+        label = spellings.setdefault(title_key(name), name)
+        groups.setdefault(label, []).append(position)
     else:
         if len(groups) > 1:
             return _offer(draft, sheet, values, groups)
