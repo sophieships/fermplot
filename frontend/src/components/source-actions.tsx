@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { ChangeReasonField } from '@/components/change-reason-field';
 import { SourceDestination } from '@/components/source-destination';
+import { SourceLayout } from '@/components/source-layout';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -45,6 +46,7 @@ interface Props {
   filename: string;
   removed?: boolean;
   events?: boolean;
+  failed?: boolean;
   timeseries?: boolean;
   onChanged?: (revision: DataRevision) => void;
 }
@@ -108,6 +110,7 @@ function Impact({ data }: { data: SourceImpact }) {
 }
 
 const labels = {
+  reread: 'Read again',
   move: 'Move file',
   remove: 'Take out of run',
   restore: 'Put back in run',
@@ -202,6 +205,33 @@ function Review({
         {preview.error && <div role="alert">{getApiErrorMessage(preview.error)}</div>}
         {preview.data && (
           <>
+            {preview.data.queued && (
+              <div role="status" className="text-sm">
+                {change.action === 'keep_both'
+                  ? 'This file is large. Both versions will be kept.'
+                  : 'This file is large. fermPlot takes the current version out of the run, then imports the new one. You can put the old version back.'}
+                <div>
+                  Corrections, quality marks, notes and clock alignment stay with the old version.
+                  Manual mappings are copied for the same layout. New counts will be available after
+                  import.
+                </div>
+                {(change.action === 'replace' || change.action === 'keep_both') && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={command.busy || command.uncertain}
+                    onClick={() =>
+                      choose({
+                        ...change,
+                        action: change.action === 'replace' ? 'keep_both' : 'replace',
+                      })
+                    }
+                  >
+                    {change.action === 'replace' ? 'Keep both instead' : 'Replace instead'}
+                  </Button>
+                )}
+              </div>
+            )}
             {preview.data.comparison && (
               <div className="space-y-2 text-sm">
                 <strong>Same columns and units</strong>
@@ -248,6 +278,7 @@ function Review({
               </div>
             )}
             {preview.data.destination && <strong>Leaving this run</strong>}
+            {preview.data.replacement && <strong>Previous reading</strong>}
             {preview.data.displaced?.map((file, index) => (
               <div key={index}>
                 <strong>Taking out {file.filename}</strong>
@@ -262,7 +293,35 @@ function Review({
               </div>
             )}
             <Impact data={preview.data.impact} />
-            {preview.data.destination && (
+            {preview.data.linked?.map((file, index) => (
+              <div key={index}>
+                <strong>
+                  {change.action === 'restore'
+                    ? 'Also putting back'
+                    : 'Shared samples, also reading again'}{' '}
+                  — {file.filename}
+                </strong>
+                <Impact data={file} />
+                {!preview.data.queued && preview.data.revised?.[index] && (
+                  <Impact data={preview.data.revised[index]} />
+                )}
+              </div>
+            ))}
+            {!preview.data.queued && preview.data.replacement && (
+              <>
+                <strong>New reading</strong>
+                <Impact data={preview.data.replacement} />
+                <div>
+                  Corrections, notes and clock alignment stay with the previous reading. A different
+                  layout also leaves manual mappings behind. Putting the earlier file back reverses
+                  this change.
+                </div>
+              </>
+            )}
+            {preview.data.queued && preview.data.destination && (
+              <strong>Import into {preview.data.destination.run_name}</strong>
+            )}
+            {!preview.data.queued && preview.data.destination && (
               <>
                 <strong>Added to this run from the original file</strong>
                 <Impact data={preview.data.destination} />
@@ -338,6 +397,7 @@ function VersionPicker({ choose }: { choose: (next: SourceChange) => void }) {
 
 export function SourceActions(props: Props) {
   const { principal } = useCurrentUser();
+  const [reading, setReading] = useState(false);
   const [moving, setMoving] = useState(false);
   const [change, setChange] = useState<SourceChange | null>(null);
   if (!permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist')) return null;
@@ -345,12 +405,26 @@ export function SourceActions(props: Props) {
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setChange({ action })}>
-        {labels[action]}
+        {props.failed ? 'Put the old version back' : labels[action]}
       </Button>
       {!props.events && !props.removed && (
         <Button size="sm" variant="outline" onClick={() => setMoving(true)}>
           Move file
         </Button>
+      )}
+      {!props.events && !props.removed && (
+        <Button size="sm" variant="outline" onClick={() => setReading(true)}>
+          Read again
+        </Button>
+      )}
+      {reading && (
+        <SourceLayout
+          choose={(next) => {
+            setReading(false);
+            setChange(next);
+          }}
+          close={() => setReading(false)}
+        />
       )}
       {moving && (
         <SourceDestination

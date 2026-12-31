@@ -182,6 +182,7 @@
   "PUT /api/runs/{run_id}/volume-source": "workspace_scientist",
   "DELETE /api/runs/{run_id}/volume-source": "workspace_scientist",
   "GET /api/runs/{run_id}/acquisitions": "workspace_viewer",
+  "GET /api/runs/{run_id}/scale": "workspace_viewer",
   "GET /api/runs/{run_id}/quantities": "workspace_viewer",
   "GET /api/runs/{run_id}/quantities/readings": "workspace_viewer",
   "GET /api/runs/{run_id}/quantities/inputs": "workspace_scientist",

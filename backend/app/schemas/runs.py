@@ -177,6 +177,7 @@ class RunDetail(ResponseModel):
     description: Optional[str] = None
     status: RunStatusValue
     has_curated_generation: bool
+    replacing_file: bool = Field(default=False, exclude_if=lambda value: not value)
     has_gas_source: bool
     vessel_id: UUID | None
     scale_descriptors: RunScaleDescriptors

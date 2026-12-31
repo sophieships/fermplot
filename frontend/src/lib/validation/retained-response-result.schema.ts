@@ -4,6 +4,13 @@ import { MethodNameSchema, TiterBasisSchema } from './experiment-responses.schem
 
 export const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
 export const ReasonCodeSchema = z.enum([
+  'threshold_not_reached',
+  'calculation_gap',
+  'incomplete_sequence',
+  'repeated_time',
+  'insufficient_observations',
+  'endpoint_missing',
+  'positive_endpoints_required',
   'series_limit',
   'calculation_censored',
   'zero_divisor',

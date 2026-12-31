@@ -359,3 +359,19 @@ it('checks changed and missing readings without publishing until the scientist d
   );
   expect(api.requestsTo('post', '/api/data-sources/{data_source_id}/change')).toHaveLength(0);
 });
+
+it('shows replacement progress and offers a failed source its way back', async () => {
+  await renderPanel(
+    [
+      source(elapsedId, 'pending.csv', { removed: true, replacing: true }),
+      source(stampedId, 'before.csv', { removed: true, replacement_error: 'Missing time column.' }),
+    ],
+    { role: 'scientist' }
+  );
+  expect(await screen.findByText(/Importing the new version/)).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'The new version could not be imported. Missing time column.'
+  );
+  expect(await screen.findByRole('button', { name: 'Put the old version back' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Put back in run' })).toBeNull();
+});

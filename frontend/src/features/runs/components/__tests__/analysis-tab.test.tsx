@@ -13,6 +13,19 @@ function serve(reply: Reply<Page> = analysisPage()) {
   const api = stubApiFetch();
   api.on('get', ANALYSIS_RUNS, reply);
   api.on('get', '/api/runs/{run_id}/quantities', []);
+  api.on('get', '/api/runs/{run_id}/scale', {
+    vessel_id: null,
+    vessel_name: null,
+    has_channels: false,
+    window: null,
+    reading_count: 0,
+    suggested: null,
+    points: [],
+    means: [],
+    assumptions: [],
+    warning: null,
+  });
+  api.on('get', '/api/vessels', { items: [], next_cursor: null });
   return api;
 }
 

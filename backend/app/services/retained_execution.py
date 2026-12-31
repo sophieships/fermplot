@@ -38,9 +38,10 @@ from app.schemas.retained_inputs import (
     ScalarSnapshotContext,
     ScalarSourceEvidence,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
+from app.schemas.scientific_specs import POINT_METHODS, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead
 from app.services import retained_publication, retained_records, scalar_formula
+from app.services.formula_units import viable_sources
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_result_choices import result_choices
 from app.services.retained_assays import AssayInputs, titer_partner_approval
@@ -185,6 +186,12 @@ def _stream_scalar_snapshot(
     partner_approval = partner_metric = None
     if right:
         partner_metric, partner_approval, *_ = catalogue(db, registration, right.input.metric_id)
+        if (
+            spec.formula
+            and spec.formula.operation == "viable_area:v1"
+            and not viable_sources(metric, partner_metric)
+        ):
+            unit_reason = ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
         sources.append(reader(right, partner_metric))
     identities = sorted(
         {identity for source_input in sources for identity in source_input.source_ids(1025)}
@@ -280,12 +287,19 @@ def _stream_scalar_snapshot(
         )
         window = resolve_window(db, run, acquisition, given.selection.window)
         unresolved = bool(acq_reason or issue or window.kind == "unresolved")
-        stream = retained_records.ScalarObservationStream(given, window)
+        endpoints_only = bool(
+            spec.formula and spec.formula.operation in POINT_METHODS | {"change_difference:v1"}
+        )
+        stream = retained_records.ScalarObservationStream(
+            given, window, endpoints_only=endpoints_only
+        )
         raw = source_input.records(
             RecordContext(acquisition, unresolved, given, units, run, checkpoint)
         )
         records = stream.observations(
-            readings.capture(raw, given, window, side) if spec.formula else raw,
+            readings.capture(raw, given, window, side, endpoints_only=endpoints_only)
+            if spec.formula
+            else raw,
             limit=remaining,
             writer=writer,
         )
