@@ -627,11 +627,14 @@ def git_repo(tmp_path, monkeypatch):
 def source_preview_worker():
     from threading import Event, Thread
 
-    from app.db.database import engine
+    from app.db.database import DATABASE_URL
+    from app.workers.attempt_updates import control_engine
     from app.workers.job_loop import KindLoop
     from app.workers.source_preview import SOURCE_PREVIEW_KIND
 
     stop = Event()
+    # The worker poll must not appear in statement counts on the API engine.
+    engine = control_engine(DATABASE_URL, "test-source-preview")
     loop = KindLoop(engine, SOURCE_PREVIEW_KIND, exit_process=lambda code: pytest.fail(str(code)))
     thread = Thread(target=loop.run_until_stopped, args=(stop,), kwargs={"poll_seconds": 0.04})
     thread.start()
@@ -640,3 +643,4 @@ def source_preview_worker():
     finally:
         stop.set()
         thread.join()
+        engine.dispose()

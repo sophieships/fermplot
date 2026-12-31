@@ -13,11 +13,14 @@ from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
     IngestionUploadDestination,
+    Job,
     Run,
     SourcePreviewJob,
     StagedSourceFile,
 )
 from app.services.retained_storage import reserve_retained_upload
+from app.services.scientific_admission import expire_preparations
+from app.workers import job_queue
 from app.workers.job_loop import KindLoop
 from app.workers.source_preview import SOURCE_PREVIEW_KIND
 from tests.factories.access_requests import commit_workspace
@@ -166,21 +169,34 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
     assert removed.is_success
     with Session(engine) as db:
         assert db.get(SourcePreviewJob, UUID(job_id)) is None
+        expire_preparations(db)
+        assert db.get(Job, UUID(job_id)) is None
 
 
-def test_cancelled_inspection_cannot_be_claimed(two_workspaces, client):
+@pytest.mark.parametrize("running", [False, True])
+def test_cancelled_inspection_cannot_publish(two_workspaces, client, running):
     owner, _, _, _ = two_workspaces
     staged_id = _stage(client, owner).json()["result"]["id"]
     base = f"/api/source-files/{staged_id}"
     queued = client.get(f"{base}/inspection", headers={**owner, "Prefer": "respond-async"})
     job = f"{base}/jobs/{queued.json()['job_id']}"
+    loop = KindLoop(engine, SOURCE_PREVIEW_KIND)
+    claim = None
+    if running:
+        claim = job_queue.transact(
+            engine, lambda db: job_queue.claim(db, SOURCE_PREVIEW_KIND, owner="testing")
+        )
+        assert claim is not None
+        assert client.get(job, headers=owner).json()["state"] == "running"
     assert client.delete(job, headers=owner).status_code == 204
-    assert not KindLoop(engine, SOURCE_PREVIEW_KIND).run_once()
+    if claim:
+        loop.run_claim(claim)
+    assert not loop.run_once()
     assert client.get(job, headers=owner).json() == {"detail": {"code": "source_preview_cancelled"}}
 
 
 def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_split(
-    two_workspaces, client, tmp_path
+    two_workspaces, client, tmp_path, source_preview_worker
 ):
     owner, stranger, other, other_run = two_workspaces
     planned, other_planned = _planned_unit(INGEST_WORKSPACE_ID), _planned_unit(other)
@@ -249,7 +265,9 @@ def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_sp
     ]
 
 
-def test_a_split_refuses_only_a_matching_source_in_its_own_workspace(two_workspaces, client):
+def test_a_split_refuses_only_a_matching_source_in_its_own_workspace(
+    two_workspaces, client, source_preview_worker
+):
     owner, stranger, _, other_run = two_workspaces
     content = _plate(["A01", "A02"])
     other = stranger
@@ -305,3 +323,22 @@ def test_the_database_refuses_a_staged_file_charged_to_another_workspace(two_wor
         db.commit()
 
     assert refused.value.orig.sqlstate == "23503"
+
+
+def test_a_new_table_supersedes_the_pending_inspection_and_an_identical_retry_rejoins_it(
+    two_workspaces, client
+):
+    owner, _, _, _ = two_workspaces
+    staged = _stage(client, owner).json()["result"]["id"]
+    base = f"/api/source-files/{staged}"
+    headers = {**owner, "Prefer": "respond-async"}
+    first = client.get(f"{base}/inspection", headers=headers).json()["job_id"]
+    changed = client.get(f"{base}/inspection?header_row=1", headers=headers).json()["job_id"]
+    retry = client.get(f"{base}/inspection?header_row=1", headers=headers).json()["job_id"]
+    assert changed == retry
+    assert (
+        client.get(f"{base}/jobs/{first}", headers=owner).json()["detail"]["code"]
+        == "source_preview_cancelled"
+    )
+    assert KindLoop(engine, SOURCE_PREVIEW_KIND).run_once()
+    assert client.get(f"{base}/jobs/{changed}", headers=owner).status_code == 200

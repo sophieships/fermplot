@@ -5,20 +5,21 @@ import logging
 from concurrent.futures import CancelledError
 from threading import Event
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.job_status import JobRefusal, JobState
-from app.core.layout_profile import LayoutRefusal, parse_profile
+from app.core.layout_profile import DELIMITED_EXTENSIONS, LayoutRefusal, parse_profile
 from app.db.database import ScientificReadUnavailable, engine
 from app.kernel.refusals import NotVisible, Refusal
-from app.models.domain import SourcePreviewJob
+from app.models.domain import Job, SourcePreviewJob, StagedSourceFile
 from app.schemas.source_files import SourceFilePreviewRequest, SpecifiedSchemaRequest
 from app.services.initiating_authority import initiating_workspace_is_authorized
-from app.services.source_file_inspection import inspect_staged_file
+from app.services.source_file_inspection import inspect_staged_file, series_listing
 from app.services.source_file_preview import read_staged_file
-from app.services.source_preview_jobs import SOURCE_PREVIEW
+from app.services.source_preview_jobs import SOURCE_PREVIEW, VERSIONS
 from app.services.specified_schema import review_schema
 from app.services.staged_source_files import visible_staged_file
 from app.services.upload_storage import resolve_upload_path
@@ -43,6 +44,8 @@ def _read(db: Session, claim: JobClaim, stop: Event) -> tuple[str, str | None]:
     subject = _subject(db, claim)
     row = visible_staged_file(db, claim.workspace_id, subject.source_file_id)
     body = json.loads(subject.request)
+    if body.pop("versions") != VERSIONS:
+        raise JobRefused("source_preview_failed")
     db.expunge(row)
     db.rollback()
     path = resolve_upload_path(row.file_path)
@@ -57,10 +60,15 @@ def _read(db: Session, claim: JobClaim, stop: Event) -> tuple[str, str | None]:
         return read.preview.model_dump_json(), canonical_bytes(
             read.layout_signature, ASCII_COMPACT_FINITE
         ).decode()
+    if "series" in body:
+        layout = parse_profile(canonical_bytes(body["series"], ASCII_COMPACT_FINITE))
+        return series_listing(row, path, layout, body.get("read"), stop).model_dump_json(), None
     if "corrections" in body:
-        review = review_schema(db, row, path, SpecifiedSchemaRequest.model_validate(body))
+        review = review_schema(
+            db, row, path, SpecifiedSchemaRequest.model_validate(body), stop=stop
+        )
         return review.model_dump_json(), None
-    inspection = inspect_staged_file(db, row, path, **body)
+    inspection = inspect_staged_file(db, row, path, stop=stop, **body)
     return inspection.model_dump_json(), None
 
 
@@ -108,6 +116,19 @@ def run_attempt(claim: JobClaim, *, stop: Event, wall_deadline_monotonic: float 
     except Exception as exc:  # A failed job must not end the worker loop.
         logger.exception("Source preview %s failed", claim.job_id)
         raise JobRefused("source_preview_failed") from exc
+
+
+def small_file(db: Session, job: Job) -> bool:
+    row = db.scalar(
+        select(StagedSourceFile)
+        .join(SourcePreviewJob, SourcePreviewJob.source_file_id == StagedSourceFile.id)
+        .where(SourcePreviewJob.id == job.id)
+    )
+    return (
+        row is not None
+        and row.size_bytes <= 512 * 1024
+        and row.original_name.lower().endswith(DELIMITED_EXTENSIONS)
+    )
 
 
 SOURCE_PREVIEW_KIND = register_kind(

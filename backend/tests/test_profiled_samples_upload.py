@@ -48,7 +48,7 @@ CANONICAL_UNITS = {
 
 
 @pytest.fixture
-def ingest_env(requires_postgres, monkeypatch, tmp_path):
+def ingest_env(source_preview_worker, requires_postgres, monkeypatch, tmp_path):
     auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(CANONICAL_UNITS)
     return auth

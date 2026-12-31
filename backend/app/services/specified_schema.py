@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from threading import Event
 
 from pydantic import ValidationError
 from rapidfuzz.distance import DamerauLevenshtein
@@ -35,7 +36,7 @@ from app.services.channel_rules import pin_rules
 from app.services.csv_reader import BOM
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.schema_columns import match_columns
-from app.services.source_file_preview import admit_size, preview_staged_file
+from app.services.source_file_preview import admit_size, read_staged_file
 from app.services.source_preview_jobs import verified_result
 from app.services.staged_source_files import StagedBytes, visible_staged_file
 
@@ -100,7 +101,7 @@ def _table(header: list[str], sheet: str | None, corrections: dict[str, str]) ->
 
 
 def review_schema(
-    db: Session, row: StagedSourceFile, path: Path, body: SpecifiedSchemaRequest
+    db: Session, row: StagedSourceFile, path: Path, body: SpecifiedSchemaRequest, *, stop: Event
 ) -> SpecifiedSchemaReview:
     """Bind exact columns or explicitly accepted suggestions against this staged export."""
     review = SpecifiedSchemaReview(
@@ -160,7 +161,7 @@ def review_schema(
         return review.model_copy(update={"problem": "Use one column per measurement."})
     profile = _table(header, review.sheet, corrections)
     channels = pin_rules(db, rules)
-    preview = preview_staged_file(db, row, path, profile, body.timezone, channels)
+    preview = read_staged_file(db, row, path, profile, body.timezone, channels, stop=stop).preview
     upload = None
     if preview.refusal is None:
         upload = SpecifiedSchemaUpload(

@@ -1,11 +1,11 @@
 """Preview a staged source file under a layout profile without writing."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import groupby, islice
 from pathlib import Path
 from threading import Event
-from typing import Any, BinaryIO
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,7 +20,6 @@ from app.core.layout_profile import (
     admit_name,
     echo,
     fingerprint_layout,
-    list_series,
     preview_samples,
     profile_digest,
 )
@@ -95,25 +94,22 @@ def _past_bound(bound: str, limit: int, found: int) -> Refusal:
     return Refusal(
         RefusalKind.TOO_LARGE,
         PREVIEW_BOUND_EXCEEDED,
-        message=f"The file exceeds the preview's {bound} bound: {found} is over {limit}",
+        message=f"More than {limit:,} {bound}. Split the file into smaller parts and upload again.",
         bound=bound,
         limit=limit,
         found=found,
     )
 
 
-def _admit(size: int, limit: int) -> None:
-    if size > limit:
-        raise _past_bound("bytes", limit, size)
-
-
-def admit_size(row: StagedSourceFile, container: str) -> None:
+def admit_size(row: StagedSourceFile, container: str, *, limit: int = MAX_FILE_SIZE) -> None:
     """Refuse a staged file over the preview's byte bound for its container.
 
     Raises:
         Refusal: ``preview_bound_exceeded`` naming the ``bytes`` bound.
     """
-    _admit(row.size_bytes, PREVIEW_BYTES[container])
+    limit = min(limit, PREVIEW_BYTES[container])
+    if row.size_bytes > limit:
+        raise _past_bound("bytes", limit, row.size_bytes)
 
 
 def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead]:
@@ -425,17 +421,6 @@ class Previewed:
     layout_signature: dict[str, Any] | None
 
 
-def preview_staged_file(
-    db: Session,
-    row: StagedSourceFile,
-    path: Path,
-    profile: LayoutProfile,
-    timezone: str | None,
-    rules: Rules,
-) -> SourceFilePreview:
-    return read_staged_file(db, row, path, profile, timezone, rules).preview
-
-
 def read_staged_file(
     db: Session,
     row: StagedSourceFile,
@@ -498,19 +483,3 @@ def describe_profile_read(
         preview = _read_preview(snapshot, row, profile, timezone, rules, producer, result)
     signature = result["metadata"]["layout_signature"] if result["success"] else None
     return Previewed(preview, signature)
-
-
-def staged_series(
-    size: int, source: BinaryIO, profile: LayoutProfile, read: Collection[str] = ()
-) -> list[tuple[str, int]]:
-    """List ``(series_name, count)`` pairs in file order for an unselected profile.
-
-    Check file structure, row identifiers, and series keys across the file. For workbooks,
-    read controls which series-specific time and value cells are checked.
-
-    Raises:
-        Refusal: ``preview_bound_exceeded`` when ``size`` exceeds the container byte bound.
-        LayoutRefusal: When the file, row identity, series key, or a checked cell is invalid.
-    """
-    _admit(size, PREVIEW_BYTES[profile.container.kind])
-    return list_series(source.read(), profile, read)

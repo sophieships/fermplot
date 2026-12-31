@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
 from sqlalchemy.orm import Session
 
 from app.api import refusals
+from app.api.endpoints.source_file_preview import PREVIEW_UNAVAILABLE
 from app.api.refusals import TEXT, refusal_responses, validation_responses
 from app.api.upload_commands import PlainUploadResponse, queue_plain_upload, replay_plain_upload
 from app.api.upload_destination_commands import (
@@ -243,6 +244,7 @@ def _upload_source(
     response_model=UploadDestinationAccepted | FileUploadAcceptedResponse | FileUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
     responses={
+        **PREVIEW_UNAVAILABLE,
         **refusal_responses(404, "Not in this workspace", refusals.coded_refusal("not_found")),
         409: {
             "description": "Conflicts with a stored upload, a receipt or a promoted staged "

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import threading
+from dataclasses import replace
 
 from sqlalchemy import Engine
 
@@ -54,6 +55,11 @@ def start_job_threads(
         f"{kind.name.replace('_', '-')}-jobs": kind.configure(kind) if kind.configure else kind
         for kind in registered_kinds()
     }
+    # Serialize memory-heavy reads before claiming, outside the lease and its deadlines.
+    heavy = threading.Lock()
+    kinds["small-source-preview-jobs"] = replace(
+        source_preview.SOURCE_PREVIEW_KIND, admit=source_preview.small_file
+    )
     poll_seconds = {name: _poll_seconds(kind) for name, kind in kinds.items()}
     reaper_seconds = reaper_interval()
     engines = {
@@ -75,6 +81,9 @@ def start_job_threads(
             kwargs={
                 "poll_seconds": poll_seconds[name],
                 "wake": wake.event(kinds[name].name),
+                "slot": heavy
+                if name in {"source-preview-jobs", "ingestion-jobs", "source-profile-tables-jobs"}
+                else None,
             },
             name=name,
         )

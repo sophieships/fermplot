@@ -5,7 +5,7 @@ from time import monotonic, sleep
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace
@@ -13,6 +13,8 @@ from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.job_status import JobState
 from app.core.layout_profile import LayoutProfile
+from app.core.profiled_samples import PARSER_VERSION as SAMPLE_VERSION
+from app.core.profiled_table import PARSER_VERSION
 from app.db.database import ScientificReadUnavailable
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import Job, SourcePreviewJob, StagedSourceFile
@@ -25,6 +27,7 @@ from app.services.scientific_catalog import read_catalog_epoch
 from app.services.staged_source_files import visible_staged_file
 
 SOURCE_PREVIEW = "source_preview"
+VERSIONS = [PARSER_VERSION, SAMPLE_VERSION]
 
 
 def preview_request(layout: LayoutProfile, timezone: str | None, rules: Rules) -> dict[str, Any]:
@@ -35,9 +38,39 @@ def preview_request(layout: LayoutProfile, timezone: str | None, rules: Rules) -
     )
 
 
-def _enqueue(db: Session, actor: Principal, file_id: UUID, body: str) -> UUID:
+def _enqueue(db: Session, actor: Principal, file_id: UUID, body: str, reuse: bool) -> UUID:
     workspace = active_workspace(actor).id
     visible_staged_file(db, workspace, file_id, for_update=True)
+    epoch = read_catalog_epoch(db)
+    previous = (
+        select(Job)
+        .join(SourcePreviewJob, SourcePreviewJob.id == Job.id)
+        .where(SourcePreviewJob.source_file_id == file_id, Job.workspace_id == workspace)
+    )
+    active = db.scalars(previous.where(Job.finished_at.is_(None)).with_for_update(of=Job)).all()
+    # While resuming a preview, rebuilding its inspection must not cancel that preview.
+    if reuse or active:
+        cached = db.scalar(
+            previous.where(
+                SourcePreviewJob.request == body,
+                SourcePreviewJob.catalog_epoch == epoch,
+                Job.cancel_requested_at.is_(None),
+                Job.state.in_([JobState.SUCCEEDED, JobState.QUEUED, JobState.RUNNING]),
+            )
+            .order_by(Job.enqueue_order.desc())
+            .limit(1)
+        )
+        if cached is not None:
+            return cached.id
+    for job in active:
+        request_cancel(db, job)
+    old = (
+        previous.with_only_columns(Job.id)
+        .where(Job.finished_at.is_not(None), Job.backend_pid.is_(None))
+        .order_by(Job.enqueue_order.desc())
+        .offset(3)
+    )
+    db.execute(delete(Job).where(Job.id.in_(old)))
     job_id = enqueue_unreceipted(
         db,
         actor,
@@ -49,7 +82,7 @@ def _enqueue(db: Session, actor: Principal, file_id: UUID, body: str) -> UUID:
             workspace_id=workspace,
             source_file_id=file_id,
             request=body,
-            catalog_epoch=read_catalog_epoch(db),
+            catalog_epoch=epoch,
         )
     )
     wake_on_commit(db, SOURCE_PREVIEW)
@@ -123,24 +156,11 @@ def submit(
     the same pinned rules, layout, zone and catalog epoch.
     """
     workspace, file_id = active_workspace(actor).id, row.id
-    document = canonical_bytes(body, ASCII_COMPACT_FINITE).decode()
-    if reuse:
-        cached = db.scalar(
-            select(SourcePreviewJob)
-            .where(
-                SourcePreviewJob.workspace_id == workspace,
-                SourcePreviewJob.source_file_id == file_id,
-                SourcePreviewJob.request == document,
-                SourcePreviewJob.catalog_epoch == read_catalog_epoch(db),
-                SourcePreviewJob.result.is_not(None),
-            )
-            .limit(1)
-        )
-        if cached is not None:
-            return _completed(cached)
+    document = canonical_bytes(dict(body, versions=VERSIONS), ASCII_COMPACT_FINITE).decode()
+    db.rollback()
     with Session(db.get_bind()) as control:
         job_id = execute_bounded_command(
-            control, lambda _: _enqueue(control, actor, file_id, document)
+            control, lambda _: _enqueue(control, actor, file_id, document, reuse)
         )
         deadline = monotonic() + wait
         delay = 0.015

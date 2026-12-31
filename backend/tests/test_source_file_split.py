@@ -1,6 +1,7 @@
 """Splitting one staged file into runs, one series each, under one command (#2049)."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 import pytest
@@ -8,7 +9,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import source_file_split
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     CommandReceipt,
@@ -310,26 +310,26 @@ def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
     assert sorted(readings) == pytest.approx([0.1, 0.3])
 
 
-def test_a_split_that_loses_its_staged_file_to_another_split_is_refused_as_consumed(
-    splitting, monkeypatch
-):
+def test_a_split_that_loses_its_staged_file_to_another_split_is_refused_as_consumed(splitting):
     client, engine = splitting
     staged_id = _staged(client, _plate(["A01", "A02"]))
-    enumerate_series = source_file_split.staged_series
 
-    def consumed_first(size, source, profile, read):
-        monkeypatch.setattr(source_file_split, "staged_series", enumerate_series)
-        first = _split(client, staged_id, [{"series": "A01", "new_run_name": "First"}])
-        assert first.status_code == 202, first.text
-        return enumerate_series(size, source, profile, read)
+    def submit(name):
+        return _split(client, staged_id, [{"series": "A01", "new_run_name": name}])
 
-    monkeypatch.setattr(source_file_split, "staged_series", consumed_first)
-    lost = _split(client, staged_id, [{"series": "A02", "new_run_name": "Second"}])
-
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(submit, ["First", "Second"]))
+    first, lost = sorted(responses, key=lambda response: response.status_code)
+    assert first.status_code == 202, first.text
     assert lost.status_code == 409, lost.text
     assert lost.json()["detail"]["code"] == "staged_file_consumed"
     with Session(engine) as db:
-        assert db.scalar(select(func.count()).select_from(Run).where(Run.name == "Second")) == 0
+        assert (
+            db.scalar(
+                select(func.count()).select_from(Run).where(Run.name.in_(["First", "Second"]))
+            )
+            == 1
+        )
 
 
 def test_a_split_takes_ninety_six_rows_and_refuses_ninety_seven(splitting):

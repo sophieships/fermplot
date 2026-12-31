@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def closed_destination(study, monkeypatch, tmp_path):
+def closed_destination(source_preview_worker, study, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]

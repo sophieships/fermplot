@@ -4,6 +4,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 from typing import IO
 
 from sqlalchemy import select
@@ -24,6 +25,7 @@ from app.core.layout_profile import (
     WorkbookContainer,
     column_letters,
     echo,
+    list_series,
     profile_digest,
     propose_sheet,
     propose_workbook,
@@ -49,7 +51,6 @@ from app.services.source_file_preview import (
     admit_size,
     metric_ref,
     refusal_read,
-    staged_series,
     unit_ref,
 )
 
@@ -211,6 +212,7 @@ def inspect_staged_file(
     path: Path,
     sheet: str | None = None,
     header_row: int | None = None,
+    stop: Event | None = None,
 ) -> SourceFileInspection:
     """Return a staged file's table, its draft profile, its matches and metric suggestions.
 
@@ -234,7 +236,7 @@ def inspect_staged_file(
         if name.endswith(WORKBOOK_EXTENSIONS):
             admit_size(row, "workbook")
             data = path.read_bytes()
-            survey = survey_workbook(data, sheet)
+            survey = survey_workbook(data, sheet, stop=stop)
             inspected.sheets = [_sheet_read(found) for found in survey.sheets]
             inspected.groups = survey.groups()
             inspected.data, inspected.survey = data, survey
@@ -250,7 +252,7 @@ def inspect_staged_file(
             raise _no_sheets(sheet)
         admit_size(row, "delimited")
         inspected.data = path.read_bytes()
-        table = read_sheet(inspected.data, header_row)
+        table = read_sheet(inspected.data, header_row, draft=True, stop=stop)
         return inspected.drafted(db, table, propose_sheet(table))
     except LayoutRefusal as exc:
         if exc.code in CHOICE_REFUSALS:
@@ -279,7 +281,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
             draft = propose_workbook(data, survey, None, None).table
         elif name.endswith(DELIMITED_EXTENSIONS):
             inspected.data = data
-            draft = read_sheet(data, None)
+            draft = read_sheet(data, draft=True)
     except LayoutRefusal:
         draft = None
     found = inspected.matched(db, draft)
@@ -289,7 +291,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
 
 
 def series_listing(
-    row: StagedSourceFile, path: Path, profile: LayoutProfile
+    row: StagedSourceFile, path: Path, profile: LayoutProfile, read: list[str] | None, stop: Event
 ) -> SourceFileSeriesRead:
     """Return a staged file's series in file order, or the refusal ingestion would record.
 
@@ -298,9 +300,11 @@ def series_listing(
             for its container.
     """
     try:
-        with path.open("rb") as source:
-            found = staged_series(row.size_bytes, source, profile)
+        admit_size(row, profile.container.kind)
+        found = list_series(path.read_bytes(), profile, read or (), stop=stop)
     except LayoutRefusal as exc:
+        if read is not None:
+            raise
         listed: list[SeriesCountRead] = []
         refusal = refusal_read(exc.code, safe_failure_message(exc.code, exc.context), exc.context)
     else:

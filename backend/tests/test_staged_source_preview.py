@@ -40,6 +40,12 @@ VESSEL = ["Time (h)", "Temp (°C)", "pH"]
 VESSEL_PROFILE = sheet_profile(VESSEL, [HOURS, value(), value()])
 VESSEL_ROWS = [[hour, round(36.5 + hour / 20, 2), round(7.2 - hour / 100, 2)] for hour in range(40)]
 CASES = {
+    "multi_batch": (
+        "long.csv",
+        b"Time (h),pH\n" + b"".join(f"{i / 60},7.1\n".encode() for i in range(5000)),
+        parse_profile(json.dumps(document(["Time (h)", "pH"], [HOURS, value()]))),
+        "UTC",
+    ),
     "csv": ("export.csv", stress_bytes("controller_semicolon_german.csv"), GERMAN, "Europe/Berlin"),
     "xlsx": ("Run 7.xlsx", one_sheet([VESSEL, *VESSEL_ROWS]), VESSEL_PROFILE, "UTC"),
 }

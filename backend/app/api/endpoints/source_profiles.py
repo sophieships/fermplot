@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api import upload_options
 from app.api.admission import get_scientific_db
 from app.api.command_routes import BodyLimit, command_receipt, no_store_route, run_scoped_command
-from app.api.endpoints.source_file_preview import PAST_BOUND, RULE_REFUSED
+from app.api.endpoints.source_file_preview import PAST_BOUND, PREVIEW_UNAVAILABLE, RULE_REFUSED
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.auth import (
     active_workspace,
@@ -92,6 +92,7 @@ def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str,
     """Declare a proposal's refusals and its route-specific 422 details."""
     return {
         **_NOT_FOUND,
+        **PREVIEW_UNAVAILABLE,
         **_CONFLICT,
         **refusal_responses(
             413,
@@ -418,6 +419,7 @@ def list_source_profile_revision_sources(
     operation_id="approve_source_profile_revision",
     responses={
         **_WRITE,
+        **PREVIEW_UNAVAILABLE,
         **refusal_responses(403, "Only a person on their own session approves", _CODED),
         **refusal_responses(413, "The example file exceeds a preview bound", PAST_BOUND),
     },

@@ -438,7 +438,7 @@ def decide_revision(
 ) -> CommandResult:
     """Stage the one decision of a proposed revision: approved with a digest, else rejected.
 
-    Approval checks the session credential and rule pins again and revalidates the
+    Approval checks the session credential and rule pins again and refuses the
     digest if the catalog changed since preview validation.
     """
     if approval is not None:
@@ -460,7 +460,7 @@ def decide_revision(
         rules = revision_rules(revision)
         refuse_stale(db, rules)
         if approval_epoch != preview_epoch:
-            _check_approval_preview(db, revision, approval, context.actor, rules)
+            raise Refusal(RefusalKind.CONFLICT, "preview_digest_mismatch")
         queue_approved_tables(db, context, revision.id)
     approved_digest = approval.preview_digest if approval is not None else None
     _record_decision(profile, revision, context.audit, approved_digest)
