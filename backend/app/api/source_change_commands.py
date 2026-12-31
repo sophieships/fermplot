@@ -6,12 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.ingestion_queue import active_ingestion_job
-from app.api.version_input import Promotion, read_version
+from app.api.version_input import Promotion, import_again, read_version
 from app.core.digests import payload_digest
 from app.core.run_status import RunStatus
+from app.core.source_interpretation import stored_interpretation
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditAction, Run, TargetType
-from app.schemas.source_changes import ConfirmSourceChange, SourceChange, SourceReview
+from app.models.domain import AuditAction, DataSource, Run, TargetType, UploadedFile
+from app.schemas.source_changes import ConfirmSourceChange, SourceChange, SourceImpact, SourceReview
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.clock_alignment import visible_data_source
@@ -33,6 +34,65 @@ def _changed() -> Refusal:
     )
 
 
+def _move(
+    db: Session,
+    source: DataSource,
+    change: SourceChange,
+    runs: dict[UUID, Run],
+    audit: AuditContext,
+) -> tuple[Run, SourceImpact]:
+    name = (change.new_run_name or "").strip()
+    if bool(name) == (change.destination_id is not None) or change.destination_id == source.run_id:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "move_destination_required",
+            message="Choose another run or name a new one.",
+        )
+    if change.destination_id is not None:
+        destination = runs[change.destination_id]
+    else:
+        destination = Run(
+            workspace_id=source.workspace_id, name=name, timezone=source.interpretation_timezone
+        )
+        db.add(destination)
+        db.flush()
+        stage_required_audit(
+            db,
+            ctx=audit,
+            action=AuditAction.CREATE,
+            target_type=TargetType.RUN,
+            target_id=str(destination.id),
+            workspace_id=source.workspace_id,
+            after={"name": name},
+        )
+    if source.checksum is None or source.uploaded_file_id is None:
+        raise NotVisible()
+    upload = db.get_one(UploadedFile, source.uploaded_file_id)
+    origin = destination.origin_ts_utc
+    count = sample_count(db, destination)
+    new = import_again(
+        db,
+        destination,
+        upload,
+        source.checksum,
+        stored_interpretation(source),
+        source.source_profile_revision_id,
+        audit,
+        earlier=source,
+        rules_id=source.channel_rules_revision_id,
+    )
+    source.replaced_by_id = new.id
+    refresh_frame(db, destination)
+    impact = source_impact(db, destination, new)
+    return destination, impact.model_copy(
+        update={
+            "origin_before": origin,
+            "origin_after": destination.origin_ts_utc,
+            "samples": sample_count(db, destination) - count,
+        }
+    )
+
+
 def _idle(db: Session, source_id: UUID) -> None:
     if active_ingestion_job(db, source_id) is not None:
         raise Refusal(
@@ -47,24 +107,30 @@ def stage_change(
     change: SourceChange,
     audit: AuditContext,
     promotions: list[Promotion] | None = None,
-) -> tuple[Run, SourceReview]:
+) -> tuple[Run, SourceReview, Run | None]:
     source = visible_data_source(db, workspace, source_id)
     _idle(db, source_id)
     swap_id = source.replaced_by_id
     swap = visible_data_source(db, workspace, swap_id) if swap_id is not None else None
-    run = db.scalar(
-        select(Run)
-        .where(Run.workspace_id == workspace, Run.id == source.run_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if (
-        run is None
-        or source.uploaded_file_id is None
-        or (swap is not None and swap.run_id != run.id)
-    ):
+    ids = {source.run_id}
+    if swap is not None:
+        ids.add(swap.run_id)
+    if change.action == "move" and change.destination_id is not None:
+        ids.add(change.destination_id)
+    runs = {
+        row.id: row
+        for row in db.scalars(
+            select(Run)
+            .where(Run.workspace_id == workspace, Run.id.in_(ids))
+            .order_by(Run.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    }
+    if runs.keys() != ids or source.uploaded_file_id is None:
         raise NotVisible()
-    if run.status == RunStatus.ARCHIVED:
+    run = runs[source.run_id]
+    if any(row.status == RunStatus.ARCHIVED for row in runs.values()):
         raise Refusal(RefusalKind.CONFLICT, "run_archived", message="Restore this run first.")
     db.refresh(source, with_for_update=True)
     _idle(db, source_id)
@@ -87,7 +153,7 @@ def stage_change(
                     "newer_source_exists",
                     message="Restore the most recent version first.",
                 )
-
+            other = runs[swap.run_id]
             if swap.removed_at is None:
                 metrics = live_metrics(db, other)
                 total = sample_count(db, other)
@@ -108,6 +174,10 @@ def stage_change(
             source.replaced_by_id = None
         put_back(db, source)
     impact = source_impact(db, run, source)
+    destination = other if other is not run else None
+    receiving = None
+    if change.action == "move":
+        destination, receiving = _move(db, source, change, runs, audit)
     comparison = None
     if change.action in ("replace", "keep_both"):
         if change.staged_file_id is None:
@@ -133,7 +203,7 @@ def stage_change(
                 "action": change.action,
             },
         )
-    if change.action in ("remove", "replace"):
+    if change.action in ("remove", "replace", "move"):
         take_out(db, source)
     refresh_frame(db, run)
     impact = impact.model_copy(
@@ -155,10 +225,19 @@ def stage_change(
             swap_id,
             [item.model_dump() for item in displaced],
             comparison.model_dump() if comparison else None,
+            receiving.model_dump() if receiving else None,
         ]
     )
-    return run, SourceReview(
-        displaced=displaced, impact=impact, review=review, comparison=comparison
+    return (
+        run,
+        SourceReview(
+            displaced=displaced,
+            impact=impact,
+            review=review,
+            comparison=comparison,
+            destination=receiving,
+        ),
+        destination,
     )
 
 
@@ -169,10 +248,12 @@ def publish_change(
     change: ConfirmSourceChange,
     promotions: list[Promotion],
 ) -> CommandResult:
-    run, review = stage_change(db, ctx.workspace_id, source_id, change, ctx.audit, promotions)
+    run, review, destination = stage_change(
+        db, ctx.workspace_id, source_id, change, ctx.audit, promotions
+    )
     if review.review != change.review:
         raise _changed()
-    removing = change.action in ("remove", "replace")
+    removing = change.action in ("remove", "replace", "move")
     publish_run_status(
         db,
         run,
@@ -180,7 +261,20 @@ def publish_change(
         source=RunStatus.COMPLETED if removing else RunStatus.DRAFT,
         target=RunStatus.DRAFT if removing else RunStatus.COMPLETED,
     )
-    (revision,) = bump_run_data_revisions(db, workspace_id=ctx.workspace_id, run_ids=[run.id])
+    touched = [run.id]
+    if destination is not None:
+        touched.append(destination.id)
+        publish_run_status(
+            db,
+            destination,
+            ctx.audit,
+            source=RunStatus.COMPLETED if change.action == "restore" else RunStatus.DRAFT,
+            target=RunStatus.DRAFT if change.action == "restore" else RunStatus.COMPLETED,
+        )
+    revisions = {
+        item.run_id: item.data_revision
+        for item in bump_run_data_revisions(db, workspace_id=ctx.workspace_id, run_ids=touched)
+    }
     stage_required_audit(
         db,
         ctx=ctx.audit,
@@ -192,9 +286,12 @@ def publish_change(
         after={
             "run_id": str(run.id),
             "removed": removing,
+            "destination": str(destination.id) if destination is not None else None,
             "action": change.action,
             "displaced": [item.model_dump(mode="json") for item in review.displaced],
             **review.impact.model_dump(mode="json"),
         },
     )
-    return CommandResult(200, "data_source", source_id, revision.data_revision, None)
+    if destination is not None:
+        return CommandResult(200, "run", destination.id, revisions[destination.id], None)
+    return CommandResult(200, "data_source", source_id, revisions[run.id], None)

@@ -9359,7 +9359,8 @@
               "remove",
               "restore",
               "replace",
-              "keep_both"
+              "keep_both",
+              "move"
             ],
             "title": "Action",
             "type": "string"
@@ -9379,6 +9380,31 @@
               }
             ],
             "title": "Change Reason Note"
+          },
+          "destination_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Id"
+          },
+          "new_run_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Run Name"
           },
           "review": {
             "title": "Review",
@@ -46194,10 +46220,36 @@
               "remove",
               "restore",
               "replace",
-              "keep_both"
+              "keep_both",
+              "move"
             ],
             "title": "Action",
             "type": "string"
+          },
+          "destination_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Id"
+          },
+          "new_run_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Run Name"
           },
           "staged_file_id": {
             "anyOf": [
@@ -48456,6 +48508,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/VersionComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceImpact"
               },
               {
                 "type": "null"

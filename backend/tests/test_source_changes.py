@@ -285,3 +285,44 @@ def test_compare_growing_export_before_committing(client, scientist, action):
         _confirm(client, keyed(scientist), path, restore)
         with SessionLocal() as db:
             assert str(db.query(MeasurementChannel).one().data_source_id) == path.split("/")[3]
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_move_is_one_publication_for_each_run(client, scientist, existing):
+    run_id = create_run("Wrong run")
+    path = _import(client, scientist, run_id)
+    metric = _remap(client, scientist, run_id, path)
+    fields = (
+        {"destination_id": create_run("Right run")} if existing else {"new_run_name": "Right run"}
+    )
+    body, impact = _review(client, scientist, path, "move", **fields)
+    response = _confirm(client, keyed(scientist), path, body)
+    with SessionLocal() as db:
+        old = db.get_one(Run, run_id)
+        new = db.get_one(Run, response.json()["result"]["id"])
+        assert old.origin_ts_utc is None and old.data_revision == int(impact["revision"]) + 1
+        assert old.status == "draft"
+        assert new.name == "Right run" and new.data_revision == 1 and new.status == "completed"
+        assert db.query(MeasurementChannel).one().run_id == new.id
+        assert db.query(MeasurementChannel).one().measurement_type_id == metric
+    restore, _ = _review(client, scientist, path, "restore")
+    _confirm(client, keyed(scientist), path, restore)
+    with SessionLocal() as db:
+        assert str(db.query(MeasurementChannel).one().run_id) == run_id
+
+
+def test_cannot_move_outside_workspace(client, scientist):
+    path = _import(client, scientist, create_run("Private run"))
+    other = commit_workspace("second-lab", "Second lab")
+    with SessionLocal() as db:
+        hidden = Run(name="Other workspace", workspace_id=other)
+        db.add(hidden)
+        db.flush()
+        target = str(hidden.id)
+        db.commit()
+    response = client.post(
+        path + "/preview",
+        headers=scientist,
+        json={"action": "move", "destination_id": target},
+    )
+    assert response.status_code == 404

@@ -4,14 +4,16 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.audit import ChangeReasonPayload
 
 
 class SourceChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["remove", "restore", "replace", "keep_both"]
+    action: Literal["remove", "restore", "replace", "keep_both", "move"]
+    destination_id: UUID | None = None
+    new_run_name: str | None = Field(None, min_length=1, max_length=255)
     staged_file_id: UUID | None = None
 
 
@@ -57,6 +59,7 @@ class VersionComparison(BaseModel):
 
 class SourceReview(BaseModel):
     displaced: list[SourceImpact] = []
+    destination: SourceImpact | None = None
     comparison: VersionComparison | None = None
     impact: SourceImpact
     review: str

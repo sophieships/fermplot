@@ -8,7 +8,7 @@ from hypothesis import given
 from sqlalchemy import String, cast, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, MetricMapping, StagedSourceFile
+from app.models.domain import DataSource, MetricMapping, Run, StagedSourceFile
 from app.models.source_profiles import SourceProfileRevision
 from app.workers.ingestion import IngestionWorker
 from tests.contract_conformance._harness import (
@@ -131,7 +131,10 @@ def _change_input_absent(case, engine, workspace_id):
     if not case.operation.path.startswith("/api/data-sources/{data_source_id}/change"):
         return False
     body = case.body if isinstance(case.body, dict) else {}
+    action = body.get("action")
     model, field = StagedSourceFile, "staged_file_id"
+    if action == "move":
+        model, field = Run, "destination_id"
     target = body.get(field)
     if not isinstance(target, str):
         return False
