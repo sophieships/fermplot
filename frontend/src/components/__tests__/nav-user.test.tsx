@@ -191,6 +191,25 @@ describe('NavUser', () => {
     await user.click(screen.getByRole('menuitemradio', { name: 'Company Scientist' }));
     expect(selectDevPersona).toHaveBeenCalledWith('company-scientist');
   });
+  it('starts linking only when the owner chooses the account action', async () => {
+    setAuthMode('jwt', 'enabled');
+    signedInAs = developer;
+    const user = userEvent.setup();
+    await renderNav();
+    const submit = vi
+      .spyOn(HTMLFormElement.prototype, 'requestSubmit')
+      .mockImplementation(() => {});
+    try {
+      await user.click(screen.getByRole('button', { name: /developer@fermplot.local/ }));
+      expect(submit).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('menuitem', { name: 'Link institution account' }));
+      expect(submit.mock.contexts[0]).toHaveAttribute('method', 'post');
+      expect(submit.mock.contexts[0]).toHaveAttribute('action', '/api/auth/oidc/start?link=true');
+    } finally {
+      submit.mockRestore();
+    }
+  });
+
   it('offers Sign out at the bottom of the menu under jwt mode', async () => {
     const signOut = vi.fn().mockResolvedValue(undefined);
     signedInAs = { ...developer, signOut };

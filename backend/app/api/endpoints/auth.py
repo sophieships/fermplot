@@ -18,6 +18,7 @@ from app.api.session_cookies import (
     SignedIn,
     clear_session_cookies,
     find_user_by_email,
+    password_allowed,
     publish_session,
     refused_refresh,
     require_session_mode,
@@ -38,6 +39,7 @@ from app.core.demo_access import (
     is_demo_address,
 )
 from app.core.identity_reads import AuthServiceBusy, auth_service_unavailable
+from app.core.oidc import provider
 from app.core.passwords import (
     MIN_PASSWORD_LENGTH,
     PasswordPolicyError,
@@ -87,11 +89,15 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
         )
 
 
-@router.get("/auth/mode", response_model=AuthModeResponse)
+@router.get("/auth/mode", response_model=AuthModeResponse, response_model_exclude_unset=True)
 @limiter.limit(AUTH_LIMIT)
 def read_auth_mode(request: Request) -> AuthModeResponse:
     """Return the deployment's authentication mode and privacy notice link before sign-in."""
-    return AuthModeResponse(mode=get_auth_mode(), privacy_notice_url=privacy_notice_url())
+    result = AuthModeResponse(mode=get_auth_mode(), privacy_notice_url=privacy_notice_url())
+    config = provider()
+    if config:
+        result.oidc = "admin_password_only" if config.admin_password_only else "enabled"
+    return result
 
 
 @router.get("/auth/me", response_model=Principal)
@@ -146,6 +152,7 @@ def login(
         if (
             user is None
             or not user.is_active
+            or not password_allowed(db, user)
             or (
                 user.password_hash != verified_hash
                 and not verify_password(credentials.password, user.password_hash)

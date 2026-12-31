@@ -1,5 +1,6 @@
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
+import { useRef } from 'react';
 import { toast } from 'sonner';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -19,6 +20,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { sessionAuthEnabled } from '@/lib/api/auth-session';
+import { oidcMode } from '@/lib/auth-mode';
 import { devPersonas } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -35,6 +37,7 @@ function initials(displayName: string): string {
 
 export function NavUser(): React.ReactElement {
   const { isMobile } = useSidebar();
+  const linkForm = useRef<HTMLFormElement>(null);
   const {
     activeDevPersona,
     devPersonaSelectionEnabled,
@@ -125,10 +128,14 @@ export function NavUser(): React.ReactElement {
     principal.active_workspace?.name ??
     (principal.context_required ? 'Choose a workspace' : 'No workspace access');
   const principalInitials = initials(principal.display_name);
+  const canLink = oidcMode() && !principal.demo;
 
   return (
     <SidebarMenu>
       <SidebarMenuItem>
+        {canLink && (
+          <form hidden method="post" action="/api/auth/oidc/start?link=true" ref={linkForm} />
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
@@ -259,6 +266,11 @@ export function NavUser(): React.ReactElement {
             {sessionAuthEnabled() && (
               <>
                 <DropdownMenuSeparator />
+                {canLink && (
+                  <DropdownMenuItem onSelect={() => linkForm.current?.requestSubmit()}>
+                    Link institution account
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onSelect={() => {
                     void signOut();

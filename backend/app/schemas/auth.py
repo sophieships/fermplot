@@ -57,6 +57,7 @@ class AuthModeResponse(BaseModel):
 
     mode: AuthMode
     privacy_notice_url: str | None = None
+    oidc: Literal["enabled", "admin_password_only"] | None = None
 
 
 class Principal(ResponseModel):

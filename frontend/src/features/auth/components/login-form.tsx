@@ -1,5 +1,6 @@
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -7,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { safeNextPath } from '@/lib/api/auth-session';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
+import { oidcMode } from '@/lib/auth-mode';
 import { logError } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -31,11 +33,17 @@ function messageForError(error: unknown): string {
 export function LoginForm(): React.ReactElement {
   const navigate = useNavigate();
   const { signIn, isAuthenticated } = useCurrentUser();
-  const next = safeNextPath(loginRoute.useSearch().next);
+  const search = loginRoute.useSearch();
+  const next = safeNextPath(search.next);
+  const institution = oidcMode();
 
   useEffect(() => {
-    if (isAuthenticated) void navigate({ href: next, replace: true });
-  }, [isAuthenticated, next, navigate]);
+    if (!isAuthenticated) return;
+    if (institution && search.oidc === 'linked') toast.success('Institution account linked.');
+    if (institution && search.oidc === 'failed')
+      toast.error('Could not link your account. Try again or contact your administrator.');
+    void navigate({ href: next, replace: true });
+  }, [institution, isAuthenticated, next, navigate, search.oidc]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -78,6 +86,22 @@ export function LoginForm(): React.ReactElement {
       <CardHeader>
         <CardTitle>Sign in</CardTitle>
       </CardHeader>
+      {institution && (
+        <CardContent>
+          <form method="post" action="/api/auth/oidc/start">
+            <Button className="w-full" type="submit" disabled={submitting}>
+              Sign in with your institution
+            </Button>
+          </form>
+          {search.oidc === 'failed' && (
+            <p role="alert" className="text-destructive mt-3 text-sm">
+              Institutional sign-in failed. Try again or request access.
+              {institution === 'enabled' &&
+                ' If you already have an account, sign in with your password and link it from your profile menu.'}
+            </p>
+          )}
+        </CardContent>
+      )}
       <form onSubmit={handleSubmit} noValidate>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
@@ -121,8 +145,17 @@ export function LoginForm(): React.ReactElement {
           )}
         </CardContent>
         <CardFooter className="mt-6 flex flex-col gap-3">
-          <Button type="submit" className="w-full" disabled={submitting}>
-            {submitting ? 'Signing in…' : 'Sign in'}
+          <Button
+            type="submit"
+            className="w-full"
+            variant={institution ? 'outline' : 'default'}
+            disabled={submitting}
+          >
+            {submitting
+              ? 'Signing in…'
+              : institution === 'admin_password_only'
+                ? 'Administrator sign-in'
+                : 'Sign in'}
           </Button>
           <p className="text-muted-foreground text-center text-sm">
             No account yet?{' '}
