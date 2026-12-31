@@ -173,7 +173,7 @@ it('shows an existing time pin on the relative overlay before the discussion ope
 it('pins the keyboard-selected reading to its exact source cell', async () => {
   const user = userEvent.setup();
   const api = await openPlot(['probe'], []);
-  const inspect = await screen.findByRole('button', { name: /Inspect Acidity/ });
+  const inspect = await screen.findByRole('button', { name: /Inspect reading for Acidity/ });
   inspect.focus();
   await user.keyboard('{Enter}');
   const slider = await screen.findByRole('slider', { name: 'Reading' });
@@ -228,7 +228,9 @@ it('shows a viewer only the nearby notes on the inspected source clock', async (
     '',
     'viewer'
   );
-  await user.click((await screen.findAllByRole('button', { name: /Inspect Acidity/ }))[0]);
+  await user.click(
+    (await screen.findAllByRole('button', { name: /Inspect reading for Acidity/ }))[0]
+  );
   expect(await screen.findByText('Foam')).toBeVisible();
   expect(screen.getByText(/12 min later/)).toBeVisible();
   expect(screen.queryByText('Other clock')).toBeNull();

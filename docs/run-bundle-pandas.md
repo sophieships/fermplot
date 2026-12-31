@@ -47,14 +47,14 @@ A `timeseries.csv` row holds one reading:
 - `value`: the value in that unit;
 - `quality`: `good`, `suspect` or `bad`;
 - `source_row_index`: zero-based row index in the source file (`source_cell` origin);
-- `ineligibility_reason`: why fermPlot withholds the value, or empty;
+- `ineligibility_reason`: why fermPlot excludes the reading from calculations, or empty;
 - `reading_notes`: JSON advisory notes on an eligible reading, for example a pH reading
   outside the calibrated span, or empty.
 
-A blank `value` has an `ineligibility_reason`. For example, an `OD 600` column with no
-unit in its header gives a blank `unit` and the reason `reported_unit_missing`. A `nan`
-value is a reading that the instrument did not give. pandas reads both as `NaN`, so read
-`ineligibility_reason` to tell them apart.
+A reading excluded from calculations may still show its reported value. For example,
+an `OD 600` column without a unit retains the file values, a blank `unit` and the
+reason `reported_unit_missing`. Check `ineligibility_reason` before using any number.
+A `nan` value indicates a missing instrument reading.
 
 A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return starts
 with an apostrophe. A spreadsheet then shows it as text. Plain numbers keep their sign.

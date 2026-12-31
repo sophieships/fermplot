@@ -346,7 +346,9 @@ def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
         {key: value for key, value in metric.items() if key != "measurement_category"}
         for metric in comparison["metrics"]
     ]
-    run_data["variables"] = [decode_variable(variable) for variable in run_data["variables"]]
+    for key in ("variables", "reported_variables"):
+        if key in run_data:
+            run_data[key] = [decode_variable(variable) for variable in run_data[key]]
     for series in comparison["series"]:
         series["observation_origins"] = decode_origins(series["observation_origins"])
     return {
@@ -380,9 +382,10 @@ def with_stable_identities(observed: dict[str, Any]) -> dict[str, Any]:
         observed["catalog_fingerprint"]: "catalog_fingerprint",
     }
     with SessionLocal() as db:
-        for acquisition_id, column, metric_id, code in (
+        for acquisition_id, segment_id, column, metric_id, code in (
             db.query(
                 MeasurementChannel.acquisition_id,
+                MeasurementChannel.acquisition_source_segment_id,
                 MeasurementChannel.column_name,
                 MeasurementType.id,
                 MeasurementType.code,
@@ -391,9 +394,12 @@ def with_stable_identities(observed: dict[str, Any]) -> dict[str, Any]:
             .filter(MeasurementChannel.data_source_id == UUID(observed["data_source_id"]))
         ):
             names[str(acquisition_id)] = f"acquisition:{column}"
+            names[str(segment_id)] = f"segment:{column}"
             names[str(metric_id)] = f"metric:{code}"
     for variable in observed["run_data"]["variables"]:
         names[variable["series_id"]] = f"series:{variable['variable_name']}"
+    for variable in observed["run_data"].get("reported_variables", []):
+        names[variable["series_id"]] = f"reported:{variable['variable_name']}"
     return _renamed(observed, names)
 
 

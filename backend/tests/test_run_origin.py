@@ -193,7 +193,9 @@ def test_run_data_origin_matches_measurement_elapsed_hours(
         points = _channel_points(db, run_id=run_id)
         assert body["origin_kind"] == "derived"
         assert all(hours == (instant - origin).total_seconds() / 3600 for hours, instant in points)
-        assert body["unified_time"] == []
+        assert body["unified_time"] == [0.0, 1.0]
+        assert body["reported_variables"][0]["values"] == [0.1, 0.25]
+        assert body["variables"] == []
         assert body["eligibility_exclusions"][0]["ineligibility_reason"] == "reported_unit_missing"
         assert body["eligibility_exclusions"][0]["count"] == len(points) == 2
 
@@ -382,8 +384,8 @@ def test_a_failed_generation_leaves_the_run_time_frame_untouched(
         auth,
         client,
         run_id=run_id,
-        filename="unmapped-early.csv",
-        content="Timestamp,Qqzz Widget Index\n2025-01-01T08:00:00Z,0.10\n",
+        filename="empty-early.csv",
+        content="Timestamp,OD 600\n2025-01-01T08:00:00Z,n/a\n",
     )
     with SessionLocal() as db:
         failed = IngestionWorker(db, heartbeat_session_factory=None).run_once()
