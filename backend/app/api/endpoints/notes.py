@@ -5,15 +5,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
+from app import auth
 from app.api.command_routes import command_receipt, no_store_route, run_scoped_command
-from app.auth import (
-    active_workspace,
-    apply_receipt_headers,
-    require_auth,
-    require_idempotency_key,
-    require_workspace_technician,
-    require_workspace_viewer,
-)
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -24,7 +17,7 @@ from app.services.notes import list_notes, require_subject, write_note
 
 router = APIRouter(
     prefix="/notes/{subject}/{subject_id}",
-    dependencies=[Depends(require_auth)],
+    dependencies=[Depends(auth.require_auth)],
     route_class=no_store_route("invalid_note"),
 )
 NoteReceipt = CommandReceiptRead[NoteRef]
@@ -36,10 +29,10 @@ def get_notes(
     request: Request,
     subject: Subject,
     subject_id: UUID,
-    actor: Principal = Depends(require_workspace_viewer),
+    actor: Principal = Depends(auth.require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> list[NoteRead]:
-    workspace_id = active_workspace(actor).id
+    workspace_id = auth.active_workspace(actor).id
     require_subject(db, workspace_id, subject, subject_id)
     return list_notes(db, workspace_id, subject, subject_id)
 
@@ -54,8 +47,8 @@ def _writer(
     subject: Subject,
     subject_id: UUID,
     db: Session = Depends(get_db),
-    actor: Principal = Depends(require_workspace_technician),
-    key: str = Depends(require_idempotency_key),
+    actor: Principal = Depends(auth.require_workspace_technician),
+    key: str = Depends(auth.require_idempotency_key),
 ) -> _Write:
     def write(operation: str, note_id: UUID | None, body: _Body) -> NoteReceipt:
         outcome = run_scoped_command(
@@ -70,13 +63,13 @@ def _writer(
             ),
             handler=lambda ctx: write_note(db, ctx, subject, subject_id, note_id, body),
             check_visibility=lambda: require_subject(
-                db, active_workspace(actor).id, subject, subject_id
+                db, auth.active_workspace(actor).id, subject, subject_id
             ),
             minimum_role="technician",
             capability=None,
         )
         assert outcome.receipt.result_id is not None
-        apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
+        auth.apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
         return command_receipt(
             outcome.receipt, NoteReceipt, result=NoteRef(id=outcome.receipt.result_id)
         )

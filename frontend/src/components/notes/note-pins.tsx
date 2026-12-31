@@ -8,6 +8,7 @@ import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 export const NotePinContext = createContext<{
   notes: Note[];
+  source?: string;
   show: (ids: string[]) => void;
 } | null>(null);
 
@@ -26,6 +27,9 @@ export function NotePins({
 }) {
   const context = useContext(NotePinContext);
   const notes = context?.notes;
+  const timed =
+    runClock ||
+    origins.some((o) => o.kind === 'source_cell' && o.data_source_id === context?.source);
   const [groups, setGroups] = useState<Group[]>([]);
   useLayoutEffect(() => {
     if (!instance || instance.isDisposed() || !notes?.length) return;
@@ -35,7 +39,7 @@ export function NotePins({
     const pins = notes
       .flatMap((n) =>
         n.time_hours !== null &&
-        (n.data_source_id ? columns.has(n.data_source_id + n.column_name) : runClock)
+        (n.data_source_id ? columns.has(n.data_source_id + n.column_name) : timed)
           ? [{ id: n.id, hours: n.time_hours }]
           : []
       )
@@ -64,7 +68,7 @@ export function NotePins({
     return () => {
       if (!instance.isDisposed()) instance.off('finished', update);
     };
-  }, [instance, notes, origins, runClock]);
+  }, [instance, notes, origins, timed]);
   if (!context || !instance || !notes?.length) return null;
   return groups.map(({ x, hours, ids }) => (
     <button

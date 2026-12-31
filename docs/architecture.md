@@ -55,9 +55,10 @@ writer can compare their draft with the current text. Deletion clears the text a
 pin while retaining the thread identity for replies. Audit entries identify the note and
 its subject without copying the text.
 
-Experiment pins also appear on the selected run. When the clock changes on a run with
-timestamped data, time pins move with the readings. On a run with only relative times,
-they keep their elapsed hours. Reading pins follow the source cell at its current hour and
+Experiment pins also appear on the selected run. Time pins move when the origin changes
+only if a measurement channel has timestamps. Without an origin, a single source-relative
+clock can carry time pins. With several independent clocks, the picker offers reading
+pins instead. Reading pins follow the source cell at its current hour and
 disappear from the plot when it is absent. Removing the source clears the source ID and
 keeps the note, column and row. Notes leave quality flags and data revisions unchanged.
 Run and experiment searches match the discussions on their respective pages. Run bundles

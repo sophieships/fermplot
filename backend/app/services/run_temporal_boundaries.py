@@ -30,12 +30,12 @@ from sqlalchemy.sql.elements import Case
 from app.core.elapsed import elapsed_hours, project_instant
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.db.elapsed import elapsed_hours_sql
+from app.db.note_pins import rebase_time_pins
 from app.db.results import affected_rows
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     DataSource,
     DataSourceOriginProvenance,
-    Note,
     ProcessPhase,
     Run,
     RunOriginKind,
@@ -297,17 +297,11 @@ def rebase_timestamp_measurements(
         origin_ts_utc,
     )
     sample_hours = elapsed_hours_sql(Sample.sample_ts_utc, origin_ts_utc)
-    sources = _run_sources(session, run.id).absolute
-    # Only an absolute frame fixes a time pin to an instant. Reading pins follow their cell.
-    if sources and previous is not None and previous != origin_ts_utc:
-        session.execute(
-            update(Note)
-            .where(Note.run_id == run.id, Note.time_hours.is_not(None))
-            .values(time_hours=Note.time_hours + elapsed_hours(previous, origin_ts_utc))
-        )
+    if previous is not None and previous != origin_ts_utc:
+        session.execute(rebase_time_pins(run.id, elapsed_hours(previous, origin_ts_utc)))
     points = session.execute(
         _REBASE_CHANNELS,
-        {"sources": sources, "origin": origin_ts_utc},
+        {"sources": _run_sources(session, run.id).absolute, "origin": origin_ts_utc},
     ).scalars()
     return sum(points) + _execute_all(
         session,

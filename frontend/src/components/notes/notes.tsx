@@ -1,6 +1,6 @@
 import { IconMessageCircle } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
@@ -14,11 +14,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { getNotes, type Note, type NoteTarget, saveNote } from '@/lib/api/endpoints/notes';
+import { type RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import * as runData from '@/lib/run-data-query';
 import { textareaClass } from '@/lib/textarea-class';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -43,7 +45,7 @@ type NotesProps = {
   subject: NoteTarget['subject'];
   id: string;
   children?: ReactNode;
-  dataRevision?: string;
+  run?: RunDetail;
 };
 
 export function Notes(props: NotesProps) {
@@ -52,7 +54,7 @@ export function Notes(props: NotesProps) {
   return <Discussion key={key} {...props} />;
 }
 
-function Discussion({ subject, id, children, dataRevision }: NotesProps) {
+function Discussion({ subject, id, children, run }: NotesProps) {
   const target = { subject, subject_id: id };
   const { scopeKey, principal } = useCurrentUser();
   const role = principal?.active_workspace?.role;
@@ -65,22 +67,44 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
   const [expanded, setExpanded] = useState<string[]>([]);
   const [action, setAction] = useState<Action | null>(null);
   const notes = useQuery({
-    queryKey: ['notes', scopeKey, target, dataRevision],
+    queryKey: ['notes', scopeKey, target, run?.data_revision],
     queryFn: ({ signal }) => getNotes(target, signal),
-    enabled: open || target.subject === 'run',
+    enabled: open || subject === 'run',
     staleTime: 0,
   });
+  // Share the full Data tab read. Filtering to one metric cannot resolve two source clocks.
+  const diagnostic = useLocation({ select: (l) => l.search.invalidated === '1' });
+  const read = run && {
+    quality: diagnostic ? runData.DIAGNOSTIC_QUALITY_PARAM : undefined,
+    rev: run.data_revision,
+    catalog: run.catalog_fingerprint,
+    release: run.server_release ?? undefined,
+    max_points: runData.DEFAULT_RUN_DATA_MAX_POINTS,
+  };
+  const experimentKey = ['note-clocks', scopeKey, draft.run];
+  const { data: manifest, isLoading } = useQuery({
+    queryKey: read ? runData.runDataQueryKey(scopeKey, id, read) : experimentKey,
+    queryFn: ({ signal }) =>
+      runsAPI.getData(run?.id ?? draft.run, read ?? { max_points: 10 }, { signal }),
+    enabled: run ? !run.origin_ts_utc && open : !!draft.run && open,
+    staleTime: read ? Infinity : 0,
+  });
+  const clocks = new Set<string>();
+  for (const { descriptor } of manifest?.origin_ts_utc ? [] : (manifest?.variables ?? [])) {
+    const clock = descriptor.acquisition.native_origin;
+    if (clock.kind === 'source_relative') clocks.add(clock.data_source_id);
+  }
+  const source = clocks.size === 1 ? [...clocks][0] : undefined;
   const [submitted, setSubmitted] = useState<string>();
   const write = useReceiptCommand({
     invalidate: [['notes', scopeKey]],
     refusal(error) {
       if (!isAPIError(error) || error.status >= 500) return null;
       if (error.status === 404) return { error: 'This note or reading is no longer available.' };
-      if (problemCode(error.body) === 'note_changed')
-        return {
-          conflict: true,
-          error: 'Someone edited this note. Review the latest text above before saving again.',
-        };
+      if (problemCode(error.body) === 'note_changed') {
+        const error = 'Someone edited this note. Review the latest text above before saving again.';
+        return { conflict: true, error };
+      }
       return { error: getApiErrorMessage(error) };
     },
   });
@@ -114,7 +138,7 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
     setFilter('');
     setLimit(12);
     setExpanded([]);
-    if (target.subject === 'run') void notes.refetch();
+    if (subject === 'run') void notes.refetch();
     setOpen(true);
   }
   function entry(note: Note) {
@@ -124,13 +148,9 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
     const deleting = active?.kind === 'delete';
     function control(kind: Action['kind'], label: string) {
       const text = kind === 'edit' ? (note.text ?? '') : '';
+      const begin = () => setAction({ id, kind, text, edited_at });
       return (
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={write.busy}
-          onClick={() => setAction({ id, kind, text, edited_at })}
-        >
+        <Button size="xs" variant="ghost" disabled={write.busy} onClick={begin}>
           {label}
         </Button>
       );
@@ -141,19 +161,12 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
           <strong className="text-foreground">{note.actor_name}</strong>
           <time dateTime={note.created_at}>{formatTimestamp(note.created_at)}</time>
           {note.edited_at && <span title={formatTimestamp(note.edited_at)}>edited</span>}
-          {target.subject === 'experiment' && note.run_id && !note.parent_id && (
-            <Link
-              to="/runs/$id"
-              params={{ id: note.run_id }}
-              search={{ tab: 'data' }}
-              className="underline"
-            >
-              {note.run_name}
+          {subject === 'experiment' && note.run_id && !note.parent_id && (
+            <Link to="/runs/$id" params={{ id: note.run_id }} search={{ tab: 'data' }}>
+              <span className="underline">{note.run_name}</span>
             </Link>
           )}
-          {note.time_hours !== null && (
-            <span className="font-mono">{formatMeasurementValue(note.time_hours)} h</span>
-          )}
+          {note.time_hours !== null && <span>{formatMeasurementValue(note.time_hours)} h</span>}
           {note.column_name && (
             <span>
               {note.column_name} · row {note.row_index}
@@ -206,7 +219,7 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
               >
                 {labels[active.kind]}
               </Button>
-              <Button type="reset" size="sm" variant="outline">
+              <Button type="reset" size="sm" variant="outline" disabled={write.busy}>
                 Cancel
               </Button>
             </div>
@@ -224,6 +237,7 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
       </div>
     );
   }
+  const empty = filter ? 'No matching notes' : 'No notes yet';
   return (
     <>
       <Dialog open={open} onOpenChange={(value) => (value ? show([]) : setOpen(false))}>
@@ -234,7 +248,7 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
           </Button>
         </DialogTrigger>
         <DialogContent className="max-h-[85dvh] overflow-y-auto">
-          <DialogTitle>{target.subject === 'run' ? 'Run' : 'Experiment'} notes</DialogTitle>
+          <DialogTitle>{subject === 'run' ? 'Run' : 'Experiment'} notes</DialogTitle>
           <DialogDescription className="sr-only">Discussion and replies</DialogDescription>
           {pins.length ? (
             <Button size="sm" variant="outline" onClick={() => show([])}>
@@ -245,7 +259,8 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
               <NoteComposer
                 composer={[draft, setDraft]}
                 target={target}
-                pending={write.busy}
+                pending={write.busy || (isLoading && draft.mode === 'time')}
+                ambiguous={clocks.size > 1}
                 submit={(note) => void submit(note)}
               />
             )
@@ -288,16 +303,12 @@ function Discussion({ subject, id, children, dataRevision }: NotesProps) {
           )}
           {notes.data && !threads.length && (
             <div className="text-sm text-muted-foreground">
-              {pins.length
-                ? 'Pinned note no longer available'
-                : filter
-                  ? 'No matching notes'
-                  : 'No notes yet'}
+              {pins.length ? 'Pinned note no longer available' : empty}
             </div>
           )}
         </DialogContent>
       </Dialog>
-      <NotePinContext.Provider value={{ notes: rows, show }}>{children}</NotePinContext.Provider>
+      <NotePinContext value={{ notes: rows, show, source }}>{children}</NotePinContext>
     </>
   );
 }

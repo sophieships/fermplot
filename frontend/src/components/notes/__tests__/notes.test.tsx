@@ -4,8 +4,8 @@ import { GridComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { expect, it } from 'vitest';
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
-import { runListItemFixture } from '@/__tests__/fixtures/run';
+import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { runDataWireFixture, runDetailFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderApp } from '@/__tests__/test-app';
 import type { Note } from '@/lib/api/endpoints/notes';
 import { NotePins } from '../note-pins';
@@ -90,6 +90,7 @@ it('pins an experiment discussion to a chosen run and lets a second member reply
   const original = { ...note, experiment_id: 'study', text: 'Was the pump checked?' };
   const other = { ...original, id: 'peer', principal_id: 'other', text: 'Found a spare pump' };
   api.on('get', path, inTurn([], [original, other]));
+  api.on('get', '/api/runs/{run_id}/data', runDataWireFixture());
   api.on('get', '/api/runs', ({ query }) => {
     const offset = Number(query.get('offset'));
     const run = offset ? runListItemFixture({ id: 'run', name: 'Batch A' }) : runListItemFixture();
@@ -150,7 +151,8 @@ it('sends the chosen source row when readings share an hour and shows the edited
     inTurn([], [], [pinned], [edited], [{ ...edited, text: null, time_hours: null }])
   );
   api.on('post', path, receipt);
-  api.on('patch', item, receipt);
+  const saving = deferredReply<typeof receipt>();
+  api.on('patch', item, saving.promise);
   api.on('delete', item, receipt);
   api.on('get', '/api/runs/{run_id}/curation-metrics', {
     metrics: [{ id: 'glucose', label: 'Glucose', count: 2 }],
@@ -201,6 +203,8 @@ it('sends the chosen source row when readings share an hour and shows the edited
   await user.clear(editor);
   await user.type(editor, edited.text);
   await user.click(screen.getByText('Save edit'));
+  expect(screen.getByText('Cancel')).toBeDisabled();
+  saving.resolve(receipt);
   expect(await screen.findByText('edited')).toBeVisible();
   expect(api.lastRequest('patch', item).body).toEqual({ text: edited.text, edited_at: null });
   await user.click(screen.getByText('Delete'));
@@ -220,7 +224,7 @@ it('moves a reading pin on the open plot when the run revision changes', async (
   );
   const instance = createPlot();
   const plot = (revision: string) => (
-    <Notes subject="run" id="run" dataRevision={revision}>
+    <Notes subject="run" id="run" run={runDetailFixture({ id: 'run', data_revision: revision })}>
       <NotePins
         instance={instance}
         origins={[{ kind: 'source_cell', ...point }]}
@@ -355,4 +359,25 @@ it('explains when a pinned note was deleted between plotting and opening it', as
   } finally {
     instance.dispose();
   }
+});
+
+it('leaves the unsent draft behind when switching to another run', async () => {
+  const api = stubApiFetch();
+  const user = userEvent.setup();
+  api.on('get', path, []);
+  const { rerender } = await renderApp(<Notes subject="run" id="first" />, {
+    auth: { role: 'scientist' },
+  });
+  const open = async () => user.click(await screen.findByRole('button', { name: 'Notes (0)' }));
+  await open();
+  await user.type(screen.getByRole('textbox', { name: 'New note' }), 'Only for the first run');
+  await user.click(screen.getByRole('combobox', { name: 'Pin note' }));
+  await user.click(await screen.findByRole('option', { name: 'Pin to time' }));
+  await user.type(screen.getByRole('spinbutton'), '14');
+  await user.keyboard('{Escape}');
+  rerender(<Notes subject="run" id="second" />);
+  await open();
+  expect(screen.getByRole('textbox', { name: 'New note' })).toHaveValue('');
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Pin note' })).toHaveTextContent('No pin');
 });

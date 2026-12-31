@@ -27,7 +27,6 @@ import { useChartTheme } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
-import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import { showChartCursor } from './chart-cursor';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import { EChart } from './echart';
@@ -61,8 +60,7 @@ echarts.use([
 
 export interface MetricPanelProps {
   chart: Omit<MetricPanelInput, 'theme'>;
-  runClock?: boolean;
-  noteOrigins?: readonly ObservationOrigin[];
+  pins?: Pick<React.ComponentProps<typeof NotePins>, 'origins' | 'runClock'>;
   extraSeries?: MetricPanelExtraSeries;
   /** Apart from `chart`, so a change in one panel's ticks keeps the other panels' chart objects. */
   gutterPx?: number;
@@ -96,8 +94,7 @@ export interface MetricPanelProps {
 export function MetricPanel({
   chart,
   extraSeries,
-  noteOrigins,
-  runClock,
+  pins,
   gutterPx,
   groupId,
   footnote,
@@ -328,14 +325,7 @@ export function MetricPanel({
             style={{ height: '100%', width: '100%' }}
           />
         </div>
-        {noteOrigins && (
-          <NotePins
-            instance={instance}
-            origins={noteOrigins}
-            runClock={runClock}
-            top={PANEL_TOP_PX + 6}
-          />
-        )}
+        {pins && <NotePins instance={instance} {...pins} top={PANEL_TOP_PX + 6} />}
         {/* Over the plot, not instead of it: disposing the instance to show this would cost
             the panel its zoom and its place in the linked group. */}
         {omissions?.drawn === 0 && (

@@ -140,6 +140,10 @@ def test_pins_follow_their_time_frame(client, requires_postgres, monkeypatch, tm
         else "Time (h),Glucose (g/L)\n0,3\n14,1\n"
     )
     ingest(client, auth, "late.csv", data, run_id)
+    if not absolute:
+        assay = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,1,g/L\n"
+        result = ingest(client, auth, "assay.csv", assay, run_id, file_kind="assay")
+        assert result["status"] == "completed", result
     (channel,) = channel_rows(run_id, "Glucose (g/L)")
     point = {
         "data_source_id": str(channel.data_source_id),

@@ -82,7 +82,7 @@ export default function RunDetailView() {
         <LoadError error={chartEvents.error} onRetry={() => void chartEvents.refetch()} />
       )}
 
-      <Notes subject="run" id={runId} dataRevision={run.data_revision}>
+      <Notes subject="run" id={runId} run={run}>
         <RunTabs
           run={run}
           activeTab={activeTab}

@@ -25,11 +25,13 @@ export function NoteComposer({
   composer: [draft, setDraft],
   target,
   pending,
+  ambiguous,
   submit,
 }: {
   composer: [Draft, (draft: Draft) => void];
   target: NoteTarget;
   pending: boolean;
+  ambiguous: boolean;
   submit: (note: NoteCreate) => void;
 }) {
   const { scopeKey } = useCurrentUser();
@@ -80,6 +82,8 @@ export function NoteComposer({
     }
   );
   const point = choices?.find((entry) => entry.value === cell)?.point;
+  const blocked = ambiguous && mode === 'time';
+  const disabled = pending || blocked || (timed && !run) || (reading && (!point || hours !== near));
   const error = (timed && runs.error) || (reading && (metrics.error || points.error));
   return (
     <form
@@ -87,7 +91,7 @@ export function NoteComposer({
       onSubmit={(event) => {
         event.preventDefault();
         const text = draft.text.trim();
-        if (!text) return;
+        if (!text || disabled) return;
         submit({
           text,
           run_id: experiment && timed ? run : undefined,
@@ -112,7 +116,7 @@ export function NoteComposer({
           className="w-auto"
           value={mode}
           onChange={(mode) => setDraft({ ...draft, mode })}
-          options={pinOptions}
+          options={ambiguous ? pinOptions.filter((p) => p.value !== 'time') : pinOptions}
         />
         {timed && (
           <Input
@@ -126,11 +130,7 @@ export function NoteComposer({
             onChange={(e) => setDraft({ ...draft, hours: e.target.value, cell: '' })}
           />
         )}
-        <Button
-          className="ml-auto"
-          size="sm"
-          disabled={pending || (timed && !run) || (reading && (!point || hours !== near))}
-        >
+        <Button className="ml-auto" size="sm" disabled={disabled}>
           Post note
         </Button>
       </div>
@@ -159,9 +159,7 @@ export function NoteComposer({
           value={metric}
           onChange={(metric) => setDraft({ ...draft, metric, cell: '' })}
           options={metrics.data?.metrics.map(({ id, label }) => ({ value: id, label })) ?? []}
-          placeholder={
-            metrics.data?.metrics.length === 0 ? 'No readings on this run' : 'Choose metric'
-          }
+          placeholder={metrics.data?.metrics.length === 0 ? 'No readings' : 'Choose metric'}
         />
       )}
       {reading && metric && hours && (
@@ -170,13 +168,10 @@ export function NoteComposer({
           value={cell}
           onChange={(cell) => setDraft({ ...draft, cell })}
           options={choices ?? []}
-          placeholder={
-            choices?.length === 0
-              ? 'No readings within 30 min. Try another time.'
-              : 'Choose reading'
-          }
+          placeholder={choices?.length === 0 ? 'No readings within 30 min' : 'Choose reading'}
         />
       )}
+      {blocked && <div role="alert">Separate clocks. Pick a reading or remove the pin.</div>}
       {error && <div role="alert">{getApiErrorMessage(error)}</div>}
     </form>
   );

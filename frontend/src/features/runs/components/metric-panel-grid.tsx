@@ -222,8 +222,12 @@ export function MetricPanelGrid({
                 groupId={groupId}
                 footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
                 chart={charts[slot]}
-                noteOrigins={panel.observationOrigins}
-                runClock={panel.descriptors?.every(seriesCanUseRunAnnotations)}
+                pins={
+                  panel.observationOrigins && {
+                    origins: panel.observationOrigins,
+                    runClock: panel.descriptors?.every(seriesCanUseRunAnnotations),
+                  }
+                }
                 gutterPx={gutterPx}
                 titleDetail={
                   (panel.descriptors?.length ?? 0) > 1

@@ -3,13 +3,14 @@
 from collections.abc import Iterator
 from uuid import UUID, uuid4
 
-from sqlalchemy import Select, case, func, select
+from sqlalchemy import Select, case, select
 from sqlalchemy.orm import Session
 
 from app.auth import assert_admitted_workspace_role
 from app.core.clock import transaction_now
+from app.db.note_pins import point_hours
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditAction, MeasurementChannel, Note, Run, TargetType
+from app.models.domain import AuditAction, Note, Run, TargetType
 from app.schemas.notes import NoteCreate, NoteEdit, NoteRead, Subject
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
@@ -29,22 +30,10 @@ def _notes(workspace_id: UUID, subject: Subject, subject_id: UUID) -> Select[Not
     return select(Note).where(Note.workspace_id == workspace_id, owner == subject_id)
 
 
-def _point_hours(note: Note | type[Note]) -> Select[float]:
-    channel = MeasurementChannel
-    position = func.array_position(channel.row_index, note.row_index)
-    return select(channel.time_hours[position]).where(
-        channel.workspace_id == note.workspace_id,
-        channel.run_id == note.run_id,
-        channel.data_source_id == note.data_source_id,
-        channel.column_name == note.column_name,
-        position.is_not(None),
-    )
-
-
 def _read(db: Session, query: Select[Note]) -> Iterator[NoteRead]:
     # A reprocess may move or remove the cell. Never mark its old hour on the new plot.
     hours = case(
-        (Note.data_source_id.is_not(None), _point_hours(Note).scalar_subquery()),
+        (Note.data_source_id.is_not(None), point_hours(Note).scalar_subquery()),
         else_=Note.time_hours,
     )
     rows = (
@@ -110,7 +99,7 @@ def _create(
         note.data_source_id = point.data_source_id
         note.column_name = point.column_name
         note.row_index = point.row_index
-        if db.scalar(_point_hours(note)) is None:
+        if db.scalar(point_hours(note)) is None:
             raise NotVisible()
     db.add(note)
     return note
